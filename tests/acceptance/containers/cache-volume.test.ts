@@ -1,12 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -16,7 +18,9 @@ import {
   activeEditorOf,
   closeWindow,
   connectedToContainer,
+  containerConnectionHeld,
   containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   editorProduct,
@@ -36,6 +40,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {stateOf} from '../windows/dev-containers-view.ts';
 import {settingsText} from '../windows/maintenance.ts';
 import {
   answerDialog,
@@ -125,8 +130,8 @@ function cachedArchiveOf(platform: string): string {
   );
 }
 
-/** The run's pinned Alpine server archive, which the harness keeps beside its other downloads. */
-function pinnedAlpineArchive(): string {
+/** The run's pinned server archive of `platform` (`alpine-x64`, `linux-x64`), which the harness keeps beside its other downloads. */
+function pinnedArchive(platform: string): string {
   const downloads = path.join(
     import.meta.dirname,
     '..',
@@ -137,10 +142,21 @@ function pinnedAlpineArchive(): string {
   );
   return path.join(
     downloads,
-    readdirSync(downloads).find(file => file.includes('reh-alpine-x64')) ??
+    readdirSync(downloads).find(file => file.includes(`reh-${platform}`)) ??
       'missing',
   );
 }
+
+/** The ways a cached archive of the right platform can be damaged: cut short, or with its bytes after the header gone. */
+const DAMAGES = {
+  truncated: (archive: Buffer): Buffer =>
+    archive.subarray(0, Math.floor(archive.length / 2)),
+  corrupt: (archive: Buffer): Buffer =>
+    Buffer.concat([
+      archive.subarray(0, 1024),
+      Buffer.alloc(archive.length - 1024, 7),
+    ]),
+} as const;
 
 /** How many lines the download host's request log has. */
 function downloadRequests(): string[] {
@@ -383,6 +399,193 @@ async function rebuiltBy(
   return made;
 }
 
+/** The extension the closed server archive carries, which only the server's own scan of its extensions folder can find. */
+const PROBE_EXTENSION = 'remote-oss.probe-3850';
+
+/** The two images of ruling-3850-tree-readable: busybox tools (Alpine) and GNU tools (Debian), each with the account the server runs as. */
+const TREE_IMAGES = [
+  {
+    name: 'alpine',
+    platform: 'alpine-x64',
+    base: () => variable('HARNESS_DEVCONTAINER_IMAGE'),
+    account: 'RUN adduser -D tester\n',
+  },
+  {
+    name: 'debian',
+    platform: 'linux-x64',
+    base: () => GLIBC_IMAGE,
+    account: 'RUN useradd -m -s /bin/sh tester\n',
+  },
+] as const;
+
+/**
+ * The run's pinned server archive of `platform` made the way a vendor's can be: an extension whose manifest only its
+ * owner can read, a folder and a file in it only the owner can use, and a script only the owner can run. The archive
+ * is written to the run's folder and its path is given.
+ */
+async function closedArchiveOf(platform: string): Promise<string> {
+  const work = path.join(variable('HARNESS_RUN_FOLDER'), `c3850-${platform}`);
+  rmSync(work, {recursive: true, force: true});
+  const tree = path.join(work, 'tree');
+  mkdirSync(tree, {recursive: true});
+  await execFileAsync('tar', ['-xzf', pinnedArchive(platform), '-C', tree]);
+  const probe = path.join(tree, 'extensions', 'probe-3850');
+  mkdirSync(probe, {recursive: true});
+  writeFileSync(
+    path.join(probe, 'package.json'),
+    JSON.stringify({
+      name: 'probe-3850',
+      publisher: 'remote-oss',
+      version: '1.0.0',
+      engines: {vscode: '^1.0.0'},
+      extensionKind: ['workspace'],
+      main: './extension.js',
+      activationEvents: ['*'],
+    }),
+  );
+  writeFileSync(
+    path.join(probe, 'extension.js'),
+    'exports.activate = () => {};\n',
+  );
+  chmodSync(path.join(probe, 'package.json'), 0o600);
+  const closed = path.join(tree, 'out', 'closed-3850');
+  mkdirSync(closed, {recursive: true});
+  writeFileSync(path.join(closed, 'note.txt'), 'closed\n');
+  chmodSync(path.join(closed, 'note.txt'), 0o600);
+  chmodSync(closed, 0o700);
+  const script = path.join(tree, 'bin', 'probe-3850');
+  writeFileSync(script, '#!/bin/sh\necho ran\n');
+  chmodSync(script, 0o700);
+  const archive = path.join(work, 'server.tar.gz');
+  await execFileAsync('tar', ['-czf', archive, '-C', tree, '.']);
+  return archive;
+}
+
+/** A folder that builds `image`'s account and connects as it. */
+function treeFolder(name: string, image: (typeof TREE_IMAGES)[number]): string {
+  const folder = devContainerFolder(name, {
+    name: 'Tree modes',
+    image: undefined,
+    build: {dockerfile: 'Dockerfile'},
+    remoteUser: 'tester',
+  });
+  mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
+  writeFileSync(
+    path.join(folder, '.devcontainer', 'Dockerfile'),
+    `FROM ${image.base()}\n${image.account}`,
+  );
+  return folder;
+}
+
+/** The commit folder of the server the account `tester` runs in `containerId`, which its link in its home names. */
+async function treeOf(containerId: string): Promise<string> {
+  return docker(
+    'exec',
+    '-u',
+    'tester',
+    containerId,
+    'sh',
+    '-c',
+    'for link in "$HOME"/.*-server*/bin/*; do [ -L "$link" ] && readlink "$link"; done',
+  );
+}
+
+/** How many times the servers of `containerId` have activated the probe extension, which each extension host's log says at its start. */
+async function probeActivations(containerId: string): Promise<number> {
+  const lines = await docker(
+    'exec',
+    '-u',
+    'tester',
+    containerId,
+    'sh',
+    '-c',
+    `find "$HOME/.local/state" -name "*.log" -exec grep -h "_doActivateExtension ${PROBE_EXTENSION}" {} + 2>/dev/null | wc -l`,
+  );
+  return Number(lines);
+}
+
+/** Whether the servers of `containerId` have activated the probe extension at least `times` times by the end of a minute. */
+async function probeActivated(
+  containerId: string,
+  times: number,
+): Promise<boolean> {
+  try {
+    await waitFor(
+      'the server to activate the probe extension',
+      async () => (await probeActivations(containerId)) >= times,
+      60_000,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Makes the server of `containerId` hold the scan of its built-in extensions that an install of 0.1.0 leaves when a
+ * manifest is unreadable: the scan the server cached at its first start, without the probe extension, and still valid
+ * while the tree's extensions folder keeps its modification time. Gives how many of the cached scans still name it.
+ */
+async function staleScanOf(containerId: string, tree: string): Promise<string> {
+  const strip = [
+    'const fs = require("fs");',
+    'for (const file of process.argv.slice(1)) {',
+    '  const data = JSON.parse(fs.readFileSync(file, "utf8"));',
+    '  data.result = data.result.filter(entry => !JSON.stringify(entry).includes("probe-3850"));',
+    '  fs.writeFileSync(file, JSON.stringify(data));',
+    '}',
+  ].join(' ');
+  const files =
+    'find "$HOME" -path "*CachedProfilesData*" -name "extensions.builtin*.cache"';
+  await docker(
+    'exec',
+    '-u',
+    'tester',
+    containerId,
+    'sh',
+    '-c',
+    `${tree}/node -e '${strip}' $(${files})`,
+  );
+  return docker(
+    'exec',
+    '-u',
+    'tester',
+    containerId,
+    'sh',
+    '-c',
+    `grep -l probe-3850 $(${files}) | wc -l`,
+  );
+}
+
+/** What the account `tester` of `containerId` can do with the closed entries of the tree at `tree`. */
+async function useOfTree(
+  containerId: string,
+  tree: string,
+): Promise<Record<string, string>> {
+  async function outcome(script: string): Promise<string> {
+    return (
+      await docker('exec', '-u', 'tester', containerId, 'sh', '-c', script)
+    ).trim();
+  }
+  return {
+    manifest: await outcome(
+      `cat ${tree}/extensions/probe-3850/package.json >/dev/null 2>&1 && echo read || echo denied`,
+    ),
+    folder: await outcome(
+      `cat ${tree}/out/closed-3850/note.txt >/dev/null 2>&1 && echo read || echo denied`,
+    ),
+    script: await outcome(`${tree}/bin/probe-3850 2>/dev/null || echo denied`),
+  };
+}
+
+/** Plants the closed archive of `platform` where the client keeps its cache, and clears the volume the tree would be on. */
+async function plantedClosedArchive(platform: string): Promise<void> {
+  await noVscodeVolume();
+  const planted = cachedArchiveOf(platform);
+  mkdirSync(path.dirname(planted), {recursive: true});
+  copyFileSync(await closedArchiveOf(platform), planted);
+}
+
 /** How a connect looks in the window: the connecting toasts it showed, the remote indicator and the title at its end. */
 interface Look {
   toasts: string[];
@@ -410,6 +613,127 @@ function baseOf(look: Look | undefined): {
     indicator: look?.indicator,
     title: look?.title,
   };
+}
+
+/** The address the run's download host serves the server archives from. */
+function workingDownloadSource(): string {
+  return `${variable('HARNESS_DOWNLOADS_LOCAL')}/ok`;
+}
+
+/** The address nothing listens on, which makes every download fail at once. */
+const BLOCKED_DOWNLOAD_SOURCE = 'http://127.0.0.1:1/ok';
+
+/**
+ * Plants an archive of the right platform that `kind` of damage has spoilt in the cache and opens a folder's container
+ * (F-0503 AC-55): a download that works replaces the entry and the window connects with a working server, one
+ * download, no dialog, and the failed unpack leaves nothing beside the commit folder on the volume; with the download source blocked the attempt ends in the dialog S034 and its three buttons, no
+ * connection, the container running.
+ */
+async function damagedCacheConnect(
+  kind: keyof typeof DAMAGES,
+  blocked: boolean,
+): Promise<void> {
+  const damage = DAMAGES[kind];
+  await docker('volume', 'rm', '--force', 'vscode');
+  const planted = cachedArchiveOf('linux-x64');
+  mkdirSync(path.dirname(planted), {recursive: true});
+  writeFileSync(planted, damage(readFileSync(pinnedArchive('linux-x64'))));
+  const folder = devContainerFolder(
+    `c130-${kind}-${blocked ? 'blocked' : 'cache'}`,
+    {
+      name: `Cache ${kind}`,
+      image: GLIBC_IMAGE,
+    },
+  );
+  if (blocked) {
+    await setUserSetting(
+      'remote.serverDownloadBaseUrl',
+      BLOCKED_DOWNLOAD_SOURCE,
+    );
+  }
+  try {
+    const name = await openFolderWindow(folder);
+    const mark = containersLog().length;
+    const before = downloadRequests().length;
+    if (blocked) {
+      await reopenStarted(name);
+      await waitFor(
+        'the download to fail',
+        () =>
+          Promise.resolve(
+            containersLogSince(mark).some(line =>
+              line.startsWith('the server was not installed'),
+            ),
+          ),
+        60_000,
+      );
+      const [containerId = ''] = await devContainersOf(folder);
+      const statusAtFailure = await stateOf(containerId);
+      const failedAt = Date.now();
+      const dialog = await waitForDialog(name, 60_000);
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, failedAt + 15_000 - Date.now())),
+      );
+      deepStrictEqual(
+        {
+          dialog: [dialog.details, [...dialog.buttons].sort()],
+          serverStarted: containersLogSince(mark).some(
+            line => line === 'Starting VS Code Server',
+          ),
+          status: statusAtFailure,
+          later: await stateOf(containerId),
+        },
+        {
+          dialog: [
+            S034,
+            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          ],
+          serverStarted: false,
+          status: 'running',
+          later: 'running',
+        },
+      );
+    } else {
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      const link = await serverLinkOf(containerId);
+      deepStrictEqual(
+        {
+          dialog: await dialogOf(name),
+          besides: await commitsBesideOf(containerId, link),
+          nodeRuns: (
+            await docker(
+              'exec',
+              containerId,
+              'sh',
+              '-c',
+              '"$(dirname "$(readlink -f "$HOME"/.*-server*/bin/*/node)")"/node --version',
+            )
+          ).startsWith('v'),
+          downloaded: downloadRequests()
+            .slice(before)
+            .filter(line => line.includes('linux-x64')).length,
+          cacheSize: statSync(planted).size,
+        },
+        {
+          dialog: undefined,
+          besides: [path.basename(link)],
+          nodeRuns: true,
+          downloaded: 1,
+          cacheSize: statSync(pinnedArchive('linux-x64')).size,
+        },
+      );
+    }
+    await closeWindow(name);
+  } finally {
+    if (blocked) {
+      await setUserSetting(
+        'remote.serverDownloadBaseUrl',
+        workingDownloadSource(),
+      );
+    }
+    await removeContainers(folder);
+  }
 }
 
 describe('F-0419 the vscode cache volume (card containers-53)', function () {
@@ -576,6 +900,65 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
+  it('F-0419 AC-43 (c43-recover): after the colliding mounts entry is taken out of devcontainer.json, Reopen in Container connects with the vscode volume at /vscode and the container is still running 30 s later', async () => {
+    await noCollisionVolumes('c53v-recover');
+    const folder = devContainerFolder('c53v-recover', {
+      name: 'Recover',
+      mounts: ['source=c53v-recover,target=/vscode/data,type=volume'],
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await startInWindow(name, 'remote-containers.reopenInContainer');
+      await collisionOf(name, folder);
+      await answerDialog(name, 'Edit devcontainer.json Locally');
+      await waitFor(
+        'the configuration file to be open in a local window',
+        async () =>
+          (await activeEditorOf(name).catch(() => null)) ===
+          path.join(folder, '.devcontainer', 'devcontainer.json'),
+        60_000,
+      );
+      devContainerFolder('c53v-recover', {name: 'Recover'});
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      async function mounted(): Promise<boolean> {
+        const mounts = JSON.parse(
+          await docker('inspect', '-f', '{{json .Mounts}}', containerId),
+        ) as Array<{Destination: string}>;
+        return mounts.some(mount => mount.Destination === '/vscode');
+      }
+      const atConnect = {
+        remote: (await windowState(name)).remoteName,
+        volume: await mounted(),
+      };
+      await new Promise(resolve => setTimeout(resolve, 30_000));
+      const status = await docker(
+        'inspect',
+        '-f',
+        '{{.State.Status}}',
+        containerId,
+      );
+      deepStrictEqual(
+        {
+          atConnect,
+          status: status.trim(),
+          containers: await devContainersOf(folder),
+        },
+        {
+          atConnect: {remote: 'dev-container', volume: true},
+          status: 'running',
+          containers: [containerId],
+        },
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+      await docker('volume', 'rm', '--force', 'c53v-recover').catch(
+        () => undefined,
+      );
+    }
+  });
+
   it('F-0419 AC-14 (c14-cache): a mounts entry that names the vscode volume at /cache is no collision: the container connects with the volume at /vscode and at /cache', async () => {
     await noVscodeVolume();
     const folder = devContainerFolder('c53v-cache', {
@@ -697,7 +1080,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('containers-148 (c43): F-0419 7.E2, after the collision dialog, a mounts entry retargeted to /data connects with the vscode volume at /vscode', async () => {
+  it('F-0419 AC-33, AC-43 (c43): after the collision dialog (7.E2), a mounts entry retargeted to /data connects with the vscode volume at /vscode', async () => {
     await noCollisionVolumes('c53v-retarget');
     const folder = devContainerFolder('c53v-retarget', {
       name: 'Volume Retarget',
@@ -740,7 +1123,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('containers-148 (c44): F-0419 7.E2, with cacheVolume false a mounts entry at /vscode is no collision: the window connects with the mount as written and no vscode volume exists', async () => {
+  it('F-0419 AC-44 (c44): with cacheVolume false a mounts entry at /vscode is no collision: the window connects with the mount as written and no vscode volume exists', async () => {
     await noCollisionVolumes('c53v-off');
     await setUserSetting('dev.containers.cacheVolume', false);
     const folder = devContainerFolder('c53v-off', {
@@ -1233,11 +1616,11 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('containers-130 (c130-bad-cache): F-0503 5.0 step 5, a cached archive that holds the wrong server fails the connect at once with F-0410’s dialog, is removed, and Retry downloads the right one and connects', async () => {
+  it('F-0503 AC-55 (c130-bad-cache): 5.0 step 5, a cached archive that holds the wrong server fails the connect at once with F-0410’s dialog, is removed, the container keeps running, and Retry downloads the right one and connects', async () => {
     await docker('volume', 'rm', '--force', 'vscode');
     const planted = cachedArchiveOf('linux-x64');
     mkdirSync(path.dirname(planted), {recursive: true});
-    copyFileSync(pinnedAlpineArchive(), planted);
+    copyFileSync(pinnedArchive('alpine-x64'), planted);
     const folder = devContainerFolder('c130-bad-cache', {
       name: 'Bad Cache',
       image: GLIBC_IMAGE,
@@ -1245,10 +1628,29 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     try {
       const name = await openFolderWindow(folder);
       const started = Date.now();
+      const mark = containersLog().length;
       await reopenStarted(name);
+      await waitFor(
+        'the server to fail',
+        () =>
+          Promise.resolve(
+            containersLogSince(mark).some(line =>
+              line.startsWith('the server was not started'),
+            ),
+          ),
+        30_000,
+      );
+      const [containerAtFailure = ''] = await devContainersOf(folder);
+      const statusAtFailure = await stateOf(containerAtFailure);
+      const failedAt = Date.now();
       const dialog = await waitForDialog(name, 30_000);
       const shownAfter = Date.now() - started;
+      const connectedAtDialog = await containerConnectionHeld(name);
       const goneAtDialog = !existsSync(planted);
+      await new Promise(resolve =>
+        setTimeout(resolve, Math.max(0, failedAt + 15_000 - Date.now())),
+      );
+      const statusLater = await stateOf(containerAtFailure);
       const before = downloadRequests().length;
       await answerDialog(name, 'Retry');
       await connectedToContainer(name);
@@ -1259,6 +1661,9 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           dialog: [dialog.details, [...dialog.buttons].sort()],
           withinThirtySeconds: shownAfter < 30_000,
           goneAtDialog,
+          statusAtFailure,
+          statusLater,
+          connectedAtDialog,
           nodeRuns: (
             await docker(
               'exec',
@@ -1279,6 +1684,9 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
           ],
           withinThirtySeconds: true,
           goneAtDialog: true,
+          statusAtFailure: 'running',
+          statusLater: 'running',
+          connectedAtDialog: false,
           nodeRuns: true,
           downloaded: 1,
           cacheRefilled: true,
@@ -1289,6 +1697,107 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
       await removeContainers(folder);
     }
   });
+
+  it('F-0503 AC-55 (c130-truncated-cache): a cached archive of the right platform that is truncated is replaced by a download that works, and the window connects with a working server', async () => {
+    await damagedCacheConnect('truncated', false);
+  });
+
+  it('F-0503 AC-55 (c130-corrupt-cache): a cached archive of the right platform that is corrupt is replaced by a download that works, and the window connects with a working server', async () => {
+    await damagedCacheConnect('corrupt', false);
+  });
+
+  it('F-0503 AC-55 (c130-truncated-blocked): a truncated cached archive and a download source nothing listens on end in F-0410’s dialog and its three buttons, with no connection and the container running', async () => {
+    await damagedCacheConnect('truncated', true);
+  });
+
+  for (const image of TREE_IMAGES) {
+    it(`ruling-3850-tree-readable (c3850-${image.name}): a server archive with a manifest only its owner can read, a folder and a file only its owner can use and a script only its owner can run, installed through root’s channel, is read, entered and run by the container’s non-root account, and the server finds the extension`, async () => {
+      await plantedClosedArchive(image.platform);
+      const folder = treeFolder(`c3850-${image.name}`, image);
+      try {
+        const {name, containerId} = await opened(folder);
+        const tree = await treeOf(containerId);
+        const usage = await useOfTree(containerId, tree);
+        const activated = await probeActivated(containerId, 1);
+        await closeWindow(name);
+        deepStrictEqual(
+          {usage, activated},
+          {
+            usage: {manifest: 'read', folder: 'read', script: 'ran'},
+            activated: true,
+          },
+        );
+      } finally {
+        rmSync(path.dirname(cachedArchiveOf(image.platform)), {
+          recursive: true,
+          force: true,
+        });
+        await removeContainers(folder);
+      }
+    });
+
+    it(`ruling-3850-tree-readable (c3850-${image.name}-planted): a tree installed the 0.1.0 way, with its manifest, folder and script closed to every account but root and the server’s cached scan of its built-in extensions lacking the extension, is opened to them at the next connect, and the server then finds the extension`, async () => {
+      await plantedClosedArchive(image.platform);
+      const folder = treeFolder(`c3850-${image.name}-planted`, image);
+      try {
+        const first = await opened(folder);
+        const tree = await treeOf(first.containerId);
+        for (const [mode, entry] of [
+          ['600', 'extensions/probe-3850/package.json'],
+          ['700', 'out/closed-3850'],
+          ['600', 'out/closed-3850/note.txt'],
+          ['700', 'bin/probe-3850'],
+        ] as const) {
+          await docker(
+            'exec',
+            '-u',
+            'root',
+            first.containerId,
+            'chmod',
+            mode,
+            `${tree}/${entry}`,
+          );
+        }
+        const stale = await staleScanOf(first.containerId, tree);
+        const closed = await useOfTree(first.containerId, tree);
+        const before = await probeActivations(first.containerId);
+        await closeWindow(first.name);
+        await waitFor(
+          'the container to stop, so the next connect starts a server',
+          async () =>
+            (await docker(
+              'inspect',
+              '-f',
+              '{{.State.Running}}',
+              first.containerId,
+            )) === 'false',
+          90_000,
+        );
+        const second = await opened(folder);
+        const usage = await useOfTree(
+          second.containerId,
+          await treeOf(second.containerId),
+        );
+        const activated = await probeActivated(second.containerId, before + 1);
+        await closeWindow(second.name);
+        deepStrictEqual(
+          {stale, closed, usage, activated},
+          {
+            stale: '0',
+            closed: {manifest: 'denied', folder: 'denied', script: 'denied'},
+            usage: {manifest: 'read', folder: 'read', script: 'ran'},
+            activated: true,
+          },
+        );
+      } finally {
+        rmSync(path.dirname(cachedArchiveOf(image.platform)), {
+          recursive: true,
+          force: true,
+        });
+        await removeContainers(folder);
+      }
+    });
+  }
 
   it('tooling-77 (reset-removes): a reset leaves no dev.containers.cacheVolume key in the user settings', async () => {
     const seen: Array<[boolean, boolean]> = [];

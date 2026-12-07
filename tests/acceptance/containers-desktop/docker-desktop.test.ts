@@ -52,7 +52,7 @@ async function consistencyOf(folder: string, target: string): Promise<string> {
 describe('Dev Containers on Docker Desktop for Windows (card #3172)', function () {
   this.timeout(900_000);
 
-  it('F-0411 AC-33, AC-15 (c3020-consistency-values): the default workspace mount shows cached, then consistent, then delegated, each after a rebuild with no window restart', async () => {
+  it('F-0411 AC-14, AC-15, AC-33 (c3020-consistency-values): the default workspace mount shows cached, then consistent, then delegated, each after a rebuild with no window restart', async () => {
     const folder = devContainerFolder('c3020-consistency', {
       name: 'c3020-consistency',
     });

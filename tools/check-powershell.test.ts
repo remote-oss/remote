@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs';
 import {
   analyzerArguments,
   findingsOf,
-  GOLDEN_POWERSHELL_FOLDERS,
+  POWERSHELL_FOLDERS,
   pinnedAnalyzerVersion,
 } from './check-powershell.ts';
 
@@ -39,21 +39,21 @@ describe('check-powershell', () => {
   });
 
   describe('the folders', () => {
-    it('are the rendered steps of lib-server and the reader of lib-ssh', () => {
+    it("are the rendered steps of lib-server, the reader of lib-ssh and remote-target's Windows side", () => {
       deepStrictEqual(
-        GOLDEN_POWERSHELL_FOLDERS.map(folder => folder.split(path.sep)[1]),
-        ['lib-server', 'lib-ssh'],
+        POWERSHELL_FOLDERS.map(folder => folder.split(path.sep)[1]),
+        ['lib-server', 'lib-ssh', 'remote-target'],
       );
     });
 
     it('are each named once in the analyser arguments', () => {
       deepStrictEqual(
-        GOLDEN_POWERSHELL_FOLDERS.map(folder =>
-          analyzerArguments(GOLDEN_POWERSHELL_FOLDERS, PINNED)
+        POWERSHELL_FOLDERS.map(folder =>
+          analyzerArguments(POWERSHELL_FOLDERS, PINNED)
             .at(-1)
             ?.includes(`'${folder}'`),
         ),
-        [true, true],
+        [true, true, true],
       );
     });
   });
@@ -99,13 +99,11 @@ describe('check-powershell', () => {
   describe('the analyser, run', function () {
     this.timeout(60000);
 
-    it('finds syntax that Windows PowerShell 5.1 lacks', () => {
+    /** The findings of the analyser for a folder holding `step.ps1` with `text`, as `line: message`. */
+    function findingsFor(text: string): string[] {
       const folder = mkdtempSync(path.join(tmpdir(), 'check-powershell-'));
       try {
-        writeFileSync(
-          path.join(folder, 'step.ps1'),
-          '$a = $null\n$b = $a ?? 1\n',
-        );
+        writeFileSync(path.join(folder, 'step.ps1'), text);
         const analysis = spawnSync(
           'pwsh',
           analyzerArguments([folder], PINNED),
@@ -113,13 +111,28 @@ describe('check-powershell', () => {
             encoding: 'utf8',
           },
         );
-        deepStrictEqual(
-          findingsOf(analysis.stdout).map(finding => finding.split(':')[0]),
-          ['step.ps1'],
+        return findingsOf(analysis.stdout).map(finding =>
+          finding.replace(/^step\.ps1:/u, ''),
         );
       } finally {
         rmSync(folder, {recursive: true, force: true});
       }
+    }
+
+    it('finds syntax that Windows PowerShell 5.1 lacks', () => {
+      deepStrictEqual(
+        findingsFor('$a = $null\n$b = $a ?? 1\n').map(
+          finding => finding.split(':')[0],
+        ),
+        ['2'],
+      );
+    });
+
+    it('finds a script that does not parse', () => {
+      deepStrictEqual(
+        findingsFor('function Get-Broken {\n  if ($true) {\n}\n'),
+        ["1: Missing closing '}' in statement block or type definition."],
+      );
     });
   });
 });

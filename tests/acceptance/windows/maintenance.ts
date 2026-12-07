@@ -13,16 +13,19 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import {dismissClosing} from './renderer.ts';
+import {REMEMBERED_PAGES} from './page-list.ts';
+import {dismissClosing, pageOf} from './renderer.ts';
 import type {AppendedEntry} from '../../../tools/script-file.ts';
 import {
   closeWindowOnDisplay,
   drive,
+  liveTitlesOfAgents,
   mayCloseOnDisplay,
   nameHoldsName,
   topLevelWindows,
   windowPidOf,
   type DisplayStep,
+  INERT_DISPLAY_STEP,
 } from './display.ts';
 import {
   appendScript,
@@ -34,11 +37,11 @@ import {
   inWindow,
   isOpen,
   leftoverPagesNote,
+  listedPagesNow,
   noHelperWithin,
   onHost,
   onHostAs,
   openWindow,
-  readUserSettings,
   recordLines,
   type RecordLine,
   variable,
@@ -78,16 +81,6 @@ export function platformAnswer(
   answer: 'linux' | 'windows' | 'macOS' | 'dismiss',
 ): AppendedEntry {
   return {surface: 'platformPick', match: 'platform', answer};
-}
-
-/** What `remote.SSH.remotePlatform` holds in the user settings file, or nothing. */
-export function storedPlatform(): unknown {
-  const text = readUserSettings();
-  return text === undefined
-    ? undefined
-    : (JSON.parse(text) as Record<string, unknown>)[
-        'remote.SSH.remotePlatform'
-      ];
 }
 
 /** The answer that types `text` into the host pick. */
@@ -379,13 +372,44 @@ export async function closeLeftoverWindows(
 
 /** The display step the launch's close runs on: the harness display itself, with the ownership the launch reads from its own record. */
 function launchDisplayStep(): DisplayStep {
+  if (process.platform === 'win32') {
+    return INERT_DISPLAY_STEP;
+  }
   return {
     windows: () => topLevelWindows(),
     pidOf: windowId => windowPidOf(drive, windowId),
     editorPid: () => editorMainProcess(),
     mayClose: windowId => mayCloseOnDisplay(windowId),
     close: windowId => closeWindowOnDisplay(windowId),
+    liveTitles: () => liveAgentTitles(),
   };
+}
+
+/** How long a pass waits for the look for the page of an open agent that has none remembered, in milliseconds: a look is no longer than this, whatever the agent does. */
+const AGENT_PAGE_MILLISECONDS = 500;
+
+/** The agents whose page was looked for in this launch: each is looked for once, found or not. */
+const agentsLookedFor = new Set<string>();
+
+/**
+ * The titles the pages of the launch's open agents show now: the page each remembers, found as the editor lists it, so
+ * a window whose title has not applied yet (a reload leaves the default one) still shows what its agent's page shows. An
+ * open agent whose page is not remembered is looked for once in the launch; none when a page cannot be told, and the pass
+ * closes nothing.
+ */
+function liveAgentTitles(): Promise<string[] | undefined> {
+  return liveTitlesOfAgents(
+    {
+      names: () => windowNames().filter(isOpen),
+      remembered: REMEMBERED_PAGES,
+      findPage: async name => {
+        await pageOf(name, AGENT_PAGE_MILLISECONDS).catch(() => undefined);
+      },
+      lookMilliseconds: AGENT_PAGE_MILLISECONDS,
+      listed: () => listedPagesNow(),
+    },
+    agentsLookedFor,
+  );
 }
 
 /**
@@ -402,6 +426,9 @@ const toldWindows = new Set<string>();
 
 /** A window the close pass already settled once and that stayed, so its close re-asked on a later pass waits no settle: one read, and on. */
 const settledOnce = new Set<string>();
+
+/** Whether the pass that could not tell an open agent's page has told once, so a launch that cannot says so once and not at every row. */
+let unknownTold = false;
 
 /** Whether the launch's inert pass has told once, so a launch that cannot own the display says so once and not at every row. */
 let inertTold = false;
@@ -483,12 +510,31 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
     return;
   }
   const names = windowNames();
+  const seenBefore = new Map(
+    (await step.windows()).map(each => [each.id, each.name]),
+  );
+  const live = await step.liveTitles();
+  if (live === undefined) {
+    if (!unknownTold) {
+      unknownTold = true;
+      process.stderr.write(
+        'acceptance: the display leftover close skipped a pass: the page of an open agent cannot be told, so no window can be told from its own\n',
+      );
+    }
+    return;
+  }
+  // The windows are read again once the live titles are: a window whose title applied between the two reads (a reload
+  // ends with the editor's default title, then the setting's) is judged by the second title, and a window that changed
+  // or came in between is left to the next pass.
   const windows = await step.windows();
   // The launch found the display as it held it before any row ran: a window of the launch, titled or not, is never a row's
   // to close, and only a later pass closes a top-level a row has left since.
   settledWindows ??= new Set(windows.map(each => each.id));
   for (const window of windows) {
     if (!window.managed) {
+      continue;
+    }
+    if (seenBefore.get(window.id) !== window.name) {
       continue;
     }
     // The launch's folder-less windows own the title its window.title setting gives them, and among them the suite's own window,
@@ -500,6 +546,11 @@ async function closeUnownedDisplayWindows(step: DisplayStep): Promise<void> {
       continue;
     }
     if (names.some(name => nameHoldsName(window.name, name))) {
+      continue;
+    }
+    // A window whose agent is live is no leftover, whatever its title says: after a reload it shows the editor's default
+    // title for a while, and its agent's page shows the same.
+    if (live.includes(window.name)) {
       continue;
     }
     if ((await step.pidOf(window.id)) !== editor) {

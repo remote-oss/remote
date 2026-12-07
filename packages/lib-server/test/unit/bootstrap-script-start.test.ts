@@ -26,8 +26,9 @@ import {
   statusAndFacts,
   statusOf,
 } from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
-describe('the POSIX bootstrap script', () => {
+describeHostScriptRuns('the POSIX bootstrap script', () => {
   let host: FakeHost;
   const useHost = installHostHooks(made => {
     host = made;

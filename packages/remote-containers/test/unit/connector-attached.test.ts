@@ -33,6 +33,17 @@ function attachedScene(state: string | undefined, alpine = 1): Scene {
   return scene;
 }
 
+/** Gives `scene` a relay host that has the ipc socket up. */
+function withIpcSocket(scene: Scene): void {
+  scene.relayHostStart = {
+    kind: 'started',
+    host: {
+      variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+      dispose: () => undefined,
+    },
+  };
+}
+
 describe('the connector of an attached container (card containers-163, #2030)', () => {
   it('F-0601 AC-1, AC-12 (c163-connector-ready): a running container is found, set up and connected, trusted, with its id recorded and found again for the recovery picks', async () => {
     const scene = attachedScene('running');
@@ -55,6 +66,39 @@ describe('the connector of an attached container (card containers-163, #2030)', 
         servers: 1,
       },
     );
+  });
+
+  it('F-1002 BR-16 (card containers-181): an attach ignores the helper location: the ipc kind is set up and the system helper is written whatever the user’s value, and nothing says it is not enabled', async () => {
+    const scene = attachedScene('running');
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    withIpcSocket(scene);
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+        scene.helperScripts.length,
+        scene.sink.lines.filter(line =>
+          line.message.includes('credential helper is not enabled'),
+        ),
+      ],
+      [['ipc'], 2, []],
+    );
+  });
+
+  it('F-1002 BR-16 (card containers-181): an attach sets the global helper whatever the user’s location, as for global', async () => {
+    const scene = attachedScene('running');
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    withIpcSocket(scene);
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.personalize();
+    deepStrictEqual(scene.globalScripts.length, 1);
+  });
+
+  it('F-1001 AC-3, AC-4 (card containers-181): an attach runs the Git configuration copy in phase P, as for a dev container', async () => {
+    const scene = attachedScene('running');
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.personalize();
+    deepStrictEqual([scene.hostConfigAsked, scene.copyScripts.length], [1, 2]);
   });
 
   it('F-0601 AC-12, F-0602 BR-4 (c163-connector-server): the server is installed for the merged remote user with no volume, the extensions once for each user and the preview line always; the container keeps no label, mount or volume', async () => {
@@ -282,7 +326,7 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     );
   });
 
-  it('F-0602 AC-11, F-0417 AC-14 (c163-connector-hook-failed): a blocking command that fails ends the connect without a server, and the window’s connection leaves the shutdown helper', async () => {
+  it('F-0602 AC-11, F-0417 AC-14, BR-9 (c163-connector-hook-failed): a blocking command that fails ends the connect without a server, and the window’s connection, which told its container, says it failed and does not leave', async () => {
     const scene = attachedScene('running');
     scene.blockingResult = {
       kind: 'lifecycleFailed',
@@ -299,7 +343,22 @@ describe('the connector of an attached container (card containers-163, #2030)', 
         scene.lifecycleRuns.includes('server start'),
         scene.shutdownSent.map(request => request.type),
       ],
-      [false, false, ['register', 'container', 'leave']],
+      [false, false, ['register', 'container', 'failed']],
+    );
+  });
+
+  it('F-0415 AC-28 (c163-connector-post-start): the attached path adopts with the post-start stage its merged configuration sets, so neither command is no stage and a postStartCommands is one', async () => {
+    const none = attachedScene('running');
+    await none.connector.connect(inputOf(PAYLOAD));
+    const some = attachedScene('running');
+    some.setUpResult = {
+      kind: 'setUp',
+      mergedConfiguration: {postStartCommands: ['x']},
+    };
+    await some.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [none.adoptedStages, some.adoptedStages],
+      [[false], [true]],
     );
   });
 });

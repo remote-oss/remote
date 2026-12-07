@@ -21,7 +21,7 @@ export class MemoryFiles implements EventFiles {
   /** The names of the files directly in `inFolder`. */
   names(inFolder: string): string[] {
     return [...this.files.keys()]
-      .filter(file => path.dirname(file) === inFolder)
+      .filter(file => path.dirname(file) === path.normalize(inFolder))
       .map(file => path.basename(file));
   }
 

@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {reopenHandlersOf} from '../../src/open/reopen.ts';
 import {type RebuildOptions} from '../../src/open/rebuild-intent.ts';
@@ -79,6 +80,9 @@ const READING = [
   'info: Reading configuration',
   'info: Reading configuration: 0 ms',
 ];
+
+/** What the log says when the progress of the checks closes, with the fake clock that never moves. */
+const CHECKS_TOOK = 'info: the checks before the reload took 0 ms';
 
 /** The host path the dev-container authority of the first open command names. */
 function hostPathOpened(state: Setup): string | undefined {
@@ -324,7 +328,7 @@ describe('Reopen in Container', () => {
       ),
       {
         confirms: [
-          "The workspace could fail to open in a container: Folder '/w/sibling' is not a subfolder of shared root folder '/w/p'.",
+          `The workspace could fail to open in a container: Folder '${path.resolve('/w/sibling')}' is not a subfolder of shared root folder '${path.join('/w/p')}'.`,
         ],
         opened: ['vscode.openFolder'],
         checked: true,
@@ -543,7 +547,7 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0410 AC-13, F-0414 AC-9: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
+  it('F-0410 AC-13: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
     const state = setup();
     state.readQueue = [{kind: 'configurationFailed', message: 'no image'}];
     await reopened(state);
@@ -713,6 +717,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'info: no dev container configuration in /w/p',
           'info: Reading configuration: 0 ms',
+          CHECKS_TOOK,
           'info: Reopen in Container found no configuration in /w/p',
         ],
       ],
@@ -809,6 +814,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'warn: the merged configuration could not be read (buildFailed: no build); the configuration is read without it',
           'warn: the configuration could not be read: buildFailed: no build',
+          CHECKS_TOOK,
           'info: Reading configuration: 0 ms',
         ],
         1,
@@ -824,21 +830,16 @@ describe('Reopen in Container', () => {
       'info: Reading configuration',
       'warn: the merged configuration could not be read (noResult); the configuration is read without it',
       'warn: the configuration could not be read: noResult',
+      CHECKS_TOOK,
       'info: Reading configuration: 0 ms',
     ]);
   });
 
-  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step', async () => {
+  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step and the time the checks took', async () => {
     const state = setup();
     state.read = {kind: 'cancelled'};
     const {lines} = await reopened(state);
-    deepStrictEqual(
-      [state.commands, lines],
-      [
-        [],
-        ['info: Reading configuration', 'info: Reading configuration: 0 ms'],
-      ],
-    );
+    deepStrictEqual([state.commands, lines], [[], [...READING, CHECKS_TOOK]]);
   });
 
   it('F-0401 BR-1: an editor that refuses the open is logged with its reason', async () => {
@@ -848,6 +849,7 @@ describe('Reopen in Container', () => {
     deepStrictEqual(lines, [
       'info: Reading configuration',
       'info: Reading configuration: 0 ms',
+      CHECKS_TOOK,
       'warn: Reopen in Container was refused: x',
     ]);
   });
@@ -909,7 +911,11 @@ describe('Reopen in Container', () => {
         [
           [
             authority.slice('dev-container+'.length),
-            {removeExistingContainer: true, buildNoCache: false},
+            {
+              removeExistingContainer: true,
+              buildNoCache: false,
+              hostId: 'host',
+            },
           ],
         ],
         [
@@ -963,8 +969,22 @@ describe('Reopen in Container', () => {
       seen.push([state.commands, lines]);
     }
     deepStrictEqual(seen, [
-      [[], [...READING, 'warn: the rebuild intent could not be stored: disk']],
-      [[], [...READING, 'warn: the rebuild intent could not be stored: gone']],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: disk',
+        ],
+      ],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: gone',
+        ],
+      ],
     ]);
   });
 

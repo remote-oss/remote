@@ -67,6 +67,13 @@ describe('package-extensions', () => {
     ]);
   });
 
+  it('passes over a built folder whose manifest names no main, such as a service bundle', () => {
+    workspace.write('packages/remote-b/dist/proxy.js', '');
+    deepStrictEqual(packageExtensions(workspace.root, [], recordingVsce), [
+      `remote-a: ${path.join('dist', 'remote-ssh-1.2.3.vsix')}`,
+    ]);
+  });
+
   it('lists the files, then packages to the root dist folder', () => {
     packageExtensions(workspace.root, [], recordingVsce);
     deepStrictEqual(calls, [
