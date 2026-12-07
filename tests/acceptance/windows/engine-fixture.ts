@@ -3,7 +3,7 @@
  * launch's Docker configuration, the engine settings in the user settings file, and the view's two outcomes.
  */
 
-import {execFile} from 'node:child_process';
+import {type ChildProcess, execFile, spawn} from 'node:child_process';
 import * as network from 'node:net';
 import {
   chmodSync,
@@ -170,6 +170,38 @@ function clientOf(engine: {
   };
 }
 
+/** Resolves when `child` ends with status 0, and rejects naming `step` when it ends otherwise. */
+function endedWell(child: ChildProcess, step: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', code => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`docker ${step} ended with ${String(code)}`));
+      }
+    });
+  });
+}
+
+/** Pipes `docker save` of `image` run in `reading` into `docker load` run in `writing`, with no shell between them: a `PATH` of the platform's own form stays out of any command line. */
+async function imageCopied(
+  image: string,
+  reading: NodeJS.ProcessEnv,
+  writing: NodeJS.ProcessEnv,
+): Promise<void> {
+  const save = spawn('docker', ['save', image], {
+    env: reading,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const load = spawn('docker', ['load'], {
+    env: writing,
+    stdio: ['pipe', 'ignore', 'inherit'],
+  });
+  save.stdout.pipe(load.stdin);
+  await Promise.all([endedWell(save, 'save'), endedWell(load, 'load')]);
+}
+
 /**
  * Gives the daemon that `client` reaches a copy of the run's dev container image under the repository `marker`, and
  * runs the one container that only this daemon holds from it.
@@ -179,18 +211,16 @@ async function holdMarker(
   marker: string,
 ): Promise<void> {
   const image = variable('HARNESS_DEVCONTAINER_IMAGE');
-  const target = Object.entries(client)
-    .map(([key, value]) => `${key}='${value}'`)
-    .join(' ');
   // The image is in the run's own engine: where the run has a DOCKER_HOST that is the one to read it from, and where it
   // has none the launch's own must not be.
+  const source: NodeJS.ProcessEnv = {...process.env};
+  delete source.DOCKER_CONTEXT;
+  delete source.DOCKER_HOST;
   const ownHost = ownEngineEnvironment().DOCKER_HOST;
-  const source =
-    ownHost === undefined ? '-u DOCKER_HOST' : `DOCKER_HOST='${ownHost}'`;
-  await execFileAsync('sh', [
-    '-c',
-    `env -u DOCKER_CONTEXT ${source} docker save '${image}' | env ${target} docker load >/dev/null`,
-  ]);
+  if (ownHost !== undefined) {
+    source.DOCKER_HOST = ownHost;
+  }
+  await imageCopied(image, source, {...process.env, ...client});
   await dockerWith(client, 'tag', image, `${marker}:only`);
   await dockerWith(
     client,
