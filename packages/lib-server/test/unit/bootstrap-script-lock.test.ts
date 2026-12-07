@@ -15,6 +15,8 @@ import {
   mkdtempSync,
   utimesSync,
   readdirSync,
+  rmSync,
+  statSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
@@ -40,8 +42,9 @@ import {
   statusAndFacts,
   statusOf,
 } from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
-describe('the POSIX bootstrap script', () => {
+describeHostScriptRuns('the POSIX bootstrap script', () => {
   let host: FakeHost;
   const useHost = installHostHooks(made => {
     host = made;
@@ -585,6 +588,66 @@ describe('the POSIX bootstrap script', () => {
       const parameters = parametersFor();
       lockInTemporaryFolder(host, parameters);
       deepStrictEqual(statusOf(host, single('install'), parameters), 'Ok');
+    });
+
+    /** Points the script's `lock_path` at a file of the row's own, once the lock functions are sourced. */
+    function lockPathAt(target: string): (script: string) => string {
+      return script => {
+        const anchor = 'leave_if_installed\ntake_lock_or_finish "$COMMIT"\n';
+        const anchorAt = script.indexOf(anchor);
+        if (anchorAt === -1) {
+          throw new Error('the install step holds no lock call to point at');
+        }
+        return `${script.slice(0, anchorAt)}lock_path() {\n  echo '${target}'\n}\n${script.slice(anchorAt)}`;
+      };
+    }
+
+    for (const method of ['flock', 'link'] as const) {
+      it(`F-2408 AC-41: a foreign /tmp lock file holds the install as LockBusy naming it under ${method}, and the file is left as it is`, () => {
+        useHost(['wget', 'flock']);
+        const parameters = parametersFor();
+        lockInTemporaryFolder(host, parameters);
+        parameters.lock.method = method;
+        const statBefore = statSync('/etc/passwd');
+        const block = blockOf(host, single('install'), parameters, {
+          rewriteScript: lockPathAt('/etc/passwd'),
+        });
+        const statAfter = statSync('/etc/passwd');
+        deepStrictEqual(
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.serverFacts.lockPath,
+                statAfter.size === statBefore.size &&
+                  statAfter.mtimeMs === statBefore.mtimeMs,
+              ],
+          ['LockBusy', '/etc/passwd', true],
+        );
+      });
+    }
+
+    it('F-2408 AC-41: a temporary lock file the user owns but cannot write still ends as a write failure naming it', () => {
+      useHost(['wget', 'flock']);
+      const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
+      const lock = path.join(
+        folder,
+        'boot-lock.user.abc1230000000000000000000000000000000000',
+      );
+      writeFileSync(lock, '');
+      chmodSync(lock, 0o444);
+      const parameters = parametersFor();
+      lockInTemporaryFolder(host, parameters);
+      const block = blockOf(host, single('install'), parameters, {
+        rewriteScript: lockPathAt(lock),
+      });
+      rmSync(folder, {recursive: true, force: true});
+      deepStrictEqual(
+        block === 'none'
+          ? block
+          : [block.status, block.serverFacts.writeFailedPath],
+        ['CreateInstallDirFailed', lock],
+      );
     });
 
     it('#668 R1: an install folder that cannot be made is a write failure naming it', () => {
@@ -1138,7 +1201,7 @@ describe('the POSIX bootstrap script', () => {
   });
 });
 
-describe('the descriptor lock, run for real (card #2855)', () => {
+describeHostScriptRuns('the descriptor lock, run for real (card #2855)', () => {
   /** The `lock_descriptor` function of the script, run by `sh` on `body` with descriptor 9 open on a lock file. */
   function lockDescriptorOutput(body: string): string {
     const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
@@ -1200,22 +1263,30 @@ describe('what a lock-holding script leaves running (F-2408 BR-4, card #2855)', 
       [true, true],
     );
   });
-
-  it('F-2408 BR-4: in a real sh, a child left running by a script that holds descriptor 9 leaves the lock free once the shell exits when it closed the descriptor, and held when it did not', function () {
-    if (spawnSync('sh', ['-c', 'command -v flock']).status !== 0) {
-      this.skip();
-    }
-    const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
-    function outcome(closing: string): string {
-      const file = path.join(folder, `held${closing === '' ? 'open' : 'shut'}`);
-      const script = `exec 9>>'${file}'; flock -n 9; sleep 3 ${closing} </dev/null >/dev/null 2>&1 &`;
-      spawnSync('/bin/sh', ['-c', script]);
-      const probe = spawnSync('sh', [
-        '-c',
-        `exec 7>>'${file}'; flock -n 7 && echo free || echo busy`,
-      ]);
-      return probe.stdout.toString().trim();
-    }
-    deepStrictEqual([outcome('9>&-'), outcome('')], ['free', 'busy']);
-  });
 });
+
+describeHostScriptRuns(
+  'what a lock-holding script leaves running (F-2408 BR-4, card #2855)',
+  () => {
+    it('F-2408 BR-4: in a real sh, a child left running by a script that holds descriptor 9 leaves the lock free once the shell exits when it closed the descriptor, and held when it did not', function () {
+      if (spawnSync('sh', ['-c', 'command -v flock']).status !== 0) {
+        this.skip();
+      }
+      const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
+      function outcome(closing: string): string {
+        const file = path.join(
+          folder,
+          `held${closing === '' ? 'open' : 'shut'}`,
+        );
+        const script = `exec 9>>'${file}'; flock -n 9; sleep 3 ${closing} </dev/null >/dev/null 2>&1 &`;
+        spawnSync('/bin/sh', ['-c', script]);
+        const probe = spawnSync('sh', [
+          '-c',
+          `exec 7>>'${file}'; flock -n 7 && echo free || echo busy`,
+        ]);
+        return probe.stdout.toString().trim();
+      }
+      deepStrictEqual([outcome('9>&-'), outcome('')], ['free', 'busy']);
+    });
+  },
+);

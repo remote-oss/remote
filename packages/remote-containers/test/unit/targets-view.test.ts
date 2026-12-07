@@ -328,6 +328,8 @@ function connectionOf(scene: Scene, containerId: string): HeldConnection {
     hostPath: FOLDER,
     remoteWorkspaceFolder: '/workspaces/proj',
     engine: engineOf(scene, 'held'),
+    shell: engineOf(scene, 'held'),
+    remoteUser: 'vscode',
     configFile: `${FOLDER}/.devcontainer/devcontainer.json`,
     created: false,
   };

@@ -1,6 +1,6 @@
 """Case rules: the package's own decisions on one case's difference from the reference's recording, kept in the
 package's rules.json (CASE_RULES) beside the shared runner; a runner sync keeps them (sync_runner.py). Each entry names
-its case and why, in one of two forms:
+its case and why, in one of three forms:
 
   equivalent   {"case", "rule": "equivalent", "path", "reference", "ours", "why"}
                Before the comparison: where the case's expect holds exactly `reference` at `path` and the run observed
@@ -11,6 +11,9 @@ its case and why, in one of two forms:
                the failure holds exactly one dialog, whose message or detail contains `dialog` with the run's ${NAME}
                values filled in, passes with `alternative: <verdict>`; its later steps are not compared. Any other
                failure, step or dialog is still a fail.
+  reference-only {"case", "rule": "reference-only", "why"}
+               The case is the reference's only: it does not run, and its result is not-applicable with the reason
+               "reference-only: <why>", never a pass. It takes no other rule.
 
 `why` must point to something a reader can open: an acceptance criterion (a feature id and its AC number), a ruling id,
 a comment id or a decisions commit; a date alone names none. CASE_RULES with an entry without one, or of any other
@@ -24,6 +27,15 @@ the wait right after a `button` step, a state whose only dialog has exactly `mes
 and a button `answer`, gets that button pressed (driver.py); the case's result records each answer. The window's URL
 handler must be the runner's recording shim, or the case stops as a setup error. Malformed, or with a link the
 identity does not list, it stops the run as CASE_RULES do.
+
+HOST_KEY_PROMPT, {"box": {"placeholder", "message"}, "pick": {"title", "placeholder"}, "yes", "escape", "why"}, is the
+package's answer where the reference asks its host-key question in an input box (`box`, as the expect holds it) and the
+package asks it in a pick (`pick`, the run's ${SSH_HOST} and ${SSH_TARGET_FINGERPRINT} in its title) whose only items
+are `yes` and `escape`. While that pick shows for the run's own host and fingerprint, a `type: "yes"` step followed by
+`key: Enter` chooses `yes`, and a `key: Escape` step chooses `escape` (driver.py); the case's result records each
+answer with its step. Where an observation's expect holds exactly that box and the run observed exactly that pick, with
+nothing else different, the pick reads as the box; the result records each. Malformed, it stops the run as CASE_RULES
+do.
 """
 import copy
 import json
@@ -32,7 +44,7 @@ import re
 
 import caselib
 
-FORMS = {"equivalent": ("path", "reference", "ours"), "alternative": ("step", "dialog", "verdict")}
+FORMS = {"equivalent": ("path", "reference", "ours"), "alternative": ("step", "dialog", "verdict"), "reference-only": ()}
 COMMON = ("case", "rule", "why")
 # an acceptance criterion ("F-nnnn AC-n", "F-nnnn.AC-n"), a ruling id ("R-n"), a comment id ("issuecomment-n", or
 # "comment n" with six or more digits) or a decisions commit ("decisions <hex>", seven or more hex digits)
@@ -63,6 +75,9 @@ def load(path=MISSING):
     errors = [f"CASE_RULES[{i}]: {e}" for i, entry in enumerate(entries) for e in entry_errors(entry)]
     keys = [key(e) for e in entries if not entry_errors(e)]
     errors += [f"CASE_RULES: {k} is given twice" for k in sorted({k for k in keys if keys.count(k) > 1})]
+    only = {e["case"] for e in entries if not entry_errors(e) and e["rule"] == "reference-only"}
+    errors += [f"CASE_RULES: {c} is reference-only and takes no other rule" for c in sorted(only)
+               if sum(1 for e in entries if not entry_errors(e) and e["case"] == c) > 1]
     if errors:
         raise ValueError(f"{path}: " + "; ".join(errors))
     return entries
@@ -89,6 +104,88 @@ def link_prompt(path=MISSING, identity=MISSING):
     if errs:
         raise ValueError(f"{path}: LINK_PROMPT: " + "; ".join(errs))
     return prompt
+
+
+def host_key_prompt(path=MISSING):
+    """HOST_KEY_PROMPT of `path` (rules_path() by default), checked, or None when there is none. ValueError names what
+    is malformed."""
+    path = rules_path() if path is MISSING else path
+    if not path or not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        prompt = json.load(f).get("HOST_KEY_PROMPT")
+    if prompt is None:
+        return None
+    errs = host_key_prompt_errors(prompt)
+    if errs:
+        raise ValueError(f"{path}: HOST_KEY_PROMPT: " + "; ".join(errs))
+    return prompt
+
+
+def host_key_prompt_errors(prompt):
+    """Why HOST_KEY_PROMPT is malformed, as a list (empty when it is fine)."""
+    if not isinstance(prompt, dict):
+        return ["it is a mapping of box, pick, yes, escape and why"]
+    keys, parts = ("box", "pick", "yes", "escape", "why"), {"box": ("placeholder", "message"), "pick": ("title", "placeholder")}
+    errs = [f"{k} is missing" for k in keys if k not in prompt] + [f"{k} is not one of its fields" for k in prompt if k not in keys]
+    for name, fields in parts.items():
+        part = prompt.get(name)
+        if name not in prompt:
+            continue
+        if not isinstance(part, dict):
+            errs.append(f"{name} is a mapping of {' and '.join(fields)}")
+            continue
+        errs += [f"{name}.{k} is missing" for k in fields if k not in part]
+        errs += [f"{name}.{k} is not one of its fields" for k in part if k not in fields]
+        errs += [f"{name}.{k} must be a text" for k in fields if k in part and (not isinstance(part[k], str) or not part[k])]
+    title = (prompt.get("pick") or {}).get("title") if isinstance(prompt.get("pick"), dict) else None
+    if isinstance(title, str) and not all(n in title for n in ("${SSH_HOST}", "${SSH_TARGET_FINGERPRINT}")):
+        errs.append("pick.title must name the run's own host and fingerprint (${SSH_HOST}, ${SSH_TARGET_FINGERPRINT})")
+    box = (prompt.get("box") or {}).get("placeholder") if isinstance(prompt.get("box"), dict) else None
+    if isinstance(box, str) and "${SSH_TARGET_FINGERPRINT}" not in box:
+        errs.append("box.placeholder must name the run's own fingerprint (${SSH_TARGET_FINGERPRINT})")
+    errs += [f"{k} must be a text" for k in ("yes", "escape") if k in prompt and (not isinstance(prompt[k], str) or not prompt[k])]
+    if isinstance(prompt.get("yes"), str) and prompt.get("yes") == prompt.get("escape"):
+        errs.append("yes and escape are the same item")
+    if "why" in prompt and (not isinstance(prompt["why"], str) or not WHY.search(prompt["why"])):
+        errs.append(WHY_NAMES)
+    return errs
+
+
+def is_host_key_pick(prompt, quickpick, title):
+    """Whether `quickpick` (an observation's or the screen's) is the package's host-key pick with `title`: exactly the
+    title and placeholder, no message, and `yes` and `escape` as its only items, with nothing else on them."""
+    items = quickpick.get("items")
+    return quickpick.get("title") == title and quickpick.get("placeholder") == prompt["pick"]["placeholder"] and \
+        not quickpick.get("message") and isinstance(items, list) and \
+        [i.get("label") if isinstance(i, dict) else None for i in items] == [prompt["yes"], prompt["escape"]] and \
+        all(not v for i in items for k, v in i.items() if k != "label")
+
+
+def host_key_boxes(prompt, expect, observed):
+    """`observed` with each host-key pick read as the reference's box (a copy when one is), and a record of each: an
+    observation whose expect holds exactly HOST_KEY_PROMPT's box and whose run observed exactly its pick, with the
+    pick's title as normalized (${SSH_HOST}, ${SSH_TARGET_FINGERPRINT}) and every other field the same."""
+    done = []
+    if not prompt or not isinstance(expect, dict) or not isinstance(observed, dict):
+        return observed, done
+    differ = ("title", "placeholder", "message", "items")
+    for oid, exp in expect.items():
+        box = exp.get("quickpick") if isinstance(exp, dict) else None
+        ours = observed[oid].get("quickpick") if isinstance(observed.get(oid), dict) else None
+        if not isinstance(box, dict) or not isinstance(ours, dict):
+            continue
+        if box.get("title") is not None or box.get("placeholder") != prompt["box"]["placeholder"] or \
+                box.get("message") != prompt["box"]["message"] or box.get("items") != []:
+            continue
+        if not is_host_key_pick(prompt, ours, prompt["pick"]["title"]) or \
+                {k: v for k, v in box.items() if k not in differ} != {k: v for k, v in ours.items() if k not in differ}:
+            continue
+        if not done:
+            observed = copy.deepcopy(observed)
+        observed[oid]["quickpick"] = copy.deepcopy(box)
+        done.append({"observe": oid, "why": prompt["why"]})
+    return observed, done
 
 
 def run_identity():
@@ -127,7 +224,9 @@ def link_prompt_errors(prompt):
 
 
 def check(path=MISSING, identity=MISSING):
-    """CASE_RULES and LINK_PROMPT of `path`, both checked: (rules, prompt). ValueError as load() and link_prompt()."""
+    """CASE_RULES and LINK_PROMPT of `path`, both checked, (rules, prompt), once HOST_KEY_PROMPT is checked too.
+    ValueError as load(), link_prompt() and host_key_prompt()."""
+    host_key_prompt(path)
     return load(path), link_prompt(path, identity)
 
 
@@ -137,15 +236,17 @@ def entry_errors(entry):
         return ["a rule is a mapping"]
     form = entry.get("rule")
     if form not in FORMS:
-        return [f"rule is {form!r}, not equivalent or alternative"]
+        return [f"rule is {form!r}, not equivalent, alternative or reference-only"]
     errs = [f"{k} is missing" for k in COMMON + FORMS[form] if k not in entry]
-    errs += [f"{k} is not a field of an {form} rule" for k in entry if k not in COMMON + FORMS[form]]
+    errs += [f"{k} is not a field of {'an' if form[0] in 'ae' else 'a'} {form} rule" for k in entry if k not in COMMON + FORMS[form]]
     if not isinstance(entry.get("case"), str) or not entry.get("case"):
         errs.append("case must name the case's id")
     why = entry.get("why")
     if not isinstance(why, str) or not WHY.search(why):
         errs.append(WHY_NAMES)
-    if form == "equivalent":
+    if form == "reference-only":
+        pass
+    elif form == "equivalent":
         if not isinstance(entry.get("path"), str) or path_keys(entry["path"]) is None:
             errs.append("path must be a difference line's path, /<observe id>/<key>... ([n] for a list's item)")
         elif "reference" in entry and "ours" in entry and entry["reference"] == entry["ours"]:
@@ -159,6 +260,8 @@ def entry_errors(entry):
 
 def key(entry):
     """An entry's name in a result and in the summary: its case, its form and where it applies."""
+    if entry["rule"] == "reference-only":
+        return f"{entry['case']} reference-only"
     where = entry["path"] if entry["rule"] == "equivalent" else f"step {entry['step']}"
     return f"{entry['case']} {entry['rule']} {where}"
 
@@ -197,6 +300,11 @@ def in_display_language(case):
 def for_case(rules, case):
     """The rules that name this case, in their file's order; none for a case run in another display language."""
     return [r for r in rules if r["case"] == case.get("id")] if in_display_language(case) else []
+
+
+def reference_only(rules, case):
+    """The reference-only rule that names this case, or None; in any display language, as it is about the case."""
+    return next((r for r in rules if r["rule"] == "reference-only" and r["case"] == case.get("id")), None)
 
 
 def applied_record(entry):

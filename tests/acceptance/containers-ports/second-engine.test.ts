@@ -64,6 +64,14 @@ describe('the ports of a dev container on an engine of its own namespace (card t
       await engineSettingsAre(saved, {'docker.host': second.address});
       window = await openFolderWindow(folder);
       await reopenInContainer(window);
+      // Core forwards a port it detects while this forward is still opening as a second row of the same port.
+      await showPorts(window);
+      await rowsWhen(window, shown =>
+        shown.some(
+          each =>
+            each.port === String(forwarded) && each.origin === 'Dev Containers',
+        ),
+      );
       const [found = ''] = (
         await dockerWith(
           engine,
@@ -94,7 +102,6 @@ describe('the ports of a dev container on an engine of its own namespace (card t
         () => false,
       );
       const open = window;
-      await showPorts(window);
       const rows = await rowsWhen(window, shown => shown.length > 0);
       const observed = {
         answersHere,

@@ -51,6 +51,7 @@ Fixtures are never shipped as tarballs: you build them from their definitions (`
 | `ENCODE_IDENTITY`, `ENCODE_RULES` | the package's identity file and encode rules; default: `identity.yaml` and `rules.json` beside the suite, else this runner's own (the monorepo keeps them in `tests/conformance/packages/<package>/`) |
 | `ENCODE_WAIT_SCALE` | every case wait times this factor; default: `runner.wait_scale` in the identity file, else 1 |
 | `ENCODE_VSIX_DIR` | fixture extensions a case adds by package name (default `$CONFORMANCE_WORK/vsix`); `memfs-sample.vsix` is VS Code's MIT file system provider sample (`fsprovider-sample` in microsoft/vscode-extension-samples), packaged with `vsce` |
+| `ENCODE_LANGPACK_DIR` | where a case's display-language pack is downloaded once and checked (default `~/.cache/encode-langpacks`): `locale: de` is the German pack `ms-ceintl.vscode-language-pack-de` 1.131.0 from Open VSX, pinned by sha256 (MIT, the vscode-loc repository). No German pack exists for 1.132 to 1.139, so core strings newer than 1.131 stay English. The CLI that installs it is `ENCODE_CODE_CLI` |
 
 Each window gets a private, empty `<slot>/tmp` as `TMPDIR` and its own `XDG_CONFIG_HOME` under the slot, so pickers
 over the home and temp folders list what the recordings list. Provisioning never keeps the editor's
@@ -99,6 +100,12 @@ ENCODE_EXTENSION=/path/to/your-extension.vsix bin/conformance run --feature F-02
   `extensions: [under-test]`; provisioning installs `ENCODE_EXTENSION` there, by id, into a fresh profile for every
   case. Fixture extensions a case adds by package name are looked up in `ENCODE_VSIX_DIR` (default
   `$CONFORMANCE_WORK/vsix`).
+- **Its companions.** `ENCODE_COMPANIONS` lists what an SSH window needs besides your build (ids or packages), and
+  `ENCODE_COMPANION_IDS` their ids, space-separated, in the suite's companion order: the n-th is `${COMPANION_<n>_ID}`
+  in the `extension` steps and the normalized observations. A profile with `extensions: [under-test-alone]` installs
+  your build by itself and uninstalls whatever its install brought along.
+- **Extension steps install from the editor's gallery.** `extension: {install: ...}` installs the way a user does in
+  the Extensions view, so the editor's gallery has to serve that id; no version is pinned here.
 - **Its identity.** Set `reimplementation.extension_id` in `encode/identity.yaml` to your build's id, and
   `reimplementation.display_name` to its display name. Observations are normalized before the comparison: the id
   becomes `${EXT_ID}`, the display name in notification sources `${EXT_NAME}`, and the editor's product name in window

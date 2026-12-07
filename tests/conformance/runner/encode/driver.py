@@ -4,14 +4,17 @@ observations, and Docker queries against the run's PRIVATE daemon.
 Nothing here opens its own CDP or WebSocket connection: every UI interaction goes through the `lab` command.
 Docker is only ever asked for state, labels and mounts (never command lines, never exec into anything).
 """
+import base64
 import json
 import signal
 import os
+import re
 import shlex
 import subprocess
 import time
 
 import caselib
+import caserules
 import normalize
 import redact
 
@@ -22,10 +25,10 @@ BASE_ENV = {k: v for k, v in os.environ.items()
 
 STATE_WHATS = ("title", "dialogs", "notifications", "statusbar", "contextmenu", "banner", "editors", "welcome",
                "sidebar")
-SIMPLE_WHATS = STATE_WHATS + ("quickpick", "notification_center", "windows", "files", "opened_urls")
+SIMPLE_WHATS = STATE_WHATS + ("quickpick", "notification_center", "windows", "files", "opened_urls", "wsl_distros", "askpass_calls", "apple_containers")
 DICT_WHATS = ("view", "hover", "docker", "panel", "statusbar", "contextmenu", "suggest", "hovertext", "markers", "tokens", "folds", "outline",
               "breadcrumbs", "target_files", "user_settings", "notification_order", "target_logins",
-              "client_listeners", "settings_editor")
+              "client_listeners", "settings_editor", "extension_page", "file_text", "walkthrough", "logs", "codelens")
 TARGET_FILES_INTERVAL = 2   # seconds between the two reads of a target_files observation (the case may say 1 to 30)
 # Editor observations (lab verbs of the same name, remote-ssh-edit 2026-10-02): the payload keys kept from the verb's
 # JSON output. Expectation key: <kind>:<file or "active">[@line[:col]].
@@ -37,6 +40,7 @@ EDITOR_PAYLOAD = {
     "folds": ("items",),
     "outline": ("items",),
     "breadcrumbs": ("items",),
+    "codelens": ("items",),   # F-0810 AC-38: each lens's line and texts
 }
 # Arguments of an editor observation that the recorder reads itself and never hands to the lab verb (2026-10-03):
 # `timeout`, the seconds the verb may take (default EDITOR_TIMEOUT); `fields`, for suggest, the item fields kept
@@ -77,6 +81,7 @@ class Docker:
 
     def __init__(self, docker_host, remote=None):
         self.docker_host, self.remote = docker_host, remote
+        self.started = {}   # kit #511: container id -> State.StartedAt at the previous docker observation of the run
 
     def run(self, args, check=False, timeout=180):
         p = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout,
@@ -85,8 +90,11 @@ class Docker:
             raise RuntimeError(f"docker {' '.join(args[:3])} failed: {p.stderr.strip()[:300]}")
         return p
 
-    def containers(self, ids=False):
-        """State, labels and mounts of every container (with ids=True also its id, for `bind`)."""
+    def containers(self, ids=False, restarts=False):
+        """State, labels and mounts of every container (with ids=True also its id, for `bind`). restarts=True (kit #511,
+        F-0705 AC-32): also `restarted`, whether the container started again since the previous docker observation of
+        the run (State.StartedAt by container id): true or false, null for a container no earlier observation saw.
+        Every call remembers the start times, so the previous observation need not have asked for restarts."""
         want_ids = ids
         ids = self.run(["ps", "-aq", "--no-trunc"]).stdout.split()
         if not ids:
@@ -107,6 +115,11 @@ class Docker:
                         "labels": (c.get("Config") or {}).get("Labels") or {}, "mounts": mounts})
             if want_ids:
                 out[-1]["id"] = c.get("Id")
+            started = (c.get("State") or {}).get("StartedAt")
+            if restarts:
+                prev = self.started.get(c.get("Id"))
+                out[-1]["restarted"] = None if prev is None else prev != started
+            self.started[c.get("Id")] = started
         return out
 
     def volumes(self, containers=None):
@@ -173,6 +186,70 @@ def screen_only(st):
     return st
 
 
+def jsonc_to_json(text):
+    """JSON with comments (// and /* */) and trailing commas, as VS Code writes devcontainer.json and settings.json,
+    turned into plain JSON. Strings are kept as they are."""
+    out, i, n, in_str = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                in_str = False
+            i += 1
+        elif c == '"':
+            in_str = True
+            out.append(c)
+            i += 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            out.append(c)
+            i += 1
+    # trailing commas, outside strings only: a comma whose next non-space character closes an object or array
+    s, res, in_str, k = "".join(out), [], False, 0
+    while k < len(s):
+        c = s[k]
+        if in_str:
+            res.append(c)
+            if c == "\\" and k + 1 < len(s):
+                res.append(s[k + 1])
+                k += 2
+                continue
+            in_str = c != '"'
+        elif c == '"':
+            in_str = True
+            res.append(c)
+        elif c == "," and s[k + 1:].lstrip()[:1] in ("}", "]"):
+            pass
+        else:
+            res.append(c)
+        k += 1
+    return "".join(res)
+
+
+def json_pointer(doc, ptr):
+    """The value at an RFC 6901 pointer ("" is the whole document), or {"absent": true}."""
+    cur = doc
+    for part in ptr.split("/")[1:] if ptr else []:
+        part = part.replace("~1", "/").replace("~0", "~")
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+            cur = cur[int(part)]
+        else:
+            return {"absent": True}
+    return {"value": cur}
+
+
 class Session:
     """One run's view of its slot: lab calls, waits, observations."""
 
@@ -180,9 +257,13 @@ class Session:
         self.slot, self.host, self.ph, self.docker = slot, host, ph, docker
         self.run_target = run_target   # "<alias>:<case folder>": the run's narrower R-63 rule (fixture.window_start: local)
         self.exact = False             # cmd matches the exact palette title only (LAB_CMD_EXACT; window: {close})
+        self.row_expect = None         # kit #475: the checked row a row verb must still resolve to (LAB_ROW_EXPECT)
         self.known_names = set(known_names)
         self.target_files = None   # the run's `sshtarget files` on its per-case target (record sets it), else None
         self.target_logins = None  # the run's `sshtarget logins` on its per-case target (record sets it), else None
+        self.wsl_states = None     # the run's `wsldistro states` on its Windows host (record sets it), else None
+        self.apple_containers = None   # kit #481: the run's Apple containers on its macOS window host (record sets it)
+        self.askpass_calls = None  # the calls of the case's user askpass program (fixture.user_askpass; record sets it)
         self.logins_seen = None    # the target's accepted logins at the case's start, then at the last target_logins
         self.user_settings = None  # the run's reader of its slot profile's settings.json (record sets it), else None
         self.client_listeners = None   # the run's reader of its window's listeners (record sets it), else None
@@ -191,6 +272,8 @@ class Session:
         self.link_armed = False    # whether this wait may answer it: only the wait right after a button step (record)
         self.url_handler_error = None   # why the window's URL handler is not the recording shim, else None (record sets it)
         self.link_answers = []     # each link prompt answered: {url, answer, why} (answer_link_prompt)
+        self.host_key_prompt = None   # the package's host-key pick (caserules.host_key_prompt; record sets it), else None
+        self.host_key_answers = []    # each host-key answer: {step, said, answer, why} (answer_host_key)
         self.urls_start = 0        # how many URLs the slot's log held when the case began (mark_urls); older ones are not its
         self.window = None
         self.log = log or (lambda *_: None)
@@ -205,6 +288,8 @@ class Session:
             env["LAB_RUN_TARGET"] = self.run_target
         if self.exact:
             env["LAB_CMD_EXACT"] = "1"
+        if self.row_expect:
+            env["LAB_ROW_EXPECT"] = self.row_expect
         t0 = time.time()
         try:
             p = subprocess.run([caselib.LAB, *map(str, args)], capture_output=True, text=True, env=env, timeout=timeout,
@@ -307,6 +392,27 @@ class Session:
         self.link_answers.append({"url": d["detail"], "answer": p["answer"], "why": p["why"],
                                   **({} if res.get("ok") else {"error": str(res.get("error"))[:300]})})
         return {"answered": bool(res.get("ok"))}
+
+    def host_key_pick_shown(self):
+        """Whether the screen shows the package's host-key pick (HOST_KEY_PROMPT) for the run's own host and
+        fingerprint: its exact title with them filled in, its placeholder, and its two answers as the only items."""
+        p = self.host_key_prompt
+        q = (self.state() or {}).get("quickInput") or {}
+        if not p or not q.get("visible"):
+            return False
+        title = caselib.subst(p["pick"]["title"], self.ph)
+        if q.get("title") != title:   # before reading the items: most quick inputs are not the pick
+            return False
+        items = self.lab("items", "400", timeout=120)
+        return bool(items.get("ok")) and caserules.is_host_key_pick(p, dict(q, items=items.get("items")), title)
+
+    def answer_host_key(self, step, said, answer):
+        """Chooses `answer` on the host-key pick for what the case's step `said` to the reference's box, and records
+        it."""
+        res = self.act("pick", answer)
+        self.host_key_answers.append({"step": step, "said": said, "answer": answer, "why": self.host_key_prompt["why"],
+                                      **({} if res.get("ok") else {"error": str(res.get("error"))[:300]})})
+        return res
 
     def _lab_env(self):
         env = dict(BASE_ENV, LAB_SLOT=str(self.slot), LAB_JSON="1")
@@ -411,7 +517,13 @@ class Session:
         st = self.state() or {}
         out = {}
         for w in what:
-            if isinstance(w, str):
+            if w == "askpass_calls":   # F-2309: the user askpass program's calls (kinds and display variables only)
+                out[w] = self.askpass_calls() if self.askpass_calls else {"error": "askpass_calls needs fixture.user_askpass"}
+            elif w == "apple_containers":   # kit #481: the run's Apple containers (name, state, image), others counted
+                out[w] = self.apple_containers() if self.apple_containers else {"error": "apple_containers needs a profile with host_services apple-container"}
+            elif w == "wsl_distros":   # remote-wsl, 2026-12-03: the run's own distros by environment id, state and default
+                out[w] = self.wsl_states() if self.wsl_states else {"error": "wsl_distros needs a wsl profile"}
+            elif isinstance(w, str):
                 out[w] = self._observe_simple(w, st)
             else:
                 (kind, arg), = w.items()
@@ -423,7 +535,8 @@ class Session:
                     h = self.lab("hover", arg["view"], arg["row"], timeout=60)
                     out[f"hover:{arg['view']}/{arg['row']}"] = h.get("hovers", []) if h.get("ok") else {"error": h.get("error")}
                 elif kind == "docker":
-                    out["docker"] = self._observe_docker(arg)
+                    got = self._observe_docker(arg)   # kit #491: docker entries of different kinds merge into one result
+                    out["docker"] = {**out["docker"], **got} if isinstance(out.get("docker"), dict) and isinstance(got, dict) else got
                 # {contextmenu: {labels: [...]}} keeps only the named rows (plain label text) of each open menu, in menu
                 # order: VS Code core adds gallery-dependent rows a reimplementation not installed from a gallery lacks
                 # (remote-ssh-edit, F-4002 review). Generic, so the public runner replays such cases too.
@@ -436,23 +549,47 @@ class Session:
                 elif kind == "panel":   # R-49: the panel part, its tabs, terminals and Output channel; never their text
                     out["panel"] = self._observe_panel()
                 elif kind == "user_settings":   # athena on kit #227 (item 3): the named keys of settings.json only
-                    out["user_settings"] = self.user_settings(arg["keys"]) if self.user_settings else \
+                    scope = arg.get("scope", "user")
+                    out["user_settings" + ("" if scope == "user" else f":{scope}")] = \
+                        (self.user_settings(arg["keys"]) if scope == "user" else self.user_settings(arg["keys"], scope)) \
+                        if self.user_settings else \
                         {"error": "user_settings needs the run's profile"}
                 elif kind == "target_files":
                     out[f"target_files:{arg['path']}"] = self._observe_target_files(arg)
                 elif kind == "target_logins":
                     out["target_logins"] = self._observe_target_logins()
+                elif kind == "file_text":   # what a file of the case folder holds
+                    # the whole text and chosen values of one file can sit side by side in one observation
+                    out[f"file_text:{arg['path']}" + (":values" if "pointers" in arg else "")] = self._observe_file_text(arg)
+                elif kind == "logs":   # the window's log files, names and emptiness
+                    where = f"output:{arg['output_channel']}" if "output_channel" in arg else arg.get('folder', arg.get('file'))
+                    out[f"logs:{where}"] = self._observe_logs(arg)
                 elif kind == "client_listeners":   # kit #289, K2: the window's listeners, addresses, ports and holder names
                     out["client_listeners"] = self.client_listeners(arg.get("holder"), arg.get("address")) \
                         if self.client_listeners else \
                         {"error": "client_listeners needs the run's window"}
                 elif kind == "settings_editor":   # kit #289, K6: the Settings editor's rows the case's search shows
                     out["settings_editor"] = self._observe_settings_editor(arg)
+                elif kind == "extension_page":   # F-2007: the open extension page (state, actions, message, lists)
+                    out["extension_page"] = self._observe_extension_page(arg)
+                elif kind == "walkthrough":   # F-6004: the open Welcome editor (cards, or a walkthrough's steps)
+                    out["walkthrough"] = self._observe_walkthrough()
                 elif kind == "notification_order":
                     out["notification_order"] = self._observe_order(arg)
                 elif kind in EDITOR_PAYLOAD:
                     out[editor_key(kind, arg)] = self._observe_editor(kind, arg)
         return redact.redact_obj(out)
+
+    def _observe_logs(self, arg):
+        """`{logs: {folder}}` or `{logs: {file, contains?}}`: the window's newest log session folder (fetched from a lab
+        host first), through lab.mjs's logfiles; ${EXT_ID} is the extension under test's own folder. Names and
+        emptiness, and for a file whether it holds each text; the text itself is never kept (R-49's spirit)."""
+        q = {k: (caselib.subst(v, self.ph) if k in ("folder", "file") else v) for k, v in arg.items()}
+        r = self.lab("logfiles", json.dumps(q), timeout=120)
+        if not r.get("ok"):
+            return {"error": "lab error: logs: " + str(r.get("error"))}
+        # without the call's bookkeeping: `_seconds` (how long the call took) made two runs differ (F-2202, 2026-12-03)
+        return {k: v for k, v in r.items() if k not in ("ok", "command", "args") and not k.startswith("_")}
 
     def mark_urls(self):
         """Note how many URLs the slot's log already holds, so `opened_urls` gives only this case's (athena on #228)."""
@@ -524,6 +661,39 @@ class Session:
         if not p.get("ok"):
             return {"error": p.get("error")}
         return {k: v for k, v in p.items() if k not in ("command", "args", "ok") and not k.startswith("_")}
+
+    def _observe_extension_page(self, arg):
+        """`lab extension-page`: the open extension page without the call's bookkeeping. A name beside an id the run
+        knows becomes its placeholder: ${EXT_NAME} for the extension under test, ${COMPANION_<n>_NAME} for the n-th
+        companion (the ids themselves are normalized: ${EXT_ID}, ${COMPANION_<n>_ID}). The page's own id is the one its
+        Installation or Marketplace section shows, else the one the last extension step opened."""
+        p = self.lab("extension-page", json.dumps(arg), timeout=120)
+        if not p.get("ok"):
+            return {"error": p.get("error")}
+        out = {k: p[k] for k in ("name", "identifier", "state", "actions", "status", "status_label", "tab", "tabs", "lists",
+                                 "content") if k in p}
+        names = {str(v).lower(): "${" + k[:-3] + "_NAME}" for k, v in self.ph.items()
+                 if re.fullmatch(r"COMPANION_[1-9]\d*_ID", k) and v}
+        if self.ph.get("EXT_ID"):
+            names[str(self.ph["EXT_ID"]).lower()] = "${EXT_NAME}"
+        own = (out.get("identifier") or getattr(self, "extension_page_id", None) or "").lower()
+        if out.get("name") and own in names:
+            out["name"] = names[own]
+        for entries in (out.get("lists") or {}).values():
+            for e in entries:
+                if e.get("name") and (e.get("id") or "").lower() in names:
+                    e["name"] = names[e["id"].lower()]
+        return out
+
+    def _observe_walkthrough(self):
+        """`lab walkthrough` (F-6004): the open Welcome editor without the call's bookkeeping:
+        on its first page the start entries, recent folders and walkthrough cards (title, description, featured, badge,
+        progress); in a walkthrough its steps (title, description, buttons, links, done, expanded), its own actions and
+        the expanded step's media (an image's alt and file name; a webview's text, headings, images and links)."""
+        p = self.lab("walkthrough", timeout=120)
+        if not p.get("ok"):
+            return {"error": p.get("error")}
+        return {k: v for k, v in p.items() if k not in ("command", "args", "ok", "messages") and not k.startswith("_")}
 
     def _observe_settings_editor(self, arg):
         """`lab settings-editor`: the tab in front, the tabs shown and each row the search shows (with `tabs: all`, the
@@ -599,9 +769,79 @@ class Session:
             return sorted(files)
         raise ValueError(f"unknown observation {w}")
 
+    FILE_TEXT_MAX = 64 * 1024
+
+    def _observe_file_text(self, arg):
+        """A file the user's workspace holds, as a user opening it would read it (the exact
+        value an extension wrote into devcontainer.json): a file of the case folder, or ~/.ssh/<name> in the run's lab
+        HOME. UTF-8 text up to 64 KiB; with `pointers`, only those values of a JSON or JSONC file (RFC 6901 pointers).
+        Never the extension's install, a server folder or the editor's user data (R-05): no other path is read."""
+        if "container" in arg:
+            return self._observe_container_file_text(arg)
+        rel = arg["path"]
+        if rel.startswith("~") and not re.fullmatch(r"~/\.ssh/(?!\.\.?$)[A-Za-z0-9._+@-]+", rel):
+            return {"error": "file_text: outside the case folder only ~/.ssh/<name>"}
+        base = self.ph.get("HOME") if rel.startswith("~/") else self.ph.get("WORKSPACE")
+        rel_in = rel[2:] if rel.startswith("~/") else rel
+        if not base:
+            return {"error": "file_text: the run has no such folder"}
+        root = os.path.realpath(base)
+        path = os.path.join(base, rel_in)
+        if not os.path.lexists(path):
+            return {"absent": True}
+        real = os.path.realpath(path)
+        if not real.startswith(root + os.sep) or not os.path.isfile(real):
+            return {"error": f"file_text: {rel} is not a file inside its folder"}
+        with open(real, "rb") as f:
+            raw = f.read(self.FILE_TEXT_MAX + 1)
+        return self._file_text_result(raw, arg)
+
+    def _observe_container_file_text(self, arg):
+        """`file_text` with `container`: a file under /workspaces inside one of the case's
+        containers, as a user's editor in that container reads it; read as root, never past /workspaces (a link out of
+        it is refused). The container is one name or one {name | label} match on the case's private daemon."""
+        if not self.docker:
+            return {"error": "file_text: the case has no engine"}
+        ref = caselib.subst(arg["container"], self.ph)
+        flt = {"name": ref} if isinstance(ref, str) else ref
+        hits = [c for c in self.docker.containers() if match_filter(c, flt, "containers")]
+        if len(hits) != 1:
+            return {"error": f"file_text: {len(hits)} containers match {flt}, not one"}
+        if hits[0]["state"] != "running":
+            return {"error": f"file_text: the container is {hits[0]['state']}, not running"}
+        script = ('p=$(readlink -f "$1") || { echo ABSENT; exit 0; }; [ -e "$p" ] || { echo ABSENT; exit 0; }; '
+                  'case "$p" in /workspaces/*) ;; *) exit 3;; esac; [ -f "$p" ] || exit 4; '
+                  f'echo TEXT; head -c {self.FILE_TEXT_MAX + 1} "$p" | base64')
+        p = self.docker.run(["exec", "-u", "0", hits[0]["name"], "sh", "-c", script, "file_text", arg["path"]], timeout=60)
+        if p.returncode != 0:
+            return {"error": f"file_text: {arg['path']} is not a file under /workspaces in the container"}
+        head, _, body = p.stdout.partition("\n")
+        if head.strip() == "ABSENT":
+            return {"absent": True}
+        try:
+            raw = base64.b64decode("".join(body.split()), validate=True)
+        except ValueError:
+            return {"error": "file_text: unreadable output"}
+        return self._file_text_result(raw, arg)
+
+    def _file_text_result(self, raw, arg):
+        if len(raw) > self.FILE_TEXT_MAX:
+            return {"error": "file_text: larger than 64 KiB"}
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return {"error": "file_text: not UTF-8 text"}
+        if "pointers" not in arg:
+            return {"text": text}
+        try:
+            doc = json.loads(jsonc_to_json(text))
+        except ValueError as e:
+            return {"error": f"file_text: not JSON or JSONC ({str(e)[:120]})"}
+        return {"values": {ptr: json_pointer(doc, ptr) for ptr in arg["pointers"]}}
+
     def _observe_docker(self, spec):
         out = {}
-        cons = self.docker.containers(ids=bool(spec.get("ids")))
+        cons = self.docker.containers(ids=bool(spec.get("ids")), restarts=bool(spec.get("restarts")))
         for c in cons:
             if c["name"] not in self.known_names and normalize.GENERATED_NAME.match(c["name"]):
                 c["name"] = "<GENERATED_NAME>"

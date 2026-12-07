@@ -46,6 +46,7 @@ import {
   openAddress,
   ownPathsOf,
   pathsOf,
+  showRemoteView,
   viewWindow,
   visit,
 } from '../windows/explorer-folders.ts';
@@ -166,7 +167,7 @@ describe('the recent folders under a host (card coverage-102, part 1)', function
         async () => (await ownPathsOf(HOST_B, scope)).length > 0,
         30_000,
       );
-      await inWindow(name, 'workbench.view.remote');
+      await showRemoteView(name);
       await foldersSettled(name, HOST_B, [`${HOME}/${name}`], scope);
       await foldersSettled(name, HOST_A, [`${HOME}/c102-s2`], scope);
       deepStrictEqual(

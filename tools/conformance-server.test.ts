@@ -21,8 +21,9 @@ import {
   main,
   PINNED_SERVER,
   serveArchives,
+  TARGETS_ADDRESS,
 } from './conformance-server.ts';
-import {messageOf} from './repository.ts';
+import {messageOf, REPOSITORY_ROOT} from './repository.ts';
 
 /** The bytes the rows serve, by platform, and the pins they match. */
 const BYTES: Readonly<Record<string, string>> = {
@@ -209,6 +210,42 @@ describe("the conformance replay's server source", function () {
     }
   });
 
+  it("#3785: with --targets the command line serves on the targets' address too, on the same port, and prints both", async () => {
+    const written: string[] = [];
+    function write(text: string): void {
+      written.push(text);
+    }
+    await main(['fetch', folder], discard, recording([]), PINS);
+    const host = await main(
+      ['serve', folder, '0', path.join(folder, 'log'), '--targets'],
+      write,
+      recording([]),
+      PINS,
+      '127.0.0.2',
+    );
+    try {
+      const answers: number[] = [];
+      for (const address of [HOST_ADDRESS, '127.0.0.2']) {
+        const response = await fetch(
+          `http://${address}:${String(host?.port)}${BASE_PATH}/none`,
+        );
+        answers.push(response.status);
+      }
+      deepStrictEqual(
+        [written, answers],
+        [
+          [
+            `serving http://127.0.0.1:${String(host?.port)}/server\n`,
+            `serving http://127.0.0.2:${String(host?.port)}/server\n`,
+          ],
+          [404, 404],
+        ],
+      );
+    } finally {
+      await host?.stop();
+    }
+  });
+
   it('#3767: by default, the command line serves only the real pins, and an incomplete command line throws its usage', async () => {
     const failures = [
       await failure(
@@ -219,17 +256,28 @@ describe("the conformance replay's server source", function () {
       [],
       ['fetch'],
       ['serve', folder, '0'],
+      ['serve', folder, '0', path.join(folder, 'log'), '--all'],
+      [
+        'serve',
+        folder,
+        '0',
+        path.join(folder, 'log'),
+        '--targets',
+        '--targets',
+      ],
       ['list', folder],
     ]) {
       failures.push(await failure(main(argv, discard)));
     }
     const usage =
-      'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file>';
+      'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file> [--targets]';
     deepStrictEqual(
       [failures, existsSync(path.join(folder, 'log'))],
       [
         [
           `${updateAddress('linux-x64')} was not fetched: run fetch before serve`,
+          usage,
+          usage,
           usage,
           usage,
           usage,
@@ -243,7 +291,7 @@ describe("the conformance replay's server source", function () {
   it('#3767: a download reads a 200 whole and fails on any other status', async () => {
     writeFileSync(path.join(folder, 'archive'), 'the bytes');
     const host = await startPinnedHost({
-      address: HOST_ADDRESS,
+      addresses: [HOST_ADDRESS],
       port: 0,
       archives: {'/a': path.join(folder, 'archive')},
       logFile: path.join(folder, 'log'),
@@ -279,6 +327,42 @@ describe("the conformance replay's server source", function () {
       [
         `http://${HOST_ADDRESS}:${String(port)}${BASE_PATH}`,
         PINNED_SERVER.commit,
+      ],
+    );
+  });
+
+  it("#3785: the targets' address is the first of the runner's targets block, and the SSH package's template names it at the workflow's port", () => {
+    const sshtarget = readFileSync(
+      path.join(
+        REPOSITORY_ROOT,
+        'tests',
+        'conformance',
+        'runner',
+        'encode',
+        'sshtarget.py',
+      ),
+      'utf8',
+    );
+    const network = /^TARGETS_BLOCK = "(?<network>[\d.]+)\/\d+"$/mu.exec(
+      sshtarget,
+    )?.groups?.network;
+    const octets = String(network).split('.').map(Number);
+    const port = /CONFORMANCE_SERVER_PORT: '(?<port>\d+)'/u.exec(
+      replayWorkflow(),
+    )?.groups?.port;
+    const identity = packageIdentity('remote-ssh') as {
+      reimplementation: {settings: Record<string, unknown>};
+    };
+    deepStrictEqual(
+      [
+        [...octets.slice(0, 3), Number(octets[3]) + 1].join('.'),
+        identity.reimplementation.settings[
+          'remote.SSH.serverDownloadUrlTemplate'
+        ],
+      ],
+      [
+        TARGETS_ADDRESS,
+        `http://${TARGETS_ADDRESS}:${String(port)}${BASE_PATH}/commit:\${commit}/server-\${os}-\${arch}/\${quality}`,
       ],
     );
   });
