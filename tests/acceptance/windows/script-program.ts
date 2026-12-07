@@ -150,10 +150,8 @@ export function scriptProgram(
     chmodSync(program, 0o755);
     return program;
   }
-  writeFileSync(`${program}.sh`, text);
-  writeFileSync(`${program}.shell`, host.shell());
-  copyFileSync(host.launcher(), `${program}.exe`);
-  return `${program}.exe`;
+  writeFileSync(program, text);
+  return program;
 }
 
 /**
