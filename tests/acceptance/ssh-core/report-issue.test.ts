@@ -7,7 +7,7 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, readdirSync} from 'node:fs';
+import {mkdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   connectionLog,
@@ -21,7 +21,6 @@ import {
 import {sshActivations, windowWithLog} from '../windows/activation-support.ts';
 import {closeAllButLocal, openConnected} from '../windows/maintenance.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
-import {changedKeys, extensionState} from '../windows/global-state.ts';
 import {evaluateAt, LONG_READ_MILLISECONDS} from '../windows/page-protocol.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {
@@ -31,7 +30,6 @@ import {
   pageOf,
   pageText,
   quickPickOf,
-  statusBarText,
 } from '../windows/renderer.ts';
 import {emptyLocalWindow} from '../windows/window-states.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
@@ -39,13 +37,13 @@ import {
   activationHeaderOf,
   closeReported,
   editorTargets,
-  extensionStorageDigest,
+  logSettles,
+  progressOf,
+  progressSampler,
   reportIssueFacts,
   reporterAppears,
   reporterForm,
   reporterTargets,
-  sshConfigText,
-  TOASTS_PROGRESS,
 } from '../windows/issue-reporter.ts';
 
 /** The repository root, three levels up from this file's directory. */
@@ -212,30 +210,6 @@ async function systemSection(
   }
 }
 
-/**
- * Waits for the run's connection log to go quiet: a connected window's connect flow writes its last lines a moment
- * after the window is ready, and a row that marks the log before they land reads one of them as a line its command
- * wrote. Answers once the log's length has held still for three seconds, or after fifteen, whichever comes first.
- */
-async function logSettles(): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  let length = -1;
-  let quietSince = Date.now();
-  for (;;) {
-    const count = connectionLog().length;
-    if (count !== length) {
-      length = count;
-      quietSince = Date.now();
-    } else if (Date.now() - quietSince >= 3_000) {
-      return;
-    }
-    if (Date.now() > deadline) {
-      return;
-    }
-    await new Promise(resolve => setTimeout(resolve, 250));
-  }
-}
-
 /** Whether the command palette of window `name` lists the command, typing "Remote-SSH: Report". */
 async function paletteLists(name: string): Promise<boolean> {
   const items = await paletteItems(name, 'Remote-SSH: Report');
@@ -296,8 +270,12 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
     let address: string | undefined;
     try {
       const sent = Date.now();
+      // The progress sampler runs from before the command until its window opens, so a progress that wraps
+      // the command's own work and ends when the window opens is still read.
+      const sampler = progressSampler(main, 'c2488-classic');
       await startInWindow('c2488-classic', 'opensshremotes.reportIssue');
       const reporter = await reporterAppears(10_000);
+      const {progress, statusProgress} = progressOf(await sampler.stop());
       const opening = Date.now() - sent;
       print(`c2488-classic windowNames ${JSON.stringify(windowNames())}`);
       print(`c2488-classic the opening took ${String(opening)} ms`);
@@ -315,18 +293,6 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
       const form = await reporterForm(address);
       print(`c2488-classic the reporter form ${JSON.stringify(form)}`);
       const toasts = await notifications('c2488-classic');
-      // The progress reads come before the centre read: opening the centre hides the toasts, and a toast's bar is
-      // the only place a progress indicator of the command shows, so reading it after the centre would always
-      // answer an empty list.
-      const progress = await evaluateAt<string[]>(
-        main,
-        'c2488-classic',
-        TOASTS_PROGRESS,
-      );
-      const statusProgress = await statusBarText(
-        'c2488-classic',
-        'status.progress',
-      );
       const centre = await notificationCentre('c2488-classic');
       const dialog = await dialogOf('c2488-classic');
       const pick = (await quickPickOf('c2488-classic'))?.items ?? null;
@@ -631,93 +597,40 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
 
   it('F-2005 AC-12 (c2488-execute): the command run by executeCommand in a connected SSH window, its state, storage and settings footprint', async () => {
     await openConnected('c2488-execute');
-    const main = await pageOf('c2488-execute');
-    const titleBefore = await evaluateAt<string>(
-      main,
+    const {facts, address} = await reportIssueFacts(
       'c2488-execute',
-      'document.title',
+      'c2488-execute',
     );
-    const storage = path.join(
-      variable('HARNESS_USER_DATA'),
-      'User',
-      'globalStorage',
+    print(
+      `c2488-execute the reporter ${String(facts.reporter)} the storage diff ${JSON.stringify({added: facts.storageAdded, removed: facts.storageRemoved})} the extension storage unchanged ${String(facts.extensionStorageUnchanged)} the config unchanged ${String(facts.configUnchanged)} the new targets ${JSON.stringify(facts.newTargets)} the changed state keys ${JSON.stringify(facts.stateKeysChanged)} the log since the command ${JSON.stringify(facts.logLines)}`,
     );
-    const storageBefore = readdirSync(storage)
-      .filter(entry => entry !== 'state.vscdb-journal')
-      .sort();
-    const storageDigestBefore = extensionStorageDigest();
-    const settingsBefore = readUserSettings();
-    const configBefore = sshConfigText();
-    const stateBefore = await extensionState();
-    const targetsBefore = (await editorTargets())
-      .map(target => target.id)
-      .sort();
-    await logSettles();
-    const logMark = connectionLog().length;
-    let address: string | undefined;
-    try {
-      await startInWindow('c2488-execute', 'opensshremotes.reportIssue');
-      const reporter = await reporterAppears(20_000);
-      address = reporter?.webSocketDebuggerUrl;
-      const storageAfter = readdirSync(storage)
-        .filter(entry => entry !== 'state.vscdb-journal')
-        .sort();
-      const storageDigestAfter = extensionStorageDigest();
-      const settingsAfter = readUserSettings();
-      const configAfter = sshConfigText();
-      // A state write reaches the database a moment after the extension asks for it: a few hundred milliseconds
-      // once the profile is warm, longer during the profile's first writes. The after read gives the command's
-      // write three seconds to commit before it reads the database, so a write the command made is not missed.
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      const stateAfter = await extensionState();
-      const fresh = (await editorTargets())
-        .filter(target => !targetsBefore.includes(target.id))
-        .map(target => target.title)
-        .sort();
-      const titleAfter = await evaluateAt<string>(
-        main,
-        'c2488-execute',
-        'document.title',
-      );
-      const since = connectionLog().slice(logMark);
-      print(
-        `c2488-execute the reporter ${String(reporter !== undefined)} the storage diff ${JSON.stringify({added: storageAfter.filter(entry => !storageBefore.includes(entry)), removed: storageBefore.filter(entry => !storageAfter.includes(entry))})} the extension storage unchanged ${String(JSON.stringify(storageDigestAfter) === JSON.stringify(storageDigestBefore))} the config unchanged ${String(configAfter === configBefore)} the new targets ${JSON.stringify(fresh)} the changed state keys ${JSON.stringify(changedKeys(stateBefore, stateAfter))} the log since the command ${JSON.stringify(since)}`,
-      );
-      deepStrictEqual(
-        {
-          reporter: reporter !== undefined,
-          storageAdded: storageAfter.filter(
-            entry => !storageBefore.includes(entry),
-          ),
-          storageRemoved: storageBefore.filter(
-            entry => !storageAfter.includes(entry),
-          ),
-          extensionStorageUnchanged:
-            JSON.stringify(storageDigestAfter) ===
-            JSON.stringify(storageDigestBefore),
-          settingsUnchanged: settingsAfter === settingsBefore,
-          configUnchanged: configAfter === configBefore,
-          stateKeysChanged: changedKeys(stateBefore, stateAfter),
-          newTargets: fresh,
-          titleUnchanged: titleBefore === titleAfter,
-          connectionLog: since,
-        },
-        {
-          reporter: true,
-          storageAdded: [],
-          storageRemoved: [],
-          extensionStorageUnchanged: true,
-          settingsUnchanged: true,
-          configUnchanged: true,
-          stateKeysChanged: [],
-          newTargets: ['Issue Reporter'],
-          titleUnchanged: true,
-          connectionLog: [],
-        },
-      );
-    } finally {
-      await closeReported(address);
-    }
+    await closeReported(address);
+    deepStrictEqual(
+      {
+        reporter: facts.reporter,
+        storageAdded: facts.storageAdded,
+        storageRemoved: facts.storageRemoved,
+        extensionStorageUnchanged: facts.extensionStorageUnchanged,
+        settingsUnchanged: facts.settingsUnchanged,
+        configUnchanged: facts.configUnchanged,
+        stateKeysChanged: facts.stateKeysChanged,
+        newTargets: facts.newTargets,
+        titleUnchanged: facts.titleUnchanged,
+        connectionLog: facts.logLines,
+      },
+      {
+        reporter: true,
+        storageAdded: [],
+        storageRemoved: [],
+        extensionStorageUnchanged: true,
+        settingsUnchanged: true,
+        configUnchanged: true,
+        stateKeysChanged: [],
+        newTargets: ['Issue Reporter'],
+        titleUnchanged: true,
+        connectionLog: [],
+      },
+    );
   });
 
   it("F-2005 AC-11 (c2488-manifest): the manifest's bugs.url and repository.url name the reimplementation's own tracker, never a Microsoft repository", () => {

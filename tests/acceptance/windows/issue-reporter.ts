@@ -18,6 +18,7 @@ import {
 } from './harness.ts';
 import {evaluateAt, LONG_READ_MILLISECONDS} from './page-protocol.ts';
 import type {DebugTarget} from './page-list.ts';
+import {sampled} from './sampling.ts';
 import {listedTargets, portIn} from './page-list.ts';
 import {
   dialogOf,
@@ -200,6 +201,78 @@ export const TOASTS_PROGRESS = `(() =>
     return shown ? (bar.classList.contains('infinite') ? 'infinite' : 'discrete') : 'none';
   }))()`;
 
+/** One reading of a window's progress surfaces while the command runs: the toast bars and the status-bar progress text. */
+export interface ProgressSample {
+  bars: string[];
+  statusProgress: string;
+}
+
+/**
+ * Starts reading the progress surfaces of page `page` in window `name` every 100 ms: the bar of every toast, the
+ * only place a notification progress shows, and the core status-bar progress text, the entry core adds only while
+ * a window progress runs. Start it before the command and stop it when the command's window opens, so a
+ * progress that runs and ends while the command works is still read.
+ */
+export function progressSampler(
+  page: string,
+  name: string,
+): {stop(): Promise<ProgressSample[]>} {
+  return sampled(async () => ({
+    bars: await evaluateAt<string[]>(page, name, TOASTS_PROGRESS),
+    statusProgress: await statusBarText(name, 'status.progress'),
+  }));
+}
+
+/**
+ * The progress the samples hold: the distinct toast-bar states that were not `none`, sorted, and the distinct
+ * status-bar progress texts, sorted and joined with newlines. Both empty when no sample showed any progress.
+ */
+export function progressOf(samples: readonly ProgressSample[]): {
+  progress: string[];
+  statusProgress: string;
+} {
+  const bars = new Set<string>();
+  const statuses = new Set<string>();
+  for (const sample of samples) {
+    for (const barState of sample.bars) {
+      if (barState !== 'none') {
+        bars.add(barState);
+      }
+    }
+    if (sample.statusProgress !== '') {
+      statuses.add(sample.statusProgress);
+    }
+  }
+  return {
+    progress: [...bars].sort(),
+    statusProgress: [...statuses].sort().join('\n'),
+  };
+}
+
+/**
+ * Waits for the run's connection log to go quiet: a connected window's connect flow writes its last lines a moment
+ * after the window is ready, and a row that marks the log before they land reads one of them as a line its command
+ * wrote. Answers once the log's length has held still for three seconds, or after fifteen, whichever comes first.
+ */
+export async function logSettles(): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  let length = -1;
+  let quietSince = Date.now();
+  for (;;) {
+    const count = connectionLog().length;
+    if (count !== length) {
+      length = count;
+      quietSince = Date.now();
+    } else if (Date.now() - quietSince >= 3_000) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+
 /**
  * The bytes of the SSH configuration files the run's extension reads: the run's own config, which every launch's
  * user settings name as `remote.SSH.configFile`, and the system's, each as it is or as absent.
@@ -271,10 +344,10 @@ export interface ReportIssueFacts {
 }
 
 /**
- * What the command leaves in window `name`, run once in it: the AC-5 reads (the notices, the progress, the URL and
- * the log since before the command) and the AC-12 footprint (the state keys, the settings, the SSH configuration,
- * the extension's own storage folder, the targets and the window's title), each compared before and after, and the
- * reporter's form as it opened. The rows of the ssh-core and the trust suites measure with it under their own label;
+ * What the command leaves in window `name`, run once in it: the AC-5 reads (the notices, the progress sampled from
+ * before the command until its window opens, the URL and the log since before the command) and the AC-12
+ * footprint (the state keys, the settings, the SSH configuration, the extension's own storage folder, the targets
+ * and the window's title), each compared before and after, and the reporter's form as it opened. The rows of the ssh-core and the trust suites measure with it under their own label;
  * the reporter is left open, with its address, for the row to read further or to close.
  */
 export async function reportIssueFacts(
@@ -300,9 +373,14 @@ export async function reportIssueFacts(
   const configBefore = sshConfigText();
   const stateBefore = await extensionState();
   const targetsBefore = (await editorTargets()).map(target => target.id).sort();
+  await logSettles();
   const logMark = connectionLog().length;
+  // The progress sampler runs from before the command until its window opens, so a progress that wraps the
+  // command's own work and ends when the window opens is still read, which a read after the fact would miss.
+  const sampler = progressSampler(main, name);
   await startInWindow(name, 'opensshremotes.reportIssue');
   const reporter = await reporterAppears(20_000);
+  const {progress, statusProgress} = progressOf(await sampler.stop());
   const address = reporter?.webSocketDebuggerUrl;
   const form = await reporterForm(address);
   const storageAfter = readdirSync(storage)
@@ -323,11 +401,6 @@ export async function reportIssueFacts(
   const titleAfter = await evaluateAt<string>(main, name, 'document.title');
   const since = connectionLog().slice(logMark);
   const toasts = await notifications(name);
-  // The progress reads come before the centre read: opening the centre hides the toasts, and a toast's bar is
-  // the only place a progress indicator of the command shows, so reading it after the centre would always answer
-  // an empty list.
-  const progress = await evaluateAt<string[]>(main, name, TOASTS_PROGRESS);
-  const statusProgress = await statusBarText(name, 'status.progress');
   const centre = await notificationCentre(name);
   const dialog = await dialogOf(name);
   const pick = (await quickPickOf(name))?.items ?? null;
