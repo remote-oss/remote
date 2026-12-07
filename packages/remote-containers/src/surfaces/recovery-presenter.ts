@@ -15,6 +15,7 @@ import {
   quickPickOf,
   type WindowKind,
 } from './failure-dialog.ts';
+import {sshEditKey} from '../open/pending-edit.ts';
 import {reasonText} from './failure-strings.ts';
 
 /** The page "Open Documentation" opens: when the dev container can't be set up. */
@@ -69,6 +70,8 @@ export interface RecoveryPorts {
   ): PromiseLike<void>;
   /** Reopens the folder on this machine, in this window. */
   openLocally(folder: string): PromiseLike<unknown>;
+  /** Opens the folder `folder` of the SSH host reached through the outer authority `authority`, in this window. */
+  openInSsh(authority: string, folder: string): PromiseLike<unknown>;
   reloadWindow(): PromiseLike<unknown>;
   /** Reloads this window into the recovery container of the volume it is a clone in. */
   openRecoveryContainer(): PromiseLike<unknown>;
@@ -98,24 +101,41 @@ export function recoveryPresenterOf(
   failedContainer: () => FailedContainer | undefined,
   translate: Translate,
   windowKind: () => WindowKind,
+  sshOuter: () => string | undefined,
 ): FailurePresenter {
   /** The log file of the attempt whose dialog shows now. */
   let attemptFile: string | undefined;
 
-  /** Keeps the configuration file for the next window, then reopens the folder here; a failed keep is only logged. */
-  async function editLocally(folder: DevContainerFolder): Promise<void> {
+  /** Keeps `configFile` for the next window of the folder `key` names; a failed keep is only logged. */
+  async function keepEdit(key: string, configFile: string): Promise<void> {
     try {
-      await ports.keepEdit(
-        folder.hostPath,
-        folder.configFile.fsPath ?? folder.configFile.path,
-        attemptFile,
-      );
+      await ports.keepEdit(key, configFile, attemptFile);
     } catch (caught) {
       ports.logger.warn(
         `the configuration file could not be kept for the next window: ${caught instanceof Error ? caught.message : String(caught)}`,
       );
     }
+  }
+
+  /** Keeps the configuration file for the next window, then reopens the folder here. */
+  async function editLocally(folder: DevContainerFolder): Promise<void> {
+    await keepEdit(
+      folder.hostPath,
+      folder.configFile.fsPath ?? folder.configFile.path,
+    );
     await ports.openLocally(folder.hostPath);
+  }
+
+  /** Keeps the configuration file for the SSH window of the folder, then reopens the folder there. */
+  async function editInSsh(
+    folder: DevContainerFolder,
+    authority: string,
+  ): Promise<void> {
+    await keepEdit(
+      sshEditKey(authority, folder.hostPath),
+      folder.configFile.path,
+    );
+    await ports.openInSsh(authority, folder.hostPath);
   }
 
   /** Leaves the retry for a paused container before the reload; a failed store is only logged. */
@@ -142,6 +162,7 @@ export function recoveryPresenterOf(
         (folder === undefined || (await ports.fileExists(folder.configFile))),
       translate,
       windowKind(),
+      sshOuter(),
     );
     const item = await pickedItem(ports, pick);
     if (item?.action === 'reload') {
@@ -150,6 +171,8 @@ export function recoveryPresenterOf(
       await ports.rebuildContainer();
     } else if (item?.action === 'editLocally') {
       await editLocally(item.folder);
+    } else if (item?.action === 'editInSsh') {
+      await editInSsh(item.folder, item.authority);
     } else if (item?.action === 'openRecent') {
       await ports.openRecent();
     } else if (item?.action === 'recovery') {
@@ -195,7 +218,13 @@ export function recoveryPresenterOf(
           `the log of the attempt could not be written: ${caught instanceof Error ? caught.message : String(caught)}`,
         );
       }
-      const dialog = failureDialogOf(failed, folder, translate, windowKind());
+      const dialog = failureDialogOf(
+        failed,
+        folder,
+        translate,
+        windowKind(),
+        sshOuter(),
+      );
       // Escape chooses the close affordance, More Actions..., which the editor gives back as the choice.
       const button = await chosenButton(
         ports,
@@ -209,6 +238,8 @@ export function recoveryPresenterOf(
       }
       if (button?.action === 'editLocally') {
         await editLocally(button.folder);
+      } else if (button?.action === 'editInSsh') {
+        await editInSsh(button.folder, button.authority);
       } else if (button?.action === 'closeRemote') {
         await ports.closeRemote();
       } else if (button?.action === 'recovery') {

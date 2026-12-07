@@ -27,7 +27,11 @@ export interface RecoveryEditor<Address> {
     ): PromiseLike<unknown>;
   };
   env: {openExternal(address: Address): PromiseLike<unknown>};
-  Uri: {file(path: string): Address; parse(address: string): Address};
+  Uri: {
+    file(path: string): Address;
+    parse(address: string): Address;
+    from(parts: {scheme: string; authority: string; path: string}): Address;
+  };
 }
 
 /** The ports of the presenter over the editor; the ones that touch the window's own state are handed in. */
@@ -59,6 +63,12 @@ export function recoveryPortsOf<Address>(
       editor.commands.executeCommand(
         'vscode.openFolder',
         editor.Uri.file(folder),
+        {forceReuseWindow: true},
+      ),
+    openInSsh: (authority, folder) =>
+      editor.commands.executeCommand(
+        'vscode.openFolder',
+        editor.Uri.from({scheme: 'vscode-remote', authority, path: folder}),
         {forceReuseWindow: true},
       ),
     reloadWindow: () =>

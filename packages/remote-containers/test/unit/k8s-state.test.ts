@@ -5,10 +5,8 @@ import {
   podGetArguments,
 } from '../../src/attach/k8s-state.ts';
 import type {K8sTarget} from '../../src/attach/k8s-payload.ts';
-import type {
-  EngineHost,
-  EngineRunOutcome,
-} from '../../src/engine/engine-host.ts';
+import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
+import {engineAnswering} from './answering-engine.ts';
 
 const TARGET: K8sTarget = {
   context: 'kind-lab',
@@ -26,20 +24,6 @@ function exits(status: number, stdout = ''): EngineRunOutcome {
 
 function podJson(statuses: unknown): string {
   return JSON.stringify({status: {containerStatuses: statuses}});
-}
-
-/** An engine that answers every run with `answer`, and records the arguments. */
-function engineAnswering(answer: EngineRunOutcome) {
-  const seen: string[][] = [];
-  const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
-    run: argv => {
-      seen.push([...argv]);
-      return Promise.resolve(answer);
-    },
-    spawn: () => Promise.reject(new Error('never spawned')),
-  };
-  return {engine, seen};
 }
 
 describe('the state of a pod window’s container (card containers-191, BR-23)', () => {
