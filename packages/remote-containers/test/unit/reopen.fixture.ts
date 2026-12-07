@@ -184,7 +184,7 @@ export const WRITTEN_IN_FOLDER: WizardOutcome = {
 
 /** The ports over a setup; each call that reaches a port is recorded in `calls`. */
 export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
-  const held = rebuildHandoffsOn(new MemoryFiles());
+  const held = rebuildHandoffsOn(new MemoryFiles(), undefined, 'host');
   const sink = new MemorySink();
   const ports: ReopenPorts = {
     platform: 'linux',

@@ -26,7 +26,11 @@ function faultOf(bytes: Uint8Array): string | undefined {
 describe('the relay host’s frames (card containers-179)', () => {
   it('frames go through whole, split anywhere and joined in one chunk', () => {
     const frames: Frame[] = [
-      {type: 'ready', stream: 0, payload: new Uint8Array(0)},
+      {
+        type: 'ready',
+        stream: 0,
+        payload: BYTES.encode('/tmp/remote-oss-AbC123'),
+      },
       {type: 'open', stream: 1, payload: BYTES.encode('ssh-agent')},
       {type: 'data', stream: 1, payload: new Uint8Array([0, 255, 10])},
       {type: 'close', stream: 1, payload: new Uint8Array(0)},
@@ -70,14 +74,15 @@ describe('the relay host’s frames (card containers-179)', () => {
     );
   });
 
-  it('a ready with a payload, a ready off stream 0 and a stream frame on stream 0 are each malformed', () => {
+  it('a ready with no folder, a ready off stream 0, a close with a payload and a stream frame on stream 0 are each malformed', () => {
     deepStrictEqual(
       [
-        faultOf(header(4, 0, 1)),
-        faultOf(header(4, 1, 0)),
+        faultOf(header(4, 0, 0)),
+        faultOf(header(4, 1, 1)),
+        faultOf(header(3, 1, 1)),
         faultOf(header(2, 0, 0)),
       ],
-      ['malformed', 'malformed', 'malformed'],
+      ['malformed', 'malformed', 'malformed', 'malformed'],
     );
   });
 });

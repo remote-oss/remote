@@ -4,6 +4,12 @@
 
 - **New setting `remote.SSH.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
 
+### Known limits
+
+- **On Windows, the first connection to a host asks for its platform** (Linux, Windows or macOS) instead of
+  detecting it, because each window connects through its own `ssh`. Your choice is stored in
+  `remote.SSH.remotePlatform`; add an entry for the host there to skip the question.
+
 ## 0.1.1
 
 - **Fixed on Windows:** a password, passphrase or host-key question no longer ends the connect at once with "Permission denied". On a Windows client the extension now connects each window through its own `ssh`, whatever `remote.SSH.useLocalServer` says, and asks those questions in the editor, so a window may ask again although another window is already connected to the same host. The setting still applies on Linux and macOS. On Windows, `remote.SSH.externalSSH_ASKPASS` has no effect for now: it needs the shared connection, so the editor asks instead of your own program.

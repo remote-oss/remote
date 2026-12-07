@@ -7,6 +7,7 @@
  * a `serve` that fails fails the resolve; one after the resolve closes the window's transport and shows the failure.
  */
 
+import {SERVER_DOWNLOAD_STALL_MILLISECONDS} from '../pipeline/bounds.ts';
 import {busyRangeReason} from '../pipeline/port-choice.ts';
 import type {Connected, Failed} from 'lib-authority';
 import type {Logger} from 'lib-log';
@@ -20,6 +21,7 @@ import {
 } from 'lib-server';
 import {
   type FailureDetail,
+  ofCliDownloadStalled,
   ofCliServe,
   ofStart,
   ofTransfer,
@@ -265,22 +267,26 @@ async function openControl(
       return shared;
     }
   }
-  // The step reports `downloading` before its script finds out whether the CLI is already on the host; only the first
-  // unpack tells that a CLI was placed, so the download is shown with the install.
-  let downloadReported = false;
+  // The script prints its download progress lines only while it fetches the CLI, so the first of them shows the
+  // download at that moment, and the step's installing phase follows at the first unpack; a host that already has
+  // the CLI prints neither, so it sees neither stage.
+  let downloadShown = false;
+  let installingShown = false;
   const installed = await steps.installCli(
     input,
     lease,
     host,
     plan,
     phase => {
-      if (phase.kind === 'downloading') {
-        downloadReported = true;
-      } else if (phase.kind === 'installing') {
-        if (downloadReported) {
-          context.onServerPhase?.({kind: 'downloading'});
-          downloadReported = false;
-        }
+      if (
+        !downloadShown &&
+        phase.kind === 'progress' &&
+        phase.step === 'download'
+      ) {
+        downloadShown = true;
+        context.onServerPhase?.({kind: 'downloading'});
+      } else if (!installingShown && phase.kind === 'installing') {
+        installingShown = true;
         context.onServerPhase?.({kind: 'installing'});
       }
     },
@@ -427,8 +433,11 @@ const SHARE_LINES: Readonly<Record<SharedCliStore['kind'], string>> = {
 
 /** The failure of a resolve whose first `serve` did not serve. */
 function ofFirstServe(loss: CliBridgeLoss): FailureDetail {
-  return loss.kind === 'serveFailed'
-    ? ofCliServe(loss.error, loss.errorLine)
+  if (loss.kind === 'serveFailed') {
+    return ofCliServe(loss.error, loss.errorLine);
+  }
+  return loss.kind === 'downloadStalled'
+    ? ofCliDownloadStalled(SERVER_DOWNLOAD_STALL_MILLISECONDS / 1000)
     : {kind: 'serverStart'};
 }
 
@@ -449,6 +458,14 @@ export async function connectOverCli(
     useLocalDownload: false,
   };
   const resolving = !context.input.isReconnection;
+  // A relay the first serve no longer waits for is of no use to the program.
+  const firstServeEnded = new AbortController();
+  const archive = resolving
+    ? steps.delegatedArchive(
+        context.input,
+        AbortSignal.any([context.cancellation, firstServeEnded.signal]),
+      )
+    : undefined;
   const bridge = await steps.openBridge(
     control,
     serveParams,
@@ -459,6 +476,7 @@ export async function connectOverCli(
       onControlEnded: opened.onControlEnded,
     },
     context.plan.cliDataFolder,
+    archive,
   );
   if (bridge !== undefined && 'busyRange' in bridge) {
     await abandon();
@@ -472,7 +490,9 @@ export async function connectOverCli(
     return {kind: 'fallback', cause: 'no local port for the bridge'};
   }
   if (resolving) {
-    const served = await bridge.firstServe();
+    const served = await bridge.firstServe().finally(() => {
+      firstServeEnded.abort();
+    });
     if (served.kind !== 'serving') {
       await abandon();
       return {kind: 'failed', failure: ofFirstServe(served)};

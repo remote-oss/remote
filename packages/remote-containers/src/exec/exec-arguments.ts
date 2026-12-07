@@ -98,13 +98,13 @@ export function dialArguments(
   ];
 }
 
-/** Runs the relay host with the installed server's `node`, listening on each `<kind>=<socket path>` of `sockets`. */
+/** Runs the relay host with the installed server's `node`, listening for each of `kinds` in a folder of its own. */
 export function relayHostArguments(
   containerId: string,
   user: string,
   nodePath: string,
   scriptPath: string,
-  sockets: readonly string[],
+  kinds: readonly string[],
 ): string[] {
   return [
     'exec',
@@ -114,6 +114,6 @@ export function relayHostArguments(
     containerId,
     nodePath,
     scriptPath,
-    ...sockets,
+    ...kinds,
   ];
 }
