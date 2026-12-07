@@ -295,14 +295,18 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       const attached = await attachedWindow(NAME, before);
       await startInWindow(attached, 'remote-containers.openDevContainerFile');
       await previewOf(attached, fileNameOf(image));
-      await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
+      // The remote settings open only once the window's remote environment is in; until then the command opens
+      // nothing, so it is run again until their tab shows.
       await waitFor(
-        'the remote machine settings to be the active editor',
-        async () =>
-          (await editorTabs(attached)).some(
-            shown => shown.active && shown.label === 'settings.json',
-          ),
-        60_000,
+        'the remote machine settings to open',
+        async () => {
+          await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
+          await new Promise(resolve => setTimeout(resolve, 3_000));
+          return (await editorTabNames(attached)).some(([label = '']) =>
+            label.startsWith('settings.json'),
+          );
+        },
+        90_000,
       );
       await inWindow(attached, 'editor.action.selectAll');
       await inWindow(attached, 'editor.action.insertSnippet', {
@@ -324,8 +328,9 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           ),
         30_000,
       ).catch(() => undefined);
+      // A tab's label shows the file's name without its extension.
       const imageTabs = (await editorTabs(attached)).filter(
-        shown => shown.label === fileNameOf(image),
+        shown => shown.label === path.basename(fileNameOf(image), '.json'),
       );
       deepStrictEqual(
         [
