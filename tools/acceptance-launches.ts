@@ -2122,7 +2122,9 @@ export function launchesOf(root: string): Launch[] {
       environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
     },
     // The editor starts with a home of its own, so that the host's Git configuration a connection copies is the files its
-    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`.
+    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`. The editor's own `git` trusts the
+    // certificate authority a row of the HTTPS clones writes to `git-ca.pem` of the run; no row writes
+    // it before it serves one, and no other row of the launch reaches an HTTPS address.
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-git',
@@ -2130,6 +2132,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         HOME: `${RUN_FOLDER_TOKEN}/git-home`,
         XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/git-home/.config`,
+        GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
       },
     },
