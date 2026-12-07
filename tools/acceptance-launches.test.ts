@@ -2532,16 +2532,22 @@ describe('the run tokens (card coverage-11)', () => {
     );
   });
 
-  it('#4590: the entry the launch puts before <path> is joined to it by the delimiter of the platform, a colon elsewhere and a semicolon on Windows', () => {
-    const environment = {PATH: '<run>/ssh-engine-bin:<path>'};
+  it('#4590: <path-delimiter> is the delimiter of the platform, a colon elsewhere and a semicolon on Windows, and a colon written before <path> is left as it is', () => {
+    const environment = {
+      PATH: '<run>/ssh-engine-bin<path-delimiter><path>',
+      other: '<run>/xdg-bin:<path>',
+    };
     deepStrictEqual(
       [
         withRunTokens(environment, 'C:\\run', 'C:\\Windows', 'win32'),
         withRunTokens(environment, '/run', '/bin', 'linux', NO_DOCKER),
       ],
       [
-        {PATH: 'C:\\run/ssh-engine-bin;C:\\Windows'},
-        {PATH: '/run/ssh-engine-bin:/bin'},
+        {
+          PATH: 'C:\\run/ssh-engine-bin;C:\\Windows',
+          other: 'C:\\run/xdg-bin:C:\\Windows',
+        },
+        {PATH: '/run/ssh-engine-bin:/bin', other: '/run/xdg-bin:/bin'},
       ],
     );
   });
@@ -2963,7 +2969,7 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-ssh-engine',
           {
             DOCKER_CONFIG: '<run>/docker-config',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<path-delimiter><path>',
           },
         ],
         [
@@ -2971,7 +2977,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             DOCKER_HOST: 'ssh://engine@127.0.0.1:23722',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<path-delimiter><path>',
           },
         ],
         [

@@ -669,6 +669,9 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the delimiter of a `PATH` on the platform: a semicolon on Windows and a colon elsewhere. */
+const PATH_DELIMITER_TOKEN = '<path-delimiter>';
+
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
 
@@ -701,7 +704,7 @@ function withStrings<Value>(
 
 /**
  * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
- * run's `PATH` in place of `<path>` (joined to the entry before it by the platform's delimiter), that `PATH` without the folder that holds docker in place of `<path-without-docker>`
+ * run's `PATH` in place of `<path>`, the platform's `PATH` delimiter in place of `<path-delimiter>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
  * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker), and, on Windows, that `PATH`
  * without the entries under Git for Windows' folder in `programFiles` in place of `<path-without-git>`.
  */
@@ -723,10 +726,7 @@ export function withRunTokens<Value>(
         withoutGit(searchPath, platform, programFiles),
       )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
-      .replaceAll(
-        `:${RUN_PATH_TOKEN}`,
-        `${platform === 'win32' ? ';' : ':'}${searchPath}`,
-      )
+      .replaceAll(PATH_DELIMITER_TOKEN, platform === 'win32' ? ';' : ':')
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }
@@ -2146,7 +2146,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-ssh-engine',
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_DELIMITER_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the SSH Docker host's address as the editor's DOCKER_HOST, which its row publishes there.
@@ -2157,7 +2157,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         DOCKER_HOST: SSH_ENGINE_HOST_ADDRESS,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_DELIMITER_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the editor's PATH holding `docker` alone and no `ssh`: the engine settings' PATH is ignored, so only
