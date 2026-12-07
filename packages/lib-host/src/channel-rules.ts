@@ -25,10 +25,11 @@ export const LONGEST_PENDING_LINE = 64 * 1024;
  * A POSIX shell script that ends the process tree of the process `$1`. It first stops the process, then its descendants
  * parents first, reading the tree again until it no longer grows (at most three times), so that no member runs or forks
  * while the others are signalled. It then sends TERM to every member and continues them in the reverse order, each
- * process before its parent and the process last: a member with no handler ends as it continues, so no shell sees its child end and runs its next command. KILL
- * follows after 5 s, and the script ends once they have gone, or 1 s after the KILL. It reads the tree from
- * `ps -A -o pid= -o ppid=`, which procps, busybox and macOS share, so it needs no job control. A process that left the
- * tree by being re-parented is not in it, and is untouched.
+ * process before its parent and the process last: a member with no handler ends as it continues, so no shell sees its
+ * child end and runs its next command. A HUP, INT or TERM to the script itself before that continues what it stopped
+ * and ends it, so it never leaves a frozen tree. KILL follows after 5 s, and the script ends once they have gone, or 1 s
+ * after the KILL. It reads the tree from `ps -A -o pid= -o ppid=`, which procps, busybox and macOS share, so it needs
+ * no job control. A process that left the tree by being re-parented is not in it, and is untouched.
  */
 export const TREE_KILL_SCRIPT = [
   'root=$1',
@@ -39,6 +40,7 @@ export const TREE_KILL_SCRIPT = [
   '  done',
   '}',
   'kill -s STOP "$root" 2>/dev/null',
+  "trap 'kill -s CONT $root $stopped 2>/dev/null; exit 1' HUP INT TERM",
   'stopped=',
   'rounds=0',
   'while [ "$rounds" -lt 3 ]; do',
@@ -52,6 +54,7 @@ export const TREE_KILL_SCRIPT = [
   "members=\"$(printf '%s\\n' $stopped | awk '{ order[NR] = $1 } END { for (line = NR; line > 0; line--) print order[line] }') $root\"",
   'kill -s TERM $members 2>/dev/null',
   'kill -s CONT $members 2>/dev/null',
+  'trap - HUP INT TERM',
   'waited=0',
   'while [ "$waited" -lt 50 ]; do',
   '  alive=',
