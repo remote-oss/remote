@@ -53,6 +53,16 @@ async function serving(
   };
 }
 
+/** The TCP target of a display on the loopback address that `server` listens on. */
+function tcpTargetOf(server: Server): {
+  kind: 'tcp';
+  host: string;
+  port: number;
+} {
+  const {port} = server.address() as AddressInfo;
+  return {kind: 'tcp', host: '127.0.0.1', port};
+}
+
 /** What `end` heard until it closed, after it was sent `text`. */
 function heardAfterSending(end: HostEnd, text: string): Promise<string> {
   return new Promise(resolve => {
@@ -87,11 +97,7 @@ describe('the host end of a display connection (F-1008)', () => {
   it('F-1008 AC-23: a TCP target connects to its host and port', async () => {
     const there = await serving({port: 0, host: '127.0.0.1'});
     try {
-      const {port} = there.server.address() as AddressInfo;
-      const end = await connectToDisplay(
-        {kind: 'tcp', host: '127.0.0.1', port},
-        NEVER,
-      );
+      const end = await connectToDisplay(tcpTargetOf(there.server), NEVER);
       deepStrictEqual(await heardAfterSending(end, 'x11'), 'X11');
     } finally {
       there.close();
@@ -101,11 +107,7 @@ describe('the host end of a display connection (F-1008)', () => {
   it('F-1008 AC-23: a write that fills the socket’s buffer answers that it wants no more, and the host end says when the socket drained', async () => {
     const there = await serving({port: 0, host: '127.0.0.1'});
     try {
-      const {port} = there.server.address() as AddressInfo;
-      const end = await connectToDisplay(
-        {kind: 'tcp', host: '127.0.0.1', port},
-        NEVER,
-      );
+      const end = await connectToDisplay(tcpTargetOf(there.server), NEVER);
       const drained = new Promise<string>(resolve => {
         end.onDrain(() => {
           resolve('drained');
@@ -145,13 +147,9 @@ describe('the host end of a display connection (F-1008)', () => {
   it('F-1008 AC-12: a connection that is cancelled while it is made rejects', async () => {
     const there = await serving({port: 0, host: '127.0.0.1'});
     try {
-      const {port} = there.server.address() as AddressInfo;
       const cancellation = new AbortController();
       const attempt = failureOf(
-        connectToDisplay(
-          {kind: 'tcp', host: '127.0.0.1', port},
-          cancellation.signal,
-        ),
+        connectToDisplay(tcpTargetOf(there.server), cancellation.signal),
       );
       cancellation.abort();
       deepStrictEqual(await attempt, 'the connection was cancelled');
