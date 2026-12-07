@@ -27,19 +27,16 @@ import {
   statusItemText,
   typeInQuickPick,
   waitForDialog,
+  waitForDialogReading,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */
+/** The string of the editor's table that the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
-const RECOVERY_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
 
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;
@@ -702,12 +699,9 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     try {
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       await closeWindow(name);
-      deepStrictEqual(
-        [shown.message, shown.details, [...shown.buttons].sort()],
-        ['', S034, RECOVERY_BUTTONS],
-      );
+      deepStrictEqual(shown, recoveryDialog(S034));
     } finally {
       await cleanUp(folder);
     }
@@ -918,8 +912,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         },
       ],
     ];
-    const seen: Array<[string, string, string[], string[], string[], Facts]> =
-      [];
+    const seen: Array<[string, DialogReading, string[], string[], Facts]> = [];
     for (const [folderName, configuration, dockerfile] of cases) {
       const folder = devContainerFolder(folderName, {
         name: 'Fails',
@@ -933,13 +926,12 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const name = await openFolderWindow(folder);
         await reopenStarted(name);
         const started = Date.now();
-        const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
         const lines = containersLogSince(mark);
         seen.push([
           folderName,
-          shown.details,
-          [...shown.buttons].sort(),
+          shown,
           await devContainersOf(folder),
           await repositoriesStarting(`vsc-${nameOf(folder)}-`),
           {
@@ -972,8 +964,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       seen,
       cases.map(([folderName, , , facts]) => [
         folderName,
-        S034,
-        RECOVERY_BUTTONS,
+        recoveryDialog(S034),
         [],
         [],
         facts,
@@ -1025,13 +1016,13 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       const lines = containersLogSince(mark);
       deepStrictEqual(
         {
           nameLength: nameOf(folder).length,
           tagLength: tagOf(folder).length > 255,
-          dialog: [dialog.details, [...dialog.buttons].sort()],
+          dialog,
           engineError: lines.some(line =>
             line.includes(
               'repository name must not be more than 255 characters',
@@ -1048,7 +1039,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         {
           nameLength: 200,
           tagLength: true,
-          dialog: [S034, RECOVERY_BUTTONS],
+          dialog: recoveryDialog(S034),
           engineError: true,
           fullHash: true,
           containers: [],

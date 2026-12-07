@@ -6,10 +6,12 @@ import {
   type CloneTrustAnswer,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneTrustAnswerOf,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
 import {volumeTargetOf} from '../../src/volumes/volume-payload.ts';
+import {trustPortsOf} from './clone-trust.fixture.ts';
 
 /** How a scene's ports answer. */
 interface Answers {
@@ -27,6 +29,8 @@ async function runWith(
   changes: Partial<Answers> = {},
   link?: string,
   entry: 'command' | 'linkHandler' = 'command',
+  repeated = false,
+  logged: string[] = [],
 ): Promise<string[]> {
   const answers: Answers = {
     accepted: true,
@@ -38,21 +42,9 @@ async function runWith(
     ...changes,
   };
   const calls: string[] = [];
+  const sink = new MemorySink();
   const ports: CloneCommandPorts = {
-    trust: {
-      accepted: () => answers.accepted,
-      confirm: () => {
-        calls.push('trust');
-        return Promise.resolve(answers.trust);
-      },
-      remember: () => {
-        calls.push('remember');
-        return Promise.resolve();
-      },
-      learnMore: () => {
-        calls.push('learnMore');
-      },
-    },
+    trust: trustPortsOf(answers, calls),
     engineReady: () => {
       calls.push('engine');
       return Promise.resolve(answers.engineReady);
@@ -98,14 +90,15 @@ async function runWith(
       );
       return Promise.resolve();
     },
-    logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+    logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
   const cancellation = new AbortController().signal;
   if (entry === 'linkHandler') {
-    await cloneFromLink(ports, String(link), cancellation);
+    await cloneFromLink(ports, String(link), repeated, cancellation);
   } else {
     await cloneInUniqueVolume(ports, cancellation, link);
   }
+  logged.push(...sink.lines.map(line => line.message));
   return calls;
 }
 
@@ -151,6 +144,67 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         await runWith({accepted: false, trust: 'learnMore'}),
       ],
       [['trust'], ['trust', 'learnMore']],
+    );
+  });
+
+  it('F-0106 AC-11: the confirmation registers Got It before Learn More, so that core shows it as Learn More | Cancel | Got It with Got It primary, and each answer maps', async () => {
+    const shown: Array<[string, string, readonly string[]]> = [];
+    async function answerTo(
+      chosen: string | undefined,
+    ): Promise<CloneTrustAnswer> {
+      return cloneTrustAnswerOf({
+        show: (message, detail, buttons) => {
+          shown.push([message, detail, buttons]);
+          return Promise.resolve(chosen);
+        },
+        translate: template => template,
+      });
+    }
+    const answers = [
+      await answerTo('Got It'),
+      await answerTo('Learn More'),
+      await answerTo(undefined),
+    ];
+    deepStrictEqual(
+      [shown[0], answers],
+      [
+        [
+          'Cloning a repository in a Dev Container may execute arbitrary code.',
+          'Only clone a repository in a Dev Container if you trust its authors.',
+          ['Got It', 'Learn More'],
+        ],
+        ['gotIt', 'learnMore', 'cancel'],
+      ],
+    );
+  });
+
+  it('F-0106 AC-9: the confirmation’s message, detail and both buttons go through the translation, and the answer is read from the translated buttons', async () => {
+    const shown: Array<[string, string, readonly string[]]> = [];
+    function answerTo(chosen: string | undefined): Promise<CloneTrustAnswer> {
+      return cloneTrustAnswerOf({
+        show: (message, detail, buttons) => {
+          shown.push([message, detail, buttons]);
+          return Promise.resolve(chosen);
+        },
+        translate: template => `[${template}]`,
+      });
+    }
+    const answers = [
+      await answerTo('[Got It]'),
+      await answerTo('[Learn More]'),
+      await answerTo('Got It'),
+      await answerTo(undefined),
+    ];
+    deepStrictEqual(
+      [shown[0], answers],
+      [
+        [
+          '[Cloning a repository in a Dev Container may execute arbitrary code.]',
+          '[Only clone a repository in a Dev Container if you trust its authors.]',
+          ['[Got It]', '[Learn More]'],
+        ],
+        ['gotIt', 'learnMore', 'cancel', 'cancel'],
+      ],
     );
   });
 
@@ -256,9 +310,51 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
   function linked(
     link: string,
     changes: Partial<Answers> = {},
+    repeated = false,
+    logged: string[] = [],
   ): Promise<string[]> {
-    return runWith({accepted: false, ...changes}, link, 'linkHandler');
+    return runWith(
+      {accepted: false, ...changes},
+      link,
+      'linkHandler',
+      repeated,
+      logged,
+    );
   }
+
+  it('F-0706 AC-15: a repeated link that passes both checks asks the warning and then opens nothing, and logs one line', async () => {
+    const logged: string[] = [];
+    deepStrictEqual(
+      [
+        await linked('https://github.com/o/r.git', {}, true, logged),
+        logged.filter(line => line.includes('more than once')),
+      ],
+      [
+        [
+          'engine',
+          'precheck https://github.com/o/r.git link',
+          'trust',
+          'remember',
+        ],
+        ['the link names its repository more than once; nothing is opened'],
+      ],
+    );
+  });
+
+  it('F-0706 AC-15, 7.E1: a repeated link whose first value is unreachable shows S052 and asks no warning', async () => {
+    deepStrictEqual(
+      await linked(
+        'https://github.com/o/r.git',
+        {precheck: 'unreachable'},
+        true,
+      ),
+      [
+        'engine',
+        'precheck https://github.com/o/r.git link',
+        'cannotAccess https://github.com/o/r.git',
+      ],
+    );
+  });
 
   it('F-0706 AC-5, BR-10: a reachable link is checked before the warning, then reloads with no pick and no typed record', async () => {
     const calls = await linked('https://github.com/o/r.git');

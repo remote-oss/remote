@@ -37,47 +37,49 @@ export function coreButtons(
     : [...linuxOrder];
 }
 
-/** After how long a read of the configuration the product shows its notice (S283, F-0408): half a second. */
+/** After how long of the checks before a reload the product shows its notice (S283, F-0408): half a second. */
 const PRE_RELOAD_NOTICE_MILLISECONDS = 500;
 
-/** How much earlier than the product's half second a read ends and still has no notice for a row to expect. */
+/** How much earlier than the product's half second the checks end and still have no notice for a row to expect. */
 const PRE_RELOAD_NOTICE_SLACK_MILLISECONDS = 100;
 
-/** How long the notice must have been up for a row that samples every 100 ms plus a read to be sure to have seen it. */
+/** How long the notice must have been up for a row that samples every 100 ms plus a reading of the page to be sure to have seen it. */
 const PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS = 1000;
 
-/** What a read of the configuration of a given length says of the pre-reload notice (S283). */
+/** What checks before a reload of a given length say of the pre-reload notice (S283). */
 export type PreReloadNotice = 'forbidden' | 'allowed' | 'expected';
 
 /**
- * What a read of the configuration that took `readMilliseconds` (the product's own `Reading configuration: <n> ms`)
- * says of the notice of the checks before a reload: shown after half a second of them on any platform, so a read of
- * half a second or more expects it, one that ended well before has no notice to show and a notice then is early, and
- * in between either is no fault.
+ * What checks that took `checksMilliseconds` (the product's own `the checks before the reload took <n> ms`, from the
+ * start of the checks' progress to its first close) say of the notice of them: shown after half a second of them on
+ * any platform, so checks of half a second or more expect it, ones that ended well before have no notice to show and
+ * a notice then is early, and in between either is no fault.
  */
-export function preReloadNoticeFor(readMilliseconds: number): PreReloadNotice {
+export function preReloadNoticeFor(
+  checksMilliseconds: number,
+): PreReloadNotice {
   if (
-    readMilliseconds <
+    checksMilliseconds <
     PRE_RELOAD_NOTICE_MILLISECONDS - PRE_RELOAD_NOTICE_SLACK_MILLISECONDS
   ) {
     return 'forbidden';
   }
-  return readMilliseconds >= PRE_RELOAD_NOTICE_MILLISECONDS
+  return checksMilliseconds >= PRE_RELOAD_NOTICE_MILLISECONDS
     ? 'expected'
     : 'allowed';
 }
 
 /**
- * Whether a row that samples the notice must have seen it: the notice, shown after half a second of the read, has been
+ * Whether a row that samples the notice must have seen it: the notice, shown after half a second of the checks, has been
  * up for longer than the sampler's largest gap between two readings, and for at least a second, which is the floor of
  * that gap: a pause of 100 ms plus a read of the page, which a loaded runner lengthens.
  */
 export function preReloadNoticeSampled(
-  readMilliseconds: number,
+  checksMilliseconds: number,
   largestGapMilliseconds = 0,
 ): boolean {
   return (
-    readMilliseconds - PRE_RELOAD_NOTICE_MILLISECONDS >=
+    checksMilliseconds - PRE_RELOAD_NOTICE_MILLISECONDS >=
     Math.max(PRE_RELOAD_NOTICE_SAMPLED_MILLISECONDS, largestGapMilliseconds)
   );
 }
@@ -93,15 +95,15 @@ export function largestGapOf(takenAt: readonly number[]): number {
   );
 }
 
-/** The length of the last read of the configuration the log lines say (`Reading configuration: <n> ms`), or none. */
-export function readMillisecondsOf(
+/** The length of the last checks before a reload the log lines say (`the checks before the reload took <n> ms`), or none. */
+export function checksMillisecondsOf(
   lines: readonly string[],
 ): number | undefined {
-  const reads = lines.flatMap(line => {
-    const matched = /^Reading configuration: (\d+) ms$/u.exec(line);
+  const checks = lines.flatMap(line => {
+    const matched = /^the checks before the reload took (\d+) ms$/u.exec(line);
     return matched?.[1] === undefined ? [] : [Number(matched[1])];
   });
-  return reads.at(-1);
+  return checks.at(-1);
 }
 
 /**
@@ -150,7 +152,7 @@ export function backLabel(platform: string = process.platform): string {
 
 /**
  * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
- * bar. Whether the notice is a fault is what {@link preReloadNoticeFor} says of the read.
+ * bar. Whether the notice is a fault is what {@link preReloadNoticeFor} says of the checks.
  */
 export function isPreReloadNotice(toast: {
   message: string;
@@ -228,6 +230,20 @@ export function labelNote(
 }
 
 /**
+ * A local folder as the label `devcontainer.local_folder` of its container records it: on Windows the drive letter in
+ * lower case, the rest as written (observed on the Windows job, `c:\Users\RUNNER~1\…` for the folder `C:\Users\RUNNER~1\…`),
+ * and the folder as it is elsewhere.
+ */
+export function recordedFolderOf(
+  folder: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? folder.replace(/^[A-Za-z]:/u, drive => drive.toLowerCase())
+    : folder;
+}
+
+/**
  * A local folder's `file:` URI as the editor gives it: on Windows a third slash, the drive letter in lower case and
  * forward slashes (observed on the Windows job, `file:///c:/Users/…`), and on Linux and macOS the path after `file://`.
  */
@@ -266,5 +282,28 @@ export function recentPlaceholder(platform: string = process.platform): string {
  * so elsewhere the account keeps the ids the image gave it and no `-uid` image is made.
  */
 export function userIdSyncs(platform: string = process.platform): boolean {
+  return platform === 'linux';
+}
+
+/**
+ * Whether node can spawn a program that is a script with no extension and a `#!/bin/sh` first line, as a row's
+ * `dev.containers.dockerPath` names: on win32 `spawn` and `execFile` answer ENOENT for it, so a row that needs one
+ * skips there (a `.cmd` would fail with EINVAL in current node, so only an executable would do).
+ */
+export function extensionlessScriptSpawns(
+  platform: string = process.platform,
+): boolean {
+  return platform !== 'win32';
+}
+
+/**
+ * Whether the dev container CLI reads an image's details from the registry without pulling it: it looks for the
+ * manifest of the host's own platform, which a Linux image's index holds only on a Linux host. On a darwin or
+ * win32 host the lookup finds no manifest of the host's platform, so the CLI pulls the image during the
+ * configuration read (F-0206 AC-37 / F-0408 AC-15 platform notes).
+ */
+export function cliReadsImageWithoutPull(
+  platform: string = process.platform,
+): boolean {
   return platform === 'linux';
 }

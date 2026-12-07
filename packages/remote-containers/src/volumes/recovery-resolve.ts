@@ -16,6 +16,7 @@ import {exploredVolumeNameValid} from './explore-definition.ts';
 import {
   recoveryConfigurationOf,
   recoveryIdLabels,
+  recoveryWorkspaceFolderOf,
 } from './recovery-container.ts';
 import {UNIQUE_VOLUME, type DevContainerVolume} from './volume-payload.ts';
 import {
@@ -75,7 +76,7 @@ export async function resolveRecovery(
     ports.logger.info(`the recovery image is not ready: ${image.detail}`);
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const folder = `${VOLUME_ROOT}/${target.folder}`;
+  const folder = recoveryWorkspaceFolderOf(target.folder);
   const configFile = ports.configFileOf(volumeName);
   const configText = recoveryConfigurationOf(
     image.image,

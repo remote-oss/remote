@@ -11,7 +11,10 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import type {DisplayStep} from '../tests/acceptance/windows/display.ts';
+import {
+  type DisplayStep,
+  INERT_DISPLAY_STEP,
+} from '../tests/acceptance/windows/display.ts';
 
 /** The part of the windows maintenance these rows call, from a bundle the rows make: its record is the module's own, and a row wants it fresh. */
 interface Maintenance {
@@ -134,6 +137,19 @@ describe('the teardown that closes the windows a row left (card #2936)', () => {
     endWindowsFolder({folder, previous});
   });
 
+  it('#3856: on Windows the display step sees no window and closes none, and asks no key driver, which a Windows runner has not', async () => {
+    deepStrictEqual(
+      [
+        await INERT_DISPLAY_STEP.windows(),
+        await INERT_DISPLAY_STEP.pidOf('1'),
+        await INERT_DISPLAY_STEP.editorPid(),
+        await INERT_DISPLAY_STEP.mayClose('1'),
+        await INERT_DISPLAY_STEP.liveTitles(),
+      ],
+      [[], undefined, undefined, false, []],
+    );
+  });
+
   it('#2936: it closes each window that is open and never `local`, and sends nothing to a window that has closed', async () => {
     windowReporting(folder, 'w1', ['activated']);
     windowReporting(folder, 'w2', ['activated']);
@@ -175,6 +191,7 @@ interface DisplayWindow {
 function stepOf(
   table: Map<string, DisplayWindow>,
   editor: string | undefined,
+  live: string[] | 'unknown' = [],
 ): {closed: string[]; pidReads: string[]; step: DisplayStep} {
   const closed: string[] = [];
   const pidReads: string[] = [];
@@ -192,6 +209,7 @@ function stepOf(
       return Promise.resolve(table.get(windowId)?.windowPid);
     },
     editorPid: () => Promise.resolve(editor),
+    liveTitles: () => Promise.resolve(live === 'unknown' ? undefined : live),
     mayClose: windowId =>
       Promise.resolve(table.get(windowId)?.acceptsClose ?? false),
     close: windowId => {
@@ -261,9 +279,10 @@ describe('the leftover close on the display (card #3210)', () => {
     left: Array<[string, DisplayWindow]>,
     editor: string | undefined,
     passes = 1,
+    live: string[] | 'unknown' = [],
   ): Promise<string[]> {
     const table = new Map<string, DisplayWindow>(own);
-    const {closed, step} = stepOf(table, editor);
+    const {closed, step} = stepOf(table, editor, live);
     await maintenance.closeLeftoverWindows(step);
     for (const [windowId, window] of left) {
       table.set(windowId, window);
@@ -300,6 +319,125 @@ describe('the leftover close on the display (card #3210)', () => {
         '42',
       ),
       ['4'],
+    );
+  });
+
+  it('never closes a window that shows the title a live agent\u2019s page shows, whatever the title is: a reloaded window shows the editor\u2019s default one for a while (card #3722)', async () => {
+    const own: Array<[string, DisplayWindow]> = [
+      ['1', displayWindowOf('[]', '42', true)],
+    ];
+    const reloaded: Array<[string, DisplayWindow]> = [
+      ['3', displayWindowOf('Welcome - VSCodium - Insiders', '42', true)],
+    ];
+    deepStrictEqual(
+      [
+        await passesOf(own, reloaded, '42', 1, [
+          'Welcome - VSCodium - Insiders',
+        ]),
+        await passesOf(own, reloaded, '42', 1, []),
+      ],
+      [[], ['3']],
+    );
+  });
+
+  it('closes a leftover whose title no live agent\u2019s page shows, and a window of another title is not spared by a live one (card #3722)', async () => {
+    deepStrictEqual(
+      await passesOf(
+        [['1', displayWindowOf('[]', '42', true)]],
+        [
+          ['3', displayWindowOf('Welcome - VSCodium - Insiders', '42', true)],
+          ['4', displayWindowOf('VSCodium - Insiders', '42', true)],
+        ],
+        '42',
+        1,
+        ['Welcome - VSCodium - Insiders'],
+      ),
+      ['4'],
+    );
+  });
+
+  /** A display with the launch's own window `1`, after the first pass that settles it: its table, what was closed, and the step. */
+  async function afterFirstPass() {
+    const table = new Map<string, DisplayWindow>([
+      ['1', displayWindowOf('[]', '42', true)],
+    ]);
+    const {closed, step} = stepOf(table, '42', []);
+    await maintenance.closeLeftoverWindows(step);
+    return {table, closed, step};
+  }
+
+  /** The windows of a pass whose display shows `title` for window `3` at its first read of the windows and `later` at every read after it. */
+  async function retitledPass(title: string, later: string): Promise<string[]> {
+    const {table, closed, step} = await afterFirstPass();
+    table.set('3', displayWindowOf(title, '42', true));
+    let reads = 0;
+    await maintenance.closeLeftoverWindows({
+      ...step,
+      windows: async () => {
+        reads += 1;
+        const listed = await step.windows();
+        return reads === 1
+          ? listed
+          : listed.map(each =>
+              each.id === '3' ? {...each, name: later} : each,
+            );
+      },
+    });
+    return closed;
+  }
+
+  it('judges a window by its title at the second read of the windows: one whose title applied after the first read is no leftover (card #3722)', async () => {
+    deepStrictEqual(
+      [
+        await retitledPass('Welcome - VSCodium - Insiders', '[]'),
+        await retitledPass(
+          'Welcome - VSCodium - Insiders',
+          'Welcome - VSCodium - Insiders',
+        ),
+      ],
+      [[], ['3']],
+    );
+  });
+
+  it('leaves to the next pass a window whose title changed between the two reads, whichever skip its new title meets (card #3722)', async () => {
+    deepStrictEqual(
+      await retitledPass(
+        'VSCodium - Insiders',
+        'file.ts - VSCodium - Insiders',
+      ),
+      [],
+    );
+  });
+
+  it('leaves to the next pass a window that came in between the two reads, and closes it then (card #3722)', async () => {
+    const {table, closed, step} = await afterFirstPass();
+    let reads = 0;
+    const late: DisplayStep = {
+      ...step,
+      windows: async () => {
+        reads += 1;
+        if (reads === 2) {
+          table.set('3', displayWindowOf('VSCodium - Insiders', '42', true));
+        }
+        return step.windows();
+      },
+    };
+    await maintenance.closeLeftoverWindows(late);
+    const afterFirst = [...closed];
+    await maintenance.closeLeftoverWindows(step);
+    deepStrictEqual([afterFirst, closed], [[], ['3']]);
+  });
+
+  it('closes nothing in a pass that cannot tell an open agent\u2019s page, whatever windows the display holds (card #3722)', async () => {
+    deepStrictEqual(
+      await passesOf(
+        [['1', displayWindowOf('[]', '42', true)]],
+        [['3', displayWindowOf('VSCodium - Insiders', '42', true)]],
+        '42',
+        1,
+        'unknown',
+      ),
+      [],
     );
   });
 

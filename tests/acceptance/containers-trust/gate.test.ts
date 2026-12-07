@@ -233,7 +233,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     await closeLeftoverWindows();
   });
 
-  it('F-0106 AC-3, AC-4, AC-7, F-0401 AC-21, F-0201 AC-12 (gate-row-11): Reopen in Container in an untrusted folder asks core’s dialog with S265 before anything runs (BR-2); Cancel leaves everything as it was, twice (6.4); Trust Folder & Continue goes on to the container', async () => {
+  it('F-0106 AC-3, AC-4, AC-7, F-0401 AC-21, F-0201 AC-55 (gate-row-11): Reopen in Container in an untrusted folder asks core’s dialog with S265 before anything runs (BR-2); Cancel leaves everything as it was, twice (6.4); Trust Folder & Continue goes on to the container', async () => {
     await setUserSetting('dev.containers.dockerPath', dockerRecorder());
     try {
       const folder = devContainerFolder('gate-trust', {
@@ -378,6 +378,54 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     await reopened;
     return name;
   }
+
+  it('F-0106 AC-2 (c69-reload): (BR-13) a connected window of a folder trusted at the first Reopen is reloaded and connects again with no second trust question', async () => {
+    const folder = devContainerFolder('gate-trust-reload', {
+      name: 'Trust Reload',
+    });
+    const name = await trustedContainerWindow(folder);
+    try {
+      await reloadWindow(name);
+      const dialog = await Promise.race([
+        waitForDialog(name, 90_000).then(
+          shown => shown.message,
+          () => undefined,
+        ),
+        connectedToContainer(name, 90_000).then(() => undefined),
+      ]);
+      await connectedToContainer(name, 300_000).catch(() => undefined);
+      deepStrictEqual(
+        {
+          dialog,
+          remoteName: (await windowState(name)).remoteName,
+          trusted: await trustSettled(name, true),
+        },
+        {dialog: undefined, remoteName: 'dev-container', trusted: true},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0106 AC-2 (c69-reload-missing): (BR-13) a connected window of a trusted folder whose configuration file is gone is reloaded: F-0410’s dialog shows at once, with no trust question', async () => {
+    const folder = devContainerFolder('gate-trust-missing', {
+      name: 'Trust Missing',
+    });
+    const name = await trustedContainerWindow(folder);
+    try {
+      rmSync(path.join(folder, '.devcontainer'), {recursive: true});
+      await reloadWindow(name);
+      const shown = await waitForDialog(name, 90_000);
+      deepStrictEqual(
+        [shown.message, shown.details],
+        ['', 'An error occurred setting up the container.'],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
 
   it('containers-22 (t1) F-0106 6.11: after a trusted Reopen, the connected window is trusted by the local folder’s entry and shows no Restricted Mode item', async () => {
     const folder = devContainerFolder('gate-trust-held', {name: 'Trust Held'});

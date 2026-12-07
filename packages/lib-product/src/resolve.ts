@@ -3,12 +3,22 @@
  * a URL wins: the extension's override setting, the product's own template, the built-in table; else there is none.
  */
 
-import {type Expansion, expand, type PlaceholderValues} from './expand.ts';
+import {
+  type Expansion,
+  expand,
+  fill,
+  type PlaceholderName,
+  type PlaceholderValues,
+} from './expand.ts';
 import type {OverridePolicy, SettingsLayer} from './policies.ts';
 import type {ResolutionStep} from './resolution-step.ts';
 import {BUILT_IN_SOURCES} from './product-table.ts';
 import type {ProductProfile} from './profile.ts';
-import {type RedirectRule, redirectRuleFor} from './redirect-rule.ts';
+import {
+  type RedirectRule,
+  type RedirectSetting,
+  redirectRuleFor,
+} from './redirect-rule.ts';
 
 /** The host's platform, as the server archives name it. */
 export interface HostPlatform {
@@ -36,6 +46,11 @@ export type ArchiveResolution =
   | {
       readonly kind: 'resolved';
       readonly address: string;
+      /**
+       * The same source for the CLI, which fills in the host's `${os}` and `${arch}` itself: the winning template
+       * expanded with every other value.
+       */
+      readonly cliServerTemplate: string;
       readonly step: ResolutionStep;
       /** The hosts the download may be redirected to, by the step that chose the source. */
       readonly redirect: RedirectRule;
@@ -66,52 +81,82 @@ function baseUrlPlatform(
     : `${operatingSystem}-${architecture}`;
 }
 
+/** A place the archive may come from: the text of its template, and the placeholder names the text may use. */
+interface Source {
+  readonly textFor: (values: PlaceholderValues) => string;
+  readonly allowedNames: readonly PlaceholderName[];
+}
+
 function resolvedAt(
   profile: ProductProfile,
+  source: Source,
   address: string,
+  values: PlaceholderValues,
   step: ResolutionStep,
   skipped: readonly SkippedSource[],
+  setting: RedirectSetting | undefined,
 ): ArchiveResolution {
   const urlHost = new URL(address).hostname;
+  const cliValues = {
+    ...values,
+    operatingSystem: '${os}',
+    architecture: '${arch}',
+  };
   return {
     kind: 'resolved',
     address,
+    cliServerTemplate: fill(
+      source.textFor(cliValues),
+      cliValues,
+      source.allowedNames,
+    ).text,
     step,
-    redirect: redirectRuleFor(profile, step, urlHost),
+    redirect: redirectRuleFor(profile, step, urlHost, setting),
     urlHost,
     serverLicenseEmpty: profile.serverLicense.length === 0,
     skipped,
   };
 }
 
-function expandBaseUrl(
-  base: string,
-  values: PlaceholderValues,
-): Expansion | TemplateProblem {
+function baseUrlText(base: string, values: PlaceholderValues): string {
   const platform = baseUrlPlatform(values.operatingSystem, values.architecture);
   const archivePath = `/commit:${values.commit}/server-${platform}/${values.quality}`;
-  return expand(`${base.replace(/\/+$/, '')}${archivePath}`, values, []);
+  return `${base.replace(/\/+$/, '')}${archivePath}`;
 }
 
-function expandOverride(
+function overrideSource(
   override: OverrideValue,
   policy: OverridePolicy,
-  values: PlaceholderValues,
-): Expansion | TemplateProblem {
+): Source {
   return policy.acceptsBaseUrl && !override.value.includes('${')
-    ? expandBaseUrl(override.value, values)
-    : expand(override.value, values, policy.placeholders);
+    ? {
+        textFor: values => baseUrlText(override.value, values),
+        allowedNames: [],
+      }
+    : {textFor: () => override.value, allowedNames: policy.placeholders};
+}
+
+function expandSource(
+  source: Source,
+  values: PlaceholderValues,
+  refusesEmptyValues: boolean,
+): Expansion {
+  return expand(source.textFor(values), values, source.allowedNames, {
+    noValue: refusesEmptyValues,
+  });
 }
 
 /**
  * Resolves the archive for `host`. An override counts when it comes from a layer the policy allows, whatever its
  * value; an unusable one is `invalidOverride`. An unusable product template or table entry is skipped and reported.
+ * `redirectSetting` holds the extra redirect hosts the user lists.
  */
 export function resolveServerArchive(
   profile: ProductProfile,
   host: HostPlatform,
   policy: OverridePolicy,
   override?: OverrideValue,
+  redirectSetting?: RedirectSetting,
 ): ArchiveResolution {
   const values: PlaceholderValues = {
     operatingSystem: host.operatingSystem,
@@ -123,9 +168,18 @@ export function resolveServerArchive(
     applicationName: profile.applicationName,
   };
   if (override !== undefined && policy.layers.includes(override.layer)) {
-    const expansion = expandOverride(override, policy, values);
+    const source = overrideSource(override, policy);
+    const expansion = expandSource(source, values, policy.refusesEmptyValues);
     return expansion.kind === 'url'
-      ? resolvedAt(profile, expansion.address, 'override', [])
+      ? resolvedAt(
+          profile,
+          source,
+          expansion.address,
+          values,
+          'override',
+          [],
+          redirectSetting,
+        )
       : {
           kind: 'invalidOverride',
           settingKey: policy.settingKey,
@@ -144,9 +198,21 @@ export function resolveServerArchive(
   }
   const skipped: SkippedSource[] = [];
   for (const [step, template] of candidates) {
-    const expansion = expand(template, values, policy.placeholders);
+    const source: Source = {
+      textFor: () => template,
+      allowedNames: policy.placeholders,
+    };
+    const expansion = expandSource(source, values, policy.refusesEmptyValues);
     if (expansion.kind === 'url') {
-      return resolvedAt(profile, expansion.address, step, skipped);
+      return resolvedAt(
+        profile,
+        source,
+        expansion.address,
+        values,
+        step,
+        skipped,
+        redirectSetting,
+      );
     }
     skipped.push({step, problem: expansion});
   }
