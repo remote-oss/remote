@@ -427,6 +427,190 @@
    "why": "an empty Enter in the reference's host-key box has no counterpart on our fingerprint pick (F-2305 §6.1 [adaptation]); our own rows cover the pick's answers. athena on #3785 (issuecomment-7380350988; 2026-12-03 13:50Z, on issuecomment-7380452913)"
   },
   {
+   "case": "F-2204-AC10-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host host3\n  HostName host3\n  User user\n\nHost host2\n  HostName host2\n  User user",
+   "ours": "Host host3\n  HostName host3\n  User user\n\nHost host2\n  HostName host2\n  User user\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC11-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host h5\n  HostName h5\n  Port 2222\n  User user\n\nHost h4\n  HostName h4\n  Port 2222\n  User user\n\nHost h3\n  HostName h3\n  Port 2222\n\nHost h2\n  HostName h2\n  Port 2222\n\nHost h1\n  HostName h1\n  Port 2222",
+   "ours": "Host h5\n  HostName h5\n  Port 2222\n  User user\n\nHost h4\n  HostName h4\n  Port 2222\n  User user\n\nHost h3\n  HostName h3\n  Port 2222\n\nHost h2\n  HostName h2\n  Port 2222\n\nHost h1\n  HostName h1\n  Port 2222\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC12-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host host7\n  HostName host7\n  User user\n  Port 2200\n  IdentityFile k7\n\nHost host4\n  HostName host4\n  Port 2222\n  IdentityFile ~/.ssh/key\n  User user",
+   "ours": "Host host7\n  HostName host7\n  User user\n  Port 2200\n  IdentityFile k7\n\nHost host4\n  HostName host4\n  Port 2222\n  IdentityFile ~/.ssh/key\n  User user\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC14-3",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host hQ\n  HostName hQ\n\nHost hP\n  HostName hP\n\nHost hO\n  HostName hO\n\nHost hN\n  HostName hN\n\nHost hM\n  HostName hM\n\nHost hL\n  HostName hL\n\nHost hK\n  HostName hK\n\nHost hJ\n  HostName hJ\n\nHost hI\n  HostName hI\n\nHost hH\n  HostName hH\n\nHost hG\n  HostName hG\n\nHost hF\n  HostName hF\n\nHost hE\n  HostName hE\n\nHost hD\n  HostName hD\n\nHost hC\n  HostName hC\n\nHost hB\n  HostName hB\n\nHost hA\n  HostName hA",
+   "ours": "Host hQ\n  HostName hQ\n\nHost hP\n  HostName hP\n\nHost hO\n  HostName hO\n\nHost hN\n  HostName hN\n\nHost hM\n  HostName hM\n\nHost hL\n  HostName hL\n\nHost hK\n  HostName hK\n\nHost hJ\n  HostName hJ\n\nHost hI\n  HostName hI\n\nHost hH\n  HostName hH\n\nHost hG\n  HostName hG\n\nHost hF\n  HostName hF\n\nHost hE\n  HostName hE\n\nHost hD\n  HostName hD\n\nHost hC\n  HostName hC\n\nHost hB\n  HostName hB\n\nHost hA\n  HostName hA\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC15-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host alias44\n  HostName alias44\n  port 2201\n  hostname h44\n\nHost alias43\n  HostName alias43\n\nHost h\n  HostName h\n  Foo bar\n  ProxyCommand nc %h %p",
+   "ours": "Host alias44\n  HostName alias44\n  port 2201\n  hostname h44\n\nHost alias43\n  HostName alias43\n\nHost h\n  HostName h\n  Foo bar\n  ProxyCommand nc %h %p\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC16-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host h\n  HostName h\n  User \"bo b\"\n\nHost h\n  HostName h\n  IdentityFile \"~/my key\"",
+   "ours": "Host h\n  HostName h\n  User \"bo b\"\n\nHost h\n  HostName h\n  IdentityFile \"~/my key\"\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "# top comment\nInclude other.conf\nPort 22\n\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a\n\nHost b\n  HostName b",
+   "ours": "# top comment\nInclude other.conf\nPort 22\n\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a\n\nHost b\n  HostName b\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-2",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "# top comment\r\nInclude other.conf\r\nPort 22\r\n\r\nHost newhost\n  HostName newhost\n\nHost a\r\n  HostName a\r\n\r\nHost b\r\n  HostName b",
+   "ours": "# top comment\r\nInclude other.conf\r\nPort 22\r\n\r\nHost newhost\r\n  HostName newhost\r\n\r\nHost a\r\n  HostName a\r\n\r\nHost b\r\n  HostName b\r\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-3",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host newhost\n  HostName newhost\n\nMatch all\n  User x\nHost a\n  HostName a",
+   "ours": "Host newhost\n  HostName newhost\n\nMatch all\n  User x\nHost a\n  HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC17-4",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "HostbasedAuthentication no\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a",
+   "ours": "HostbasedAuthentication no\nHost newhost\n  HostName newhost\n\nHost a\n  HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "  Host newhost\n    HostName newhost\n\nHost a\n    HostName a",
+   "ours": "  Host newhost\n    HostName newhost\n\nHost a\n    HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-3",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "  Host newhost\n    HostName newhost\n\nHost a\nHostName a\n\nHost b\n    User x",
+   "ours": "  Host newhost\n    HostName newhost\n\nHost a\nHostName a\n\nHost b\n    User x\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-4",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "    Host newhost\n      HostName newhost\n\nHost a\n      # comment\nHostName a",
+   "ours": "    Host newhost\n      HostName newhost\n\nHost a\n      # comment\nHostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-5",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host newhost\n  HostName newhost\n\nHost a\nHostName a",
+   "ours": "Host newhost\n  HostName newhost\n\nHost a\nHostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-6",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "      Host newhost\n        HostName newhost\n\nHost a\n        HostName a",
+   "ours": "      Host newhost\n        HostName newhost\n\nHost a\n        HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-7",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": " Host newhost\n   HostName newhost\n\nHost a\n   HostName a",
+   "ours": " Host newhost\n   HostName newhost\n\nHost a\n   HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC19-8",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "# lead\nHost newhost\n  HostName newhost\n\nHost a\nHostName a",
+   "ours": "    # lead\nHost newhost\n  HostName newhost\n\nHost a\nHostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC20-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host alpha\n  HostName alpha\n  Port 2222\n  User bob\n\nHost alpha\n  HostName alpha",
+   "ours": "Host alpha\n  HostName alpha\n  Port 2222\n  User bob\n\nHost alpha\n  HostName alpha\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC35-1",
+   "rule": "equivalent",
+   "path": "/after/file_text:cfg/text",
+   "reference": "Host hostu\n  HostName hostu\n\nHost a\n  HostName a",
+   "ours": "Host hostu\n  HostName hostu\n\nHost a\n  HostName a\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC38-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host host70{a,b}\n  HostName host70{a,b}\n\nHost host69[1]\n  HostName host69[1]\n\nHost host68`id`\n  HostName host68`id`\n\nHost host57;id\n  HostName host57;id",
+   "ours": "Host host70{a,b}\n  HostName host70{a,b}\n\nHost host69[1]\n  HostName host69[1]\n\nHost host68`id`\n  HostName host68`id`\n\nHost host57;id\n  HostName host57;id\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC39-1",
+   "rule": "equivalent",
+   "path": "/after/file_text:cfg/text",
+   "reference": "Host hostw\n  HostName hostw\n\nHost a\n  HostName a\nHost external\n  HostName external",
+   "ours": "Host hostw\n  HostName hostw\n\nHost a\n  HostName a\nHost external\n  HostName external\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2205-AC17-1",
+   "rule": "equivalent",
+   "path": "/added/file_text:cfg/text",
+   "reference": "Host -bad\n  HostName -bad\n\nHost keep\n  HostName keep.invalid",
+   "ours": "Host -bad\n  HostName -bad\n\nHost keep\n  HostName keep.invalid\n",
+   "why": "F-2204 AC-17 and BR-12: the reference trims the old content and writes the final line break away; the reimplementation keeps the file's other lines byte for byte, its final newline and its line endings (decided 2026-10-06, architecture phase). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2204-AC14-1",
+   "rule": "equivalent",
+   "path": "/file/file_text:cfg/text",
+   "reference": "Host hL\n  HostName hL\n  ForwardX11Trusted yes\n\nHost hK\n  HostName hK\n  ForwardX11 no\n\nHost hJ\n  HostName hJ\n  ForwardX11 yes\n\nHost hI\n  HostName hI\n  Compression yes\n\nHost hH\n  HostName hH\n  LogLevel verbose\n\nHost hG\n  HostName hG\n  DynamicForward 1080\n\nHost hF\n  HostName hF\n  RemoteForward 1:2:3\n\nHost hE\n  HostName hE\n  LocalForward 1:2 3\n\nHost hD\n  HostName hD\n  ForwardAgent yes\n\nHost hC\n  HostName hC\n  ProxyJump j\n\nHost hB\n  HostName hB\n  IdentityFile k\n\nHost hA\n  HostName hA\n  User u",
+   "ours": "Host hL\n  HostName hL\n  ForwardX11Trusted yes\n\nHost hK\n  HostName hK\n  ForwardX11 no\n\nHost hJ\n  HostName hJ\n  ForwardX11 yes\n\nHost hI\n  HostName hI\n  Compression yes\n\nHost hH\n  HostName hH\n  LogLevel verbose\n\nHost hG\n  HostName hG\n  DynamicForward 1080\n\nHost hF\n  HostName hF\n  RemoteForward 1:2:3\n\nHost hE\n  HostName hE\n  LocalForward 1 2:3\n\nHost hD\n  HostName hD\n  ForwardAgent yes\n\nHost hC\n  HostName hC\n  ProxyJump j\n\nHost hB\n  HostName hB\n  IdentityFile k\n\nHost hA\n  HostName hA\n  User u\n",
+   "why": "F-2204 AC-14 (BR-5, BR-12): F-2204 BR-5 and BR-4's decision of 2026-10-06 (BR-12): ours keeps the file's final newline, and ssh reads -L 1:2:3 as port 1, host 2, hostport 3, so the reimplementation writes LocalForward 1 2:3 where the recording has 1:2 3 (reference data). athena on #4429, 2026-12-06"
+  },
+  {
    "case": "F-2104-AC19-1",
    "rule": "alternative",
    "step": 0,
