@@ -14,7 +14,7 @@ describe('a folder as the editor names it in a container label (card #2511)', ()
     deepStrictEqual(
       [
         editorFolderOf('C:\\Users\\RUNNER~1\\Temp\\c202-continue'),
-        editorFolderOf('d:/work/run'),
+        editorFolderOf('D:/work/run'),
         editorFolderOf('/home/runner/work/run'),
         editorFolderOf('run\\folder'),
       ],
@@ -38,7 +38,7 @@ describe('the hash in the tag of the image the CLI builds (#4576)', () => {
     deepStrictEqual(
       [
         folderHashOf('C:\\Users\\RUNNER~1\\Temp\\gate-both'),
-        folderHashOf('d:/work/run'),
+        folderHashOf('D:/work/run'),
         folderHashOf('/home/runner/work/run'),
       ],
       [
