@@ -436,7 +436,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     await closeWindow(SECOND);
   });
 
-  it('F-0701 7.E2, #4664 (c4664-empty-volume): after a clone that failed before it wrote anything, the recovery container opens on the volume and its empty folder', async () => {
+  it('#4664 (c4664-empty-volume): after a clone that failed before it wrote anything, the recovery container opens on the volume and its empty folder', async () => {
     await removeClone(NO_BRANCH);
     await reachRecovery(NO_BRANCH, REPOSITORY_FOLDER);
     const volume = await volumeOf(NO_BRANCH);
@@ -464,7 +464,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     });
   });
 
-  it('F-0410 AC-14, #4664 (c4664-second-choice): in a recovery window whose setup failed, the recovery button sets the recovery up again and ends in the same failure', async () => {
+  it('#4664 (c4664-second-choice): in a recovery window whose setup failed, the recovery button sets the recovery up again and ends in the same failure', async () => {
     await removeClone(repository.url);
     await startClone(repository.url);
     await waitForDialog(FIRST, 900_000);
