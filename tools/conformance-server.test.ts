@@ -342,27 +342,37 @@ describe("the conformance replay's server source", function () {
     deepStrictEqual([cacheKeyOf(PINS), written], [key, [`${key}\n`]]);
   });
 
-  it('#4641: the replay job restores the server folder under the cache key before the fetch, and the fetch and serve use that folder', () => {
+  it('#4641: the replay job restores the server folder under the cache key before the fetch, the fetch and serve use that folder, and a fetched folder is saved once its host serves', () => {
     const workflow = replayWorkflow();
     const keyStep = workflow.indexOf(
       'run: echo "key=$(node tools/conformance-server.ts cache-key)" >> "$GITHUB_OUTPUT"',
     );
-    const cache =
-      /- uses: actions\/cache@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+path: (?<path>\S+)\n\s+key: \$\{\{ steps\.server-key\.outputs\.key \}\}\n/u.exec(
+    const restore =
+      /- id: server-cache\n\s+uses: actions\/cache\/restore@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+path: (?<path>\S+)\n\s+key: \$\{\{ steps\.server-key\.outputs\.key \}\}\n/u.exec(
         workflow,
       );
     const fetchStep = workflow.indexOf('tools/conformance-server.ts fetch');
+    const serving = workflow.indexOf(
+      `grep -q '^serving ' "$RUNNER_TEMP/server-host.out"\n`,
+    );
+    const save =
+      /- if: steps\.server-cache\.outputs\.cache-hit != 'true'\n\s+uses: actions\/cache\/save@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+path: (?<path>\S+)\n\s+key: \$\{\{ steps\.server-key\.outputs\.key \}\}\n/u.exec(
+        workflow,
+      );
     const folder =
       /folder="\$GITHUB_WORKSPACE\/(?<path>[^"]+)"\n[^]*?tools\/conformance-server\.ts fetch "\$folder"\n\s+nohup node tools\/conformance-server\.ts serve "\$folder"/u.exec(
         workflow,
       );
+    const nextStep = workflow.indexOf('\n      - ', serving);
     deepStrictEqual(
       [
-        keyStep > 0 && keyStep < (cache?.index ?? -1),
-        (cache?.index ?? Infinity) < fetchStep,
-        cache?.groups?.path,
+        keyStep > 0 && keyStep < (restore?.index ?? -1),
+        (restore?.index ?? Infinity) < fetchStep,
+        restore?.groups?.path,
+        fetchStep < serving && workflow.indexOf('- ', nextStep) === save?.index,
+        save?.groups?.path,
       ],
-      [true, true, folder?.groups?.path],
+      [true, true, folder?.groups?.path, true, folder?.groups?.path],
     );
   });
 

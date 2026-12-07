@@ -284,12 +284,14 @@ jobs:
       # A case's SSH target reaches the host at the runner's own address on the targets' network (--targets).
       # The archives are cached under their pins: the key is the pinned commit and each archive's sha256 (cache-key), so a
       # new pin is a new key. fetch keeps a restored archive only when it matches its pin, and serve refuses one that does
-      # not, so a restored archive is checked as a fetched one is. A download the update service drops is tried again
-      # (FETCH_TRIES, #4641).
+      # not, so a restored archive is checked as a fetched one is. The first shard whose host serves saves them at once,
+      # whatever its cases do later; a run of this branch after it, or a rerun of a shard, restores them. A download the
+      # update service drops is tried again (FETCH_TRIES, #4641).
       - name: The cache key of the editor's server archives
         id: server-key
         run: echo "key=$(node tools/conformance-server.ts cache-key)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: server-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .conformance-server
           key: ${{ steps.server-key.outputs.key }}
@@ -310,6 +312,11 @@ jobs:
           grep -q '^serving ' "$RUNNER_TEMP/server-host.out"
         env:
           SYSTEMS: ${{ steps.targets.outputs.systems }}
+      - if: steps.server-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .conformance-server
+          key: ${{ steps.server-key.outputs.key }}
       # The stand-in host's server comes under the server licence terms, so a fresh profile asks for their acceptance on
       # its first connect. The package's identity file names ENCODE_GLOBAL_STATE: the entry this commit's own store
       # records on "Accept and Continue" for the editor's product.json, which the runner puts in each slot's profile
