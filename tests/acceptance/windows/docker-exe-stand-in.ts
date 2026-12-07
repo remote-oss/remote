@@ -167,6 +167,7 @@ function compiled(folder: string, name: string, text: string): string {
   const program = path.join(folder, 'docker.exe');
   writeFileSync(source, text);
   const compiler = path.join(
+    // windows-form: the Windows image's system folder when WINDIR is unset: the stand-in finds Windows tools there
     process.env.WINDIR ?? 'C:\\Windows',
     'Microsoft.NET',
     'Framework64',

@@ -26,6 +26,7 @@ import {
   dockerLines,
   removeClone,
 } from './volume-clones.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -343,7 +344,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
             message: '',
             details:
               "The extension 'Dev Containers' wants to sign in using GitHub.",
-            buttons: ['Cancel', 'Allow'],
+            buttons: coreButtons(['Cancel', 'Allow']),
           },
           volumes: [],
           bootstraps: 0,

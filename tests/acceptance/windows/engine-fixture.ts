@@ -452,6 +452,7 @@ const WINDOWS_OPENSSH = ['System32', 'OpenSSH'];
 /** The `.exe` file of `program` in the Windows image's OpenSSH folder, or an empty text where the image has none. */
 function windowsProgram(program: string): string {
   const file = path.win32.join(
+    // windows-form: the Windows image's system folder when SystemRoot is unset: the OpenSSH client lives there
     process.env.SystemRoot ?? 'C:\\Windows',
     ...WINDOWS_OPENSSH,
     `${program}.exe`,
