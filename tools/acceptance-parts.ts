@@ -162,7 +162,7 @@ export function heldTogether(table: PartsTable): (launch: Launch) => boolean {
 /**
  * Whether the parts leave a launch out: the genuine group's, which have a job of their own, and a launch with WSL
  * distros, the Windows SSH host or any other need of a Windows client, which runs in the platform workflow's Windows
- * job. A launch of the CLI-source editor is in: its parts are the CLI archives' ones (`fetch-cli-archives
+ * job, and a launch with the macOS SSH host, which runs in its macOS job. A launch of the CLI-source editor is in: its parts are the CLI archives' ones (`fetch-cli-archives
  * --mark-parts`), whose job holds the archives' token in the step that fetches them.
  */
 function leftOut(launch: Launch): boolean {
@@ -170,6 +170,7 @@ function leftOut(launch: Launch): boolean {
     launchGroupOf(launch) === 'genuine' ||
     launch.wslDistros === true ||
     launch.windowsHost === true ||
+    launch.macHost === true ||
     launch.windowsClient === true
   );
 }
