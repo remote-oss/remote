@@ -554,7 +554,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
     }
   });
 
-  it("F-2005 AC-5, AC-12 (c2488-kinds): the command in a fresh empty window and in a local folder window, its notices, its URL and its log, and its footprint; the empty window's progress read is the -part clause of athena's ruling on #2488, until measurement card #4675 closes it", async () => {
+  it('F-2005 AC-5, AC-12 (c2488-kinds): the command in a fresh empty window and in a local folder window, its notices, its URL and its log, and its footprint', async () => {
     installBrowser();
     const empty = await emptyLocalWindow();
     const folder = await openFolderWindow(folderOf('c2488-kinds-folder'));
