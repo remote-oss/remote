@@ -475,12 +475,15 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
   });
 
   it('F-0412 AC-41 (t41): the image tags of folders with odd names are the pinned CLI’s, and Docker accepts each', async () => {
+    // Windows drops the trailing dot of a path, so no folder named f412end. exists there: the Windows form leaves that name out.
     const cases = [
       {
         folder: '.f412x-_a..b___c_.d',
         image: /^vsc-f412x-a\.b__c_d-[0-9a-f]{64}$/,
       },
-      {folder: 'f412end.', image: /^vsc-f412end\.[0-9a-f]{64}$/},
+      ...(process.platform === 'win32'
+        ? []
+        : [{folder: 'f412end.', image: /^vsc-f412end\.[0-9a-f]{64}$/}]),
       {folder: '-f412lead', image: /^vsc--f412lead-[0-9a-f]{64}$/},
     ];
     const folders = cases.map(each => {
@@ -511,7 +514,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         cases.map(each =>
           repositories.some(repository => each.image.test(repository)),
         ),
-        [true, true, true],
+        cases.map(() => true),
       );
     } finally {
       for (const folder of folders) {
