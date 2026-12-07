@@ -1,0 +1,22 @@
+# Identity values the normalizer replaces with placeholders before any comparison (encode/normalize.py):
+# the extension under test's id becomes ${EXT_ID}, its display name in notification sources ${EXT_NAME}, the
+# editor's product name in window titles ${APP_NAME}. Set reimplementation.extension_id (and display_name)
+# to your build's values; see runner/README.md.
+reimplementation:
+  extension_id: remote-oss.remote-ssh
+  display_name: Remote - SSH
+  # The editor's server for this build, which has no built-in download location on the recorded editor: the replay
+  # job's stand-in host (tools/conformance-server.ts) serves the recorded commit's archives, and nothing else. A case's
+  # SSH target reaches it at the runner's own address on the targets' network (serve --targets), since inside a target
+  # 127.0.0.1 is the target; this machine reaches that address too while the case's target is up.
+  settings:
+    remote.SSH.serverDownloadUrlTemplate: http://10.64.0.1:28473/server/commit:${commit}/server-${os}-${arch}/${quality}
+  # That server comes under the server licence terms, so a fresh profile asks for their acceptance on its first
+  # connect. The replay job writes the entry this build's own store records on "Accept and Continue" for the editor's
+  # product.json (tools/conformance-licence.ts) to the file ENCODE_GLOBAL_STATE names, and each slot's profile gets it
+  # before the editor starts. No case is about the licence terms.
+  global_state: ENCODE_GLOBAL_STATE
+app_names:
+- Visual Studio Code
+- VSCodium
+- Code - OSS
