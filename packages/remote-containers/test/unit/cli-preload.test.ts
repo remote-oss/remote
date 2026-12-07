@@ -221,6 +221,23 @@ for (let count = 0; count < 2; count += 1) {
     });
   });
 
+  it('#4617: off Windows a spawn is passed on without reading the working directory, which a removed folder makes throw', () => {
+    withScene(scene => {
+      const removed = path.join(scene.folder, 'removed');
+      mkdirSync(removed);
+      const script = `process.chdir(${JSON.stringify(removed)});
+require('node:fs').rmdirSync(${JSON.stringify(removed)});
+const child = require('node:child_process').spawn(process.execPath, ['-e', '']);
+child.on('close', code => console.log('closed ' + code));`;
+      const finished = spawnSync(
+        process.execPath,
+        ['--require', scene.preload, '-e', script],
+        {encoding: 'utf8'},
+      );
+      deepStrictEqual(finished.stdout.trim(), 'closed 0');
+    });
+  });
+
   it('ADR-0011: with the editor folder present, the CLI process resolves node-pty, and the marker says loaded from editor', function () {
     if (!PTY_PLATFORMS.includes(process.platform)) {
       this.skip();

@@ -62,8 +62,11 @@ if (noEngine !== undefined && noEngine !== '') {
 {
   const spawn = childProcess.spawn.bind(childProcess);
   let announced = false;
-  // A spawn whose working directory Win32 can't represent runs from the temporary folder, and the first one says so.
+  // On Windows, a spawn whose working directory Win32 can't represent runs from the temporary folder, and the first one says so; elsewhere the spawn is passed on without reading the current directory, which a removed folder makes throw.
   const moving = ((command: string, ...rest: unknown[]) => {
+    if (process.platform !== 'win32') {
+      return (spawn as (...all: unknown[]) => unknown)(command, ...rest);
+    }
     const [programArguments, options] = Array.isArray(rest[0])
       ? [rest[0] as string[], rest[1]]
       : [[], rest[0]];
