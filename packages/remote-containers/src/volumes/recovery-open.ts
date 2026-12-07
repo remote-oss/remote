@@ -36,7 +36,7 @@ export async function openRecoveryContainer(
   const recovery =
     volume === undefined ? undefined : recoveryTargetOf(volume, 'typed');
   if (volume === undefined || recovery === undefined) {
-    ports.logger.info('the window is no clone in a volume to recover');
+    ports.logger.error('the window is no clone in a volume to recover');
     return;
   }
   await ports.recordPick(recovery.volumeName);
