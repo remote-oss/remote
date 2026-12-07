@@ -39,7 +39,9 @@ export {
 export {probeApiOf} from './gate/vscode-api.ts';
 export {
   type LabelFormatterHost,
+  type LabelRegistration,
   registerAuthorityLabel,
+  registerLabel,
   type ResourceLabelFormatter,
 } from './labels/formatter.ts';
 export {
