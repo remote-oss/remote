@@ -9,6 +9,8 @@ import {
   activeEditorOf,
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   inWindow,
   startInWindow,
   openEmptyWindows,
@@ -27,6 +29,7 @@ import {
   quickPickOf,
   quickPickRows,
   rowMenuAction,
+  type ShownDialog,
   titleAction,
   waitForDialog,
   waitForQuickPick,
@@ -35,6 +38,8 @@ import {
   clonedVolumes,
   containersWith,
   dockerLines,
+  FOLDER as REPOSITORY_FOLDER,
+  REPOSITORY,
   removeClone,
   startClone,
 } from './volume-clones.ts';
@@ -64,6 +69,15 @@ const FOUR_BUTTONS =
 /** The title of the Details section of a recovery window: a container made for no folder is titled with its image. */
 const DETAILS_SECTION = 'vsc-volume-bootstrap:latest';
 
+/** A branch URL of the public repository whose branch doesn't exist: the clone fails before it writes anything. */
+const NO_BRANCH = `${REPOSITORY}/tree/no-such-branch-c4664`;
+
+/** A bootstrap image on a registry that refuses every connection: the recovery's setup fails at once at its pull. */
+const UNREACHABLE_IMAGE = 'localhost:1/remote-oss-unreachable-c4664:latest';
+
+/** The generic failure (S034). */
+const SETUP_FAILED = 'An error occurred setting up the container.';
+
 /** The offer's button. */
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
 
@@ -71,6 +85,19 @@ const RECOVERY = 'Edit devcontainer.json in Recovery Container';
 async function recover(folder: string): Promise<void> {
   await answerDialog(folder, RECOVERY);
   await connectedToContainer(folder, 900_000);
+}
+
+/** Chooses the recovery button in window `FIRST`, and the failure dialog of the resolve that follows it. */
+async function recoveryFailure(): Promise<ShownDialog> {
+  const mark = containersLog().length;
+  await answerDialog(FIRST, RECOVERY);
+  await waitFor(
+    'the recovery to be resolved',
+    () =>
+      containersLogSince(mark).some(line => line.endsWith('Resolving Remote')),
+    300_000,
+  );
+  return waitForDialog(FIRST, 300_000);
 }
 
 /** Clones `source` until its build fails, then recovers its window `folder`. */
@@ -407,5 +434,63 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
     await closeWindow(FIRST);
     await closeWindow(SECOND);
+  });
+
+  it('F-0701 7.E2, #4664 (c4664-empty-volume): after a clone that failed before it wrote anything, the recovery container opens on the volume and its empty folder', async () => {
+    await removeClone(NO_BRANCH);
+    await reachRecovery(NO_BRANCH, REPOSITORY_FOLDER);
+    const volume = await volumeOf(NO_BRANCH);
+    const containers = await recoveryContainers(volume);
+    const listing = await execFileAsync('docker', [
+      'exec',
+      String(containers[0]),
+      'ls',
+      '-A',
+      `/workspaces/${REPOSITORY_FOLDER}`,
+    ]);
+    const shown = {
+      remoteName: (await windowState(REPOSITORY_FOLDER)).remoteName,
+      containers: containers.length,
+      clones: (await mountsOf(String(containers[0]))).clones,
+      listing: listing.stdout,
+    };
+    await closeWindow(REPOSITORY_FOLDER);
+    await removeClone(NO_BRANCH);
+    deepStrictEqual(shown, {
+      remoteName: 'dev-container',
+      containers: 1,
+      clones: volume,
+      listing: '',
+    });
+  });
+
+  it('F-0410 AC-14, #4664 (c4664-second-choice): in a recovery window whose setup failed, the recovery button sets the recovery up again and ends in the same failure', async () => {
+    await removeClone(repository.url);
+    await startClone(repository.url);
+    await waitForDialog(FIRST, 900_000);
+    await userSettings({'dev.containers.bootstrapImage': UNREACHABLE_IMAGE});
+    const first = await recoveryFailure();
+    const mark = containersLog().length;
+    const second = await recoveryFailure();
+    const again = containersLogSince(mark);
+    await closeWindow(FIRST);
+    restoreUserSettings(settingsBefore);
+    await removeClone(repository.url);
+    deepStrictEqual(
+      {
+        first: first.details,
+        second: second.details,
+        buttons: second.buttons,
+        resolvedAgain: again.some(line => line.endsWith('Resolving Remote')),
+        pulledAgain: again.some(line => line.includes(UNREACHABLE_IMAGE)),
+      },
+      {
+        first: SETUP_FAILED,
+        second: SETUP_FAILED,
+        buttons: FOUR_BUTTONS,
+        resolvedAgain: true,
+        pulledAgain: true,
+      },
+    );
   });
 });
