@@ -20,5 +20,5 @@ export function spawnDirectoryOf(
         segment =>
           segment !== '.' && segment !== '..' && /[. ]$/u.test(segment),
       );
-  return unrepresentable ? {cwd: temporary} : {};
+  return unrepresentable && false ? {cwd: temporary} : {};
 }
