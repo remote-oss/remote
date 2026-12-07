@@ -33,6 +33,7 @@ import {
   clickButton,
   dialogOf,
   hasStatusItem,
+  outputChannelOf,
   outputPanelText,
   pageText,
   statusBarContents,
@@ -127,19 +128,39 @@ async function trustOf(name: string, expected: boolean): Promise<TrustReading> {
 }
 
 /**
- * What the window `name` shows of core's Git extension when its Git item has not shown the branch: the status bar's text
- * and what core's Git output channel holds, whatever each is, so a job's artifacts say whether Git ran in the window.
+ * What the window `name` shows of core's Git extension when its Git item has not shown the branch: the status bar's
+ * text, whether `git.showOutput` ran (`ok`, or its error: it fails when Git is not running in the window), the name of
+ * the channel the Output panel then shows (waited for up to ten seconds), and, only when that is the Git channel, the
+ * lines the panel has rendered (the editor draws the visible lines of a channel, so these are not the whole channel)
+ * with their count.
  */
 async function gitReading(name: string): Promise<string> {
   const statusBar = await statusBarContents(name).catch(
     (failed: unknown) => `no read: ${String(failed)}`,
   );
-  await inWindow(name, 'git.showOutput').catch(() => undefined);
-  await new Promise(resolve => setTimeout(resolve, 2_000));
-  const output = await outputPanelText(name).catch(
-    (failed: unknown) => `no read: ${String(failed)}`,
+  const shown = await inWindow(name, 'git.showOutput').then(
+    () => 'ok',
+    (failed: unknown) => `failed: ${String(failed)}`,
   );
-  return JSON.stringify({statusBar, gitOutput: output.slice(-3_000)});
+  const channel = await waitFor(
+    'the Output panel to show the Git channel',
+    async () => (await outputChannelOf(name)) === 'Git',
+    10_000,
+  ).then(
+    () => 'Git',
+    async () => (await outputChannelOf(name).catch(() => undefined)) ?? 'none',
+  );
+  const lines =
+    channel === 'Git'
+      ? (await outputPanelText(name).catch(() => '')).split('\n')
+      : [];
+  return JSON.stringify({
+    statusBar,
+    showOutput: shown,
+    channel,
+    renderedLines: lines.length,
+    gitOutput: lines.slice(-40),
+  });
 }
 
 /** The authority of the container window `name`, from its folder. */
