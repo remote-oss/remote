@@ -666,6 +666,13 @@ class Session:
         if again.get("ok"):
             first["probeAfter10s"] = again.get("probe")
             first["tabsAfter10s"] = [t.get("label") for t in again.get("tabs", [])]
+        self.lab("key", "Mod+b", timeout=60)
+        self.lab("key", "Mod+Alt+b", timeout=60)
+        time.sleep(2)
+        hidden = self.lab("panel", timeout=60)
+        if hidden.get("ok"):
+            first["probeAfterHidingSidebars"] = hidden.get("probe")
+            first["tabsAfterHidingSidebars"] = [t.get("label") for t in hidden.get("tabs", [])]
         return first
 
     def _observe_extension_page(self, arg):
