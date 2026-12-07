@@ -245,6 +245,7 @@ export async function activate(
     openIssueReporter: extensionId =>
       vscode.commands.executeCommand('workbench.action.openIssueReporter', {
         extensionId,
+        data: 'c2488 proof',
       }),
   };
   // The commands that signal a change of the hosts are made before the protocol is; the signal is bound once it is.
