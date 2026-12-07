@@ -983,7 +983,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     });
   });
 
-  it('F-0206 AC-53 (c3714-label-only): Open Folder in Container onto a folder whose not-local image alone records CPUs above the daemon’s makes no registry request and no pull before the trust dialog, shows no host requirements dialog, and the window switches to the folder and asks for trust first', async () => {
+  it('F-0206 AC-53 (c3714-label-only-part): Open Folder in Container onto a folder whose not-local image alone records CPUs above the daemon’s makes no registry request and no pull before the trust dialog, shows no host requirements dialog, and the window switches to the folder and asks for trust first', async () => {
     const reference = `${variable('HARNESS_REGISTRY').replace('127.0.0.1', 'localhost')}/c3714-label-only:${String(Date.now())}`;
     const context = await mkdtemp(path.join(tmpdir(), 'c3714-'));
     await writeFile(
@@ -1041,7 +1041,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     }
   });
 
-  it('F-0206 AC-31, AC-53 (c3714-own-file): Open Folder in Container onto a folder whose own file asks for CPUs above the daemon’s shows the host requirements dialog in the calling window while it still shows its own folder, and the target’s trust dialog only after Continue', async () => {
+  it('F-0206 AC-31 (c3714-own-file): Open Folder in Container onto a folder whose own file asks for CPUs above the daemon’s shows the host requirements dialog in the calling window while it still shows its own folder, and the target’s trust dialog only after Continue', async () => {
     const folder = devContainerFolder('c3714-own', {
       name: 'c3714-own',
       hostRequirements: {cpus: 1024},
