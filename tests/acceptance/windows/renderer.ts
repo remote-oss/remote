@@ -1161,7 +1161,7 @@ export async function rowTooltip(
   while (text === '' && Date.now() < deadline) {
     text = await evaluate<string>(
       name,
-      "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+      `[...document.querySelectorAll('[role="treeitem"][aria-label]')].find(each => each.getAttribute('aria-label').startsWith(${JSON.stringify(rowLabel)}))?.getAttribute('aria-label') ?? ''`,
     );
     if (text === '') {
       await new Promise(resolve => setTimeout(resolve, 200));
