@@ -25,6 +25,7 @@ import {
   notificationCentre,
   pressEscape,
   rememberPage,
+  terminalText,
 } from '../windows/renderer.ts';
 import {
   ensureListening,
@@ -411,21 +412,24 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
         },
       });
       for (const port of [41881, 41883, 41885]) {
-        await ensureListening(containerId, port, () =>
-          listenInTerminal(window, containerId, port),
-        );
+        try {
+          await ensureListening(containerId, port, () =>
+            listenInTerminal(window, containerId, port),
+          );
+        } catch (caught) {
+          throw new Error(
+            `${caught instanceof Error ? caught.message : String(caught)}; the last terminal showed ${JSON.stringify((await terminalText(window)).slice(-600))}`,
+            {cause: caught},
+          );
+        }
       }
       await forwardedWhen(window, ports => ports.includes('41885'));
       await new Promise(resolve => setTimeout(resolve, 10_000));
+      // The whole notification centre and the dialog: no notice of any kind besides what the one forwarded port gets.
+      const {dialog, notices} = await noticesOf(window);
       deepStrictEqual(
-        [
-          (await forwardedWhen(window, () => true)).sort(),
-          (await noticesOf(window)).dialog,
-          (await notificationCentre(window)).some(text =>
-            /error|invalid/i.test(text),
-          ),
-        ],
-        [['41885'], undefined, false],
+        [(await forwardedWhen(window, () => true)).sort(), dialog, notices],
+        [['41885'], undefined, []],
       );
     } finally {
       await closedWindowsBut(open);

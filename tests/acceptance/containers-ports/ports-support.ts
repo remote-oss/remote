@@ -22,7 +22,7 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
-import {portsRows, type PortsRow} from '../windows/renderer.ts';
+import {portsRows, terminalText, type PortsRow} from '../windows/renderer.ts';
 
 /** The command that focuses core's Ports view. */
 const FOCUS_PORTS = '~remote.forwardedPorts.focus';
@@ -219,6 +219,13 @@ async function inTerminal(
   command: string,
 ): Promise<() => Promise<void>> {
   await inWindow(window, 'workbench.action.terminal.new');
+  // Text sent before the shell has drawn its prompt loses its first characters (the shell then ran `41883 -e cat &`).
+  await waitFor(
+    `the shell of the new terminal of ${window} to show its prompt`,
+    async () => (await terminalText(window)).trim() !== '',
+    60_000,
+  );
+  await new Promise(resolve => setTimeout(resolve, 1000));
   await inWindow(window, 'workbench.action.terminal.sendSequence', {
     text: `${command} &\n`,
   });
