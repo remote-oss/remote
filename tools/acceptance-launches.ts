@@ -726,7 +726,7 @@ export function withRunTokens<Value>(
         withoutGit(searchPath, platform, programFiles),
       )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
-      .replaceAll(PATH_DELIMITER_TOKEN, platform === 'win32' ? ';' : ':')
+      .replaceAll(PATH_DELIMITER_TOKEN, ':')
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }
