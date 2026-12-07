@@ -4,6 +4,7 @@
  */
 
 import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import type {Writable} from 'node:stream';
 import {type GroupSystem, NODE_GROUP_SYSTEM} from 'lib-host';
 
@@ -61,7 +62,10 @@ export const systemCliPorts: NodeCliPorts = {
     new Promise(resolve => {
       const child = spawn(program, [...programArguments], options);
       child.once('error', error => {
-        resolve({kind: 'failed', message: error.message});
+        resolve({
+          kind: 'failed',
+          message: `${error.message} (cwd ${process.cwd()}, exists ${String(existsSync(process.cwd()))})`,
+        });
       });
       child.once('spawn', () => {
         resolve({

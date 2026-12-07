@@ -7,6 +7,7 @@ import {
   type ChildProcessByStdio,
   spawn as spawnProcess,
 } from 'node:child_process';
+import {existsSync} from 'node:fs';
 import type {Readable, Writable} from 'node:stream';
 import type {
   EngineHost,
@@ -62,7 +63,10 @@ export function nodeEngineHost(
         return;
       }
       child.once('error', error => {
-        resolve({kind: 'failed', detail: error.message});
+        resolve({
+          kind: 'failed',
+          detail: `${error.message} (cwd ${process.cwd()}, exists ${String(existsSync(process.cwd()))})`,
+        });
       });
       child.once('spawn', () => {
         function terminate(): void {
