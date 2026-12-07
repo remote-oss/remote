@@ -180,6 +180,42 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     );
   });
 
+  it('F-0409 AC-17: the sub-folder row’s Current Window and New Window open the same remote address, on the same authority and the same path, and differ only in the window options', async () => {
+    const subFolderRow = {
+      ...OPEN_ROW,
+      id: 'target/folder',
+      containerId: 'target',
+      description: '/workspaces/p/inner',
+      viewItem: 'folder devFolder openFolder',
+    };
+    const current = setup();
+    await commandsOf(current, inspected(LABELS)).commands.current(subFolderRow);
+    await settled();
+    const opened = setup();
+    await commandsOf(opened, inspected(LABELS)).commands.inNewWindow(
+      subFolderRow,
+    );
+    await settled();
+    deepStrictEqual(
+      [
+        current.commands.map(each => [each.command, each.parameters[0]]),
+        opened.commands.map(each => [each.command, each.parameters[0]]),
+        openedOf(current),
+        openedOf(opened),
+      ],
+      [
+        opened.commands.map(each => [each.command, each.parameters[0]]),
+        current.commands.map(each => [each.command, each.parameters[0]]),
+        [{forceNewWindow: false, forceReuseWindow: true}],
+        [{forceNewWindow: true, forceReuseWindow: false}],
+      ],
+    );
+    deepStrictEqual(
+      current.commands.map(each => (each.parameters[0] as {path: string}).path),
+      ['/workspaces/p/inner'],
+    );
+  });
+
   it('F-0902 BR-7: the row’s configuration file is the one read, even when the folder holds several', async () => {
     const state = setup();
     const named = '/w/p/.devcontainer/other/devcontainer.json';
