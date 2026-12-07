@@ -38,6 +38,8 @@ interface World {
   windows: Array<[string, string]>;
   /** The steps and the notices shown when each hosts-changed signal was sent. */
   signals: Array<{steps: Step[]; notices: number}>;
+  /** The warnings logged. */
+  warnings: string[];
 }
 
 function takeFile(label: string): World['take'] {
@@ -60,6 +62,7 @@ function worldWith(changes: Partial<World> = {}): World {
     opened: [],
     signals: [],
     windows: [],
+    warnings: [],
     ...changes,
   };
 }
@@ -154,6 +157,11 @@ function portsOf(world: World): AddHostPorts {
     places: PLACES,
     configFile: () => world.configFile,
     translate: template => template,
+    logger: {
+      warn: message => {
+        world.warnings.push(message);
+      },
+    },
   };
 }
 
@@ -372,13 +380,17 @@ describe('the command that adds a host (card connect-22)', () => {
         world.steps,
         world.notices,
         world.opened,
+        world.warnings,
       ],
       [
-        `${PLACES.userFile}: unterminated quote after Host`,
+        'unterminated quote after Host',
         'Host "broken\n',
         ['input', 'pick', 'read'],
         [],
         [],
+        [
+          `The SSH configuration file cannot be parsed: ${PLACES.userFile}: unterminated quote after Host`,
+        ],
       ],
     );
   });

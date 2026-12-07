@@ -212,6 +212,54 @@
    "why": "ruling-1985-forwarding-fails: the connect bound ends the hang the reference shows; our own F-2304 AC-31 row owes the reload after it (#3820). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
   },
   {
+   "case": "F-2201-AC19-1",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-2",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-3",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-4",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC19-5",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
+   "case": "F-2201-AC20-1",
+   "rule": "equivalent",
+   "path": "/after/dialogs[0]/detail",
+   "reference": "Unexpected line break at unterminated",
+   "ours": "unterminated quote after Host",
+   "why": "F-2201 AC-19 and AC-20: the dialog shows the reader's message alone; each implementation's reader words the same unterminated quote its own way (the recording's \"Unexpected line break at unterminated\", ours \"unterminated quote after Host\"). athena on #4364, 2026-12-06"
+  },
+  {
    "case": "F-2104-AC28-1",
    "rule": "equivalent",
    "path": "/dialog/dialogs[0]/detail",
