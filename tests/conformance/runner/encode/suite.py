@@ -20,7 +20,12 @@ The package's case rules (rules.json's CASE_RULES, caserules.py) apply to their 
 comparison, an alternative to a failure at its step (a pass, its later steps not compared). The result, the summary
 (equivalences, alternatives) and the table name each rule applied, and the summary lists the rules no case applied
 (unused_rules). Malformed CASE_RULES, or an entry whose why names no acceptance criterion or ruling, stops the run before
-any case runs (exit 2).
+any case runs (exit 2). So does a malformed LINK_PROMPT, the package's answer to the editor's prompt before it opens one
+of the package's own links; each answer is named in the result (link_prompts), the summary and the table. So does a
+malformed HOST_KEY_PROMPT, the package's host-key pick where the reference asks in a box; each answer it gives and each
+pick read as the box is named in the result (host_key_prompts, host_key_boxes), the summary and the table. A case the
+package's rules call reference-only is not run: not-applicable, "reference-only: <why>", listed in the summary apart
+(reference_only), never a pass.
 """
 import argparse
 import datetime
@@ -50,7 +55,7 @@ def main():
     # the region, so that the public runner reads them too
     try:
         provision.reimplementation_global_state()
-        rules = caserules.load()
+        rules, _ = caserules.check()
     except (provision.ProvisionError, ValueError) as e:
         print(f"suite: no case ran: {e}", file=sys.stderr)
         sys.exit(2)
@@ -130,28 +135,37 @@ def case_summary(res):
     """A case's entry in summary.json: its result, reason, time, transcript and platform, its flag when it has one, and
     the case rules applied to it (the alternative's verdict among them)."""
     out = {k: res.get(k) for k in ("result", "reason", "seconds", "transcript", "platform")}
-    for k in ("reads_identity_settings", "alternative", "case_rules"):
+    for k in ("reads_identity_settings", "alternative", "case_rules", "link_prompts", "host_key_prompts", "host_key_boxes"):
         if res.get(k):
             out[k] = res[k]
     return out
 
 
 def rules_summary(rules, results):
-    """summary.json's case rules: the cases an equivalence applied to, the cases that passed by an alternative, and the
-    rules no case applied, with the case's result in this run."""
+    """summary.json's case rules: the cases an equivalence applied to, the cases that passed by an alternative, the
+    reference-only cases apart from the others not applicable, the cases the host-key pick answered or read as the box,
+    and the rules no case applied, with the case's result in this run."""
     def applied(form):
         return {cid: [a for a in res.get("case_rules") or [] if a["form"] == form]
                 for cid, res in sorted(results.items()) if any(a["form"] == form for a in res.get("case_rules") or [])}
+
+    def named(k):
+        return {cid: res[k] for cid, res in sorted(results.items()) if res.get(k)}
     return {"equivalences": applied("equivalent"), "alternatives": applied("alternative"),
+            "reference_only": {cid: a[0]["why"] for cid, a in applied("reference-only").items()},
+            "host_key_prompts": named("host_key_prompts"), "host_key_boxes": named("host_key_boxes"),
             "unused_rules": caserules.unused(rules, results)}
 
 
 def rules_lines(summary):
     """The run's case-rule lines after the table: counts apart from the plain passes, then each unused rule."""
     eq, alt, unused = summary["equivalences"], summary["alternatives"], summary["unused_rules"]
-    if not (eq or alt or unused):
+    only, answered, boxes = summary["reference_only"], summary["host_key_prompts"], summary["host_key_boxes"]
+    if not (eq or alt or unused or only or answered or boxes):
         return []
-    lines = [f"case rules: equivalences in {len(eq)} case(s), alternatives in {len(alt)} case(s), {len(unused)} unused"]
+    lines = [f"case rules: equivalences in {len(eq)} case(s), alternatives in {len(alt)} case(s), reference-only "
+             f"{len(only)} case(s), host-key pick in {len(set(answered) | set(boxes))} case(s), {len(unused)} unused"]
+    lines += [f"  reference-only: {cid}: {why}" for cid, why in only.items()]
     lines += [f"  unused: {u['rule']} (case {u['case_result']}): {u['why']}" for u in unused]
     return lines
 
@@ -164,6 +178,11 @@ def table_lines(results):
         if res.get("reads_identity_settings"):   # remote#3767: its expect reads a setting the identity gave the slot
             lines.append(f"      reads the identity's settings, not compared: {', '.join(res['reads_identity_settings'])}")
         lines += [f"      case rule {a['rule']}: {a['why']}" for a in res.get("case_rules") or []]
+        lines += [f"      link prompt at step {a['step']}: {a['answer']} for {a['url']}" + (f" ({a['error']})" if a.get("error") else "")
+                  for a in res.get("link_prompts") or []]
+        lines += [f"      host-key pick at step {a['step']}: {a['answer']} for {a['said']}" + (f" ({a['error']})" if a.get("error") else "")
+                  for a in res.get("host_key_prompts") or []]
+        lines += [f"      host-key pick read as the box at {b['observe']}" for b in res.get("host_key_boxes") or []]
         lines += [f"      {m}" for m in (res.get("mismatches") or [])[:10]]
     return lines
 

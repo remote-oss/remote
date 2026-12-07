@@ -182,6 +182,17 @@ function editorLogsSince(before: Map<string, string[]>): string[] {
   );
 }
 
+/**
+ * Skips the row on a Windows client, which has no shared connection in 0.1.1: the extension reads
+ * `remote.SSH.useLocalServer` as false there, so a row about the shared connection and its reconnection would test a mode
+ * the product no longer has there (limitation #3943, which returns it).
+ */
+function skipWhereNoSharedConnection(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
+}
+
 describe('the passphrase input of a key (card coverage-96)', function () {
   this.timeout(300_000);
 
@@ -333,7 +344,8 @@ describe('the passphrase input of a key (card coverage-96)', function () {
     }
   });
 
-  it('F-2307 AC-11 (c96-reload): a window connected with a passphrase key and reloaded reconnects with no passphrase input', async () => {
+  it('F-2307 AC-11 (c96-reload): a window connected with a passphrase key and reloaded reconnects with no passphrase input', async function () {
+    skipWhereNoSharedConnection(this);
     const name = await connectedWithPassphrase('passkey-8', 'c96-reload');
     try {
       await reloadWindow(name);
@@ -344,7 +356,8 @@ describe('the passphrase input of a key (card coverage-96)', function () {
     }
   });
 
-  it('F-2307 AC-12 (c96-kill-shared): ending the shared connection reconnects the window, which asks for the passphrase again, and the right one restores the connection', async () => {
+  it('F-2307 AC-12 (c96-kill-shared): ending the shared connection reconnects the window, which asks for the passphrase again, and the right one restores the connection', async function () {
+    skipWhereNoSharedConnection(this);
     const name = await connectedWithPassphrase('passkey-9', 'c96-kill-shared');
     try {
       await killSharedConnection(name, 'passkey-9');
@@ -650,7 +663,8 @@ describe('the passphrase input of a key (card coverage-96)', function () {
     }
   });
 
-  it('F-2307 AC-32 (c96-no-attempts): with maxReconnectionAttempts 0 the shared connection ended still reconnects and asks for the passphrase again', async () => {
+  it('F-2307 AC-32 (c96-no-attempts): with maxReconnectionAttempts 0 the shared connection ended still reconnects and asks for the passphrase again', async function () {
+    skipWhereNoSharedConnection(this);
     await setUserSetting('remote.SSH.maxReconnectionAttempts', 0);
     const name = await connectedWithPassphrase('passkey-17', 'c96-no-attempts');
     try {
@@ -709,7 +723,8 @@ describe('the passphrase input of a key (card coverage-96)', function () {
     }
   });
 
-  it('F-2307 AC-13, AC-26 (c96-reconnect-escape): Escape at the reconnection input ends in an unhandled NotAvailable that core gives up on, the indicator is disconnected with the host, and no failure dialog of ours is shown', async () => {
+  it('F-2307 AC-13, AC-26 (c96-reconnect-escape): Escape at the reconnection input ends in an unhandled NotAvailable that core gives up on, the indicator is disconnected with the host, and no failure dialog of ours is shown', async function () {
+    skipWhereNoSharedConnection(this);
     const name = await connectedWithPassphrase(
       'passkey-18',
       'c96-reconnect-escape',

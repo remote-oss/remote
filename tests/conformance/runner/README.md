@@ -51,6 +51,7 @@ Fixtures are never shipped as tarballs: you build them from their definitions (`
 | `ENCODE_IDENTITY`, `ENCODE_RULES` | the package's identity file and encode rules; default: `identity.yaml` and `rules.json` beside the suite, else this runner's own (the monorepo keeps them in `tests/conformance/packages/<package>/`) |
 | `ENCODE_WAIT_SCALE` | every case wait times this factor; default: `runner.wait_scale` in the identity file, else 1 |
 | `ENCODE_VSIX_DIR` | fixture extensions a case adds by package name (default `$CONFORMANCE_WORK/vsix`); `memfs-sample.vsix` is VS Code's MIT file system provider sample (`fsprovider-sample` in microsoft/vscode-extension-samples), packaged with `vsce` |
+| `ENCODE_LANGPACK_DIR` | where a case's display-language pack is downloaded once and checked (default `~/.cache/encode-langpacks`): `locale: de` is the German pack `ms-ceintl.vscode-language-pack-de` 1.131.0 from Open VSX, pinned by sha256 (MIT, the vscode-loc repository). No German pack exists for 1.132 to 1.139, so core strings newer than 1.131 stay English. The CLI that installs it is `ENCODE_CODE_CLI` |
 
 Each window gets a private, empty `<slot>/tmp` as `TMPDIR` and its own `XDG_CONFIG_HOME` under the slot, so pickers
 over the home and temp folders list what the recordings list. Provisioning never keeps the editor's
@@ -99,6 +100,12 @@ ENCODE_EXTENSION=/path/to/your-extension.vsix bin/conformance run --feature F-02
   `extensions: [under-test]`; provisioning installs `ENCODE_EXTENSION` there, by id, into a fresh profile for every
   case. Fixture extensions a case adds by package name are looked up in `ENCODE_VSIX_DIR` (default
   `$CONFORMANCE_WORK/vsix`).
+- **Its companions.** `ENCODE_COMPANIONS` lists what an SSH window needs besides your build (ids or packages), and
+  `ENCODE_COMPANION_IDS` their ids, space-separated, in the suite's companion order: the n-th is `${COMPANION_<n>_ID}`
+  in the `extension` steps and the normalized observations. A profile with `extensions: [under-test-alone]` installs
+  your build by itself and uninstalls whatever its install brought along.
+- **Extension steps install from the editor's gallery.** `extension: {install: ...}` installs the way a user does in
+  the Extensions view, so the editor's gallery has to serve that id; no version is pinned here.
 - **Its identity.** Set `reimplementation.extension_id` in `encode/identity.yaml` to your build's id, and
   `reimplementation.display_name` to its display name. Observations are normalized before the comparison: the id
   becomes `${EXT_ID}`, the display name in notification sources `${EXT_NAME}`, and the editor's product name in window
@@ -132,6 +139,16 @@ ENCODE_EXTENSION=/path/to/your-extension.vsix bin/conformance run --feature F-02
   `summary.json` lists the equivalences and the alternatives apart from the plain passes, and lists the rules no case
   applied (`unused_rules`). A rule whose `why` names nothing, or any other shape, stops the run before any case, with
   exit status 2. The values are English texts, so a case with a `locale` other than `en` gets no rule.
+- **Links your build opens.** A window's links never reach a browser. `bin/lab-code` makes `shims/xdg-open` the
+  window's URL handler: first on its PATH, its BROWSER, and its default handler for http, https and html, set in the
+  slot's own XDG config folder (an `XDG_CONFIG_HOME` passed to the window that names any other folder stops the start).
+  It records each URL in the slot's `opened-urls.log`, which an `opened_urls` observation reads. Before it opens a link
+  that isn't on its trusted list, the editor asks first. `LINK_PROMPT` in the package's `rules.json`
+  (`{message, answer, urls, why}`) answers that prompt for your build's own links. Each of `urls` must be an `ours` of
+  identity.yaml's `reimplementation.equivalents`, or the run stops before any case. It applies only in the wait right
+  after a `button` step, and only to a state whose only dialog has exactly `message`, one of `urls` as its detail, and
+  an `answer` button. The runner presses that button, and the result names each answer (`link_prompts`). A window
+  whose URL handler isn't the recording shim gets no answer: the case stops as a setup error.
 - **Command lines are not compared.** Any command line shown on screen is replaced by `<docker command>`
   (`redact.py`). A case asserts the message around it and that a command is named, never the command's construction.
 

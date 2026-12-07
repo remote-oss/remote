@@ -48,9 +48,17 @@ on:
       launches:
         description: >-
           With vscodium, the launches to make: all, none, or labels joined by commas (for a change,
-          node tools/acceptance-select.ts --base <sha> --head <sha> prints the launches it can reach)
+          node tools/acceptance-select.ts --base <sha> --head <sha> prints the launches it can reach). Leave it at all
+          with parts
         type: string
         default: all
+      parts:
+        description: >-
+          With vscodium, the parts to run, each a job of its own as on main: selected (the parts a pull request's run
+          plans for this head's change since its merge base with main), or part names joined by commas, as this head's
+          own plan names them (node tools/acceptance-parts.ts --matrix). Empty runs what launches says
+        type: string
+        default: ''
       genuine:
         description: Also run the genuine launches, VS Code 1.139.1 (the recorded version) and 1.125.0 (the floor), with our VSIX, on X64
         type: boolean
@@ -77,16 +85,18 @@ on:
 permissions:
   contents: read
 
-# One run per ref (a branch, or a pull request's refs/pull/<n>/merge) and kind: a new dispatch or push cancels the
-# ref's older run of the same kind, so the runners do not spend their time on superseded heads. The kind (the
-# real-server, vscodium and variants inputs) is part of the key, so a plain and an opt-in dispatch on one branch
-# run side by side. The tag of a release is its own group and is never cancelled. A push has a group of its own per
-# commit (2026-11-04): with one group for main, a run whose VSCodium parts waited for a self-hosted runner held it, and
-# the newer merges' runs were replaced while pending, so their checks, unit and coverage never ran. The VSCodium parts
-# keep their own groups per part, so main's parts still don't pile up.
+# One run per pull request (its refs/pull/<n>/merge): a new push cancels the older run, so the runners do not spend
+# their time on superseded heads. A dispatch has a group of its own run and is never cancelled by another (#3879): with
+# one group per branch and kind, a dispatch of other launches or parts on the same branch cancelled the one before it,
+# and the launches and parts can't go into the group: it is set before any job runs, so nothing can shorten a long
+# text, and a group past about 335 characters left a job uncreated (vscodium-plan's note). A dispatch a newer head
+# supersedes is cancelled by hand. The tag of a release is its own group and is never cancelled. A push has a group of
+# its own per commit (2026-11-04): with one group for main, a run whose VSCodium parts waited for a self-hosted runner
+# held it, and the newer merges' runs were replaced while pending, so their checks, unit and coverage never ran. The
+# VSCodium parts keep their own groups per part, so main's parts still don't pile up.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}-${{ inputs.real-server && 'real-server' || 'plain' }}-${{ inputs.vscodium && 'vscodium' || 'vscode' }}-${{ inputs.variants && 'variants' || 'one-host' }}-${{ inputs.genuine && 'genuine' || 'no-genuine' }}
-  cancel-in-progress: ${{ github.event_name != 'push' && github.event_name != 'schedule' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}${{ (github.event_name == 'push' && format('-{0}', github.sha)) || (github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id)) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The jobs on GitHub's runners pin ubuntu-24.04. On 2026-10-25 ubuntu-latest moved to ubuntu-26.04, whose coreutils
@@ -133,6 +143,13 @@ jobs:
   # a light train's among them, runs every part, and so does the nightly run. A release tag runs the parts of its
   # package's own launch groups, and says whether its package exercises the host-variants and real-server jobs
   # (tools/tag-scope.ts, #3442): the tag's commit was proved on every part before the go.
+  # A dispatch's `parts` (tools/acceptance-plan.ts, #3879) runs some parts of the table as they are, each a job of its
+  # own: `selected`, the parts a pull request's run plans for the head's change since its merge base with main, or the
+  # parts it names as the head's own table names them; an unknown name, or launches beside parts, stops the plan. A red
+  # part of a release train's gate is classed against main first; a red that isn't main's reruns at the head of the
+  # component whose change reaches that part, as one `parts` dispatch, never as a rebuilt train. A part's name holds its
+  # place in its group, which moves as the table changes, so the job summary prints every part's launches beside its
+  # name, here and in the gate's select job: the train's red part is found at the component's head by its launches.
   vscodium-plan:
     if: inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push'
     # the launch table and the parts table only, as the changes job
@@ -153,7 +170,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2 # the pushed commit's parent, for main-push-skip
+          # the pushed commit's parent, for main-push-skip; every branch's history for `parts: selected`, which measures
+          # the head's change from its merge base with main
+          fetch-depth: ${{ !contains(inputs.parts, 'selected') && 2 || 0 }}
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       # skip=true only for a release train's merge whose gate passed every part on this tree; the reason goes to the
@@ -166,10 +185,22 @@ jobs:
       - id: plan
         env:
           LAUNCHES: ${{ inputs.launches }}
+          PARTS: ${{ inputs.parts }}
           SKIP: ${{ steps.skip.outputs.skip }}
         run: |
           if [ "$SKIP" = true ]; then
             parts='[]'
+          elif [ -n "$(printf '%s' "$PARTS" | tr -d '[:space:]')" ]; then
+            # the dispatch's parts, the selection's reasons to the log; a refusal, which names what is wrong, to the
+            # job's summary too, with the head's own parts and their launches
+            status=0
+            parts=$(node tools/acceptance-plan.ts --parts "$PARTS" --launches "$LAUNCHES" 2> "$RUNNER_TEMP/parts.err") || status=$?
+            cat "$RUNNER_TEMP/parts.err" >&2
+            if [ "$status" != 0 ]; then
+              grep '^acceptance-plan:' "$RUNNER_TEMP/parts.err" >> "$GITHUB_STEP_SUMMARY"
+              node tools/acceptance-parts.ts --matrix | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
           elif [ -n "$LAUNCHES" ] && [ "$LAUNCHES" != all ]; then
             # the part's name goes into its job's name and its concurrency group, and a group too long for GitHub
             # (somewhere past 335 characters: 479 launches characters made no job) leaves the job uncreated; a long
@@ -187,6 +218,8 @@ jobs:
           else
             parts=$(node tools/acceptance-parts.ts --matrix)
           fi
+          # every part with its launches, so a part of another run is found again by its launches
+          printf '%s' "$parts" | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
           # a part that starts the CLI-source editor goes to acceptance-vscodium-cli, which never takes the pool
           parts=$(printf '%s' "$parts" | node tools/fetch-cli-archives.ts --mark-parts)
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
@@ -245,6 +278,7 @@ jobs:
       - run: pnpm check-known-reds
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: pnpm check-host-script-scope # unit rows skip on Windows through tools/platform-scope.ts alone (#4120)
       - run: pnpm typecheck
       # eslint's heap is 6 GiB (package.json); the runner's cgroup cap must stay above it (8 GiB since #692)
       - run: echo "runner memory.max $(cat /sys/fs/cgroup/memory.max)"

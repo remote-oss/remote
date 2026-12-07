@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import traceback
 
@@ -42,7 +43,9 @@ CMD_WAIT = 30  # seconds a cmd step waits for its command to appear in the Comma
 SINGLE = {"cmd", "palette", "pick", "check", "type", "key", "button", "link", "menu", "focus", "view"}
 
 
-SECRET_PH = re.compile(r"\$\{(SSH_PASSWORD|SSH_PASSPHRASE|SSH_OTP|SSH_PASSWORD_NEW|SSH_ANSWER_(?:[1-9]|1[0-6]))\}")
+SECRET_PH = re.compile(r"\$\{(SSH_PASSWORD|SSH_PASSPHRASE|SSH_OTP|SSH_PASSWORD_NEW|SSH_JUMP_PASSWORD|SSH_JUMP_OTP"
+                       r"|SSH_ANSWER_(?:[1-9]|1[0-6]))\}")
+OTP_NAMES = ("SSH_OTP", "SSH_JUMP_OTP")   # six digits: redacted as whole tokens only
 
 class StepFailure(Exception):
     def __init__(self, index, step, error):
@@ -63,8 +66,8 @@ def redact_secrets(text):
     """Every typed secret value to its placeholder: a password or passphrase anywhere; a one-time code as a whole token
     only (six digits collide with ports and process ids)."""
     for value, name in sorted(SECRETS.items(), key=lambda kv: -len(kv[0])):
-        if name == "SSH_OTP":
-            text = re.sub(r"(?<!\d)" + re.escape(value) + r"(?!\d)", "${SSH_OTP}", text)
+        if name in OTP_NAMES:
+            text = re.sub(r"(?<!\d)" + re.escape(value) + r"(?!\d)", "${" + name + "}", text)
         else:
             text = text.replace(value, "${" + name + "}")
     return text
@@ -74,7 +77,7 @@ def write_text(path, text):
     """The one place the run writes a file: redacted, then scanned; a password or passphrase still present means the file
     is not written and the run fails (fail closed)."""
     text = redact_secrets(redact.redact_captured(text))
-    leaked = [n for v, n in SECRETS.items() if n != "SSH_OTP" and v in text]
+    leaked = [n for v, n in SECRETS.items() if n not in OTP_NAMES and v in text]
     if leaked:
         raise SecretLeak(f"refusing to write {os.path.basename(path)}: {', '.join(sorted(set(leaked)))} still in it")
     with open(path, "w", encoding="utf-8") as f:
@@ -88,19 +91,41 @@ def write_json(path, obj):
     return json.loads(redact_secrets(redact.redact_captured(text)))
 
 
-def type_secret(run, sess, name):
+def type_secret(run, sess, name, terminal=False, enter=False):
     """A `type` step whose whole value is ${SSH_PASSWORD}, ${SSH_PASSPHRASE} or ${SSH_OTP}: the value comes from the run's
     private map (the code computed now, with time to spare), is registered for redaction first, then typed."""
     if name not in run.secrets:
         return {"ok": False, "error": f"${{{name}}}: this run's target has no such secret"}
     if run.remote:   # a per-case target runs on this machine only; a secret never takes a remote host's path
         return {"ok": False, "error": f"${{{name}}}: typed only on this machine's lab"}
-    value = provision.otp_now(run.ssh_run, run.ssh_variant.split("+")[0]) if name == "SSH_OTP" else run.secrets[name]
+    jump = {"jump": True} if name == "SSH_JUMP_OTP" else {}   # the bastion's code (F-2310)
+    value = provision.otp_now(run.ssh_run, run.ssh_variant.split("+")[0], **jump) if name in OTP_NAMES \
+        else run.secrets[name]
     SECRETS[value] = name
-    return sess.act("type", "--stdin", stdin=value)   # never in a command line (athena on #210)
+    return sess.act("type", *(["--terminal"] if terminal else []), *(["--enter"] if enter else []), "--stdin", stdin=value)   # never in a command line (athena on #210)
+
+
+def row_step(sess, run, largs):
+    """kit #475: a row, rowmenu or rowaction step. The row the name resolves to is read first (lab rowinfo, read-only);
+    one that names a WSL distro or container the run does not own is refused (run.row_refusal), and the act must then
+    land on that same row (LAB_ROW_EXPECT), or it refuses instead of acting on another."""
+    info = sess.lab("rowinfo", largs[1], largs[2], timeout=60)
+    row = info.get("row") if info.get("ok") else None
+    if not isinstance(row, dict):
+        return {"ok": False, "error": info.get("error") or "rowinfo: no row"}
+    why = run.row_refusal(row)
+    if why:
+        return {"ok": False, "error": why}
+    sess.row_expect = json.dumps({k: row.get(k) for k in ("aria", "label", "text")}, ensure_ascii=False)
+    try:
+        return sess.act(*largs)
+    finally:
+        sess.row_expect = None
 
 
 def lab_args(verb, arg):
+    if verb == "type" and isinstance(arg, dict):   # {terminal: <text>}: into the panel's active terminal (F-2308)
+        return ["type", "--terminal", *(["--enter"] if arg.get("enter") else []), str(arg["terminal"])]
     if verb == "button" and arg == {"dialog_close": True}:   # athena on #227 item 1
         return ["button", "--dialog-close"]
     if verb in SINGLE:
@@ -111,12 +136,20 @@ def lab_args(verb, arg):
         return ["open", arg]
     if verb == "goto":
         return ["goto", f"{arg['line']}:{arg['col']}"] + (["--file", arg["file"]] if arg.get("file") else [])
-    if verb in ("rowmenu", "hover"):
+    if verb in ("rowmenu", "hover", "row"):   # row (kit #329): a single click activates the row
         return [verb, arg["view"], arg["row"]]
+    if verb == "viewselect":   # kit #329: an entry of the select box in a view container's title
+        return ["viewselect", arg["view"], arg["entry"]]
+    if verb == "extension_tab":   # F-6005: a tab of the open extension page (and a Features row)
+        return ["extension-tab", json.dumps(arg if isinstance(arg, dict) else {"tab": arg})]
+    if verb == "walkthrough":   # F-6004: one user action on the open Welcome editor
+        return ["walkthrough", json.dumps(arg)]
     if verb == "rowaction":
         return ["rowaction", arg["view"], arg["row"], arg["action"]]
     if verb == "viewaction":
         return ["viewaction", arg["view"], arg["action"]]
+    if verb == "section":   # kit #335: a view section's state by its header title
+        return ["section", arg["view"], "true" if arg["expanded"] else "false"]
     if verb == "settings_search":
         return ["settings-search", arg]
     if verb == "setting_input":
@@ -144,24 +177,72 @@ def recording_lock_path():
     return os.path.join(caselib.ROOT, "pipeline", RECORDING_LOCK)
 
 
+# Runs that overlap without a break can keep the lock shared for hours, and the follower,
+# which only tries it, starves. The follower then writes MOVE_NOTICE beside the lock (its MOVE_NOTICE too): a
+# move is due. A new hold waits while that notice is fresh, so the runs in flight end and the follower's next tick takes
+# the lock. A notice the follower has not refreshed for MOVE_NOTICE_STALE seconds (its ticks are 5 minutes apart: it
+# stopped), or one holding runs for MOVE_HOLD_HOURS (the move is stuck behind something that is not a run), is ignored.
+MOVE_NOTICE = "kit-move.pending"
+MOVE_NOTICE_STALE = 15 * 60
+MOVE_HOLD_HOURS = 3
+MOVE_POLL = 5
+_holds = threading.local()   # this thread's holds: one nested inside another (case_runs, then run_once) never waits
+
+
+def move_notice_path():
+    return os.path.join(caselib.ROOT, "pipeline", MOVE_NOTICE)
+
+
+def move_pending(now=None):
+    """The head a pending kit move waits for, while its notice holds new runs back; None otherwise."""
+    now = time.time() if now is None else now
+    path = move_notice_path()
+    try:
+        mtime = os.stat(path).st_mtime
+        with open(path) as f:
+            notice = json.load(f)
+        head, since = notice["head"], float(notice["since"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if now - mtime > MOVE_NOTICE_STALE or now - since > MOVE_HOLD_HOURS * 3600:
+        return None
+    return str(head)
+
+
+def wait_for_move():
+    """Before a run's first hold: wait while a kit move is pending (the follower then holds the lock itself)."""
+    told = False
+    while (head := move_pending()):
+        if not told:
+            print(f"recording: a kit move to {head[:12]} is pending; this run starts after it", file=sys.stderr, flush=True)
+            told = True
+        time.sleep(MOVE_POLL)
+
+
 @contextlib.contextmanager
 def recording_lock():
     """athena on kit #247: every case run holds the room's recording lock shared (flock LOCK_SH), so the kit follower,
     which takes it exclusive for a whole kit move (its suites, the move and any rollback), never moves the room under a
-    run and no run starts during a move. A run waits while a move holds it."""
+    run and no run starts during a move. A run waits while a move holds it, and its first hold waits while a move is
+    pending (above)."""
     path = recording_lock_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    depth = getattr(_holds, "depth", 0)
+    if depth == 0:
+        wait_for_move()
     with open(path, "a") as fh:
         fcntl.flock(fh, fcntl.LOCK_SH)
+        _holds.depth = depth + 1
         try:
             yield
         finally:
+            _holds.depth = depth
             fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 @contextlib.contextmanager
 def case_runs():
-    """All runs of one case under one hold of the recording lock (the dirty side, 2026-10-14: a confirm's two runs, each
+    """All runs of one case under one hold of the recording lock (a confirm's two runs, each
     holding the lock alone, let a follower move land between them, leaving the pair on two kit commits). run_once inside
     takes its own shared hold too, which a shared hold of the same process never blocks."""
     with recording_lock():
@@ -195,13 +276,30 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
         run.provision()
         known = [c["name"] for c in (case.get("fixture") or {}).get("containers") or []] + run.known_names
         sess = driver.Session(slot, host, run.ph, docker=run.docker, known_names=known, log=log, run_target=run.run_target())
-        sess.user_settings = lambda keys: run.read_user_settings(keys)
+        sess.user_settings = lambda keys, scope="user": run.read_user_settings(keys, scope)
         sess.client_listeners = lambda holder=None, address=None: run.client_listeners(holder, address)
         sess.setup_dialog = (getattr(run, "global_state", None) or {}).get("dialog")
+        # the package's answer to the editor's link prompt (caserules.py): English texts, so not in another language
+        sess.link_prompt = caserules.link_prompt() if caserules.in_display_language(case) else None
+        if sess.link_prompt:
+            sess.url_handler_error = run.url_handler_error
+        # the package's host-key pick for the reference's box (caserules.py): English texts, as the link prompt's
+        sess.host_key_prompt = caserules.host_key_prompt() if caserules.in_display_language(case) else None
         sess.mark_urls()   # opened_urls counts from here: this case's URLs only
+        # a per-case SSH target's files and accepted logins, read through the kit's own exec on the run's own target
+        if run.ssh_run:
+            sess.target_files = lambda path: run.target_files(path)
+            # K3 (kit #289): a case that observes target_logins counts the target's accepted logins from here, before
+            # the window connects; any other case reads nothing of the target's log
+            if "target_logins" in json.dumps(case["steps"]):
+                sess.target_logins = run.target_logins
+                sess.logins_seen = run.target_logins()
         run.start_window()
+        if getattr(run, "url_log_emptied", False):   # a Windows host's slot starts each run with no URL log
+            sess.urls_start = 0
         run.ready(sess)
         uses_seen = "notification_seen" in json.dumps(case["steps"])
+        after_button, yes_at = False, None
         for i, step in enumerate(case["steps"]):
             (verb, arg), = step.items()
             if uses_seen:
@@ -212,7 +310,16 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
             if missing:
                 res = {"ok": False, "error": f"unbound {missing}: no earlier observe bound them"}
             elif verb == "wait":
-                res = wait_step(sess, arg)
+                # only the wait right after a button step may answer the editor's link prompt (driver.answer_link_prompt)
+                armed = bool(sess.link_prompt) and after_button
+                sess.link_armed, answered = armed, len(sess.link_answers) if armed else 0
+                try:
+                    res = wait_step(sess, arg)
+                finally:
+                    sess.link_armed = False
+                    if armed and len(sess.link_answers) > answered:
+                        rec["link_prompts"] = sess.link_answers[answered:]
+                        tr.setdefault("link_prompts", []).extend(dict(a, step=i) for a in sess.link_answers[answered:])
             elif verb == "observe":
                 obs = sess.observe(arg["what"])
                 tr["observations"][arg["id"]] = obs
@@ -244,15 +351,49 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
                     res = run.engine_action(arg)
                 except provision.ProvisionError as e:
                     res = {"ok": False, "error": str(e)}
+            elif verb == "apple_container":   # kit #481: a run-owned Apple container on the macOS window host
+                try:
+                    res = run.apple_container_action(arg)
+                except provision.ProvisionError as e:
+                    res = {"ok": False, "error": str(e)}
+            elif verb == "wsl_file":   # F-6002 AC-15: a file inside the run's own distro
+                try:
+                    res = run.wsl_file(arg)
+                except provision.ProvisionError as e:
+                    res = {"ok": False, "error": str(e)}
+            elif verb == "askpass":   # F-2309: what the user askpass program answers from here on
+                res = run.askpass_plan(arg)
+            elif verb == "wsl":   # remote-wsl, 2026-12-03: the run's own distro stopped, started, deleted or made default
+                try:
+                    res = run.wsl_action(arg)
+                except provision.ProvisionError as e:
+                    res = {"ok": False, "error": str(e)}
             elif verb == "settings":
                 res = run.merge_settings(arg)
+            elif verb == "keybinding":   # a user keybinding added mid-case
+                res = run.add_keybinding(arg)
+            elif verb == "terminal":   # {kill: <name>}: one of the panel's terminals, by its tab name
+                res = sess.act("terminal-kill", caselib.subst(str(arg["kill"]), run.ph))
             elif verb == "target":
                 res = run.target_action(arg)
+            elif verb == "target_file":
+                res = run.target_file(arg)
+            elif verb == "extension":   # F-2007, F-2004: a user's action on an extension in the window under test
+                res = run.extension_action(sess, arg)
             elif verb == "client_ports":   # kit #289, F-2104 AC-16: `client_ports: free` ends the holder mid-case
                 res = run.free_client_ports()
+            elif verb == "file":
+                res = run.edit_file(arg)
+            elif verb == "cli":   # F-2504: the editor's own command line, to the run's running window
+                res = run.code_cli(arg)
+            elif verb == "uri":   # F-2504: a vscode:// link, as the desktop's link handler hands it to the editor
+                res = run.code_cli(["--open-url", arg])
+            elif verb == "gallery":
+                res = run.gallery_action(arg)
             elif verb == "restart":
                 try:
-                    res = run.restart(sess)
+                    res = run.restart(sess, env=arg.get("env") if isinstance(arg, dict) else None,
+                                      temp_root=arg.get("temp_root") if isinstance(arg, dict) else None)
                 except provision.ProvisionError as e:
                     res = {"ok": False, "error": str(e)}
             elif verb == "window" and isinstance(arg, dict) and "close" in arg:
@@ -279,7 +420,9 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
                 if isinstance(arg, dict):
                     res["polls"] = polls
                 if res["ok"]:
-                    sess.window = f"#{hit[0]['index']}" if nth is not None else want
+                    # nth pins the window by the editor's own id (@<opened>), which a window opening or closing later does
+                    # not shift as it does a #<index> (F-2503: a second window took the case's page)
+                    sess.window = f"@{hit[0]['opened']}" if nth is not None else want
                     if nth is not None:
                         res["picked"] = {"nth": nth, "opened_rank": hit[0]["opened_rank"]}
                 else:
@@ -298,10 +441,27 @@ def _run_once(case, profile, slot, host, run_id, log=print, out_dir=None, counte
                 res["attempts"] = attempts
             elif verb == "type" and isinstance(arg, str) and SECRET_PH.fullmatch(arg):
                 res = type_secret(run, sess, SECRET_PH.fullmatch(arg).group(1))
+            elif verb == "type" and isinstance(arg, dict) and SECRET_PH.fullmatch(str(arg.get("terminal"))):
+                res = type_secret(run, sess, SECRET_PH.fullmatch(arg["terminal"]).group(1), terminal=True,
+                                  enter=bool(arg.get("enter")))
+            elif sess.host_key_prompt and step == {"type": "yes"} and case["steps"][i + 1:i + 2] == [{"key": "Enter"}] \
+                    and sess.host_key_pick_shown():
+                # HOST_KEY_PROMPT: the `yes` typed into the reference's box is our pick's yes, chosen at its Enter
+                yes_at, res = i, {"ok": True, "host_key": f"answered at step {i + 1}"}
+            elif sess.host_key_prompt and (yes_at == i - 1 and step == {"key": "Enter"} or
+                                           step == {"key": "Escape"} and sess.host_key_pick_shown()):
+                said, answer = ('type "yes", key Enter', sess.host_key_prompt["yes"]) if arg == "Enter" else \
+                    ("key Escape", sess.host_key_prompt["escape"])
+                res = sess.answer_host_key(i, said, answer)
+                rec["host_key_prompts"] = sess.host_key_answers[-1:]
+                tr.setdefault("host_key_prompts", []).append(sess.host_key_answers[-1])
+            elif verb in ("row", "rowmenu", "rowaction"):   # kit #475: never a row naming what the run does not own
+                res = row_step(sess, run, lab_args(verb, caselib.subst(arg, run.ph)))
             else:
                 res = sess.act(*lab_args(verb, caselib.subst(arg, run.ph)))
             rec.update(seconds=round(time.time() - s0, 1), ok=bool(res.get("ok")), error=res.get("error"), output=res)
             tr["steps"].append(rec)
+            after_button = verb == "button"
             log(f"  [{run_id}] step {i} {verb}: {'ok' if rec['ok'] else 'FAILED ' + str(rec['error'])[:160]}")
             if not rec["ok"]:
                 raise StepFailure(i, step, rec["error"])
@@ -349,11 +509,22 @@ def platform_refusal(case, profile, host, allow_platform_change=False, purpose="
     asked (allow_platform_change); on the recording side, an architecture-sensitive case only on its platforms
     (archlib, tests/arch.yaml) and only on a host that provides what it needs (hosts.yaml)."""
     plat = caselib.host_platform(host)
-    if not caselib.host_remote(host) and plat != caselib.local_platform():
+    if not caselib.host_remote(host) and not caselib.host_lab_host(host) and plat != caselib.local_platform():
         # 2026-10-14: the recording host became x86_64 while hosts.yaml still said linux/arm64 for this machine; every
         # check below and recorded.confirmed would name the wrong platform (an arm64-only case would pass on x86_64)
         return (f"hosts.yaml gives {host} the platform {plat}, but this machine is {caselib.local_platform()}: "
                 f"correct the host's platform in hosts.yaml before recording or confirming here")
+    lab = caselib.host_lab_host(host)
+    lab_os = None
+    if lab:
+        try:
+            lab_os = caselib.kitlib.lab_host(lab).get("os")
+        except Exception:   # an unreadable hosts file is the provisioner's to report
+            lab_os = None
+    if not plat.startswith("linux/") or lab_os in ("windows", "mac"):   # kit #414
+        why = caselib.installer_refusal(case, f"{host} ({lab_os or plat})")
+        if why:
+            return why
     if caselib.PROFILE_ARCH.get(plat) not in (profile.get("arch") or []):
         return f"profile {case['profile']} lists arch {profile.get('arch')}, not {caselib.PROFILE_ARCH.get(plat, plat)} ({host})"
     rec = case.get("recorded") or {}
@@ -362,6 +533,32 @@ def platform_refusal(case, profile, host, allow_platform_change=False, purpose="
         return (f"recorded on {rec.get('platform')}; a recording on {host} ({plat}) would replace that expect "
                 f"(record.py --allow-platform-change, or --confirm to add {plat})")
     return None
+
+
+FIXED_GATE = "kit (fixed distro used): "
+FIXED_WAIT = int(os.environ.get("ENCODE_FIXED_RESTORE_WAIT", "3600"))
+
+
+def wait_fixed_restore(profile, host, log=print, poll=20):
+    """kit #517: a profile with a fixed WSL distro gates its host after every run until the host's owner restores it
+    (kit #507, wsl_fixed_restore: run); the next run of the same call waits for that gate to be cleared (up to
+    ENCODE_FIXED_RESTORE_WAIT seconds, 3600), so a case still gets its runs in one call, each from the owner's state.
+    Any other gate on the host is not waited for (the run is refused as before)."""
+    if not any(e.get("fixed") for e in caselib.wsl_envs(profile) or caselib.wsl_ssh_envs(profile)):
+        return
+    h = caselib.host_wsl_host(host) or (caselib.host_info(host) or {}).get("lab_host")
+    if not h:
+        return
+    deadline, said = time.time() + FIXED_WAIT, False
+    while (why := caselib.kitlib.offline_reason(h)) and why.startswith(FIXED_GATE):
+        if time.time() > deadline:
+            raise provision.ProvisionError(f"{h} was not restored within {FIXED_WAIT} s (its fixed-distro gate stands)")
+        if not said:
+            log(f"waiting for the owner's restore of {h} before the next run (up to {FIXED_WAIT // 60} min)")
+            said = True
+        time.sleep(poll)
+    if said:
+        log(f"{h} restored; the next run goes on")
 
 
 def record_case(path, runs, host, slot, log=print, allow_platform_change=False):
@@ -386,6 +583,8 @@ def record_case(path, runs, host, slot, log=print, allow_platform_change=False):
     trs = []
     with case_runs():   # every run of the case on one kit commit
         for k in range(1, runs + 1):
+            if k > 1:
+                wait_fixed_restore(profile, host, log)
             tr = run_once(case, profile, slot, host, new_run_id(host, slot, k), log=log)
             trs.append(tr)
             if tr["failure"]:
@@ -434,30 +633,36 @@ def record_case(path, runs, host, slot, log=print, allow_platform_change=False):
 
 def close_window(sess, want, timeout):
     """`window: {close: <title or #n>, timeout}` (athena's ruling; #n is the `index` that `lab windows` reports, counted
-    from 0, so the first window is #0, dirty-side on F-2502-AC22): closes one window of the run's own slot through the
+    from 0, so the first window is #0; F-2502-AC22): closes one window of the run's own slot through the
     editor core's Close Window command run in that window (an exact palette title: an extension's command shows its
     category), waits (bounded) until it is gone, and fails otherwise. The last non-auxiliary window is never closed (it
     would end the editor). Afterwards no window is selected; R-63's after-verb check runs on every lab call as before."""
-    def windows():
-        return [w for w in sess.lab("windows", timeout=60).get("windows", []) if not w.get("auxiliary")]
+    def windows(aux=False):
+        return [w for w in sess.lab("windows", timeout=60).get("windows", []) if bool(w.get("auxiliary")) == aux]
     def matches(w):
         return (want.startswith("#") and f"#{w['index']}" == want) or (not want.startswith("#") and want in w["title"])
     before = windows()
     hit = [w for w in before if matches(w)]
+    if not hit:   # F-6003 AC-5/6: an auxiliary window (Issue Reporter, Process Explorer)
+        aux = [w for w in windows(aux=True) if matches(w)]
+        if len(aux) == 1:
+            return close_aux_window(sess, aux[0], timeout)
     if len(hit) != 1:
         return {"ok": False, "error": f"window: close needs exactly one window matching {want!r}, found {len(hit)}",
                 "windows": before}
     if len(before) < 2:
         return {"ok": False, "error": "window: close refuses the last window (it would end the editor)", "windows": before}
     title = hit[0]["title"]
+    # a window pinned by its id (window: {nth}) stays selected when another one closes
+    keep = sess.window if str(sess.window or "").startswith("@") and sess.window != f"@{hit[0].get('opened')}" else None
     sess.window, sess.exact = f"#{hit[0]['index']}", True
     try:
         ran = sess.lab("cmd", "Close Window", timeout=60)
     finally:
-        sess.window, sess.exact = None, False
+        sess.window, sess.exact = keep, False
     err = f"{ran.get('error') or ''} {ran.get('errorDetail') or ''}"
     # Close Window ends the page it ran in, so `lab` can lose that page before it answers ("Target page, context or
-    # browser has been closed"): the command ran, and the wait below decides (dirty-side, F-2502-AC22-1/-2, 2026-10-12).
+    # browser has been closed"): the command ran, and the wait below decides (F-2502-AC22-1/-2).
     # Any other failure fails at once, not after the bound (triton on #205).
     page_gone = not ran.get("ok") and any(n in err for n in driver.NAVIGATION_ERRORS)
     if not ran.get("ok") and not page_gone:
@@ -477,6 +682,37 @@ def close_window(sess, want, timeout):
         res["lostPage"] = True
     if not gone:
         res["error"] = f"window {title!r} still open after {timeout:g}s"
+    return res
+
+
+def close_aux_window(sess, hit, timeout):
+    """window: {close} on an auxiliary window, when no editor window matches (F-6003 AC-5,
+    AC-6): it has no Command Palette, so `lab close-aux` closes it as its own close button does, and the wait (bounded)
+    is until no auxiliary window has its title any more than before less one. An editor window always wins the match."""
+    title = hit["title"]
+    def aux_titles():
+        return [w["title"] for w in sess.lab("windows", timeout=60).get("windows", []) if w.get("auxiliary")]
+    before = aux_titles()
+    keep = sess.window if str(sess.window or "").startswith("@") else None   # an editor window's pin stays
+    sess.window, sess.exact = f"#{hit['index']}", True
+    try:
+        ran = sess.lab("close-aux", timeout=60)
+    finally:
+        sess.window, sess.exact = keep, False
+    err = f"{ran.get('error') or ''} {ran.get('errorDetail') or ''}"
+    if not ran.get("ok") and not any(n in err for n in driver.NAVIGATION_ERRORS):
+        return {"ok": False, "error": f"the auxiliary window {title!r} did not close: {ran.get('error')}"}
+    deadline, polls = time.time() + timeout, 0
+    while True:
+        polls += 1
+        now = aux_titles()
+        gone = now.count(title) == before.count(title) - 1
+        if gone or time.time() >= deadline:
+            break
+        time.sleep(1)
+    res = {"ok": gone, "closed": title, "auxiliary": True, "polls": polls}
+    if not gone:
+        res["error"] = f"the auxiliary window {title!r} still open after {timeout:g}s"
     return res
 
 
@@ -543,9 +779,9 @@ def without_identity_keys(observations, keys):
 
 
 def case_rules_refusal():
-    """Why the package's case rules stop a replay (caserules.py), or None."""
+    """Why the package's case rules or link prompt stop a replay (caserules.py), or None."""
     try:
-        caserules.load()
+        caserules.check()
     except ValueError as e:
         return f"no comparison: case rules: {e}"[:600]
     return None
@@ -578,6 +814,10 @@ def replay_case(path, host, slot, result_path, log=print):
                                                    f"not {plat}")
     elif profile and case_rules_refusal():
         res.update(result="fail", reason=case_rules_refusal())
+    elif profile and caserules.reference_only(caserules.load(), case):
+        only = caserules.reference_only(caserules.load(), case)   # the reference's only: not run, never a pass
+        res.update(result="not-applicable", reason="reference-only: " + only["why"],
+                   case_rules=[caserules.applied_record(only)])
     elif profile:
         rules = caserules.load()
         tr = run_once(case, profile, slot, host, new_run_id(host, slot, "p"), log=log,
@@ -594,6 +834,10 @@ def replay_case(path, host, slot, result_path, log=print):
                 res["reads_identity_settings"] = read
         if (tr.get("provision") or {}).get("global_state"):   # the identity's global state the slot got (remote#3767)
             res["global_state"] = tr["provision"]["global_state"]
+        if tr.get("link_prompts"):   # each link prompt the run answered (caserules.py's LINK_PROMPT)
+            res["link_prompts"] = tr["link_prompts"]
+        if tr.get("host_key_prompts"):   # each host-key answer the run gave (caserules.py's HOST_KEY_PROMPT)
+            res["host_key_prompts"] = tr["host_key_prompts"]
         alternative = caserules.alternative(rules, case, tr["failure"], tr.get("placeholders"))
         if alternative:   # the package's accepted alternative at the failing step: a pass, its later steps not compared
             res.update(result="pass", alternative=alternative["verdict"], reason="alternative: " + alternative["verdict"],
@@ -605,6 +849,10 @@ def replay_case(path, host, slot, result_path, log=print):
             # through the case's narrowing, when it has a sound one (narrowing.py); the expect itself is never changed
             expect, observed = without_identity_keys(case.get("expect") or {}, added), \
                 without_identity_keys(tr["normalized"], added)
+            observed, boxes = caserules.host_key_boxes(   # our host-key pick where the reference asked in its box
+                caserules.host_key_prompt() if caserules.in_display_language(case) else None, expect, observed)
+            if boxes:
+                res["host_key_boxes"] = boxes
             observed, applied = caserules.equivalences(rules, case, expect, observed)   # the package's, before comparing
             if applied:
                 res["case_rules"] = applied

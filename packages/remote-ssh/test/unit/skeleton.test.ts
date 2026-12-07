@@ -310,6 +310,21 @@ describe('manifest (card remote-ssh-01 table)', () => {
     );
   });
 
+  it('settings (card #3738): the redirect hosts’ pattern takes a lower-case host name and refuses an upper-case one and one that starts with "-"', () => {
+    const properties = manifest().contributes?.configuration?.properties ?? {};
+    const items = (properties['remote.SSH.serverDownloadRedirectHosts']
+      ?.items ?? {}) as {pattern?: string};
+    const pattern = new RegExp(items.pattern ?? '(?!)', 'u');
+    deepStrictEqual(
+      [
+        'downloads.example.com',
+        'Downloads.example.com',
+        '-cdn.example.com',
+      ].map(host => pattern.test(host)),
+      [true, false, false],
+    );
+  });
+
   it('settings: every declared key is Remote-SSH’s and in the identifier table, the pruned key absent, the invented key a schema', () => {
     const configuration = manifest().contributes?.configuration;
     const properties = configuration?.properties ?? {};
@@ -578,6 +593,11 @@ describe('manifest (card remote-ssh-01 table)', () => {
       invented: [
         {
           id: 'remote.SSH.serverDownloadUrlTemplate',
+          kind: 'settings',
+          spec: 'F-2403',
+        },
+        {
+          id: 'remote.SSH.serverDownloadRedirectHosts',
           kind: 'settings',
           spec: 'F-2403',
         },

@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import {createServer, type Server} from 'node:net';
 import path from 'node:path';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   buildMachine,
@@ -165,7 +166,7 @@ const MIRROR_SOURCE = [
 const MICROSOFT_SOURCE =
   'deb [arch=amd64,arm64,armhf signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n';
 
-describe('start-display (card #3235)', () => {
+describePosixClientPaths('start-display (card #3235)', () => {
   let machine: Machine | undefined;
 
   afterEach(() => {

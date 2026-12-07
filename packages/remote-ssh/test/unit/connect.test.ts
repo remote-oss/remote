@@ -836,16 +836,16 @@ describe('the connect pipeline, on a connection server another window started (c
 });
 
 describe('the connect pipeline, with the client install lock (card #2844, F-2408 BR-6, 7.E2)', () => {
-  it('BR-6: the lock is held from after the lookup, before the connection opens, until the server started', async () => {
+  it('BR-6, F-2102 AC-9 (#4031): the lock is held from after the connection opens, before the probe, until the server started', async () => {
     const {recording, options} = setup();
     await connect(INPUT, steps(recording), options);
     deepStrictEqual(recording.clientLock, [
-      'held after locateClient',
+      'held after openConnection',
       'released after start',
     ]);
   });
 
-  it('6.1 step 2: a wait for the lock shows "Waiting for other windows to connect" before the connection opens', async () => {
+  it('6.1 step 2 (#4031): a wait for the lock shows "Waiting for other windows to connect" once the connection has opened', async () => {
     const {recording, options} = setup();
     await connect(
       INPUT,
@@ -862,12 +862,12 @@ describe('the connect pipeline, with the client install lock (card #2844, F-2408
     );
     deepStrictEqual(recording.phases.slice(0, 3), [
       {kind: 'initializing', quiet: true},
-      {kind: 'waitingForOtherWindow'},
       {kind: 'opened'},
+      {kind: 'waitingForOtherWindow'},
     ]);
   });
 
-  it("7.E2: a lock wait that runs out is the connect's failure, with the local startup lock's reason, and no connection opens", async () => {
+  it("7.E2 (#4031): a lock wait that runs out is the connect's failure, with the local startup lock's reason, and nothing is probed", async () => {
     const {recording, options} = setup();
     const result = await connect(
       INPUT,
@@ -881,31 +881,45 @@ describe('the connect pipeline, with the client install lock (card #2844, F-2408
       {
         kind: 'kind' in result ? result.kind : 'connected',
         reason: 'reason' in result ? result.reason : undefined,
-        opened: recording.calls.includes('openConnection'),
+        probed: recording.calls.includes('probe'),
       },
-      {kind: 'lockTimeout', reason: {id: 'localLockTimeout'}, opened: false},
+      {kind: 'lockTimeout', reason: {id: 'localLockTimeout'}, probed: false},
     );
   });
 
-  it('BR-6: a connect that fails after it took the lock gives it back', async () => {
-    const {recording, options} = setup();
+  it('BR-6 (#4031): a connect whose connection fails takes no lock, and one that fails after it took the lock gives it back', async () => {
+    const unopened = setup();
     await connect(
       INPUT,
-      steps(recording, {
+      steps(unopened.recording, {
         openConnection: () => {
-          recording.calls.push('openConnection');
+          unopened.recording.calls.push('openConnection');
           return Promise.resolve({
             kind: 'failed',
             failure: {kind: 'channelClosed'},
           });
         },
       }),
-      options,
+      unopened.options,
     );
-    deepStrictEqual(recording.clientLock, [
-      'held after locateClient',
-      'released after openConnection',
-    ]);
+    const unprobed = setup();
+    await connect(
+      INPUT,
+      steps(unprobed.recording, {
+        probe: () => {
+          unprobed.recording.calls.push('probe');
+          return Promise.resolve({
+            kind: 'failed',
+            failure: {kind: 'noResultBlock'},
+          });
+        },
+      }),
+      unprobed.options,
+    );
+    deepStrictEqual(
+      [unopened.recording.clientLock, unprobed.recording.clientLock],
+      [[], ['held after openConnection', 'released after probe']],
+    );
   });
 });
 

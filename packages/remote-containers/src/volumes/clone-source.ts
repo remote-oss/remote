@@ -19,6 +19,11 @@ export interface CloneSource {
   commit?: true;
   /** The number of a GitHub `/pull/` URL. */
   pullRequest?: number;
+  /**
+   * The segment after `pull/` of a pull request cloned by its own command, as typed: it is in the volume's name and in its
+   * `pullRequestId` label, and the product never reads it as a number.
+   */
+  pullRequestId?: string;
   /** The repository's own name: the folder under `/workspaces`, and the first part of the volume's name. */
   repositoryName: string;
 }

@@ -71,6 +71,20 @@ export function mountFieldOf(key: string, value: string): string {
   return /[,"]/.test(value) ? `"${field.replaceAll('"', '""')}"` : field;
 }
 
+/**
+ * The engine's arguments that bind the socket at `socketPath`. A path with no colon is a `--volume` source, which the
+ * engine creates as an empty directory when the path is missing; a path with a colon would be read as a mode, so it is
+ * a `--mount` source, which the engine refuses when the path is missing.
+ */
+function socketArgumentsOf(socketPath: string): string[] {
+  return socketPath.includes(':')
+    ? [
+        '--mount',
+        `type=bind,${mountFieldOf('src', socketPath)},dst=/var/run/docker.sock`,
+      ]
+    : ['--volume', `${socketPath}:/var/run/docker.sock`];
+}
+
 /** The engine's arguments that start the bootstrap container: as root, the volume at `/workspaces`, the socket bound. */
 export function bootstrapRunArguments(
   image: string,
@@ -84,8 +98,7 @@ export function bootstrapRunArguments(
     'root',
     '--mount',
     `type=volume,${mountFieldOf('src', volume)},dst=/workspaces`,
-    '--mount',
-    `type=bind,${mountFieldOf('src', socketPath)},dst=/var/run/docker.sock`,
+    ...socketArgumentsOf(socketPath),
     '--entrypoint',
     '/bin/sh',
     image,
