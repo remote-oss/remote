@@ -14,7 +14,7 @@ import {
   variable,
 } from '../windows/harness.ts';
 import {
-  notificationCentre,
+  noticesOnceSettled,
   statusItem,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -355,7 +355,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       const kept = await onlyContainerOf(folder);
       const keptSettings = await machineSettingsOf(kept);
       const keptMarkedAt = await modifiedAt(kept, settingsMarker());
-      const notices = await notificationCentre(name);
+      const notices = await noticesOnceSettled(name);
       edited(folder, {
         remoteUser: 'root',
         mounts: [...homeOnVolume.mounts, `target=${dataFolder()},type=volume`],
@@ -427,7 +427,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
             '{{.State.Running}}',
             containerId,
           ),
-          notices: await notificationCentre(name),
+          notices: await noticesOnceSettled(name),
           marker: await inContainer(
             containerId,
             `test -e '${settingsMarker()}' && echo made || echo none`,
