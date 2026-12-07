@@ -44,6 +44,7 @@ import {
 import type {ContainerConnector} from './connector.ts';
 import {attachWarningRefused, malformedAuthority} from './failures.ts';
 import {phaseTitleOf, startTitleOf} from './progress-titles.ts';
+import {windowKindOfPayload} from '../surfaces/window-kind.ts';
 import {volumeTargetOf} from '../volumes/volume-payload.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {knownName, recordKnownName} from './known-names.ts';
@@ -155,11 +156,9 @@ export async function registerContainerResolver(
     translate,
     () => {
       const decoded = handle?.currentConnection()?.decodedTarget;
-      return (
-        decoded !== undefined &&
-        'payload' in decoded.target &&
-        volumeTargetOf(decoded.target.payload) !== undefined
-      );
+      return decoded !== undefined && 'payload' in decoded.target
+        ? windowKindOfPayload(decoded.target.payload)
+        : 'plain';
     },
     () => {
       const decoded = handle?.currentConnection()?.decodedTarget;
