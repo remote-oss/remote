@@ -9,7 +9,7 @@ import path from 'node:path';
 
 /** The file name the wrapper has in its folder on `platform`. */
 export function wrapperName(platform: string = process.platform): string {
-  return platform === 'win32' ? 'ssh.cmd' : 'ssh';
+  return 'ssh';
 }
 
 /** The wrapper's text: `real` run with `config` as its configuration file, and with the arguments it was given. */
