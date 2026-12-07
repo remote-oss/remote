@@ -19,7 +19,7 @@ export function editorFolderOf(folder: string): string {
 
 /** The sha256 of `folder` as the editor names it, which is the hash the dev container CLI puts in the tag of the image it builds for the folder. */
 export function folderHashOf(folder: string): string {
-  return createHash('sha256').update(editorFolderOf(folder)).digest('hex');
+  return createHash('sha256').update(folder).digest('hex');
 }
 
 /**
