@@ -701,7 +701,7 @@ function withStrings<Value>(
 
 /**
  * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
- * run's `PATH` in place of `<path>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
+ * run's `PATH` in place of `<path>` (joined to the entry before it by the platform's delimiter), that `PATH` without the folder that holds docker in place of `<path-without-docker>`
  * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker), and, on Windows, that `PATH`
  * without the entries under Git for Windows' folder in `programFiles` in place of `<path-without-git>`.
  */
@@ -723,6 +723,10 @@ export function withRunTokens<Value>(
         withoutGit(searchPath, platform, programFiles),
       )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
+      .replaceAll(
+        `:${RUN_PATH_TOKEN}`,
+        `${platform === 'win32' ? ';' : ':'}${searchPath}`,
+      )
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }

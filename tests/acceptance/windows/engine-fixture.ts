@@ -21,6 +21,13 @@ import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
 import {
+  askingWrapperText,
+  pathWithFirst,
+  programOnPath,
+  wrapperName,
+  wrapperText,
+} from './ssh-wrapper.ts';
+import {
   environmentOf,
   inWindow,
   onContainerAs,
@@ -332,25 +339,30 @@ function engineKnownHosts(): string {
 
 /** The environment of a `docker` of this process that reaches an engine over SSH through the run's own client. */
 export function sshClientEnvironment(): Record<string, string> {
-  return {PATH: `${sshWrapperFolder()}:${process.env.PATH ?? ''}`};
+  return {PATH: pathWithFirst(sshWrapperFolder(), process.env.PATH ?? '')};
 }
 
 /** Where `program` is on this process's `PATH`, outside the run's own folders, so that it is never the run's wrapper. */
-async function realProgram(program: string): Promise<string> {
-  const runFolder = variable('HARNESS_RUN_FOLDER');
-  const outside = (process.env.PATH ?? '')
-    .split(':')
-    .filter(entry => entry !== '' && !entry.startsWith(runFolder))
-    .join(':');
-  const {stdout} = await execFileAsync('sh', ['-c', `command -v ${program}`], {
-    env: {...process.env, PATH: outside},
-  });
-  return stdout.trim();
+function realProgram(program: string): string {
+  const found = programOnPath(
+    program,
+    process.env.PATH ?? '',
+    variable('HARNESS_RUN_FOLDER'),
+  );
+  if (found === undefined) {
+    throw new Error(
+      `no ${program} on the search path outside the run's folder`,
+    );
+  }
+  return found;
 }
 
 /** The `ssh` wrapper's text: the real `ssh` with the run's own `ssh_config`. */
-async function wrapperText(): Promise<string> {
-  return `#!/bin/sh\nexec '${await realProgram('ssh')}' -F '${path.join(sshClientFolder(), 'ssh_config')}' "$@"\n`;
+function sshWrapperText(): string {
+  return wrapperText(
+    realProgram('ssh'),
+    path.join(sshClientFolder(), 'ssh_config'),
+  );
 }
 
 /**
@@ -358,27 +370,20 @@ async function wrapperText(): Promise<string> {
  * with an empty question and, on `password`, runs the real `ssh` as the wrapper does; on any other answer it fails as
  * a refused password does, with status 255.
  */
-export async function sshStandIn(
-  password: string,
-): Promise<() => Promise<void>> {
-  const wrapper = path.join(sshWrapperFolder(), 'ssh');
-  const real = (await wrapperText()).split('\n')[1] ?? '';
+export function sshStandIn(password: string): Promise<() => Promise<void>> {
+  const wrapper = path.join(sshWrapperFolder(), wrapperName());
   writeFileSync(
     wrapper,
-    [
-      '#!/bin/sh',
-      'answer=$("$SSH_ASKPASS" "")',
-      `if [ "$answer" = '${password}' ]; then`,
-      `  ${real}`,
-      'fi',
-      "echo 'Permission denied (password).' >&2",
-      'exit 255',
-      '',
-    ].join('\n'),
+    askingWrapperText(
+      realProgram('ssh'),
+      path.join(sshClientFolder(), 'ssh_config'),
+      password,
+    ),
   );
-  return async () => {
-    writeFileSync(wrapper, await wrapperText());
-  };
+  return Promise.resolve(() => {
+    writeFileSync(wrapper, sshWrapperText());
+    return Promise.resolve();
+  });
 }
 
 /**
@@ -386,7 +391,7 @@ export async function sshStandIn(
  * hosts file, with no agent, so that the run never reads the account's real `~/.ssh` (OpenSSH takes it from the password
  * database, not `HOME`); an `ssh` wrapper that runs the real one with that file; and the folder with `docker` alone.
  */
-export async function writeSshClient(): Promise<void> {
+export function writeSshClient(): void {
   const folder = sshClientFolder();
   if (existsSync(path.join(folder, 'ssh_config'))) {
     return;
@@ -414,14 +419,17 @@ export async function writeSshClient(): Promise<void> {
     ].join('\n'),
   );
   mkdirSync(sshWrapperFolder(), {recursive: true});
-  const wrapper = path.join(sshWrapperFolder(), 'ssh');
-  writeFileSync(wrapper, await wrapperText());
+  const wrapper = path.join(sshWrapperFolder(), wrapperName());
+  writeFileSync(wrapper, sshWrapperText());
   chmodSync(wrapper, 0o755);
   mkdirSync(dockerOnlyFolder(), {recursive: true});
-  symlinkSync(
-    await realProgram('docker'),
-    path.join(dockerOnlyFolder(), 'docker'),
-  );
+  const docker = realProgram('docker');
+  const inFolder = path.join(dockerOnlyFolder(), path.basename(docker));
+  if (process.platform === 'win32') {
+    copyFileSync(docker, inFolder);
+  } else {
+    symlinkSync(docker, inFolder);
+  }
 }
 
 /**
@@ -464,7 +472,7 @@ function windowsProgram(program: string): string {
  * `docker`. On Windows the folder holds copies of the `.exe` files of the image's OpenSSH, because Remote - SSH looks
  * for `ssh.exe` and `scp.exe` there and Windows cannot start an extensionless link; elsewhere it holds links.
  */
-export async function writeSshOnlyFolder(): Promise<void> {
+export function writeSshOnlyFolder(): void {
   const folder = sshOnlyFolder();
   mkdirSync(folder, {recursive: true});
   for (const program of SSH_CLIENT_PROGRAMS) {
@@ -476,7 +484,12 @@ export async function writeSshOnlyFolder(): Promise<void> {
       }
       continue;
     }
-    const found = await realProgram(program).catch(() => '');
+    const found =
+      programOnPath(
+        program,
+        process.env.PATH ?? '',
+        variable('HARNESS_RUN_FOLDER'),
+      ) ?? '';
     if (found !== '' && !existsSync(path.join(folder, program))) {
       symlinkSync(found, path.join(folder, program));
     }

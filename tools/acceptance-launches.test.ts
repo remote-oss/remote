@@ -2532,6 +2532,20 @@ describe('the run tokens (card coverage-11)', () => {
     );
   });
 
+  it('#4590: the entry the launch puts before <path> is joined to it by the delimiter of the platform, a colon elsewhere and a semicolon on Windows', () => {
+    const environment = {PATH: '<run>/ssh-engine-bin:<path>'};
+    deepStrictEqual(
+      [
+        withRunTokens(environment, 'C:\\run', 'C:\\Windows', 'win32'),
+        withRunTokens(environment, '/run', '/bin', 'linux', NO_DOCKER),
+      ],
+      [
+        {PATH: 'C:\\run/ssh-engine-bin;C:\\Windows'},
+        {PATH: '/run/ssh-engine-bin:/bin'},
+      ],
+    );
+  });
+
   it('#4300: <path-without-git> is the run’s PATH without the entries under Git for Windows’ folder on Windows, and the PATH as it is elsewhere', () => {
     const search = 'C:\\Windows\\System32;C:\\Program Files\\Git\\cmd';
     deepStrictEqual(
