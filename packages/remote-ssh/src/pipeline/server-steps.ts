@@ -408,15 +408,6 @@ export function createServerSteps(
             kind: 'invalidSetting',
             reason: {id: problem.reason, values: [problem.character]},
             logDetail: detail,
-            hints: [
-              {
-                status: 'InvalidHostName',
-                message: 'Error: InvalidHostName',
-                details: {text: detail},
-                mitigations: [],
-                resources: [],
-              },
-            ],
           },
         };
       }
