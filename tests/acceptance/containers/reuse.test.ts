@@ -49,6 +49,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {engineMountSourceOf} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
@@ -115,7 +116,8 @@ const CLI_ENTRY = path.join(
 /**
  * Makes the container of `folder` with the bundled CLI, under the labels the extension looks for, and so with no window
  * of this profile: the profile holds no acknowledgment of the configuration (F-0303 AC-12b), where one that built the
- * container through a window holds it and is told an edit (AC-12c).
+ * container through a window holds it and is told an edit (AC-12c). The labels hold the folder as the editor names it,
+ * which on Windows has the drive letter in lower case, as the labels of the containers a window makes do.
  */
 async function containerMadeByCli(folder: string): Promise<string> {
   const configFile = path.join(folder, '.devcontainer', 'devcontainer.json');
@@ -127,9 +129,9 @@ async function containerMadeByCli(folder: string): Promise<string> {
     '--config',
     configFile,
     '--id-label',
-    `devcontainer.local_folder=${folder}`,
+    `devcontainer.local_folder=${editorFolderOf(folder)}`,
     '--id-label',
-    `devcontainer.config_file=${configFile}`,
+    `devcontainer.config_file=${editorFolderOf(configFile)}`,
     '--skip-non-blocking-commands',
   ]);
   const [containerId = ''] = await devContainersOf(folder);
