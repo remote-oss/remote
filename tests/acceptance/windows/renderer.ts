@@ -1711,8 +1711,8 @@ export async function extensionContextMenu(
  */
 export async function displayLanguageOf(name: string): Promise<string> {
   const configuration = await environmentOf(name, 'VSCODE_NLS_CONFIG');
-  const {userLocale} = JSON.parse(configuration ?? '{}') as {
-    userLocale?: string;
+  const {resolvedLanguage: userLocale} = JSON.parse(configuration ?? '{}') as {
+    resolvedLanguage?: string;
   };
   if (userLocale === undefined) {
     throw new Error(`window ${name}: its NLS configuration has no userLocale`);
