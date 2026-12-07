@@ -1309,24 +1309,48 @@ export function withLogTail(message: string, lines: readonly string[]): string {
 /** What the remote indicator reads while a window resolves its remote: core's text for the state before the connection is made. */
 export const RESOLVING_INDICATOR = 'Opening Remote...';
 
+/** What window `name` shows of its connection to its container: whether its workspace folder reads through the container, its remote name and its indicator. */
+export interface ContainerConnection {
+  folder: string;
+  remoteName: string | null | undefined;
+  indicator: string;
+}
+
+/**
+ * What window `name` shows of its connection now: `folder` is `read` or the error of the read of its workspace folder
+ * through the container's file system; the indicator is empty while it is not drawn yet.
+ */
+export async function containerConnectionOf(
+  name: string,
+): Promise<ContainerConnection> {
+  let folder = 'read';
+  try {
+    await inWindow(name, 'acceptance.agent.statFolder');
+  } catch (caught) {
+    folder = caught instanceof Error ? caught.message : String(caught);
+  }
+  const remoteName = await windowState(name)
+    .then(state => state.remoteName)
+    .catch(() => undefined);
+  // The renderer module imports this one, so it is loaded when it is needed.
+  const {statusBarText} = await import('./renderer.ts');
+  const indicator = await statusBarText(name, 'status.host').catch(() => '');
+  return {folder, remoteName, indicator};
+}
+
 /**
  * Whether window `name` holds its connection to its container now: it reads its workspace folder through the container's
  * file system, and its remote indicator has left the resolving state, which it does after the folder is readable.
  */
 export async function containerConnectionHeld(name: string): Promise<boolean> {
-  try {
-    await inWindow(name, 'acceptance.agent.statFolder');
-    if ((await windowState(name)).remoteName !== 'dev-container') {
-      return false;
-    }
-    // The renderer module imports this one, so it is loaded when it is needed.
-    const {statusBarText} = await import('./renderer.ts');
-    // An item that is not drawn yet reads as an empty text, which is no connection either.
-    const indicator = await statusBarText(name, 'status.host');
-    return indicator !== '' && indicator !== RESOLVING_INDICATOR;
-  } catch {
-    return false;
-  }
+  const {folder, remoteName, indicator} = await containerConnectionOf(name);
+  // An item that is not drawn yet reads as an empty text, which is no connection either.
+  return (
+    folder === 'read' &&
+    remoteName === 'dev-container' &&
+    indicator !== '' &&
+    indicator !== RESOLVING_INDICATOR
+  );
 }
 
 /**
@@ -1347,9 +1371,10 @@ export async function connectedToContainer(
       milliseconds,
     );
   } catch (caught) {
+    const reading = await containerConnectionOf(name);
     throw new Error(
       withLogTail(
-        caught instanceof Error ? caught.message : String(caught),
+        `${caught instanceof Error ? caught.message : String(caught)}; the window then reads ${JSON.stringify(reading)}`,
         containersLogSince(mark),
       ),
       {cause: caught},
