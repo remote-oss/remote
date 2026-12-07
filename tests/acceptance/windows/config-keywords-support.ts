@@ -24,6 +24,7 @@ import {
 } from './harness.ts';
 import {dismissals} from './maintenance.ts';
 import {
+  connectedIndicator,
   indicatorDisconnects,
   notifications,
   statusItem,
@@ -223,6 +224,7 @@ export async function connectWith<Result>(
     await options.during?.(name);
     if (expectation === 'connects') {
       await connectedWithin(name, 120_000);
+      await connectedIndicator(name);
     } else {
       await waitFor(
         `the failure dialog of ${name}`,
