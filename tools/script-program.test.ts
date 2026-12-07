@@ -4,12 +4,14 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {whereModesAreKept} from './platform-scope.ts';
 import {
   firstShell,
   LAUNCHER_SOURCE,
@@ -59,13 +61,13 @@ describe('the program a row writes from a shell script, on every client (card #4
       {
         program,
         text: readFileSync(program, 'utf8'),
-        executable: (statSync(program).mode & 0o111) !== 0,
+        executable: whereModesAreKept((statSync(program).mode & 0o111) !== 0),
         files: existsSync(`${program}.exe`),
       },
       {
         program: path.join(folder, 'wrapper'),
         text: '#!/bin/sh\necho hi\n',
-        executable: true,
+        executable: whereModesAreKept(true),
         files: false,
       },
     );
@@ -229,18 +231,32 @@ describe('the program a row writes from a shell script, on every client (card #4
         host,
       );
       const result = spawnSync(program, [], {encoding: 'utf8'});
-      deepStrictEqual(
-        {
-          status: result.status,
-          lines: result.stderr.trim().split('\n').length,
-          names: [
-            path.join(folder, 'run', 'shell-less.shell'),
-            path.join(folder, 'no-shell', 'sh.exe'),
-          ].map(name => result.stderr.includes(name)),
-          stdout: result.stdout,
-        },
-        {status: 127, lines: 1, names: [true, true], stdout: ''},
-      );
+      try {
+        deepStrictEqual(
+          {
+            status: result.status,
+            lines: result.stderr.trim().split('\n').length,
+            names: [
+              // Windows may name the temporary folder in its short form here and in its long form in the launcher.
+              [
+                path.join(folder, 'run', 'shell-less.shell'),
+                path.join(
+                  realpathSync.native(path.join(folder, 'run')),
+                  'shell-less.shell',
+                ),
+              ].some(name => result.stderr.includes(name)),
+              result.stderr.includes(path.join(folder, 'no-shell', 'sh.exe')),
+            ],
+            stdout: result.stdout,
+          },
+          {status: 127, lines: 1, names: [true, true], stdout: ''},
+        );
+      } catch (error) {
+        throw new Error(
+          `${(error as Error).message}\nstderr: ${result.stderr}`,
+          {cause: error},
+        );
+      }
     });
 
     it('#4507: the C# of the launcher compiles', () => {
