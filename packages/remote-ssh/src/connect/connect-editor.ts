@@ -6,6 +6,7 @@
 
 import type * as vscode from 'vscode';
 import {type OpenerHost, openRemote} from 'lib-authority';
+import type {Logger} from 'lib-log';
 import type {HostListResult} from 'lib-ssh';
 import {textOfId} from '../surfaces/failure-strings.ts';
 import type {FailureStringId} from '../surfaces/failure-strings.ts';
@@ -98,14 +99,23 @@ export function openerHostOf(editor: Editor): OpenerHost {
   };
 }
 
-/** The connect commands' editor: the host list is read by `listHosts` at each command, and the pick is `hostPick`. */
+/** The connect commands' editor: the host list is read by `listHosts` at each command, and the pick is `hostPick`. A file that can't be parsed is named in the log, since the command's error carries the reader's message alone. */
 export function connectCommandEditorOf(
   editor: Editor,
   listHosts: () => HostListResult,
   hostPick: HostPickPort,
+  logger: Pick<Logger, 'warn'>,
 ): ConnectCommandEditor {
   return {
-    listHosts,
+    listHosts: () => {
+      const listing = listHosts();
+      if ('parseError' in listing) {
+        logger.warn(
+          `The SSH configuration file cannot be parsed: ${listing.parseError.file}: ${listing.parseError.reason}`,
+        );
+      }
+      return listing;
+    },
     pickHost: (initial, modelOf) => hostPick.pick(initial, modelOf),
     openRemote: async (authority, window) => {
       const outcome = await openRemote(openerHostOf(editor), authority, {
