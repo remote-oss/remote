@@ -20,6 +20,7 @@ import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {enginePublication} from './engine-publish.ts';
+import {dockerExeOf} from './folder-wrapper.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
 import {
   environmentOf,
@@ -353,9 +354,12 @@ export function sshClientEnvironment(): Record<string, string> {
 }
 
 /** Where `program` is on this process's `PATH`, outside the run's own folders, so that it is never the run's wrapper. */
-async function realProgram(program: string): Promise<string> {
+async function realProgram(
+  program: string,
+  searchPath: string = process.env.PATH ?? '',
+): Promise<string> {
   const runFolder = variable('HARNESS_RUN_FOLDER');
-  const outside = (process.env.PATH ?? '')
+  const outside = searchPath
     .split(':')
     .filter(entry => entry !== '' && !entry.startsWith(runFolder))
     .join(':');
@@ -401,9 +405,9 @@ export async function sshStandIn(
 /**
  * Writes the run's SSH client for the engine, once: an `ssh_config` that names each account's key and the run's known
  * hosts file, with no agent, so that the run never reads the account's real `~/.ssh` (OpenSSH takes it from the password
- * database, not `HOME`); an `ssh` wrapper that runs the real one with that file; and the folder with `docker` alone.
+ * database, not `HOME`); and an `ssh` wrapper that runs the real one with that file.
  */
-export async function writeSshClient(): Promise<void> {
+async function writeSshClient(): Promise<void> {
   const folder = sshClientFolder();
   if (existsSync(path.join(folder, 'ssh_config'))) {
     return;
@@ -434,11 +438,31 @@ export async function writeSshClient(): Promise<void> {
   const wrapper = path.join(sshWrapperFolder(), 'ssh');
   writeFileSync(wrapper, await wrapperText());
   chmodSync(wrapper, 0o755);
+}
+
+/**
+ * Writes the folder that is the whole `PATH` of `containers-ssh-noclient`'s editor: the run's `docker` and nothing else,
+ * found on the run's own `PATH` that the launch names as `HARNESS_RUN_PATH`, because the rows' process has the folder
+ * itself, empty until now, as its `PATH`. On Windows it is a copy of the run's `docker.exe`, since Windows cannot start
+ * an extensionless link; elsewhere a link.
+ */
+export async function writeDockerOnlyFolder(): Promise<void> {
+  const runPath = process.env.HARNESS_RUN_PATH ?? '';
+  if (runPath === '') {
+    throw new Error('the launch names no run PATH');
+  }
   mkdirSync(dockerOnlyFolder(), {recursive: true});
-  symlinkSync(
-    await realProgram('docker'),
-    path.join(dockerOnlyFolder(), 'docker'),
-  );
+  if (process.platform === 'win32') {
+    copyFileSync(
+      dockerExeOf(runPath),
+      path.join(dockerOnlyFolder(), 'docker.exe'),
+    );
+  } else {
+    symlinkSync(
+      await realProgram('docker', runPath),
+      path.join(dockerOnlyFolder(), 'docker'),
+    );
+  }
 }
 
 /**

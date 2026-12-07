@@ -9,10 +9,13 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import Mocha from 'mocha';
 import {
+  driftWarningsOf,
   failedLine,
   fileTimeLine,
+  LAUNCH_VARIABLE,
   'module.exports' as FileTimes,
 } from './acceptance-file-times.ts';
+import type {PartsTable} from './acceptance-parts.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
 /** A mocha run of `specs` with the reporter, as the plain launches run it, and what it printed. */
@@ -30,6 +33,25 @@ function reportedRun(specs: readonly string[]): SpawnSyncReturns<string> {
     ],
     {encoding: 'utf8'},
   );
+}
+
+/** A parts table with a launch measured by file and one measured whole. */
+const TABLE: PartsTable = {
+  targetMinutes: 15,
+  minutes: {
+    'containers-git': {'git-copy.test.ts': 0.3, 'git-keep.test.ts': 2},
+    'containers-context': 5.4,
+  },
+};
+
+/** A GitHub runner's environment for the launch `label`. */
+function onRunner(label: string): Record<string, string> {
+  return {GITHUB_ACTIONS: 'true', [LAUNCH_VARIABLE]: label};
+}
+
+/** The warning a drifted file or launch gets. */
+function warningOf(what: string, measured: number, stated: number): string {
+  return `::warning title=acceptance-parts weight::${what} took ${String(measured)} minutes against its entry of ${String(stated)} in tools/acceptance-parts.json, more than twice: refresh it (#4406)`;
 }
 
 describe('acceptance-file-times (card tooling-159)', () => {
@@ -128,5 +150,49 @@ describe('acceptance-file-times (card tooling-159)', () => {
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }
+  });
+
+  it('#4406: on a GitHub runner, a file whose time is drift against its own entry gets a warning annotation naming it, and a file within its drift none', () => {
+    const seconds = new Map([
+      ['/repo/tests/acceptance/containers-git/git-copy.test.ts', 258.7],
+      ['/repo/tests/acceptance/containers-git/git-keep.test.ts', 230],
+    ]);
+    deepStrictEqual(
+      driftWarningsOf(onRunner('containers-git'), TABLE, seconds),
+      [warningOf('containers-git/git-copy.test.ts', 4.3, 0.3)],
+    );
+  });
+
+  it('#4406: a launch the table times whole gets one warning when its files add up to drift against it', () => {
+    const seconds = new Map([
+      ['/repo/tests/acceptance/containers-context/engine-windows.test.ts', 372],
+      ['/repo/tests/acceptance/containers-context/attach-files.test.ts', 324],
+    ]);
+    deepStrictEqual(
+      driftWarningsOf(onRunner('containers-context'), TABLE, seconds),
+      [warningOf('containers-context', 11.6, 5.4)],
+    );
+  });
+
+  it("#4406: off a GitHub runner, without the launch's name, or for a file the table has no entry for, there is no warning", () => {
+    const seconds = new Map([
+      ['/repo/tests/acceptance/containers-git/git-copy.test.ts', 258.7],
+      ['/repo/tests/acceptance/containers-git/git-new.test.ts', 600],
+    ]);
+    deepStrictEqual(
+      [
+        driftWarningsOf({[LAUNCH_VARIABLE]: 'containers-git'}, TABLE, seconds),
+        driftWarningsOf({GITHUB_ACTIONS: 'true'}, TABLE, seconds),
+        driftWarningsOf(
+          onRunner('containers-git'),
+          TABLE,
+          new Map([
+            ['/repo/tests/acceptance/containers-git/git-new.test.ts', 600],
+          ]),
+        ),
+        driftWarningsOf(onRunner('unknown'), TABLE, seconds),
+      ],
+      [[], [], [], []],
+    );
   });
 });

@@ -35,7 +35,7 @@ export function writeBrowserStandIn(runFolder: string): void {
 
 /**
  * `current` with `folder` after the folders a launch put first of its own, and before the run's search path: a launch
- * with a recording browser of its own (the ports launch's `xdg-bin`) keeps it ahead of this one, and a system `xdg-open`
+ * with a recording browser of its own (a launch's own PATH folder) keeps it ahead of this one, and a system `xdg-open`
  * or `open` is never reached. `current` is kept when it holds `folder` already, `folder` alone stands for an empty one,
  * and a PATH that does not end in the search path (a launch that limits it) gets `folder` last.
  */
