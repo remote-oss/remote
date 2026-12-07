@@ -275,6 +275,35 @@ def reimplementation_global_state():
     return global_state_of(fixture.normalize.identity_config().get("reimplementation") or {}, os.environ)
 
 
+WINDOW_NORMAL_MODE = 1   # the editor's stored window mode for a window that is neither maximized nor full screen
+
+
+def window_size_of(value):
+    """ENCODE_WINDOW_SIZE (remote#4630): <width>x<height> in pixels as (width, height), None when it is unset. Anything
+    else is a ProvisionError, never a default."""
+    if not value:
+        return None
+    match = re.fullmatch(r"([1-9][0-9]{2,4})x([1-9][0-9]{2,4})", value)
+    if not match:
+        raise ProvisionError(f"ENCODE_WINDOW_SIZE={value} is not <width>x<height> in pixels")
+    return int(match.group(1)), int(match.group(2))
+
+
+def with_window_size(stored, width, height):
+    """The editor's stored state (globalStorage/storage.json) with every window its windowsState names at width x height,
+    in the normal mode at the display's top left corner, and a last active window of that size when it names none. The
+    editor opens its first window at the last active window's size, a window of a folder it names at that window's own
+    ([oss] src/vs/platform/windows/electron-main/windowsStateHandler.ts, 1.139.1); its own default would be 1200x800 for a
+    window with no folder. Every other key stays."""
+    size = {"mode": WINDOW_NORMAL_MODE, "x": 0, "y": 0, "width": width, "height": height}
+    windows = dict(stored.get("windowsState") or {})
+    last = windows.get("lastActiveWindow") or {}
+    windows["lastActiveWindow"] = {**last, "uiState": {**(last.get("uiState") or {}), **size}}
+    windows["openedWindows"] = [{**opened, "uiState": {**(opened.get("uiState") or {}), **size}}
+                                for opened in windows.get("openedWindows") or []]
+    return {**stored, "windowsState": windows}
+
+
 LAB_DEBUGGING_PORT = 9222   # lab-code starts each slot's editor with --remote-debugging-port=9222+slot
 
 
@@ -543,6 +572,7 @@ class Run:
             self.provision_wayland()
         extra = self.provision_settings(settings_path, fx)
         self.provision_global_state()
+        self.provision_window_size()
         ids = []
         # An SSH window needs the Remote - SSH extensions: a profile that names nothing besides the extension under test
         # gets the companions too
@@ -1760,6 +1790,23 @@ class Run:
                  "d.update(v); db.execute('INSERT INTO ItemTable (key, value) VALUES (?, ?)',(x,json.dumps(d))); "
                  "db.commit(); db.close()")
         self.sh(["python3", "-c", merge, path, extension], input=json.dumps(entries), check=True)
+
+    def provision_window_size(self):
+        """ENCODE_WINDOW_SIZE (remote#4630), over the profile snapshot and before the editor starts: its windows open at
+        the size the recordings' windows had (with_window_size), which is recorded with the run. Unset, the snapshot's
+        own window state stays."""
+        size = window_size_of(os.environ.get("ENCODE_WINDOW_SIZE"))
+        if not size:
+            return
+        path = f"{self.slot_dir}/user-data/User/globalStorage/storage.json"
+        stored = {}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                stored = json.load(fh)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(with_window_size(stored, *size), indent=1))
+        self.info["window_size"] = "x".join(str(side) for side in size)
 
     def workspace_fixture(self, fx):
         """Extract the case's workspace fixture (fixture.workspace_fixture, pinned <name>@<sha12>) into the case folder:
