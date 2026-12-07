@@ -11,6 +11,7 @@ import {
   connectedToContainer,
   waitFor,
 } from '../windows/harness.ts';
+import {closedWindowsBut} from '../windows/attach-support.ts';
 import {
   openFolderWindow,
   removeContainers,
@@ -164,6 +165,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
   });
 
   it('F-0502 AC-31 (c180-reload-none): with the Git credential location none, so that the agent relay is the connect’s only relay kind, Reload Window still reuses the running server on the same port within 2 s', async () => {
+    await closedWindowsBut(['local']);
     await setUserSetting(
       'dev.containers.gitCredentialHelperConfigLocation',
       'none',
