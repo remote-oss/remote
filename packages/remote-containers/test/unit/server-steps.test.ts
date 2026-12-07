@@ -57,12 +57,14 @@ function hostFacts(
   libc: string,
   treeComplete: boolean | undefined,
   installed = false,
+  prettyName = '',
 ): string[] {
   return [
     'host.os=linux',
     'host.arch=x64',
     `host.libc=${libc}`,
     'host.release=debian',
+    `host.prettyName=${prettyName}`,
     'host.home=/home/node',
     'host.tmp=/tmp',
     'host.shell=/bin/sh',
@@ -134,6 +136,30 @@ function isDiscard(script: string): boolean {
   return script.includes("ARCHIVE_REMOVE='yes'");
 }
 
+function isSettingsRead(script: string): boolean {
+  return script.includes('echo marker:present');
+}
+
+function isToolsProbe(script: string): boolean {
+  return script.includes('for TOOL in git curl wget ssh make gcc');
+}
+
+function isSettingsMark(script: string): boolean {
+  return script.includes('.writeMachineSettingsMarker.part');
+}
+
+function isSettingsWrite(script: string): boolean {
+  return script.includes('Machine/settings.json.part');
+}
+
+/** The machine settings of a first start: no marker and no file, the PATH probed, then the file written and the marker made. */
+const FIRST_START: readonly ScriptAnswer[] = [
+  answer(isSettingsRead, []),
+  answer(isToolsProbe, ['git', 'node']),
+  answer(isSettingsWrite, []),
+  answer(isSettingsMark, []),
+];
+
 const COPIED: CopyAnswer = {matches: () => true, ending: {kind: 'copied'}};
 
 /** The channel of a container whose probe finds `libc`, with the answers of a fresh install. */
@@ -148,6 +174,7 @@ function channelOf(
     install?: readonly string[];
     extra?: ScriptAnswer[];
     copies?: CopyAnswer[];
+    prettyName?: string;
   } = {},
 ): RecordingChannel {
   const libc = options.libc ?? 'glibc';
@@ -158,7 +185,15 @@ function channelOf(
     scripts: [
       answer(
         isFirstProbe,
-        blockOf('Ok', ...hostFacts(libc, volume ? false : undefined)),
+        blockOf(
+          'Ok',
+          ...hostFacts(
+            libc,
+            volume ? false : undefined,
+            false,
+            options.prettyName,
+          ),
+        ),
       ),
       ...(volume
         ? [
@@ -179,6 +214,7 @@ function channelOf(
       answer(isStart, options.start ?? LAUNCHED, options.startStatus ?? 0),
       answer(isInstall, options.install ?? blockOf('Ok')),
       ...(options.extra ?? []),
+      ...FIRST_START,
     ],
     copies: options.copies ?? [COPIED],
   });
@@ -221,6 +257,7 @@ function dependenciesOf(
 ): ServerStepDependencies {
   const downloads = [...(options.downloads ?? [])];
   const download: DownloadPort = {
+    relay: () => Promise.reject(new Error('not relayed')),
     download: request => {
       seen.downloads.push(request);
       for (const percent of options.percents ?? []) {
@@ -346,9 +383,10 @@ async function runSteps(
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
-    channelAs: () => rootChannelOf(),
+    ...(options.volume === true
+      ? {volumeMounted: true, channelAs: () => rootChannelOf()}
+      : {volumeMounted: false}),
     remoteUser: 'node',
-    volumeMounted: options.volume ?? false,
     defaultExtensions: options.defaultExtensions ?? [],
     devPort: options.devPort ?? '',
     created: options.created ?? false,
@@ -742,13 +780,31 @@ describe('the server steps of a connect (card containers-08)', () => {
   it('contracts §5.2: with the volume the first probe has no tree and the second has the tree of the first probe’s platform, and every later script has it', async () => {
     const channel = channelOf({volume: true});
     await runSteps(channel, {volume: true});
-    deepStrictEqual(treesOf(channel), ['', TREE, 'none', TREE]);
+    deepStrictEqual(treesOf(channel), [
+      '',
+      TREE,
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      TREE,
+    ]);
   });
 
   it('contracts §5.2: without the volume there is one probe and no script has a tree', async () => {
     const channel = channelOf();
     await runSteps(channel);
-    deepStrictEqual(treesOf(channel), ['', 'none', '', '']);
+    deepStrictEqual(treesOf(channel), [
+      '',
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      '',
+      '',
+    ]);
   });
 
   /** The log lines of a run on a container with `libc` that this connect `created` or not, that tell a preview platform. */
@@ -1022,6 +1078,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       scripts: [
         answer(isProbe, blockOf('Ok', ...first)),
         answer(isRelay, []),
+        ...FIRST_START,
         answer(isStart, REUSED),
       ],
     });
@@ -1710,6 +1767,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       scripts: [
         answer(isFirstProbe, blockOf('Ok', ...hostFacts('glibc', undefined))),
         answer(isRelay, []),
+        ...FIRST_START,
         answer(isStart, STARTED),
         {
           interpreter: 'posixShell',
@@ -1764,16 +1822,15 @@ describe('the server steps of a connect (card containers-08)', () => {
   });
 });
 
-describe('the server steps write the machine settings (card containers-73)', () => {
-  const READ: ScriptAnswer = answer(script => script.includes('base64 <'), []);
+describe('the server steps write the machine settings once (card containers-73, #3990)', () => {
   const WRITE: ScriptAnswer = answer(
     script => script.includes('Machine/settings.json.part'),
     [],
   );
   const SETTINGS = {'remote.otherPortsAttributes': {label: 'Other'}};
 
-  it('F-1101 BR-23: the file is read and written after the relay script and before the server starts', async () => {
-    const channel = channelOf({extra: [READ, WRITE]});
+  it('F-1101 BR-23, F-0506 BR-9: the file is read, written and marked after the relay script and before the server starts', async () => {
+    const channel = channelOf({extra: [WRITE]});
     const {result} = await runSteps(channel, {machineSettings: SETTINGS});
     const scripts = scriptsOf(channel);
     function positionOf(matches: (script: string) => boolean): number {
@@ -1782,18 +1839,58 @@ describe('the server steps write the machine settings (card containers-73)', () 
     deepStrictEqual(
       [
         result.kind,
-        positionOf(isRelay) < positionOf(script => script.includes('base64 <')),
+        positionOf(isRelay) < positionOf(isSettingsRead),
+        positionOf(isSettingsRead) <
+          positionOf(script => script.includes('Machine/settings.json.part')),
         positionOf(script => script.includes('Machine/settings.json.part')) <
-          positionOf(isStart),
+          positionOf(isSettingsMark),
+        positionOf(isSettingsMark) < positionOf(isStart),
       ],
-      ['started', true, true],
+      ['started', true, true, true, true],
     );
   });
 
-  it('F-0506 BR-13, AC-16: a machine settings write that fails logs one line and fails the connect as serverFailed', async () => {
+  /** The text of the settings file the steps wrote on `channel`. */
+  function writtenText(channel: RecordingChannel): string {
+    const request = channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('Machine/settings.json.part')
+        ? [call.request]
+        : [],
+    )[0];
+    return request?.input.kind === 'text' ? request.input.text : '';
+  }
+
+  it('F-0506 BR-7, AC-9: the generated entry names the host’s pretty name and the tools its PATH holds, the release when it names none', async () => {
+    const named = channelOf({prettyName: 'Debian GNU/Linux 12 (bookworm)'});
+    const unnamed = channelOf();
+    await runSteps(named);
+    await runSteps(unnamed);
+    function entryOf(channel: RecordingChannel): unknown {
+      return (JSON.parse(writtenText(channel)) as Record<string, unknown>)[
+        'github.copilot.chat.codeGeneration.instructions'
+      ];
+    }
+    deepStrictEqual(
+      [entryOf(named), entryOf(unnamed)],
+      [
+        [
+          {
+            text: 'This workspace runs in a dev container on Debian GNU/Linux 12 (bookworm). Command-line tools on its PATH: git, node.',
+          },
+        ],
+        [
+          {
+            text: 'This workspace runs in a dev container on debian. Command-line tools on its PATH: git, node.',
+          },
+        ],
+      ],
+    );
+  });
+
+  it('F-0506 BR-13, 7.E5: a write that fails logs one line and fails the connect with the setup failure, before the server starts', async () => {
     const channel = channelOf({
       extra: [
-        READ,
         answer(script => script.includes('Machine/settings.json.part'), [], 1),
       ],
     });
@@ -1804,12 +1901,16 @@ describe('the server steps write the machine settings (card containers-73)', () 
         seen.sink.lines
           .map(line => line.message)
           .filter(message => message.startsWith('the machine settings')),
+        scriptsOf(channel).some(isStart),
+        scriptsOf(channel).some(isSettingsMark),
       ],
       [
-        'serverFailed',
+        'containerSetupFailed',
         [
           'the machine settings were not written: settings file not written (exit 1)',
         ],
+        false,
+        false,
       ],
     );
   });
@@ -1973,7 +2074,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         'started',
         [],
-        [false, false, false, false],
+        [false, false, false, false, false, false, false, false],
         [
           "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)",
         ],
@@ -2098,6 +2199,28 @@ describe("the server steps with the volume's root step (card containers-25)", ()
         'unpack',
         'noResultBlock',
         'cancelled',
+      ],
+    );
+  });
+
+  it('F-0503 7.E2 (card #4322): each unpack failure logs what the script named', () => {
+    deepStrictEqual(
+      [
+        transferredDetail({kind: 'unpack', missing: 'tar'}),
+        transferredDetail({kind: 'unpack', step: 'extract'}),
+        transferredDetail({
+          kind: 'unpack',
+          step: 'extract',
+          status: 2,
+          freeKilobytes: 18432,
+        }),
+        transferredDetail({kind: 'unpack', step: 'move', error: 'mv: denied'}),
+      ],
+      [
+        'unpack (missing tar)',
+        'unpack (extract)',
+        'unpack (extract, exit 2, 18432 KiB free)',
+        'unpack (move): mv: denied',
       ],
     );
   });

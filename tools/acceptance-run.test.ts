@@ -25,6 +25,8 @@ import {
   buildDevContainerImage,
   cleanPodmanRun,
   cleanRun,
+  CLUSTER_LABEL,
+  clusterNameOf,
   connectRunNetwork,
   createdSecondsOf,
   HOST_EPHEMERAL_RANGE,
@@ -49,6 +51,7 @@ import {
   runCommand,
 } from './command-runner.ts';
 import {HOST_BASE_VARIANTS} from './host-variants.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 
 const RUN_ID = '77-2';
 
@@ -371,6 +374,8 @@ describe('startHostContainer (card tooling-10)', () => {
               'NET_ADMIN',
               '--sysctl',
               'net.ipv4.ip_local_port_range=47000 60999',
+              '--tmpfs',
+              '/mnt/small:rw,exec,size=150m,mode=1777',
               '--publish',
               '127.0.0.1::22',
               'remote-oss-acceptance-host:77-2',
@@ -594,10 +599,10 @@ describe('the one-time-code secret of the start (card tooling-34)', () => {
       deepStrictEqual(
         [
           /^[A-Z2-7]{32}$/.test(secret),
-          statSync(first.totpFile).mode & 0o777,
+          KEEPS_MODES ? statSync(first.totpFile).mode & 0o777 : undefined,
           readFileSync(second.totpFile, 'utf8'),
         ],
-        [true, 0o600, secret],
+        [true, KEEPS_MODES ? 0o600 : undefined, secret],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -653,10 +658,12 @@ describe('the password of the start (card tooling-17)', () => {
     try {
       deepStrictEqual(
         [
-          statSync(host.passwordFile).mode & 0o777,
-          statSync(path.join(runFolder, 'host.env')).mode & 0o777,
+          KEEPS_MODES ? statSync(host.passwordFile).mode & 0o777 : undefined,
+          KEEPS_MODES
+            ? statSync(path.join(runFolder, 'host.env')).mode & 0o777
+            : undefined,
         ],
-        [0o600, 0o600],
+        [KEEPS_MODES ? 0o600 : undefined, KEEPS_MODES ? 0o600 : undefined],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -998,6 +1005,7 @@ function scriptCleanRun(
   scripted: ReturnType<typeof scriptedCommands>,
   state: {
     containers?: string[];
+    nodes?: string[];
     networks?: string[];
     volumes?: string[];
     leftContainers?: string;
@@ -1008,6 +1016,7 @@ function scriptCleanRun(
 ): void {
   const {
     containers = [],
+    nodes = [],
     networks = [],
     volumes = [],
     leftContainers = '',
@@ -1019,6 +1028,10 @@ function scriptCleanRun(
   containers.forEach(() => {
     scripted.passes();
   }); // docker rm --force
+  scripted.passes(nodes.map(name => `${name}\n`).join('')); // docker ps, the nodes of the run's cluster
+  nodes.forEach(() => {
+    scripted.passes();
+  }); // docker rm --force, a node
   scripted.passes(networks.map(name => `${name}\n`).join('')); // docker network ls, the run's networks
   networks.forEach(() => {
     scripted.passes();
@@ -1040,6 +1053,17 @@ function scriptCleanRun(
   scripted.passes(leftContainers); // docker ps, the second listing
   scripted.passes(leftNetworks); // docker network ls, the second listing
   scripted.passes(leftVolumes); // docker volume ls, the second listing
+}
+
+/** The container and network removals among `calls`, each as its arguments joined. */
+function removalsOf(calls: readonly RecordedCall[]): string[] {
+  return calls
+    .filter(
+      call =>
+        call.argv[0] === 'rm' ||
+        (call.argv[0] === 'network' && call.argv[1] === 'rm'),
+    )
+    .map(call => call.argv.join(' '));
 }
 
 describe('cleanRun (card tooling-10)', () => {
@@ -1075,6 +1099,16 @@ describe('cleanRun (card tooling-10)', () => {
       },
       {program: 'docker', argv: ['rm', '--force', '--volumes', 'c1']},
       {program: 'docker', argv: ['rm', '--force', '--volumes', 'c2']},
+      {
+        program: 'docker',
+        argv: [
+          'ps',
+          '--all',
+          '--quiet',
+          '--filter',
+          `label=io.x-k8s.kind.cluster=${clusterNameOf(RUN_ID)}`,
+        ],
+      },
       {
         program: 'docker',
         argv: [
@@ -1170,7 +1204,7 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    strictEqual(scripted.calls.length, 14);
+    strictEqual(scripted.calls.length, 15);
   });
 
   it('tooling-74: a daemon the rows emptied, with no host, registry, network or image left, is clean and nothing is removed', () => {
@@ -1179,14 +1213,7 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    deepStrictEqual(
-      scripted.calls.filter(
-        call =>
-          call.argv[0] === 'rm' ||
-          (call.argv[0] === 'network' && call.argv[1] === 'rm'),
-      ),
-      [],
-    );
+    deepStrictEqual(removalsOf(scripted.calls), []);
   });
 
   it("throws naming the container when one still carries the run's label", () => {
@@ -1299,7 +1326,7 @@ describe('cleanRun (card tooling-10)', () => {
     );
   });
 
-  it("prunes nothing and filters every container listing by the run's label alone", () => {
+  it("prunes nothing and filters every container listing by the run's label or its cluster's name alone", () => {
     const scripted = scriptedCommands();
     scriptCleanRun(scripted, {containers: ['c1']});
 
@@ -1336,11 +1363,35 @@ describe('cleanRun (card tooling-10)', () => {
             '--all',
             '--quiet',
             '--filter',
+            `label=${CLUSTER_LABEL}=${clusterNameOf(RUN_ID)}`,
+          ],
+          [
+            'ps',
+            '--all',
+            '--quiet',
+            '--filter',
             `label=${RUN_LABEL}=${RUN_ID}`,
           ],
         ],
       },
     );
+  });
+
+  it("#3773: removes the nodes of the run's Kubernetes cluster, which carry the cluster's name and not the run's label, after the run's containers and before its networks", () => {
+    const scripted = scriptedCommands();
+    scriptCleanRun(scripted, {
+      containers: ['c1'],
+      nodes: ['node1'],
+      networks: ['n1'],
+    });
+
+    cleanRun(scripted, RUN_ID);
+
+    deepStrictEqual(removalsOf(scripted.calls), [
+      'rm --force --volumes c1',
+      'rm --force --volumes node1',
+      'network rm n1',
+    ]);
   });
 
   it('does not throw when no editor of the run is running', () => {
@@ -1349,7 +1400,7 @@ describe('cleanRun (card tooling-10)', () => {
 
     cleanRun(scripted, RUN_ID);
 
-    strictEqual(scripted.calls.length, 14);
+    strictEqual(scripted.calls.length, 15);
   });
 
   it("containers-09: notes the run's dev containers' images before removing the containers, then removes them and the run's dev container tag", () => {
@@ -1360,6 +1411,7 @@ describe('cleanRun (card tooling-10)', () => {
     scripted.passes('d1\nc1\n'); // docker ps, the run's containers
     scripted.passes(); // docker rm --force d1
     scripted.passes(); // docker rm --force c1
+    scripted.passes(''); // docker ps, the nodes of the run's cluster
     scripted.passes(''); // docker network ls, the run's networks
     scripted.passes(''); // docker volume ls, the run's volumes
     scripted.passes(); // pkill
@@ -1448,6 +1500,7 @@ describe('the dev container image and its sweep (card containers-09)', () => {
       ].join('\n'),
     ); // docker image inspect
     scripted.fails(1, 'image is being used'); // docker image rm --force sha256:a
+    scripted.passes(''); // docker ps, the clusters' nodes
 
     sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
 
@@ -1462,15 +1515,19 @@ describe('the dev container image and its sweep (card containers-09)', () => {
     );
   });
 
-  it('tooling-76: the sweep lists every container with a run label, a plain one too, and the images by the dev container label', () => {
+  /** The calls of a sweep of a daemon with no labelled container, image or cluster node. */
+  function emptySweep(): RecordedCall[] {
     const scripted = scriptedCommands();
     scripted.passes(''); // docker ps
     scripted.passes(''); // docker image ls
-
+    scripted.passes(''); // docker ps, the clusters' nodes
     sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
+    return scripted.calls;
+  }
 
+  it("tooling-76: the sweep lists every container with a run label, a plain one too, the images by the dev container label, and every cluster's nodes (#3773)", () => {
     deepStrictEqual(
-      scripted.calls.map(call => call.argv),
+      emptySweep().map(call => call.argv),
       [
         [
           'ps',
@@ -1487,23 +1544,66 @@ describe('the dev container image and its sweep (card containers-09)', () => {
           '--filter',
           'label=remote-oss.acceptance.devcontainer=1',
         ],
+        ['ps', '--all', '--quiet', '--filter', 'label=io.x-k8s.kind.cluster'],
       ],
     );
   });
 
-  it('containers-09: a sweep with no labelled container or image inspects nothing', () => {
-    const scripted = scriptedCommands();
-    scripted.passes(''); // docker ps
-    scripted.passes(''); // docker image ls
-
-    sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
-
+  it('containers-09: a sweep with no labelled container, image or cluster node inspects nothing', () => {
     deepStrictEqual(
-      scripted.calls.map(call => call.argv.slice(0, 2)),
+      emptySweep().map(call => call.argv.slice(0, 2)),
       [
         ['ps', '--all'],
         ['image', 'ls'],
+        ['ps', '--all'],
       ],
+    );
+  });
+
+  it("#3773: the sweep removes the nodes of another run's cluster older than two hours, and keeps a younger one, the run's own and a cluster the runs did not make", () => {
+    const scripted = scriptedCommands();
+    scripted.passes(''); // docker ps
+    scripted.passes(''); // docker image ls
+    scripted.passes('own\nold\nyoung\nforeign\n'); // docker ps, the clusters' nodes
+    scripted.passes(
+      [
+        `own ${clusterNameOf(RUN_ID)} 2026-10-14T08:00:00Z`,
+        `old ${clusterNameOf('12-1-build')} 2026-10-14T09:00:00.123456789Z`,
+        `young ${clusterNameOf('12-2-build')} 2026-10-14T11:50:00Z`,
+        'foreign kind 2026-10-14T08:00:00Z',
+      ].join('\n'),
+    ); // docker inspect
+    scripted.passes(); // docker rm --force old
+
+    sweepStaleRunObjects(scripted, RUN_ID, NOW_SECONDS);
+
+    deepStrictEqual(scripted.calls.slice(3), [
+      {
+        program: 'docker',
+        argv: [
+          'inspect',
+          '--type',
+          'container',
+          '--format',
+          '{{.Id}} {{index .Config.Labels "io.x-k8s.kind.cluster"}} {{.Created}}',
+          'own',
+          'old',
+          'young',
+          'foreign',
+        ],
+      },
+      {program: 'docker', argv: ['rm', '--force', '--volumes', 'old']},
+    ]);
+  });
+
+  it('#3773: a cluster is named for its run in the letters a cluster name takes, the same for one run and apart for two', () => {
+    deepStrictEqual(
+      [
+        clusterNameOf('77-2'),
+        clusterNameOf('local-4242_Build'),
+        clusterNameOf('77-2') === clusterNameOf('77-3'),
+      ],
+      ['remote-oss-4dbb8a0c849f', 'remote-oss-6753e7620d2a', false],
     );
   });
 });

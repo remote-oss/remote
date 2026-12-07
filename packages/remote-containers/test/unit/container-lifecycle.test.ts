@@ -564,7 +564,7 @@ describe('containerLifecycleOf', () => {
     );
   });
 
-  it('F-0416 AC-41: a request whose id update defaults to off gives up a target with that default, and one with none gives up a target without it', async () => {
+  it('F-0416 AC-41: a request that never updates the account’s ids gives up a target that says so, and one with none gives up a target without it', async () => {
     function engine(): EngineHost {
       return scriptedEngine({
         ...EMPTY_LISTING,
@@ -575,7 +575,7 @@ describe('containerLifecycleOf', () => {
     }
     const off = await prepared(engine(), fakeBridge(), undefined, {
       ...REQUEST,
-      updateRemoteUserUidDefault: 'off',
+      updateRemoteUserUidDefault: 'never',
     });
     const none = await prepared(engine());
     deepStrictEqual(
@@ -584,7 +584,7 @@ describe('containerLifecycleOf', () => {
         none.bridge.ups[0] !== undefined &&
           'updateRemoteUserUidDefault' in none.bridge.ups[0].target,
       ],
-      ['off', false],
+      ['never', false],
     );
   });
 
@@ -600,7 +600,7 @@ describe('containerLifecycleOf', () => {
     });
   });
 
-  it('F-0408 AC-14: the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
+  it('the configuration and the merged configuration that up gave come out with the ready container, and none when up gave none', async () => {
     const withConfiguration = fakeBridge();
     withConfiguration.upResult = {
       ...UP,
@@ -2121,6 +2121,34 @@ describe('containerLifecycleOf', () => {
       },
     };
   }
+
+  it('F-0207 BR-15, F-0411 AC-25: a CLI in a WSL distro is given its own folder, finds and labels the container by the request’s pair, and keeps its data where it chooses', async () => {
+    const bridge = fakeBridge();
+    const {lifecycle} = composeLifecycle({kind: 'none'}, bridge);
+    const outcome = await prepareOf(lifecycle, undefined, {
+      ...REQUEST,
+      distroFolder: '/mnt/c/w/a',
+    });
+    deepStrictEqual(
+      [
+        outcome.kind,
+        bridge.ups[0]?.target.workspaceFolder,
+        bridge.ups[0]?.target.configFile,
+        bridge.ups[0]?.target.idLabels,
+        bridge.ups[0] !== undefined && 'userDataFolder' in bridge.ups[0].target,
+      ],
+      [
+        'ready',
+        '/mnt/c/w/a',
+        CONFIG,
+        [
+          `devcontainer.local_folder=${FOLDER}`,
+          `devcontainer.config_file=${CONFIG}`,
+        ],
+        false,
+      ],
+    );
+  });
 
   it('F-0413 AC-8: the CLI runs with the project name in its environment and the data folder, for up and for the background commands', async () => {
     const bridge = fakeBridge();

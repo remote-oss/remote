@@ -124,7 +124,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
     }
   });
 
-  it('F-0502 AC-31 (c43-reload): Reload Window reuses the running server on the same port within 2 s, logs the container as already running, and reconnects under the same title and indicator', async () => {
+  it('F-0502 AC-2, AC-31 (c43-reload): Reload Window reuses the running server on the same port within 2 s, logs the container as already running, and reconnects under the same title and indicator', async () => {
     const connectMark = containersLog().length;
     const {name, folder} = await connectedWindow('c43-reload');
     try {

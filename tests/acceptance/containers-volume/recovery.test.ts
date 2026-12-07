@@ -6,33 +6,37 @@ import {
   startBrokenRepository,
 } from '../windows/broken-repository.ts';
 import {
+  activeEditorOf,
   closeWindow,
   connectedToContainer,
+  inWindow,
+  startInWindow,
   openEmptyWindows,
   readUserSettings,
   restoreUserSettings,
-  startInWindow,
   userSettings,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
-import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {
-  acceptQuickPick,
   answerDialog,
-  dialogOf,
+  chooseQuickPickRow,
+  editorTabNames,
   pressEscape,
   quickPickOf,
   quickPickRows,
-  typeInQuickPick,
+  rowMenuAction,
+  titleAction,
   waitForDialog,
+  waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
   clonedVolumes,
   containersWith,
   dockerLines,
   removeClone,
+  startClone,
 } from './volume-clones.ts';
 
 const execFileAsync = promisify(execFile);
@@ -41,41 +45,27 @@ const execFileAsync = promisify(execFile);
 const FIRST = 'broken';
 const SECOND = 'broken-two';
 
-/** The text of the clone warning, which shows once in the profile. */
-const CLONE_WARNING =
-  'Cloning a repository in a Dev Container may execute arbitrary code.';
+/** The failure dialog's buttons for a volume window, in the order the dialog lists them: core's order on Linux, and the one the Windows job observed. */
+const FOUR_BUTTONS =
+  process.platform === 'win32'
+    ? [
+        'Retry',
+        'Edit devcontainer.json in Recovery Container',
+        'Close Remote',
+        'More Actions...',
+      ]
+    : [
+        'Close Remote',
+        'Edit devcontainer.json in Recovery Container',
+        'More Actions...',
+        'Retry',
+      ];
 
-/** The failure dialog's buttons for a volume window, in the order the dialog lists them. */
-const FOUR_BUTTONS = [
-  'Close Remote',
-  'Edit devcontainer.json in Recovery Container',
-  'More Actions...',
-  'Retry',
-];
+/** The title of the Details section of a recovery window: a container made for no folder is titled with its image. */
+const DETAILS_SECTION = 'vsc-volume-bootstrap:latest';
 
 /** The offer's button. */
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
-
-/**
- * Types `source` into the clone command of a new memory-folder window, giving the warning its Got It when it shows; the
- * window's failure dialog is then the next thing to wait for.
- */
-async function startClone(source: string): Promise<void> {
-  const local = await openMemoryWindow();
-  await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
-  await waitFor(
-    'the clone warning or the source pick',
-    async () =>
-      (await dialogOf(local)) !== undefined ||
-      (await quickPickOf(local)) !== undefined,
-    60_000,
-  );
-  if ((await dialogOf(local))?.message === CLONE_WARNING) {
-    await answerDialog(local, 'Got It');
-  }
-  await typeInQuickPick(local, source);
-  await acceptQuickPick(local);
-}
 
 /** Asks the failure dialog of the clone window `folder` for the recovery container and waits for the window. */
 async function recover(folder: string): Promise<void> {
@@ -204,6 +194,62 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
     deepStrictEqual((await windowState(left)).remoteName, null);
     await closeWindow(left);
+  });
+
+  it('F-0812 AC-39, AC-40, AC-41 (c4295-recovery-config): in the recovery window the command, from the Palette, the remote indicator, the Details gear and the Configuration row, opens the clone’s own devcontainer.json as a preview tab, and never the synthetic file the connection was made from', async () => {
+    await reachRecovery(repository.url, FIRST);
+    await inWindow(FIRST, 'workbench.view.remote');
+    async function opened(): Promise<[string[], string | null]> {
+      await waitFor(
+        'the clone’s configuration to open as a preview tab',
+        async () =>
+          (await editorTabNames(FIRST))
+            .flat()
+            .some(label => label === 'devcontainer.json, preview'),
+        60_000,
+      );
+      const seen: [string[], string | null] = [
+        (await editorTabNames(FIRST)).flat().filter(label => label !== ''),
+        await activeEditorOf(FIRST),
+      ];
+      await inWindow(FIRST, 'workbench.action.closeAllEditors');
+      return seen;
+    }
+    await startInWindow(FIRST, 'remote-containers.openDevContainerFile');
+    const fromPalette = await opened();
+    void inWindow(FIRST, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(FIRST, 30_000);
+    await chooseQuickPickRow(FIRST, 'Open Container Configuration File');
+    const fromIndicator = await opened();
+    await titleAction(
+      FIRST,
+      DETAILS_SECTION,
+      'Open Container Configuration File',
+    );
+    const fromGear = await opened();
+    await rowMenuAction(
+      FIRST,
+      DETAILS_SECTION,
+      'Configuration',
+      'Open Container Configuration File',
+    );
+    const fromRow = await opened();
+    await closeWindow(FIRST);
+    const tabs = [fromPalette, fromIndicator, fromGear, fromRow];
+    deepStrictEqual(
+      [
+        tabs.map(each => each[0]),
+        tabs.map(each => each[1]?.endsWith('/.devcontainer/devcontainer.json')),
+        tabs.map(each => each[1]?.includes('recovery-volume')),
+      ],
+      [
+        tabs.map(() => ['devcontainer.json, preview']),
+        tabs.map(() => true),
+        tabs.map(() => false),
+      ],
+    );
   });
 
   it('F-0410 AC-16, AC-16a, AC-16b: the recovery button connects a container of the bootstrap image on the volume, with Git and a docker client but no daemon, and a second start restarts the same container', async () => {
