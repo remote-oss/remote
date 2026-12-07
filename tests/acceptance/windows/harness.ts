@@ -1317,7 +1317,7 @@ const CONNECTION_READ_MILLISECONDS = 5_000;
  * workspace folder reads through the container's file system (`read`, or the error), its remote name and its indicator
  * (empty while not drawn), each read bounded by {@link CONNECTION_READ_MILLISECONDS}.
  */
-export async function containerConnectionOf(
+async function containerConnectionOf(
   name: string,
 ): Promise<Record<'folder' | 'remoteName' | 'indicator', string>> {
   async function bounded(read: Promise<unknown>): Promise<string> {
