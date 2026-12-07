@@ -569,10 +569,10 @@ describeHostScriptRuns(
     });
 
     it('F-0503 BR-6: an install that finds every one of its hundred sibling names taken is UnpackFailed and makes no sibling', () => {
-      deepStrictEqual(
-        installWithRefusingMkdir(host, `'${treeOf(host)}'_*`),
-        ['UnpackFailed', []],
-      );
+      deepStrictEqual(installWithRefusingMkdir(host, `'${treeOf(host)}'_*`), [
+        'UnpackFailed',
+        [],
+      ]);
     });
 
     it('card #4481: a stage name that already exists is never reused or emptied: the unpack takes the next name and the install is Ok', () => {
@@ -618,10 +618,10 @@ describeHostScriptRuns(
     });
 
     it('card #4481: an unpack that finds every one of its hundred stage names taken is UnpackFailed, makes no stage and leaves no sibling', () => {
-      deepStrictEqual(
-        installWithRefusingMkdir(host, `*'.stage.'*`),
-        ['UnpackFailed', []],
-      );
+      deepStrictEqual(installWithRefusingMkdir(host, `*'.stage.'*`), [
+        'UnpackFailed',
+        [],
+      ]);
     });
 
     it('F-0503 BR-3: a link to another folder is replaced by a link to the tree', () => {
