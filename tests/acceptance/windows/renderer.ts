@@ -337,6 +337,11 @@ export function pagesForState(
     : fitting;
 }
 
+/** Every target of the debugging port's list, of every type (diagnostic for #4695). */
+export async function allTargets(): Promise<DebugTarget[]> {
+  return listedTargets(await debuggingPort());
+}
+
 /** The pages of the renderer, from the debugging port's list. */
 async function pages(): Promise<DebugTarget[]> {
   const targets = await listedTargets(await debuggingPort());

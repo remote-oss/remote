@@ -22,7 +22,9 @@ import {
   waitFor,
   windowEvents,
 } from '../windows/harness.ts';
+import {evaluateAt} from '../windows/page-protocol.ts';
 import {
+  allTargets,
   pageAddresses,
   rememberPage,
   rememberPageAt,
@@ -60,12 +62,30 @@ async function reject(host: string): Promise<string> {
   // The new folder-less window carries the local window's `[]` title, and at the front of a launch no
   // page is remembered, so the page choice cannot tell the two apart; the page this open added is the
   // window's own, and the row remembers it by its address.
+  const targetsBefore = await allTargets();
   const pagesBefore = await pageAddresses();
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
   );
   const added = (await pageAddresses()).filter(
     address => !pagesBefore.includes(address),
+  );
+  const targetsAfter = await allTargets();
+  const facts = await Promise.all(
+    targetsAfter
+      .filter(target => target.type === 'page' && target.webSocketDebuggerUrl !== undefined)
+      .map(async target => ({
+        id: target.id,
+        listedBefore: targetsBefore.some(each => each.id === target.id),
+        page: await evaluateAt<unknown>(
+          String(target.webSocketDebuggerUrl),
+          name,
+          `({title: document.title, href: location.href.slice(0, 160), windowId: typeof window.vscodeWindowId === 'number' ? window.vscodeWindowId : null, visibility: document.visibilityState, focused: document.hasFocus(), workbench: document.querySelector('.monaco-workbench') !== null, remote: document.getElementById('status.host')?.textContent?.trim() ?? null})`,
+        ).catch((error: unknown) => String(error)),
+      })),
+  );
+  console.log(
+    `d4695 ${name} ${host} the targets before ${JSON.stringify(targetsBefore.map(each => [each.id.slice(0, 8), each.type, each.title, (each as {url?: string}).url?.slice(0, 120)]))} after ${JSON.stringify(targetsAfter.map(each => [each.id.slice(0, 8), each.type, each.title, (each as {url?: string}).url?.slice(0, 120)]))} added ${JSON.stringify(added)} pages ${JSON.stringify(facts)}`,
   );
   const [addedPage] = added;
   if (added.length === 1 && addedPage !== undefined) {
