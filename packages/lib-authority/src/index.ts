@@ -128,6 +128,12 @@ export {
   familySetupPortsOf,
   type FamilySetupOptions,
 } from './gate/family-setup.ts';
+export {
+  type RecentEntry,
+  type RecentList,
+  type RecentListEditor,
+  recentListOf,
+} from './recent/recent-list.ts';
 export {phaseMessage} from './resolver/progress-message.ts';
 export {
   resolverEditorOf,
