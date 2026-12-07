@@ -3153,6 +3153,8 @@ export function containerConnectorOf(
                     startRelayHost: request =>
                       dependencies.startRelayHost(request),
                     kind: dependencies.credentialRelayKind(),
+                    agent: dependencies.agentRelay(),
+                    hostKnownHosts: () => dependencies.hostKnownHosts(),
                     logger,
                   },
                   bootstrap,

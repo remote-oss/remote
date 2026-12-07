@@ -292,7 +292,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-1002 6.4 step 5 (card containers-181): the clone’s relay host runs in the bootstrap as root with the ipc kind, whatever the helper location, and only the clone’s git calls carry its socket', async () => {
+  it('F-1002 6.4 step 5 (card containers-181): the clone’s relay host runs in the bootstrap as root with the ipc and ssh-agent kinds, whatever the helper location, and only the clone’s git calls carry its socket', async () => {
     const scene = volumeScene();
     scene.personalization.gitCredentialHelperConfigLocation = 'none';
     scene.relayHostStart = {
@@ -319,7 +319,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         carrying.map(line => line.includes(' git ')),
         carrying.some(line => line.includes(' clone ')),
       ],
-      [1, 'boot1', 'root', ['ipc'], [true, true], true],
+      [1, 'boot1', 'root', ['ipc', 'ssh-agent'], [true, true], true],
     );
   });
 
