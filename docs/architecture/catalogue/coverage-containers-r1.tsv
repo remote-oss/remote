@@ -1447,7 +1447,7 @@ F-1101.AC-38	acceptance
 F-1101.AC-39	acceptance	
 F-1101.AC-40	acceptance	
 F-1101.AC-41	acceptance	
-F-1101.AC-42	todo	
+F-1101.AC-42	acceptance	
 F-1102.AC-1	acceptance	
 F-1102.AC-2	acceptance	
 F-1102.AC-3	core	core: the auto-forward notification, its buttons and its one entry (F-1102 BR-9, BR-10; the window has core's Ports features through the key set in register-connector.test.ts 'F-1102 duty 2')
