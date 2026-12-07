@@ -9,12 +9,14 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {appendScript, recordLines, variable} from '../windows/harness.ts';
 import {
-  platformAnswer,
-  setting,
-  storedPlatform,
-} from '../windows/maintenance.ts';
+  appendScript,
+  recordLines,
+  userSettingsFile,
+  variable,
+} from '../windows/harness.ts';
+import {platformAnswer, setting} from '../windows/maintenance.ts';
+import {storedPlatformOf} from '../windows/stored-platform.ts';
 import {connectedOnWinhost} from './winhost-support.ts';
 
 const execFileAsync = promisify(execFile);
@@ -37,7 +39,7 @@ describe('the Windows SSH host of the run (card #2652)', function () {
 
   it('ruling-3943-windows-asks-platform (c1835-win): on a Windows client the first window on winhost-unknown, with no platform stored, shows the platform pick, Windows connects it and the log says the host reports it, the choice is stored for the host, and a second window on it asks nothing', async function () {
     this.timeout(900_000);
-    const before = storedPlatform();
+    const before = storedPlatformOf(userSettingsFile());
     appendScript([{...platformAnswer('windows'), window: 'c1835-win'}]);
     try {
       const {logged} = await connectedOnWinhost(
@@ -45,7 +47,7 @@ describe('the Windows SSH host of the run (card #2652)', function () {
         'c1835-win',
         lines => lines.some(line => line.includes(REPORTED)),
       );
-      const stored = storedPlatform();
+      const stored = storedPlatformOf(userSettingsFile());
       await connectedOnWinhost(
         'winhost-unknown',
         'c1835-win-again',
