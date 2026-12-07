@@ -3,6 +3,7 @@ import {
   type DecodedTarget,
   type LabelFormatterHost,
   registerAuthorityLabel,
+  registerLabel,
   type ResourceLabelFormatter,
 } from '../../src/index.ts';
 
@@ -104,5 +105,84 @@ describe('the label formatter of a window (F-2502.BR-2)', () => {
     const {host, formatters} = recordingHost();
     registerAuthorityLabel(host, SSH_ALIAS, 'SSH: my-alias');
     deepStrictEqual(formatters.length, 1);
+  });
+});
+
+describe('the label registration of an explicit authority (F-6205)', () => {
+  it('F-6205: it writes the fields it is given, with the tooltip', () => {
+    const {host, formatters} = recordingHost();
+    registerLabel(host, {
+      authority: 'wsl+Ubuntu',
+      workspaceSuffix: 'WSL: Ubuntu',
+      workspaceTooltip: 'Running in Ubuntu (WSL 2)',
+    });
+    deepStrictEqual(formatters, [
+      {
+        scheme: 'vscode-remote',
+        authority: 'wsl+Ubuntu',
+        formatting: {
+          label: '${path}',
+          separator: '/',
+          tildify: true,
+          normalizeDriveLetter: true,
+          workspaceSuffix: 'WSL: Ubuntu',
+          workspaceTooltip: 'Running in Ubuntu (WSL 2)',
+        },
+      },
+    ]);
+  });
+
+  it('F-6205: with no tooltip the field is absent, not undefined', () => {
+    const {host, formatters} = recordingHost();
+    registerLabel(host, {
+      authority: 'wsl+Ubuntu',
+      workspaceSuffix: 'WSL: Ubuntu',
+    });
+    deepStrictEqual(
+      formatters.map(formatter => Object.keys(formatter.formatting)),
+      [
+        [
+          'label',
+          'separator',
+          'tildify',
+          'normalizeDriveLetter',
+          'workspaceSuffix',
+        ],
+      ],
+    );
+  });
+
+  it('F-6205: an empty tooltip is a tooltip, and is sent', () => {
+    const {host, formatters} = recordingHost();
+    registerLabel(host, {
+      authority: 'wsl+Ubuntu',
+      workspaceSuffix: 'WSL: Ubuntu',
+      workspaceTooltip: '',
+    });
+    deepStrictEqual(
+      formatters.map(formatter => formatter.formatting.workspaceTooltip),
+      [''],
+    );
+  });
+
+  it('F-6205: the authority goes through byte for byte, its case and its non-ASCII text kept', () => {
+    const {host, formatters} = recordingHost();
+    registerLabel(host, {
+      authority: 'wsl+Ubuntu-Ünïcode_Ж',
+      workspaceSuffix: 'WSL',
+    });
+    deepStrictEqual(
+      formatters.map(formatter => formatter.authority),
+      ['wsl+Ubuntu-Ünïcode_Ж'],
+    );
+  });
+
+  it('F-6205: the disposable is the one the editor gave', () => {
+    const {host, disposed} = recordingHost();
+    registerLabel(host, {
+      authority: 'wsl+Ubuntu',
+      workspaceSuffix: 'WSL',
+    }).dispose();
+    deepStrictEqual(disposed, ['wsl+Ubuntu']);
   });
 });

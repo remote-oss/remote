@@ -8,12 +8,16 @@
  * reason survives a part cut at its time limit before the summary. The plain launches run with it, so a run's log holds
  * the minutes the parts table is made from. When
  * REMOTE_OSS_ACCEPTANCE_OUTCOME names a file, it also writes the run's outcome there at its end: each failed row or hook
- * with its message, each passed row, and that the run ended (tools/known-reds.ts reads it).
+ * with its message, each passed row, and that the run ended (tools/known-reds.ts reads it). On a GitHub runner, a file
+ * whose time is drift against its entry in tools/acceptance-parts.json (more than twice it) also gets a warning
+ * annotation, never a failure, so the drift shows in the same run (#4406).
  */
 
-import {writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import Mocha from 'mocha';
+import type {PartsTable} from './acceptance-parts.ts';
+import {drifted, PARTS_TABLE} from './acceptance-weights.ts';
 import {
   OUTCOME_VARIABLE,
   type LaunchOutcome,
@@ -60,6 +64,64 @@ function firstLineOf(failure: unknown): string {
 export function failedLine(runnable: Mocha.Runnable, failure: unknown): string {
   const {file, title} = outcomeRowOf(runnable);
   return `acceptance: failed ${file}: ${title}: ${textOf(failure)}`;
+}
+
+/** The variable that names the launch whose rows the run is, for its entry in the parts table. */
+export const LAUNCH_VARIABLE = 'REMOTE_OSS_ACCEPTANCE_LAUNCH';
+
+/** Seconds as the parts table's minutes, to one decimal. */
+function minutesOf(seconds: number): number {
+  return Math.round((seconds / 60) * 10) / 10;
+}
+
+/** The warning annotation of a file or launch whose `measured` minutes are drift against its entry of `stated`. */
+function warningOf(what: string, measured: number, stated: number): string {
+  return `::warning title=acceptance-parts weight::${what} took ${String(measured)} minutes against its entry of ${String(stated)} in tools/acceptance-parts.json, more than twice: refresh it (#4406)`;
+}
+
+/**
+ * The warning annotations of a run's file times against the launch's entry in the parts table: one for each file whose
+ * minutes are drift against its own entry, or one for the launch when the table gives it a single entry and the files
+ * add up to drift against it. None off a GitHub runner, without the launch's name, or for a file without an entry
+ * (#4406).
+ */
+export function driftWarningsOf(
+  environment: Readonly<Record<string, string | undefined>>,
+  table: PartsTable,
+  seconds: ReadonlyMap<string, number>,
+): string[] {
+  const label = environment[LAUNCH_VARIABLE];
+  if (
+    environment.GITHUB_ACTIONS !== 'true' ||
+    label === undefined ||
+    label === ''
+  ) {
+    return [];
+  }
+  const entry = table.minutes[label];
+  if (typeof entry === 'number') {
+    const measured = minutesOf(
+      [...seconds.values()].reduce((total, value) => total + value, 0),
+    );
+    return drifted(entry, measured) ? [warningOf(label, measured, entry)] : [];
+  }
+  return [...seconds].flatMap(([file, total]) => {
+    const name = path.basename(file);
+    const stated = entry?.[name];
+    const measured = minutesOf(total);
+    return stated !== undefined && drifted(stated, measured)
+      ? [warningOf(`${label}/${name}`, measured, stated)]
+      : [];
+  });
+}
+
+/** The parts table, or none when it cannot be read: a warning is never worth a failed run. */
+function partsTable(): PartsTable | undefined {
+  try {
+    return JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The line of one file: its suite folder and name, and its seconds to one decimal. */
@@ -111,6 +173,13 @@ class FileTimes extends Mocha.reporters.Spec {
     runner.once(EVENT_RUN_END, () => {
       for (const [file, total] of seconds) {
         console.log(fileTimeLine(file, total));
+      }
+      const table =
+        process.env.GITHUB_ACTIONS === 'true' ? partsTable() : undefined;
+      for (const warning of table === undefined
+        ? []
+        : driftWarningsOf(process.env, table, seconds)) {
+        console.log(warning);
       }
       const outcomeFile = process.env[OUTCOME_VARIABLE];
       if (outcomeFile !== undefined && outcomeFile !== '') {
