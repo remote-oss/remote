@@ -1654,6 +1654,12 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#4603: ssh-core puts the recording browser of the run’s folder first on the editor’s PATH, so that a URL the product of a row opens is recorded there and never handed to a real browser on the runner', () => {
+    deepStrictEqual(launchLabelled(launches, 'ssh-core').environment, {
+      PATH: '<run>/browser-bin:<path>',
+    });
+  });
+
   it('#2940: every launch whose rows read the order of the palette’s list starts with the palette’s history switched off, so no earlier command leads the alphabetical list', () => {
     function history(launch: Launch): unknown {
       return settingsOfLaunch(launch)['workbench.commandPalette.history'];
