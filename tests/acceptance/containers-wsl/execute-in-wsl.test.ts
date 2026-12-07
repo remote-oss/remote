@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {realpathSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -54,6 +54,52 @@ async function inDistro(...dockerArguments: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/**
+ * The lines of the Windows-side engine stand-in (the platform workflow's `engine-stand-in.log`) about a container
+ * create for `folderName`: the stand-in reports every create it relays, with its local folder label and its sources,
+ * so a create the CLI made on Windows is there whatever its sources; one made in the distro never passes it.
+ */
+function standInCreatesOf(folderName: string): string[] {
+  const temporary = process.env.RUNNER_TEMP;
+  if (temporary === undefined) {
+    throw new Error(
+      'RUNNER_TEMP is unset: the engine stand-in runs in the platform workflow only',
+    );
+  }
+  return readFileSync(path.join(temporary, 'engine-stand-in.log'), 'utf8')
+    .split('\n')
+    .filter(
+      line => line.includes('containers/create') && line.includes(folderName),
+    );
+}
+
+/**
+ * Runs every cleanup step, even after one fails. After a body that failed, a step's failure is only logged, so the
+ * body's own error is the one the row reports; otherwise the first step that failed fails the row.
+ */
+async function cleanedUp(
+  bodyFailed: boolean,
+  steps: ReadonlyArray<() => Promise<unknown>>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (caught) {
+      failures.push(caught);
+    }
+  }
+  if (bodyFailed) {
+    for (const failure of failures) {
+      console.log(
+        `the cleanup after the failure failed too: ${String(failure)}`,
+      );
+    }
+  } else if (failures.length > 0) {
+    throw failures[0];
+  }
+}
+
 describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', function () {
   this.timeout(900_000);
 
@@ -94,13 +140,14 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
     }
   });
 
-  it.skip('F-0411 AC-25 (c3022-execute-in-wsl): with executeInWSL true, a Windows folder’s window reopens in its container, bound from /mnt/<drive>, labelled with the Windows path, and with no consistency or S356 (todo: waits for #3072: the workspace mount carries consistency=cached under executeInWSL)', async () => {
+  it('F-0411 AC-25 (c3022-execute-in-wsl): with executeInWSL true, a Windows folder’s window reopens in its container made from the distro (no create through the Windows-side engine), bound from /mnt/<drive>, labelled with the Windows path, and with no consistency or S356', async () => {
     const folder = devContainerFolder('c3022-wsl', {name: 'c3022-wsl'});
     const label = labelOf(folder);
     await setUserSetting('dev.containers.executeInWSL', true);
     await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
     let name: string | undefined;
     let containerId = '';
+    let bodyFailed = false;
     try {
       name = await openFolderWindow(folder);
       const before = (await notificationCentre(name)).some(text =>
@@ -155,25 +202,37 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
             each.slice(-'/workspaces/c3022-wsl'.length),
           ),
           s356: [before, after],
+          throughStandIn: standInCreatesOf('c3022-wsl'),
         },
         {
-          bind: ['bind', distroPathOf(realpathSync.native(folder))],
+          bind: ['bind', distroPathOf(label)],
           target: '/workspaces/c3022-wsl',
           consistency: '',
           labelled: label,
           openedAt: ['/workspaces/c3022-wsl'],
           s356: [false, false],
+          throughStandIn: [],
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await setUserSetting('dev.containers.executeInWSL', undefined);
-      await setUserSetting('dev.containers.executeInWSLDistro', undefined);
-      if (containerId !== '') {
-        await inDistro('rm', '-f', containerId);
-      }
-      if (name !== undefined) {
-        await closeWindow(name);
-      }
+      const window = name;
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.executeInWSL', undefined),
+        () => setUserSetting('dev.containers.executeInWSLDistro', undefined),
+        async () => {
+          if (containerId !== '') {
+            await inDistro('rm', '-f', containerId);
+          }
+        },
+        async () => {
+          if (window !== undefined) {
+            await closeWindow(window);
+          }
+        },
+      ]);
     }
   });
 });

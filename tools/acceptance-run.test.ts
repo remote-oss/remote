@@ -51,6 +51,7 @@ import {
   runCommand,
 } from './command-runner.ts';
 import {HOST_BASE_VARIANTS} from './host-variants.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 
 const RUN_ID = '77-2';
 
@@ -373,6 +374,8 @@ describe('startHostContainer (card tooling-10)', () => {
               'NET_ADMIN',
               '--sysctl',
               'net.ipv4.ip_local_port_range=47000 60999',
+              '--tmpfs',
+              '/mnt/small:rw,exec,size=150m,mode=1777',
               '--publish',
               '127.0.0.1::22',
               'remote-oss-acceptance-host:77-2',
@@ -596,10 +599,10 @@ describe('the one-time-code secret of the start (card tooling-34)', () => {
       deepStrictEqual(
         [
           /^[A-Z2-7]{32}$/.test(secret),
-          statSync(first.totpFile).mode & 0o777,
+          KEEPS_MODES ? statSync(first.totpFile).mode & 0o777 : undefined,
           readFileSync(second.totpFile, 'utf8'),
         ],
-        [true, 0o600, secret],
+        [true, KEEPS_MODES ? 0o600 : undefined, secret],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -655,10 +658,12 @@ describe('the password of the start (card tooling-17)', () => {
     try {
       deepStrictEqual(
         [
-          statSync(host.passwordFile).mode & 0o777,
-          statSync(path.join(runFolder, 'host.env')).mode & 0o777,
+          KEEPS_MODES ? statSync(host.passwordFile).mode & 0o777 : undefined,
+          KEEPS_MODES
+            ? statSync(path.join(runFolder, 'host.env')).mode & 0o777
+            : undefined,
         ],
-        [0o600, 0o600],
+        [KEEPS_MODES ? 0o600 : undefined, KEEPS_MODES ? 0o600 : undefined],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
