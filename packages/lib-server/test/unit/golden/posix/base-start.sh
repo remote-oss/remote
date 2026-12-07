@@ -172,9 +172,13 @@ take_lock_or_finish() {
     0) ;;
     1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;
     *)
-      fact server.lockPath "$LOCK_CANDIDATE"
-      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
-      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then
+        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy
+      else
+        fact server.lockPath "$LOCK_CANDIDATE"
+        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
+        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      fi
       ;;
   esac
 }
@@ -202,6 +206,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else

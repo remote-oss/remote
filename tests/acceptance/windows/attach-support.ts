@@ -11,11 +11,16 @@ import {
   startInWindow,
   variable,
   waitFor,
+  closeWindow,
+  openWindowNames,
+  windowNames,
+  windowState,
 } from './harness.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
   quickPickRows,
+  rememberPage,
   waitForDialog,
   waitForQuickPick,
 } from './renderer.ts';
@@ -39,11 +44,12 @@ export async function docker(...parameters: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Starts a container `name` of the group, doing nothing; gives its full id. */
+/** Starts a container `name` of the group, doing nothing, with the labels `labels` (as `name=value`) besides; gives its full id. */
 export async function started(
   name: string,
   group: string,
   image = variable('HARNESS_DEVCONTAINER_IMAGE'),
+  labels: readonly string[] = [],
 ): Promise<string> {
   return docker(
     'run',
@@ -53,6 +59,7 @@ export async function started(
     ...runLabelArguments(),
     '--label',
     `${GROUP}=${group}`,
+    ...labels.flatMap(label => ['--label', label]),
     image,
     'sleep',
     'infinity',
@@ -114,4 +121,73 @@ export async function pickedContainerAmong(label: string): Promise<void> {
 export async function pickedContainer(label: string): Promise<void> {
   await openedPicker();
   await chooseQuickPickRow('local', label);
+}
+
+/**
+ * Picks the container `name` in the attach picker, waits for the new window that attaches to it (none of `before`),
+ * remembers its page, and gives its name.
+ */
+export async function attachedWindow(
+  name: string,
+  before: readonly string[],
+): Promise<string> {
+  await pickedContainer(`/${name}`);
+  await waitFor(
+    'a new window',
+    () => Promise.resolve(windowNames().length > before.length),
+    120_000,
+  );
+  const [attached = ''] = windowNames().filter(each => !before.includes(each));
+  await waitFor(
+    'the new window to connect as an attached container',
+    async () =>
+      (await windowState(attached)).remoteName === 'attached-container',
+    240_000,
+  );
+  await rememberPage(attached);
+  return attached;
+}
+
+/**
+ * Waits for the window that a folder opened in the attached window `previous` becomes: the window reloads, and the new one
+ * takes the folder's name once its agent activates. It is open and none of `known`.
+ */
+export async function reopenedWindow(
+  previous: string,
+  known: readonly string[],
+): Promise<string> {
+  let found = '';
+  await waitFor(
+    `the window that replaces ${previous}`,
+    () => {
+      found =
+        openWindowNames().find(
+          name => name !== previous && !known.includes(name),
+        ) ?? '';
+      return Promise.resolve(found !== '');
+    },
+    180_000,
+  );
+  return found;
+}
+
+/**
+ * Closes the windows that are open and none of `known`, until none is: a window that is still starting when a row ends
+ * is closed once its agent has activated, so that the next row does not open its folder in it.
+ */
+export async function closedWindowsBut(
+  known: readonly string[],
+): Promise<void> {
+  await waitFor(
+    'the rows’ windows to close',
+    async () => {
+      for (const name of openWindowNames().filter(
+        each => !known.includes(each),
+      )) {
+        await closeWindow(name).catch(() => undefined);
+      }
+      return openWindowNames().every(name => known.includes(name));
+    },
+    300_000,
+  );
 }

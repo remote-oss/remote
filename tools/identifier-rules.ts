@@ -5,9 +5,15 @@
  */
 
 import {
+  REFERENCE_KINDS,
+  type ReferenceIdentifiers,
+  type ReferenceKind,
+} from './identifier-reference.ts';
+import {
   DECLARED_FILE,
   type DeclaredIdentifiers,
   type LedgerKind,
+  type ManifestIdentifiers,
   type MenuEntry,
   type PackageSources,
   type UngatedEntry,
@@ -118,6 +124,62 @@ function runtimeCommandProblems(sources: PackageSources): string[] {
       problems.push(
         `runtime command '${command.id}' is outside the reference namespace of commands: ${prefixes.length === 0 ? 'none declared' : prefixes.join(', ')}`,
       );
+    }
+  }
+  return problems;
+}
+
+/** The checked kind of an invented ledger row, when the ledger kind names identifiers a manifest contributes. */
+function referenceKindOf(kind: LedgerKind): ReferenceKind | undefined {
+  return (REFERENCE_KINDS as readonly string[]).includes(kind)
+    ? (kind as ReferenceKind)
+    : undefined;
+}
+
+/** The identifiers a manifest contributes of one kind. */
+function contributedIds(
+  manifest: ManifestIdentifiers,
+  kind: ReferenceKind,
+): string[] {
+  if (kind === 'commands') {
+    return manifest.commands.map(command => command.id);
+  }
+  if (kind === 'settings') {
+    return manifest.settings.map(setting => setting.id);
+  }
+  return manifest[kind];
+}
+
+/**
+ * The converse of the ledger rule: every identifier the manifest contributes is recorded — in the catalogue or
+ * the published inventory, or in the invented ledger — or it is a problem.
+ */
+export function manifestReferenceProblems(
+  sources: PackageSources,
+  reference: ReferenceIdentifiers,
+): string[] {
+  const {manifest, declared} = sources;
+  const ledged = new Map<ReferenceKind, Set<string>>();
+  for (const entry of declared.invented) {
+    const kind = referenceKindOf(entry.kind);
+    if (kind === undefined) {
+      continue;
+    }
+    const known = ledged.get(kind) ?? new Set<string>();
+    known.add(entry.id);
+    ledged.set(kind, known);
+  }
+  const problems: string[] = [];
+  for (const kind of REFERENCE_KINDS) {
+    for (const identifier of contributedIds(manifest, kind)) {
+      const recorded =
+        reference[kind].has(identifier) ||
+        (ledged.get(kind)?.has(identifier) ?? false);
+      if (!recorded) {
+        problems.push(
+          `manifest ${kind} id '${identifier}' is in neither the reference (the catalogue and the published inventory) nor the invented ledger`,
+        );
+      }
     }
   }
   return problems;
