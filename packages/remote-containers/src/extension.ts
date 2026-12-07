@@ -352,6 +352,7 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
+import {exploreRowOf} from './volumes/explore-row.ts';
 import {
   engineListingOf,
   type EngineListing,
@@ -1096,6 +1097,8 @@ export async function activate(
   let rowActions: RowActions | undefined;
   let cleanUp: CleanUpCommands | undefined;
   let volumeListing: EngineListing | undefined;
+  /** The engine the Dev Volumes view lists with, once the window's engine is known. */
+  let volumeEngine: (() => EngineHost | undefined) | undefined;
   let inspectRow: ((argument: unknown) => Promise<void>) | undefined;
   let showContainerLog: ((argument: unknown) => Promise<void>) | undefined;
   let testConnection: (() => Promise<void>) | undefined;
@@ -1616,6 +1619,33 @@ export async function activate(
           },
         };
       }
+      /** Explore in Dev Container on a row of the Dev Volumes view: the row's volume, with no picker. */
+      const exploreRow = exploreRowOf({
+        engine: () => volumeEngine?.(),
+        pinned: windowPinnedEngine,
+        reload: async address => {
+          await vscode.commands.executeCommand(
+            'vscode.openFolder',
+            vscode.Uri.parse(address),
+            {forceReuseWindow: true},
+          );
+        },
+        refresh: async () => {
+          try {
+            await vscode.commands.executeCommand(
+              'remote-containers.explorerVolumesRefresh',
+            );
+          } catch (caught) {
+            served.logger.info(
+              `the Dev Volumes view was not refreshed: ${caught instanceof Error ? caught.message : String(caught)}`,
+            );
+          }
+        },
+        report: line => {
+          served.logger.info(line);
+        },
+        cancellation: new AbortController().signal,
+      });
       /** Explore a Volume in a Dev Container: the picker of the daemon's volumes, and the window of the one picked. */
       async function exploreVolume(): Promise<void> {
         const engine = await windowPinnedEngine();
@@ -2852,6 +2882,9 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        inspectInBasicDevContainer: {
+          execute: argument => exploreRow(argument),
+        },
         showDetails: {
           execute: async argument => {
             const target = containerRowOf(argument);
@@ -3973,6 +4006,8 @@ export async function activate(
       translate,
       cancellation: rowActionsStop.signal,
     });
+    volumeEngine = () =>
+      engineOfWindow(windowEngine, connector.heldConnection());
     volumeListing = engineListingOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>
