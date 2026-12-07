@@ -215,6 +215,11 @@ export interface ProgressSample {
   statusProgress: string;
 }
 
+/** One reading the page recorded: what a {@link ProgressSample} holds, plus the texts of the toasts the window showed at that point. */
+export interface ProgressRecordEntry extends ProgressSample {
+  toasts: string[];
+}
+
 /**
  * Starts reading the progress surfaces of page `page` in window `name` every 100 ms: the bar of every toast, the
  * only place a notification progress shows, and the core status-bar progress text, the entry core adds only while
@@ -241,6 +246,75 @@ export function sampleSpan(samples: readonly ProgressSample[]): string {
       ? 0
       : last.takenAt - first.takenAt;
   return `${String(samples.length)} over ${String(span)} ms`;
+}
+
+/** The texts of the notification toasts of the page, as renderer.ts reads them, so the record and the late read compare alike. */
+const TOAST_MESSAGES = `[...document.querySelectorAll('.notifications-toasts .notification-list-item-message')].map(each => each.textContent ?? '')`;
+
+/**
+ * The page script that starts recording, once, every change of the window's progress surfaces — the status-bar
+ * progress text, the texts of the toasts and the toast bars — each as it happens, with the time. A reading that
+ * matches the last recording is not recorded again, so the record holds the changes and not every mutation of the
+ * page. The toasts go in with the rest: a window that shows no toast at all answers with the toast texts empty in
+ * every reading, which tells a window that shows no toasts from one whose toasts the reads miss.
+ */
+const PROGRESS_WATCH = `(() => {
+  if (window.__progressLog === undefined) {
+    const log = [];
+    window.__progressLog = log;
+    const read = () => ({
+      statusProgress: (document.getElementById('status.progress')?.textContent ?? '').trim(),
+      toasts: ${TOAST_MESSAGES},
+      bars: ${TOASTS_PROGRESS},
+    });
+    const record = () => {
+      const reading = read();
+      const last = log[log.length - 1];
+      const unchanged =
+        last !== undefined &&
+        last.statusProgress === reading.statusProgress &&
+        JSON.stringify(last.toasts) === JSON.stringify(reading.toasts) &&
+        JSON.stringify(last.bars) === JSON.stringify(reading.bars);
+      if (!unchanged) {
+        log.push({takenAt: Date.now(), toasts: reading.toasts, bars: reading.bars, statusProgress: reading.statusProgress});
+      }
+    };
+    new MutationObserver(record).observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['class', 'style'],
+    });
+    record();
+  }
+  return window.__progressLog.length;
+})()`;
+
+/**
+ * Starts recording, in the page of window `name`, every change of its progress surfaces, so a progress that paints
+ * and ends between two readings is still read. Gives how many readings the record holds so far: the mark to give
+ * {@link progressRecord}. A page that reloads loses its record, so this is called once the page is the one the row
+ * reads. Calling it again keeps the record.
+ */
+export async function watchProgress(
+  page: string,
+  name: string,
+): Promise<number> {
+  return evaluateAt<number>(page, name, PROGRESS_WATCH);
+}
+
+/** The progress readings window `name` recorded after `mark` of them, as {@link watchProgress} recorded. */
+export async function progressRecord(
+  page: string,
+  name: string,
+  mark: number,
+): Promise<ProgressRecordEntry[]> {
+  return evaluateAt<ProgressRecordEntry[]>(
+    page,
+    name,
+    `(window.__progressLog ?? []).slice(${String(mark)})`,
+  );
 }
 
 /**
@@ -395,13 +469,15 @@ export async function reportIssueFacts(
   const targetsBefore = (await editorTargets()).map(target => target.id).sort();
   await logSettles();
   const logMark = connectionLog().length;
-  // The progress sampler runs from before the command until its window opens, so a progress that wraps the
-  // command's own work and ends when the window opens is still read, which a read after the fact would miss.
+  // The record runs from before the command and the sampler beside it: the page records every change of the
+  // progress surfaces as it happens, so a progress that paints and ends between two readings is still read.
+  const mark = await watchProgress(main, name);
   const sampler = progressSampler(main, name);
   await startInWindow(name, 'opensshremotes.reportIssue');
   const reporter = await reporterAppears(20_000, targetsBefore);
   const samples = await sampler.stop();
-  const {progress, statusProgress} = progressOf(samples);
+  const recorded = await progressRecord(main, name, mark);
+  const {progress, statusProgress} = progressOf(recorded);
   const address = reporter?.webSocketDebuggerUrl;
   const form = await reporterForm(address);
   const storageAfter = readdirSync(storage)
@@ -427,7 +503,7 @@ export async function reportIssueFacts(
   const pick = (await quickPickOf(name))?.items ?? null;
   const opened = openedUrls();
   console.log(
-    `c2488 ${label} ${JSON.stringify(name)} the reporter ${String(reporter !== undefined)} the toasts ${JSON.stringify(toasts)} the progress ${JSON.stringify(progress)} the status progress ${JSON.stringify(statusProgress)} the progress samples ${sampleSpan(samples)} the opened ${JSON.stringify(opened)} the log since the command ${JSON.stringify(since)}`,
+    `c2488 ${label} ${JSON.stringify(name)} the reporter ${String(reporter !== undefined)} the toasts ${JSON.stringify(toasts)} the progress ${JSON.stringify(progress)} the status progress ${JSON.stringify(statusProgress)} the progress samples ${sampleSpan(samples)} the progress record ${JSON.stringify(recorded)} the opened ${JSON.stringify(opened)} the log since the command ${JSON.stringify(since)}`,
   );
   return {
     facts: {

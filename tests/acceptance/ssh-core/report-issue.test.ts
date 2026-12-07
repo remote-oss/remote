@@ -39,12 +39,14 @@ import {
   editorTargets,
   logSettles,
   progressOf,
+  progressRecord,
   progressSampler,
   reportIssueFacts,
   reporterAppears,
   reporterForm,
   reporterTargets,
   sampleSpan,
+  watchProgress,
 } from '../windows/issue-reporter.ts';
 
 /** The repository root, three levels up from this file's directory. */
@@ -271,17 +273,20 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
     let address: string | undefined;
     try {
       const sent = Date.now();
-      // The progress sampler runs from before the command until its window opens, so a progress that wraps
-      // the command's own work and ends when the window opens is still read.
+      // The record runs from before the command and the sampler beside it: the page records every change of the
+      // progress surfaces as it happens, so a progress that paints and ends between two readings is still read.
+      const mark = await watchProgress(main, 'c2488-classic');
       const sampler = progressSampler(main, 'c2488-classic');
       await startInWindow('c2488-classic', 'opensshremotes.reportIssue');
       const reporter = await reporterAppears(10_000);
       const samples = await sampler.stop();
-      const {progress, statusProgress} = progressOf(samples);
+      const recorded = await progressRecord(main, 'c2488-classic', mark);
+      const {progress, statusProgress} = progressOf(recorded);
       const opening = Date.now() - sent;
       print(`c2488-classic windowNames ${JSON.stringify(windowNames())}`);
       print(`c2488-classic the opening took ${String(opening)} ms`);
       print(`c2488-classic the progress samples ${sampleSpan(samples)}`);
+      print(`c2488-classic the progress record ${JSON.stringify(recorded)}`);
       address = reporter?.webSocketDebuggerUrl;
       const titleAfter = await evaluateAt<string>(
         main,
