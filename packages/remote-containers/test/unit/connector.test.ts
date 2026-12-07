@@ -3244,10 +3244,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
       forwardPorts: [3000, 'side:4000'],
       portsAttributes: {'3000': {label: 'web'}},
       otherPortsAttributes: {onAutoForward: 'silent'},
-      attributeSettings: {
-        'remote.portsAttributes': {'3000': {label: 'web'}},
-        'remote.otherPortsAttributes': {onAutoForward: 'silent'},
-      },
     });
   });
 
@@ -3273,7 +3269,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
           forwardPorts: undefined,
           portsAttributes: undefined,
           otherPortsAttributes: undefined,
-          attributeSettings: {},
         },
       ],
     );

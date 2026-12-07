@@ -138,7 +138,6 @@ import {
   effectiveExtensions,
   settingEntries,
 } from '../extensions/extension-list.ts';
-import {portAttributeSettings} from '../ports/port-attributes.ts';
 import {configurationSettings} from '../settings/configuration-settings.ts';
 import {devPortOf} from './dev-port.ts';
 import {idLabels} from '../lifecycle/labels.ts';
@@ -2688,7 +2687,6 @@ export function containerConnectorOf(
         forwardPorts: merged?.forwardPorts,
         portsAttributes: merged?.portsAttributes,
         otherPortsAttributes: merged?.otherPortsAttributes,
-        attributeSettings: portAttributeSettings(merged),
       },
     };
     const connection = held;
