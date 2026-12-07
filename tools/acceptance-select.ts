@@ -10,6 +10,7 @@ import * as launchTable from './acceptance-launches.ts';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
   heldTogether,
+  leftOutOfParts,
   PARTS_TABLE,
   type Part,
   partsOfTable,
@@ -140,9 +141,11 @@ export const SMOKE_PART: Part = {
 
 /**
  * The parts of a test-only change: each changed test file of a plain launch's suite runs alone in every launch that runs
- * it, then the smoke part, which a change that only removes test files runs alone. Undefined when the change is not
- * test-only, when a test file belongs to a launch run in the editor, or when no launch runs it: its launches' parts run
- * then. Documentation and unit tests alone run nothing.
+ * it, then the smoke part, which a change that only removes test files runs alone. A launch the parts leave out
+ * (`leftOutOfParts`: a Windows or macOS client or host, WSL distros, the genuine editor) gets no file part, as it gets
+ * no table part: the platform workflow or its own job runs it, and a part here could only refuse it. Undefined when the
+ * change is not test-only, when a test file belongs to a launch run in the editor, or when no launch runs it: its
+ * launches' parts run then. Documentation and unit tests alone run nothing.
  */
 export function narrowedParts(
   changed: readonly string[],
@@ -177,7 +180,7 @@ export function narrowedParts(
     if (running.length === 0) {
       return undefined;
     }
-    for (const launch of running) {
+    for (const launch of running.filter(launch => !leftOutOfParts(launch))) {
       byLaunch.set(launch.label, [
         ...(byLaunch.get(launch.label) ?? []),
         testFile,

@@ -391,6 +391,47 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
     );
   });
 
+  /** The table with a plain launch of each kind the parts leave out, every one of a suite of its own. */
+  const WITH_PLATFORM_LAUNCHES: Launch[] = [
+    ...TABLE,
+    {label: 'win-host', kind: 'plain', suite: 'win-host', windowsHost: true},
+    {label: 'mac-host', kind: 'plain', suite: 'mac-host', macHost: true},
+    {label: 'distros', kind: 'plain', suite: 'distros', wslDistros: true},
+    {
+      label: 'win-client',
+      kind: 'plain',
+      suite: 'win-client',
+      windowsClient: true,
+    },
+  ];
+
+  it('#4579: a changed test file that only a launch the parts leave out runs gets no part, so the change runs the smoke part alone', () => {
+    deepStrictEqual(
+      ['win-host', 'mac-host', 'distros', 'win-client'].map(suite =>
+        narrowedParts(
+          [`tests/acceptance/${suite}/t.test.ts`],
+          WITH_PLATFORM_LAUNCHES,
+          () => true,
+        ),
+      ),
+      [[SMOKE_PART], [SMOKE_PART], [SMOKE_PART], [SMOKE_PART]],
+    );
+  });
+
+  it("#4579: beside a left-out launch's test file, another launch's changed file keeps its part", () => {
+    deepStrictEqual(
+      narrowedParts(
+        [
+          'tests/acceptance/win-host/t.test.ts',
+          'tests/acceptance/whole/w.test.ts',
+        ],
+        WITH_PLATFORM_LAUNCHES,
+        () => true,
+      ),
+      [filePart('whole:w.test.ts'), SMOKE_PART],
+    );
+  });
+
   it('tooling-159: past the file-part limit, each launch runs its changed files as one part', () => {
     const files = [...Array(FILE_PARTS + 1).keys()].map(
       index => `tests/acceptance/whole/w${String(index)}.test.ts`,

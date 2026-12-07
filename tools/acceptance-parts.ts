@@ -165,7 +165,7 @@ export function heldTogether(table: PartsTable): (launch: Launch) => boolean {
  * job, and a launch with the macOS SSH host, which runs in its macOS job. A launch of the CLI-source editor is in: its parts are the CLI archives' ones (`fetch-cli-archives
  * --mark-parts`), whose job holds the archives' token in the step that fetches them.
  */
-function leftOut(launch: Launch): boolean {
+export function leftOutOfParts(launch: Launch): boolean {
   return (
     launchGroupOf(launch) === 'genuine' ||
     launch.wslDistros === true ||
@@ -187,7 +187,7 @@ export function partsOfTable(
   suiteFiles: (suite: string) => string[],
 ): Part[] {
   const entries = launches
-    .filter(launch => !leftOut(launch))
+    .filter(launch => !leftOutOfParts(launch))
     .flatMap(launch => entriesOf(launch, table, suiteFiles));
   const groups = [...new Set(entries.map(entry => entry.group))];
   const together = table.together ?? [];
