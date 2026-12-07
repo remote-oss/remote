@@ -93,31 +93,21 @@ function openDocumentOf(
     .find(document => document.uri.toString() === file.toString());
 }
 
-/** Edits the document's text through the editor, and does not save it. */
+/** Edits the document's text through the editor, and saves it when `save` is set. */
 async function inBuffer(
   document: ConfigDocument,
   change: TextChange,
   ports: ConfigurationEditPorts,
+  save: boolean,
 ): Promise<EditResult> {
   const next = change(document.getText());
   if (next === undefined) {
     return {kind: 'unchanged'};
   }
   await ports.applyEdit(document, next);
-  return {kind: 'inBuffer', durable: false};
-}
-
-/** Edits the document's text through the editor and saves it. */
-async function savedInBuffer(
-  document: ConfigDocument,
-  change: TextChange,
-  ports: ConfigurationEditPorts,
-): Promise<EditResult> {
-  const next = change(document.getText());
-  if (next === undefined) {
-    return {kind: 'unchanged'};
+  if (!save) {
+    return {kind: 'inBuffer', durable: false};
   }
-  await ports.applyEdit(document, next);
   await ports.save(document);
   return {kind: 'saved', durable: true};
 }
@@ -227,13 +217,14 @@ export async function applyConfigurationEdit(
         open ?? (await ports.openTextDocument(file)),
         change,
         ports,
+        false,
       );
     }
     if (open !== undefined && (policy === 'diskUnlessOpen' || open.isDirty)) {
-      return await inBuffer(open, change, ports);
+      return await inBuffer(open, change, ports, false);
     }
     if (open !== undefined && policy === 'diskOrSaveUnlessDirty') {
-      return await savedInBuffer(open, change, ports);
+      return await inBuffer(open, change, ports, true);
     }
     if (policy === 'diskUnlessOpen' || policy === 'diskOrSaveUnlessDirty') {
       const next = change(await diskTextOf(file, ports));
