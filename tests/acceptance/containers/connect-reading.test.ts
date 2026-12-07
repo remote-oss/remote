@@ -7,6 +7,7 @@ import {
   connectedToContainer,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   reloadingAction,
@@ -313,7 +314,15 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       ...(await editorTabs(name)).map(editor => editor.label),
     ]);
     try {
-      await reopenInContainer(name);
+      try {
+        await reopenInContainer(name);
+      } catch (caught) {
+        // proof branch only (card #3533): what the Dev Containers log holds when the reload never comes on macOS
+        for (const line of containersLogStampedSince(mark)) {
+          console.log(`acceptance: c68-diag: ${line}`);
+        }
+        throw caught;
+      }
       const surfaces = (await sampler.stop()).flat();
       const lines = containersLogSince(mark);
       const step = lines.indexOf('Starting container');
