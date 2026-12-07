@@ -62,12 +62,12 @@ the rulings stays here.
     forwarded rows; the order is the one our resolver gives (athena on #1334; spec question on
     remote-oss/remote-containers#42). Rows: `ruling-1334`.
 
-- **A dev container whose setup failed is stopped about ten seconds after the failure dialog**, unless its
+- **Fixed after 0.1.0 (#3779, #3817): a dev container whose setup failed is stopped about ten seconds after the failure dialog**, unless its
   `shutdownAction` is `none`; it is not left running. The dialog stays, and Retry or a reload starts the container
   again.
   - F-0415 AC-18b has the container keep running after the failure; F-0417 BR-5 stops a container whose window's
     connection ended, and a failed connect ends it (athena's ruling on #1331; spec question on
-    remote-oss/remote-containers#32). Rows: `ruling-1331`.
+    remote-oss/remote-containers#32). Rows in 0.1.0: `ruling-1331`; since #3817, `c44-failure-stops` proves the container stays running until the window ends.
 
 - **Picking a Recent entry of a dev container whose folder was deleted shows the setup failure, not "The 'docker'
   command was not found."** The window shows the remembered title and "Opening Remote...", then "An error occurred
@@ -179,8 +179,36 @@ the rulings stays here.
     gallery (athena on #3604, `ruling-3604-extension-cache`). Rows: `c105-shared`, `c105-planted`, `glibc-then-alpine`,
     and the cache's unit rows.
 
+- **A value in a container's own settings (the Remote tab) can only narrow what sends your Git configuration and
+  credentials into that container, and never widen it.** This holds for `dev.containers.copyGitConfig` and
+  `dev.containers.gitCredentialHelperConfigLocation`: `false` in either place stops the copy. The location is the
+  narrower of your value and the container's, ordered `none`, `system`, `global` (`global` writes the helper to the
+  system file and to your own `~/.gitconfig`, `system` only to the system file): the container's value can move it
+  toward `none`, and a `global` there never widens your `system`.
+  - F-1001 and F-1002 BR-6 have the container's value win over the user's in both directions. A container can write its
+    own settings file, so a value there that widens what the host sends into it would let the container take host
+    data (dike on #2044, athena on #4192; `ruling-2044-machine-narrows`, card containers-181). Rows:
+    `ruling-2044-machine-narrows`.
+
 ## Interim behaviour
 
 - **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
   They do not open a terminal named "Dev Containers". The log terminal (F-0104) comes in a later release.
   - F-0408 AC-17 and F-0301 AC-53 describe the terminal and stay deferred (athena on #737, ruling 5 as amended).
+
+## How 0.1.0 was tested
+
+Kept here, in the repository, and not in the packaged CHANGELOG, whose text is the registry's Changelog tab (#3833).
+
+- 0.1.0 was built from `bcfa0916` and published before its Windows and macOS test runs were green (#3368).
+- **Linux:** the full acceptance suite passed.
+- **Windows and macOS:** both ran with known failures, most of them in the test harness rather than the extension.
+  The ones still being read could hide product issues (#3368).
+- **The conformance comparison** against the reference recordings (#3696, #3697) had no result yet at 0.1.0.
+- **Not covered by the hosted runners:**
+  - Docker Desktop: the Windows and macOS runners have none, so macOS was tested on colima (#3720, #3588).
+  - podman off Linux (#3560).
+  - Apple's container tool (#3589).
+  - The native folder choosers (#3482).
+- **Editor limitations:** #3618, #3547, #3703.
+- 0.1.1 (`release/remote-containers-0.1.1`, #3833) changes only the shutdown helper's two container listings (`--no-trunc`) and the CHANGELOG.

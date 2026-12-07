@@ -301,7 +301,7 @@ describe('the manifest of the Remote Explorer package', () => {
     ]);
   });
 
-  it('F-5001.AC-24, F-5103.AC-1, AC-8, AC-26: F-5103.3.1: the connect commands are inline and in the context menu of the host and folder rows, the removal is in the menu of the folder rows, and the two hand-overs are inline and in the menu of the SSH group row', () => {
+  it('F-5001.AC-24, F-5103.AC-1, AC-8, AC-26, F-5104.AC-34: F-5103.3.1: the connect commands are inline and in the context menu of the host and folder rows, the removal is in the menu of the folder rows, and the two hand-overs are inline and in the menu of the SSH group row', () => {
     deepStrictEqual(MENUS['view/item/context'], [
       {
         command: 'remote-explorer.connectToRemoteInCurrentWindow',

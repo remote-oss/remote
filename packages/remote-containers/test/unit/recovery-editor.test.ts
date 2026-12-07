@@ -37,6 +37,7 @@ function editor(answer?: string) {
     Uri: {
       file: path => ({file: path}),
       parse: address => ({parsed: address}),
+      from: parts => ({from: parts}),
     },
   };
   const ports = recoveryPortsOf(fake, {
@@ -117,6 +118,25 @@ describe('the editor adapters of the failure presenter (card containers-11)', ()
         ],
       ],
     );
+  });
+
+  it('F-0202 AC-27: opening in SSH reopens the host folder, through its authority, in this window', async () => {
+    const {ports, calls} = editor();
+    await ports.openInSsh('ssh-remote+box', '/home/u/proj');
+    deepStrictEqual(calls, [
+      [
+        'executeCommand',
+        'vscode.openFolder',
+        {
+          from: {
+            scheme: 'vscode-remote',
+            authority: 'ssh-remote+box',
+            path: '/home/u/proj',
+          },
+        },
+        {forceReuseWindow: true},
+      ],
+    ]);
   });
 
   it('F-0410 AC-4: opening locally reopens the folder in this window', async () => {

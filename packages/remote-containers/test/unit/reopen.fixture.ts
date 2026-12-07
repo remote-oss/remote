@@ -67,7 +67,7 @@ export interface Setup {
   shown: string[];
   contents: Record<string, string>;
   remoteName: string | undefined;
-  folders: Array<{scheme: string; fsPath: string}>;
+  folders: Array<{scheme: string; fsPath: string; path?: string}>;
   /** The window's workspace file; none for a folder window. */
   workspaceFile: {scheme: string; fsPath: string} | undefined;
   /** The details of the modal information dialogs the command showed. */
@@ -184,7 +184,7 @@ export const WRITTEN_IN_FOLDER: WizardOutcome = {
 
 /** The ports over a setup; each call that reaches a port is recorded in `calls`. */
 export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
-  const held = rebuildHandoffsOn(new MemoryFiles());
+  const held = rebuildHandoffsOn(new MemoryFiles(), undefined, 'host');
   const sink = new MemorySink();
   const ports: ReopenPorts = {
     platform: 'linux',
