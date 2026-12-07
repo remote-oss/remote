@@ -13,7 +13,7 @@ import {
   OLD_GLIBC_IMAGE,
   reloadWindow,
   reopenInContainer,
-  containerConnectionHeld,
+  connectedToContainer,
   containersLog,
   containersLogSince,
   reopenStarted,
@@ -236,18 +236,21 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
   });
 
-  /** Which of the two ends of a Retry comes first: the window connected, or the failure dialog open again. */
+  /** Which of the two ends of a Retry comes first: the window connected, or the failure dialog open again; it reads the page only, so a window that never resolves is not left with a pending read. */
   async function connectedOrDialog(
     name: string,
   ): Promise<'connected' | DialogReading> {
     const deadline = Date.now() + DIALOG_MILLISECONDS;
     for (;;) {
-      if (await containerConnectionHeld(name)) {
-        return 'connected';
-      }
       const dialog = await dialogReadingOf(name);
       if (dialog !== undefined) {
         return dialog;
+      }
+      if (
+        (await statusItem(name, 'status.host')).text.startsWith('Dev Container')
+      ) {
+        await connectedToContainer(name, DIALOG_MILLISECONDS);
+        return 'connected';
       }
       if (Date.now() > deadline) {
         throw new Error(
@@ -328,7 +331,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0410 AC-12b-part, F-0409 AC-31 (p12b): after a port conflict leaves a created container, Retry with the port still held starts that same container (no create, no removal), and the window ends connected or on S019 again, as the engine decides', async () => {
+  it('F-0410 AC-12b, F-0409 AC-31 (p12b-part): after a port conflict leaves a created container, Retry with the port still held starts that same container (no create, no removal), and the window ends connected or on S019 again, as the engine decides', async () => {
     const {helperId, port} = await portHolder();
     try {
       const folder = folderOf('recover-port-retry', {appPort: [port]});
