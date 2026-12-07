@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   type ConnectPhase,
   type Connected,
+  type DecodedTarget,
   encodeAuthority,
   type Failed,
   type ProgressRequest,
@@ -628,6 +629,40 @@ describe('the registration of the container connector (card containers-08)', () 
       ?.resolve(FOLDER_AUTHORITY, {resolveAttempt: 1})
       .catch(() => undefined);
     deepStrictEqual(seen.shown, [
+      ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
+    ]);
+  });
+
+  it('F-0202 AC-27: a failed connect of a folder reached through an SSH host shows Edit in SSH in Edit Locally’s place, and one reached through another outer hop does not', async () => {
+    function nested(outer: DecodedTarget): string {
+      return encodeAuthority({
+        family: 'dev-container',
+        target: {payload: FOLDER_PAYLOAD, outer},
+        rawHostString: FOLDER_PAYLOAD,
+      });
+    }
+    const shown: string[][] = [];
+    for (const outer of [
+      {
+        family: 'ssh-remote',
+        target: {kind: 'plain', text: 'devbox'},
+        rawHostString: 'devbox',
+      },
+      {
+        family: 'wsl',
+        target: {distro: 'Ubuntu'},
+        rawHostString: 'Ubuntu',
+      },
+    ] as const satisfies readonly DecodedTarget[]) {
+      const seen = await registered({failure: containerSetupFailed()});
+      await seen.recording
+        .registered()
+        ?.resolve(nested(outer), {resolveAttempt: 1})
+        .catch(() => undefined);
+      shown.push(...seen.shown);
+    }
+    deepStrictEqual(shown, [
+      ['Retry', 'Edit devcontainer.json in SSH', 'More Actions...'],
       ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
     ]);
   });

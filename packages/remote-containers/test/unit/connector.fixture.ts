@@ -20,6 +20,7 @@ import {
   type ContainerConnector,
   type ContainerConnectorDependencies,
   type VolumeConnectDependencies,
+  type SshConnectDependencies,
   type WslConnectDependencies,
   containerConnectorOf,
   noEngineProgramOf,
@@ -165,6 +166,10 @@ export interface Scene {
   intentError: Error | undefined;
   /** What the global state holds of the paused retries, and the error its reading throws, if any. */
   retryStore: unknown;
+  /** The extension's own store as the container trust record writes it, by key. */
+  trustStore: Record<string, unknown>;
+  /** What a write to the container trust record rejects with, if anything. */
+  trustWriteError: Error | undefined;
   retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
@@ -457,6 +462,11 @@ export function sceneOf(
     apple?: EngineHost;
     /** The WSL engine hosts, made over the scene's own CLI bridge. */
     wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
+    /** The SSH side, made over the scene's own engine and CLI bridge. */
+    sshHosts?: (
+      engine: EngineHost,
+      bridge: CliBridge,
+    ) => SshConnectDependencies;
     clientPlatform?: string;
   } = {},
 ): Scene {
@@ -476,6 +486,8 @@ export function sceneOf(
     files: new MemoryFiles(),
     intentError: undefined,
     retryStore: undefined,
+    trustStore: {},
+    trustWriteError: undefined,
     retryError: undefined,
     configurationReads: [],
     serverRequests: [],
@@ -852,6 +864,9 @@ export function sceneOf(
     ...(options.wslHosts === undefined
       ? {}
       : {wslHosts: options.wslHosts(bridge)}),
+    ...(options.sshHosts === undefined
+      ? {}
+      : {sshHosts: options.sshHosts(engine, bridge)}),
     windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
@@ -980,6 +995,16 @@ export function sceneOf(
       },
       update: (key, value) => {
         scene.retryStore = value;
+        return Promise.resolve();
+      },
+    },
+    trustedContainers: {
+      get: key => scene.trustStore[key],
+      update: (key, value) => {
+        if (scene.trustWriteError !== undefined) {
+          return Promise.reject(scene.trustWriteError);
+        }
+        scene.trustStore[key] = value;
         return Promise.resolve();
       },
     },
