@@ -41,6 +41,7 @@ import {
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {noDaemonDocker} from './resolve-support.ts';
@@ -65,9 +66,9 @@ async function imageOf(containerId: string): Promise<string> {
   return stdout.trim();
 }
 
-/** The SHA-256 of the folder's path as text: the hash part of the CLI's tag of BR-3. */
+/** The SHA-256 of the folder's path as the editor names it: the hash part of the CLI's tag of BR-3. */
 function digestOf(folder: string): string {
-  return createHash('sha256').update(folder).digest('hex');
+  return createHash('sha256').update(editorFolderOf(folder)).digest('hex');
 }
 
 /** What `docker inspect` says of a container. */
