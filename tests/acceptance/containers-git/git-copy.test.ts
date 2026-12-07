@@ -342,14 +342,21 @@ describe('the copy of the host’s Git configuration into the container (card co
     chmodSync(hostMain(), 0o000);
     writeHostXdg('[custom]\n\tmarker = xdg\n');
     const mark = containersLogStampedSince(0).length;
-    await connectedWith('c181-unreadable-main', {image, remoteUser: 'root'});
+    await connectedWith('c181-unreadable-main', {
+      image,
+      remoteUser: 'root',
+      ...AFTER_COPY,
+    });
     const containerId = await containerOf('c181-unreadable-main');
+    // The copy, which logs the error, runs before the container's postStartCommand: read the files only after both.
+    const errored = await errorNaming(mark, '/git-home/.gitconfig');
+    await copyDone('c181-unreadable-main');
     deepStrictEqual(
       [
         await fileIn(containerId, '/root/.gitconfig'),
         await fileIn(containerId, '/root/.config/git/config'),
         (await fileIn(containerId, '/etc/gitconfig'))?.includes('helper'),
-        await errorNaming(mark, '/git-home/.gitconfig'),
+        errored,
       ],
       [undefined, undefined, true, true],
     );
@@ -378,8 +385,10 @@ describe('the copy of the host’s Git configuration into the container (card co
   it('F-1001 AC-17 (c181-no-git): with both host files readable and git missing in the container, no global file of any kind is made and the connection succeeds', async () => {
     writeHostConfig(RICH_HOST);
     writeHostXdg('[custom]\n\tmarker = xdg\n');
-    await connectedWith('c181-no-git', {remoteUser: 'root'});
+    await connectedWith('c181-no-git', {remoteUser: 'root', ...AFTER_COPY});
     const containerId = await containerOf('c181-no-git');
+    // The copy is phase P, which runs before the container's postStartCommand: the marker proves it has run or been left out.
+    await copyDone('c181-no-git');
     deepStrictEqual(
       [
         await fileIn(containerId, '/root/.gitconfig'),
