@@ -584,6 +584,19 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
+  it('F-0705 AC-30 (card #4638): a label that a connected resolve put in place of the explored one stays when a later settle fails', async () => {
+    const seen = await registered({
+      answers: [CONNECTED, containerSetupFailed()],
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(false));
+    deepStrictEqual(
+      [suffixesOf(seen), seen.disposed],
+      [['Inspect Volume', 'Dev Container'], ['label']],
+    );
+  });
+
   it('F-0705 AC-30 (card #4638): a volume window that does not explore registers no label either, and disposes none, so the manifest formatter titles it', async () => {
     const seen = await registered({
       failure: containerSetupFailed(),
