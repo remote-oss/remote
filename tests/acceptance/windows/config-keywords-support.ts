@@ -25,6 +25,7 @@ import {
 import {dismissals} from './maintenance.ts';
 import {
   connectedIndicator,
+  rendererAvailable,
   indicatorDisconnects,
   notifications,
   statusItem,
@@ -224,7 +225,9 @@ export async function connectWith<Result>(
     await options.during?.(name);
     if (expectation === 'connects') {
       await connectedWithin(name, 120_000);
-      await connectedIndicator(name);
+      if (rendererAvailable()) {
+        await connectedIndicator(name);
+      }
     } else {
       await waitFor(
         `the failure dialog of ${name}`,
