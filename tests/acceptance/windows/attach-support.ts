@@ -17,6 +17,7 @@ import {
   variable,
   waitFor,
   closeWindow,
+  inWindow,
   openWindowNames,
   reloadWindow,
   windowNames,
@@ -29,8 +30,10 @@ import {
   dialogOf,
   editorTabNames,
   notificationCentre,
+  pageAddresses,
   quickPickRows,
   rememberPage,
+  rememberPageAt,
   statusItem,
   terminalText,
   typeInTerminal,
@@ -63,7 +66,7 @@ export async function started(
   group: string,
   image = variable('HARNESS_DEVCONTAINER_IMAGE'),
   labels: readonly string[] = [],
-  environment: readonly string[] = [],
+  envs: readonly string[] = [],
 ): Promise<string> {
   return docker(
     'run',
@@ -74,7 +77,7 @@ export async function started(
     '--label',
     `${GROUP}=${group}`,
     ...labels.flatMap(label => ['--label', label]),
-    ...environment.flatMap(each => ['--env', each]),
+    ...envs.flatMap(env => ['-e', env]),
     image,
     'sleep',
     'infinity',
@@ -146,6 +149,7 @@ export async function attachedWindow(
   name: string,
   before: readonly string[],
 ): Promise<string> {
+  const pagesBefore = await pageAddresses();
   await pickedContainer(`/${name}`);
   await waitFor(
     'a new window',
@@ -159,7 +163,18 @@ export async function attachedWindow(
       (await windowState(attached)).remoteName === 'attached-container',
     240_000,
   );
-  await rememberPage(attached);
+  // A window an earlier row left open and no name remembers carries the same `[]` title as this
+  // window's, and the page choice cannot tell the two apart, so the page this attach opened is
+  // the one the list did not hold before, and the row remembers it by its address.
+  const fresh = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  const [freshPage] = fresh;
+  if (fresh.length === 1 && freshPage !== undefined) {
+    await rememberPageAt(attached, freshPage);
+  } else {
+    await rememberPage(attached);
+  }
   return attached;
 }
 
@@ -172,6 +187,7 @@ export async function attachedWindowOpening(
   name: string,
   open: readonly string[],
 ): Promise<string> {
+  const pagesBefore = await pageAddresses();
   await pickedContainer(`/${name}`);
   let attached = '';
   await waitFor(
@@ -188,7 +204,18 @@ export async function attachedWindowOpening(
       (await windowState(attached)).remoteName === 'attached-container',
     240_000,
   );
-  await rememberPage(attached);
+  // A window with no folder is titled `[]` like the local window and any other folder-less page the list holds, and
+  // the page choice cannot tell them apart, so the page this attach opened is the one the list did not hold before,
+  // and the window remembers it by its address.
+  const fresh = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  const [freshPage] = fresh;
+  if (fresh.length === 1 && freshPage !== undefined) {
+    await rememberPageAt(attached, freshPage);
+  } else {
+    await rememberPage(attached);
+  }
   return attached;
 }
 
@@ -446,4 +473,67 @@ export async function forwardedWhen(
     60_000,
   );
   return ports;
+}
+
+/** How many terminal command files this process has named, so each call reads its own. */
+let terminalWrites = 0;
+
+/**
+ * Runs `command` in a new terminal of window `window` and gives what it prints, read from the file the command writes
+ * in container `container`. The terminal is a user's: a new one opens and the command is typed into it; the file it
+ * names is this call's own, so successive calls do not read one another's output.
+ */
+export async function terminalOutput(
+  window: string,
+  container: string,
+  command: string,
+): Promise<string> {
+  terminalWrites += 1;
+  const file = `/tmp/term-output-${String(terminalWrites)}`;
+  await inWindow(window, 'workbench.action.terminal.new');
+  await inWindow(window, 'workbench.action.terminal.sendSequence', {
+    text: `${command} > ${file}\n`,
+  });
+  let text = '';
+  let typed = 1;
+  const started = Date.now();
+  await waitFor(
+    `the terminal of ${window} to write ${file}`,
+    async () => {
+      text = await docker('exec', container, 'cat', file).catch(() => '');
+      // The shell of a new terminal may not be ready when the command is typed, and keys
+      // typed before it are lost; the wait types the command again every 15 seconds while
+      // the file stays empty. Typing it again is harmless: the file holds one run's output.
+      if (text === '' && typed < 3 && Date.now() - started >= typed * 15_000) {
+        typed += 1;
+        await inWindow(window, 'workbench.action.terminal.sendSequence', {
+          text: `${command} > ${file}\n`,
+        });
+      }
+      return text !== '';
+    },
+    60_000,
+  );
+  await docker('exec', container, 'rm', '-f', file).catch(() => undefined);
+  return text.trim();
+}
+
+/**
+ * The environment of a new terminal of window `window` in container `container`, as the pairs its `env` prints: the
+ * terminal is the user's, so what it holds is what the attach gave a terminal of that window.
+ */
+export async function terminalEnvironment(
+  window: string,
+  container: string,
+): Promise<Record<string, string>> {
+  const text = await terminalOutput(window, container, 'env');
+  return Object.fromEntries(
+    text
+      .split('\n')
+      .filter(line => line.includes('='))
+      .map(line => [
+        line.slice(0, line.indexOf('=')),
+        line.slice(line.indexOf('=') + 1),
+      ]),
+  );
 }
