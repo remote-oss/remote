@@ -144,6 +144,11 @@ describe('the exec channel over a real container (card containers-02)', function
     scriptFailures: ['channelClosed', 'spawnFailed'] as ChannelFailureKind[],
     copyFailures: ['copyFailed', 'channelClosed'] as ChannelFailureKind[],
     reachesClientFiles: false,
+    missingFolder: {
+      kind: 'notApplicable',
+      reason:
+        'a docker exec transport: this suite reads its container’s file system only in the 5 MB copy row',
+    },
     stage: scenario => {
       const file = localFile(
         new Uint8Array(

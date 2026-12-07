@@ -179,6 +179,11 @@ describeHostScriptRuns(
     let folder: string;
     let localFile: string;
 
+    /** The folder the missing-folder copy targets, which the channel must not make. */
+    function absentFolder(): string {
+      return path.join(folder, 'absent');
+    }
+
     before(async () => {
       folder = await mkdtemp(path.join(tmpdir(), 'exec-channel-'));
       // The contract copies one folder in; the channel no longer makes that folder.
@@ -197,6 +202,10 @@ describeHostScriptRuns(
       boundedCopy: {
         kind: 'notApplicable',
         reason: "the exec server's write stream gives no drain signal",
+      },
+      missingFolder: {
+        kind: 'checked',
+        folderMade: () => Promise.resolve(existsSync(absentFolder())),
       },
       stage: async (scenario): Promise<StagedChannel> => {
         localFile = path.join(folder, `input-${String(Math.random())}`);
@@ -238,7 +247,13 @@ describeHostScriptRuns(
             environment: {},
             input: stagedInputOf(scenario, localFile),
           },
-          copy: {localFile, remotePath: path.join(folder, 'copied', 'archive')},
+          copy: {
+            localFile,
+            remotePath:
+              scenario.kind === 'copiesIntoMissingFolder'
+                ? path.join(absentFolder(), 'target')
+                : path.join(folder, 'copied', 'archive'),
+          },
         };
       },
     };
