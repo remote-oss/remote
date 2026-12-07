@@ -1823,6 +1823,45 @@ describe('the PowerShell CLI install, run under pwsh', function () {
     );
   });
 
+  it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install makes no bin folder, and a data folder that cannot be made is a write failure, named', () => {
+    const host = powershellHost();
+    const parameters = cliParameters(host, {
+      archivePath: serverArchive(host, 'codium'),
+    });
+    const installed = factsOf(runOn(host, single('installCli'), parameters), [
+      'cli.path',
+    ]);
+    const dataFolder = path.join(host.home, parameters.dataFolderName);
+    const blocked = powershellHost();
+    const blockedParameters = cliParameters(blocked, {
+      archivePath: serverArchive(blocked, 'codium'),
+    });
+    writeFileSync(
+      path.join(blocked.home, blockedParameters.dataFolderName),
+      'a file',
+    );
+    deepStrictEqual(
+      [
+        installed,
+        existsSync(path.join(dataFolder, 'bin')),
+        factsOf(runOn(blocked, single('installCli'), blockedParameters), [
+          'server.writeFailedPath',
+        ]),
+      ],
+      [
+        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
+        false,
+        {
+          status: 'CreateInstallDirFailed',
+          'server.writeFailedPath': path.join(
+            blocked.home,
+            blockedParameters.dataFolderName,
+          ),
+        },
+      ],
+    );
+  });
+
   it('F-2403: an installed CLI is kept', () => {
     const host = powershellHost();
     const parameters = cliParameters(host, {

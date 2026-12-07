@@ -455,8 +455,9 @@ export function heldLines(window?: string): RecordLine[] {
   return recordLines(undefined, window).filter(line => line.held === true);
 }
 
-/** The output of a command run in the host container as `user`. */
-export async function onHostAs(
+/** The output of a command run in `container` as `user`. */
+export async function onContainerAs(
+  container: string,
   user: string,
   ...command: string[]
 ): Promise<string> {
@@ -464,10 +465,15 @@ export async function onHostAs(
     'exec',
     '--user',
     user,
-    variable('HARNESS_CONTAINER'),
+    container,
     ...command,
   ]);
   return stdout;
+}
+
+/** The output of `command` run in the SSH host's container as `user`. */
+export function onHostAs(user: string, ...command: string[]): Promise<string> {
+  return onContainerAs(variable('HARNESS_CONTAINER'), user, ...command);
 }
 
 /** The output of a command run in the host container as the user harness. */
@@ -933,19 +939,20 @@ export async function terminalNamed(
 }
 
 /**
- * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user) on `alias`, from
- * the local window.
+ * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user in `container`, the
+ * SSH host's by default) on `alias`, from the local window.
  */
 export async function openWindow(
   alias: string,
   folder: string,
   user = 'harness',
+  container = variable('HARNESS_CONTAINER'),
 ): Promise<void> {
   const home = `/home/${user}/${folder}`;
-  await onHostAs(user, 'mkdir', '-p', home);
+  await onContainerAs(container, user, 'mkdir', '-p', home);
   // A window may log in as another account than the folder's owner (the password aliases), and writes its probe here:
   // the folder must be writable by any account whatever umask `docker exec` runs with.
-  await onHostAs(user, 'chmod', '0777', home);
+  await onContainerAs(container, user, 'chmod', '0777', home);
   await inWindow(
     'local',
     'acceptance.agent.openWindow',
@@ -1172,19 +1179,76 @@ export async function relaunchEditor(
 }
 
 /**
- * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable) and reopens window `name` on what it showed, a
- * folder or a workspace file, remote or not: the editor opens the launch's own window, and this opens the target from
- * it. Resolves once window `name` has activated its agent again. Only a plain launch can: its harness answers, and a
- * launch of the runner fails here.
+ * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable), writes
+ * `globalState`'s entries into the extension's entry of the profile's global state between the stop and the start, and
+ * reopens window `name` on what it showed, a folder or a workspace file, remote or not: the editor opens the launch's
+ * own window, and this opens the target from it. `history` seeds the SSH companion's folder history through the
+ * product's own store, the whole history, between the stop and the start. Resolves once window `name` has activated
+ * its agent again, with the name of the launch's own window in the restarted editor. Only a plain launch can: its
+ * harness answers, and a launch of the runner fails here.
  */
 export async function relaunch(
   name: string,
-  options: {environment: Readonly<Record<string, string | null>>},
-): Promise<void> {
+  options: {
+    environment: Readonly<Record<string, string | null>>;
+    /** The entries to write into the extension's entry of the profile's global state, between the stop and the start. */
+    globalState?: {
+      extension: string;
+      entries: Readonly<Record<string, unknown>>;
+    };
+    /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first. */
+    history?: ReadonlyArray<{
+      hostKey: string;
+      entries: ReadonlyArray<{path: string; kind: 'folder' | 'workspace'}>;
+    }>;
+  },
+): Promise<string> {
+  const folder = process.env.REMOTE_OSS_ACCEPTANCE_RELAUNCH;
+  if (folder === undefined || folder === '') {
+    throw new Error('relaunch is for plain launches');
+  }
   const state = await windowState(name);
   const target = state.workspaceFile ?? state.folders[0];
   const before = countOf(name, 'activated');
-  const own = await relaunchEditor(options.environment, `window ${name}`);
+  const requestId = `${String(Date.now())}-${String(process.pid)}`;
+  const answerFile = path.join(folder, 'response.json');
+  mkdirSync(folder, {recursive: true});
+  rmSync(answerFile, {force: true});
+  writeFileSync(
+    path.join(folder, 'request.json'),
+    JSON.stringify({
+      id: requestId,
+      environment: options.environment,
+      ...(options.globalState === undefined
+        ? {}
+        : {globalState: options.globalState}),
+      ...(options.history === undefined ? {} : {history: options.history}),
+    }),
+  );
+  let own = '';
+  await waitFor(
+    `the harness to relaunch the editor for window ${name}`,
+    () => {
+      if (!existsSync(answerFile)) {
+        return false;
+      }
+      const answer = JSON.parse(readFileSync(answerFile, 'utf8')) as {
+        id: string;
+        succeeded: boolean;
+        own: string;
+        message?: string;
+      };
+      if (answer.id !== requestId) {
+        return false;
+      }
+      if (!answer.succeeded) {
+        throw new Error(answer.message ?? 'the relaunch failed');
+      }
+      own = answer.own;
+      return true;
+    },
+    300_000,
+  );
   if (own !== name && target !== undefined) {
     await inWindow(own, 'acceptance.agent.openWindow', target);
   }
@@ -1193,6 +1257,7 @@ export async function relaunch(
     () => countOf(name, 'activated') > before,
     120_000,
   );
+  return own;
 }
 
 /**

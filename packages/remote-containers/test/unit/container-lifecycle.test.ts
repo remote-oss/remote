@@ -564,7 +564,7 @@ describe('containerLifecycleOf', () => {
     );
   });
 
-  it('F-0416 AC-41: a request whose id update defaults to off gives up a target with that default, and one with none gives up a target without it', async () => {
+  it('F-0416 AC-41: a request that never updates the account’s ids gives up a target that says so, and one with none gives up a target without it', async () => {
     function engine(): EngineHost {
       return scriptedEngine({
         ...EMPTY_LISTING,
@@ -575,7 +575,7 @@ describe('containerLifecycleOf', () => {
     }
     const off = await prepared(engine(), fakeBridge(), undefined, {
       ...REQUEST,
-      updateRemoteUserUidDefault: 'off',
+      updateRemoteUserUidDefault: 'never',
     });
     const none = await prepared(engine());
     deepStrictEqual(
@@ -584,7 +584,7 @@ describe('containerLifecycleOf', () => {
         none.bridge.ups[0] !== undefined &&
           'updateRemoteUserUidDefault' in none.bridge.ups[0].target,
       ],
-      ['off', false],
+      ['never', false],
     );
   });
 
