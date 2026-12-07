@@ -15,11 +15,14 @@ import {packageIdentity, replayWorkflow} from './conformance-files.ts';
 import {
   archiveFile,
   BASE_PATH,
+  cacheKeyOf,
+  FETCH_TRIES,
   fetchArchives,
   fetchBytes,
   HOST_ADDRESS,
   main,
   PINNED_SERVER,
+  retriedDownload,
   serveArchives,
   TARGETS_ADDRESS,
 } from './conformance-server.ts';
@@ -54,6 +57,23 @@ function recording(
     return Promise.resolve(
       new TextEncoder().encode(served ?? BYTES[platform ?? ''] ?? ''),
     );
+  };
+}
+
+/**
+ * A download that fails its first `drops` calls as the update service's dropped connection does, and then gives the
+ * archive `recording` gives, recording each address asked.
+ */
+function dropping(
+  asked: string[],
+  drops: number,
+): (address: string) => Promise<Uint8Array> {
+  const archive = recording([]);
+  return address => {
+    asked.push(address);
+    return asked.length <= drops
+      ? Promise.reject(new TypeError(`terminated ${String(asked.length)}`))
+      : archive(address);
   };
 }
 
@@ -246,6 +266,106 @@ describe("the conformance replay's server source", function () {
     }
   });
 
+  it('#4641: a failed download is tried again after a pause that grows with each try, and each failure but the last is written', async () => {
+    const asked: string[] = [];
+    const written: string[] = [];
+    const started = performance.now();
+    const bytes = await retriedDownload(
+      dropping(asked, 2),
+      {tries: 3, pauseMilliseconds: 100},
+      text => written.push(text),
+    )(updateAddress('linux-x64'));
+    const elapsed = performance.now() - started;
+    deepStrictEqual(
+      [new TextDecoder().decode(bytes), asked.length, written, elapsed >= 300],
+      [
+        'the x64 server',
+        3,
+        [
+          `try 1 of 3 failed for ${updateAddress('linux-x64')}: terminated 1\n`,
+          `try 2 of 3 failed for ${updateAddress('linux-x64')}: terminated 2\n`,
+        ],
+        true,
+      ],
+    );
+  });
+
+  it('#4641: when every try fails, the last failure is thrown after the last try', async () => {
+    const asked: string[] = [];
+    const written: string[] = [];
+    const failed = await failure(
+      retriedDownload(
+        dropping(asked, 3),
+        {tries: 3, pauseMilliseconds: 0},
+        text => written.push(text),
+      )(updateAddress('linux-alpine')),
+    );
+    deepStrictEqual(
+      [failed, asked.length, written.length],
+      ['terminated 3', 3, 2],
+    );
+  });
+
+  it('#4641: the command line tries a dropped download again, prints the failed try, and the fetch gets three tries', async () => {
+    const asked: string[] = [];
+    const written: string[] = [];
+    await main(
+      ['fetch', folder],
+      text => written.push(text),
+      dropping(asked, 1),
+      PINS,
+      TARGETS_ADDRESS,
+      {tries: 2, pauseMilliseconds: 0},
+    );
+    deepStrictEqual(
+      [written, asked, FETCH_TRIES.tries],
+      [
+        [
+          `try 1 of 2 failed for ${updateAddress('linux-x64')}: terminated 1\n`,
+          `fetched ${archiveFile(folder, 'linux-x64')}\n`,
+          `fetched ${archiveFile(folder, 'linux-alpine')}\n`,
+        ],
+        [
+          updateAddress('linux-x64'),
+          updateAddress('linux-x64'),
+          updateAddress('linux-alpine'),
+        ],
+        3,
+      ],
+    );
+  });
+
+  it('#4641: the cache key is the pinned commit and each platform with its sha256, and the command line prints it', async () => {
+    const written: string[] = [];
+    await main(['cache-key'], text => written.push(text), recording([]), PINS);
+    const key = `conformance-server-${PINNED_SERVER.commit}-linux-x64-${String(PINS['linux-x64'])}-linux-alpine-${String(PINS['linux-alpine'])}`;
+    deepStrictEqual([cacheKeyOf(PINS), written], [key, [`${key}\n`]]);
+  });
+
+  it('#4641: the replay job restores the server folder under the cache key before the fetch, and the fetch and serve use that folder', () => {
+    const workflow = replayWorkflow();
+    const keyStep = workflow.indexOf(
+      'run: echo "key=$(node tools/conformance-server.ts cache-key)" >> "$GITHUB_OUTPUT"',
+    );
+    const cache =
+      /- uses: actions\/cache@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+path: (?<path>\S+)\n\s+key: \$\{\{ steps\.server-key\.outputs\.key \}\}\n/u.exec(
+        workflow,
+      );
+    const fetchStep = workflow.indexOf('tools/conformance-server.ts fetch');
+    const folder =
+      /folder="\$GITHUB_WORKSPACE\/(?<path>[^"]+)"\n[^]*?tools\/conformance-server\.ts fetch "\$folder"\n\s+nohup node tools\/conformance-server\.ts serve "\$folder"/u.exec(
+        workflow,
+      );
+    deepStrictEqual(
+      [
+        keyStep > 0 && keyStep < (cache?.index ?? -1),
+        (cache?.index ?? Infinity) < fetchStep,
+        cache?.groups?.path,
+      ],
+      [true, true, folder?.groups?.path],
+    );
+  });
+
   it('#3767: by default, the command line serves only the real pins, and an incomplete command line throws its usage', async () => {
     const failures = [
       await failure(
@@ -266,16 +386,18 @@ describe("the conformance replay's server source", function () {
         '--targets',
       ],
       ['list', folder],
+      ['cache-key', folder],
     ]) {
       failures.push(await failure(main(argv, discard)));
     }
     const usage =
-      'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file> [--targets]';
+      'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file> [--targets] | cache-key';
     deepStrictEqual(
       [failures, existsSync(path.join(folder, 'log'))],
       [
         [
           `${updateAddress('linux-x64')} was not fetched: run fetch before serve`,
+          usage,
           usage,
           usage,
           usage,

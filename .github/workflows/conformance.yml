@@ -282,9 +282,20 @@ jobs:
       # by a stand-in host that answers their paths only: any other commit, platform or path gets 404, and the host never
       # fetches (tools/conformance-server.ts). The package's identity file points its server download setting at it.
       # A case's SSH target reaches the host at the runner's own address on the targets' network (--targets).
+      # The archives are cached under their pins: the key is the pinned commit and each archive's sha256 (cache-key), so a
+      # new pin is a new key. fetch keeps a restored archive only when it matches its pin, and serve refuses one that does
+      # not, so a restored archive is checked as a fetched one is. A download the update service drops is tried again
+      # (FETCH_TRIES, #4641).
+      - name: The cache key of the editor's server archives
+        id: server-key
+        run: echo "key=$(node tools/conformance-server.ts cache-key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .conformance-server
+          key: ${{ steps.server-key.outputs.key }}
       - name: The editor's server, from a stand-in host on this runner
         run: |
-          folder="$CONFORMANCE_WORK/server"
+          folder="$GITHUB_WORKSPACE/.conformance-server"
           # Node gives each address of a dual-stack name 250 ms before it drops it for the next; where IPv6 is unreachable, an
           # IPv4 connect slower than that failed the fetch (connect ETIMEDOUT). The attempt gets 10 s here.
           node --network-family-autoselection-attempt-timeout=10000 tools/conformance-server.ts fetch "$folder"
