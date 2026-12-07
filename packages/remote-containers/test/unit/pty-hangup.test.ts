@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {readHangupAsSuccess} from '../../src/programs/pty-hangup.ts';
+import {readHangupAsSuccess} from '../../src/cli/pty-hangup.ts';
 
 /** What a fake terminal's exit listener is given. */
 interface ExitEvent {
