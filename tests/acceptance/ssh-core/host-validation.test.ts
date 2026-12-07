@@ -23,15 +23,12 @@ import {
   windowEvents,
 } from '../windows/harness.ts';
 import {
+  rememberPage,
   statusBarText,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {
-  cellsOf,
-  firstRowOf,
-  tableOf,
-} from '../windows/troubleshooting-support.ts';
+import {tableShown} from '../windows/troubleshooting-support.ts';
 import {
   closeAllButLocal,
   dismissals,
@@ -107,6 +104,7 @@ function failureDialog(name: string): {
 
 describe('host and user name validation (card coverage-120)', function () {
   this.timeout(900_000);
+  before(() => rememberPage('local'));
   beforeEach(closeAllButLocal);
 
   it('F-2205 AC-1, AC-2, AC-3 (c120-dash-host): typing -oProxyCommand=x into the connect pick accepts Enter, and the new window refuses it with the host-name dialog, no helper, disconnected', async () => {
@@ -241,11 +239,11 @@ describe('host and user name validation (card coverage-120)', function () {
   it('F-2205 AC-35, F-2605 AC-28 (c120-terminal-host): a host name the extension rejects opens the troubleshooting terminal with the one InvalidHostName row, whose message gives the dialog’s reason', async () => {
     const name = await reject('-oProxyCommand=x');
     try {
-      const table = await tableOf(name);
+      const shown = await tableShown(name);
       deepStrictEqual(
         [
-          cellsOf(table[1]),
-          firstRowOf(table),
+          shown.header,
+          shown.first,
           withoutAdministratorMark(await windowTitle(name)),
         ],
         [
@@ -265,7 +263,7 @@ describe('host and user name validation (card coverage-120)', function () {
   it('F-2605 AC-28 (c120-terminal-user): a user name the extension rejects gives the same row with the user-name reason', async () => {
     const name = await reject('-u@h.invalid');
     try {
-      deepStrictEqual(firstRowOf(await tableOf(name)), [
+      deepStrictEqual((await tableShown(name)).first, [
         'InvalidHostName',
         'Error: InvalidHostName (SSH user name cannot begin with -)',
       ]);
@@ -277,7 +275,7 @@ describe('host and user name validation (card coverage-120)', function () {
   it('F-2605 AC-28 (c120-terminal-ssh): a name ssh itself rejects gives the same row with ssh’s own reason', async () => {
     const name = await reject('a;b');
     try {
-      deepStrictEqual(firstRowOf(await tableOf(name)), [
+      deepStrictEqual((await tableShown(name)).first, [
         'InvalidHostName',
         'Error: InvalidHostName (Hostname contains invalid characters)',
       ]);
