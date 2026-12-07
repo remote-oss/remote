@@ -194,7 +194,7 @@ export async function activationHeaderOf(
  * The progress state of every notification toast of the window: the bar of each toast, read in the page as
  * `notificationProgress` in renderer.ts reads it. An empty list answers a window that shows no toast at all.
  */
-export const TOASTS_PROGRESS = `(() =>
+const TOASTS_PROGRESS = `(() =>
   [...document.querySelectorAll('.notifications-toasts .notification-list-item')].map(item => {
     const bar = item.parentElement?.querySelector('.monaco-progress-container') ?? null;
     const shown = bar !== null && bar.classList.contains('active') && !bar.classList.contains('done');
@@ -277,7 +277,7 @@ export async function logSettles(): Promise<void> {
  * The bytes of the SSH configuration files the run's extension reads: the run's own config, which every launch's
  * user settings name as `remote.SSH.configFile`, and the system's, each as it is or as absent.
  */
-export function sshConfigText(): string {
+function sshConfigText(): string {
   const user = readFileSync(variable('HARNESS_SSH_CONFIG'), 'utf8');
   const systemFile = '/etc/ssh/ssh_config';
   const system = existsSync(systemFile) ? readFileSync(systemFile, 'utf8') : '';
@@ -289,7 +289,7 @@ export function sshConfigText(): string {
  * folder does not exist. A top-level listing of `globalStorage` misses a write inside the folder, so the folder is
  * read whole.
  */
-export function extensionStorageDigest(): Record<string, string> {
+function extensionStorageDigest(): Record<string, string> {
   const folder = path.join(
     variable('HARNESS_USER_DATA'),
     'User',
