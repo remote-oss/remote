@@ -13,7 +13,7 @@ import path from 'node:path';
  * the other platforms' rows write (an extensionless script gives ENOENT, a `.cmd` gives EINVAL). It records each call
  * with the time it came, and is steered by files next to it: `delay` holds seconds to wait before the call goes on,
  * `host` the DOCKER_HOST the real docker gets (a named pipe that does not exist makes every call fail as a stopped
- * engine's would), `config` the DOCKER_CONFIG it gets, a file `broken` the same unreachable DOCKER_HOST for a call that names no
+ * engine's would), `config` the DOCKER_CONFIG it gets, `psfilter` a label filter that `docker ps` gets besides its own arguments, a file `broken` the same unreachable DOCKER_HOST for a call that names no
  * DOCKER_CONTEXT, and `real` the path of the real docker.exe. It is compiled with the C# compiler every Windows
  * machine has, so the harness needs no other tool.
  */
@@ -54,6 +54,15 @@ static class StandIn {
   static int Main(string[] arguments) {
     string folder = AppDomain.CurrentDomain.BaseDirectory;
     string[] quoted = Array.ConvertAll(arguments, new Converter<string, string>(Quote));
+    string listing = Read(folder, "psfilter");
+    if (listing != null && arguments.Length > 0 && arguments[0] == "ps") {
+      string[] kept = new string[arguments.Length + 1];
+      kept[0] = "ps";
+      kept[1] = "--filter";
+      kept[2] = listing;
+      Array.Copy(arguments, 1, kept, 3, arguments.Length - 1);
+      quoted = Array.ConvertAll(kept, new Converter<string, string>(Quote));
+    }
     string joined = string.Join(" ", quoted);
     long now = (long) (DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds;
     for (int attempt = 0; attempt < 10; attempt++) {
@@ -93,7 +102,7 @@ static class StandIn {
 `;
 
 /** The names of the files that steer the stand-in. */
-const STEERING = ['delay', 'host', 'config'];
+const STEERING = ['delay', 'host', 'config', 'psfilter'];
 
 /** A call the stand-in recorded: when it came (milliseconds since the epoch) and its arguments, as one line. */
 export interface RecordedCall {

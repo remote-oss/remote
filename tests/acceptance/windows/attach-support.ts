@@ -8,6 +8,10 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {
+  dockerExeStandIn,
+  type DockerExeStandIn,
+} from './docker-exe-stand-in.ts';
+import {
   containersLog,
   containersLogSince,
   runLabelArguments,
@@ -35,8 +39,24 @@ const execFileAsync = promisify(execFile);
 /** The label every container of these rows carries, so that a listing sees these alone. */
 const GROUP = 'remote-oss.c162';
 
+/** The stand-ins compiled so far, by name: a stand-in the editor has started cannot be compiled over. */
+const standIns = new Map<string, DockerExeStandIn>();
+
+/** The same for a Windows client, where node cannot spawn a shell script: the compiled stand-in, steered to list the group only. */
+function windowsListingOnly(name: string, group: string): string {
+  const standIn =
+    standIns.get(name) ??
+    dockerExeStandIn(path.join(variable('HARNESS_RUN_FOLDER'), name));
+  standIns.set(name, standIn);
+  standIn.steer({psfilter: `label=${GROUP}=${group}`});
+  return standIn.program;
+}
+
 /** A program for the Docker setting that lists the running containers of the group `group` and nothing else. */
 export function listingOnly(name: string, group: string): string {
+  if (process.platform === 'win32') {
+    return windowsListingOnly(name, group);
+  }
   return dockerWrapper(
     name,
     `if [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
