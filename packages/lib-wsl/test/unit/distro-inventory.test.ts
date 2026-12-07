@@ -97,6 +97,27 @@ describe('D2: the presence of WSL', () => {
     );
   });
 
+  it('F-6101 (D2): the inbox wsl.exe of a machine whose WSL was uninstalled exits 50 and prints its text in UTF-16 without a mark: absent by the status alone, and the same text with status 0 changes nothing', async () => {
+    const stub = Buffer.from(
+      "The Windows Subsystem for Linux is not installed. You can install by running 'wsl.exe --install'.\r\n\r\nFor more information please visit https://aka.ms/wslinstall\r\n",
+      'utf16le',
+    );
+    const uninstalled = inventoryOver({
+      status: {kind: 'exits', stdout: stub, status: 50},
+    });
+    const speaking = inventoryOver({
+      status: {kind: 'exits', stdout: stub, status: 0},
+    });
+    deepStrictEqual(
+      [
+        await uninstalled.inventory.presence(NEVER),
+        verbsOf(uninstalled.fake),
+        (await speaking.inventory.presence(NEVER)).kind,
+      ],
+      [{kind: 'absent'}, ['--status'], 'present'],
+    );
+  });
+
   it('F-6101 (D2): a --status that cannot be started is absent', async () => {
     const {inventory} = inventoryOver({
       status: {

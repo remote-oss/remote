@@ -84,8 +84,8 @@ Issue: #765. Remote - Containers release 1, slice 1, item (6) (D-87; the user's 
 - **A new group, `TREE_FUNCTIONS`** (in `posix-script.ts`), with two functions:
   - `ensure_install_link`: R5's cases, reporting `server.installLink`. A failing `ln`, `rm` or `mkdir -p "$DATA_DIR/bin"`
     calls `write_failed_leave "$INSTALL_DIR" "<the command's error text>"`, the existing `CreateInstallDirFailed` path.
-  - `install_tree`: R3 and R4, using the existing `unpack_into`. A failed unpack leaves the `_` sibling, and runs
-    `leave UnpackFailed`.
+  - `install_tree`: R3 and R4, using the existing `unpack_into`. A failed unpack removes its own `_` sibling and the
+    unpack's `.stage.<pid>` beside it (#4094), and runs `leave UnpackFailed`.
 - **`PROBE_BODY`:** when `INSTALL_TREE` is set, it reports `server.treeComplete` `yes` when
   `[ -x "$INSTALL_TREE/$LAUNCHER" ]`, else `no`. Without it, it reports nothing new.
 - **`INSTALL_BODY`:** when `INSTALL_TREE` is set, it takes a branch that does, in order:
