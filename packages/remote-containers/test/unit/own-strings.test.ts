@@ -24,6 +24,13 @@ describe('the strings of our own (card containers-08)', () => {
     );
   });
 
+  it('F-0604 BR-15: the progress of the pod listing is titled Listing pods…, with the one ellipsis character', () => {
+    deepStrictEqual(
+      ownText('listingPods', [], template => template),
+      'Listing pods\u2026',
+    );
+  });
+
   it('F-0503 BR-14(e): an id this table lacks throws', () => {
     throws(
       () => ownText('S999', [], template => template),

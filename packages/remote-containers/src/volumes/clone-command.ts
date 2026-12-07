@@ -235,11 +235,13 @@ export async function cloneInUniqueVolume(
 
 /**
  * Clones the repository an "Open in Dev Containers" link names, up to the reload. The engine and the repository are
- * checked before the confirmation, so a link that can't be cloned shows S052 alone; nothing is picked or recorded.
+ * checked before the confirmation, so a link that can't be cloned shows S052 alone; nothing is picked or recorded. A
+ * link that names its repository more than once stops after the confirmation, with one line logged and nothing opened.
  */
 export async function cloneFromLink(
   ports: CloneCommandPorts,
   link: string,
+  repeated: boolean,
   cancellation: AbortSignal,
 ): Promise<void> {
   if (!(await ports.engineReady())) {
@@ -247,6 +249,12 @@ export async function cloneFromLink(
   }
   const source = await reachableSource(ports, link, 'link', cancellation);
   if (source === undefined || !(await cloneConsented(ports.trust))) {
+    return;
+  }
+  if (repeated) {
+    ports.logger.info(
+      'the link names its repository more than once; nothing is opened',
+    );
     return;
   }
   await ports.reload(volumeWindowUriOf(await targetOfClone(ports, source)));

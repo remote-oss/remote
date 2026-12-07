@@ -15,6 +15,7 @@ import {
   nextEmptyWindow,
   openEmptyWindows,
   openLink,
+  waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {
@@ -26,9 +27,11 @@ import {
 import {
   answerDialog,
   dialogOf,
+  editorTabs,
   notifications,
   pressEscape,
   quickPickOf,
+  typeInFocus,
   waitForDialog,
 } from '../windows/renderer.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
@@ -54,6 +57,25 @@ const CLONE_WARNING =
 
 /** How long a row waits to see that nothing appears. */
 const QUIET_MILLISECONDS = 5_000;
+
+/** The link's text with its query's `=`, `&`, `:` and `/` percent-encoded, as the editor's own `toString` gives it. */
+function encodedQueryOf(text: string): string {
+  const mark = text.indexOf('?');
+  return mark < 0
+    ? text
+    : `${text.slice(0, mark + 1)}${text
+        .slice(mark + 1)
+        .replace(/=/g, '%3D')
+        .replace(/&/g, '%26')
+        .replace(/:/g, '%3A')
+        .replace(/\//g, '%2F')}`;
+}
+
+/** What names a window as the editor shows it: its remote, its authority and its folders, which a connect or a reload changes. */
+async function identityOf(name: string): Promise<string[]> {
+  const {remoteName, remoteAuthority, folders} = await windowState(name);
+  return [String(remoteName), String(remoteAuthority), ...folders];
+}
 
 /** Opens `<scheme>://<extension><rest>` from the local window and accepts the editor's question; gives the link's text. */
 async function openAccepted(rest: string): Promise<string> {
@@ -179,11 +201,13 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
     );
   });
 
-  it('F-0706 AC-2, AC-3 (c154-missing): no url, an empty one and a URL key all show S178 with the link’s scheme, authority, path and query, and OK only', async () => {
+  it('F-0706 AC-2, AC-3 (c154-missing): no url, an empty one (alone or beside another key), a URL key and a query whose colon and slash must be encoded all show S178 with the link’s scheme, authority, path and query, and OK only', async () => {
     const seen = [];
     for (const rest of [
       '/cloneInVolume',
       '/cloneInVolume?url=',
+      '/cloneInVolume?url=&x=1',
+      '/cloneInVolume?x=a:b/c',
       `/cloneInVolume?URL=${encodeURIComponent(REPOSITORY)}`,
     ]) {
       const text = await openAccepted(rest);
@@ -191,7 +215,7 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
       await answerDialog('local', 'OK');
       seen.push({
         shown,
-        expected: `Failed to handle the URI '${text.replace(/=/g, '%3D')}' expected a 'url' query parameter.`,
+        expected: `Failed to handle the URI '${encodedQueryOf(text)}' expected a 'url' query parameter.`,
       });
     }
     deepStrictEqual(
@@ -200,19 +224,78 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
         shown.details === expected,
         shown.buttons,
       ]),
-      Array(3).fill(['', true, ['OK']]),
+      Array(5).fill(['', true, ['OK']]),
     );
   });
 
-  it('F-0706 AC-15 (c154-first-url): a duplicated url uses the first value, not the S178 failure: here a value the clone refuses, which shows F-0701’s S052 with it', async () => {
-    const link = `/cloneInVolume?url=${encodeURIComponent('ftp://example.com/r')}&url=${encodeURIComponent(REPOSITORY)}`;
-    await openAccepted(link);
+  it('F-0706 AC-15 (c154-repeated-url): a url given twice, both reachable and in either order, shows the clone warning if it was not accepted, and then nothing: no connect, no volume, no container for 40 s, and S178 never shows', async () => {
+    const orders = [
+      [REPOSITORY, `${REPOSITORY}.git`],
+      [`${REPOSITORY}.git`, REPOSITORY],
+    ];
+    const seen = [];
+    for (const [first, second] of orders) {
+      await removeClone(REPOSITORY);
+      const identity = await identityOf('local');
+      await openAccepted(
+        `/cloneInVolume?url=${encodeURIComponent(String(first))}&url=${encodeURIComponent(String(second))}`,
+      );
+      const shown = await waitForDialog('local', 30_000).catch(() => undefined);
+      const warned = shown?.message === CLONE_WARNING;
+      if (warned) {
+        await answerDialog('local', 'Got It');
+      }
+      const quiet = {
+        dialogs: [] as string[],
+        connecting: false,
+        titleChanged: false,
+      };
+      for (let sample = 0; sample < 8; sample += 1) {
+        await new Promise(resolve => setTimeout(resolve, 5_000));
+        const dialog = await dialogOf('local').catch(() => undefined);
+        if (dialog !== undefined) {
+          quiet.dialogs.push(
+            dialog.details === '' ? dialog.message : dialog.details,
+          );
+        }
+        quiet.connecting ||= (await notifications('local')).some(note =>
+          note.includes('Connecting to Dev Container'),
+        );
+        quiet.titleChanged ||=
+          JSON.stringify(await identityOf('local')) !==
+          JSON.stringify(identity);
+      }
+      seen.push({
+        onlyTheWarning: shown === undefined || warned,
+        ...quiet,
+        volumes: await clonedVolumes(REPOSITORY),
+        containers: await containersWith(`vsch.local.repository=${REPOSITORY}`),
+      });
+    }
+    deepStrictEqual(
+      seen,
+      Array(2).fill({
+        onlyTheWarning: true,
+        dialogs: [],
+        connecting: false,
+        titleChanged: false,
+        volumes: [],
+        containers: [],
+      }),
+    );
+  });
+
+  it('F-0706 AC-15 (c154-repeated-unreachable): 7.E1, a url given twice with unreachable values shows S052 naming the first, with OK only, and no warning', async () => {
+    await openAccepted(
+      `/cloneInVolume?url=${encodeURIComponent('https://no-such-host-c154.invalid/a')}&url=${encodeURIComponent('https://no-such-host-c154.invalid/b')}`,
+    );
     const shown = await waitForDialog('local', 60_000);
     await answerDialog('local', 'OK');
     deepStrictEqual(
       {details: shown.details, buttons: shown.buttons},
       {
-        details: "Cannot access the repository 'ftp://example.com/r'.",
+        details:
+          "Cannot access the repository 'https://no-such-host-c154.invalid/a'.",
         buttons: ['OK'],
       },
     );
@@ -370,6 +453,82 @@ describe('the "Open in Dev Containers" link (card containers-154)', function () 
     } finally {
       await closeWindow(FOLDER).catch(() => undefined);
       await removeClone(REPOSITORY);
+    }
+  });
+
+  it('F-0706 AC-23 (c154-save-prompt): a second repository’s link in a window cloned from a link, with an unsaved edit, gets core’s save prompt with no clone warning in front; Escape changes nothing', async () => {
+    const OTHER = 'https://github.com/microsoft/vscode-remote-try-python';
+    await removeClone(REPOSITORY);
+    try {
+      await cloneByLink(REPOSITORY);
+      await inWindow(FOLDER, 'acceptance.agent.openFile', 'README.md');
+      await waitFor(
+        'README.md in an editor',
+        async () =>
+          (await editorTabs(FOLDER)).some(editorTab =>
+            editorTab.label.includes('README'),
+          ),
+        30_000,
+      );
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      await typeInFocus(FOLDER, 'x');
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      await waitFor(
+        'the edit to show as unsaved',
+        async () =>
+          (await editorTabs(FOLDER)).some(editorTab => editorTab.dirty),
+        15_000,
+      );
+      const identity = await identityOf(FOLDER);
+      const windows = openEmptyWindows();
+      const container = await runningClone();
+      await openLink(
+        FOLDER,
+        `{scheme}://${AUTHORITY}/cloneInVolume?url=${encodeURIComponent(OTHER)}`,
+      );
+      await waitForDialog(FOLDER);
+      await answerDialog(FOLDER, 'Open');
+      const prompt = await waitForDialog(FOLDER, 60_000);
+      await pressEscape(FOLDER);
+      await new Promise(resolve => setTimeout(resolve, QUIET_MILLISECONDS));
+      deepStrictEqual(
+        {
+          prompt: {
+            message: prompt.message,
+            details: prompt.details,
+            buttons: prompt.buttons,
+          },
+          dialog: await dialogOf(FOLDER).catch(() => undefined),
+          identity: await identityOf(FOLDER),
+          dirty: (await editorTabs(FOLDER)).some(editorTab => editorTab.dirty),
+          emptyWindows: openEmptyWindows(),
+          container: await runningClone(),
+          second: await containersWith(`vsch.local.repository=${OTHER}`),
+        },
+        {
+          prompt: {
+            message: 'Do you want to save the changes you made to README.md?',
+            details: "Your changes will be lost if you don't save them.",
+            buttons: coreButtons(
+              ["Don't Save", 'Cancel', 'Save'],
+              process.platform,
+            ),
+          },
+          dialog: undefined,
+          identity,
+          dirty: true,
+          emptyWindows: windows,
+          container,
+          second: [],
+        },
+      );
+    } finally {
+      await pressEscape(FOLDER).catch(() => undefined);
+      await closeWindow(FOLDER).catch(() => undefined);
+      await removeClone(REPOSITORY);
+      await removeClone(
+        'https://github.com/microsoft/vscode-remote-try-python',
+      );
     }
   });
 });

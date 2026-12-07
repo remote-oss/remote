@@ -172,9 +172,13 @@ take_lock_or_finish() {
     0) ;;
     1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;
     *)
-      fact server.lockPath "$LOCK_CANDIDATE"
-      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
-      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then
+        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy
+      else
+        fact server.lockPath "$LOCK_CANDIDATE"
+        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
+        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      fi
       ;;
   esac
 }
@@ -233,12 +237,27 @@ leave() {
 }
 archive_checked() {
   [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
-  [ -n "$ARCHIVE_SHA256" ] || return 1
-  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]
+  [ -n "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
 }
 seal_tree() {
-  chown -R -h "$(id -u):$(id -g)" "$1" || return 1
-  find "$1" ! -type l -exec chmod go-w,a+rX {} + || return 1
+  chown -R -h "$(id -u):$(id -g)" "$1" 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  rm -f "$1/.unpack-seal-err"
 }
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
@@ -266,14 +285,14 @@ ensure_install_link() {
 }
 fill_tree_staging() {
   unpack_into "$1" "$TREE_STAGING" || return 1
-  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  [ -x "$TREE_STAGING/$LAUNCHER" ] || { unpack_step launcherMissing; return 1; }
   [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"
 }
 install_tree() {
   TREE_SUFFIX=$STAGING_SUFFIX
   TREE_TRIES=1
   until mkdir "${INSTALL_TREE}_$TREE_SUFFIX" 2>/dev/null; do
-    [ "$TREE_TRIES" -lt 100 ] || return 1
+    [ "$TREE_TRIES" -lt 100 ] || { unpack_step sibling; return 1; }
     TREE_TRIES=$((TREE_TRIES + 1))
     TREE_SUFFIX=$((TREE_SUFFIX + 1))
   done
@@ -288,6 +307,7 @@ install_tree() {
   fi
   mv "$TREE_STAGING" "$INSTALL_TREE" || {
     rm -rf "$TREE_STAGING"
+    unpack_step rename
     [ -x "$INSTALL_TREE/$LAUNCHER" ]
     return
   }

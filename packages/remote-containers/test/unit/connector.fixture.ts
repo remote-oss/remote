@@ -20,6 +20,7 @@ import {
   type ContainerConnector,
   type ContainerConnectorDependencies,
   type VolumeConnectDependencies,
+  type SshConnectDependencies,
   type WslConnectDependencies,
   containerConnectorOf,
   noEngineProgramOf,
@@ -459,6 +460,11 @@ export function sceneOf(
     apple?: EngineHost;
     /** The WSL engine hosts, made over the scene's own CLI bridge. */
     wslHosts?: (bridge: CliBridge) => WslConnectDependencies;
+    /** The SSH side, made over the scene's own engine and CLI bridge. */
+    sshHosts?: (
+      engine: EngineHost,
+      bridge: CliBridge,
+    ) => SshConnectDependencies;
     clientPlatform?: string;
   } = {},
 ): Scene {
@@ -855,6 +861,9 @@ export function sceneOf(
     ...(options.wslHosts === undefined
       ? {}
       : {wslHosts: options.wslHosts(bridge)}),
+    ...(options.sshHosts === undefined
+      ? {}
+      : {sshHosts: options.sshHosts(engine, bridge)}),
     windowRoot: () => scene.windowRoot,
     pathExists: place =>
       Promise.resolve(
@@ -878,7 +887,9 @@ export function sceneOf(
       return `connection-${String(connections)}`;
     },
     engineFor: file => {
-      scene.engineFiles.push(file);
+      if (file !== 'sh') {
+        scene.engineFiles.push(file);
+      }
       return engine;
     },
     cliFor: environment => {

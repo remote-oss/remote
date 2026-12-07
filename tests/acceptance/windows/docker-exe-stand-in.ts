@@ -13,7 +13,8 @@ import path from 'node:path';
  * the other platforms' rows write (an extensionless script gives ENOENT, a `.cmd` gives EINVAL). It records each call
  * with the time it came, and is steered by files next to it: `delay` holds seconds to wait before the call goes on,
  * `host` the DOCKER_HOST the real docker gets (a named pipe that does not exist makes every call fail as a stopped
- * engine's would), and `real` the path of the real docker.exe. It is compiled with the C# compiler every Windows
+ * engine's would), `config` the DOCKER_CONFIG it gets, a file `broken` the same unreachable DOCKER_HOST for a call that names no
+ * DOCKER_CONTEXT, and `real` the path of the real docker.exe. It is compiled with the C# compiler every Windows
  * machine has, so the harness needs no other tool.
  */
 
@@ -76,6 +77,13 @@ static class StandIn {
     if (host != null) {
       start.EnvironmentVariables["DOCKER_HOST"] = host;
     }
+    string config = Read(folder, "config");
+    if (config != null) {
+      start.EnvironmentVariables["DOCKER_CONFIG"] = config;
+    }
+    if (File.Exists(Path.Combine(folder, "broken")) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_CONTEXT"))) {
+      start.EnvironmentVariables["DOCKER_HOST"] = "npipe:////./pipe/remote-oss-no-daemon";
+    }
     using (Process child = Process.Start(start)) {
       child.WaitForExit();
       return child.ExitCode;
@@ -85,7 +93,7 @@ static class StandIn {
 `;
 
 /** The names of the files that steer the stand-in. */
-const STEERING = ['delay', 'host'];
+const STEERING = ['delay', 'host', 'config'];
 
 /** A call the stand-in recorded: when it came (milliseconds since the epoch) and its arguments, as one line. */
 export interface RecordedCall {
