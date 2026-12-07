@@ -1,12 +1,12 @@
 /**
  * @fileoverview The spawns of the dev container CLI on Windows. The CLI starts every program it runs, `docker`, Compose,
  * `git` and the host's lifecycle commands, in the workspace folder, and Win32 cannot start a process in a folder that has
- * a segment ending in a dot or a space: the spawn fails with ENOENT on the program. The preload moves such a spawn out
- * of the folder, keeping what the program takes of the folder.
+ * a segment ending in a dot or a space, or a path longer than 258 characters: the spawn fails with ENOENT on the program.
+ * The preload moves such a spawn out of the folder, keeping what the program takes of the folder.
  */
 
 import path from 'node:path';
-import {spawnDirectoryOf} from 'lib-host';
+import {hasTrimmedSegment, spawnDirectoryOf} from 'lib-host';
 
 /** A spawn as the wrapper passes it on: its program, its arguments and its working directory. */
 export interface MovedSpawn {
@@ -52,8 +52,10 @@ function runsCompose(spawned: MovedSpawn): boolean {
 
 /**
  * The spawn the CLI asked for, moved out of a working directory Win32 can't represent: on win32, a `cwd` with a segment
- * that ends in a dot or a space runs from `temporary`. A git call finds no repository there (its search ends at
- * `temporary`, by `GIT_CEILING_DIRECTORIES`), and a relative Compose file becomes absolute against the folder. Any other spawn, and every spawn off win32, is unchanged.
+ * that ends in a dot or a space, or longer than Win32 starts a process in, runs from `temporary`. A git call for a
+ * trimmed folder finds no repository there (its search ends at `temporary`, by `GIT_CEILING_DIRECTORIES`); one for a
+ * folder that is only too long keeps `-C <folder>`, which git reads as a missing folder, never another. A relative
+ * Compose file becomes absolute against the folder. Any other spawn, and every spawn off win32, is unchanged.
  */
 export function movedSpawn(
   spawned: MovedSpawn,
@@ -65,10 +67,17 @@ export function movedSpawn(
   if (directory.cwd === undefined) {
     return spawned;
   }
-  if (
+  const git =
     programOf(spawned.command) === 'git' &&
-    !spawned.programArguments.includes('-C')
-  ) {
+    !spawned.programArguments.includes('-C');
+  if (git && !hasTrimmedSegment(folder)) {
+    return {
+      ...spawned,
+      programArguments: ['-C', folder, ...spawned.programArguments],
+      cwd: directory.cwd,
+    };
+  }
+  if (git) {
     // Git trims a dot that ends the folder too, whatever the form of `-C`, and could answer for a sibling folder: the call
     // runs from the temporary folder, where the ceiling ends its search, so it finds no repository and never another.
     return {
