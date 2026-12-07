@@ -64,23 +64,26 @@ if (noEngine !== undefined && noEngine !== '') {
   let announced = false;
   // A spawn whose working directory Win32 can't represent runs from the temporary folder, and the first one says so.
   const moving = ((command: string, ...rest: unknown[]) => {
-    const [args, options] = Array.isArray(rest[0])
+    const [programArguments, options] = Array.isArray(rest[0])
       ? [rest[0] as string[], rest[1]]
       : [[], rest[0]];
-    const current =
-      (options as {cwd?: unknown} | undefined)?.cwd ?? process.cwd();
-    const moved =
-      typeof current === 'string'
-        ? movedSpawn({command, args, cwd: current}, process.platform, tmpdir())
-        : undefined;
-    if (moved?.cwd === undefined || moved.cwd === current) {
+    const spawned = {
+      command,
+      programArguments,
+      cwd: (options as {cwd?: string} | undefined)?.cwd ?? process.cwd(),
+    };
+    const moved = movedSpawn(spawned, process.platform, tmpdir());
+    if (moved === spawned) {
       return (spawn as (...all: unknown[]) => unknown)(command, ...rest);
     }
     if (!announced) {
       announced = true;
-      process.stderr.write(`${movedCwdLine(String(current), moved.cwd)}\n`);
+      process.stderr.write(`${movedCwdLine(spawned.cwd, String(moved.cwd))}\n`);
     }
-    return spawn(command, moved.args, {...(options as object), cwd: moved.cwd});
+    return spawn(command, moved.programArguments, {
+      ...(options as object),
+      cwd: moved.cwd,
+    });
   }) as typeof childProcess.spawn;
   childProcess.spawn = moving;
 }

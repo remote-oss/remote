@@ -9,13 +9,13 @@ import {
 
 const DOTTED = 'C:\\w\\f412end.';
 
-/** The spawn of `command` with `args` in `cwd`, as the CLI asks for it. */
+/** The spawn of `command` with `programArguments` in `cwd`, as the CLI asks for it. */
 function spawnOf(
   command: string,
-  args: string[],
+  programArguments: string[],
   cwd: string = DOTTED,
 ): MovedSpawn {
-  return {command, args, cwd};
+  return {command, programArguments, cwd};
 }
 
 describe('the spawns of the CLI on Windows (card #4617)', () => {
@@ -54,7 +54,7 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
   it('#4617: a spawn with no working directory keeps its spawn as it is', () => {
     const spawned: MovedSpawn = {
       command: 'docker',
-      args: ['ps'],
+      programArguments: ['ps'],
       cwd: undefined,
     };
     deepStrictEqual(movedSpawn(spawned, 'win32', 'T'), spawned);
@@ -69,14 +69,15 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
         ]),
         'win32',
         'T',
-      ).args,
+      ).programArguments,
       ['-C', DOTTED, 'rev-parse', '--show-cdup'],
     );
   });
 
   it('#4617: a git call that already has -C keeps its arguments', () => {
     deepStrictEqual(
-      movedSpawn(spawnOf('GIT.EXE', ['-C', 'X', 'status']), 'win32', 'T').args,
+      movedSpawn(spawnOf('GIT.EXE', ['-C', 'X', 'status']), 'win32', 'T')
+        .programArguments,
       ['-C', 'X', 'status'],
     );
   });
@@ -87,7 +88,7 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
         spawnOf('docker', ['compose', '-f', 'a.yml', 'up']),
         'win32',
         'T',
-      ).args,
+      ).programArguments,
       ['compose', '-f', 'C:\\w\\f412end.\\a.yml', 'up'],
     );
   });
@@ -98,7 +99,7 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
         spawnOf('docker-compose.exe', ['--file', 'b.yml']),
         'win32',
         'T',
-      ).args,
+      ).programArguments,
       ['--file', 'C:\\w\\f412end.\\b.yml'],
     );
   });
@@ -109,7 +110,7 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
         spawnOf('docker', ['compose', '-f', 'D:\\c.yml']),
         'win32',
         'T',
-      ).args,
+      ).programArguments,
       ['compose', '-f', 'D:\\c.yml'],
     );
   });
@@ -121,7 +122,11 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
         'win32',
         'T',
       ),
-      {command: 'docker', args: ['build', '-f', 'Dockerfile', '.'], cwd: 'T'},
+      {
+        command: 'docker',
+        programArguments: ['build', '-f', 'Dockerfile', '.'],
+        cwd: 'T',
+      },
     );
   });
 

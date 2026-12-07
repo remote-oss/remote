@@ -11,7 +11,7 @@ import {spawnDirectoryOf} from 'lib-host';
 /** A spawn as the wrapper passes it on: its program, its arguments and its working directory. */
 export interface MovedSpawn {
   command: string;
-  args: string[];
+  programArguments: string[];
   cwd: string | undefined;
 }
 
@@ -26,10 +26,13 @@ function programOf(command: string): string {
     .replace(/\.exe$/u, '');
 }
 
-/** `args` with each value of a Compose file option made absolute against `folder`. */
-function absoluteComposeFiles(args: string[], folder: string): string[] {
-  return args.map((value, index) =>
-    ['-f', '--file'].includes(args[index - 1] ?? '') &&
+/** `programArguments` with each value of a Compose file option made absolute against `folder`. */
+function absoluteComposeFiles(
+  programArguments: string[],
+  folder: string,
+): string[] {
+  return programArguments.map((value, index) =>
+    ['-f', '--file'].includes(programArguments[index - 1] ?? '') &&
     !path.win32.isAbsolute(value)
       ? path.win32.resolve(folder, value)
       : value,
@@ -41,7 +44,7 @@ function runsCompose(spawned: MovedSpawn): boolean {
   const program = programOf(spawned.command);
   return (
     program === 'docker-compose' ||
-    (program === 'docker' && spawned.args[0] === 'compose')
+    (program === 'docker' && spawned.programArguments[0] === 'compose')
   );
 }
 
@@ -60,17 +63,20 @@ export function movedSpawn(
   if (directory.cwd === undefined) {
     return spawned;
   }
-  if (programOf(spawned.command) === 'git' && !spawned.args.includes('-C')) {
+  if (
+    programOf(spawned.command) === 'git' &&
+    !spawned.programArguments.includes('-C')
+  ) {
     return {
       ...spawned,
-      args: ['-C', folder, ...spawned.args],
+      programArguments: ['-C', folder, ...spawned.programArguments],
       cwd: directory.cwd,
     };
   }
   if (runsCompose(spawned)) {
     return {
       ...spawned,
-      args: absoluteComposeFiles(spawned.args, folder),
+      programArguments: absoluteComposeFiles(spawned.programArguments, folder),
       cwd: directory.cwd,
     };
   }
