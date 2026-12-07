@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -15,6 +15,8 @@ import {
   startInWindow,
   variable,
   waitFor,
+  windowEvents,
+  windowFolderOf,
 } from '../windows/harness.ts';
 import {
   acceptQuickPick,
@@ -983,7 +985,36 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     try {
       const mark = containersLog().length;
       const name = await openFolderWindow(folder);
-      await reopenStarted(name);
+      try {
+        await reopenStarted(name);
+      } catch (error) {
+        const events = windowEvents(name);
+        const logFolder = events
+          .filter(each => each.event === 'activated')
+          .at(-1)?.logFolder;
+        const windowFolder =
+          logFolder === undefined ? undefined : windowFolderOf(logFolder);
+        const tail = (file: string | undefined) =>
+          file === undefined || !existsSync(file)
+            ? [`(no file ${String(file)})`]
+            : readFileSync(file, 'utf8').split('\n').slice(-80);
+        console.log(
+          [
+            `c77-diag: folder length ${String(folder.length)}: ${folder}`,
+            `c77-diag: events ${JSON.stringify(events.map(each => [each.event, each.time]))}`,
+            `c77-diag: logFolder ${String(logFolder)}`,
+            '--- c77-diag renderer.log',
+            ...tail(windowFolder && path.join(windowFolder, 'renderer.log')),
+            '--- c77-diag exthost.log',
+            ...tail(logFolder && path.join(path.dirname(logFolder), 'exthost.log')),
+            '--- c77-diag main.log',
+            ...tail(windowFolder && path.join(path.dirname(windowFolder), 'main.log')),
+            '--- c77-diag Dev Containers log',
+            ...containersLogSince(mark).slice(-40),
+          ].join('\n'),
+        );
+        throw error;
+      }
       const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       const lines = containersLogSince(mark);
       deepStrictEqual(
