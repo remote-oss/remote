@@ -3,7 +3,7 @@
  * global state, which belongs to the profile and is never synced.
  */
 
-import type {AcceptanceStore} from 'lib-server';
+import type {AcceptanceStore} from './licence-gate.ts';
 
 /** The part of the editor's state memento the record uses. */
 export interface AcceptanceState {

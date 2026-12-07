@@ -8,12 +8,14 @@ environment:
   ENCODE_VSCODE     the VS Code executable (default /usr/share/code/code)
   LAB_HOME          HOME for VS Code (a fresh one per run); LAB_DOCKER_SOCK: the run's private daemon socket, shown to
                     VS Code as /run/docker.sock (bubblewrap); LAB_PASSENV: names of extra variables to pass
+A link the window opens goes to <slot>/opened-urls.log through shims/xdg-open (url_handler), never to a browser.
 VS Code runs with a clean environment in its own process group; `stop` ends the group. Whether the window is up is
 judged by the caller through the lab driver (`lab state`), never here.
 """
 import json, os, re, shutil, signal, subprocess, sys, time
 
 IDENTITY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "encode", "identity.yaml")
+URL_SHIM = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "shims", "xdg-open")
 EXTENSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\.[A-Za-z0-9][A-Za-z0-9-]*")
 
 
@@ -37,6 +39,37 @@ def editor_args(code, slot_dir, slot, folders, extension_id):
             f"--remote-debugging-port={9222 + slot}", "--remote-allow-origins=*", "--password-store=basic",
             *([f"--enable-proposed-api={extension_id}"] if extension_id else []),
             "--new-window", *[os.path.abspath(f) for f in folders]]
+
+
+def url_handler(env, slot_dir):
+    """Makes the runner's recording shim (shims/xdg-open) the window's URL handler: first on its PATH, its BROWSER, and
+    the default handler for http, https and html in its own XDG folders (GIO reads mimeapps.list, never PATH), so a
+    link the window opens goes to the slot's opened-urls.log and no browser starts. Nothing is written outside the
+    slot: its XDG config folder is always <slot>/xdg-config, and an XDG_CONFIG_HOME passed through (LAB_PASSENV) that
+    names any other folder is refused (ValueError) before anything is written, so a caller's own mimeapps.list is never
+    touched. Records the handler the window got in <slot>/url-handler.json, which a link prompt's answer checks."""
+    data, config = os.path.join(slot_dir, "xdg-data"), os.path.join(slot_dir, "xdg-config")
+    passed = env.get("XDG_CONFIG_HOME")
+    if passed and os.path.realpath(passed) != os.path.realpath(config):
+        raise ValueError(f"XDG_CONFIG_HOME={passed} is passed to the window, but its URL handler is set in the slot's own "
+                         f"XDG config folder ({config}) and nowhere else: pass no XDG_CONFIG_HOME")
+    os.makedirs(os.path.join(data, "applications"), exist_ok=True)
+    os.makedirs(config, mode=0o700, exist_ok=True)
+    with open(os.path.join(data, "applications", "lab-url.desktop"), "w", encoding="utf-8") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Lab URL log (opens nothing)\nNoDisplay=true\n"
+                f"Exec={URL_SHIM} %u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n")
+    kinds = ("x-scheme-handler/http", "x-scheme-handler/https", "text/html")
+    with open(os.path.join(config, "mimeapps.list"), "w", encoding="utf-8") as f:
+        f.write("[Default Applications]\n" + "".join(f"{k}=lab-url.desktop\n" for k in kinds)
+                + "[Added Associations]\n" + "".join(f"{k}=lab-url.desktop;\n" for k in kinds))
+    env.update(PATH=os.path.dirname(URL_SHIM) + ":" + env.get("PATH", "/usr/bin:/bin"), BROWSER=URL_SHIM,
+               LAB_URL_LOG=os.path.join(slot_dir, "opened-urls.log"), XDG_CONFIG_HOME=config,
+               XDG_DATA_DIRS=data + ":" + (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"))
+    got = {"xdg-open": shutil.which("xdg-open", path=env["PATH"]), "BROWSER": env["BROWSER"], "default": URL_SHIM,
+           "log": env["LAB_URL_LOG"]}
+    with open(os.path.join(slot_dir, "url-handler.json"), "w", encoding="utf-8") as f:
+        json.dump(got, f)
+    return got
 
 
 if __name__ == "__main__":
@@ -127,6 +160,10 @@ def start(folders):
     for v in (os.environ.get("LAB_PASSENV") or "").split():
         if v in os.environ:
             env[v] = os.environ[v]
+    try:
+        url_handler(env, L)   # last, so nothing passed overrides it: first on PATH, before any ENCODE_SHIMS_DIR
+    except ValueError as e:
+        sys.exit(f"lab-code: {e}")
     code = os.environ.get("ENCODE_VSCODE") or "/usr/share/code/code"
     cmd = launcher + editor_args(code, L, slot, folders, reimplementation_id())
     log = open(os.path.join(L, "launcher.log"), "a")

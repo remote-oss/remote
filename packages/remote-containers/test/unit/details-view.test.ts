@@ -460,8 +460,24 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
+  it('F-0903 AC-19 (c165-shown-registered): the view that waits for core says nothing is shown before it is registered, and which container it shows once it is', async () => {
+    const scene = sceneOf();
+    scene.commands = [];
+    const view = showDetailsWhenRegistered(portsOf(scene));
+    await settled();
+    const before = view.shownContainerId();
+    scene.commands = [`${views.detailsContainers}.focus`];
+    scene.timers[0]?.callback();
+    await settled();
+    await view.showContainer(OTHER, 'My App');
+    const after = view.shownContainerId();
+    view.dispose();
+    deepStrictEqual([before, after], [undefined, OTHER]);
+  });
+
   it("F-0903 AC-19 (c165-shown): the view says which container it shows: the window's own, then the chosen one, and none in a window that holds nothing", async () => {
     const held = sceneOf();
+    held.held = connectionOf(held);
     const {view: ownView} = await shown(held);
     const before = ownView.shownContainerId();
     await ownView.showContainer(OTHER, 'My App');
@@ -471,8 +487,15 @@ describe('the Details view (card containers-33)', () => {
     const {view: emptyView} = await shown(empty);
     deepStrictEqual(
       [before, chosen, emptyView.shownContainerId()],
-      [held.held?.containerId, OTHER, undefined],
+      [held.held.containerId, OTHER, undefined],
     );
+  });
+
+  it('F-0903 AC-19 (c165-shown-held): a window that holds a connection and has chosen nothing shows its own container, and the id says so', async () => {
+    const scene = sceneOf();
+    scene.held = connectionOf(scene);
+    const {view} = await shown(scene);
+    deepStrictEqual(view.shownContainerId(), scene.held.containerId);
   });
 
   it('F-0902 AC-28: Show Details again on the same row leaves the one tree, reads it again and focuses again', async () => {
