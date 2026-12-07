@@ -119,6 +119,10 @@ export function probeOutcome(
     return 'opened';
   }
   if (timedOut) {
+    // proof branch only (#4504, athena's condition on card #4495): what a probe the timeout killed wrote
+    console.error(
+      `proof-4504: a timed-out probe wrote ${JSON.stringify(output)}`,
+    );
     return output.includes(REFUSAL_TEXT) ? 'refused' : 'unknown';
   }
   return status === null ? 'unknown' : 'refused';
