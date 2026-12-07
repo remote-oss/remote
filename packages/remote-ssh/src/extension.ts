@@ -258,9 +258,13 @@ export async function activate(
         {location: vscode.ProgressLocation.Notification, title: 'c2488 proof'},
         () => opened,
       );
+      // The window progress paints its status-bar entry a moment after it starts and drops the entry when the
+      // task settles, so this task outlives the opening by two seconds: the rows' sampler reads the entry while
+      // the reporter opens.
       void vscode.window.withProgress(
         {location: vscode.ProgressLocation.Window, title: 'c2488 proof'},
-        () => opened,
+        () =>
+          opened.then(() => new Promise(resolve => setTimeout(resolve, 2000))),
       );
       return opened;
     },
