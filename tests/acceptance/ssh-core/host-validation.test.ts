@@ -53,6 +53,9 @@ function noticesSince(mark: number, window: string): Array<[string, string[]]> {
     .map(line => [line.question, line.buttons ?? []]);
 }
 
+/** Whether the next snapshot is the launch's first, which the proof empties as a page list that does not yet hold the local page would. */
+let firstSnapshot = true;
+
 /** Types `host` into the connect pick of a fresh window and waits until that window's failure dialog was shown. */
 async function reject(host: string): Promise<string> {
   const name = nextEmptyName();
@@ -60,7 +63,8 @@ async function reject(host: string): Promise<string> {
   // The new folder-less window carries the local window's `[]` title, and at the front of a launch no
   // page is remembered, so the page choice cannot tell the two apart; the page this open added is the
   // window's own, and the row remembers it by its address.
-  const pagesBefore = await pageAddresses();
+  const pagesBefore = firstSnapshot ? [] : await pageAddresses();
+  firstSnapshot = false;
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
   );
