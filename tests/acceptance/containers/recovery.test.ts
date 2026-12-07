@@ -261,21 +261,21 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   }
 
-  /** What the end of a Retry leaves of the container `created`: its live ports when connected, its state and the dialog when refused. */
+  /** What the end of a Retry leaves of the containers `held`: its live ports when connected, its state and the dialog when refused. */
   async function endOf(
-    created: readonly string[],
+    held: readonly string[],
     port: number,
     settled: 'connected' | DialogReading,
   ): Promise<Record<string, unknown>> {
     if (settled === 'connected') {
-      const {stdout} = await execFileAsync('docker', ['port', ...created]);
+      const {stdout} = await execFileAsync('docker', ['port', ...held]);
       return {appPortLive: stdout.includes(`:${String(port)}`)};
     }
     const {stdout} = await execFileAsync('docker', [
       'inspect',
       '--format',
       '{{.State.Status}}',
-      ...created,
+      ...held,
     ]);
     return {status: stdout.trim(), dialog: settled};
   }
@@ -350,7 +350,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       console.log(`p12b: the engine ${outcome}`);
       const objects = await devContainersOf(folder);
       const lines = containersLogSince(mark);
-      const ends = await endOf(created, port, settled);
+      const ends = await endOf(objects, port, settled);
       deepStrictEqual(
         {
           outcome,
