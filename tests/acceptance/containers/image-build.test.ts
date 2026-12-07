@@ -32,6 +32,8 @@ import {
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {pullsSince} from './resolve-support.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -60,6 +62,11 @@ async function repositoriesStarting(prefix: string): Promise<string[]> {
     .split('\n')
     .filter(each => each.startsWith(prefix))
     .sort();
+}
+
+/** The Dockerfile of a non-root image on the run's: a layer of its own holding `marker`, then the user. */
+function nonRootDockerfile(marker: string): string {
+  return `FROM ${base()}\nRUN echo ${marker} > /c52-marker\nUSER node\n`;
 }
 
 /** The layer digests of `imageTag`, in image order. */
@@ -215,6 +222,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     const folder = devContainerFolder('c52-image-only', {name: 'Image Only'});
     try {
       const mark = containersLog().length;
+      const since = Math.floor(Date.now() / 1000);
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const lines = containersLogSince(mark);
@@ -231,7 +239,9 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         {
           image,
           made,
-          pulled: lines.some(line => line.includes('Pulling from')),
+          pulled: cliReadsImageWithoutPull()
+            ? lines.some(line => line.includes('Pulling from'))
+            : (await pullsSince(since)).trim() !== '',
         },
         {image: base(), made: [], pulled: false},
         `the connect's log:\n${lines.join('\n')}`,
@@ -243,7 +253,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
 
   it('F-0412 AC-3, AC-7 (i3): a non-root image runs a -uid image built on it, and a built image keeps its unsuffixed tag beside the -uid one', async () => {
     const nonRoot = 'c52-nonroot:1';
-    await buildTag(nonRoot, `FROM ${base()}\nUSER node\n`);
+    await buildTag(nonRoot, nonRootDockerfile('one'));
     const imageFolder = devContainerFolder('c52-nonroot-image', {
       name: 'Non Root',
       image: nonRoot,
@@ -267,6 +277,9 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const uidTag = `${tagOf(imageFolder)}-uid`;
       const baseLayers = await layersOf(nonRoot);
       const uidLayers = await layersOf(uidTag);
+      const imageImages = await repositoriesStarting(
+        `vsc-${nameOf(imageFolder)}-`,
+      );
       await closeWindow(first);
       const second = await openFolderWindow(builtFolder);
       await reopenInContainer(second);
@@ -285,12 +298,14 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         [
           imageRun,
           baseLayers.every(layer => uidLayers.includes(layer)),
+          imageImages,
           builtRun,
           builtImages,
         ],
         [
           uidTag,
           true,
+          [uidTag],
           `${tagOf(builtFolder)}-uid`,
           [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
         ],

@@ -23,7 +23,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, userIdSyncs} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -101,9 +101,13 @@ async function syncMade(folder: string): Promise<boolean> {
 /** Removes the containers of `folder` and the images a row made. */
 async function cleanUp(folder: string): Promise<void> {
   await removeContainers(folder);
-  await execFileAsync('docker', ['image', 'rm', '-f', builtTag(folder)]).catch(
-    () => undefined,
-  );
+  await execFileAsync('docker', [
+    'image',
+    'rm',
+    '-f',
+    builtTag(folder),
+    `${builtTag(folder)}-uid`,
+  ]).catch(() => undefined);
 }
 
 describe('Dev Containers: the Dockerfile path and the lifecycle (card containers-15)', function () {
@@ -206,6 +210,40 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
       if (noted !== 'none') {
         await execFileAsync('docker', ['tag', noted, 'alpine:3.22']);
       }
+      await execFileAsync('docker', ['image', 'rm', '-f', 'gate-base:2']).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  it('F-0412 AC-43 (gate-row-2b-user): an image beside a Dockerfile build whose last user is not root runs the built tag’s -uid image where the CLI syncs the account to the host’s ids, and the built tag itself where it does not', async () => {
+    await buildBase();
+    const folder = devContainerFolder(
+      'gate-both-user',
+      buildConfiguration('Gate Both User', {image: 'alpine:3.22'}),
+    );
+    try {
+      writeDockerfile(folder, 'FROM gate-base:2\nUSER node\n');
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          image: await docker(
+            'inspect',
+            '-f',
+            '{{.Config.Image}}',
+            containerId,
+          ),
+          sync: await syncMade(folder),
+        },
+        userIdSyncs()
+          ? {image: `${builtTag(folder)}-uid`, sync: true}
+          : {image: builtTag(folder), sync: false},
+      );
+      await closeWindow(name);
+    } finally {
+      await cleanUp(folder);
       await execFileAsync('docker', ['image', 'rm', '-f', 'gate-base:2']).catch(
         () => undefined,
       );

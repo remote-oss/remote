@@ -16,6 +16,7 @@ import {
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {pullsSince} from './resolve-support.ts';
 import {
   answerFolderDialog,
   answerToast,
@@ -89,24 +90,6 @@ async function stateOf(
   ]);
   const [fullId = '', status = '', startedAt = ''] = stdout.trim().split('|');
   return {id: fullId, status, startedAt};
-}
-
-/** The image pulls `docker events` recorded after `since`, as their actor ids. */
-async function pullsSince(since: number): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'events',
-    '--since',
-    String(since),
-    '--until',
-    String(Math.floor(Date.now() / 1000) + 1),
-    '--filter',
-    'type=image',
-    '--filter',
-    'event=pull',
-    '--format',
-    '{{.Actor.ID}}',
-  ]);
-  return stdout;
 }
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
