@@ -11,6 +11,9 @@
 - **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
   attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
   It shows nothing and changes nothing.
+- **A window attached to a running container names the container in its title as soon as it connects.** It often
+  showed `[vscode-remote]` instead, and kept it. The same goes for windows attached to a
+  Kubernetes pod's container.
 
 ## 0.1.2
 
