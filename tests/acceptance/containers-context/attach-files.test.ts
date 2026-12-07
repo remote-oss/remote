@@ -338,6 +338,11 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       const imageTabs = (await editorTabs(attached)).filter(
         shown => shown.label === path.basename(fileNameOf(image), '.json'),
       );
+      // An unsaved image tab is reverted once read, so the window can close without a save question.
+      if (imageTabs.some(shown => shown.dirty)) {
+        await startInWindow(attached, 'remote-containers.openDevContainerFile');
+        await inWindow(attached, 'workbench.action.files.revert');
+      }
       deepStrictEqual(
         [
           JSON.parse(readFileSync(imageFile, 'utf8')),
