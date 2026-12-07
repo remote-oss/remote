@@ -403,10 +403,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-2 (c3829-named-applies): the named command opens the name file as an opening brace and a closing brace, not a copy of the image file, and after the window reloads Open Container Configuration File opens that file and not the image file', async () => {
     await started(NAME, 'named');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'named'),
-    );
     const image = await docker(
       'inspect',
       '--format',
@@ -477,10 +473,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const open = openWindowNames();
     try {
       for (const name of names) {
-        await setUserSetting(
-          'dev.containers.dockerPath',
-          listingOnly(name, name === names[0] ? 'names-bare' : 'names-tagged'),
-        );
         const attached = await attachedWindow(name, windowNames());
         await startInWindow(attached, 'remote-containers.openDevContainerFile');
         await waitFor(
@@ -512,10 +504,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-38 (c3829-schema-warning): in the editor an extension entry that starts with a dash in the attach file shows a schema warning on that line', async () => {
     await started(NAME, 'schema');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'schema'),
-    );
     const before = windowNames();
     const open = openWindowNames();
     let attached = '';
@@ -629,10 +617,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-57 (c3829-files-survive): removing the container leaves the image file and the name file on disk, and the picker of Open Attached Container Configuration File... still lists both', async () => {
     await started(NAME, 'survive');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'survive'),
-    );
     const image = await docker(
       'inspect',
       '--format',
