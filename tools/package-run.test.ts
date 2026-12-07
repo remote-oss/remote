@@ -251,15 +251,18 @@ describe('the styled modes of a run (tooling-46 §3)', () => {
   });
 
   it('the styled mode is the same layout with its codes', async () => {
-    const written = (await styledRunOf(5))[0] ?? '';
+    const writes = await styledRunOf(5);
+    const written = writes[0] ?? '';
     deepStrictEqual(
       [
+        writes.length,
         withoutTiming(withoutCodes(written)),
         written.includes('\x1b[1;35m'),
         written.includes('\x1b[32m'),
         written.includes('\x1b[31m'),
       ],
       [
+        1,
         withoutTiming(renderPackageRun(runOf(4096, 5), 'styled-mono')),
         true,
         true,
