@@ -67,11 +67,14 @@ const IMPOSED_PROPERTY_KEYS = [
   // GitHub Actions workflow syntax: a workflow's `on` and a job's `if` (check-workflow-tokens reads them).
   'on',
   'if',
-  // JWT (RFC 7515, RFC 7519): a header's `alg` and `typ` and the `exp` claim; the dev tunnels access tokens' `scp`,
-  // `tid` and `cid` claims, and the relay's `gen` claim beside `own`, which the tunnel relay issues and reads back.
+  // JWT (RFC 7515, RFC 7519): a header's `alg` and `typ` and the `exp`, `iat` and `iss` claims (the last two in the
+  // JWT a GitHub App signs, #3971); the dev tunnels access tokens' `scp`, `tid` and `cid` claims, and the relay's `gen`
+  // claim beside `own`, which the tunnel relay issues and reads back.
   'alg',
   'typ',
   'exp',
+  'iat',
+  'iss',
   'scp',
   'tid',
   'cid',

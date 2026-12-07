@@ -5,6 +5,7 @@
  */
 
 import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {StoredSlot} from './user-data-store.ts';
@@ -22,7 +23,10 @@ const COPY_TEMPLATES = {
 } as const;
 
 /** The workspace file the copy writes, relative to the folder. */
-const WORKSPACE_FILE = path.join('.devcontainer', 'devcontainer.json');
+const WORKSPACE_PARTS = ['.devcontainer', 'devcontainer.json'];
+
+/** The same file as the UI's host shows it in a prompt. */
+const WORKSPACE_FILE = path.join(...WORKSPACE_PARTS);
 
 /** How the copy ends; the wizard ends with it. */
 export type CopyOutcome =
@@ -71,7 +75,8 @@ export async function copyStored(
   function text(template: string, values: readonly string[] = []): string {
     return filled(ports.translate, template, values);
   }
-  const target = path.join(folder, WORKSPACE_FILE);
+  const paths = hostPathOfFolder(folder);
+  const target = paths.join(folder, ...WORKSPACE_PARTS);
   if (await ports.files.exists(target)) {
     // the first button is the primary one: Skip, which leaves the file as it is
     const answer = await ports.show(
@@ -90,7 +95,7 @@ export async function copyStored(
   }
   try {
     const bytes = await ports.files.read(slot.configFile);
-    await ports.files.makeFolder(path.dirname(target));
+    await ports.files.makeFolder(paths.dirname(target));
     await ports.files.write(target, bytes);
   } catch (caught) {
     const detail = caught instanceof Error ? caught.message : String(caught);

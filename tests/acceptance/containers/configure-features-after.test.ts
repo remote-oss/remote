@@ -78,6 +78,31 @@ async function registryAnswer(): Promise<string> {
   }
 }
 
+/** The group that the manifest gives Configure Container Features... in the remote indicator's menu. */
+function configureGroup(): string | undefined {
+  const manifest = JSON.parse(
+    readFileSync(
+      path.join(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        'packages',
+        'remote-containers',
+        'package.json',
+      ),
+      'utf8',
+    ),
+  ) as {
+    contributes: {
+      menus: Record<string, Array<{command: string; group: string}>>;
+    };
+  };
+  return manifest.contributes.menus['statusBar/remoteIndicator']?.find(
+    entry => entry.command === 'remote-containers.configureContainerFeatures',
+  )?.group;
+}
+
 describe('Configure Container Features: after the write (card containers-150, part D)', function () {
   this.timeout(900_000);
 
@@ -233,7 +258,7 @@ describe('Configure Container Features: in a dev container window and with two m
     }
   });
 
-  it('F-0807 AC-2, AC-5 (reading-1971-indicator-order): in a window attached to a dev container the Command Palette offers the command and the remote indicator’s menu lists it first among the Dev Containers entries', async () => {
+  it('F-0807 AC-2, AC-5 (reading-1971-indicator-order): in a window attached to a dev container the Command Palette offers the command and the remote indicator’s menu places it at @4 of the Dev Containers entries, after Open Container Configuration File and Attach to Running Container... and before the rest', async () => {
     const folder = devContainerFolder('c150-menus', {name: 'C150 Menus'});
     const window = await connectedWindow(folder);
     try {
@@ -249,11 +274,14 @@ describe('Configure Container Features: in a dev container window and with two m
       deepStrictEqual(
         [
           palette.includes('Dev Containers: Configure Container Features...'),
-          menu.slice(0, 4),
+          configureGroup(),
+          menu.slice(0, 5),
         ],
         [
           true,
+          'remote_30_dev-container_2_actions@4',
           [
+            'Open Container Configuration File',
             'Attach to Running Container...',
             'Configure Container Features...',
             'Rebuild Container',
