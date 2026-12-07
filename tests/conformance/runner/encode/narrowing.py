@@ -20,7 +20,7 @@ never changed. Each entry is
 Every check reads the observation as it came; only then are the places replaced or left out, so a `contains` and an
 `excludes` at one place both see what was observed.
 
-The rules (athena, register, 2026-11-01): only the dirty side writes an entry, through narrow.py; `why` cites the
+The rules (athena, register, 2026-11-01): only the recording side writes an entry, through narrow.py; `why` cites the
 clause of the case's own criterion (F-XXXX AC-n) and never a ruling or decision (D-n); a deviation is never narrowed;
 `ignore` is for a place no criterion asserts, after `contains` and `drop`; an entry holds the case_sha256 of the case it
 was written for and is stale (not applied, and the case does not validate) once the case changes; testcov.py lists every

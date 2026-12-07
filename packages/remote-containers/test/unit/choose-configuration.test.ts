@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {CliFailure, ConfigurationResult} from '../../src/cli/cli-lines.ts';
@@ -53,6 +54,8 @@ interface Scene {
   titles: Array<string | undefined>;
   rows: unknown[];
   targets: unknown[];
+  /** Whether the engine program can be spawned, as the port answers; none when the flow has no such port. */
+  spawns: boolean | undefined;
   /** The results the next reads give, in turn, before `read` is the answer. */
   queued: Array<ConfigurationResult | CliFailure>;
   /** Whether each read asked for the merged configuration. */
@@ -92,6 +95,7 @@ function sceneOf(contents: Scene['contents']): Scene {
     targets: [],
     merged: [],
     queued: [],
+    spawns: undefined,
     sink: new MemorySink(),
   };
 }
@@ -122,7 +126,11 @@ function listing(scene: Scene): Record<string, Array<[string, string]>> {
 async function choose(
   scene: Scene,
   configFile?: string,
-  switching?: {current: string; reconnectCurrent: boolean},
+  switching?: {
+    current: string;
+    reconnectCurrent: boolean;
+    windowFolder?: string;
+  },
   external?: boolean,
   mergedRead?: boolean,
 ): Promise<ConfigurationChoice> {
@@ -160,9 +168,11 @@ async function choose(
               : Buffer.from(content),
           );
         },
-        exists: path => {
-          scene.calls.push(`exists ${path.slice(FOLDER.length + 1)}`);
-          return Promise.resolve(scene.existing.includes(path));
+        exists: file => {
+          scene.calls.push(
+            `exists ${path.relative(FOLDER, file).split(path.sep).join('/')}`,
+          );
+          return Promise.resolve(scene.existing.includes(file));
         },
       },
       surfaces: {
@@ -239,6 +249,14 @@ async function choose(
           );
         },
       },
+      ...(scene.spawns === undefined
+        ? {}
+        : {
+            programSpawns: () => {
+              scene.calls.push('programSpawns');
+              return Promise.resolve(scene.spawns ?? true);
+            },
+          }),
       ...(scene.composeCheck === undefined
         ? {}
         : {
@@ -764,6 +782,87 @@ describe('choosing the configuration (card containers-13)', () => {
     );
   });
 
+  /** A switch from `ALPHA` to `BETA` in a connected window whose container folder is `/workspaces/old`. */
+  async function switched(
+    scene: Scene,
+    windowFolder: string | undefined,
+  ): Promise<ConfigurationChoice> {
+    scene.answer = {kind: 'picked', index: 1};
+    return choose(scene, undefined, {
+      current: `${FOLDER}/${ALPHA}`,
+      reconnectCurrent: false,
+      ...(windowFolder === undefined ? {} : {windowFolder}),
+    });
+  }
+
+  it('F-0201 AC-50 (card #3808): a switch whose read succeeds takes the folder from the read, and never asks whether the program spawns', async () => {
+    const scene = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+    scene.spawns = false;
+    deepStrictEqual(
+      [
+        await switched(scene, '/workspaces/old'),
+        scene.calls.includes('programSpawns'),
+      ],
+      [
+        {
+          kind: 'chosen',
+          configFile: `${FOLDER}/${BETA}`,
+          workspaceFolder: '/workspaces/p',
+          features: [],
+        },
+        false,
+      ],
+    );
+  });
+
+  it('F-0201 AC-50 (card #3808): a switch whose read fails only because the program cannot be spawned goes on with the picked file and the window’s folder, and shows no dialog', async () => {
+    const scene = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+    scene.read = {kind: 'noResult', status: 1};
+    scene.spawns = false;
+    const choice = await switched(scene, '/workspaces/old');
+    deepStrictEqual(
+      [
+        choice,
+        scene.calls.filter(call => call.startsWith('showError')),
+        lines(scene).filter(line =>
+          line.startsWith('info: the engine program'),
+        ),
+      ],
+      [
+        {
+          kind: 'chosen',
+          configFile: `${FOLDER}/${BETA}`,
+          workspaceFolder: '/workspaces/old',
+          features: [],
+        },
+        [],
+        [
+          `info: the engine program ${DOCKER} cannot be spawned: the switch goes on to the reload, whose check says so`,
+        ],
+      ],
+    );
+  });
+
+  it('F-0201 AC-50 (card #3808): a switch whose read fails for another reason, or that has no window folder, keeps the failed-read dialog of F-0301', async () => {
+    const results = [];
+    for (const [spawns, windowFolder] of [
+      [true, '/workspaces/old'],
+      [false, undefined],
+    ] as const) {
+      const scene = sceneOf({[ALPHA]: IMAGE, [BETA]: IMAGE});
+      scene.read = {kind: 'noResult', status: 1};
+      scene.spawns = spawns;
+      results.push([
+        await switched(scene, windowFolder),
+        scene.calls.filter(call => call.startsWith('showError')).length,
+      ]);
+    }
+    deepStrictEqual(results, [
+      [{kind: 'rejected'}, 1],
+      [{kind: 'rejected'}, 1],
+    ]);
+  });
+
   it('F-0301 7.E1: a read that fails without a message is logged with its kind', async () => {
     const scene = sceneOf({[ONLY]: IMAGE});
     scene.read = {kind: 'noResult', status: 1};
@@ -992,7 +1091,7 @@ describe('choosing the configuration while the engine is checked (card container
   });
 
   const MISSING = '{"name":"x","build":{"dockerfile":"Missing"}}';
-  const MISSING_DETAIL = '"/w/p/.devcontainer/Missing" does not exist.';
+  const MISSING_DETAIL = `"${path.resolve('/w/p/.devcontainer/Missing')}" does not exist.`;
   const BUTTON = 'Open devcontainer.json';
 
   it('F-0412 AC-18, AC-32: a missing build.dockerfile (7.E3) shows S004 with the absolute path and the button, and goes no further', async () => {
@@ -1045,7 +1144,7 @@ describe('choosing the configuration while the engine is checked (card container
       '.devcontainer/sub/devcontainer.json':
         '{"name":"x","build":{"dockerfile":"../Dockerfile"}}',
     });
-    nested.existing = ['/w/p/.devcontainer/Dockerfile'];
+    nested.existing = [path.resolve('/w/p/.devcontainer/Dockerfile')];
     const choice = await choose(nested);
     const dotfile = sceneOf({
       '.devcontainer.json': '{"name":"x","dockerFile":"Missing"}',
@@ -1238,7 +1337,7 @@ describe('choosing the configuration while the engine is checked (card container
 
   it('F-0412 5.1: an existing Dockerfile goes on to the read', async () => {
     const scene = sceneOf({[ONLY]: MISSING});
-    scene.existing = ['/w/p/.devcontainer/Missing'];
+    scene.existing = [path.resolve('/w/p/.devcontainer/Missing')];
     const choice = await choose(scene);
     deepStrictEqual(
       [choice.kind, scene.calls.includes('readConfiguration')],

@@ -10,7 +10,8 @@
  *
  * The entries are the acceptance run's (`all`, `none`, labels, `@<group>`, `<label>:<file>+…`). The archives are
  * fetched with REMOTE_OSS_CLI_ARCHIVES_TOKEN, checked against their pins and written where the run's download host
- * looks first, so the run finds them there and never asks for the token.
+ * looks first, so the run finds them there and never asks for the token. With HARNESS_CLI_ARCHIVES_DIR naming a
+ * read-only folder, they are copied from it instead and checked there, with no token and no download.
  */
 
 import {readFileSync, writeFileSync} from 'node:fs';
@@ -25,6 +26,7 @@ import {
   CLI_ARCHIVES,
   type PinnedCliArchive,
   cliArchiveOf,
+  cliArchivesFolderOf,
   servedPlatforms,
 } from './acceptance-downloads.ts';
 import {launchesOf} from './acceptance-launches.ts';
@@ -38,6 +40,8 @@ export interface FetchDependencies {
   pins: Readonly<Record<string, PinnedCliArchive>>;
   /** The run's download cache, `<root>/.vscode-test/downloads` when undefined. */
   cacheFolder?: string;
+  /** The read-only folder the pinned archives are copied from, with no download, `cliArchivesFolderOf`'s. */
+  archivesFolder?: string | undefined;
 }
 
 /** A part of a VSCodium run, as CI's matrix takes it. */
@@ -112,6 +116,7 @@ export async function fetchCliArchives(
       address => dependencies.download(address, token),
       dependencies.writeFile,
       dependencies.pins,
+      dependencies.archivesFolder,
     );
     lines.push(
       file === undefined
@@ -132,6 +137,10 @@ if (isMainModule(import.meta.url)) {
         REPOSITORY_ROOT,
         process.argv.slice(2),
         process.env.REMOTE_OSS_CLI_ARCHIVES_TOKEN,
+        {
+          ...REAL_DEPENDENCIES,
+          archivesFolder: cliArchivesFolderOf(process.env),
+        },
       );
       for (const line of lines) {
         console.log(`fetch-cli-archives: ${line}`);

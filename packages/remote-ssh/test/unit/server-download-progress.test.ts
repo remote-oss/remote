@@ -103,4 +103,20 @@ describe('the server download notification of the CLI path', () => {
     progress.end();
     deepStrictEqual(events, [`show ${TITLE}`, 'close']);
   });
+
+  it('F-2403 AC-19: when the CLI’s own download fails, its lines leave no notification in progress after the end, and the presenter shows no failure text of its own', () => {
+    const {port, events} = recordingPort();
+    const progress = serverDownloadProgress(port, TITLE);
+    progress.onLine(FIRST_INSTALL[2] ?? {text: '', level: 0});
+    progress.onLine({
+      text: 'server download progress: 2103263/88469322 (2%)',
+      level: 0,
+    });
+    progress.onLine({
+      text: 'Error downloading server: connection reset',
+      level: 4,
+    });
+    progress.end();
+    deepStrictEqual(events, [`show ${TITLE}`, 'report 2', 'close']);
+  });
 });
