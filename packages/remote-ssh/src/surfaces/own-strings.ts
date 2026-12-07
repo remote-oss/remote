@@ -26,6 +26,7 @@ export const OWN_TEMPLATES = {
   platformStoredNotice:
     'You selected "{0}" as the remote platform - this will be stored in the setting "remote.SSH.remotePlatform" and can be changed there if needed.',
   S039: "Don't Show Again",
+  S074: 'Failed to find a non-Windows SSH installed. Password prompts may not be displayed properly! Disable `remote.SSH.useLocalServer` if needed.',
   S025: 'Connect',
   S063: 'Enter SSH Connection Command',
   S078: 'Host added!',

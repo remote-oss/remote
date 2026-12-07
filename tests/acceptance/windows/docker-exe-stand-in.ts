@@ -13,7 +13,8 @@ import path from 'node:path';
  * the other platforms' rows write (an extensionless script gives ENOENT, a `.cmd` gives EINVAL). It records each call
  * with the time it came, and is steered by files next to it: `delay` holds seconds to wait before the call goes on,
  * `host` the DOCKER_HOST the real docker gets (a named pipe that does not exist makes every call fail as a stopped
- * engine's would), and `real` the path of the real docker.exe. It is compiled with the C# compiler every Windows
+ * engine's would), `config` the DOCKER_CONFIG it gets, a file `broken` the same unreachable DOCKER_HOST for a call that names no
+ * DOCKER_CONTEXT, and `real` the path of the real docker.exe. It is compiled with the C# compiler every Windows
  * machine has, so the harness needs no other tool.
  */
 
@@ -76,6 +77,13 @@ static class StandIn {
     if (host != null) {
       start.EnvironmentVariables["DOCKER_HOST"] = host;
     }
+    string config = Read(folder, "config");
+    if (config != null) {
+      start.EnvironmentVariables["DOCKER_CONFIG"] = config;
+    }
+    if (File.Exists(Path.Combine(folder, "broken")) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_CONTEXT"))) {
+      start.EnvironmentVariables["DOCKER_HOST"] = "npipe:////./pipe/remote-oss-no-daemon";
+    }
     using (Process child = Process.Start(start)) {
       child.WaitForExit();
       return child.ExitCode;
@@ -85,7 +93,7 @@ static class StandIn {
 `;
 
 /** The names of the files that steer the stand-in. */
-const STEERING = ['delay', 'host'];
+const STEERING = ['delay', 'host', 'config'];
 
 /** A call the stand-in recorded: when it came (milliseconds since the epoch) and its arguments, as one line. */
 export interface RecordedCall {
@@ -152,19 +160,12 @@ export function realDockerExe(
   return found;
 }
 
-/**
- * Compiles the stand-in into `folder` (made when missing) with the real docker.exe at `real`, and steers it with no
- * file: every call goes through at once to the real docker.
- */
-export function dockerExeStandIn(
-  folder: string,
-  real: string = realDockerExe(),
-): DockerExeStandIn {
+/** Compiles C# `text` into `folder` (made when missing) as `<name>.cs` and `docker.exe`, and returns the exe's path. */
+function compiled(folder: string, name: string, text: string): string {
   mkdirSync(folder, {recursive: true});
-  const source = path.join(folder, 'stand-in.cs');
+  const source = path.join(folder, `${name}.cs`);
   const program = path.join(folder, 'docker.exe');
-  writeFileSync(source, SOURCE);
-  writeFileSync(path.join(folder, 'real'), real);
+  writeFileSync(source, text);
   const compiler = path.join(
     process.env.WINDIR ?? 'C:\\Windows',
     'Microsoft.NET',
@@ -173,6 +174,35 @@ export function dockerExeStandIn(
     'csc.exe',
   );
   execFileSync(compiler, ['/nologo', '/optimize', `/out:${program}`, source]);
+  return program;
+}
+
+/** The source of a docker that says the daemon is not there, as the Linux one of the rows does. */
+const DAEMON_DOWN_SOURCE = `using System;
+
+static class DaemonDown {
+  static int Main() {
+    Console.Error.WriteLine("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
+    return 1;
+  }
+}
+`;
+
+/** A `docker.exe` in `folder` whose every call fails as a stopped engine's does; it needs no real docker. */
+export function daemonDownExe(folder: string): string {
+  return compiled(folder, 'daemon-down', DAEMON_DOWN_SOURCE);
+}
+
+/**
+ * Compiles the stand-in into `folder` (made when missing) with the real docker.exe at `real`, and steers it with no
+ * file: every call goes through at once to the real docker.
+ */
+export function dockerExeStandIn(
+  folder: string,
+  real: string = realDockerExe(),
+): DockerExeStandIn {
+  const program = compiled(folder, 'stand-in', SOURCE);
+  writeFileSync(path.join(folder, 'real'), real);
   rmSync(path.join(folder, 'calls'), {force: true});
   return {
     program,

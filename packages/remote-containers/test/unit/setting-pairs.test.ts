@@ -25,12 +25,14 @@ function read(
 }
 
 describe('the settings with a legacy twin, read through the table (card #3827, F-0102 AC-7, AC-8, AC-25)', () => {
-  it('F-0102 3.2: the table declares the twins of the six settings the extension contributes them for', () => {
+  it('F-0102 3.2: the table declares the twins of the eight settings the extension contributes them for', () => {
     deepStrictEqual(PAIRS.map(entry => entry.legacyId).sort(), [
       'remote.containers.cacheVolume',
+      'remote.containers.copyGitConfig',
       'remote.containers.defaultExtensions',
       'remote.containers.dockerComposePath',
       'remote.containers.dockerPath',
+      'remote.containers.gitCredentialHelperConfigLocation',
       'remote.containers.repositoryConfigurationPaths',
       'remote.containers.workspaceMountConsistency',
     ]);

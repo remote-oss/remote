@@ -43,12 +43,43 @@ function endedWithin(child: ChildProcess): Promise<boolean> {
   });
 }
 
-/** Whether the process `processId`, not a child of this one, has gone, polling for up to 2 s. */
+/**
+ * Whether the process `processId`, not a child of this one, has ended, polling for up to 2 s. A process that was killed
+ * and has not been reaped yet, which whatever inherited it reaps at its own pace, still answers `kill -0` and counts as
+ * ended; one that is running does not.
+ */
 async function goneWithin(processId: number): Promise<boolean> {
-  for (let tries = 0; tries < 40 && alive(processId); tries += 1) {
+  for (let tries = 0; tries < 40 && (await running(processId)); tries += 1) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  return !alive(processId);
+  return !(await running(processId));
+}
+
+/** Whether the process `processId` is running: it exists and is not a zombie, which `ps` shows as `Z`. */
+async function running(processId: number): Promise<boolean> {
+  if (!alive(processId)) {
+    return false;
+  }
+  try {
+    const {stdout} = await runFile('ps', [
+      '-o',
+      'stat=',
+      '-p',
+      String(processId),
+    ]);
+    return !stdout.trim().startsWith('Z');
+  } catch (error) {
+    if (isNoSuchProcess(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Whether `error` is `ps` exiting 1 with no output, which is how it says the process has gone since `kill -0` answered. */
+function isNoSuchProcess(error: unknown): boolean {
+  const failure = error as {code?: unknown; stdout?: unknown};
+  return failure.code === 1 && failure.stdout === '';
 }
 
 /** Whether the process `processId` is running. */
@@ -209,7 +240,7 @@ describeHostScriptRuns('the tree-kill script', function () {
     ]);
     const stubbornId = await reportedIdOf(shell);
     await treeKill(shell.pid ?? 0);
-    deepStrictEqual(alive(stubbornId), false);
+    deepStrictEqual(await goneWithin(stubbornId), true);
   });
 
   it('ends a process with no children, and does nothing for one that is gone', async () => {

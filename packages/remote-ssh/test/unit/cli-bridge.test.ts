@@ -530,13 +530,13 @@ describe("the CLI path's local bridge: the first serve the connect asks for (rul
     deepStrictEqual(await served, {kind: 'controlClosed'});
   });
 
-  it('F-3902 AC-25: a first serve whose download stalled is the loss downloadStalled, and keeps no connection', async () => {
+  it('card #4082: a first serve whose download stalled is the loss downloadStalled, and keeps no connection', async () => {
     const {bridge} = await bridgeOver({answer: 'held'});
     const served = bridge.firstServe({stalled: Promise.resolve()});
     deepStrictEqual(await served, {kind: 'downloadStalled'});
   });
 
-  it('F-3902 AC-25: a stall that never comes leaves the first serve to answer', async () => {
+  it('card #4082: a stall that never comes leaves the first serve to answer', async () => {
     const {bridge} = await bridgeOver({answer: 'serving'});
     const served = await bridge.firstServe({
       stalled: new Promise(() => undefined),

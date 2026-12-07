@@ -21,6 +21,9 @@ import {fakeEngine, type FakeProcess, type SpawnPlan} from './fake-engine.ts';
 
 const TEXT = new TextEncoder();
 
+/** The folder the relay host names once its sockets listen. */
+const FOLDER = '/tmp/remote-oss-AbC123';
+
 /** The harness's environment that turns the echo relay on. */
 const ECHO_ON = {
   REMOTE_OSS_ACCEPTANCE: '1',
@@ -63,13 +66,12 @@ async function started(
   const engine = fakeEngine(
     options.plan ??
       (process => {
-        process.print(frameOf('ready', 0));
+        process.print(frameOf('ready', 0, FOLDER));
       }),
   );
   const start = await startRelayHost(
     {
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
-      randomName: () => 'r4nd0m',
       setTimer: milliseconds => {
         timers.push(milliseconds);
         return () => undefined;
@@ -135,9 +137,9 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     deepStrictEqual(scene.start, {kind: 'failed', detail: 'no docker'});
   });
 
-  it('it runs as the remote user on the server’s node, with a fresh socket per kind, and once it is ready its variables name them', async () => {
+  it('it runs as the remote user on the server’s node, and once it is ready its variables name the sockets in the folder it made', async () => {
     const scene = await started();
-    const socket = '/tmp/remote-oss-echo-r4nd0m.sock';
+    const socket = `${FOLDER}/echo.sock`;
     deepStrictEqual(
       [
         scene.process?.argv,
@@ -154,7 +156,7 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
           'c1',
           '/srv/node',
           relayHostScriptPath('/d'),
-          `echo=${socket}`,
+          'echo',
         ],
         {[ECHO_VARIABLE]: socket},
         [`the relay host listens for echo at ${socket}`],
@@ -177,7 +179,7 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     const scene = await started({
       plan: process => {
         handle = process;
-        process.print(frameOf('ready', 0));
+        process.print(frameOf('ready', 0, FOLDER));
       },
     });
     const both = new Uint8Array([
@@ -198,7 +200,7 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     await started({
       plan: process => {
         handle = process;
-        process.print(frameOf('ready', 0));
+        process.print(frameOf('ready', 0, FOLDER));
       },
     });
     handle?.print(new Uint8Array([9, 0, 0, 0, 1, 0, 0, 0, 0]));
@@ -227,6 +229,23 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     );
   });
 
+  it('a ready frame that names a folder other than the one the relay host makes fails the start and ends the process', async () => {
+    const results = [];
+    for (const folder of ['/tmp/../etc', '/tmp/remote-oss-a/b', '/etc']) {
+      const attempt = await started({
+        plan: process => {
+          process.print(frameOf('ready', 0, folder));
+        },
+      });
+      results.push([attempt.start.kind, attempt.process?.killed]);
+    }
+    deepStrictEqual(results, [
+      ['failed', true],
+      ['failed', true],
+      ['failed', true],
+    ]);
+  });
+
   it('no ready within the bound fails the start and ends the process', async () => {
     const sink = new MemorySink();
     const engine = fakeEngine(() => undefined);
@@ -234,7 +253,6 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     const starting = startRelayHost(
       {
         logger: createLogger(sink, {minimumLevel: () => 'info'}),
-        randomName: () => 'r4nd0m',
         setTimer: (milliseconds, callback) => {
           callbacks.push(callback);
           return () => undefined;
@@ -281,7 +299,6 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     const starting = startRelayHost(
       {
         logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
-        randomName: () => 'r4nd0m',
         setTimer: () => () => undefined,
       },
       {

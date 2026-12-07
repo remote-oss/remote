@@ -40,20 +40,27 @@ const EMPTY: IntentMemento = {
   update: () => Promise.resolve(),
 };
 
-/** The rebuild intents in `files`, and what an earlier version kept in `earlier`. */
+/** The number of the next host a fixture makes. */
+let nextHost = 0;
+
+/** The rebuild intents in `files`, and what an earlier version kept in `earlier`, for the host `hostId`; each call without one is a new host. */
 export function rebuildHandoffsOn(
   files: MemoryFiles,
   earlier: IntentMemento = EMPTY,
+  hostId = `host-${String(nextHost++)}`,
 ): RebuildHandoffs {
-  return handoffKindOf({
-    storageFolder: STORAGE,
-    name: 'rebuild-intent',
-    earlier,
-    earlierKey: REBUILD_INTENTS_KEY,
-    isValue: isIntentValue,
-    now: () => files.clock,
-    files,
-  });
+  return {
+    ...handoffKindOf({
+      storageFolder: STORAGE,
+      name: 'rebuild-intent',
+      earlier,
+      earlierKey: REBUILD_INTENTS_KEY,
+      isValue: isIntentValue,
+      now: () => files.clock,
+      files,
+    }),
+    hostId,
+  };
 }
 
 /** The attach picks in `files`. */
