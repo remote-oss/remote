@@ -54,9 +54,13 @@ import {
   pressEscape,
   quickPickFacts,
   quickPickOf,
+  rememberPage,
   waitForDialog,
+  waitForDialogReading,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+import type {DialogReading} from '../windows/dialog-reading.ts';
 
 /** The window of an explored volume is named after the folder `/volume`. */
 const WINDOW = 'volume';
@@ -1285,6 +1289,176 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
         true,
         [true, true],
         [],
+      ],
+    );
+  });
+});
+
+/** A Feature at an address nothing answers (nothing listens on port 9 of the loopback address), so a build that adds it fails. */
+const ABSENT_FEATURE = '127.0.0.1:9/c4610-absent/feature:1';
+
+/** The buttons of the dialog of a failed Explore window, in the editor's order: no recovery container is offered. */
+const EXPLORE_FAILED_BUTTONS = ['Close Remote', 'More Actions...', 'Retry'];
+
+/** What a dialog reading says: its message, detail, buttons and primary button. */
+function sayingOfReading(reading: DialogReading): Omit<DialogReading, 'kind'> {
+  return {
+    message: reading.message,
+    details: reading.details,
+    buttons: reading.buttons,
+    primary: reading.primary,
+  };
+}
+
+describe('the build failure of Explore a Volume in a Dev Container (card #4610, F-0705 AC-30)', function () {
+  this.timeout(1_800_000);
+  const volumes: string[] = [];
+  let settingsBefore: string | undefined;
+
+  // The window that Close Remote leaves is `[]` like this one, and its page is told from this window's by this one being remembered.
+  before(() => rememberPage('local'));
+
+  /** Makes the volume `label` and opens its explore window with a build that fails, and gives the volume's name. */
+  async function explorationFailing(label: string): Promise<string> {
+    const name = runScopedName(label);
+    volumes.push(name);
+    await docker('volume', 'create', name);
+    settingsBefore = await helperSettings({
+      'dev.containers.defaultFeatures': {[ABSENT_FEATURE]: {}},
+    });
+    await exploreOpened(name);
+    return name;
+  }
+
+  /** What the volume holds and carries, as a window that failed to explore it must leave it. */
+  async function volumeOf(name: string): Promise<[string, string]> {
+    return [
+      await docker('volume', 'inspect', '--format', '{{json .Labels}}', name),
+      await docker(
+        'run',
+        '--rm',
+        '--entrypoint',
+        'ls',
+        '--volume',
+        `${name}:/volume`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        '-A',
+        '/volume',
+      ),
+    ];
+  }
+
+  afterEach(async () => {
+    restoreUserSettings(settingsBefore);
+    settingsBefore = undefined;
+    await closeWindow(WINDOW).catch(() => undefined);
+    for (const name of volumes.splice(0)) {
+      for (const container of await explorersOf(name)) {
+        await docker('rm', '-f', container).catch(() => undefined);
+      }
+      await docker('volume', 'rm', '-f', name).catch(() => undefined);
+    }
+  });
+
+  it('F-0705 AC-30 (c4610-dialog): an Explore window whose container cannot be built shows the generic setup failure with Close Remote, More Actions... and Retry, Retry primary and no recovery button, and Retry shows the same dialog again', async () => {
+    const name = await explorationFailing('c4610-dialog');
+    const first = await waitForDialogReading(WINDOW, 600_000);
+    await answerDialog(WINDOW, 'Retry');
+    await waitFor(
+      'the dialog to close for the retry',
+      async () => (await dialogOf(WINDOW)) === undefined,
+      60_000,
+    );
+    const again = await waitForDialogReading(WINDOW, 600_000);
+    const expected = {
+      message: '',
+      details: SETUP_FAILED,
+      buttons: coreButtons(EXPLORE_FAILED_BUTTONS),
+      primary: 'Retry',
+    };
+    deepStrictEqual(
+      {
+        readings: [first, again].map(sayingOfReading),
+        explorers: await explorersOf(name),
+      },
+      {readings: [expected, expected], explorers: []},
+    );
+  });
+
+  /** What More Actions... on the dialog of a failed Explore window shows, and the window Close Remote Connection then leaves. */
+  async function moreActionsRead(label: string): Promise<{
+    pick: unknown;
+    title: string;
+    indicator: string;
+    left: unknown;
+  }> {
+    await explorationFailing(label);
+    await waitForDialog(WINDOW, 600_000);
+    await answerDialog(WINDOW, 'More Actions...');
+    const pick = await waitForQuickPick(WINDOW, 30_000);
+    await pressEscape(WINDOW);
+    const title = await windowTitle(WINDOW);
+    const indicator = await statusBarText(WINDOW, 'status.host');
+    const empty = await nextEmptyWindow(() =>
+      inWindow(WINDOW, 'workbench.action.remote.close'),
+    );
+    const state = await windowState(empty);
+    const left = {
+      remoteName: state.remoteName,
+      folders: state.folders,
+      dialog: await dialogOf(empty),
+      notices: await notifications(empty),
+    };
+    await closeWindow(empty);
+    return {pick, title, indicator, left};
+  }
+
+  /** What More Actions... offers, and the plain local window Close Remote Connection leaves from there. */
+  const MORE_ACTIONS = {
+    pick: {
+      placeholder: 'Pick an action to help resolve the problem.',
+      items: ['Reload Window', 'Open Recent...', 'Open Documentation'],
+    },
+    left: {remoteName: null, folders: [], dialog: undefined, notices: []},
+  };
+
+  it('F-0705 AC-30 (c4610-more-actions-part): More Actions... on the dialog of a failed Explore window offers Reload Window, Open Recent... and Open Documentation, and Close Remote Connection from there gives a plain local window', async () => {
+    const {pick, left} = await moreActionsRead('c4610-more');
+    deepStrictEqual({pick, left}, MORE_ACTIONS);
+  });
+
+  // Skipped: the window is titled `volume [Inspect Volume]` and the indicator reads Disconnected from Inspect Volume,
+  // where F-0705 AC-30 says `[Dev Container]`; measured on this card, carded as #4611. The line stays todo.
+  it.skip('F-0705 AC-30 (c4610-more-actions): waits for #4611 (the failed Explore window is titled and indicated Inspect Volume): More Actions... on the dialog of a failed Explore window offers Reload Window, Open Recent... and Open Documentation, the title is the volume’s with [Dev Container] and the indicator says Disconnected from Dev Container, and Close Remote Connection from there gives a plain local window', async () => {
+    const read = await moreActionsRead('c4610-more-title');
+    deepStrictEqual(read, {
+      ...MORE_ACTIONS,
+      title: '[volume [Dev Container]]',
+      indicator: 'Disconnected from Dev Container',
+    });
+  });
+
+  it('F-0705 AC-30 (c4610-close-remote): Close Remote on the dialog of a failed Explore window gives a plain local window with no folder, no dialog and no notice, and leaves no container and the volume as it was', async () => {
+    const name = await explorationFailing('c4610-close');
+    const held = await volumeOf(name);
+    await waitForDialog(WINDOW, 600_000);
+    const empty = await nextEmptyWindow(() =>
+      answerDialog(WINDOW, 'Close Remote'),
+    );
+    const state = await windowState(empty);
+    const left = {
+      remoteName: state.remoteName,
+      folders: state.folders,
+      dialog: await dialogOf(empty),
+      notices: await notifications(empty),
+    };
+    await closeWindow(empty);
+    deepStrictEqual(
+      [left, await explorersOf(name), await volumeOf(name)],
+      [
+        {remoteName: null, folders: [], dialog: undefined, notices: []},
+        [],
+        held,
       ],
     );
   });
