@@ -3,8 +3,7 @@
  * server on the recorded editor, so the replay job serves the recorded commit's own server archives from a stand-in
  * host on its runner, and the package's identity file points its server download setting at it. Each archive is
  * fetched once from the editor's update service and checked against its pinned sha256. The host answers those
- * archives' paths only, under the update service's platform names and under the names the identity file's template
- * asks for (#4364): any other commit, platform or path gets 404, and it never fetches anything itself.
+ * archives' paths only: any other commit, platform or path gets 404, and it never fetches anything itself.
  *
  * usage: node tools/conformance-server.ts fetch <folder>
  *          the pinned archives into <folder>, each checked against its sha256; a file already there that matches is kept
@@ -51,22 +50,6 @@ export const TARGETS_ADDRESS = '10.64.0.1';
 /** An archive's path below a base URL, as our build asks for it: `/commit:<commit>/server-<platform>/<quality>`. */
 export function archivePath(platform: string): string {
   return `/commit:${PINNED_SERVER.commit}/server-${platform}/${PINNED_SERVER.quality}`;
-}
-
-/**
- * The platform the identity file's template names for an archive the update service names otherwise. The setting is a
- * template, whose `${os}` and `${arch}` stay literal, so a host on x64 Alpine asks for `alpine-x64` where the update
- * service names its archive `linux-alpine` (#4364).
- */
-export const TEMPLATE_PLATFORMS: Readonly<Record<string, string>> = {
-  'linux-alpine': 'alpine-x64',
-};
-
-/** The paths below the host where a platform's archive answers: its update service path, and its template path. */
-export function servedPaths(platform: string): string[] {
-  const template = TEMPLATE_PLATFORMS[platform];
-  const names = template === undefined ? [platform] : [platform, template];
-  return names.map(name => `${BASE_PATH}${archivePath(name)}`);
 }
 
 /** An archive's file in `folder`. */
@@ -116,7 +99,7 @@ function notFetched(address: string): Promise<Uint8Array> {
 
 /**
  * Starts the stand-in host on `port` for the archives in `folder`, once each matches its pin: each archive at its
- * paths below the base path, and nothing else.
+ * path below the base path, and nothing else.
  */
 export async function serveArchives(
   folder: string,
@@ -130,12 +113,10 @@ export async function serveArchives(
     addresses,
     port,
     archives: Object.fromEntries(
-      Object.keys(pins).flatMap(platform =>
-        servedPaths(platform).map(served => [
-          served,
-          archiveFile(folder, platform),
-        ]),
-      ),
+      Object.keys(pins).map(platform => [
+        `${BASE_PATH}${archivePath(platform)}`,
+        archiveFile(folder, platform),
+      ]),
     ),
     logFile,
   });
