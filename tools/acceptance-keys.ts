@@ -93,12 +93,18 @@ function publicKeyOf(file: string): string {
   return readFileSync(`${file}.pub`, 'utf8').trim();
 }
 
+/** How long a probe that is expected to fail may wait: one that waits for a passphrase counts as refused. */
+const KEY_PROBE_MILLISECONDS = 10_000;
+
 /**
  * Fails unless the key `file` needs a passphrase: when it opens with an empty one, `ssh-keygen` did not use the run's
  * askpass and wrote the key unprotected.
  */
 export function checkProtected(command: CommandRunner, file: string): void {
-  if (command('ssh-keygen', ['-y', '-P', '', '-f', file]).status === 0) {
+  if (
+    command('ssh-keygen', ['-y', '-P', '', '-f', file], KEY_PROBE_MILLISECONDS)
+      .status === 0
+  ) {
     throw new Error(
       `ssh-keygen wrote ${file} without the run's passphrase: it did not use the askpass`,
     );
@@ -180,7 +186,10 @@ export function loosenKey(
   } else {
     chmodSync(file, 0o644);
   }
-  if (command('ssh-keygen', ['-y', '-f', file]).status === 0) {
+  if (
+    command('ssh-keygen', ['-y', '-f', file], KEY_PROBE_MILLISECONDS).status ===
+    0
+  ) {
     throw new Error(
       `ssh-keygen still reads ${file} once anyone may read it: OpenSSH would not refuse it`,
     );

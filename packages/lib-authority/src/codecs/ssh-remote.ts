@@ -43,7 +43,11 @@ function hexBytes(payload: string): Uint8Array {
   return bytes;
 }
 
-/** The port of a JSON payload: an integer 1-65535, or a string of digits in that range. */
+/**
+ * The port of a JSON payload: a non-negative safe integer, or a string of digits that reads to one. Whether it is a port
+ * ssh can use (1-65535) is ssh's to say: it refuses 0 and 99999 ("Bad port") and the connect ends in the failure dialog
+ * of the host, so the codec refuses only what is not a number of a port's kind at all.
+ */
 function decodePort(
   portValue: unknown,
   payload: string,
@@ -53,16 +57,13 @@ function decodePort(
   }
   let value: number;
   if (typeof portValue === 'number') {
-    if (!Number.isInteger(portValue)) {
-      return {malformed: refuse(payload, 'badPort')};
-    }
     value = portValue;
   } else if (typeof portValue === 'string' && /^\d+$/.test(portValue)) {
     value = Number(portValue);
   } else {
     return {malformed: refuse(payload, 'badPort')};
   }
-  if (value < 1 || value > 65535) {
+  if (!Number.isSafeInteger(value) || value < 0) {
     return {malformed: refuse(payload, 'badPort')};
   }
   return {port: value};

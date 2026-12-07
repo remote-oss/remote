@@ -72,6 +72,10 @@ import {
   CLI_TEMPLATE_PATH,
   cliSourceEditorOf,
   commitOfEditor,
+  FIXTURE_LICENCE_LINES,
+  FIXTURE_LICENCE_PATH,
+  type FixtureLicence,
+  licenceUrlProblem,
   standInNameProblem,
 } from './acceptance-cli-editor.ts';
 import {
@@ -141,6 +145,7 @@ import {
   runEnvironmentOf,
   UNREACHABLE_GALLERY,
   withRunTokens,
+  withoutVariablesOf,
 } from './acceptance-launches.ts';
 import {
   browsersStartedIn,
@@ -165,6 +170,7 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {knownRedsJudge} from './known-reds.ts';
+import {macHostBlock, macHostLogin} from './acceptance-mac-host.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
   isMainModule,
@@ -334,6 +340,8 @@ export interface HarnessVariables {
   HARNESS_VSCODIUM_EXECUTABLE?: string;
   /** The CLI-source copy of VSCodium (`tools/acceptance-cli-editor.ts`), only when a chosen launch starts it. */
   HARNESS_CLI_EDITOR_EXECUTABLE?: string;
+  /** The licence copy of VSCodium (`tools/acceptance-cli-editor.ts`), only when a chosen launch starts it. */
+  HARNESS_LICENCE_EDITOR_EXECUTABLE?: string;
   /** The commit of the CLI-source copy's `product.json`, which a row compares with the one the client's CLI request names. */
   HARNESS_CLIENT_COMMIT?: string;
   /** The version of the editor the tests run on: the recorded version, or the job's for a genuine launch. */
@@ -374,12 +382,13 @@ export interface HarnessDependencies {
   vscodiumExecutable: () => Promise<string>;
   /**
    * Makes the run's CLI-source copy of the VSCodium at `executable` in `runFolder`, its `product.json` naming
-   * `template`, and gives the copy's executable.
+   * `template`, and gives the copy's executable; with a `licence`, the licence copy, which lists it too.
    */
   cliEditor: (
     executable: string,
     runFolder: string,
     template: string,
+    licence?: FixtureLicence,
   ) => string;
   /** The VS Code executable of `version`, downloading the editor when it is missing. */
   vscodeExecutable: (version: string) => Promise<string>;
@@ -417,6 +426,7 @@ export interface HarnessDependencies {
     earlier: boolean,
     cliArchives: boolean,
     cliStandIn: boolean,
+    macHost: boolean,
   ) => Promise<RunDownloads>;
   /** Starts the run's own ssh-agent on `socket`, with no askpass of its own; the VSCodium run only. */
   startAgent: (socket: string) => Started;
@@ -437,6 +447,10 @@ export interface HarnessDependencies {
   pinnedSshClient: () => string;
   /** The `winhost` block of the run's ssh_config for the Windows SSH host of the platform workflow, on a Windows client only. */
   windowsHostBlock: (runFolder: string) => Promise<string>;
+  /** The `mac-self` block of the run's ssh_config for the client's own sshd, on a macOS client only. */
+  macHostBlock: typeof macHostBlock;
+  /** Logs in to `mac-self` through the run's ssh_config at `configFile`, and throws with ssh's verbose lines when it is refused. */
+  macHostLogin: typeof macHostLogin;
   /** Publishes the run's templates into the registry at `address` and writes the run's index; the run's dev container image names its `mini` template; gives the templates' registry. */
   prepareTemplates: (
     root: string,
@@ -450,6 +464,9 @@ export interface HarnessDependencies {
 const READY_ATTEMPTS = 40;
 
 const READY_INTERVAL = 500;
+
+/** How long one ssh attempt may take before it counts as failed. */
+const READY_ATTEMPT_MILLISECONDS = 12_000;
 
 /** The password account behind an OpenSSH ControlMaster of the given mode, its socket `socket` in `controlFolder`. */
 function masterAlias(
@@ -1196,17 +1213,20 @@ export function writeUserSettings(
   }
 }
 
-async function waitForHost(
+/**
+ * Waits until the host accepts SSH: each attempt is ended by its own timeout and counts as failed, and after the last
+ * attempt the host's own error is thrown.
+ */
+export async function waitForHost(
   dependencies: HarnessDependencies,
   configFile: string,
 ): Promise<void> {
   for (let attempt = 1; attempt <= READY_ATTEMPTS; attempt++) {
-    const result = dependencies.command('ssh', [
-      '-F',
-      configFile,
-      'harness',
-      'true',
-    ]);
+    const result = dependencies.command(
+      'ssh',
+      ['-F', configFile, 'harness', 'true'],
+      READY_ATTEMPT_MILLISECONDS,
+    );
     if (result.status === 0) {
       return;
     }
@@ -1308,6 +1328,7 @@ async function prepare(
             chosen.some(launch => launch.earlierServerArchive === true),
             chosen.some(startsPinnedCliEditor),
             chosen.some(startsStandInCliEditor),
+            chosen.some(launch => launch.macHost === true),
           ),
         )
       : undefined;
@@ -1343,6 +1364,17 @@ async function prepare(
   );
   if (chosen.some(launch => launch.windowsHost === true)) {
     appendFileSync(configFile, await dependencies.windowsHostBlock(runFolder));
+  }
+  if (chosen.some(launch => launch.macHost === true)) {
+    appendFileSync(
+      configFile,
+      await dependencies.macHostBlock(
+        process.env,
+        process.platform,
+        path.join(runFolder, 'known_hosts'),
+      ),
+    );
+    dependencies.macHostLogin(configFile);
   }
   writeUserSettings(runFolder, configFile);
   await step('the host answering', () => waitForHost(dependencies, configFile));
@@ -1402,6 +1434,30 @@ async function prepare(
           runFolder,
           `${cliBaseOf(downloads.variables, chosen)}${CLI_TEMPLATE_PATH}`,
         );
+  // The licence copy names the client's loopback, where the client itself reaches the download host, for its template
+  // and its terms alike; no CLI archive is ever fetched from it.
+  const licenceBase =
+    downloads === undefined
+      ? ''
+      : (downloads.variables.HARNESS_DOWNLOADS_LOCAL ??
+        downloads.variables.HARNESS_DOWNLOADS_HTTP ??
+        '');
+  const licenceUrl = `${licenceBase}${FIXTURE_LICENCE_PATH}`;
+  const licenceProblem = licenceUrlProblem(licenceUrl, licenceBase);
+  if (chosen.some(startsLicenceEditor) && licenceProblem !== undefined) {
+    throw new Error(licenceProblem);
+  }
+  const licenceEditor =
+    vscodium === undefined ||
+    downloads === undefined ||
+    !chosen.some(startsLicenceEditor)
+      ? undefined
+      : dependencies.cliEditor(
+          vscodium,
+          runFolder,
+          `${licenceBase}${CLI_TEMPLATE_PATH}`,
+          {lines: FIXTURE_LICENCE_LINES, url: licenceUrl},
+        );
   const nameProblem =
     cliEditor === undefined || !chosen.some(startsStandInCliEditor)
       ? undefined
@@ -1409,8 +1465,17 @@ async function prepare(
   if (nameProblem !== undefined) {
     throw new Error(nameProblem);
   }
+  // The CLI-source copy's commit, or the editor's own for a launch that names the earlier release's server,
+  // whose rows compare the server's commit with the client's.
   const clientCommit =
-    cliEditor === undefined ? undefined : commitOfEditor(cliEditor);
+    cliEditor !== undefined
+      ? commitOfEditor(cliEditor)
+      : licenceEditor !== undefined
+        ? commitOfEditor(licenceEditor)
+        : vscodium !== undefined &&
+            chosen.some(launch => launch.earlierServerArchive === true)
+          ? commitOfEditor(vscodium)
+          : undefined;
   const vsixFiles = packagedExtensions(root);
   if (
     editor === 'vscodium' &&
@@ -1600,6 +1665,9 @@ async function prepare(
     ...(cliEditor === undefined
       ? {}
       : {HARNESS_CLI_EDITOR_EXECUTABLE: cliEditor}),
+    ...(licenceEditor === undefined
+      ? {}
+      : {HARNESS_LICENCE_EDITOR_EXECUTABLE: licenceEditor}),
     ...(clientCommit === undefined
       ? {}
       : {HARNESS_CLIENT_COMMIT: clientCommit}),
@@ -2288,6 +2356,7 @@ export function vscodiumConfiguration(
       : {}),
     ...launchEnvironment,
   };
+  withoutVariablesOf(env, launch.withoutVariables);
   return {
     label: launch.label,
     // A launch of a case with a stand-in CLI starts the run's CLI-source copy; the run makes the copy only when it chose
@@ -2829,14 +2898,19 @@ function startsStandInCliEditor(launch: Launch): boolean {
   return launch.kind === undefined && launch.cliStandIn === true;
 }
 
+/** Whether a launch starts the run's licence copy of VSCodium, which lists licence lines of the run's own. */
+function startsLicenceEditor(launch: Launch): boolean {
+  return launch.kind === 'plain' && launch.fixtureLicence === true;
+}
+
 /** Whether a launch starts the run's CLI-source copy of VSCodium. */
 function startsCliEditor(launch: Launch): boolean {
   return startsPinnedCliEditor(launch) || startsStandInCliEditor(launch);
 }
 
 /**
- * The executable a plain launch starts: VS Code for a launch that names it as its client, the CLI-source copy for a
- * launch that asks for it, the run's VSCodium otherwise.
+ * The executable a plain launch starts: VS Code for a launch that names it as its client, the licence copy or the
+ * CLI-source copy for a launch that asks for one, the run's VSCodium otherwise.
  */
 export function editorExecutableOf(
   variables: HarnessVariables,
@@ -2844,6 +2918,9 @@ export function editorExecutableOf(
 ): string {
   if (launch.kind === 'plain' && launch.client === 'vscode') {
     return variables.HARNESS_VSCODE_EXECUTABLE ?? '';
+  }
+  if (startsLicenceEditor(launch)) {
+    return variables.HARNESS_LICENCE_EDITOR_EXECUTABLE ?? '';
   }
   return (
     (startsCliEditor(launch)
@@ -3219,6 +3296,8 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             path.join(runFolder, 'known_hosts'),
           ),
+        macHostBlock,
+        macHostLogin,
         pinnedSshClient: () =>
           pinnedSshClient(
             runCommand,
@@ -3250,7 +3329,14 @@ if (isMainModule(import.meta.url)) {
             undefined,
             devContainerImage,
           ),
-        startDownloads: (root, runFolder, earlier, cliArchives, cliStandIn) =>
+        startDownloads: (
+          root,
+          runFolder,
+          earlier,
+          cliArchives,
+          cliStandIn,
+          macHost,
+        ) =>
           startRunDownloads(
             runCommand,
             downloadWithRetry,
@@ -3272,6 +3358,7 @@ if (isMainModule(import.meta.url)) {
               : undefined,
             undefined,
             cliStandIn,
+            macHost,
           ),
         runPlain: (root, variables, launch) =>
           runPlainLaunch(

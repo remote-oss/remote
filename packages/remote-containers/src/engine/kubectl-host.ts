@@ -8,7 +8,7 @@ import {
   probeScriptOf,
 } from '../connect/remote-environment.ts';
 import {type K8sPod, podsOf} from '../attach/k8s-pods.ts';
-import type {EngineHost} from './engine-host.ts';
+import {definedEntries, type EngineHost} from './engine-host.ts';
 import {notOnPathDetail} from './missing-program.ts';
 
 /**
@@ -120,17 +120,6 @@ function startFailureOf(
   return ports.platform === 'win32' && detail.includes('ENOENT')
     ? notOnPathDetail('kubectl', environment)
     : detail;
-}
-
-/** The entries of `environment` that have a value. */
-function definedEntries(
-  environment: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(environment).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
 }
 
 /** The kubectl host of one window: its environment is probed once, and its listings are bounded. */
