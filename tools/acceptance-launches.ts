@@ -672,6 +672,11 @@ const RUN_PATH_TOKEN = '<path>';
 /** The token for the delimiter of a `PATH` on the platform: a semicolon on Windows and a colon elsewhere. */
 const PATH_DELIMITER_TOKEN = '<path-delimiter>';
 
+/** The run's folder `folder` first on the run's `PATH`, joined with the platform's delimiter. */
+function firstOnPath(folder: string): string {
+  return `${RUN_FOLDER_TOKEN}/${folder}${PATH_DELIMITER_TOKEN}${RUN_PATH_TOKEN}`;
+}
+
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
 
@@ -1220,7 +1225,7 @@ export function launchesOf(root: string): Launch[] {
         ...each.settings,
       },
       environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/clients/path:${RUN_PATH_TOKEN}`,
+        PATH: firstOnPath('clients/path'),
         HARNESS_CLIENT_CASE: each.label,
         ...each.environment,
       },
@@ -1359,7 +1364,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'config-files',
       environment: {
         HOME: '<run>/home',
-        PATH: '<run>/ssh-bin:<path>',
+        PATH: firstOnPath('ssh-bin'),
         SSH_AUTH_SOCK: '',
         XDG_CACHE_HOME: '<run>/xdg/cache',
         XDG_CONFIG_HOME: '<run>/xdg/config',
@@ -1469,7 +1474,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '<run>/askpass-bin/answer',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: firstOnPath('askpass-bin'),
       },
     },
     // The same stand-ins with the askpass variables the editor's own environment can hold otherwise: an empty
@@ -1486,7 +1491,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '',
         SSH_ASKPASS_REQUIRE: 'never',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: firstOnPath('askpass-bin'),
       },
     },
     // The same again with an `SSH_ASKPASS` of a single space, which names no program.
@@ -1501,7 +1506,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: ' ',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: firstOnPath('askpass-bin'),
       },
     },
     // A window on the SSH host whose editor is killed, one case per launch like `containers-killed-*`: the harness kills the
@@ -1858,7 +1863,7 @@ export function launchesOf(root: string): Launch[] {
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open that the suite writes into the run's folder comes first on the editor's PATH, so that
       // opening the web UI opens nothing on the machine.
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {PATH: firstOnPath('browser-bin')},
     },
     {
       ...TRUST_LAUNCH,
@@ -1873,7 +1878,7 @@ export function launchesOf(root: string): Launch[] {
         ...PALETTE_HISTORY_OFF,
         'security.workspace.trust.startupPrompt': 'never',
       },
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {PATH: firstOnPath('browser-bin')},
     },
     // The containers suite runs in two parts of about an hour each, on two runners: the files from the start of the
     // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01).
@@ -1887,7 +1892,7 @@ export function launchesOf(root: string): Launch[] {
       templates: true,
       settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open first on the editor's PATH, so that a row can tell whether a link was opened.
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {PATH: firstOnPath('browser-bin')},
       // The other Dev Containers, installed and disabled: the package works beside it and warns of nothing.
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -2010,7 +2015,7 @@ export function launchesOf(root: string): Launch[] {
       registry: true,
       // A recording xdg-open the rows write into the run's folder comes first on the editor's PATH, so that opening a
       // port in the browser opens nothing on the machine.
-      environment: {PATH: '<run>/xdg-bin:<path>'},
+      environment: {PATH: firstOnPath('xdg-bin')},
       // The other Dev Containers, installed and disabled, as in `containers`: the Ports view's rows are core's.
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -2022,7 +2027,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-ports-ctx',
       suite: 'containers-ports-ctx',
       registry: true,
-      environment: {PATH: '<run>/xdg-bin:<path>'},
+      environment: {PATH: firstOnPath('xdg-bin')},
       withoutVariables: ['DOCKER_HOST'],
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -2038,7 +2043,7 @@ export function launchesOf(root: string): Launch[] {
       // The CLI there fetches a Feature's tarball over HTTPS from the run's download host, whose certificate it trusts
       // by this variable and by nothing else.
       environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`,
+        PATH: firstOnPath('browser-bin'),
         NODE_EXTRA_CA_CERTS: '${HARNESS_DOWNLOADS_CERTIFICATE}',
       },
       // The other Dev Containers, installed and disabled, as in `containers`.
@@ -2146,7 +2151,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-ssh-engine',
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_DELIMITER_TOKEN}${RUN_PATH_TOKEN}`,
+        PATH: firstOnPath('ssh-engine-bin'),
       },
     },
     // The same with the SSH Docker host's address as the editor's DOCKER_HOST, which its row publishes there.
@@ -2157,7 +2162,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         DOCKER_HOST: SSH_ENGINE_HOST_ADDRESS,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_DELIMITER_TOKEN}${RUN_PATH_TOKEN}`,
+        PATH: firstOnPath('ssh-engine-bin'),
       },
     },
     // The same with the editor's PATH holding `docker` alone and no `ssh`: the engine settings' PATH is ignored, so only
@@ -2180,7 +2185,7 @@ export function launchesOf(root: string): Launch[] {
       kubernetes: true,
       environment: {
         KUBECONFIG: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/kubeconfig`,
-        PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin:${RUN_PATH_TOKEN}`,
+        PATH: firstOnPath(`${KUBERNETES_FOLDER}/bin`),
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.

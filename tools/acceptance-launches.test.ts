@@ -555,7 +555,7 @@ describe('the launches of the VSCodium run', () => {
       launches.find(launch => launch.label === 'config-files')?.environment,
       {
         HOME: '<run>/home',
-        PATH: '<run>/ssh-bin:<path>',
+        PATH: '<run>/ssh-bin<path-delimiter><path>',
         SSH_AUTH_SOCK: '',
         XDG_CACHE_HOME: '<run>/xdg/cache',
         XDG_CONFIG_HOME: '<run>/xdg/config',
@@ -2426,7 +2426,7 @@ describe('the client-search launches', () => {
     deepStrictEqual(
       searches.map(launch => launch.environment),
       searches.map(launch => ({
-        PATH: '<run>/clients/path:<path>',
+        PATH: '<run>/clients/path<path-delimiter><path>',
         HARNESS_CLIENT_CASE: launch.label,
         ...(launch.label === 'client-tilde' ? {HOME: '<run>/home'} : {}),
       })),
@@ -2550,6 +2550,30 @@ describe('the run tokens (card coverage-11)', () => {
         {PATH: '/run/ssh-engine-bin:/bin', other: '/run/xdg-bin:/bin'},
       ],
     );
+  });
+
+  it('#4636: on Windows, every launch that puts a folder of the run before the run’s PATH keeps that folder and the first PATH entry as entries of their own', () => {
+    const joined = launchesOf(REPOSITORY_ROOT).flatMap(launch => {
+      const value =
+        launch.kind === 'plain' ? launch.environment?.PATH : undefined;
+      return value?.startsWith('<run>') === true && value.endsWith('<path>')
+        ? [value]
+        : [];
+    });
+    deepStrictEqual(
+      joined
+        .map(value =>
+          withRunTokens(value, 'C:\\run', 'C:\\Windows', 'win32')
+            .split(';')
+            .slice(0, 2),
+        )
+        .filter(
+          ([folder, first]) =>
+            folder?.startsWith('C:\\run/') !== true || first !== 'C:\\Windows',
+        ),
+      [],
+    );
+    strictEqual(joined.length > 10, true);
   });
 
   it('#4300: <path-without-git> is the run’s PATH without the entries under Git for Windows’ folder on Windows, and the PATH as it is elsewhere', () => {
@@ -2888,8 +2912,8 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-desktop',
           {PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin;<path>'},
         ],
-        ['containers-a', {PATH: '<run>/browser-bin:<path>'}],
-        ['containers-b', {PATH: '<run>/browser-bin:<path>'}],
+        ['containers-a', {PATH: '<run>/browser-bin<path-delimiter><path>'}],
+        ['containers-b', {PATH: '<run>/browser-bin<path-delimiter><path>'}],
         ['containers-trust', {DOCKER_CONFIG: '<run>/docker-config'}],
         [
           'containers-nodocker',
@@ -2912,12 +2936,12 @@ describe('the platform cases (card coverage-12)', () => {
             REMOTE_OSS_ACCEPTANCE_RELAY_ECHO: '1',
           },
         ],
-        ['containers-ports', {PATH: '<run>/xdg-bin:<path>'}],
-        ['containers-ports-ctx', {PATH: '<run>/xdg-bin:<path>'}],
+        ['containers-ports', {PATH: '<run>/xdg-bin<path-delimiter><path>'}],
+        ['containers-ports-ctx', {PATH: '<run>/xdg-bin<path-delimiter><path>'}],
         [
           'containers-features',
           {
-            PATH: '<run>/browser-bin:<path>',
+            PATH: '<run>/browser-bin<path-delimiter><path>',
             NODE_EXTRA_CA_CERTS: '${HARNESS_DOWNLOADS_CERTIFICATE}',
           },
         ],
@@ -2991,7 +3015,7 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-k8s',
           {
             KUBECONFIG: '<run>/kubernetes/kubeconfig',
-            PATH: '<run>/kubernetes/bin:<path>',
+            PATH: '<run>/kubernetes/bin<path-delimiter><path>',
           },
         ],
       ],
@@ -3018,7 +3042,7 @@ describe('the platform cases (card coverage-12)', () => {
         [
           'web-ui',
           true,
-          {PATH: '<run>/browser-bin:<path>'},
+          {PATH: '<run>/browser-bin<path-delimiter><path>'},
           undefined,
           undefined,
           {
