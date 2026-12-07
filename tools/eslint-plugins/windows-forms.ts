@@ -265,7 +265,7 @@ const buttonOrder: Rule.RuleModule = {
     schema: [],
     messages: {
       order:
-        'Buttons are listed in one order here, which the operating system decides: sort what is read and what is expected.',
+        "Buttons are listed in one order here, which the operating system decides: use coreButtons for a core dialog read in order, sort what is read and what is expected (.toSorted() on the expected list), or give a windows-form reason where the order is the extension's own on every platform, as a notification's actions.",
     },
   },
   create(context) {

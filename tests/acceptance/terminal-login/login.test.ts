@@ -36,7 +36,6 @@ import {
   typeInTerminal,
   waitForDialog,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The setting that shows the login terminal. */
 const SHOW_TERMINAL = 'remote.SSH.showLoginTerminal';
@@ -352,7 +351,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         failed: {
           dialog: [
             'Could not establish connection to "password-retry": Permission denied (password).',
-            coreButtons(['Close Remote', 'More Actions...', 'Retry']),
+            ['Close Remote', 'More Actions...', 'Retry'].toSorted(),
           ],
           indicator: true,
           terminals: [],
@@ -902,7 +901,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       {...dialog, withinTwoSeconds: seconds <= 2, seconds},
       {
         details: 'Could not establish connection to "proxy-ask".',
-        buttons: coreButtons(['Close Remote', 'More Actions...', 'Retry']),
+        buttons: ['Close Remote', 'More Actions...', 'Retry'].toSorted(),
         withinTwoSeconds: true,
         seconds,
       },
