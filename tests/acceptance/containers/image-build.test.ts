@@ -881,6 +881,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       ],
     ];
     const seen: Array<[string, DialogReading, string[], string[], Facts]> = [];
+    const readings: string[] = [];
     for (const [folderName, configuration, dockerfile] of cases) {
       const folder = devContainerFolder(folderName, {
         name: 'Fails',
@@ -897,6 +898,9 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
         const lines = containersLogSince(mark);
+        readings.push(
+          `${folderName}: the dialog showed after ${String(elapsed)} ms; log lines with an error or the context folder: ${JSON.stringify(lines.filter(line => line.includes('ERROR') || line.includes('no-such-folder')))}`,
+        );
         seen.push([
           folderName,
           shown,
@@ -937,6 +941,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         [],
         facts,
       ]),
+      readings.join('\n'),
     );
   });
 
