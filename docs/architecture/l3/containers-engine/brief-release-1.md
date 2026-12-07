@@ -194,8 +194,8 @@ reviewed yet.
    - F-0405 AC-2 and 3;
    - F-0410 AC-10.
 
-   The seven proposals of F-0101 are all declared: enabling is per extension id, so declaring them costs a user
-   nothing.
+   Six proposals are declared (F-0101 BR-9): `contribEditSessions` isn't, since #1978 and #4253, so F-0707 stays
+   dormant. Enabling is per extension id, so declaring the six costs a user nothing.
 9. **Proposed APIs (F-1403).** The family gate (lib-authority's `familySetupPortsOf`, as remote-ssh and remote-explorer
    use it) probes at every activation and caches no success (F-1403 §6). A missing `resolvers` or `workspaceTrust` holds
    back the open path: the resolver and the trust prompt. Every command stays registered and answers with the gate's

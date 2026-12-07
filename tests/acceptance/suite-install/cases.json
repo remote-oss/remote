@@ -262,17 +262,55 @@
       }
     },
     {
+      "label": "default-source",
+      "cite": "F-3902 AC-1 (default-source)",
+      "hostBase": "debian-12",
+      "settings": {},
+      "outcome": "connected",
+      "installedIn": "/home/harness/.vscodium-server-insiders",
+      "hostLacks": ["/home/harness/.vscode-server"],
+      "requests": {"count": 0}
+    },
+    {
+      "label": "earlier-release",
+      "cite": "F-3902 AC-16 (earlier-release)",
+      "earlierServerArchive": true,
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_EARLIER_SERVER_URL}"
+      },
+      "outcome": "connected",
+      "installedIn": "/home/harness/.vscodium-server-insiders",
+      "requests": {"count": 1, "path": "/earlier/"}
+    },
+    {
       "label": "template-placeholder",
-      "cite": "F-3902 AC-5 (template-placeholder)",
+      "cite": "F-3902 AC-5, AC-25 (template-placeholder)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${platform}"
       },
       "outcome": "dialog",
+      "dialog": "The value of remote.SSH.serverDownloadUrlTemplate is not a usable server download URL template: the placeholder ${platform} is not known.",
       "dialogIncludes": ["remote.SSH.serverDownloadUrlTemplate", "${platform}"],
       "requests": {
         "count": 0
       },
       "hostLacks": ["/home/harness/.vscodium-server-insiders"]
+    },
+    {
+      "label": "template-zip",
+      "cite": "F-3902 AC-26 (template-zip)",
+      "hostBase": "debian-12",
+      "settings": {
+        "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}.zip",
+        "remote.SSH.localServerDownload": "off"
+      },
+      "outcome": "dialog",
+      "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
+      "requests": {
+        "count": 1,
+        "path": "/ok/"
+      },
+      "noServerRunning": true
     },
     {
       "label": "install-path",
@@ -288,7 +326,7 @@
     },
     {
       "label": "install-tilde-path",
-      "cite": "F-2407 AC-7 (ruling-1277-tilde)",
+      "cite": "F-2407 AC-24 (install-tilde-path)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}",
         "remote.SSH.serverInstallPath": {

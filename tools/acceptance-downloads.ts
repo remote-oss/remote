@@ -34,6 +34,7 @@ import {
   servedTemplatesFolder,
 } from './acceptance-templates.ts';
 import {
+  FIXTURE_LICENCE_LINES,
   STAND_IN_CLI_NAME,
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
@@ -41,7 +42,7 @@ import {type CommandRunner, checked} from './command-runner.ts';
 
 /**
  * The VSCodium servers the download host serves: the release the client is pinned to, by platform, `alpine-<arch>`
- * (musl) or `linux-<arch>` (glibc).
+ * (musl), `linux-<arch>` (glibc) or `darwin-<arch>`, which only a run with a macOS SSH host fetches.
  */
 export const SERVER_ARCHIVE = {
   tagName: '1.140.06829-insider',
@@ -56,6 +57,10 @@ export const SERVER_ARCHIVE = {
       '397a7c3bd38a5ea7f004253b2b5c08b7bdaa79d1f93a0f7f64d04c826a21481f',
     'linux-x64':
       'bbc2ced95874d47e61958909ac7267205ba85469c2835666fb5b74746569b7cd',
+    'darwin-arm64':
+      'c627421a7ebf0d71299e30b190cd3c215bdc4a65046cbba63ba4a49b6926aceb',
+    'darwin-x64':
+      '71aa90cf452ce9b0865035ed7338764a8d48c7f7077873a91bf55637252818e3',
   },
 } as const;
 
@@ -166,6 +171,26 @@ const SLOW_TICK_MILLISECONDS = 100;
 /** The path that closes every connection `hang` holds. */
 export const DROP_HUNG_PATH = '/control/drop-hung';
 
+/**
+ * What `/cli/` answers: the run's archive (`run`), an empty 404 as a platform with no CLI build gets (`missing`), or an
+ * archive whose executable is no program (`broken`). A request to `/control/cli/<mode>` sets it for the requests after it,
+ * from a host-case launch's setup; `run` is the mode of a host that starts, and a case that sets another puts `run` back.
+ */
+type CliMode = 'run' | 'missing' | 'broken';
+
+/** The prefix of the control path that sets the `/cli/` mode. */
+export const CLI_MODE_PATH = '/control/cli/';
+
+/** The mode a request to `path` sets, or none for any other path. */
+function cliModeOf(path: string): CliMode | undefined {
+  const mode = path.startsWith(CLI_MODE_PATH)
+    ? path.slice(CLI_MODE_PATH.length)
+    : undefined;
+  return mode === 'run' || mode === 'missing' || mode === 'broken'
+    ? mode
+    : undefined;
+}
+
 /** The file name of the server archive for a platform (`alpine-x64`, `linux-x64`, …). */
 export function serverArchiveName(
   platform: string,
@@ -177,6 +202,11 @@ export function serverArchiveName(
 /** The platforms a run serves for an architecture: the Alpine server, which a request naming none gets, then glibc's. */
 export function servedPlatforms(architecture: string): [string, string] {
   return [`alpine-${architecture}`, `linux-${architecture}`];
+}
+
+/** The platform a run with a macOS SSH host serves besides `servedPlatforms`: the macOS server for an architecture. */
+function macHostPlatform(architecture: string): string {
+  return `darwin-${architecture}`;
 }
 
 /** A platform key: the operating system (`alpine` for musl) and the architecture. */
@@ -579,6 +609,8 @@ export interface DownloadHostOptions {
   earlierArchiveFiles?: Readonly<Record<string, string>>;
   /** The editor CLI's archives by platform, served under `/cli/<platform>/`; none when no launch asks or none is pinned. */
   cliArchiveFiles?: Readonly<Record<string, string>>;
+  /** The archive `/cli/` serves while its mode is `broken`: one executable that is no program; none when no launch asks for it. */
+  brokenCliArchiveFile?: string;
   defaultPlatform: string;
   certificateFile: string;
   keyFile: string;
@@ -592,6 +624,11 @@ export interface DownloadHostOptions {
   controlFolder: string;
   /** The folder whose `<name>.tgz` files the host serves under `/features/`, as a Feature's direct tarball. */
   featuresFolder: string;
+  /**
+   * The folder of the stand-in for GitHub's REST API, served under `/github/`: `repos/<owner>/<repo>/pulls/<number>.json`
+   * answers that pull request, and `repos/<owner>/<repo>/repository.json` that repository.
+   */
+  githubFolder: string;
 }
 
 /** A running download host. */
@@ -693,6 +730,56 @@ function answerFeatures(
   const body = readFileSync(file);
   response.writeHead(200, {
     'Content-Type': 'application/gzip',
+    'Content-Length': body.length,
+  });
+  response.end(body);
+}
+
+/**
+ * The answer under `/github/`, as GitHub's public REST API answers: a pull request is the one of the leading digits of
+ * its segment (`1abc` and `1.5` are pull request 1). A segment that doesn't start with a digit from 1 to 9 (`abc`, `0`,
+ * `-1`), a number the folder has no file for and a repository it has no file for are 404, with GitHub's own body.
+ */
+function answerGithub(
+  response: ServerResponse,
+  githubFolder: string,
+  url: string,
+): void {
+  const requested = url.split('?')[0] ?? '';
+  const pull =
+    /^\/github\/repos\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\/pulls\/([^/]*)$/.exec(
+      requested,
+    );
+  const repository =
+    /^\/github\/repos\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/.exec(requested);
+  const digits = /^[1-9][0-9]{0,8}/.exec(pull?.[3] ?? '')?.[0];
+  const file =
+    pull !== null && digits !== undefined
+      ? path.join(
+          githubFolder,
+          'repos',
+          String(pull[1]),
+          String(pull[2]),
+          'pulls',
+          `${digits}.json`,
+        )
+      : repository === null
+        ? undefined
+        : path.join(
+            githubFolder,
+            'repos',
+            String(repository[1]),
+            String(repository[2]),
+            'repository.json',
+          );
+  if (file === undefined || !existsSync(file)) {
+    response.writeHead(404, {'Content-Type': 'application/json'});
+    response.end('{"message":"Not Found"}');
+    return;
+  }
+  const body = readFileSync(file);
+  response.writeHead(200, {
+    'Content-Type': 'application/json',
     'Content-Length': body.length,
   });
   response.end(body);
@@ -823,12 +910,15 @@ function answer(
     | 'archiveFiles'
     | 'earlierArchiveFiles'
     | 'cliArchiveFiles'
+    | 'brokenCliArchiveFile'
     | 'defaultPlatform'
     | 'templatesFolder'
     | 'controlFolder'
     | 'featuresFolder'
+    | 'githubFolder'
   >,
   held: Set<Socket>,
+  cliMode: CliMode,
 ): void {
   switch (String(request.url).split('/')[1]) {
     case 'templates':
@@ -839,6 +929,9 @@ function answer(
       return;
     case 'features':
       answerFeatures(response, options.featuresFolder, String(request.url));
+      return;
+    case 'github':
+      answerGithub(response, options.githubFolder, String(request.url));
       return;
     case 'ok':
     case 'cut':
@@ -872,7 +965,11 @@ function answer(
       answerArchive(
         request,
         response,
-        namedArchiveOf(String(request.url), options.cliArchiveFiles),
+        cliMode === 'broken'
+          ? options.brokenCliArchiveFile
+          : cliMode === 'missing'
+            ? undefined
+            : namedArchiveOf(String(request.url), options.cliArchiveFiles),
         held,
       );
       return;
@@ -884,6 +981,15 @@ function answer(
         held,
       );
       return;
+    case 'licence': {
+      const terms = `${FIXTURE_LICENCE_LINES.join('\n')}\n`;
+      response.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': Buffer.byteLength(terms),
+      });
+      response.end(terms);
+      return;
+    }
     case 'missing':
       response.writeHead(404, {'Content-Length': 0});
       response.end();
@@ -956,11 +1062,14 @@ function close(server: Server): Promise<void> {
   });
 }
 
-/** Appends one line for `request` to `logFile`: the time, the method, the path and the user agent. */
+/**
+ * Appends one line for `request` to `logFile`: the time, the method, the path and the user agent, and `[authorization]`
+ * after them when the request carries that header, whose value is never written.
+ */
 function logRequest(logFile: string, request: IncomingMessage): void {
   appendFileSync(
     logFile,
-    `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}\n`,
+    `${new Date().toISOString()} ${String(request.method)} ${String(request.url)} ${request.headers['user-agent'] ?? ''}${request.headers.authorization === undefined ? '' : ' [authorization]'}\n`,
   );
 }
 
@@ -1037,8 +1146,16 @@ export async function startDownloadHost(
   options: DownloadHostOptions,
 ): Promise<DownloadHost> {
   const held = new Set<Socket>();
+  let cliMode: CliMode = 'run';
   function handle(request: IncomingMessage, response: ServerResponse): void {
     logRequest(options.logFile, request);
+    const setMode = cliModeOf(String(request.url));
+    if (setMode !== undefined) {
+      cliMode = setMode;
+      response.writeHead(204);
+      response.end();
+      return;
+    }
     if (request.url === DROP_HUNG_PATH) {
       for (const socket of held) {
         socket.destroy();
@@ -1048,7 +1165,7 @@ export async function startDownloadHost(
       response.end();
       return;
     }
-    answer(request, response, options, held);
+    answer(request, response, options, held, cliMode);
   }
   const secureOptions = {
     cert: readFileSync(options.certificateFile),
@@ -1146,6 +1263,26 @@ export function standInCliArchiveOf(
     mode: 0o755,
   });
   const archive = path.join(folder, `cli-${platform}.tar.gz`);
+  checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
+  return archive;
+}
+
+/**
+ * The archive of the editor's CLI that no host can run, for the `broken` mode of `/cli/`: a gzipped tar of one file under
+ * the CLI's name whose bytes are no program for any platform (every byte value, so a shell refuses it as a binary).
+ */
+export function brokenCliArchiveOf(
+  command: CommandRunner,
+  runFolder: string,
+): string {
+  const folder = path.join(runFolder, 'downloads', 'cli-broken');
+  mkdirSync(folder, {recursive: true});
+  writeFileSync(
+    path.join(folder, STAND_IN_CLI_NAME),
+    Buffer.from([...Array.from({length: 256}).keys()]),
+    {mode: 0o755},
+  );
+  const archive = path.join(folder, 'cli-broken.tar.gz');
   checked(command, 'tar', ['-czf', archive, '-C', folder, STAND_IN_CLI_NAME]);
   return archive;
 }
@@ -1344,7 +1481,7 @@ export interface RunDownloads {
  * `clientReachOf` gives for `clientPlatform`. With `earlier`, the archives of that release too, served under `/earlier/<platform>/`; with
  * `cliSource`, the editor CLI's archives its pins name for those platforms, fetched with its own download and served under
  * `/cli/<platform>/`; with `cliStandIn`, a stand-in archive of the CLI (`standInCliArchiveOf`) there for each platform
- * the pins give none.
+ * the pins give none; with `macHost`, the macOS server for the architecture too.
  */
 export async function startRunDownloads(
   command: CommandRunner,
@@ -1362,6 +1499,7 @@ export async function startRunDownloads(
   },
   clientPlatform: NodeJS.Platform = process.platform,
   cliStandIn = false,
+  macHost = false,
 ): Promise<RunDownloads> {
   const platforms = servedPlatforms(architecture);
   const archiveFiles: Record<string, string> = {};
@@ -1406,6 +1544,16 @@ export async function startRunDownloads(
       );
     }
   }
+  if (macHost) {
+    const platform = macHostPlatform(architecture);
+    archiveFiles[platform] = await serverArchiveOf(
+      path.join(root, '.vscode-test', 'downloads'),
+      platform,
+      download,
+      writeFileSync,
+      checksums,
+    );
+  }
   for (const file of removeStaleClientArchives(
     path.join(tmpdir(), 'vscode-remote-containers'),
     checksums,
@@ -1426,6 +1574,9 @@ export async function startRunDownloads(
     archiveFiles,
     earlierArchiveFiles,
     cliArchiveFiles,
+    ...(cliSource === undefined && !cliStandIn
+      ? {}
+      : {brokenCliArchiveFile: brokenCliArchiveOf(command, runFolder)}),
     defaultPlatform: platforms[0],
     ...certificate,
     logFile,
@@ -1433,6 +1584,13 @@ export async function startRunDownloads(
     templatesFolder: servedTemplatesFolder(runFolder),
     controlFolder: servedControlFolder(runFolder),
     featuresFolder: servedFeaturesFolder(runFolder),
+    githubFolder: path.join(
+      root,
+      'tests',
+      'acceptance',
+      'containers-volume',
+      'github-api',
+    ),
   });
   return {
     variables: downloadVariables(

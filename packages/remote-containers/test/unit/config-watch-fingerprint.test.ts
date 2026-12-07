@@ -208,7 +208,7 @@ describe('the files a configuration is watched with (card containers-141)', () =
       [...watchedFilesOf({build: {dockerfile: '../OutsideDockerfile'}}, FILE)],
       [
         ['devcontainer.json', FILE],
-        ['../OutsideDockerfile', '/w/OutsideDockerfile'],
+        ['../OutsideDockerfile', path.resolve('/w/OutsideDockerfile')],
       ],
     );
   });

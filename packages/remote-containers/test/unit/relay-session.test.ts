@@ -98,8 +98,8 @@ function sessionScene(kinds: readonly string[] = ['ssh-agent']) {
     endHost: () => {
       events.push('endHost');
     },
-    ready: () => {
-      events.push('ready');
+    ready: directory => {
+      events.push(`ready ${directory}`);
     },
     setTimer: (milliseconds, callback) => {
       events.push(`timer ${String(milliseconds)}`);
@@ -146,9 +146,9 @@ describe('the extension’s side of a relay host (card containers-179)', () => {
 
   it('the first ready frame is told once; a second is ignored', () => {
     const scene = sessionScene();
-    scene.frame('ready', 0);
-    scene.frame('ready', 0);
-    deepStrictEqual(scene.events, ['ready']);
+    scene.frame('ready', 0, '/tmp/remote-oss-AbC123');
+    scene.frame('ready', 0, '/tmp/remote-oss-other1');
+    deepStrictEqual(scene.events, ['ready /tmp/remote-oss-AbC123']);
   });
 
   it('a stream opens its host end lazily; bytes before it connects wait, with the input paused; then both ways and its close', async () => {

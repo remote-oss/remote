@@ -8,6 +8,11 @@ import type {DevContainerFolder} from '../authority/payload.ts';
 import type {Translate} from './engine-dialogs.ts';
 import {failureText, reasonText} from './failure-strings.ts';
 
+/** Going back to the configuration's folder: on this machine, or on the SSH host the window was reached through. */
+type EditChoice =
+  | {action: 'editLocally'; folder: DevContainerFolder}
+  | {action: 'editInSsh'; folder: DevContainerFolder; authority: string};
+
 /** One button of the dialog and what choosing it does; Edit Locally names the folder it goes back to. */
 type FailureButton =
   | {
@@ -15,7 +20,7 @@ type FailureButton =
       action: 'retry' | 'moreActions' | 'closeRemote' | 'recovery';
     }
   | {label: string; action: 'learnMore'; address?: string}
-  | {label: string; action: 'editLocally'; folder: DevContainerFolder};
+  | ({label: string} & EditChoice);
 
 /** A modal error dialog: its message, its detail and its buttons, in the order they are passed to the editor. */
 export interface FailureDialog {
@@ -36,7 +41,7 @@ type PickItem =
         | 'openRepository'
         | 'recovery';
     }
-  | {label: string; action: 'editLocally'; folder: DevContainerFolder};
+  | ({label: string} & EditChoice);
 
 /** The quick pick of More Actions...: its placeholder and its items. */
 export interface QuickPick {
@@ -44,14 +49,26 @@ export interface QuickPick {
   items: readonly PickItem[];
 }
 
-/** The text of the Edit button or item for the folder of `target`. */
-function editLabel(target: DevContainerFolder, translate: Translate): string {
+/** The Edit button or item for the folder of `target`; it goes back through the SSH host `sshOuter` names when the window came from one. */
+function editChoiceOf(
+  target: DevContainerFolder,
+  sshOuter: string | undefined,
+  translate: Translate,
+): {label: string} & EditChoice {
   const configPath = target.configFile.path;
-  return failureText(
-    'S158',
-    [configPath.slice(configPath.lastIndexOf('/') + 1)],
-    translate,
-  );
+  const name = [configPath.slice(configPath.lastIndexOf('/') + 1)];
+  return sshOuter === undefined
+    ? {
+        label: failureText('S158', name, translate),
+        action: 'editLocally',
+        folder: target,
+      }
+    : {
+        label: failureText('S160', name, translate),
+        action: 'editInSsh',
+        folder: target,
+        authority: sshOuter,
+      };
 }
 
 /**
@@ -63,6 +80,7 @@ export function failureDialogOf(
   target: DevContainerFolder | undefined,
   translate: Translate,
   volumeWindow = false,
+  sshOuter?: string,
 ): FailureDialog {
   const requirements = failed.kind === 'requirementsNotMet';
   // On Linux and macOS the editor's modal layout moves the close affordance to second place and reverses the list, so
@@ -76,13 +94,7 @@ export function failureDialogOf(
   const edit: FailureButton[] =
     target === undefined
       ? closeRemote
-      : [
-          {
-            label: editLabel(target, translate),
-            action: 'editLocally',
-            folder: target,
-          },
-        ];
+      : [editChoiceOf(target, sshOuter, translate)];
   const first: FailureButton = requirements
     ? {label: failureText('S218', [], translate), action: 'learnMore'}
     : {label: failureText('S297', [], translate), action: 'retry'};
@@ -130,6 +142,7 @@ export function quickPickOf(
   containerFound: boolean,
   translate: Translate,
   volumeWindow = false,
+  sshOuter?: string,
 ): QuickPick {
   const openRepository: PickItem[] = volumeWindow
     ? [
@@ -140,13 +153,7 @@ export function quickPickOf(
   const edit: PickItem[] =
     target === undefined
       ? openRepository
-      : [
-          {
-            label: editLabel(target, translate),
-            action: 'editLocally',
-            folder: target,
-          },
-        ];
+      : [editChoiceOf(target, sshOuter, translate)];
   const rebuild: PickItem[] = containerFound
     ? [
         {

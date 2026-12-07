@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Package data: display name, description, categories, keywords, localization, engine and links",
   "epic": "E90",
-  "acCount": 22,
+  "acCount": 23,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -74,6 +74,9 @@
   "title": "Gallery listing and readme: overview, member summary, requirements and links",
   "epic": "E90",
   "acCount": 22,
+  "referenceOnly": [
+   "F-9002.AC-16"
+  ],
   "surfaces": {
    "commands": [],
    "settings": [
@@ -134,7 +137,7 @@
   "label": "spec:draft",
   "title": "Members and installing the pack",
   "epic": "E91",
-  "acCount": 33,
+  "acCount": 34,
   "surfaces": {
    "commands": [
     "workbench.action.showWindowLog (core)"
@@ -202,7 +205,7 @@
   "label": "spec:draft",
   "title": "Managing an installed pack: uninstall, disable, enable, update, and members on their own",
   "epic": "E91",
-  "acCount": 52,
+  "acCount": 58,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -337,7 +340,7 @@
   "label": "spec:reviewed",
   "title": "Decision: identity of the reimplemented pack and the member ids it lists",
   "epic": "E99",
-  "acCount": 18,
+  "acCount": 20,
   "surfaces": {
    "commands": [],
    "settings": [],
