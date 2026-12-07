@@ -77,14 +77,21 @@ export function reporterTargets(
   );
 }
 
-/** The first Issue Reporter target, waiting for it up to `milliseconds`, or undefined when none opens. */
+/**
+ * The first Issue Reporter target that is new since `sinceIds` — the target ids listed before the command — waiting
+ * for it up to `milliseconds`, or undefined when none opens. A reporter that already existed does not answer, so a
+ * reporter still open from earlier cannot stop a reader that waits for the command's own reporter.
+ */
 export async function reporterAppears(
   milliseconds: number,
+  sinceIds: readonly string[] = [],
 ): Promise<DebugTarget | undefined> {
   const deadline = Date.now() + milliseconds;
   for (;;) {
     const targets = await editorTargets().catch(() => []);
-    const reporters = reporterTargets(targets);
+    const reporters = reporterTargets(targets).filter(
+      target => !sinceIds.includes(target.id),
+    );
     if (reporters.length > 0) {
       return reporters[0];
     }
@@ -201,8 +208,9 @@ const TOASTS_PROGRESS = `(() =>
     return shown ? (bar.classList.contains('infinite') ? 'infinite' : 'discrete') : 'none';
   }))()`;
 
-/** One reading of a window's progress surfaces while the command runs: the toast bars and the status-bar progress text. */
+/** One reading of a window's progress surfaces while the command runs: when it was taken, the toast bars and the status-bar progress text. */
 export interface ProgressSample {
+  takenAt: number;
   bars: string[];
   statusProgress: string;
 }
@@ -218,9 +226,21 @@ export function progressSampler(
   name: string,
 ): {stop(): Promise<ProgressSample[]>} {
   return sampled(async () => ({
+    takenAt: Date.now(),
     bars: await evaluateAt<string[]>(page, name, TOASTS_PROGRESS),
     statusProgress: await statusBarText(name, 'status.progress'),
   }));
+}
+
+/** What the samples hold for the log: how many readings there were and the span from the first reading to the last, in milliseconds. */
+export function sampleSpan(samples: readonly ProgressSample[]): string {
+  const first = samples.at(0);
+  const last = samples.at(-1);
+  const span =
+    first === undefined || last === undefined
+      ? 0
+      : last.takenAt - first.takenAt;
+  return `${String(samples.length)} over ${String(span)} ms`;
 }
 
 /**
@@ -379,8 +399,9 @@ export async function reportIssueFacts(
   // command's own work and ends when the window opens is still read, which a read after the fact would miss.
   const sampler = progressSampler(main, name);
   await startInWindow(name, 'opensshremotes.reportIssue');
-  const reporter = await reporterAppears(20_000);
-  const {progress, statusProgress} = progressOf(await sampler.stop());
+  const reporter = await reporterAppears(20_000, targetsBefore);
+  const samples = await sampler.stop();
+  const {progress, statusProgress} = progressOf(samples);
   const address = reporter?.webSocketDebuggerUrl;
   const form = await reporterForm(address);
   const storageAfter = readdirSync(storage)
@@ -406,7 +427,7 @@ export async function reportIssueFacts(
   const pick = (await quickPickOf(name))?.items ?? null;
   const opened = openedUrls();
   console.log(
-    `c2488 ${label} ${JSON.stringify(name)} the reporter ${String(reporter !== undefined)} the toasts ${JSON.stringify(toasts)} the progress ${JSON.stringify(progress)} the status progress ${JSON.stringify(statusProgress)} the opened ${JSON.stringify(opened)} the log since the command ${JSON.stringify(since)}`,
+    `c2488 ${label} ${JSON.stringify(name)} the reporter ${String(reporter !== undefined)} the toasts ${JSON.stringify(toasts)} the progress ${JSON.stringify(progress)} the status progress ${JSON.stringify(statusProgress)} the progress samples ${sampleSpan(samples)} the opened ${JSON.stringify(opened)} the log since the command ${JSON.stringify(since)}`,
   );
   return {
     facts: {

@@ -44,6 +44,7 @@ import {
   reporterAppears,
   reporterForm,
   reporterTargets,
+  sampleSpan,
 } from '../windows/issue-reporter.ts';
 
 /** The repository root, three levels up from this file's directory. */
@@ -275,10 +276,12 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
       const sampler = progressSampler(main, 'c2488-classic');
       await startInWindow('c2488-classic', 'opensshremotes.reportIssue');
       const reporter = await reporterAppears(10_000);
-      const {progress, statusProgress} = progressOf(await sampler.stop());
+      const samples = await sampler.stop();
+      const {progress, statusProgress} = progressOf(samples);
       const opening = Date.now() - sent;
       print(`c2488-classic windowNames ${JSON.stringify(windowNames())}`);
       print(`c2488-classic the opening took ${String(opening)} ms`);
+      print(`c2488-classic the progress samples ${sampleSpan(samples)}`);
       address = reporter?.webSocketDebuggerUrl;
       const titleAfter = await evaluateAt<string>(
         main,
