@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "devcontainer.json discovery and configuration selection",
   "epic": "E03",
-  "acCount": 76,
+  "acCount": 71,
   "surfaces": {
    "commands": [
     "remote-containers.reopenInContainer",

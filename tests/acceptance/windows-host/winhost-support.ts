@@ -10,11 +10,13 @@ import {
   connectionLog,
   inWindow,
   openWindow,
+  recordLines,
   variable,
   waitFor,
   windowEvents,
   windowState,
 } from '../windows/harness.ts';
+import {logTail} from '../windows/page-list.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,22 +54,33 @@ export async function connectedOnWinhost(
   const commands = new Set<string>();
   try {
     await openWindow(alias, name);
-    await waitFor(
-      `${name} to be on the remote`,
-      async () => {
-        for (const command of await helperSshCommands()) {
-          commands.add(command);
-        }
-        const logged = connectionLog().slice(mark);
-        return (
-          (await windowState(name)).remoteName === 'ssh-remote' &&
-          logged.some(line => line.startsWith('Resolved ssh-remote+')) &&
-          commands.size > 0 &&
-          ready(logged)
-        );
-      },
-      480_000,
-    );
+    let held = 'no check yet';
+    try {
+      await waitFor(
+        `${name} to be on the remote`,
+        async () => {
+          for (const command of await helperSshCommands()) {
+            commands.add(command);
+          }
+          const logged = connectionLog().slice(mark);
+          const conditions = {
+            remoteName: (await windowState(name)).remoteName === 'ssh-remote',
+            resolved: logged.some(line =>
+              line.startsWith('Resolved ssh-remote+'),
+            ),
+            helperSsh: commands.size > 0,
+            ready: ready(logged),
+          };
+          held = `${JSON.stringify(conditions)}; platform picks of the window: ${JSON.stringify(recordLines('platformPick', name))}; the window's log lines: ${logTail(logged.join('\n'))}`;
+          return Object.values(conditions).every(Boolean);
+        },
+        480_000,
+      );
+    } catch (caught) {
+      throw new Error(`${(caught as Error).message}; last seen: ${held}`, {
+        cause: caught,
+      });
+    }
     return {commands: [...commands], logged: connectionLog().slice(mark)};
   } finally {
     await closeWindow(name).catch(() => undefined);

@@ -63,6 +63,7 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
   {module: 'lib-server/testing/local-exec-server', name: 'localExecServer'},
   {module: 'packages/lib-ssh/src/index.ts', name: 'nodeProcessSpawner'},
   {module: 'tools/acceptance-clients.ts'},
+  {module: 'tools/script-machine.ts'},
 ];
 
 /** The functions of `node:child_process` that start a program: a runner only through a call that starts a shell. */
@@ -84,6 +85,10 @@ export const NODE_HOST_SCRIPTS: ReadonlyArray<Required<ShellRunner>> = [
   {
     module: 'packages/remote-containers/src/relays/relay-host-script.ts',
     name: 'RELAY_HOST_SCRIPT',
+  },
+  {
+    module: 'packages/remote-containers/src/relays/relay-ipc-script.ts',
+    name: 'RELAY_IPC_SCRIPT',
   },
 ];
 

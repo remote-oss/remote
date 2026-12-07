@@ -50,9 +50,9 @@ F-2101.AC-18	unit
 F-2101.AC-19	acceptance	
 F-2101.AC-20	acceptance	
 F-2101.AC-21	unit	
-F-2101.AC-22	todo	
-F-2101.AC-23	todo	
-F-2101.AC-24	todo	
+F-2101.AC-22	acceptance	
+F-2101.AC-23	acceptance	
+F-2101.AC-24	acceptance	
 F-2101.AC-25	acceptance	
 F-2101.AC-26	acceptance	
 F-2101.AC-27	unit	
@@ -67,8 +67,8 @@ F-2102.AC-5	acceptance
 F-2102.AC-6	acceptance	
 F-2102.AC-7	acceptance	
 F-2102.AC-8	todo	
-F-2102.AC-9	todo	
-F-2102.AC-10	todo	
+F-2102.AC-9	acceptance	
+F-2102.AC-10	acceptance	
 F-2102.AC-11	todo	
 F-2102.AC-12	acceptance	
 F-2102.AC-13	acceptance	
@@ -736,7 +736,7 @@ F-2403.AC-21	acceptance
 F-2403.AC-22	acceptance	
 F-2403.AC-23	acceptance	
 F-2403.AC-24	todo	
-F-2403.AC-25	todo	
+F-2403.AC-25	acceptance	
 F-2403.AC-26	acceptance	
 F-2403.AC-27	todo	
 F-2403.AC-28	todo	
@@ -1214,5 +1214,5 @@ F-3902.AC-21	todo
 F-3902.AC-22	acceptance	
 F-3902.AC-23	acceptance	
 F-3902.AC-24	acceptance	
-F-3902.AC-25	acceptance	
+F-3902.AC-25	todo	
 F-3902.AC-26	acceptance	
