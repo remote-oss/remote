@@ -288,25 +288,30 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     );
     const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
     mkdirSync(storage('imageConfigs'), {recursive: true});
-    writeFileSync(imageFile, '{"remoteUser": "root"}');
+    writeFileSync(
+      imageFile,
+      '{"workspaceFolder": "/root", "remoteUser": "root"}',
+    );
     const before = windowNames();
     const open = openWindowNames();
     try {
       const attached = await attachedWindow(NAME, before);
+      // The remote settings open in a window that has its folder, as in c3829-write-back.
+      await waitFor(
+        'the title to name the folder /root',
+        async () => (await windowTitle(attached)).includes('[root '),
+        60_000,
+      );
       await startInWindow(attached, 'remote-containers.openDevContainerFile');
       await previewOf(attached, fileNameOf(image));
-      // The remote settings open only once the window's remote environment is in; until then the command opens
-      // nothing, so it is run again until their tab shows.
+      await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
       await waitFor(
         'the remote machine settings to open',
-        async () => {
-          await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
-          await new Promise(resolve => setTimeout(resolve, 3_000));
-          return (await editorTabNames(attached)).some(([label = '']) =>
+        async () =>
+          (await editorTabNames(attached)).some(([label = '']) =>
             label.startsWith('settings.json'),
-          );
-        },
-        90_000,
+          ),
+        60_000,
       );
       await inWindow(attached, 'editor.action.selectAll');
       await inWindow(attached, 'editor.action.insertSnippet', {
@@ -337,7 +342,14 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           JSON.parse(readFileSync(imageFile, 'utf8')),
           imageTabs.map(shown => shown.dirty),
         ],
-        [{remoteUser: 'root', settings: {'editor.fontSize': 17}}, [false]],
+        [
+          {
+            workspaceFolder: '/root',
+            remoteUser: 'root',
+            settings: {'editor.fontSize': 17},
+          },
+          [false],
+        ],
       );
     } finally {
       await closedWindowsBut(open);
