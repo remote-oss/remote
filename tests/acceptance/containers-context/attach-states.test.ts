@@ -2,8 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   attachedWindow,
   docker,
-  listingOnly,
-  openedPicker,
+  openedPickerListing,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -28,12 +27,12 @@ import {
 
 const DOCKER_PATH = 'dev.containers.dockerPath';
 
-/** Picks the one row `label` after `change` has altered the container behind it. */
+/** Picks the row `label` after `change` has altered the container behind it. */
 async function pickedAfter(
   label: string,
   change: () => Promise<unknown>,
 ): Promise<void> {
-  await openedPicker();
+  await openedPickerListing(label);
   await change();
   await chooseQuickPickRow('local', label);
 }
@@ -54,7 +53,6 @@ describe('Attached containers that changed after the pick (card containers-163, 
   before(async () => {
     await rememberPage('local');
     await started('c163-stale', 'stale');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-stale', 'stale'));
     stale = await attachedWindow('c163-stale', windowNames());
     await docker('rm', '-f', 'c163-stale');
     await waitForDialog(stale, 240_000);
@@ -76,7 +74,6 @@ describe('Attached containers that changed after the pick (card containers-163, 
 
   it('F-0601 AC-11, AC-12 (c163-stopped): a container stopped after the pick gives the not-running dialog in the new window, and Start Container starts it and attaches in that window', async () => {
     await started('c163-stopped', 'stopped');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-stopped', 'stopped'));
     const before = windowNames();
     const earlierPages = await pageAddresses();
     try {
@@ -140,7 +137,6 @@ describe('Attached containers that changed after the pick (card containers-163, 
 
   it('F-0601 AC-13 (c163-removed): a container removed after the pick gives the no-longer-exists dialog in the new window, with its name', async () => {
     await started('c163-removed', 'removed');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-removed', 'removed'));
     const before = windowNames();
     const earlierPages = await pageAddresses();
     try {

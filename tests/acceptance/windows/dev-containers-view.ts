@@ -4,7 +4,6 @@
  */
 
 import {execFile} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -22,6 +21,7 @@ import {
   waitForDialog,
 } from './renderer.ts';
 import {editorFolderOf} from './editor-folder.ts';
+import {scriptProgram} from './script-program.ts';
 
 /** The name of the view. */
 export const VIEW = 'Dev Containers';
@@ -50,11 +50,11 @@ export async function rowsWhen(
 
 /** A program for `dev.containers.dockerPath` that runs `intercept` first, and then passes the call on to docker. */
 export function dockerWrapper(name: string, intercept: string): string {
-  const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), name);
-  writeFileSync(wrapper, `#!/bin/sh\n${intercept}\nexec docker "$@"\n`, {
-    mode: 0o755,
-  });
-  return wrapper;
+  return scriptProgram(
+    variable('HARNESS_RUN_FOLDER'),
+    name,
+    `${intercept}\nexec docker "$@"`,
+  );
 }
 
 const execFileAsync = promisify(execFile);

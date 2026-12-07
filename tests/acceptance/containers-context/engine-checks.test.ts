@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {dockerWrapper} from '../windows/dev-containers-view.ts';
+import {shellPath} from '../windows/script-program.ts';
 import {
   readUserSettings,
   restoreUserSettings,
@@ -74,7 +75,10 @@ describe('the checks of the Dev Containers view against the engine it uses (card
   it('F-0205 AC-16 (c133-retry): after a failed check, the same trigger with nothing changed runs the check again', async () => {
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'c133-calls.txt');
     writeFileSync(calls, '');
-    const program = dockerWrapper('c133-counting', `echo "$1" >> ${calls}`);
+    const program = dockerWrapper(
+      'c133-counting',
+      `echo "$1" >> ${shellPath(calls)}`,
+    );
     await setUserSetting('dev.containers.dockerPath', program);
     try {
       await engineSettingsAre(saved, {

@@ -1,29 +1,22 @@
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import {scriptProgram, shellPath} from './script-program.ts';
 
 /**
- * Writes the program at `<folder>/tools/dk` that records each call it gets in the run's file `calls` and passes it on
- * to Docker, found as `docker` on the PATH or at the path `docker` names.
+ * Writes the program `<folder>/tools/dk` (on Windows `dk.exe` beside `dk.sh`, which Windows finds for the name `dk`)
+ * that records each call it gets in the run's file `calls` and passes it on to Docker, found as `docker` on the PATH or
+ * at the path `docker` names.
  */
 export function folderWrapper(
   folder: string,
   calls: string,
   docker = 'docker',
 ): void {
-  const wrapper = path.join(folder, 'tools', 'dk');
-  mkdirSync(path.dirname(wrapper), {recursive: true});
-  writeFileSync(
-    wrapper,
-    `#!/bin/sh\nprintf '%s\\n' "$*" >>"${calls}"\nexec ${docker} "$@"\n`,
+  scriptProgram(
+    path.join(folder, 'tools'),
+    'dk',
+    `printf '%s\\n' "$*" >>"${shellPath(calls)}"\nexec ${shellPath(docker)} "$@"`,
   );
-  chmodSync(wrapper, 0o755);
 }
 
 /**

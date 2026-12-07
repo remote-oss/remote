@@ -6,7 +6,6 @@ import {
   attachedWindow,
   closedWindowsBut,
   docker,
-  listingOnly,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -156,10 +155,6 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       'ports',
       variable('HARNESS_DEVCONTAINER_IMAGE'),
       [`devcontainer.metadata=${JSON.stringify(label)}`],
-    );
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'ports'),
     );
     const image = await docker(
       'inspect',
