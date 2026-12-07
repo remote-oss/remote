@@ -23,6 +23,7 @@ import {
   measuredChange,
   narrowedParts,
   planOfChange,
+  RELEASE_TOOLING,
   selectedParts,
   selectLaunches,
   selectRequestOf,
@@ -703,13 +704,36 @@ describe("acceptance-select: a harness change's reach by the import graph (#4692
         '.github/workflows/ci.yml',
         'tools/release-tag.ts',
         'tools/publish/package.json',
+        'tools/publish-proof.ts',
+        'tools/tag-scope.ts',
       ),
       [
         ...Array.from({length: 4}, () => [undefined, 'the walk or the runner']),
         [undefined, 'a workflow'],
-        [undefined, 'release tooling'],
-        [undefined, 'release tooling'],
+        ...Array.from({length: 4}, () => [undefined, 'release tooling']),
       ],
+    );
+  });
+
+  it('#4692: every path under tools/ that CODEOWNERS names is release tooling', () => {
+    const owned = readFileSync(
+      path.join(REPOSITORY_ROOT, '.github', 'CODEOWNERS'),
+      'utf8',
+    )
+      .split('\n')
+      .map(line => line.split(/\s+/)[0] ?? '')
+      .filter(pattern => pattern.startsWith('tools/'))
+      .map(pattern =>
+        pattern.replace('**', 'sample.ts').replace('*', '-sample'),
+      );
+    deepStrictEqual(
+      {
+        named: owned.length > 0,
+        outside: owned.filter(
+          sample => !RELEASE_TOOLING.some(pattern => pattern.test(sample)),
+        ),
+      },
+      {named: true, outside: []},
     );
   });
 

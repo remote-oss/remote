@@ -129,9 +129,18 @@ export const WALK_AND_RUNNER: readonly string[] = [
   'tests/acceptance/windows/renderer.ts',
 ];
 
-/** The release tooling: the publisher, the release and tag tools, which keep a run of every launch. */
+/**
+ * The release tooling, which keeps a run of every launch: the release lines of `.github/CODEOWNERS` under `tools/` (the
+ * publisher, the pre-release tools, the packer, the publication check, the helper the publishing jobs load and the
+ * sample forks' sync), then the release and tag tools.
+ */
 export const RELEASE_TOOLING: readonly RegExp[] = [
   /^tools\/publish\//,
+  /^tools\/prerelease[^/]*\.ts$/,
+  /^tools\/package-extensions\.ts$/,
+  /^tools\/check-workflow-tokens\.ts$/,
+  /^tools\/repository\.ts$/,
+  /^tools\/sample-forks\//,
   /^tools\/publish-proof\.ts$/,
   /^tools\/release-[^/]+$/,
   /^tools\/tag-scope\.ts$/,
