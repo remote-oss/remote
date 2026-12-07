@@ -16,6 +16,7 @@ import {
   inWindow,
   nextEmptyName,
   nextEmptyWindow,
+  openEmptyWindows,
   openWindow,
   recordLines,
   variable,
@@ -99,6 +100,25 @@ async function reject(host: string): Promise<string> {
   const pagesBefore = await pageAddresses();
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
+  );
+  // Proof of the two-address branch (card #4582): a second folder-less window opens on the
+  // same host while the wait has not started. The list is read only once both pages are in
+  // it and the second window has claimed its name, so the wait meets two new addresses at
+  // once and fails naming them and their titles, and the next row closes that window.
+  const claimed = new Set(openEmptyWindows());
+  await inWindow('local', 'opensshremotes.openEmptyWindow', {host: host});
+  await waitFor(
+    "two new pages in the editor's list",
+    async () => {
+      const now = await pageAddresses();
+      return now.filter(address => !pagesBefore.includes(address)).length >= 2;
+    },
+    PAGE_ADDED_MILLISECONDS,
+  );
+  await waitFor(
+    'the second window to claim its name',
+    () => openEmptyWindows().some(name => !claimed.has(name)),
+    PAGE_ADDED_MILLISECONDS,
   );
   await rememberPageAt(name, await pageAddedBy(name, pagesBefore));
   await waitFor(
