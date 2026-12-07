@@ -17,7 +17,6 @@ import {
   variable,
   waitFor,
   closeWindow,
-  inWindow,
   openWindowNames,
   reloadWindow,
   windowNames,
@@ -60,7 +59,7 @@ export async function docker(...parameters: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Starts a container `name` of the group, doing nothing, with the labels `labels` and the environment `environment` (both as `name=value`) besides; gives its full id. */
+/** Starts a container `name` of the group, doing nothing, with the labels `labels` and the environment `envs` (both as `name=value`) besides; gives its full id. */
 export async function started(
   name: string,
   group: string,
