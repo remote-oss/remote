@@ -4,6 +4,7 @@
  * connection's switches. The values are as the editor reports them; the steps judge them.
  */
 
+import type {ClientPlatform} from 'lib-ssh';
 import {
   type DefaultForwards,
   effectiveUseLocalServer,
@@ -149,9 +150,12 @@ export function connectionSettingsOf(
 }
 
 /** The settings the terms read, with the shared connection as the connect uses it: off in socket mode. */
-export function termsSettingsOf(host: SettingHost): TermsSettings {
+export function termsSettingsOf(
+  host: SettingHost,
+  platform: ClientPlatform,
+): TermsSettings {
   return {
-    useLocalServer: effectiveUseLocalServer(tunnelSettingsOf(host)),
+    useLocalServer: effectiveUseLocalServer(tunnelSettingsOf(host, platform)),
     useLocalServerSetting: switchOf(host, 'useLocalServer'),
     remotePlatform: valueOf(host, 'remotePlatform'),
     windowsRemotes: valueOf(host, 'windowsRemotes'),
@@ -159,11 +163,18 @@ export function termsSettingsOf(host: SettingHost): TermsSettings {
   };
 }
 
-/** The settings that choose the window tunnel's path and whether the shared connection is used. */
-export function tunnelSettingsOf(host: SettingHost): TunnelSettings {
+/**
+ * The settings that choose the window tunnel's path and whether the shared connection is used. On a Windows client the
+ * shared connection is never used, whatever `remote.SSH.useLocalServer` says: its `ssh` would ask its questions through an
+ * askpass program that Windows cannot start safely, and each window's own `ssh` asks them through the login terminal.
+ */
+export function tunnelSettingsOf(
+  host: SettingHost,
+  platform: ClientPlatform,
+): TunnelSettings {
   return {
     listenOnSocket: switchOf(host, 'remoteServerListenOnSocket'),
-    useLocalServer: switchOf(host, 'useLocalServer'),
+    useLocalServer: platform !== 'windows' && switchOf(host, 'useLocalServer'),
     enableDynamicForwarding: switchOf(host, 'enableDynamicForwarding'),
   };
 }
@@ -188,6 +199,9 @@ export function redirectHostsOf(host: SettingHost): unknown {
 }
 
 /** Whether a connect runs in terminal mode: each window its own `ssh`, when the shared connection is not in effect. */
-export function terminalModeOf(host: SettingHost): boolean {
-  return !effectiveUseLocalServer(tunnelSettingsOf(host));
+export function terminalModeOf(
+  host: SettingHost,
+  platform: ClientPlatform,
+): boolean {
+  return !effectiveUseLocalServer(tunnelSettingsOf(host, platform));
 }

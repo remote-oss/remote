@@ -290,17 +290,15 @@ export function execChannelOver(
     }
     const {process} = spawned;
     let shellId: number | undefined;
-    const report: {tell: (processId: number | undefined) => void} = {
-      tell: () => undefined,
-    };
+    let tellShellId!: (processId: number | undefined) => void;
     const reported = new Promise<number | undefined>(resolve => {
-      report.tell = resolve;
+      tellShellId = resolve;
     });
     const decoder = new StringDecoder('utf8');
     const lines = new BoundedLines(line => {
       if (shellId === undefined && PROCESS_ID.test(line)) {
         shellId = Number(line);
-        report.tell(shellId);
+        tellShellId(shellId);
       } else if (!isAborted(request.cancellation)) {
         onLine(line);
       }
@@ -341,7 +339,7 @@ export function execChannelOver(
     const status = await process.exited;
     // A signal shared by many runs must not end the tree of a shell that has ended.
     request.cancellation.removeEventListener('abort', endScript);
-    report.tell(undefined);
+    tellShellId(undefined);
     await feeding;
     lines.push(decoder.end());
     lines.flush();

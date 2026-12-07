@@ -219,6 +219,39 @@ describe('the engine stand-in in front of a WSL engine (card #2511)', () => {
     );
   });
 
+  it('#4025: what names a relayed create: none for a missing label, folder, binds or mounts, and only the string entries and sourced mounts of the lists', () => {
+    /** The `relayed` text of the create whose body is `value`. */
+    function relayedText(value: unknown): string {
+      const reading = rewriteCreate(
+        Buffer.from(JSON.stringify(value)),
+        longPathOf,
+      );
+      return reading.kind === 'read' ? reading.relayed : reading.reason;
+    }
+    deepStrictEqual(
+      [
+        relayedText(null),
+        relayedText({Labels: 'x', HostConfig: 'y'}),
+        relayedText({
+          Labels: {'devcontainer.local_folder': 7},
+          HostConfig: {Binds: 'x', Mounts: 'y'},
+        }),
+        relayedText({
+          HostConfig: {
+            Binds: [3, '/a:/b', 'vol:/c:ro'],
+            Mounts: [null, {Type: 'bind'}, {Type: 'tmpfs', Source: ''}],
+          },
+        }),
+      ],
+      [
+        'relayed, devcontainer.local_folder none, binds none, mounts none',
+        'relayed, devcontainer.local_folder none, binds none, mounts none',
+        'relayed, devcontainer.local_folder none, binds none, mounts none',
+        'relayed, devcontainer.local_folder none, binds /a vol, mounts tmpfs:',
+      ],
+    );
+  });
+
   it('#2511: a create through the stand-in reaches the engine rewritten, with its new length, and each rewrite is logged', async () => {
     const sent = JSON.stringify({
       HostConfig: {Binds: ['C:\\Users\\RUNNER~1\\x:/w']},
@@ -249,6 +282,28 @@ describe('the engine stand-in in front of a WSL engine (card #2511)', () => {
         ],
         lines: [
           'engine-stand-in: POST /v1.47/containers/create?name=c202: HostConfig.Binds[0] C:\\Users\\RUNNER~1\\x -> /mnt/c/Users/runneradmin/x',
+          'engine-stand-in: POST /v1.47/containers/create?name=c202: relayed, devcontainer.local_folder none, binds /mnt/c/Users/runneradmin/x, mounts none',
+        ],
+      },
+    );
+  });
+
+  it('#2511, #4025: a create with nothing to rewrite reaches the engine byte for byte and is still reported, with its local folder label, its binds and its mounts', async () => {
+    const sent =
+      '{ "Labels": {"devcontainer.local_folder": "c:\\\\w\\\\c3022-wsl"},\n "HostConfig": {"Binds": ["/mnt/c/w/c3022-wsl:/workspaces/c3022-wsl"], "Mounts": [{"Type": "volume", "Source": "vscode", "Target": "/vscode"}]} }';
+    const answer = await through(
+      standIn.address,
+      'POST',
+      '/v1.47/containers/create',
+      sent,
+    );
+    deepStrictEqual(
+      {status: answer.status, body: engine.asked.at(-1)?.body, lines},
+      {
+        status: 201,
+        body: sent,
+        lines: [
+          'engine-stand-in: POST /v1.47/containers/create: relayed, devcontainer.local_folder c:\\w\\c3022-wsl, binds /mnt/c/w/c3022-wsl, mounts volume:vscode',
         ],
       },
     );
@@ -637,6 +692,7 @@ describe('the engine stand-in’s command line (card #2511)', () => {
           said: [
             `engine-stand-in: ${standIn.address} in front of tcp://127.0.0.1:${String(engine.port)}`,
             'engine-stand-in: POST /containers/create: HostConfig.Binds[1] Z:\\no-such-folder -> /mnt/z/no-such-folder',
+            'engine-stand-in: POST /containers/create: relayed, devcontainer.local_folder none, binds /no-such-folder /mnt/z/no-such-folder, mounts none',
           ],
           sent: JSON.stringify({
             HostConfig: {

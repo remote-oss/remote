@@ -4,6 +4,7 @@
  * those the volume flows have always written, so an Open Recent entry of an earlier session still reads.
  */
 
+import {decodeAuthority} from 'lib-authority';
 import {engineOf, pinnedSettingsOf} from '../authority/payload.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import {recordOf} from '../json-record.ts';
@@ -21,7 +22,7 @@ export interface DevContainerVolume extends PinnedEngine {
   /** The folder under `/workspaces` the window opens. */
   folder: string;
   /** What to clone; absent for a volume opened only to be explored. */
-  cloneInfo?: {urlToClone: string; ref?: string};
+  cloneInfo?: {urlToClone: string; ref?: string; pullRequestId?: string};
   /** Whether the window explores the volume instead of opening a dev container in it. */
   inspectVolume: boolean;
   /** Whether the window is the recovery container of the volume, which edits the configuration and never clones or builds. */
@@ -51,13 +52,20 @@ function cloneInfoOf(value: unknown): DevContainerVolume['cloneInfo'] | false {
   if (
     typeof record?.urlToClone !== 'string' ||
     record.urlToClone === '' ||
-    !(record.ref === undefined || typeof record.ref === 'string')
+    !(record.ref === undefined || typeof record.ref === 'string') ||
+    !(
+      record.pullRequestId === undefined ||
+      (typeof record.pullRequestId === 'string' && record.pullRequestId !== '')
+    )
   ) {
     return false;
   }
   return {
     urlToClone: record.urlToClone,
     ...(typeof record.ref === 'string' ? {ref: record.ref} : {}),
+    ...(typeof record.pullRequestId === 'string'
+      ? {pullRequestId: record.pullRequestId}
+      : {}),
   };
 }
 
@@ -99,4 +107,18 @@ export function volumeTargetOf(
     ...(record.recovery === true ? {recovery: true as const} : {}),
     ...engine,
   };
+}
+
+/** Whether the window of `authority` explores a volume, which has no host folder to reopen. */
+export function windowExplores(authority: string | undefined): boolean {
+  if (authority === undefined) {
+    return false;
+  }
+  const decoded = decodeAuthority(authority);
+  return (
+    !('malformed' in decoded) &&
+    decoded.family === 'dev-container' &&
+    'payload' in decoded.target &&
+    volumeTargetOf(decoded.target.payload)?.inspectVolume === true
+  );
 }

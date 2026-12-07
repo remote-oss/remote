@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   backKeybinding,
+  cliReadsImageWithoutPull,
   containerLabel,
   coreButtons,
   engineMountSourceOf,
@@ -9,12 +10,14 @@ import {
   ioPerformanceRows,
   isPreReloadNotice,
   posixPath,
+  recordedFolderOf,
   preReloadNoticeFor,
   largestGapOf,
   preReloadNoticeSampled,
   checksMillisecondsOf,
   recentPlaceholder,
   shownLabel,
+  extensionlessScriptSpawns,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -70,6 +73,34 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         'file:///c:/Users/RUNNER~1/AppData/Local/Temp/run/proj',
         'file:///tmp/run/proj',
         'file:///tmp/run/proj',
+      ],
+    );
+  });
+
+  it('#2828: a container’s local-folder label has the drive letter in lower case on Windows, and the folder as it is elsewhere and when it has no drive', () => {
+    deepStrictEqual(
+      [
+        recordedFolderOf(
+          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
+          'win32',
+        ),
+        recordedFolderOf('c:\\run\\proj', 'win32'),
+        recordedFolderOf('\\\\server\\share\\proj', 'win32'),
+        recordedFolderOf('/tmp/run/proj', 'linux'),
+        recordedFolderOf('C:\\run\\proj', 'darwin'),
+        recordedFolderOf('D:\\run\\proj', 'win32'),
+        recordedFolderOf('D:\\run\\a:b', 'win32'),
+        recordedFolderOf('\\\\server\\C:\\share', 'win32'),
+      ],
+      [
+        'c:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
+        'c:\\run\\proj',
+        '\\\\server\\share\\proj',
+        '/tmp/run/proj',
+        'C:\\run\\proj',
+        'd:\\run\\proj',
+        'd:\\run\\a:b',
+        '\\\\server\\C:\\share',
       ],
     );
   });
@@ -283,6 +314,26 @@ describe('userIdSyncs (#2828)', () => {
   it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
+    );
+  });
+
+  it('#4090: node spawns an extensionless shell script on Linux and macOS and not on Windows', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform =>
+        extensionlessScriptSpawns(platform),
+      ),
+      [true, true, false],
+    );
+  });
+
+  it("#3532: the CLI reads an image's details without a pull on Linux only", () => {
+    deepStrictEqual(
+      [
+        cliReadsImageWithoutPull('linux'),
+        cliReadsImageWithoutPull('darwin'),
+        cliReadsImageWithoutPull('win32'),
+      ],
       [true, false, false],
     );
   });

@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, existsSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   activeEditorOf,
@@ -28,6 +28,7 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -36,6 +37,7 @@ import {
 } from '../windows/folder-windows.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {recentPlaceholder} from '../windows/platform-forms.ts';
+import {makeUnreadable} from '../windows/unreadable.ts';
 import {noDaemonDocker} from './resolve-support.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
@@ -78,10 +80,11 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
       'devcontainer.json',
     );
     const name = await openFolderWindow(folder);
+    let restoreUnreadable: (() => void) | undefined;
     try {
       await reopenInContainer(name);
       // The connected window reloads; its connect's read of the configuration now fails while the file is there.
-      chmodSync(configuration, 0o000);
+      restoreUnreadable = makeUnreadable(configuration);
       await reloadWindow(name);
       const dialog = await waitForDialog(name, 180_000);
       deepStrictEqual(
@@ -93,11 +96,17 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         [
           true,
           true,
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          // On Windows the primary is first (hestia's Windows proof on PR #3523): the platform form, not the
+          // Linux order.
+          coreButtons([
+            'Edit devcontainer.json Locally',
+            'More Actions...',
+            'Retry',
+          ]),
         ],
       );
     } finally {
-      chmodSync(configuration, 0o644);
+      restoreUnreadable?.();
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
     }
@@ -393,6 +402,15 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
             'The editor could not be opened because the file was not found.',
           ),
         60_000,
+      );
+      // The log opens after the configuration, so the row waits for it before reading the groups.
+      await waitFor(
+        'the attempt’s log to open in a second editor group',
+        async () =>
+          (await editorGroupLabels(name).catch(() => []))[1]?.some(label =>
+            label.startsWith('dev-containers-attempt-'),
+          ) === true,
+        30_000,
       );
       const groups = await editorGroupLabels(name);
       const text = await pageText(name);

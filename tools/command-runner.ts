@@ -68,6 +68,9 @@ export function runCommand(
   const result = spawnSync(file, fileArguments, {
     encoding: 'utf8',
     windowsVerbatimArguments: verbatim,
+    // The child's stdin is the null device, never the parent's pipe or console: a program that reads stdin and finds
+    // no end to it waits for a byte that never comes. stdout and stderr stay piped, to be read.
+    stdio: ['ignore', 'pipe', 'pipe'],
     // A program that has not ended by then is killed, and its error says so: the answer is a failure, not a wait.
     ...(timeoutMilliseconds === undefined
       ? {}

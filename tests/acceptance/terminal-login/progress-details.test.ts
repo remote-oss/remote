@@ -7,6 +7,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {
+  callCommand,
   closeWindow,
   connectedWithin,
   openWindow,
@@ -42,6 +43,14 @@ const PROGRESS = 'Setting up SSH Host';
 
 /** What ssh asks about an unknown host key. */
 const QUESTION = 'Are you sure you want to continue connecting';
+
+/**
+ * Whether the text of a terminal holds ssh's question: a terminal that is narrow, as the Windows job's is (40
+ * columns), breaks the line where the width ends, inside a word, so the text is read without its line breaks.
+ */
+function asksQuestion(text: string): boolean {
+  return text.replaceAll('\n', '').includes(QUESTION);
+}
 
 /**
  * Points the window's settings at a host `alias` whose key is unknown, in terminal mode with the login terminal shown
@@ -96,14 +105,19 @@ describe('"details" while ssh waits for a host-key answer (card #2654)', functio
     await openAsking(name, true);
     await waitFor(
       'ssh’s question in the login terminal',
-      async () => (await terminalText(name).catch(() => '')).includes(QUESTION),
+      async () => asksQuestion(await terminalText(name).catch(() => '')),
       90_000,
-    );
+    ).catch(async (caught: unknown) => {
+      throw new Error(
+        `${String(caught)}; the login terminal held ${JSON.stringify(await terminalText(name).catch(() => 'unreadable'))}`,
+        {cause: caught},
+      );
+    });
     await clickToastLink(name, PROGRESS, 'details');
     const revealed = {
       panel: await panelShown(name),
       focused: await terminalFocused(name),
-      asked: (await terminalText(name)).includes(QUESTION),
+      asked: asksQuestion(await terminalText(name)),
       pick: await quickPickOf(name),
     };
     await typeInTerminal(name, 'yes\n');
@@ -136,5 +150,20 @@ describe('"details" while ssh waits for a host-key answer (card #2654)', functio
     await connectedWithin(name, 120_000);
     await closeWindow(name);
     deepStrictEqual(focused, 'Continue');
+  });
+
+  it('F-2304 AC-34 (c2654-connected): the details command in a connected window reveals nothing: the panel stays as it was', async () => {
+    const name = 'c2654-connected';
+    await openAsking(name, false);
+    await waitForQuickPick(name, 90_000);
+    await chooseQuickPickRow(name, 'Continue');
+    await connectedWithin(name, 120_000);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const before = await panelShown(name);
+    await callCommand(name, 'opensshremotes.showDetails');
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    const after = await panelShown(name);
+    await closeWindow(name);
+    deepStrictEqual([before, after], [false, false]);
   });
 });
