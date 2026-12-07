@@ -39,8 +39,13 @@ const execFileAsync = promisify(execFile);
 /** The string of the editor's table that the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
 
-/** How the build tool ends the path of a context that is not there, in the platform's separators: the configuration's folder, then the context. */
-const CONTEXT_PATH_END = path.join('.devcontainer', 'no-such-folder');
+/**
+ * How the build tool ends the path of a context that is not there: the configuration's folder, then the context, in the
+ * platform's separators and quoted as the tool quotes the path in its message, which writes a backslash twice.
+ */
+const CONTEXT_PATH_END = JSON.stringify(
+  path.join('.devcontainer', 'no-such-folder'),
+).slice(1, -1);
 
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;
