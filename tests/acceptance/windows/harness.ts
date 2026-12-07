@@ -1309,33 +1309,34 @@ export function withLogTail(message: string, lines: readonly string[]): string {
 /** What the remote indicator reads while a window resolves its remote: core's text for the state before the connection is made. */
 export const RESOLVING_INDICATOR = 'Opening Remote...';
 
-/** What window `name` shows of its connection to its container: whether its workspace folder reads through the container, its remote name and its indicator. */
-export interface ContainerConnection {
-  folder: string;
-  remoteName: string | null | undefined;
-  indicator: string;
-}
+/** How long each read of a window's connection may take once the wait has failed: a window that does not answer must not hold up the failure's message. */
+const CONNECTION_READ_MILLISECONDS = 5_000;
 
 /**
- * What window `name` shows of its connection now: `folder` is `read` or the error of the read of its workspace folder
- * through the container's file system; the indicator is empty while it is not drawn yet.
+ * What window `name` shows of its connection to its container, for the message of a wait that failed: whether its
+ * workspace folder reads through the container's file system (`read`, or the error), its remote name and its indicator
+ * (empty while not drawn), each read bounded by {@link CONNECTION_READ_MILLISECONDS}.
  */
 export async function containerConnectionOf(
   name: string,
-): Promise<ContainerConnection> {
-  let folder = 'read';
-  try {
-    await inWindow(name, 'acceptance.agent.statFolder');
-  } catch (caught) {
-    folder = caught instanceof Error ? caught.message : String(caught);
+): Promise<Record<'folder' | 'remoteName' | 'indicator', string>> {
+  async function bounded(read: Promise<unknown>): Promise<string> {
+    return String(await answeredWithin(read, CONNECTION_READ_MILLISECONDS));
   }
-  const remoteName = await windowState(name)
-    .then(state => state.remoteName)
-    .catch(() => undefined);
-  // The renderer module imports this one, so it is loaded when it is needed.
-  const {statusBarText} = await import('./renderer.ts');
-  const indicator = await statusBarText(name, 'status.host').catch(() => '');
-  return {folder, remoteName, indicator};
+  return {
+    folder: await bounded(
+      inWindow(name, 'acceptance.agent.statFolder').then(() => 'read'),
+    ),
+    remoteName: await bounded(
+      windowState(name).then(state => state.remoteName),
+    ),
+    // The renderer module imports this one, so it is loaded when it is needed.
+    indicator: await bounded(
+      import('./renderer.ts').then(({statusBarText}) =>
+        statusBarText(name, 'status.host'),
+      ),
+    ),
+  };
 }
 
 /**
@@ -1343,14 +1344,19 @@ export async function containerConnectionOf(
  * file system, and its remote indicator has left the resolving state, which it does after the folder is readable.
  */
 export async function containerConnectionHeld(name: string): Promise<boolean> {
-  const {folder, remoteName, indicator} = await containerConnectionOf(name);
-  // An item that is not drawn yet reads as an empty text, which is no connection either.
-  return (
-    folder === 'read' &&
-    remoteName === 'dev-container' &&
-    indicator !== '' &&
-    indicator !== RESOLVING_INDICATOR
-  );
+  try {
+    await inWindow(name, 'acceptance.agent.statFolder');
+    if ((await windowState(name)).remoteName !== 'dev-container') {
+      return false;
+    }
+    // The renderer module imports this one, so it is loaded when it is needed.
+    const {statusBarText} = await import('./renderer.ts');
+    // An item that is not drawn yet reads as an empty text, which is no connection either.
+    const indicator = await statusBarText(name, 'status.host');
+    return indicator !== '' && indicator !== RESOLVING_INDICATOR;
+  } catch {
+    return false;
+  }
 }
 
 /**
