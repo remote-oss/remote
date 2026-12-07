@@ -15,8 +15,13 @@ import {
   readUserSettings,
   startInWindow,
   variable,
+  waitFor,
 } from './harness.ts';
-import {evaluateAt, LONG_READ_MILLISECONDS} from './page-protocol.ts';
+import {
+  dispatchAt,
+  evaluateAt,
+  LONG_READ_MILLISECONDS,
+} from './page-protocol.ts';
 import type {DebugTarget} from './page-list.ts';
 import {sampled} from './sampling.ts';
 import {listedTargets, portIn} from './page-list.ts';
@@ -469,6 +474,14 @@ export async function reportIssueFacts(
   const targetsBefore = (await editorTargets()).map(target => target.id).sort();
   await logSettles();
   const logMark = connectionLog().length;
+  await dispatchAt(main, name, [{method: 'Page.bringToFront', params: {}}]);
+  await waitFor(
+    `the page of ${name} to be visible`,
+    async () =>
+      (await evaluateAt<string>(main, name, 'document.visibilityState')) ===
+      'visible',
+    10_000,
+  );
   // The record runs from before the command and the sampler beside it: the page records every change of the
   // progress surfaces as it happens, so a progress that paints and ends between two readings is still read.
   const mark = await watchProgress(main, name);
