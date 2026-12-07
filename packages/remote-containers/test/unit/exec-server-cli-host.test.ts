@@ -11,6 +11,7 @@ import {localExecServer} from 'lib-server/testing/local-exec-server';
 import type {CliLine} from '../../src/cli/cli-host.ts';
 import type {PlacedCli} from '../../src/cli/cli-paths.ts';
 import {execServerCliHost} from '../../src/cli/exec-server-cli-host.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const PLACED: PlacedCli = {
   node: '/home/dev/.vscode-server/bin/abc/node',
@@ -239,7 +240,7 @@ describe('the dev container CLI on the SSH host (card #3244)', () => {
     }
   });
 
-  describe('run for real, on a shell of this machine', () => {
+  describeHostScriptRuns('run for real, on a shell of this machine', () => {
     let folder = '';
     let node = '';
 

@@ -11,14 +11,19 @@
  *
  * An extension package with a src/ folder must have identifiers.json and gets a table; one whose kinds are all
  * empty gets none. Libraries have neither. The check applies the rules of tools/identifier-rules.ts to every package
- * with identifiers.json. The comparison with the published identifier inventories is reported as skipped until they
- * exist.
+ * with identifiers.json. The manifest is held to the identifier lists of tools/identifier-reference.ts: the
+ * surfaces the catalogue records for the package, the published inventory the package ships when one exists, and
+ * the invented ledger of its identifiers.json.
  */
 
 import {readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {format, resolveConfig} from 'prettier';
-import {checkPackageRules} from './identifier-rules.ts';
+import {referenceIdentifiers} from './identifier-reference.ts';
+import {
+  checkPackageRules,
+  manifestReferenceProblems,
+} from './identifier-rules.ts';
 import {
   DECLARED_FILE,
   needsIdentifiers,
@@ -45,8 +50,8 @@ export interface IdentifierReport {
   notes: string[];
 }
 
-const INVENTORY_NOTE =
-  'reference inventory comparison skipped: no spec repository publishes tests/conformance/identity-inventory.json yet';
+const REFERENCE_NOTE =
+  "every manifest identifier is the reference's (the catalogue, joined by the package's published inventory test/fixtures/identity-inventory.json where one ships) or in the invented ledger";
 
 const MISSING_DECLARED = `${DECLARED_FILE} is missing; an extension with src/ needs one`;
 
@@ -100,7 +105,7 @@ export async function generateTables(root: string): Promise<string[]> {
 /** Checks the identifier sources of every package under `<root>/packages`. */
 export function checkIdentifiers(root: string): IdentifierReport {
   const problems: string[] = [];
-  const notes: string[] = [INVENTORY_NOTE];
+  const notes: string[] = [REFERENCE_NOTE];
   for (const folder of packageFolders(root)) {
     try {
       const {manifest, declared} = readPackageSources(root, folder);
@@ -115,6 +120,12 @@ export function checkIdentifiers(root: string): IdentifierReport {
         ...outcome.problems.map(text => `packages/${folder}: ${text}`),
       );
       notes.push(...outcome.notes.map(text => `packages/${folder}: ${text}`));
+      problems.push(
+        ...manifestReferenceProblems(
+          {folder, manifest, declared},
+          referenceIdentifiers(root, folder),
+        ).map(text => `packages/${folder}: ${text}`),
+      );
     } catch (error) {
       problems.push(`packages/${folder}: ${messageOf(error)}`);
     }

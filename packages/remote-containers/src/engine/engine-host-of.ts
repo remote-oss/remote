@@ -10,6 +10,46 @@ import {
   shareToDistro,
 } from 'lib-wsl';
 
+/** The prefix of a Remote - WSL window's authority, before the distro's name. */
+const WSL_AUTHORITY_PREFIX = 'wsl+';
+
+/** The distro a `wsl+<distro>` window names, from its authority; none for any other window. */
+export function windowDistroOf(
+  authority: string | undefined,
+): string | undefined {
+  const distro =
+    authority?.startsWith(WSL_AUTHORITY_PREFIX) === true
+      ? authority.slice(WSL_AUTHORITY_PREFIX.length)
+      : '';
+  return distro === '' ? undefined : distro;
+}
+
+/**
+ * The window a connect's folder came from, as its configuration file's URI says: a `wsl` window on the distro its
+ * `vscode-remote://wsl+<distro>/…` URI names, else a window with no remote. The window being resolved is the dev
+ * container's own, so it never says where the folder came from.
+ */
+export function originWindowOf(configFile: {
+  scheme: string;
+  external?: string;
+}): EngineWindow {
+  let authority = '';
+  if (
+    configFile.scheme === 'vscode-remote' &&
+    configFile.external !== undefined
+  ) {
+    try {
+      authority = decodeURIComponent(new URL(configFile.external).host);
+    } catch {
+      authority = '';
+    }
+  }
+  const distro = windowDistroOf(authority);
+  return distro === undefined
+    ? {remoteName: undefined, distro: undefined}
+    : {remoteName: 'wsl', distro};
+}
+
 /** What the window is. */
 export interface EngineWindow {
   /** The window's remote: `wsl` for a Remote - WSL window, otherwise another remote or none. */
@@ -50,7 +90,7 @@ export function engineHostOf(
   window: EngineWindow,
   folder: string,
   settings: EngineWslSettings,
-  platform: NodeJS.Platform,
+  platform: string,
 ): EngineHostChoice {
   const local: EngineHostChoice = {kind: 'local', folder};
   if (platform !== 'win32') {

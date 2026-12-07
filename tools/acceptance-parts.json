@@ -16,6 +16,7 @@
     "agent": 0.3,
     "agent-notmp": {"links.test.ts": 0.8},
     "agent-off": 0.3,
+    "cli-licence": 1,
     "client-absolute": 0.2,
     "client-bare": 0.2,
     "client-broken-pipe-escape": 0.2,
@@ -44,6 +45,7 @@
     "connect-pickers": {"connect-pick.test.ts": 0.5},
     "containers-a": {
       "attach-command.test.ts": 1.7,
+      "attach-container-apple.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
       "authoring-feature-options.test.ts": 2.8,
@@ -94,6 +96,7 @@
       "lifecycle-markers.test.ts": 0.7,
       "lifecycle-more.test.ts": 1.7,
       "lifecycle-order.test.ts": 2.6,
+      "machine-settings.test.ts": 6,
       "mount-settings.test.ts": 1.5,
       "multi-root.test.ts": 12.2,
       "open-folder-dialog.test.ts": 0.1,
@@ -129,6 +132,7 @@
       "switch-container.test.ts": 1.4,
       "targets-menus.test.ts": 0.2,
       "template-catalogue.test.ts": 0.1,
+      "test-connection.test.ts": 4,
       "transport-token.test.ts": 1.1,
       "ubuntu-base.test.ts": 0.9,
       "user-env.test.ts": 3.5,
@@ -143,9 +147,22 @@
       "lifecycle-substitution.test.ts": 0.2,
       "substitution.test.ts": 0.2
     },
-    "containers-context": 5.4,
+    "containers-context": {
+      "attach-connect.test.ts": 0.9,
+      "attach-files.test.ts": 5.4,
+      "attach-ports.test.ts": 3.2,
+      "attach-states.test.ts": 3.6,
+      "config-watch-reuse.test.ts": 1.3,
+      "context-follow.test.ts": 0.3,
+      "context.test.ts": 0.5,
+      "engine-checks.test.ts": 0.5,
+      "engine-settings.test.ts": 1.1,
+      "engine-windows.test.ts": 6.2
+    },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
+    "containers-env-socket": {"own-socket.test.ts": 1.5},
+    "containers-git": {"git-copy.test.ts": 4.3},
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
       "gate.test.ts": 0.3,
@@ -163,13 +180,18 @@
     },
     "containers-index-broken": {"index.test.ts": 0.1},
     "containers-index-down": {"index.test.ts": 0.4},
-    "containers-k8s": {"remote-explorer.test.ts": 0.7, "smoke.test.ts": 0.2},
+    "containers-k8s": {
+      "no-pods.test.ts": 0.1,
+      "remote-explorer.test.ts": 0.7,
+      "smoke.test.ts": 0.2
+    },
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},
     "containers-no-proposals": {"gate.test.ts": 0.8},
     "containers-nodocker": {"read.test.ts": 0.3},
     "containers-podman": {"podman.test.ts": 30.5},
+    "containers-ports-ctx": {"context-ports.test.ts": 1},
     "containers-ports": {
       "app-port.test.ts": 1.3,
       "attributes.test.ts": 3.2,
@@ -226,16 +248,21 @@
       "targets-view.test.ts": 0.3
     },
     "containers-volume": {
-      "clone.test.ts": 1.9,
+      "bootstrap.test.ts": 8,
+      "clone-pull-request.test.ts": 15,
+      "clone.test.ts": 0.9,
+      "history.test.ts": 8,
+      "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,
       "uri-handler.test.ts": 5.2,
       "volume.test.ts": 2.9
     },
+    "containers-first-clone": {"clone-warning.test.ts": 1.2},
     "containers-volume-trust": {
-      "explore-volume.test.ts": 3.0
+      "explore-volume.test.ts": 12.3
     },
     "default-ports": {
-      "forward-entries.test.ts": 3,
+      "forward-entries.test.ts": 4,
       "forward.test.ts": 0.1,
       "port-source.test.ts": 7.8,
       "ports-input.test.ts": 1.2,
@@ -246,6 +273,7 @@
       "gate.test.ts": 2,
       "host-list-failure.test.ts": 0.1,
       "launch.test.ts": 0,
+      "recent-folders.test.ts": 72,
       "renderer.test.ts": 1.1
     },
     "explorer-alone": {
@@ -253,7 +281,8 @@
       "gate.test.ts": 0,
       "launch.test.ts": 0,
       "refresh-key.test.ts": 0.1,
-      "ssh-group-absent.test.ts": 0.3
+      "ssh-group-absent.test.ts": 0.3,
+      "stored-history.test.ts": 0.2
     },
     "explorer-folders": {
       "commands-kinds.test.ts": 8.2,
@@ -283,7 +312,10 @@
       "refresh.test.ts": 3.1,
       "ssh-windows.test.ts": 7.7
     },
-    "explorer-stand-in": {"stand-in.test.ts": 0.1},
+    "explorer-stand-in": {
+      "stand-in.test.ts": 0.1,
+      "windows-forms.test.ts": 0.3
+    },
     "explorer-standdown": {"gate.test.ts": 0.1, "late-install.test.ts": 1.3},
     "explorer-trust": {"restricted.test.ts": 4.1},
     "explorer-trust-pickers": {"position.test.ts": 0.1},
@@ -357,7 +389,10 @@
     "install-nofetch-local": 0.3,
     "install-nofetch-restore": 0.3,
     "install-scp-missing": 0.2,
+    "install-default-source": 0.5,
+    "install-earlier-release": 0.5,
     "install-template-placeholder": 0.2,
+    "install-template-zip": 0.3,
     "install-wgetrc-proxy": 0.3,
     "local": 0.1,
     "login-shells": {
@@ -370,10 +405,12 @@
       "zz-state.test.ts": 0
     },
     "login-shells-ubuntu": {
+      "install-tools.test.ts": 0.2,
       "profile-handoff.test.ts": 1,
       "timeouts.test.ts": 3.1
     },
     "no-proposals": {"commands.test.ts": 0.1},
+    "ssh-standdown": {"activation-standdown.test.ts": 0.2},
     "passphrase-input": {
       "passphrase.test.ts": 3.7
     },
@@ -432,9 +469,14 @@
     "slow": 0.6,
     "socket": 0.3,
     "ssh-askpass": {"failures.test.ts": 2.1, "login.test.ts": 9.4},
-    "ssh-containers": {"configure-features.test.ts": 0.5},
+    "ssh-containers": {
+      "configure-features.test.ts": 0.5,
+      "engine-down.test.ts": 0.5
+    },
+    "ssh-containers-engine": {"engine-host.test.ts": 3},
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
+      "sharing-prompts.test.ts": 3,
       "command-out-of-context.test.ts": 4.1,
       "command-catalogue.test.ts": 2.6,
       "connect-new-window.test.ts": 1.5,
@@ -451,6 +493,9 @@
       "debug-tasks.test.ts": 0.1,
       "download-hints.test.ts": 0.3,
       "download-stalls.test.ts": 1.5,
+      "download-hang.test.ts": 2.2,
+      "install-retry.test.ts": 0.6,
+      "activation-remote.test.ts": 2.4,
       "exec-server.test.ts": 0.2,
       "forwarding-disabled.test.ts": 3.6,
       "kill-unsaved.test.ts": 0.6,
@@ -469,12 +514,13 @@
       "troubleshooting-mitigations.test.ts": 1,
       "troubleshooting.test.ts": 0.9,
       "tunnel-ranges.test.ts": 2.4,
-      "tunnel-reconnect.test.ts": 1.5,
+      "tunnel-reconnect.test.ts": 2.5,
       "tunnel-refusals.test.ts": 6.8,
       "unparsable.test.ts": 0.1,
       "x11.test.ts": 10.2,
       "help-commands.test.ts": 1.1,
-      "host-key.test.ts": 1
+      "host-key.test.ts": 1,
+      "host-validation.test.ts": 7.1
     },
     "ssh-killed-12": {
       "killed.test.ts": 6.4
@@ -516,6 +562,7 @@
     "trust": {
       "agent-link.test.ts": 1.9,
       "current-window-restricted.test.ts": 1.3,
+      "default-ports.test.ts": 0.1,
       "new-window.test.ts": 0.2,
       "preconnect-restricted.test.ts": 0.3,
       "restricted-activation.test.ts": 0.3,
@@ -523,6 +570,7 @@
       "trust.test.ts": 0.4
     },
     "trust-terminal": 4.3,
+    "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
     "web-ui": {"web-ui.test.ts": 3.2},
     "web-ui-trust": {"web-ui-trust.test.ts": 0.2},
     "windows": {
