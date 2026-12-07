@@ -8,6 +8,7 @@ import {
   closeWindow,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   inWindow,
@@ -628,19 +629,28 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const mountedFirst = await vscodeMounted(first);
       await setUserSetting('dev.containers.cacheVolume', false);
       await reloadWindow(name);
+      await connectedToContainer(name, DIALOG_MILLISECONDS);
       const afterReload = await devContainersOf(folder);
       const mountedAfterReload = await vscodeMounted(first);
+      const mark = containersLog().length;
       await reloadingCommand(name, 'remote-containers.rebuildContainer');
       let rebuilt = '';
-      await waitFor(
-        'the rebuild to make a new container',
-        async () => {
-          const containerIds = await devContainersOf(folder);
-          rebuilt = containerIds.find(each => each !== first) ?? '';
-          return rebuilt !== '' && containerIds.length === 1;
-        },
-        DIALOG_MILLISECONDS,
-      );
+      try {
+        await waitFor(
+          'the rebuild to make a new container',
+          async () => {
+            const containerIds = await devContainersOf(folder);
+            rebuilt = containerIds.find(each => each !== first) ?? '';
+            return rebuilt !== '' && containerIds.length === 1;
+          },
+          DIALOG_MILLISECONDS,
+        );
+      } catch (caught) {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}\nthe first container was ${first}; the folder's containers now: ${JSON.stringify(await devContainersOf(folder))}; the Dev Containers log since the rebuild command, with its stamps:\n${containersLogStampedSince(mark).join('\n')}`,
+          {cause: caught},
+        );
+      }
       const mountedRebuilt = await vscodeMounted(rebuilt);
       await closeWindow(name);
       deepStrictEqual(
@@ -1452,6 +1462,34 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           centre: [],
           dialog: undefined,
         },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-1 (a1-folder-only): a container that carries only the folder label is adopted: the window connects to it and no second container is made', async () => {
+    const folder = devContainerFolder('c54-folder-only', {name: 'Folder Only'});
+    try {
+      await removeContainers(folder);
+      const {stdout: created} = await execFileAsync('docker', [
+        'create',
+        '--label',
+        `devcontainer.local_folder=${folder}`,
+        ...runLabelArguments(),
+        '--mount',
+        `type=bind,source=${folder},target=/workspaces/${path.basename(folder)}`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        'sleep',
+        'infinity',
+      ]);
+      const adopted = created.trim();
+      const name = await reopened(folder);
+      const containers = await devContainersOf(folder);
+      await closeWindow(name);
+      deepStrictEqual(
+        containers.map(each => adopted.startsWith(each)),
+        [true],
       );
     } finally {
       await removeContainers(folder);

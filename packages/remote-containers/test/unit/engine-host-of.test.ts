@@ -3,6 +3,7 @@ import {
   type EngineWindow,
   type EngineWslSettings,
   engineHostOf,
+  originWindowOf,
   labelFolderOf,
 } from '../../src/engine/engine-host-of.ts';
 
@@ -146,6 +147,40 @@ describe('the folder label of a container in a distro (card containers-203, F-02
         'c:\\work\\app',
         '\\\\wsl.localhost\\Ubuntu\\home\\me\\app',
         '\\\\wsl.localhost\\Ubuntu\\home\\me\\app',
+      ],
+    );
+  });
+
+  it('F-0207 BR-15: a connect’s origin is the window its configuration file’s URI names: a wsl window for a wsl+ URI, else none, whatever window is being resolved', () => {
+    /** A configuration file a remote window's URI names, by its external form. */
+    function remote(external: string): {scheme: string; external: string} {
+      return {scheme: 'vscode-remote', external};
+    }
+    deepStrictEqual(
+      [
+        originWindowOf(
+          remote(
+            'vscode-remote://wsl%2BDebian/home/u/p/.devcontainer/devcontainer.json',
+          ),
+        ),
+        originWindowOf({
+          scheme: 'file',
+          external: 'file:///c%3A/work/p/.devcontainer/devcontainer.json',
+        }),
+        originWindowOf(
+          remote(
+            'vscode-remote://ssh-remote%2Bhost/home/u/p/devcontainer.json',
+          ),
+        ),
+        originWindowOf({scheme: 'vscode-remote'}),
+        originWindowOf(remote('not a uri')),
+      ],
+      [
+        {remoteName: 'wsl', distro: 'Debian'},
+        {remoteName: undefined, distro: undefined},
+        {remoteName: undefined, distro: undefined},
+        {remoteName: undefined, distro: undefined},
+        {remoteName: undefined, distro: undefined},
       ],
     );
   });

@@ -1,7 +1,9 @@
 /**
  * @fileoverview A fake host for the bootstrap script tests: a folder of stand-in tools on the script's PATH, a home
  * folder, and a server archive, so a script runs for real under `sh` without touching the network or the machine.
- * Every folder a host makes is removed after each test.
+ * Every folder a host makes is removed after each test, by the root hook of `root-hooks.ts` (named by `.mocharc.json` and
+ * by this package's coverage.json, since a hook this module registered itself would run only for the first file a
+ * parallel worker loads).
  */
 
 import {spawnSync} from 'node:child_process';
@@ -27,13 +29,16 @@ import {
 
 /** The real tools a script may use; everything else on the fake PATH is a stand-in. */
 const REAL_TOOLS = [
+  'awk',
   'basename',
   'cat',
   'chmod',
   'chown',
   'cp',
   'cut',
+  'dd',
   'date',
+  'df',
   'dirname',
   'find',
   'grep',
@@ -44,6 +49,7 @@ const REAL_TOOLS = [
   'ls',
   'readlink',
   'mkdir',
+  'mktemp',
   'mv',
   'nohup',
   'ps',
@@ -84,7 +90,11 @@ const UNAME = [
   'esac',
 ].join('\n');
 
-/** A stand-in downloader: it records its call and copies the archive to the output path. */
+/**
+ * A stand-in downloader: it records its call and copies the archive to the output path — in `STUB_FETCH_STEPS`
+ * steps of a second when that is set, and holding three seconds at `STUB_FETCH_HOLD_AT` percent in the last step
+ * when that is set, so a row can put the monitor's one-second sample at a percent of its choosing.
+ */
 function downloader(name: string, outputFlag: string): string {
   return [
     '#!/bin/sh',
@@ -94,12 +104,50 @@ function downloader(name: string, outputFlag: string): string {
     'cat >/dev/null',
     'while [ $# -gt 0 ]; do',
     `  if [ "$1" = ${outputFlag} ]; then OUT=$2; fi`,
+    '  if [ "$1" = -D ]; then STUB_HEADERS=$2; fi',
     '  shift',
     'done',
+    '[ -z "${STUB_OBSERVE_RESPONSE:-}" ] || {',
+    '  echo "install-folder-responses=$(ls -A "$(dirname "$OUT")" | grep -c "\\.response$")" >>"$STUB_LOG"',
+    '  echo "tmp-responses=$(ls -A "${TMPDIR:-/tmp}" 2>/dev/null | grep -c "^remote-oss-fetch-response\\.")" >>"$STUB_LOG"',
+    '  echo "tmp-response=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name "remote-oss-fetch-response.??????" -type f -perm 600 -print 2>/dev/null | head -n 1)" >>"$STUB_LOG"',
+    '}',
     '[ -z "$STUB_FETCH_SLEEP" ] || sleep "$STUB_FETCH_SLEEP"',
     '[ "${STUB_FETCH_FAILS:-no}" = yes ] && exit 1',
     '[ -z "${STUB_FETCH_ERROR:-}" ] || { printf "%s\\n" "$STUB_FETCH_ERROR" >&2; exit 1; }',
-    'cp "$STUB_ARCHIVE" "$OUT"',
+    'if [ -n "${STUB_CONTENT_LENGTH:-}" ]; then',
+    name === 'wget'
+      ? '  printf \'  Content-Length: %s\\n\' "$STUB_CONTENT_LENGTH" >&2'
+      : '  printf \'Content-Length: %s\\n\' "$STUB_CONTENT_LENGTH" >"$STUB_HEADERS"',
+    'fi',
+    'if [ -z "${STUB_FETCH_STEPS:-}" ]; then',
+    '  cp "$STUB_ARCHIVE" "$OUT"',
+    'else',
+    '  STUB_TOTAL=$(wc -c <"$STUB_ARCHIVE" | tr -d " ")',
+    '  STUB_PART=$((STUB_TOTAL / STUB_FETCH_STEPS))',
+    '  STUB_WRITTEN=0',
+    '  STUB_STEP=1',
+    '  while [ "$STUB_STEP" -le "$STUB_FETCH_STEPS" ]; do',
+    '    if [ "$STUB_STEP" = "$STUB_FETCH_STEPS" ]; then',
+    '      STUB_COUNT=$((STUB_TOTAL - STUB_WRITTEN))',
+    '    else',
+    '      STUB_COUNT=$STUB_PART',
+    '    fi',
+    '    if [ -n "${STUB_FETCH_HOLD_AT:-}" ] && [ "$STUB_STEP" = "$STUB_FETCH_STEPS" ]; then',
+    '      STUB_HOLD=$((STUB_TOTAL * STUB_FETCH_HOLD_AT / 100))',
+    '      if [ "$STUB_HOLD" -gt "$STUB_WRITTEN" ] && [ "$STUB_HOLD" -lt "$((STUB_WRITTEN + STUB_COUNT))" ]; then',
+    '        dd if="$STUB_ARCHIVE" of="$OUT" bs=1 skip="$STUB_WRITTEN" seek="$STUB_WRITTEN" count="$((STUB_HOLD - STUB_WRITTEN))" conv=notrunc 2>/dev/null',
+    '        sleep 3',
+    '        STUB_WRITTEN=$STUB_HOLD',
+    '        STUB_COUNT=$((STUB_TOTAL - STUB_WRITTEN))',
+    '      fi',
+    '    fi',
+    '    dd if="$STUB_ARCHIVE" of="$OUT" bs=1 skip="$STUB_WRITTEN" seek="$STUB_WRITTEN" count="$STUB_COUNT" conv=notrunc 2>/dev/null',
+    '    STUB_WRITTEN=$((STUB_WRITTEN + STUB_COUNT))',
+    '    STUB_STEP=$((STUB_STEP + 1))',
+    '    if [ "$STUB_STEP" -le "$STUB_FETCH_STEPS" ]; then sleep 1; fi',
+    '  done',
+    'fi',
   ].join('\n');
 }
 
@@ -181,8 +229,6 @@ export function removeFakeHosts(): void {
   }
   madeSinceCleanup.length = 0;
 }
-
-afterEach(removeFakeHosts);
 
 /** Builds the server archive: one top folder holding the launcher under `bin/`. */
 function buildArchive(folder: string): string {
@@ -300,6 +346,12 @@ export interface RunOptions {
   input?: Buffer;
   /** Changes the script text before it runs, for a test that points an absolute path into the fake host. */
   rewriteScript?: (script: string) => string;
+  /**
+   * When set, the run is killed after this many milliseconds, for rows that prove a fetch cannot block. The kill
+   * is SIGKILL, because the script traps SIGTERM and a shell waits out a trapped signal until its foreground
+   * child ends.
+   */
+  timeoutMs?: number;
 }
 
 /** Runs a script for a request on the fake host and returns its output lines. */
@@ -320,10 +372,14 @@ export function runScript(
           input: script,
           env: environment,
           encoding: 'utf8',
+          timeout: options.timeoutMs,
+          killSignal: 'SIGKILL',
         })
       : spawnSync(shell, ['-c', script], {
           input: options.input,
           env: environment,
+          timeout: options.timeoutMs,
+          killSignal: 'SIGKILL',
         });
   return String(result.stdout).split('\n');
 }

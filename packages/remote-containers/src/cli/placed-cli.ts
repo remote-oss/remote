@@ -72,7 +72,7 @@ const PUBLISH_SCRIPT = [
 ].join('\n');
 
 /** What the client has of the CLI to place. */
-interface ClientCli {
+export interface ClientCli {
   /** The folder of the pinned CLI on the client. */
   cliFolder: string;
   /** The preload's file on the client; it is placed as `cli-preload.js`. */
@@ -90,12 +90,17 @@ const PRELOAD_NAME = 'cli-preload.js';
 /** A sha256 as hexadecimal text. */
 const SHA256 = /^[0-9a-f]{64}$/;
 
-/** A name a file may have under the version's folder: relative, with no `..` segment, no empty one and no line break. */
+/** A path segment that stays in its folder: a letter or a digit first, then letters, digits or `._+-`. */
+const SEGMENT = /^[0-9A-Za-z][0-9A-Za-z._+-]*$/;
+
+/** A name a file may have under the version's folder: relative, with every segment one that stays in its folder. */
 function isPlacedName(name: string): boolean {
-  return (
-    !name.includes('\n') &&
-    name.split('/').every(part => part !== '' && part !== '..' && part !== '.')
-  );
+  return name.split('/').every(part => SEGMENT.test(part));
+}
+
+/** A version's folder name: a segment that stays in its folder, on the whole string. */
+function isVersionName(version: string): boolean {
+  return SEGMENT.test(version);
 }
 
 /**
@@ -123,6 +128,27 @@ export function packagedHashesOf(
     )
     ? Object.fromEntries(entries as Array<[string, string]>)
     : undefined;
+}
+
+/**
+ * The CLI the extension carries, as a placement copies it: its folder and preload under the extension's `dist`, and the
+ * hashes it was packaged with, read through `readText`; none when the list can't be read or is not the packaged one.
+ */
+export async function packagedClientCli(
+  extensionPath: string,
+  readText: (file: string) => Promise<string>,
+): Promise<ClientCli | undefined> {
+  const dist = path.join(extensionPath, 'dist');
+  const hashes = packagedHashesOf(
+    await readText(path.join(dist, 'cli-hashes.json')).catch(() => ''),
+  );
+  return hashes === undefined
+    ? undefined
+    : {
+        cliFolder: path.join(dist, 'devcontainers-cli'),
+        preload: path.join(dist, PRELOAD_NAME),
+        hashes,
+      };
 }
 
 /** What a placement is asked to do. */
@@ -216,6 +242,13 @@ export async function placeCliFiles(
 ): Promise<Failed | undefined> {
   const {channel, cancellation} = request;
   const {cliFolder, versionFolder} = folders;
+  const segment = path.posix.basename(versionFolder);
+  if (!isVersionName(segment) || versionFolder !== `${cliFolder}/${segment}`) {
+    logger.info(
+      `the CLI's version folder ${versionFolder} is not a folder of its own under ${cliFolder}: nothing is placed`,
+    );
+    return cliNotPlaced();
+  }
   const files = filesOf(request.client);
 
   /** Runs the script `script`, and names why it did not exit 0, if it did not. */
