@@ -109,7 +109,7 @@ describe('a legacy-mode connect to a host whose downloaded server cannot start (
     }
   });
 
-  it('F-2409 AC-18 (c3878-hint): after a legacy connect whose server cannot start, the stored session record has the error hint ServerFailedToStart, number 17, with STR:S135 as its details and no mitigation', async () => {
+  it('F-2409 AC-18 (c3878-hint): after a legacy connect whose server cannot start, the stored session record has the error hint ServerFailedToStart, number 17, with its classified message, STR:S135 as its details and no mitigation', async () => {
     await inWindow('local', CLEAR);
     await waitFor('an empty store', () => hintRecords().length === 0, 60_000);
     const failing = 'c3878-start-fails';
@@ -138,7 +138,7 @@ describe('a legacy-mode connect to a host whose downloaded server cannot start (
           [
             'ServerFailedToStart',
             17,
-            'The VS Code Server failed to start',
+            'Error: ServerFailedToStart',
             'The VS Code Server failed to start',
             [],
           ],

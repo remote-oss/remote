@@ -1,6 +1,6 @@
 /**
- * @fileoverview The error hint of a server that failed to start: that it did, with STR:S135 as its message and its
- * details and no mitigation.
+ * @fileoverview The error hint of a server that failed to start: that it did, with the form of a classified error as its message,
+ * STR:S135 as its details and no mitigation.
  */
 
 import type {FailureHint} from 'lib-ssh';
@@ -12,7 +12,7 @@ export function serverStartHint(translate: Translate): FailureHint {
   const text = textOfId('S135', translate, []);
   return {
     status: 'ServerFailedToStart',
-    message: text,
+    message: 'Error: ServerFailedToStart',
     details: {text},
     mitigations: [],
     resources: [],
