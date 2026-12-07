@@ -22,6 +22,7 @@ import {
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 
@@ -54,9 +55,9 @@ function buildBase(): Promise<void> {
   );
 }
 
-/** The tag the CLI gives the image it builds for `folder`: `vsc-<name>-<sha256 of the folder's path>`. */
+/** The tag the CLI gives the image it builds for `folder`: `vsc-<name>-<sha256 of the folder's path as the editor names it>`. */
 function builtTag(folder: string): string {
-  return `vsc-${path.basename(folder).toLowerCase().replaceAll(' ', '')}-${createHash('sha256').update(folder).digest('hex')}`;
+  return `vsc-${path.basename(folder).toLowerCase().replaceAll(' ', '')}-${createHash('sha256').update(editorFolderOf(folder)).digest('hex')}`;
 }
 
 /** Writes the Dockerfile of `folder`. */
