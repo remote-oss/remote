@@ -250,10 +250,18 @@ export async function activate(
       if (result.kind === 'serving') {
         result.logger.info('c2488 proof line');
       }
+      const openedStarted = Date.now();
       const opened = vscode.commands.executeCommand(
         'workbench.action.openIssueReporter',
         {extensionId},
       );
+      void opened.then(() => {
+        if (result.kind === 'serving') {
+          result.logger.info(
+            `c2488 proof the opening took ${String(Date.now() - openedStarted)} ms`,
+          );
+        }
+      });
       void vscode.window.withProgress(
         {location: vscode.ProgressLocation.Notification, title: 'c2488 proof'},
         () => opened,
