@@ -46,7 +46,9 @@ jobs:
         run: |
           plan=$(node tools/acceptance-select.ts --base "$BASE" --head "$HEAD" --pull-request $([ "$FULL" = true ] && echo --full))
           echo "plan: $plan"
-          printf '%s\n' "**VSCodium parts:** $(printf '%s' "$plan" | jq -r '[.parts[].name] | join(", ") | if . == "" then "none" else . end')" >> "$GITHUB_STEP_SUMMARY"
+          # every part with its launches: a part's name moves as the table changes, its launches find it again at
+          # another head (a `parts` dispatch of ci.yml, #3879)
+          printf '%s' "$plan" | jq -c '.parts' | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
           # a part that starts the CLI-source editor goes to run-cli, which never takes the pool
           parts=$(printf '%s' "$plan" | jq -c '.parts' | node tools/fetch-cli-archives.ts --mark-parts)
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"

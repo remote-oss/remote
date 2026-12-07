@@ -31,6 +31,7 @@ import {
   prerequisiteDetail,
 } from '../../src/lifecycle/runtime.ts';
 import {shellChannel} from './shell-channel.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER_CANCELLED = new AbortController().signal;
 
@@ -990,7 +991,7 @@ describe('startOrReuse (V7), onLaunching (card server-26)', () => {
   });
 });
 
-describe('startOrReuse (V7) over a real shell', () => {
+describeHostScriptRuns('startOrReuse (V7) over a real shell', () => {
   let host: FakeHost;
 
   beforeEach(() => {
