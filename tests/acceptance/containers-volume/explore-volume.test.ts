@@ -47,6 +47,7 @@ import {
   notificationProgress,
   pageText,
   statusBarText,
+  statusItem,
   windowTitle,
   inputBoxOf,
   notifications,
@@ -1300,16 +1301,6 @@ const ABSENT_FEATURE = '127.0.0.1:9/c4610-absent/feature:1';
 /** The buttons of the dialog of a failed Explore window, in the editor's order: no recovery container is offered. */
 const EXPLORE_FAILED_BUTTONS = ['Close Remote', 'More Actions...', 'Retry'];
 
-/** What a dialog reading says: its message, detail, buttons and primary button. */
-function sayingOfReading(reading: DialogReading): Omit<DialogReading, 'kind'> {
-  return {
-    message: reading.message,
-    details: reading.details,
-    buttons: reading.buttons,
-    primary: reading.primary,
-  };
-}
-
 describe('the build failure of Explore a Volume in a Dev Container (card #4610, F-0705 AC-30)', function () {
   this.timeout(1_800_000);
   const volumes: string[] = [];
@@ -1360,30 +1351,99 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
     }
   });
 
-  it('F-0705 AC-30 (c4610-dialog): an Explore window whose container cannot be built shows the generic setup failure with Close Remote, More Actions... and Retry, Retry primary and no recovery button, and Retry shows the same dialog again', async () => {
+  /**
+   * What the Explore window shows from the moment it is asked for until its dialog: the states of the connecting
+   * notification seen on the way, then the dialog read as it is, with its kind.
+   */
+  async function connectingUntilDialog(): Promise<{
+    toasts: string[];
+    reading: DialogReading;
+  }> {
+    const toasts = new Set<string>();
+    const limit = Date.now() + 600_000;
+    while ((await dialogOf(WINDOW)) === undefined && Date.now() < limit) {
+      const toast = await notificationProgress(
+        WINDOW,
+        'Connecting to Dev Container',
+      ).catch(() => undefined);
+      if (toast !== undefined) {
+        toasts.add(`${toast.message} | ${toast.progress}`);
+      }
+    }
+    return {
+      toasts: [...toasts],
+      reading: await waitForDialogReading(WINDOW, 60_000),
+    };
+  }
+
+  it('F-0705 AC-30 (c4610-dialog): an Explore window whose container cannot be built shows Connecting to Dev Container, then the generic setup failure as an error dialog with Close Remote, More Actions... and Retry, Retry primary and no recovery button, and Retry connects again and shows the same dialog again', async () => {
     const name = await explorationFailing('c4610-dialog');
-    const first = await waitForDialogReading(WINDOW, 600_000);
+    const first = await connectingUntilDialog();
     await answerDialog(WINDOW, 'Retry');
     await waitFor(
       'the dialog to close for the retry',
       async () => (await dialogOf(WINDOW)) === undefined,
       60_000,
     );
-    const again = await waitForDialogReading(WINDOW, 600_000);
+    const again = await connectingUntilDialog();
     const expected = {
       message: '',
       details: SETUP_FAILED,
       buttons: coreButtons(EXPLORE_FAILED_BUTTONS),
       primary: 'Retry',
+      kind: 'error',
     };
     deepStrictEqual(
       {
-        readings: [first, again].map(sayingOfReading),
+        readings: [first.reading, again.reading],
+        connecting: [first, again].map(attempt =>
+          attempt.toasts.some(toast =>
+            toast.startsWith('Connecting to Dev Container (show log)'),
+          ),
+        ),
         explorers: await explorersOf(name),
       },
-      {readings: [expected, expected], explorers: []},
+      {
+        readings: [expected, expected],
+        connecting: [true, true],
+        explorers: [],
+      },
     );
   });
+
+  /** The plain local window that Close Remote Connection leaves: what it is, its title, its host item and whether it carries the Restricted Mode banner. */
+  async function plainWindowRead(empty: string): Promise<{
+    remoteName: string | null | undefined;
+    folders: unknown;
+    dialog: unknown;
+    notices: unknown;
+    title: string;
+    host: unknown;
+    banner: boolean[];
+  }> {
+    const state = await windowState(empty);
+    const text = await pageText(empty);
+    return {
+      remoteName: state.remoteName,
+      folders: state.folders,
+      dialog: await dialogOf(empty),
+      notices: await notifications(empty),
+      title: await windowTitle(empty),
+      host: await statusItem(empty, 'status.host'),
+      banner: ['Manage', 'Learn More'].map(label => text.includes(label)),
+    };
+  }
+
+  /** The plain local window Close Remote Connection leaves: no remote, no folder, no dialog and no notice, the title `[]` (the harness's form of Visual Studio Code), the host item that offers to open a remote window (its label `remote`), and no Restricted Mode banner. */
+  const PLAIN_WINDOW = {
+    remoteName: null,
+    folders: [],
+    dialog: undefined,
+    notices: [],
+    title: '[]',
+    host: {text: '', ariaLabel: 'remote', hover: 'Open a Remote Window'},
+    banner: [false, false],
+  };
 
   /** What More Actions... on the dialog of a failed Explore window shows, and the window Close Remote Connection then leaves. */
   async function moreActionsRead(label: string): Promise<{
@@ -1402,13 +1462,7 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
     const empty = await nextEmptyWindow(() =>
       inWindow(WINDOW, 'workbench.action.remote.close'),
     );
-    const state = await windowState(empty);
-    const left = {
-      remoteName: state.remoteName,
-      folders: state.folders,
-      dialog: await dialogOf(empty),
-      notices: await notifications(empty),
-    };
+    const left = await plainWindowRead(empty);
     await closeWindow(empty);
     return {pick, title, indicator, left};
   }
@@ -1419,7 +1473,7 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
       placeholder: 'Pick an action to help resolve the problem.',
       items: ['Reload Window', 'Open Recent...', 'Open Documentation'],
     },
-    left: {remoteName: null, folders: [], dialog: undefined, notices: []},
+    left: PLAIN_WINDOW,
   };
 
   it('F-0705 AC-30 (c4610-more-actions): More Actions... on the dialog of a failed Explore window offers Reload Window, Open Recent... and Open Documentation, the title is the volume’s with [Dev Container] and the indicator says Disconnected from Dev Container, and Close Remote Connection from there gives a plain local window', async () => {
@@ -1438,21 +1492,11 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
     const empty = await nextEmptyWindow(() =>
       answerDialog(WINDOW, 'Close Remote'),
     );
-    const state = await windowState(empty);
-    const left = {
-      remoteName: state.remoteName,
-      folders: state.folders,
-      dialog: await dialogOf(empty),
-      notices: await notifications(empty),
-    };
+    const left = await plainWindowRead(empty);
     await closeWindow(empty);
     deepStrictEqual(
       [left, await explorersOf(name), await volumeOf(name)],
-      [
-        {remoteName: null, folders: [], dialog: undefined, notices: []},
-        [],
-        held,
-      ],
+      [PLAIN_WINDOW, [], held],
     );
   });
 });
