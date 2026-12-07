@@ -201,6 +201,18 @@ describe('host channel contract on the recording channel', () => {
   }
 });
 
+/** How the case named by `start` among `cases` ends: passed, or rejected. */
+async function outcomeOf(
+  cases: ReturnType<typeof channelContractCases>,
+  start: string,
+): Promise<string> {
+  const found = cases.find(contractCase => contractCase.name.startsWith(start));
+  return (found?.check() ?? Promise.reject(new Error('no such case'))).then(
+    () => 'passed',
+    (error: unknown) => `rejected: ${String(error).split('\n')[0] ?? ''}`,
+  );
+}
+
 describe('host channel contract cases', () => {
   it('stage only the cases a transport without failures or client paths can play', () => {
     deepStrictEqual(
@@ -278,7 +290,7 @@ describe('host channel contract cases', () => {
 
   it('accept a copy into a missing folder that fails as copyFailed and makes no folder, and reject one that makes the folder, or copies', async () => {
     /** How the missing-folder case ends for a harness: its folder made or not, and the staged scenario. */
-    async function outcomeOf(
+    function missingFolderOutcome(
       folderMade: boolean,
       copies: boolean,
     ): Promise<string> {
@@ -291,18 +303,15 @@ describe('host channel contract cases', () => {
         stage: scenario =>
           FAKE_HARNESS.stage(copies ? {kind: 'copies'} : scenario),
       };
-      const found = channelContractCases(harness).find(contractCase =>
-        contractCase.name.startsWith('fails a copy into a missing folder'),
-      );
-      return (found?.check() ?? Promise.reject(new Error('no such case'))).then(
-        () => 'passed',
-        (error: unknown) => `rejected: ${String(error).split('\n')[0] ?? ''}`,
+      return outcomeOf(
+        channelContractCases(harness),
+        'fails a copy into a missing folder',
       );
     }
     const outcomes = [
-      await outcomeOf(false, false),
-      await outcomeOf(true, false),
-      await outcomeOf(false, true),
+      await missingFolderOutcome(false, false),
+      await missingFolderOutcome(true, false),
+      await missingFolderOutcome(false, true),
     ];
     deepStrictEqual(
       outcomes.map(outcome => outcome.split(':')[0]),
@@ -311,19 +320,6 @@ describe('host channel contract cases', () => {
   });
 
   it("reject a channel whose cancel leaves the script's background child running, a harness that sees no processes, and a copy written whole", async () => {
-    /** How the case named by `start` among `cases` ends: passed, or rejected. */
-    async function outcomeOf(
-      cases: ReturnType<typeof channelContractCases>,
-      start: string,
-    ): Promise<string> {
-      const found = cases.find(contractCase =>
-        contractCase.name.startsWith(start),
-      );
-      return (found?.check() ?? Promise.reject(new Error('no such case'))).then(
-        () => 'passed',
-        (error: unknown) => `rejected: ${String(error).split('\n')[0] ?? ''}`,
-      );
-    }
     running.clear();
     running.add(TREE_CHILD);
     const tree = await outcomeOf(
