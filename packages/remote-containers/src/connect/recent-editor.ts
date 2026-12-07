@@ -44,6 +44,6 @@ export function recentLabelPortsOf(
     },
     recentEntries: async () =>
       (await recent.entries()).map(({uri, label}) => ({uri, label})),
-    addEntry: entry => recent.add(entry),
+    addEntry: entry => recent.addEntry(entry),
   };
 }

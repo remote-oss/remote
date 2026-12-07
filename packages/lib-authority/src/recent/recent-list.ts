@@ -35,7 +35,7 @@ export interface RecentListEditor {
 export interface RecentList {
   /** The folders and workspaces of the list in the editor's order; recent files are not entries. */
   entries(): Promise<RecentEntry[]>;
-  add(entry: {
+  addEntry(entry: {
     type: 'folder' | 'workspace';
     uri: string;
     remoteAuthority: string;
@@ -77,8 +77,7 @@ export function recentListOf(editor: RecentListEditor): RecentList {
         ];
       });
     },
-    // eslint-disable-next-line id-length -- the list's method is named add, as the editor's command is
-    add: async entry => {
+    addEntry: async entry => {
       await editor.commands.executeCommand('_workbench.addToRecentlyOpened', {
         ...entry,
         uri: editor.Uri.parse(entry.uri),

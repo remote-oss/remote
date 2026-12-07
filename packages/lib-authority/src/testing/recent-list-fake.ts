@@ -19,7 +19,7 @@ export function parsedAddress(text: string) {
 /** A call the fake got: the method and its argument. */
 export type RecentListCall =
   | {method: 'entries'}
-  | {method: 'add'; entry: Parameters<RecentList['add']>[0]}
+  | {method: 'addEntry'; entry: Parameters<RecentList['addEntry']>[0]}
   | {method: 'remove'; uri: string};
 
 /** The fake list and the calls it got. */
@@ -29,7 +29,7 @@ export interface RecordingRecentList {
 }
 
 /**
- * A list over `initial`, in the editor's order. `add` puts the entry first and replaces one with the same address;
+ * A list over `initial`, in the editor's order. `addEntry` puts the entry first and replaces one with the same address;
  * `remove` of an address the list does not hold resolves and changes nothing, as the editor's command does.
  */
 export function recordingRecentList(
@@ -42,9 +42,8 @@ export function recordingRecentList(
       calls.push({method: 'entries'});
       return Promise.resolve([...held]);
     },
-    // eslint-disable-next-line id-length -- the list's method is named add, as the editor's command is
-    add: entry => {
-      calls.push({method: 'add', entry});
+    addEntry: entry => {
+      calls.push({method: 'addEntry', entry});
       const {scheme, authority, path} = parsedAddress(entry.uri);
       const added: RecentEntry = {
         kind: entry.type,

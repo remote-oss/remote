@@ -91,7 +91,7 @@ describe('the editor’s recent list', () => {
 
   it('adds an entry through the editor’s command with its address parsed and the other fields passed on', async () => {
     const {list, commands} = editing(undefined);
-    await list.add({
+    await list.addEntry({
       type: 'workspace',
       uri: 'vscode-remote://wsl+Ubuntu/w.code-workspace',
       remoteAuthority: 'wsl+Ubuntu',
@@ -132,7 +132,7 @@ describe('the editor’s recent list', () => {
     const {list} = editing(undefined, new Error('no command'));
     const outcomes = await Promise.allSettled([
       list.entries(),
-      list.add({
+      list.addEntry({
         type: 'folder',
         uri: 'file:///w',
         remoteAuthority: 'a',

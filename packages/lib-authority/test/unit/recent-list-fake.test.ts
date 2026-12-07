@@ -17,13 +17,13 @@ describe('the recording recent list', () => {
       folderEntry('file:///a'),
       folderEntry('file:///b'),
     ]);
-    await list.add({
+    await list.addEntry({
       type: 'folder',
       uri: 'file:///b',
       remoteAuthority: '',
       label: 'b!',
     });
-    await list.add({
+    await list.addEntry({
       type: 'workspace',
       uri: 'vscode-remote://wsl+U/w%20x.code-workspace',
       remoteAuthority: 'wsl+U',
@@ -73,11 +73,11 @@ describe('the recording recent list', () => {
       label: 'a',
     };
     await list.entries();
-    await list.add(entry);
+    await list.addEntry(entry);
     await list.remove('file:///a');
     deepStrictEqual(calls, [
       {method: 'entries'},
-      {method: 'add', entry},
+      {method: 'addEntry', entry},
       {method: 'remove', uri: 'file:///a'},
     ]);
   });
