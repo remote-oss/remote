@@ -171,6 +171,71 @@ const SYSTEM_TABLE = `(() => {
   return JSON.stringify(lines.map(each => [each[0] ?? '', each.slice(1).join(' ')]));
 })()`;
 
+/** The system-information section after its toggle: the label's control and the shown table, as the page reads them. */
+interface SystemSection {
+  control: string;
+  table: string;
+}
+
+/**
+ * Reads the system-information section after its toggle, waiting for the expansion to finish: the section's table
+ * holds its rows only once the reporter has gathered the system's information, which finishes after the section
+ * opens, so the read polls until the control says `hide` and the table holds rows, and answers the last read when
+ * the wait runs out, letting the row fail on what the section really shows.
+ */
+async function systemSection(
+  address: string,
+  milliseconds: number,
+): Promise<SystemSection> {
+  const deadline = Date.now() + milliseconds;
+  for (;;) {
+    const control = await evaluateAt<string>(
+      address,
+      'the Issue Reporter window',
+      SYSTEM_CONTROL,
+      LONG_READ_MILLISECONDS,
+    );
+    const table = await evaluateAt<string>(
+      address,
+      'the Issue Reporter window',
+      SYSTEM_TABLE,
+      LONG_READ_MILLISECONDS,
+    );
+    const settled =
+      control === 'hide' &&
+      table !== 'no shown table' &&
+      table !== 'no table rows';
+    if (settled || Date.now() > deadline) {
+      return {control, table};
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
+
+/**
+ * Waits for the run's connection log to go quiet: a connected window's connect flow writes its last lines a moment
+ * after the window is ready, and a row that marks the log before they land reads one of them as a line its command
+ * wrote. Answers once the log's length has held still for three seconds, or after fifteen, whichever comes first.
+ */
+async function logSettles(): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  let length = -1;
+  let quietSince = Date.now();
+  for (;;) {
+    const count = connectionLog().length;
+    if (count !== length) {
+      length = count;
+      quietSince = Date.now();
+    } else if (Date.now() - quietSince >= 3_000) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+
 /** Whether the command palette of window `name` lists the command, typing "Remote-SSH: Report". */
 async function paletteLists(name: string): Promise<boolean> {
   const items = await paletteItems(name, 'Remote-SSH: Report');
@@ -226,6 +291,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
       'document.title',
     );
     await evaluateAt(main, 'c2488-classic', 'window.c2488Marker = 1; true');
+    await logSettles();
     const logMark = connectionLog().length;
     let address: string | undefined;
     try {
@@ -279,28 +345,15 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
               LONG_READ_MILLISECONDS,
             );
       print(`c2488-classic the system information show ${toggled}`);
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      const control =
+      const section =
         address === undefined
-          ? 'no reporter target'
-          : await evaluateAt<string>(
-              address,
-              'the Issue Reporter window',
-              SYSTEM_CONTROL,
-              LONG_READ_MILLISECONDS,
-            );
+          ? {control: 'no reporter target', table: 'no reporter target'}
+          : await systemSection(address, 15_000);
+      const control = section.control;
+      const table = section.table;
       print(
         `c2488-classic the system information control after the click ${control}`,
       );
-      const table =
-        address === undefined
-          ? 'no reporter target'
-          : await evaluateAt<string>(
-              address,
-              'the Issue Reporter window',
-              SYSTEM_TABLE,
-              LONG_READ_MILLISECONDS,
-            );
       print(`c2488-classic the system information table ${table}`);
       const rows =
         table === 'no shown table' || table === 'no table rows'
@@ -599,6 +652,7 @@ describe('the Issue Reporter the Report Issue... command opens (card #2488)', fu
     const targetsBefore = (await editorTargets())
       .map(target => target.id)
       .sort();
+    await logSettles();
     const logMark = connectionLog().length;
     let address: string | undefined;
     try {
