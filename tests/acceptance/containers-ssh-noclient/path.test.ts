@@ -7,7 +7,10 @@ import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {readdirSync} from 'node:fs';
 import {promisify} from 'node:util';
-import {dockerOnlyFolder, writeSshClient} from '../windows/engine-fixture.ts';
+import {
+  dockerOnlyFolder,
+  writeDockerOnlyFolder,
+} from '../windows/engine-fixture.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,7 +18,7 @@ describe('the launch with docker and no ssh (card tooling-123)', function () {
   this.timeout(120_000);
 
   it('tooling-123 (noclient-path): the folder that is the editor’s whole PATH holds docker alone, and that docker reaches the run’s daemon', async () => {
-    await writeSshClient();
+    await writeDockerOnlyFolder();
     const {stdout} = await execFileAsync(
       'docker',
       ['version', '--format', '{{.Server.Os}}'],

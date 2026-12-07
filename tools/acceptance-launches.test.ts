@@ -2965,6 +2965,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             PATH: '<run>/docker-only-bin',
+            HARNESS_RUN_PATH: '<path>',
           },
         ],
         [
