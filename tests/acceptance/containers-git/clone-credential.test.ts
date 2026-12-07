@@ -83,6 +83,7 @@ describe('the credential of a clone in a volume (card #4663, F-1002 AC-9)', func
   let repository: HttpsRepository | undefined;
   let image = '';
   let settingsBefore: string | undefined;
+  let typedSource: string | undefined;
 
   before(async () => {
     repository = await startHttpsRepository(authorityFile(), certificate => {
@@ -104,13 +105,17 @@ describe('the credential of a clone in a volume (card #4663, F-1002 AC-9)', func
     rmSync(path.join(hostHome(), '.gitconfig'), {force: true});
     rmSync(path.join(hostHome(), '.git-credentials'), {force: true});
     rmSync(path.join(hostHome(), 'credential-fixture'), {force: true});
-    if (repository !== undefined) {
-      await removeClone(repository.url);
+    if (typedSource !== undefined) {
+      await removeClone(typedSource);
+      typedSource = undefined;
     }
   });
 
-  /** The program helper the rows name: it answers `get` for the repository's host with the account, and nothing else. */
-  function writeProgramHelper(): string {
+  /**
+   * The program helper the rows name: it answers `get` for the repository's host with the account, and nothing else;
+   * with `requiredPath` it answers only a request that carries that `path`.
+   */
+  function writeProgramHelper(requiredPath?: string): string {
     const source = repository;
     if (source === undefined) {
       throw new Error('the repository is not served');
@@ -125,9 +130,13 @@ describe('the credential of a clone in a volume (card #4663, F-1002 AC-9)', func
         'while IFS= read -r line; do',
         '  case "$line" in',
         '    host=*) host=${line#host=} ;;',
+        '    path=*) path=${line#path=} ;;',
         '  esac',
         'done',
         `[ "$host" = ${source.hostAndPort} ] || exit 0`,
+        ...(requiredPath === undefined
+          ? []
+          : [`[ "$path" = ${requiredPath} ] || exit 0`]),
         `printf 'username=%s\\npassword=%s\\n' ${USER} ${PASSWORD}`,
       ].join('\n')}\n`,
     );
@@ -152,24 +161,25 @@ describe('the credential of a clone in a volume (card #4663, F-1002 AC-9)', func
   }
 
   /** Clones the repository with the run's bootstrap image and the helper location `none`, and what the clone made. */
-  async function cloned(): Promise<{
+  async function cloned(typed?: string): Promise<{
     remoteName: string | null;
     volumes: number;
   }> {
-    const source = repository;
-    if (source === undefined) {
+    if (repository === undefined) {
       throw new Error('the repository is not served');
     }
+    const source = typed ?? repository.url;
+    typedSource = source;
     settingsBefore = readUserSettings();
     await userSettings({
       'dev.containers.bootstrapImage': image,
       'dev.containers.gitCredentialHelperConfigLocation': 'none',
     });
-    await startClone(source.url);
+    await startClone(source);
     await connectedToContainer(FOLDER, 300_000);
     const shown = {
       remoteName: (await windowState(FOLDER)).remoteName,
-      volumes: (await clonedVolumes(source.url)).length,
+      volumes: (await clonedVolumes(source)).length,
     };
     await closeWindow(FOLDER);
     return shown;
@@ -186,5 +196,26 @@ describe('the credential of a clone in a volume (card #4663, F-1002 AC-9)', func
       'wrong-password',
     );
     deepStrictEqual(await cloned(), {remoteName: 'dev-container', volumes: 1});
+  });
+
+  it('#4661 (c4661-http-path-helper): a host configuration with useHttpPath for the repository’s address and a helper that answers only for the full path clones in a volume, because the staged configuration makes the bootstrap’s Git send the path', async () => {
+    const address = repository?.url.split('/').slice(0, 3).join('/') ?? '';
+    writeHostFiles(
+      `[credential "${address}"]\n\tuseHttpPath = true\n[credential]\n\thelper = ${writeProgramHelper('private.git')}\n`,
+    );
+    deepStrictEqual(await cloned(), {remoteName: 'dev-container', volumes: 1});
+  });
+
+  it('#4661 (c4661-insteadof-clone): a host url.<base>.insteadOf turns the source’s scp-style address into the served HTTPS one, so the clone in a volume goes over it with the account from the host’s store', async () => {
+    const hostAndPort = repository?.hostAndPort ?? '';
+    const host = hostAndPort.split(':')[0] ?? '';
+    writeHostFiles(
+      `[url "https://${hostAndPort}/"]\n\tinsteadOf = git@${host}:\n[credential]\n\thelper = store\n`,
+      PASSWORD,
+    );
+    deepStrictEqual(await cloned(`git@${host}:private.git`), {
+      remoteName: 'dev-container',
+      volumes: 1,
+    });
   });
 });
