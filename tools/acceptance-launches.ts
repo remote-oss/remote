@@ -1607,6 +1607,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'cli-path',
       suite: 'cli-path',
       cliSource: true as const,
+      earlierServerArchive: true,
       namedOnly: true,
       settings: {
         ...RENDERER_LAUNCH.settings,
