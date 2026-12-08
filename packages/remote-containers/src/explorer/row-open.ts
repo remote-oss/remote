@@ -147,6 +147,10 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
       logger.info(`${title} found no folder and configuration in the row`);
       return;
     }
+    // The folder row of a dev container's recorded sub-folder opens that folder, not the configuration's.
+    const subFolder = containerRow.viewItem.split(' ').includes('devFolder')
+      ? containerRow.description
+      : undefined;
     const {choice, progress} = await commandBeforeReload(
       ports,
       () => Promise.resolve('proceed'),
@@ -164,7 +168,10 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
         target,
         folder,
         dockerFile: executable.file,
-        chosen: choice,
+        chosen:
+          subFolder === undefined
+            ? choice
+            : {...choice, workspaceFolder: subFolder},
         progress,
       });
     } finally {
