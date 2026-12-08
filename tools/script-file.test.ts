@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -47,6 +48,63 @@ describe('script-file (card tooling-26)', () => {
       deepStrictEqual(JSON.parse(readFileSync(script, 'utf8')), {
         entries: [FIRST, SECOND],
       });
+    });
+
+    /** The code of the failure `action` ends in, none when it ends well. */
+    function codeOfFailure(action: () => void): string | undefined {
+      try {
+        action();
+        return undefined;
+      } catch (caught) {
+        return (caught as NodeJS.ErrnoException).code;
+      }
+    }
+
+    /** A rename that fails with `code` for its first `failures` calls, and then renames. */
+    function failingRename(
+      code: string,
+      failures: number,
+    ): {rename: (source: string, target: string) => void; calls: () => number} {
+      let calls = 0;
+      return {
+        calls: () => calls,
+        rename: (source, target) => {
+          calls += 1;
+          if (calls <= failures) {
+            throw Object.assign(new Error(`${code}: busy`), {code});
+          }
+          renameSync(source, target);
+        },
+      };
+    }
+
+    it('tries a rename again while a reader holds the script open, as Windows refuses it for that instant', () => {
+      const script = path.join(workspace, 'script.json');
+      const busy = failingRename('EPERM', 2);
+      appendScriptTo(script, [FIRST], busy.rename);
+      deepStrictEqual(
+        [JSON.parse(readFileSync(script, 'utf8')), busy.calls()],
+        [{entries: [FIRST]}, 3],
+      );
+    });
+
+    it('gives up on a rename that stays refused, and on a failure that is not a busy file', () => {
+      const script = path.join(workspace, 'script.json');
+      const always = failingRename('EBUSY', Number.POSITIVE_INFINITY);
+      const missing = failingRename('ENOENT', 1);
+      deepStrictEqual(
+        [
+          codeOfFailure(() => {
+            appendScriptTo(script, [FIRST], always.rename);
+          }),
+          always.calls(),
+          codeOfFailure(() => {
+            appendScriptTo(script, [FIRST], missing.rename);
+          }),
+          missing.calls(),
+        ],
+        ['EBUSY', 50, 'ENOENT', 1],
+      );
     });
 
     it('starts the list when the script does not exist yet', () => {

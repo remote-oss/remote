@@ -2,6 +2,9 @@
 
 ## Next release
 
+- **In an attached container, saving the remote settings is no longer lost when the container's configuration file
+  is open in an editor.** The settings (and the window's folder) are written into the open file and saved. If that
+  editor has unsaved changes of your own, they are added there without saving, and the Dev Containers log says so.
 - **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
   version gets them on its next connect. They are written once for each container, so an edit applies at the next
   Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
@@ -13,6 +16,8 @@
 - **Clone Repository in Container Volume connects when the repository's `devcontainer.json` sets
   `updateRemoteUserUID` to `true`.** A volume clone keeps its container user's ids as the image has them, whatever the
   property says, so the window no longer shows "An error occurred setting up the container."
+- **Attaching to a running container shows "Configuring Dev Container (show log)" in the status bar while its
+  `postAttachCommand` runs.** The command's output still goes only to the Dev Containers log: no terminal opens.
 - **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
   attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
   It shows nothing and changes nothing.

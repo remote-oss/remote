@@ -511,6 +511,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
   'authoring-feature-options.test.ts',
@@ -1989,6 +1990,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
+        'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',

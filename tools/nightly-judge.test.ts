@@ -356,6 +356,7 @@ describe('nightly-judge: the plan of a night (#4706)', () => {
   const known: KnownRed = {
     launch: 'ssh',
     file: 'ssh-core/k.test.ts',
+    platform: 'linux',
     title: 'known',
     card: 11,
     owner: 'bot-a',

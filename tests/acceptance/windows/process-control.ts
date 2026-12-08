@@ -78,3 +78,16 @@ export function killCommandOf(processId: number, tree = false): Command {
     ],
   };
 }
+
+/** What a window's pid files say: no process recorded, one still running, or every recorded process ended. */
+export type RecordedProcessState = 'none' | 'live' | 'ended';
+
+/** The state of the processes a window recorded, `undefined` when it recorded none. */
+export function recordedStateOf(
+  recorded: ReadonlyArray<{live: boolean}> | undefined,
+): RecordedProcessState {
+  if (recorded === undefined) {
+    return 'none';
+  }
+  return recorded.some(each => each.live) ? 'live' : 'ended';
+}

@@ -1087,8 +1087,9 @@ function keyLines(runFolder: string): string[] {
  * `fwd-gateway` (`GatewayPorts yes` with a `LocalForward`), `fwd-remote` (a `RemoteForward` to a port of the client),
  * `fwd-dynamic` (a `DynamicForward`), `fwd-open` and `fwd-noopen` (a dynamic `RemoteForward` with `PermitRemoteOpen`
  * `any` and `none`, an option of the client's configuration), `fwd-clearall` (`ClearAllForwardings yes`), `fwd-exit`
- * (`ExitOnForwardFailure yes` alone) and `fwd-dynamic-exit` (a `DynamicForward` for a port the row holds, with
- * `ExitOnForwardFailure yes`). Each is the alias's name, its account and its lines.
+ * (`ExitOnForwardFailure yes` alone), `fwd-dynamic-exit` (a `DynamicForward` for a port the row holds, with
+ * `ExitOnForwardFailure yes`), and `fwd-bind-wait` and `fwd-bind-host` (no lines: the account under names no other row
+ * opens, so a row reads a first connect's label). Each is the alias's name, its account and its lines.
  */
 export const FORWARD_ALIASES: ReadonlyArray<
   readonly [string, string, readonly string[]]
@@ -1116,6 +1117,8 @@ export const FORWARD_ALIASES: ReadonlyArray<
     'harness',
     ['DynamicForward 13030', 'ExitOnForwardFailure yes'],
   ],
+  ['fwd-bind-wait', 'harness', []],
+  ['fwd-bind-host', 'harness', []],
 ];
 
 /**
@@ -3177,13 +3180,14 @@ const REDIRECTS: readonly number[] = [301, 302, 303, 307, 308];
 /**
  * Downloads a private release asset from its API `address` with `token`, with retries. The API answers with a
  * redirect to a signed address, which is fetched without the token. With no token, the download fails and names the
- * variable that holds it.
+ * variable that holds it. Each failed try is reported through `report`, which writes to the output by default.
  */
 export async function privateAssetDownload(
   address: string,
   token: string | undefined,
   fetcher: typeof fetch = fetch,
   pause: Sleeper = delay,
+  report: (line: string) => void = console.log.bind(console),
 ): Promise<Uint8Array> {
   if (token === undefined || token === '') {
     throw new Error(
@@ -3216,7 +3220,7 @@ export async function privateAssetDownload(
       return new Uint8Array(await response.arrayBuffer());
     },
     pause,
-    console.log.bind(console),
+    report,
   );
 }
 

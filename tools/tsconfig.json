@@ -65,6 +65,7 @@
     "../tests/acceptance/windows/reconnection-state.ts",
     "../tests/acceptance/windows/state-database.ts",
     "../tests/acceptance/windows/stored-history.ts",
+    "../tests/acceptance/windows/git-ssh-text.ts",
     "../tests/acceptance/windows/stored-hints.ts",
     "../tests/acceptance/windows/unreadable.ts",
     "../tests/acceptance/windows/user-settings.ts",
