@@ -236,7 +236,7 @@ describe('Attach to Running Container (card containers-162)', function () {
     );
   });
 
-  it('F-0101 AC-20, F-0601 PRE-1 (c4756-slow-picker-part): with a Docker program that answers after 12 s, the picker opens empty within 5 s of Got It, and the running container fills it once the checks and the listing end', async () => {
+  it('F-0101 AC-20 (c4756-slow-picker-part): with a Docker program that answers after 12 s, the picker opens empty within 5 s of Got It, as F-0601 PRE-1 orders it, and the running container fills it once the checks and the listing end', async () => {
     await started('c4756-slow', 'slow');
     await setUserSetting(DOCKER_PATH, listingOnly('c4756-slow', 'slow', 12));
     try {
