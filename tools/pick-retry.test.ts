@@ -91,4 +91,23 @@ describe('the choice of a row of a quick pick that is made again while the row i
     );
     deepStrictEqual(failure, 'no row');
   });
+
+  it('card #4802: a choice made again that fails while the pick still lists the row is thrown, not taken for the first choice', async () => {
+    let choices = 0;
+    const failure = await chosenUntilClosed(
+      () => {
+        choices += 1;
+        return choices === 2
+          ? Promise.reject(new Error('the quick pick is not ready'))
+          : Promise.resolve();
+      },
+      () => Promise.resolve(true),
+      QUICK,
+    ).then(
+      () => 'given',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : 'thrown',
+    );
+    deepStrictEqual([failure, choices], ['the quick pick is not ready', 2]);
+  });
 });
