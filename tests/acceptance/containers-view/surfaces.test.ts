@@ -130,6 +130,9 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
           publisher: card.publisher,
           description: card.description,
           microsoftIcon: /microsoft|ms-vscode/i.test(card.iconSource),
+          ownIcon: /\/remote-oss\.remote-containers-[^/]+\/icon\.png$/.test(
+            card.iconSource,
+          ),
           badge: /^\d+\s*ms$/.test(card.badge ?? ''),
         });
       }
@@ -145,6 +148,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
         publisher: 'remote-oss',
         description: defaultString('description'),
         microsoftIcon: false,
+        ownIcon: true,
         badge: true,
       })),
     );
