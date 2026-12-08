@@ -61,7 +61,7 @@ import {
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
 import {type CommandResult, runCommand} from './command-runner.ts';
-import {KEEPS_MODES} from './platform-scope.ts';
+import {describeHostScriptRuns, KEEPS_MODES} from './platform-scope.ts';
 
 /** What a request got: the status, the declared length, the body received, and whether the connection broke. */
 interface Received {
@@ -2398,93 +2398,93 @@ describe('the download host in the run', () => {
   });
 });
 
-describe('the update service pin on the harness host (card tooling-99)', () => {
-  const HOSTS =
-    '127.0.0.1\tlocalhost\n' +
-    '172.17.0.1\tdownloads\n' +
-    '172.17.0.1\tupdate.code.visualstudio.com\n' +
-    '10.0.0.9\tmirror.update.code.visualstudio.com\n';
+describeHostScriptRuns(
+  'the update service pin on the harness host (card tooling-99)',
+  () => {
+    const HOSTS =
+      '127.0.0.1\tlocalhost\n' +
+      '172.17.0.1\tdownloads\n' +
+      '172.17.0.1\tupdate.code.visualstudio.com\n' +
+      '10.0.0.9\tmirror.update.code.visualstudio.com\n';
 
-  /** A hosts file of its own with `text`, in a folder the row removes. */
-  function hostsFile(text: string): {file: string; remove: () => void} {
-    const folder = mkdtempSync(path.join(tmpdir(), 'update-pin-'));
-    const file = path.join(folder, 'hosts');
-    writeFileSync(file, text);
-    return {
-      file,
-      remove: () => {
-        rmSync(folder, {recursive: true, force: true});
-      },
-    };
-  }
-
-  /** The exit status of `script` in `sh -c`. */
-  function shell(script: string): number | null {
-    return spawnSync('sh', ['-c', script]).status;
-  }
-
-  /** `file` as the shell reads a path: with `/`, which a backslash of the platform's form is not. */
-  function forShell(file: string): string {
-    return file.split(path.sep).join('/');
-  }
-
-  it('unpinning drops the service’s own line in place and keeps the others, and pinning puts it back', () => {
-    const {file, remove} = hostsFile(HOSTS);
-    try {
-      const inode = statSync(file).ino;
-      const unpinned = shell(updateServicePinCommand(false, forShell(file)));
-      const afterUnpin = readFileSync(file, 'utf8');
-      const kept = readFileSync(`${file}.update-service`, 'utf8');
-      const pinned = shell(updateServicePinCommand(true, forShell(file)));
-      deepStrictEqual(
-        [
-          unpinned,
-          afterUnpin,
-          kept,
-          pinned,
-          readFileSync(file, 'utf8')
-            .split('\n')
-            .filter(line => line !== '')
-            .sort(),
-          existsSync(`${file}.update-service`),
-          existsSync(`${file}.next`),
-          statSync(file).ino,
-        ],
-        [
-          0,
-          '127.0.0.1\tlocalhost\n' +
-            '172.17.0.1\tdownloads\n' +
-            '10.0.0.9\tmirror.update.code.visualstudio.com\n',
-          '172.17.0.1\tupdate.code.visualstudio.com\n',
-          0,
-          HOSTS.split('\n')
-            .filter(line => line !== '')
-            .sort(),
-          false,
-          false,
-          inode,
-        ],
-      );
-    } finally {
-      remove();
+    /** A hosts file of its own with `text`, in a folder the row removes. */
+    function hostsFile(text: string): {file: string; remove: () => void} {
+      const folder = mkdtempSync(path.join(tmpdir(), 'update-pin-'));
+      const file = path.join(folder, 'hosts');
+      writeFileSync(file, text);
+      return {
+        file,
+        remove: () => {
+          rmSync(folder, {recursive: true, force: true});
+        },
+      };
     }
-  });
 
-  it('unpinning a hosts file with no line for the service fails and leaves the file as it was', () => {
-    const {file, remove} = hostsFile('127.0.0.1\tlocalhost\n');
-    try {
-      deepStrictEqual(
-        [
-          shell(updateServicePinCommand(false, forShell(file))) !== 0,
-          readFileSync(file, 'utf8'),
-        ],
-        [true, '127.0.0.1\tlocalhost\n'],
-      );
-    } finally {
-      remove();
+    /** The exit status of `script` in `sh -c`. */
+    function shell(script: string): number | null {
+      return spawnSync('sh', ['-c', script]).status;
     }
-  });
 
+    it('unpinning drops the service’s own line in place and keeps the others, and pinning puts it back', () => {
+      const {file, remove} = hostsFile(HOSTS);
+      try {
+        const inode = statSync(file).ino;
+        const unpinned = shell(updateServicePinCommand(false, file));
+        const afterUnpin = readFileSync(file, 'utf8');
+        const kept = readFileSync(`${file}.update-service`, 'utf8');
+        const pinned = shell(updateServicePinCommand(true, file));
+        deepStrictEqual(
+          [
+            unpinned,
+            afterUnpin,
+            kept,
+            pinned,
+            readFileSync(file, 'utf8')
+              .split('\n')
+              .filter(line => line !== '')
+              .sort(),
+            existsSync(`${file}.update-service`),
+            existsSync(`${file}.next`),
+            statSync(file).ino,
+          ],
+          [
+            0,
+            '127.0.0.1\tlocalhost\n' +
+              '172.17.0.1\tdownloads\n' +
+              '10.0.0.9\tmirror.update.code.visualstudio.com\n',
+            '172.17.0.1\tupdate.code.visualstudio.com\n',
+            0,
+            HOSTS.split('\n')
+              .filter(line => line !== '')
+              .sort(),
+            false,
+            false,
+            inode,
+          ],
+        );
+      } finally {
+        remove();
+      }
+    });
+
+    it('unpinning a hosts file with no line for the service fails and leaves the file as it was', () => {
+      const {file, remove} = hostsFile('127.0.0.1\tlocalhost\n');
+      try {
+        deepStrictEqual(
+          [
+            shell(updateServicePinCommand(false, file)) !== 0,
+            readFileSync(file, 'utf8'),
+          ],
+          [true, '127.0.0.1\tlocalhost\n'],
+        );
+      } finally {
+        remove();
+      }
+    });
+  },
+);
+
+describe('the update service pin text (card tooling-99)', () => {
   it('pins /etc/hosts when no file is named', () => {
     deepStrictEqual(
       updateServicePinCommand(true),
