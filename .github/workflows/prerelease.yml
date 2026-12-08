@@ -21,7 +21,7 @@ name: prerelease
 
 on:
   schedule:
-    - cron: '20 6 * * *' # after main's nightly full run at 04:43 (ci.yml)
+    - cron: '20 6 * * *' # main's nightly full run is ci.yml's, at 19:43; a pre-release needs only a green ci-gate at main's head
   workflow_dispatch:
     inputs:
       replace:

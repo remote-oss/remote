@@ -64,10 +64,12 @@ on:
           coverage, slice 1 and server lifecycle, which a launch's proof does not need
         type: boolean
         default: false
-  # Once a night, at 04:43, main runs the genuine VS Code job and every part of the VSCodium suite at that commit, in
+  # Once a night, at 19:43, main runs the genuine VS Code job and every part of the VSCodium suite at that commit, in
   # groups of their own that no merge replaces: the full run that names the commits since a part's last green.
   schedule:
-    - cron: '43 4 * * *'
+    # GitHub starts this repository's scheduled runs 9 to 12 hours after their time (measured for three days, #4706),
+    # so the cron is in the evening and the run lands by the next morning
+    - cron: '43 19 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
   # request's run, and the nightly run meets them in the VSCodium suite. A push to a release branch,
@@ -697,7 +699,7 @@ jobs:
   # earlier in the same run.
   acceptance-genuine:
     name: acceptance (genuine ${{ matrix.version }})
-    if: inputs.genuine || github.event.schedule == '43 4 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    if: inputs.genuine || github.event.schedule == '43 19 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
     strategy:
       fail-fast: false
       matrix:
