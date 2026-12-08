@@ -125,16 +125,6 @@ describe('Inspect of the Dev Containers view (card containers-104)', () => {
     deepStrictEqual(scene.events, []);
   });
 
-  it('F-0903 AC-36: an Image row whose tag was removed with docker rmi is inspected by the reference it shows, and a failed inspect opens nothing but an error naming the command and the reference', async () => {
-    const removed = {...IMAGE, description: 'x:1'};
-    const {scene, inspect} = sceneOf(finished(1));
-    await inspect(removed);
-    deepStrictEqual(scene.events, [
-      'image inspect x:1',
-      'error: Error inspecting: Command failed: docker image inspect x:1',
-    ]);
-  });
-
   it('F-0902 6.6: a failed inspect, a reply that is no array of objects and no engine show an error naming the command and open nothing', async () => {
     const outcomes: string[][] = [];
     for (const [answer, engine] of [

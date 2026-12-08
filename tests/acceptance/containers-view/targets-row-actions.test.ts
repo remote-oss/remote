@@ -19,6 +19,7 @@ import {
   dialogDetailLines,
   dialogHasMessageLine,
   dialogOf,
+  pageOf,
   centreNotifications,
   notifications,
   toastDetails,
@@ -28,6 +29,11 @@ import {
   statusItemText,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {
+  progressOf,
+  progressRecord,
+  watchProgress,
+} from '../windows/issue-reporter.ts';
 import {
   activations,
   clearEarlierRows,
@@ -598,6 +604,8 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
       await reopenInContainer(connected);
       await closeWindow(connected);
       await viewed(base);
+      const page = await pageOf('local');
+      const progressMark = await watchProgress(page, 'local');
       await chosen(base, 'Stop Container');
       await waitForDialog('local', 30_000);
       await answerDialog('local', 'Stop Container');
@@ -627,14 +635,18 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
           ) === JSON.stringify(exitedMenu),
         FOLLOW_MILLISECONDS,
       );
+      const recorded = await progressRecord(page, 'local', progressMark);
+      const {progress, statusProgress} = progressOf(recorded);
       deepStrictEqual(
         [
           (await rowContextMenu('local', VIEW, base)).filter(
             label => label !== '',
           ),
           await notifications('local'),
+          progress,
+          statusProgress,
         ],
-        [exitedMenu, []],
+        [exitedMenu, [], [], ''],
       );
     } finally {
       await removeContainers(folder);
@@ -657,6 +669,8 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     );
     try {
       await viewed(image);
+      const page = await pageOf('local');
+      const progressMark = await watchProgress(page, 'local');
       await chosen(image, 'Stop Container');
       await waitForDialog('local', 30_000);
       await answerDialog('local', 'Stop Container');
@@ -685,14 +699,18 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
           ) === JSON.stringify(exitedMenu),
         FOLLOW_MILLISECONDS,
       );
+      const recorded = await progressRecord(page, 'local', progressMark);
+      const {progress, statusProgress} = progressOf(recorded);
       deepStrictEqual(
         [
           (await rowContextMenu('local', VIEW, image)).filter(
             label => label !== '',
           ),
           await notifications('local'),
+          progress,
+          statusProgress,
         ],
-        [exitedMenu, []],
+        [exitedMenu, [], [], ''],
       );
     } finally {
       await docker('rm', '-f', container).catch(() => undefined);

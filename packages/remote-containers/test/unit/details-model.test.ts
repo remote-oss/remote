@@ -220,18 +220,31 @@ describe('the Details tree (card containers-33)', () => {
       ],
     };
     deepStrictEqual(
-      [BOUND, volumeCloned].map(container => {
-        const rows = flat(
-          detailsTreeOf(container, identity, false, 'linux').sections,
-        );
-        return [
-          rows.filter(entry => /performance/i.test(entry.label)),
-          rows.filter(entry => entry.viewItem === 'mountPerformance'),
-        ];
-      }),
+      [BOUND, volumeCloned].map(container =>
+        [undefined, 'dev-container'].map(remoteName => {
+          const rows = flat(
+            detailsTreeOf(
+              container,
+              identity,
+              mountPerformanceHintApplies({platform: 'linux', remoteName}),
+              'linux',
+            ).sections,
+          );
+          return [
+            rows.filter(entry => /performance/i.test(entry.label)),
+            rows.filter(entry => entry.viewItem === 'mountPerformance'),
+          ];
+        }),
+      ),
       [
-        [[], []],
-        [[], []],
+        [
+          [[], []],
+          [[], []],
+        ],
+        [
+          [[], []],
+          [[], []],
+        ],
       ],
     );
   });
