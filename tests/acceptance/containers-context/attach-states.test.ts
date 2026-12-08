@@ -9,6 +9,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  isOpen,
   readUserSettings,
   restoreUserSettings,
   waitFor,
@@ -19,6 +20,7 @@ import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
+  closePageAt,
   dialogOf,
   pageAddresses,
   pressEscape,
@@ -40,9 +42,16 @@ async function pickedAfter(
   await chooseQuickPickRow('local', label);
 }
 
-/** Closes the windows that opened since `before`, as far as their agents name them. */
+/**
+ * Closes the windows that opened since `before` and are open, as far as their agents name them. A window whose
+ * agent has already reported its one deactivation — the product's attach-failure cleanup stops the extension host
+ * of F-0601 AC-13's window while its page stays (card #4442's measurement) — is left alone: `closeWindow` on it
+ * waits its full minute for a second deactivation that never comes.
+ */
 async function closedSince(before: readonly string[]): Promise<void> {
-  for (const name of windowNames().filter(each => !before.includes(each))) {
+  for (const name of windowNames().filter(
+    each => !before.includes(each) && isOpen(each),
+  )) {
     await closeWindow(name).catch(() => undefined);
   }
 }
@@ -145,16 +154,18 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await started('c163-removed', 'removed');
     const before = windowNames();
     const earlierPages = await pageAddresses();
+    let address: string | undefined;
     try {
       await pickedAfter('/c163-removed', () =>
         docker('rm', '-f', 'c163-removed'),
       );
-      const {dialog, address} = await waitForDialogElsewhere(
+      const {dialog, address: shownAt} = await waitForDialogElsewhere(
         'local',
         120_000,
         earlierPages,
       );
-      await answerDialogAt(address, 'Close Remote');
+      address = shownAt;
+      await answerDialogAt(shownAt, 'Close Remote');
       deepStrictEqual(
         [dialog.details, dialog.buttons],
         [
@@ -163,6 +174,9 @@ describe('Attached containers that changed after the pick (card containers-163, 
         ],
       );
     } finally {
+      if (address !== undefined) {
+        await closePageAt(address);
+      }
       await closedSince(before);
       await removeGroup('removed');
     }

@@ -77,6 +77,8 @@ interface Options {
   warningAnswer?: string;
   /** Whether the user dismissed the setup notice before. */
   dismissed?: boolean;
+  /** The value of `dev.containers.logLevel`, which changes between lines when it is a function. */
+  logLevel?: () => unknown;
 }
 
 function surroundings(options: Options): {
@@ -110,6 +112,7 @@ function surroundings(options: Options): {
     deferred: DEFERRED,
     standDownTexts: {warning: 'Another one runs', button: 'Show it'},
     standDown,
+    logLevelSetting: options.logLevel ?? (() => 'info'),
     alsoLogTo: {write: () => undefined},
     commands: {
       registerCommand: commandId => {
@@ -496,6 +499,59 @@ describe('the activation', () => {
       'unregister remote-containers.alpha',
       'unregister remote-containers.beta',
       'channel disposed',
+    ]);
+  });
+});
+
+describe('the level of the log follows dev.containers.logLevel at every line (F-0104 AC-18, AC-25, BR-7a, card #4817)', () => {
+  /** The lines a served window's logger writes at each level, in order, for the setting's values `values`. */
+  async function levelsWritten(values: readonly unknown[]): Promise<string[]> {
+    const value = {current: values[0]};
+    const {inputs, seen} = surroundings({
+      otherRuns: false,
+      logLevel: () => value.current,
+    });
+    const result = await activateContainers(inputs);
+    if (result.kind !== 'serving') {
+      return [];
+    }
+    const written: string[] = [];
+    for (const each of values) {
+      value.current = each;
+      const before = seen.channelLines.length;
+      result.served.logger.trace('t');
+      result.served.logger.debug('d');
+      result.served.logger.info('i');
+      written.push(
+        seen.channelLines
+          .slice(before)
+          .map(line => line.replace(/^\S+ \[(\w+)\].*/, '$1'))
+          .join('+'),
+      );
+    }
+    return written;
+  }
+
+  it('F-0104 AC-18: with no value the log writes debug and above, and the default of the manifest is debug', async () => {
+    deepStrictEqual(await levelsWritten([undefined, null, '']), [
+      'debug+info',
+      'debug+info',
+      'debug+info',
+    ]);
+  });
+
+  it('F-0104 AC-25, BR-7a: info, debug and trace are the levels they name, and any other value acts as info', async () => {
+    deepStrictEqual(
+      await levelsWritten(['info', 'debug', 'trace', 'INFO', 'verbose', 5]),
+      ['info', 'debug+info', 'trace+debug+info', 'info', 'info', 'info'],
+    );
+  });
+
+  it('F-0104 AC-25: a change of the value is read at the next line, with no reload', async () => {
+    deepStrictEqual(await levelsWritten(['trace', 'info', 'trace']), [
+      'trace+debug+info',
+      'info',
+      'trace+debug+info',
     ]);
   });
 });

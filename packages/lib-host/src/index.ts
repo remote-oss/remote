@@ -36,7 +36,7 @@ export {
   type SessionLock,
 } from './host-channel.ts';
 export {localChannel, type LocalChannelOptions} from './local-channel.ts';
-export {spawnDirectoryOf} from './spawn-directory.ts';
+export {hasTrimmedSegment, spawnDirectoryOf} from './spawn-directory.ts';
 export {
   endProcessGroup,
   type GroupSystem,

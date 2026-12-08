@@ -210,7 +210,8 @@
       "read.test.ts": 0.3,
       "default-missing.test.ts": 0.1,
       "explore-missing.test.ts": 0.1,
-      "setup-wrapped.test.ts": 0.1
+      "setup-wrapped.test.ts": 0.1,
+      "clone-missing.test.ts": 0.3
     },
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -275,6 +276,7 @@
       "targets-view.test.ts": 0.3
     },
     "containers-volume": {
+      "bootstrap-clone.test.ts": 8,
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
       "clone-pull-request-head.test.ts": 15,

@@ -235,6 +235,8 @@ import {displayKindsOf} from './relays/display-kinds.ts';
 import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
+import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
@@ -1436,6 +1438,7 @@ export async function activate(
       button: translate(STAND_DOWN_BUTTON),
     },
     standDown: standDownHost(vscode),
+    logLevelSetting: () => effectiveSetting(settings.logLevel),
     commands: identifierHost(vscode, manifest),
     channels: {
       createOutputChannel: name => {
@@ -3861,6 +3864,16 @@ export async function activate(
         }
       },
       preflight: served.preflight,
+      agentRelay: () => ({
+        kind: agentRelayKind({
+          logger: served.logger,
+          platform: process.platform,
+          environment: process.env,
+          connect: (path, cancellation) =>
+            connectToDisplay({kind: 'unix', path}, cancellation),
+        }),
+        hostAgentPath: hostAgentPath(process.env, process.platform),
+      }),
       displayMounts: engineLocal => {
         const mount = waylandMountOf({
           environment: process.env,
@@ -3932,6 +3945,7 @@ export async function activate(
               environment: process.env,
             }),
         }),
+      hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       hostGitConfig: () =>
         hostGitConfigOf({

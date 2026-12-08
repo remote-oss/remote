@@ -13,7 +13,9 @@ import type {ConnectSteps} from '../../src/pipeline/steps.ts';
 import {
   BRIDGE_ADDRESS,
   CLI_PLAN,
+  cliSteps,
   endTunnel,
+  failing,
   INPUT,
   LINKED,
   type Recording,
@@ -381,6 +383,39 @@ describe('the connector over the connect pipeline', () => {
       deepStrictEqual(await orderOf({openTunnel: tunnelFails}), [
         'server started',
       ]);
+    });
+
+    it('a connect whose CLI install falls back to the direct install, and whose window tunnel then fails, tells no label', async () => {
+      const {recording, options: base} = setup();
+      const connector = connectorOf({
+        stepsFor: () =>
+          cliSteps(recording, {controlEndings: 0}, undefined, given => ({
+            ...failing('installCli', {
+              kind: 'failed',
+              failure: {
+                kind: 'serverDownload',
+                cause: 'downloadFailed',
+                status: 404,
+              },
+            })(given),
+            openTunnel: tunnelFails,
+          })),
+        terminalMode: () => false,
+        options: connectorOptions(base),
+        revealLog: () => undefined,
+        applyTerminalEnvironment: () => undefined,
+      });
+      connector.onHostReported(() => {
+        recording.calls.push('label told');
+      });
+      await connector.connect(HOST_INPUT);
+      deepStrictEqual(
+        [
+          recording.calls.includes('plan direct'),
+          recording.calls.includes('label told'),
+        ],
+        [true, false],
+      );
     });
 
     it('a direct install cancelled by the window while its server start fails for another reason tells no label', async () => {
