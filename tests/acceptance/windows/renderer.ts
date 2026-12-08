@@ -3189,6 +3189,54 @@ export async function notificationProgress(
   ).then(found => found ?? undefined);
 }
 
+/**
+ * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
+ * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
+ * still seen. A page that reloads loses its record, so a row that waits across a reload calls this again, and
+ * calling it again keeps the record.
+ */
+export async function watchToasts(
+  name: string,
+  messageStart: string,
+): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__toastLog === undefined) {
+        const log = new Set();
+        window.__toastLog = log;
+        const read = () => {
+          for (const item of document.querySelectorAll('.notifications-toasts .notification-list-item')) {
+            const message = item.querySelector('.notification-list-item-message')?.textContent ?? '';
+            if (message.startsWith(${JSON.stringify(messageStart)})) {
+              log.add(message + ' | ' + ${TOAST_PROGRESS});
+            }
+          }
+        };
+        new MutationObserver(read).observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['class'],
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
+export async function toastsSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
+}
+
+/** Empties the record of {@link watchToasts} in window `name`, for a row that reads one attempt at a time. */
+export async function forgetToasts(name: string): Promise<void> {
+  await evaluate<null>(name, `(window.__toastLog?.clear(), null)`);
+}
+
 /** The percentage a toast's progress bar shows, from the width of its bit, or nothing when the toast or the bar is not there or is indeterminate. */
 export async function notificationPercent(
   name: string,
