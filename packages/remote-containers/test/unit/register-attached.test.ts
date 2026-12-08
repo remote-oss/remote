@@ -102,7 +102,11 @@ function quietConnector(): Record<string, () => unknown> {
   ]) {
     members[name] = () => () => undefined;
   }
-  for (const name of ['leaveShutdown', 'canonicalPathOf']) {
+  for (const name of [
+    'leaveShutdown',
+    'canonicalPathOf',
+    'completePortAttributes',
+  ]) {
     members[name] = () => Promise.resolve(undefined);
   }
   return members;

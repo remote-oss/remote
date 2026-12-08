@@ -390,10 +390,15 @@ export async function leftAttachRow(): Promise<void> {
 const MACHINE_SETTINGS =
   '/root/.vscodium-server-insiders/data/Machine/settings.json';
 
-/** The value of the setting `key` that the machine settings of the container `name` hold once they hold it. */
+/**
+ * The value of the setting `key` that the machine settings of the container `name` hold once they hold it, and once
+ * `until` accepts it: the settings a connect leaves out (`requireLocalPort`) are written when the declared forwards
+ * have settled, so a read of those waits for them.
+ */
 export async function machineSettingOf(
   name: string,
   key: string,
+  until: (value: unknown) => boolean = () => true,
 ): Promise<unknown> {
   let text = '';
   await waitFor(
@@ -406,7 +411,10 @@ export async function machineSettingOf(
         '-c',
         `cat ${MACHINE_SETTINGS} 2>/dev/null || true`,
       );
-      return text.includes(key);
+      return (
+        text.includes(key) &&
+        until((JSON.parse(text) as Record<string, unknown>)[key])
+      );
     },
     60_000,
   );

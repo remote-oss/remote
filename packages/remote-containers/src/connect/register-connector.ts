@@ -387,7 +387,9 @@ function forwardHeldPortsWhenConnected(
 ): void {
   resolver.onResolveSettled(() => {
     if (!isDisposed() && resolver.currentConnection()?.state === 'connected') {
-      void forwarder.forward(connector.heldPorts());
+      void forwarder
+        .forward(connector.heldPorts())
+        .then(() => connector.completePortAttributes());
     }
   });
 }

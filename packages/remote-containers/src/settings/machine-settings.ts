@@ -213,3 +213,30 @@ export async function writeMachineSettings(
     ? marked
     : {kind: 'unchanged'};
 }
+
+/**
+ * Sets `settings` in the machine settings file under `dataFolder` whatever the folder's marker says: the file is read
+ * (a missing one is empty) and written with `settings` set when its text changes. The marker is not touched.
+ */
+export async function updateMachineSettings(
+  channel: HostChannel,
+  dataFolder: string,
+  settings: MachineSettings,
+  cancellation: AbortSignal,
+): Promise<MachineSettingsWrite> {
+  const file = settingsFileOf(dataFolder);
+  const current = await readMarkedFile(channel, file, undefined, cancellation);
+  if (current.kind !== 'read') {
+    return current.kind === 'failed' ? current : {kind: 'unchanged'};
+  }
+  const text = machineSettingsText(current.text, settings);
+  return text === current.text
+    ? {kind: 'unchanged'}
+    : writeFileOver(
+        channel,
+        file,
+        text,
+        'settings file not written',
+        cancellation,
+      );
+}

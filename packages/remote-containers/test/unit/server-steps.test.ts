@@ -139,6 +139,11 @@ function isSettingsRead(script: string): boolean {
   return script.includes('echo marker:present');
 }
 
+/** The read of the settings file with no marker, which the step after the forwards makes. */
+function isUnmarkedRead(script: string): boolean {
+  return script.includes('if false; then :');
+}
+
 function isToolsProbe(script: string): boolean {
   return script.includes('for TOOL in git curl wget ssh make gcc');
 }
@@ -382,6 +387,7 @@ async function runSteps(
     volume?: boolean;
     defaultExtensions?: readonly string[];
     machineSettings?: Record<string, unknown>;
+    lateMachineSettings?: Record<string, unknown>;
     mcpConfiguration?: Record<string, unknown>;
     devPort?: string;
     created?: boolean;
@@ -408,6 +414,7 @@ async function runSteps(
       ? {extensionsOncePerUser: true}
       : {}),
     machineSettings: options.machineSettings ?? {},
+    lateMachineSettings: options.lateMachineSettings ?? {},
     mcpConfiguration: options.mcpConfiguration ?? {},
     onPhase: phase => {
       seen.phases.push(phase);
@@ -1848,6 +1855,80 @@ describe('the server steps write the machine settings once (card containers-73, 
     )[0];
     return request?.input.kind === 'text' ? request.input.text : '';
   }
+
+  /** The texts of every settings file the steps wrote on `channel`, in order. */
+  function settingsTexts(channel: RecordingChannel): string[] {
+    return channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('Machine/settings.json.part') &&
+      call.request.input.kind === 'text'
+        ? [call.request.input.text]
+        : [],
+    );
+  }
+
+  it('F-1101 AC-7: the settings the connect leaves out are written when the step after the forwards runs, and not before, the marker left as it is', async () => {
+    const channel = channelOf({extra: [answer(isUnmarkedRead, []), WRITE]});
+    const late = {
+      'remote.portsAttributes': {'3000': {requireLocalPort: true}},
+    };
+    const {result} = await runSteps(channel, {
+      machineSettings: SETTINGS,
+      lateMachineSettings: late,
+    });
+    const before = settingsTexts(channel);
+    const marks = scriptsOf(channel).filter(isSettingsMark).length;
+    await (result.kind === 'started'
+      ? result.afterForwards?.(NEVER)
+      : undefined);
+    const after = settingsTexts(channel);
+    deepStrictEqual(
+      [
+        before.length,
+        before.some(text => text.includes('requireLocalPort')),
+        after.length,
+        JSON.parse(after.at(-1) ?? 'null'),
+        scriptsOf(channel).filter(isSettingsMark).length - marks,
+      ],
+      [1, false, 2, late, 0],
+    );
+  });
+
+  it('F-1101 AC-7: a request with no late settings gives no step after the forwards', async () => {
+    const {result} = await runSteps(channelOf({extra: [WRITE]}), {
+      machineSettings: SETTINGS,
+    });
+    deepStrictEqual(
+      result.kind === 'started' ? result.afterForwards : 'failed',
+      undefined,
+    );
+  });
+
+  it('F-1101 AC-7: a late write that fails is logged and does not reject', async () => {
+    const channel = channelOf({
+      extra: [
+        answer(isSettingsRead, ['marker:present']),
+        answer(isUnmarkedRead, []),
+        answer(isSettingsWrite, [], 1),
+      ],
+    });
+    const {result, seen} = await runSteps(channel, {
+      lateMachineSettings: {
+        'remote.portsAttributes': {'3000': {requireLocalPort: true}},
+      },
+    });
+    await (result.kind === 'started'
+      ? result.afterForwards?.(NEVER)
+      : undefined);
+    deepStrictEqual(
+      seen.sink.lines
+        .map(line => line.message)
+        .filter(message => message.startsWith('the port attributes')),
+      [
+        'the port attributes were not completed: settings file not written (exit 1)',
+      ],
+    );
+  });
 
   it('F-0506 BR-7, AC-9: the generated entry names the host’s pretty name and the tools its PATH holds, the release when it names none', async () => {
     const named = channelOf({prettyName: 'Debian GNU/Linux 12 (bookworm)'});

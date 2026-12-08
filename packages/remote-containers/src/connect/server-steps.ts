@@ -57,6 +57,7 @@ import {
 } from '../exec/relay-script.ts';
 import {
   type MachineSettings,
+  updateMachineSettings,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
 import {writeMcpConfiguration} from '../settings/mcp-configuration.ts';
@@ -151,6 +152,8 @@ interface ServerRequestBase {
   devPort: string;
   /** The settings to set in the container's machine settings before the server starts. */
   machineSettings: MachineSettings;
+  /** The settings to set in the container's machine settings once the declared forwards have settled; none when there are none. */
+  lateMachineSettings: MachineSettings;
   /** The merged MCP configuration to write to the container's User/mcp.json before the server starts. */
   mcpConfiguration: Record<string, unknown>;
   onPhase(phase: 'installing' | 'startingServer'): void;
@@ -194,6 +197,11 @@ export interface StartedContainerServer {
    * holds the connection, with a signal that ends with the connection. None when there is nothing to cache.
    */
   afterReady?: (lifetime: AbortSignal) => Promise<void>;
+  /**
+   * Sets the request's `lateMachineSettings` in the container's machine settings; the connector runs it once the
+   * declared forwards have settled. None when the request has none.
+   */
+  afterForwards?: (cancellation: AbortSignal) => Promise<void>;
 }
 
 /** The steps that ended in a failure. */
@@ -983,6 +991,23 @@ export async function runServerSteps(
     reused: server.reused,
     nodePath: `${nodeFolder}/node`,
     relayPath: relayScriptPath(dataFolder),
+    ...(Object.keys(request.lateMachineSettings).length === 0
+      ? {}
+      : {
+          afterForwards: async (cancellation: AbortSignal) => {
+            const written = await updateMachineSettings(
+              channel,
+              dataFolder,
+              request.lateMachineSettings,
+              cancellation,
+            );
+            if (written.kind === 'failed') {
+              logger.info(
+                `the port attributes were not completed: ${written.detail}`,
+              );
+            }
+          },
+        }),
     ...(extensionPlan.pending.length === 0
       ? {}
       : {
