@@ -894,7 +894,7 @@ engine, on its default network, which dev containers and the bootstrap container
 row reaches it at `urlFor(name)` (`ssh://git@<address>:22/srv/git/<name>.git`) or `scpUrlFor(name)`, after
 `repository(name, files)` has made the repository with one commit on `main`. The server's one account, `git`, accepts
 only `clientKeyFile`. A row that wants a clone to get through runs it inside `withClientKey(server, body)`, which adds
-that key to the run's agent and removes it after, so the agent stays empty for the other rows. Host keys
+that key to the run's agent and removes it after, so the agent stays empty for the other rows; `gitSshServer({passphrase: true})` makes that key with the run's passphrase, which `withClientKey` gives the agent through the run's askpass script. Host keys
 are checked strictly with `knownHostsLine`, and no row turns that off. A compose dev container is on its project's
 network, which Docker keeps apart from the default one, so it doesn't reach the server.
 `containers-git/git-ssh-server.test.ts` shows the three outcomes: listed with the key, `Permission denied (publickey)`

@@ -99,11 +99,16 @@ describe('a dev container with the run’s agent reachable (card #4796, F-1003)'
     const server = await gitSshServer({passphrase: true});
     try {
       const address = server.scpUrlFor('x').split(':')[0] ?? '';
+      await inContainer(
+        await containerOf(folder),
+        'root',
+        `printf '%s\\n' '${server.knownHostsLine}' > /tmp/c180-known-hosts`,
+      );
       const lines = await withClientKey(server, () =>
         terminalOutput(
           name,
           'c180-ssh',
-          `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR ${address}`,
+          `ssh -o UserKnownHostsFile=/tmp/c180-known-hosts -o BatchMode=yes -o LogLevel=ERROR ${address}`,
         ),
       );
       const keyFiles = await inContainer(
