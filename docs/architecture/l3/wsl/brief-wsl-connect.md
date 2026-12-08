@@ -15,6 +15,12 @@ These replace contracts.md D6's run list.
    1 s, return its `Connected` (BR-5; core's reconnect loop ends here). If it doesn't answer, drop the session and go on
    from step 4 (Q3 option (b), `reading-2348-reresolve-check`). After a reload the table is empty, so the window joins
    through D5h at step 10, which is why AC-17 shows only after a reload.
+   **A held session whose distro is gone** (AC-33, remote-wsl#44 item 9; added 2026-12-08 for #4955): when the session
+   was dropped here and step 4's match then finds no registered distro, the resolve ends with
+   `RemoteAuthorityResolverError.NotAvailable('Unknown distro: <name>', false)`, which is **not** handled. It shows no
+   S053 and no progress, and core shows its own "Cannot reconnect. Please reload the window." with Reload Window. The
+   reload starts with an empty table, so it reaches step 4's S053 and its handled `NotAvailable` (AC-17, AC-31). A
+   distro that is still registered but stopped matches, and goes on to steps 6 to 10 with no download (AC-16, AC-32).
 4. **Match.** D2's `matchDistro` gives the registered spelling. An unknown name gives the S053 notification through a
    notice port, its `{0}` neutralised (brief-remote-wsl §2 item 4), and a handled failure with no F-6208 dialog. Two
    registered names that differ only in case match neither (`reading-2348-case-tie`). The empty name is the default
@@ -183,3 +189,43 @@ start command's line in the "WSL" terminal.
 | con-8 | the start methods, options, licence record and setup file (§3), F-6601 | unit, acceptance-win (WSL 1 included) |
 | con-9 | `wsl.failure-ui` and D6w (§5) | unit, acceptance-win |
 | con-10 | F-6103 (§6) | unit, host: a pre-1903 build |
+
+## 8. Slice 1: a connected window (#4955, added 2026-12-08)
+
+Slice 1 makes a `wsl+<distro>` window connect, so #4952's 7.E13 rows and every other WSL-window row can run. It covers
+F-6201, F-6203, F-6301 and F-6304, which are all `spec:reviewed`. The design is this brief's sections 1 to 5, contracts.md D1 to
+D7 and D11, brief-wsl-commands §2 (F-6203), and brief-remote-wsl §2's rulings. Nothing in them changes except §1 step
+3's AC-33 paragraph.
+
+**The cards:**
+- **In slice 1:** con-1 to con-9, and cmd-5 (F-6203).
+- **Why con-9 is in:** without `wsl.failure-ui`, a failed start or install ends silently. F-6201 AC-21, F-6301 AC-14
+  and AC-15, and F-6304 AC-11 and 7.E2, 7.E3 and 7.E6 all end in F-6208's dialog.
+- **Later:** con-10 (F-6103, old builds) and F-6208's own lines.
+
+**Bindings:**
+- **ADRs:** ADR-0002, 0003, 0005, 0006 (decision 4, the server source), 0007, 0008 (the voice), 0013 (the platform
+  split) and 0017 (the extension's version).
+- **The two drafts in `adr-drafts/`** (`wsl-exe-channel`, `distro-and-path-model`) stay drafts. Their decisions are
+  binding through contracts.md: D1 is the only way to `wsl.exe` and the only parser of its text, and D2 and D3 hold
+  the distro and path model.
+- **Every slice-1 PR** cites the contract or ruling it implements.
+
+**One installer:**
+- D7's `ensureServer` is lib-server's probe, plan and transfer over D4. That's the same code and the same install folder
+  that remote-containers uses to place its CLI beside the server's `node` (brief-wsl-engine §2.3). So each finds the
+  other's server, as component-doubts asks for F-6301 and F-6401.
+- No second download or install path is written for remote-wsl.
+
+**The proof:** the `wsl` launch on the platform workflow's Windows job, which has a WSL 2 `Ubuntu-24.04`.
+- **Every slice-1 PR quotes a dispatch of that group at its head, by job.** The small PR CI is Linux-only (decisions
+  2026-12-08), and the nightly runs the group after merge.
+- **The distro's default user:** `wsl --install --no-launch` leaves the default user as `root`. That's only F-6201
+  AC-11's Given. The other rows need a distro whose default user isn't root. Since the job's engine distro is shared
+  with `containers-wsl`, a copy is imported under its own name with a user set as default in `/etc/wsl.conf`.
+- **The WSL 1 rows** (F-6201 AC-10 and AC-28, F-6203 AC-9, F-6304 AC-13) use a copy imported with `--version 1`. If the
+  hosted runner refuses WSL 1, the lines get a Tool limitation issue naming their unit rows, under the no-deferrals
+  rule.
+- **Off Windows,** the `wsl-linux` launch keeps the resolver's rows that need no distro: §1 step 2, and F-6203 AC-22.
+
+**The per-line cut** is posted on this brief's PR. daedalus cuts the cards from it.
