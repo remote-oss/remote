@@ -26,6 +26,7 @@ import {
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
+import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
@@ -1432,17 +1433,24 @@ export async function listenIn(
   };
 }
 
-/** The ids of the run's containers made for `folder`, by the label the dev container CLI gives them. */
+/**
+ * The ids of the run's containers made for `folder`, by the label the dev container CLI gives them, asked of the run's
+ * engine even in a launch that dropped `DOCKER_HOST` (#4476).
+ */
 export async function devContainersOf(folder: string): Promise<string[]> {
-  const {stdout} = await execFileAsync('docker', [
-    'ps',
-    '--all',
-    '--quiet',
-    '--filter',
-    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
-    '--filter',
-    `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
-  ]);
+  const {stdout} = await execFileAsync(
+    'docker',
+    [
+      'ps',
+      '--all',
+      '--quiet',
+      '--filter',
+      `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
+      '--filter',
+      `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    ],
+    {env: engineEnvironment(process.env)},
+  );
   return stdout.split('\n').filter(line => line !== '');
 }
 
