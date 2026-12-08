@@ -111,14 +111,31 @@ describe('the host end of a display connection (F-1008)', () => {
     const there = await serving({port: 0, host: '127.0.0.1'});
     try {
       const end = await connectToDisplay(tcpTargetOf(there.server), NEVER);
+      const began = Date.now();
+      const seen = {drainedAfter: -1, closedAfter: -1, echoed: 0};
       const drained = new Promise<string>(resolve => {
         end.onDrain(() => {
+          seen.drainedAfter = Date.now() - began;
           resolve('drained');
         });
       });
-      end.onData(() => undefined);
+      end.onClose(() => {
+        seen.closedAfter = Date.now() - began;
+      });
+      end.onData(bytes => {
+        seen.echoed += bytes.length;
+      });
       const accepted = end.write(new Uint8Array(8 * 1024 * 1024));
-      deepStrictEqual([accepted, await drained], [false, 'drained']);
+      const outcome = await Promise.race([
+        drained,
+        new Promise<string>(resolve =>
+          setTimeout(() => {
+            resolve('not drained after 6 s');
+          }, 6000),
+        ),
+      ]);
+      console.log('F1008-DIAG', JSON.stringify({accepted, outcome, seen}));
+      deepStrictEqual([accepted, outcome], [false, 'drained']);
       end.end();
     } finally {
       there.close();
