@@ -77,6 +77,18 @@ async function variablesOf(
 }
 
 /**
+ * The entries of `REMOTE_CONTAINERS_SOCKETS` that belong to the display forwarding. The array is shared with the other
+ * forwarded services' sockets (F-1008 POST-2), the SSH agent's relay among them when the host has an agent, so a row
+ * reads the X11 relay sockets and any Wayland socket only.
+ */
+function displaySocketsIn(sockets: string | undefined): string[] {
+  const listed = sockets === undefined ? [] : (JSON.parse(sockets) as string[]);
+  return listed.filter(
+    entry => entry.startsWith('/tmp/.X11-unix/') || entry.includes('wayland'),
+  );
+}
+
+/**
  * The client of an X server, for the server's own `node`: it sends the setup request of the X protocol to the socket in its
  * argument and prints the first byte of the answer, 1 for a connection the server accepts and 0 for one it refuses: either
  * is a live X server behind the relay.
@@ -229,7 +241,7 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
           ),
           display: attach.DISPLAY,
           displaySocket: attach.REMOTE_CONTAINERS_DISPLAY_SOCK,
-          sockets: attach.REMOTE_CONTAINERS_SOCKETS,
+          sockets: displaySocketsIn(attach.REMOTE_CONTAINERS_SOCKETS),
           isSocket: await printed(
             containerId,
             'node',
@@ -293,7 +305,7 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
       same: true,
       display: ':0',
       displaySocket: '/tmp/.X11-unix/X0',
-      sockets: '["/tmp/.X11-unix/X0"]',
+      sockets: ['/tmp/.X11-unix/X0'],
       isSocket: 'yes',
       x11Answer: '1',
       x11Entry: 'socket 600 node',
@@ -340,7 +352,7 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
     }
   });
 
-  it('F-1008 AC-7 (c184-display-named): a configuration that sets DISPLAY itself gets no relay and no relay variable, its own value, and the Wayland forwarding as before', async () => {
+  it('F-1008 AC-7 (c184-display-named): a configuration that sets DISPLAY itself gets no relay, no relay variable and no display entry in the sockets list, its own value, and the Wayland forwarding as before', async () => {
     const outcome = await withContainer(
       'c184-display-named',
       {
@@ -352,7 +364,7 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
         return {
           display: seen.DISPLAY,
           displaySocket: 'REMOTE_CONTAINERS_DISPLAY_SOCK' in seen,
-          sockets: 'REMOTE_CONTAINERS_SOCKETS' in seen,
+          sockets: displaySocketsIn(seen.REMOTE_CONTAINERS_SOCKETS),
           x11Entries: await printed(
             containerId,
             'root',
@@ -367,7 +379,7 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
     deepStrictEqual(outcome, {
       display: ':5',
       displaySocket: false,
-      sockets: false,
+      sockets: [],
       x11Entries: '0',
       wayland: 'string',
     });

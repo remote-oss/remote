@@ -6,14 +6,10 @@
  * host. With no kind set up, nothing runs.
  */
 
-import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {relayHostArguments} from '../exec/exec-arguments.ts';
-import {
-  installRelayHostScript,
-  relayHostScriptPath,
-} from './relay-host-script.ts';
+import {RELAY_HOST_SCRIPT} from './relay-host-script.ts';
 import {
   HOST_CONNECT_MILLISECONDS,
   type HostEnd,
@@ -39,14 +35,10 @@ export interface RelayKind {
 /** Where the relay host runs, and the kinds it carries. */
 export interface RelayHostRequest {
   engine: EngineHost;
-  /** The container's channel as the remote user, for writing the script. */
-  channel: HostChannel;
   containerId: string;
   remoteUser: string;
   /** The installed server's own `node`. */
   nodePath: string;
-  /** The server's data folder, where the script goes. */
-  dataFolder: string;
   kinds: readonly RelayKind[];
   cancellation: AbortSignal;
 }
@@ -143,21 +135,13 @@ export async function startRelayHost(
   if (request.kinds.length === 0) {
     return {kind: 'started', host: NO_RELAY_HOST};
   }
-  const installed = await installRelayHostScript(
-    request.channel,
-    request.dataFolder,
-    request.cancellation,
-  );
-  if (installed.kind === 'failed') {
-    return {kind: 'failed', detail: installed.detail};
-  }
   const lease = new AbortController();
   const spawned = await request.engine.spawn(
     relayHostArguments(
       request.containerId,
       request.remoteUser,
       request.nodePath,
-      relayHostScriptPath(request.dataFolder),
+      RELAY_HOST_SCRIPT,
       request.kinds.map(({kind, ownPath}) =>
         ownPath === undefined ? kind : `${kind}@${ownPath}`,
       ),

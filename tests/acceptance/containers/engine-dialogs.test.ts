@@ -282,19 +282,38 @@ function recordCall(file: string): string {
   return `echo "$$ $('${process.execPath}' -e 'console.log(Date.now())') $*" >>${file}`;
 }
 
-/** The queries of the engine check; the containers view's own listings (`ps`, `volume ls`) are not bound by F-0201 AC-20. */
-const ENGINE_CHECK_QUERY = /^\d+: (--version|version|context show)( |$)/u;
-
-/** The engine check's recorded calls of `file` that were made 60 s or more before `now` and whose process still runs: F-0201 AC-20's bound is past for each. */
+/** The recorded calls of `file` that were made 60 s or more before `now` and whose process still runs: F-0201 AC-20's bound is past for each. */
 function overdueCalls(file: string, now: number): string[] {
   return callsIn(file)
-    .filter(
-      call =>
-        ENGINE_CHECK_QUERY.test(call.text) &&
-        now - call.madeAt >= 60_000 &&
-        processRuns(call.processId),
-    )
+    .filter(call => now - call.madeAt >= 60_000 && processRuns(call.processId))
     .map(call => call.text);
+}
+
+/**
+ * Ends every call a hanging script recorded in `file` that still runs. A hung call is left to the row that made it:
+ * the Dev Containers view of the local window lists through the same program, and a listing that never ends holds
+ * the view's next refresh, so the welcome of a later row never shows.
+ */
+function endedCalls(file: string): void {
+  for (const {processId} of callsIn(file)) {
+    try {
+      // The call is the exec'd `sleep`. The engine check's own queries were ended at 60 s, and their numbers may belong
+      // to other processes now, so only a process that is a `sleep` is ended: `ps` names it alike on Linux and macOS.
+      const program = execFileSync('ps', [
+        '-o',
+        'comm=',
+        '-p',
+        String(processId),
+      ])
+        .toString()
+        .trim();
+      if (path.basename(program) === 'sleep') {
+        process.kill(processId, 'SIGKILL');
+      }
+    } catch {
+      // no such process any more
+    }
+  }
 }
 
 /**
@@ -728,7 +747,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-first-part): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and every engine-check query that is 60 s old is ended; the listings of the containers view (ps, volume ls) are not read, card #4896', async function () {
+  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and every call of the docker that is 60 s old is ended', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-first');
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-calls');
@@ -762,10 +781,11 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       );
     } finally {
       await finish(name, folder);
+      endedCalls(calls);
     }
   });
 
-  it('F-0201 AC-20 (e20-hang-second-part): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and every engine-check query that is 60 s old is ended; the listings of the containers view (ps, volume ls) are not read, card #4896', async function () {
+  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and every call of the docker that is 60 s old is ended', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-calls');
@@ -803,6 +823,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       );
     } finally {
       await finish(name, folder);
+      endedCalls(calls);
     }
   });
 

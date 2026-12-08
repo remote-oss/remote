@@ -4,6 +4,7 @@
  * on Refresh, replaces the whole tree in one change and never shows an empty one in between.
  */
 
+import {runUnderDeadline, type SetTimer} from '../engine/query-deadline.ts';
 import type {FolderHistory} from '../attach/folder-history.ts';
 import type {HeldConnection} from '../connect/connector.ts';
 import {dockerConnectionOf} from './docker-connection.ts';
@@ -125,7 +126,7 @@ export interface TargetsViewPorts extends TrackedPorts {
   exists(file: string): Promise<boolean>;
   now(): number;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
-  setTimer(milliseconds: number, callback: () => void): () => void;
+  setTimer: SetTimer;
   translate: Translate;
 }
 
@@ -229,8 +230,12 @@ export async function showTargets(
     if ((await ports.dashHost?.()) === true) {
       return unreachable('the Docker host over ssh starts with a dash');
     }
-    const options = {cancellation: tracked.signal};
-    const listed = await engine.run(LIST_ARGUMENTS, {kind: 'none'}, options);
+    const listed = await runUnderDeadline(
+      engine,
+      LIST_ARGUMENTS,
+      ports.setTimer,
+      tracked.signal,
+    );
     if (listed.kind !== 'ran' || listed.status !== 0) {
       return unreachable(
         listed.kind === 'failed'
@@ -245,10 +250,11 @@ export async function showTargets(
     if (wanted.length === 0) {
       return [];
     }
-    const inspected = await engine.run(
+    const inspected = await runUnderDeadline(
+      engine,
       inspectArguments(wanted),
-      {kind: 'none'},
-      options,
+      ports.setTimer,
+      tracked.signal,
     );
     if (inspected.kind !== 'ran') {
       return unreachable(inspected.detail);
