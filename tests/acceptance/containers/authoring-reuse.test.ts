@@ -135,7 +135,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
     });
   });
 
-  it('F-0801 AC-7, AC-13 (c145b-multi-root-part): 6.8 steps 1 and 2, a saved multi-root workspace whose roots hold a Dockerfile goes from the two-row location pick straight to the template list', async () => {
+  it('F-0801 AC-7 (c145b-multi-root): 6.8 steps 1 and 2, a saved multi-root workspace whose roots hold a Dockerfile goes from the two-row location pick straight to the template list', async () => {
     const file = workspaceWith('c145b-multi-root', {
       first: {Dockerfile: 'FROM alpine\n'},
       second: {Dockerfile: 'FROM alpine\n'},

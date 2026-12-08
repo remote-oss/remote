@@ -571,7 +571,7 @@ describe('choosing the configuration (card containers-13)', () => {
     );
   });
 
-  it('F-0301 AC-9, AC-53: an empty file is opened before the dialog, and Show Log reveals the log (c7e1-part)', async () => {
+  it('F-0301 AC-9: an empty file is opened before the dialog, and Show Log reveals the log (7.E1)', async () => {
     const scene = sceneOf({[ONLY]: ''});
     scene.errorAnswer = 'Show Log';
     const choice = await choose(scene);

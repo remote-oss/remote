@@ -83,7 +83,7 @@ describe('the authoring wizard from the commands that need a configuration (card
     });
   });
 
-  it('F-0301 AC-7, F-0802 AC-1 (f7-part): Reopen in Container on a folder with no configuration opens the template screen, not an error', async () => {
+  it('F-0301 AC-7 (f7): Reopen in Container on a folder with no configuration opens the template screen, not an error', async () => {
     await withWindow('f7', {}, async window => {
       await startCommand(window, REOPEN);
       const facts = await templateScreenOf(window);
@@ -118,7 +118,7 @@ describe('the authoring wizard from the commands that need a configuration (card
     );
   });
 
-  it('F-0301 AC-10, AC-54, AC-70, F-0802 AC-1 (f10-part): a configuration with no container source shows the warning with Cancel and Use Template and no editor behind it; Cancel and Escape open the file as a preview with the window local; Use Template opens the template screen in the same window and leaves the file as it was', async () => {
+  it('F-0301 AC-10, AC-54, AC-70 (f10): a configuration with no container source shows the warning with Cancel and Use Template and no editor behind it; Cancel and Escape open the file as a preview with the window local; Use Template opens the template screen in the same window and leaves the file as it was', async () => {
     const original = '{"name":"x"}';
     await withWindow(
       'f10',

@@ -937,7 +937,7 @@ describe('F-0503 server install (card containers-41)', function () {
     );
   });
 
-  it('F-0503 AC-10, AC-29 (s14-part): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
+  it('F-0503 AC-29 (s14): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
     const connected = await connect(folderOf('c41-alpine'));
     await new Promise(resolve => setTimeout(resolve, 3000));
     const platform = await platformName();

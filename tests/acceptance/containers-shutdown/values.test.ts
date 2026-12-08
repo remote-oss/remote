@@ -58,7 +58,7 @@ describe('the effective shutdownAction decides what the close does (card contain
     }
   });
 
-  it('F-0417 AC-2, AC-9 (v2-part): stopContainer, and stopCompose on an image configuration, give the same result as no value', async () => {
+  it('F-0417 AC-2 (v2): stopContainer, and stopCompose on an image configuration, give the same result as no value', async () => {
     const results = [];
     for (const value of ['stopContainer', 'stopCompose']) {
       const connected = await connectedWindow(`c69-v2-${value}`, {

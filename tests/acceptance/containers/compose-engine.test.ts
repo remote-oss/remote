@@ -97,7 +97,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     );
   });
 
-  it('F-0201 AC-44, AC-6, AC-45, AC-51 (c143-dialogs-part): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async () => {
+  it('F-0201 AC-44, AC-45, AC-51 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async () => {
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     const folder = composeFolder({name: 'c143-dialogs', place: 'devcontainer'});
     const name = await openFolderWindow(folder);
