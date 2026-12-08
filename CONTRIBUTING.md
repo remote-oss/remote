@@ -13,7 +13,7 @@ CI enforces each of these; a request that fails a gate is not reviewed.
 
 ## Draft pull requests
 
-A draft pull request runs no CI, and its `ci-gate` check fails by design, saying so: a green gate on a draft would claim a proof that never ran. A draft keeps the `needs-verification` label until its real run, the one that marking it ready for review starts (`ready_for_review`) at its head. That run's `ci-gate` replaces the draft's, and the pull request is merged on it, by its run id.
+A draft pull request runs the same short CI as one ready for review, and its `ci-gate` is judged the same way (#4706): the pull request is merged on the `ci-gate` of its head's run, by its run id. The VSCodium launches a pull request's short run leaves out run every night on main.
 
 ## Icons
 

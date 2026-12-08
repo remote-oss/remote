@@ -33,6 +33,8 @@ export interface CloneTrustPorts {
   remember(): Promise<void>;
   /** Opens our page about cloning what you trust. */
   learnMore(): void;
+  /** Takes the record that the exact address `address` was picked from the table of samples, once: whether there was one. */
+  takeSample(address: string): Promise<boolean>;
 }
 
 /** What the command needs of the editor and the engine. */
@@ -64,6 +66,8 @@ export interface CloneCommandPorts {
   externalConfiguration(url: string): Promise<string | undefined>;
   /** Records that the source of `payload` was typed, for the resolve after the reload. */
   recordTyped(payload: string): Promise<void>;
+  /** Records that the exact address `address` was picked from the table of samples, for the resolve after the reload. */
+  recordSample(address: string): Promise<void>;
   /** Reloads this window on `uri`; core asks to save an untitled workspace first, and its Cancel drops the clone. */
   reload(uri: string): Promise<void>;
   logger: Logger;
@@ -153,7 +157,10 @@ export async function cloneTrustAnswerOf(
   return answer === learnMore ? 'learnMore' : 'cancel';
 }
 
-/** Whether the confirmation lets the clone go on, asking it the first time in the profile. */
+/**
+ * Whether the confirmation lets the clone go on, asking it the first time in the profile. A clone whose source the
+ * command took from the user, typed, was asked before its reload.
+ */
 export async function cloneConsented(trust: CloneTrustPorts): Promise<boolean> {
   if (trust.accepted()) {
     return true;
@@ -167,6 +174,25 @@ export async function cloneConsented(trust: CloneTrustPorts): Promise<boolean> {
   }
   await trust.remember();
   return true;
+}
+
+/**
+ * Whether the resolve of a window cloning `repositoryPath` may go on: the address is read as a link's is, and one the
+ * command recorded as picked from the table of samples, once, needs no confirmation; any other asks as the profile's
+ * record says. Nothing in the window's authority stands for the record.
+ */
+export async function resolveConsented(
+  trust: CloneTrustPorts,
+  repositoryPath: string,
+): Promise<boolean> {
+  const source = cloneSourceOf(repositoryPath, 'link');
+  if (
+    'repositoryPath' in source &&
+    (await trust.takeSample(source.repositoryPath))
+  ) {
+    return true;
+  }
+  return cloneConsented(trust);
 }
 
 /** The source text the user gives: typed, or the repository picked on GitHub; nothing when either pick was left. */
@@ -262,4 +288,29 @@ export async function cloneFromLink(
     return;
   }
   await ports.reload(volumeWindowUriOf(await targetOfSource(ports, source)));
+}
+
+/**
+ * Clones the sample repository at `address`, which the extension's own table names, up to the reload: it is read as a
+ * link, and nothing is asked for it, neither the trust confirmation nor the access check. The address is recorded as
+ * picked from the table, once, so that the window's resolve asks no confirmation either. A window that is the clone of this
+ * repository already is left as it is.
+ */
+export async function cloneSample(
+  ports: CloneCommandPorts,
+  address: string,
+): Promise<void> {
+  const source = cloneSourceOf(address, 'link');
+  if ('refused' in source) {
+    ports.logger.info(`the sample was refused: ${source.refused}`);
+    return;
+  }
+  if (ports.currentRepository() === source.repositoryPath) {
+    ports.logger.info('the window is the clone of this sample already');
+    return;
+  }
+  await ports.recordSample(source.repositoryPath);
+  await ports.reload(
+    volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
+  );
 }

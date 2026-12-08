@@ -38,12 +38,17 @@ function pickItems(): PickItem[] {
 }
 
 /** The fingerprint pick the row's notation calls PICK(host, fingerprint). */
-function pick(host: string, fingerprint: string): PromptSurface {
+function pick(
+  host: string,
+  fingerprint: string,
+  staysOpen = false,
+): PromptSurface {
   return {
     surface: 'fingerprintPick',
     title: {id: 'S001', values: [host, fingerprint]},
     placeholder: {id: 'S013', values: []},
     items: pickItems(),
+    staysOpen,
   };
 }
 
@@ -54,6 +59,7 @@ function continuation(titleText: string): PromptSurface {
     title: {text: titleText},
     placeholder: {id: 'S012', values: []},
     items: pickItems(),
+    staysOpen: false,
   };
 }
 
@@ -124,17 +130,25 @@ describe('classifyPrompt (the surface a question is shown on)', () => {
     );
   });
 
-  const NEWER_FORMS: Array<[string, string]> = [
-    ['no full stop', 'ED25519 key fingerprint is SHA256:abc'],
-    ['the colon and the full stop', 'ED25519 key fingerprint is: SHA256:abc.'],
-    ['the colon and no full stop', 'ED25519 key fingerprint is: SHA256:abc'],
+  const NEWER_FORMS: Array<[string, string, boolean]> = [
+    ['no full stop', 'ED25519 key fingerprint is SHA256:abc', false],
+    [
+      'the colon and the full stop',
+      'ED25519 key fingerprint is: SHA256:abc.',
+      true,
+    ],
+    [
+      'the colon and no full stop',
+      'ED25519 key fingerprint is: SHA256:abc',
+      true,
+    ],
   ];
-  for (const [label, line] of NEWER_FORMS) {
-    it(`F-2305.AC-43, BR-2: a fingerprint line with ${label} is a pick`, () => {
+  for (const [label, line, staysOpen] of NEWER_FORMS) {
+    it(`F-2305.AC-43, BR-2: a fingerprint line with ${label} is a pick that ${staysOpen ? 'stays open' : 'closes'} when the focus moves away (Q3)`, () => {
       const text = `${AUTHENTICITY}${line}\n${CONTINUE}`;
       deepStrictEqual(
         classifyPrompt(text, DISPLAY_HOST),
-        pick(DISPLAY_HOST, 'SHA256:abc'),
+        pick(DISPLAY_HOST, 'SHA256:abc', staysOpen),
       );
     });
   }
@@ -146,7 +160,11 @@ This key is not known by any other names.
 ${CONTINUE}`;
     deepStrictEqual(
       classifyPrompt(text, '127.0.0.1'),
-      pick('127.0.0.1', 'SHA256:228bbRdDH1k3dCptOWPoMMTsL/eCbdUeT5wekJmgEpY'),
+      pick(
+        '127.0.0.1',
+        'SHA256:228bbRdDH1k3dCptOWPoMMTsL/eCbdUeT5wekJmgEpY',
+        true,
+      ),
     );
   });
 
