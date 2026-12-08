@@ -137,7 +137,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, and the run’s own Feature remote-oss-run with none, and each shows its served description as its second line and as the hover text of that line', async () => {
+  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, the run’s own Feature remote-oss-run with none, a Feature of a collection that is not on github.com no owner, and one of devcontainers-extra its owner with no badge, and each shows its served description as its second line and as the hover text of that line, and a Feature with none shows neither', async () => {
     const served = JSON.parse(
       readFileSync(
         path.join(
@@ -161,10 +161,18 @@ describe('Select Features in the wizard (card containers-88)', function () {
     await withWindow('f88-owners', {}, async window => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
-      const labels = [GIT_FEATURE, 'Add Community Tool', LAB_OPTIONS];
+      /** Each Feature with the owner its row shows and whether the row has the badge. */
+      const shown: Array<[string, string, boolean]> = [
+        [GIT_FEATURE, 'devcontainers', true],
+        ['Add Community Tool', 'remote-oss-community', false],
+        [LAB_OPTIONS, 'remote-oss-run', false],
+        ['Elsewhere Tool', '', false],
+        ['Elsewhere Bare', '', false],
+        ['Extra Tool', 'devcontainers-extra', false],
+      ];
       const rows: DetailedQuickPickRow[] = [];
       const hovers: string[] = [];
-      for (const label of labels) {
+      for (const [label] of shown) {
         await clearQuickPickInput(window);
         await typeInQuickPick(window, label);
         await new Promise(resolve => setTimeout(resolve, 700));
@@ -173,7 +181,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
       }
       deepStrictEqual(
         [
-          labels.map(label =>
+          shown.map(([label]) =>
             rows
               .filter(each => each.label === label)
               .map(each => [
@@ -181,19 +189,15 @@ describe('Select Features in the wizard (card containers-88)', function () {
                 each.icons.includes('codicon-verified'),
               ]),
           ),
-          labels.map(label =>
+          shown.map(([label]) =>
             rows.filter(each => each.label === label).map(each => each.detail),
           ),
           hovers,
         ],
         [
-          [
-            [['devcontainers', true]],
-            [['remote-oss-community', false]],
-            [['remote-oss-run', false]],
-          ],
-          labels.map(label => [descriptionOf(label)]),
-          labels.map(label => descriptionOf(label)),
+          shown.map(([, owner, badge]) => [[owner, badge]]),
+          shown.map(([label]) => [descriptionOf(label) ?? '']),
+          shown.map(([label]) => descriptionOf(label) ?? ''),
         ],
       );
     });
