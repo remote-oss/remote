@@ -512,6 +512,7 @@
       "configure-features.test.ts": 0.5,
       "engine-down.test.ts": 0.5,
       "install-docker.test.ts": 0.3,
+      "offered.test.ts": 0.5,
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
@@ -674,5 +675,10 @@
     },
     "x11": 0.3,
     "x11-noxauth": 0.3
+  },
+  "bounds": {
+    "ssh-containers": {
+      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet"
+    }
   }
 }
