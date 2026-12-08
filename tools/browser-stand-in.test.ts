@@ -55,14 +55,20 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
     );
   });
 
-  it('#3545: the browser folder holds the xdg-open, the open and the Windows recording browser', () => {
+  it('#3545: the browser folder holds the xdg-open, the open and the Windows recording browser, and the xdg-open starts with its shebang', () => {
     const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
     writeBrowserStandIn(runFolder);
     deepStrictEqual(
-      ['xdg-open', 'open', 'acceptance-browser.cmd'].map(name =>
-        existsSync(path.join(browserFolderOf(runFolder), name)),
-      ),
-      [true, true, true],
+      [
+        ...['xdg-open', 'open', 'acceptance-browser.cmd'].map(name =>
+          existsSync(path.join(browserFolderOf(runFolder), name)),
+        ),
+        readFileSync(
+          path.join(browserFolderOf(runFolder), 'xdg-open'),
+          'utf8',
+        ).split('\n')[0],
+      ],
+      [true, true, true, '#!/bin/sh'],
     );
   });
 
