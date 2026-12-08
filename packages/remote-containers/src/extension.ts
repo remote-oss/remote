@@ -21,6 +21,7 @@ import {randomBytes, randomUUID} from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   decodeAuthority,
+  encodeAuthority,
   familySetupPortsOf,
   type DecodedTarget,
   type LastResolve,
@@ -205,7 +206,6 @@ import {
   CLONE_TRUST_PAGE,
   type CloneCommandPorts,
   cloneFromLink,
-  cloneInUniqueVolume,
   cloneSample,
   resolveConsented,
   cloneTrustAnswerOf,
@@ -337,6 +337,7 @@ import {
   standDown,
   views,
 } from './identifiers.generated.ts';
+import {helpHandlersOf} from './help/help-commands.ts';
 import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
 import {composeResolverOf} from './compose/resolver.ts';
@@ -387,7 +388,13 @@ import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
-import type {HostRouteOutcome, ReopenPorts} from './open/reopen-ports.ts';
+import type {
+  HostRouteOutcome,
+  ReopenPorts,
+  RoutedHost,
+} from './open/reopen-ports.ts';
+import {cloneCommandOf} from './volumes/clone-route.ts';
+import {hostPrecheckPorts} from './volumes/host-precheck.ts';
 import {
   type DetailsView,
   showDetailsWhenRegistered,
@@ -1601,29 +1608,40 @@ export async function activate(
         );
       }
       /** What the clone needs of the editor and this machine; the window opens on the engine `engine` gives. */
-      function clonePortsOf(engine: () => PinnedEngine): CloneCommandPorts {
+      function clonePortsOf(
+        engine: () => PinnedEngine,
+        route?: RoutedHost,
+      ): CloneCommandPorts {
         return {
           trust: cloneTrustPorts(),
           engineReady: async () =>
-            (await firstCheck(
-              served.preflight,
-              engineBaseOf({
-                folder: firstFolder(),
-                trusted: vscode.workspace.isTrusted,
-              }),
-              new AbortController().signal,
-            )) === 'proceed',
+            route === undefined
+              ? (await firstCheck(
+                  served.preflight,
+                  engineBaseOf({
+                    folder: firstFolder(),
+                    trusted: vscode.workspace.isTrusted,
+                  }),
+                  new AbortController().signal,
+                )) === 'proceed'
+              : (await route.ports.engine.firstCheck(
+                  undefined,
+                  route.ports.dialogs,
+                  new AbortController().signal,
+                )) === 'proceed',
           pickSource: () => pickCloneSource(),
           pickGithub: () => pickGithubRepository(githubPorts, translate),
           precheck: (source, origin, cancellation) =>
             precheck(
               source,
               origin,
-              {
-                openRelay: () => openCloneRelay(),
-                runGit: (gitArguments, environment, signal) =>
-                  runHostProgram('git', gitArguments, environment, signal),
-              },
+              route === undefined
+                ? {
+                    openRelay: () => openCloneRelay(),
+                    runGit: (gitArguments, environment, signal) =>
+                      runHostProgram('git', gitArguments, environment, signal),
+                  }
+                : hostPrecheckPorts(route.host),
               cancellation,
             ),
           cannotAccess: async repository => {
@@ -1646,6 +1664,8 @@ export async function activate(
             (await externalConfigurationFor(url))?.file,
           clearRecoveryNotice: volumeName =>
             clearRecoveryNotice(context.globalState, volumeName),
+          outerHop: () =>
+            route === undefined ? undefined : encodeAuthority(route.outer),
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
           recordSample: url =>
@@ -1925,16 +1945,25 @@ export async function activate(
       }
       /** Clone Repository in Container Volume's command, over the editor and this machine. */
       function cloneCommand(): CommandHandler {
-        let engine: PinnedEngine = {};
         return {
-          execute: async argument => {
-            engine = await windowPinnedEngine();
-            await cloneInUniqueVolume(
-              clonePortsOf(() => engine),
-              new AbortController().signal,
-              typeof argument === 'string' ? argument : undefined,
-            );
-          },
+          execute: argument =>
+            cloneCommandOf(
+              {
+                remoteName: () => vscode.env.remoteName,
+                hostRoute,
+                refused: async reason => {
+                  await vscode.window.showErrorMessage(
+                    ...modalArguments(
+                      translate(HOST_TEMPLATES.refused),
+                      reason,
+                    ),
+                  );
+                },
+                pinnedEngine: windowPinnedEngine,
+                portsOf: clonePortsOf,
+              },
+              argument,
+            ),
         };
       }
       /** Try a Dev Container Sample: the picker of the table's repositories, and the clone of the one picked. */
@@ -2515,6 +2544,7 @@ export async function activate(
         return {
           kind: 'routed',
           outer,
+          host,
           ports: {
             ...reopenPortsOver({
               preflight: {
@@ -3172,6 +3202,15 @@ export async function activate(
       }
 
       return {
+        ...helpHandlersOf({
+          openExternal: address =>
+            vscode.env.openExternal(vscode.Uri.parse(address)),
+          executeCommand: (command, ...commandArguments) =>
+            vscode.commands.executeCommand(command, ...commandArguments),
+          extensionId: context.extension.id,
+          logger: served.logger,
+          translate,
+        }),
         reopenInContainer: {execute: reopenHandler()},
         reopenLocally: {execute: reopenOrigin.reopenLocally},
         reopenInSSH: {execute: reopenOrigin.reopenInSSH},

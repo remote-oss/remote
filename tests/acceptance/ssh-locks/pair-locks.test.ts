@@ -14,16 +14,19 @@ import {
   recordLines,
   restoreUserSettings,
   userSettings,
-  variable,
   waitFor,
   windowEvents,
-  type RecordLine,
 } from '../windows/harness.ts';
 import {closeAllButLocal, dismissals} from '../windows/maintenance.ts';
 import {toastDetails} from '../windows/renderer.ts';
 import {slowInstallSettings, withoutStaleLocks} from './install-support.ts';
-import {PLATFORMS} from '../windows/tunnel-support.ts';
 import {lookAtHost} from './lock-listing.ts';
+import {
+  aroundDialog,
+  holdingTheHostLock,
+  LAST_ATTEMPT,
+  retryAnswer,
+} from './wait-support.ts';
 
 /** The window that installs, and the window that waits for it through the other alias. */
 const FIRST = 'c2821-first';
@@ -36,12 +39,6 @@ const RESTARTING = 'c2821-restarting';
 /** The retry stage of the waiting window: its words, with the attempt's number to be read out. */
 const RETRY =
   /^Setting up SSH Host harness-second: (?:\(details\) )?Connect to VS Code Server - retry (\d+)$/u;
-
-/** The attempt after which the wait ends in the dialog. */
-const LAST_ATTEMPT = 30;
-
-/** The retry stage as a progress record words it, with the attempt's number to be read out. */
-const RETRY_STAGE = /Connect to VS Code Server - retry (\d+)$/u;
 
 /** How many times the waiting window's notification is read, and how long apart. */
 const READS = 12;
@@ -69,33 +66,6 @@ async function retryNow(name: string): Promise<Reading | undefined> {
     }
   }
   return undefined;
-}
-
-/** The attempts of the retry stage that `records` hold, in order. */
-function retriesIn(records: readonly RecordLine[]): number[] {
-  return records.flatMap(line => {
-    const found = RETRY_STAGE.exec(line.question);
-    return line.surface === 'progress' && found !== null
-      ? [Number(found[1])]
-      : [];
-  });
-}
-
-/** The records of window `name` after its first failure dialog's record, and the attempts before it, in order. */
-function aroundDialog(name: string): {
-  before: number[];
-  after: number[];
-  dialog: boolean;
-} {
-  const records = recordLines(undefined, name);
-  const dialogAt = records.findIndex(line => line.surface === 'failureDialog');
-  return dialogAt < 0
-    ? {before: retriesIn(records), after: [], dialog: false}
-    : {
-        before: retriesIn(records.slice(0, dialogAt)),
-        after: retriesIn(records.slice(dialogAt + 1)),
-        dialog: true,
-      };
 }
 
 /** Whether window `name`'s agent has reported it deactivated and then activated again. */
@@ -172,29 +142,8 @@ describe('two windows on one host through two aliases (card #2821, F-2408)', fun
   it('F-2408 AC-16 (c2821-retry-restart): in the dialog after 30 attempts, Retry reloads the window and the wait starts again at retry 1', async () => {
     const saved = readUserSettings();
     try {
-      await withoutStaleLocks();
-      await userSettings({
-        ...PLATFORMS,
-        'remote.SSH.serverDownloadUrlTemplate': `${variable('HARNESS_DOWNLOADS_HTTP')}/hang/\${os}-\${arch}/\${commit}`,
-        'remote.SSH.localServerDownload': 'off',
-        'remote.SSH.useExecServer': false,
-      });
-      appendScript(dismissals(HOLDING));
-      appendScript([
-        {
-          surface: 'failureDialog',
-          match: 'Could not establish connection',
-          answer: {button: 'Retry'},
-          window: RESTARTING,
-        },
-      ]);
-      const installing = openWindow('harness', HOLDING);
-      await waitFor(
-        'the first window to hold the install lock',
-        async () => (await lookAtHost()).locks.length > 0,
-        120_000,
-      );
-      await installing;
+      await holdingTheHostLock(HOLDING);
+      appendScript([retryAnswer(RESTARTING)]);
       await openWindow('harness-second', RESTARTING);
       await waitFor(
         'the dialog after 30 attempts',

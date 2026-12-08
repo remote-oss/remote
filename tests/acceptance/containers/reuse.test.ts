@@ -37,6 +37,7 @@ import {
   waitForDialog,
   waitForDialogReading,
   windowTitle,
+  withoutAdministratorMark,
   notificationCentre,
   notifications,
   waitForQuickPick,
@@ -51,7 +52,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
-import {engineMountSourceOf} from '../windows/platform-forms.ts';
+import {engineMountSourceOf, engineSuffix} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1286,7 +1287,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         }),
       );
       const {name, dialog} = await failedWindowOf(folder);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const again = await nextDialogAfter(name, 'Retry');
       const kept = {
         containers: await devContainersOf(folder),
@@ -1314,9 +1315,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       deepStrictEqual(
         {
           first: dialog,
-          title: title.startsWith(
-            '[c47-rebuild-item [Dev Container: Rebuildable]]',
-          ),
+          title,
           again,
           kept,
           reloaded: dialogText(reloaded),
@@ -1327,7 +1326,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           first: recoveryDialog(S018),
-          title: true,
+          title: `[c47-rebuild-item [Dev Container: Rebuildable${engineSuffix()}]]`,
           again: recoveryDialog(S018),
           kept: {containers: [containerId], status: 'exited'},
           reloaded: ['', S018, RECOVERY_BUTTONS],
@@ -1790,7 +1789,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await reopened(folder);
       const containers = await devContainersOf(folder);
       const {status} = await inspectOf(containerId);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       await closeWindow(name);
       deepStrictEqual(
         {
@@ -1798,11 +1797,13 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
             containerId.startsWith(shortId),
           ),
           status,
-          title: title.startsWith(
-            '[c54-stopped-reopen [Dev Container: Stopped Reopen]]',
-          ),
+          title,
         },
-        {containers: [true], status: 'running', title: true},
+        {
+          containers: [true],
+          status: 'running',
+          title: `[c54-stopped-reopen [Dev Container: Stopped Reopen${engineSuffix()}]]`,
+        },
       );
     } finally {
       await removeContainers(folder);

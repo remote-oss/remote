@@ -31,7 +31,7 @@ export const INSTALL_PAGE =
   'https://github.com/remote-oss/remote/blob/main/docs/remote-wsl/installing-wsl.md';
 
 /** What `wsl.exe --status` prints when the feature is not installed. */
-const NOT_INSTALLED = 'Windows Subsystem for Linux is not installed';
+export const NOT_INSTALLED = 'Windows Subsystem for Linux is not installed';
 
 /** How long a read waits after the error has shown, for a late notification, dialog, window or reload to appear. */
 const SETTLE_MILLISECONDS = 3000;

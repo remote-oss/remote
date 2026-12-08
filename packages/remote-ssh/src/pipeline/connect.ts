@@ -206,6 +206,8 @@ interface Held {
   lease?: ConnectionLease | undefined;
   /** The alias's client install lock, from the open of the window's connection until its install phase is over. */
   clientLock?: ClientLockHold | undefined;
+  /** Whether an attempt of this connect took the client lock over, which every later attempt of it carries on. */
+  tookOver?: boolean | undefined;
 }
 
 /** The text of anything a step throws. */
@@ -461,7 +463,7 @@ async function runSteps(
     if (connection.kind === 'failed') {
       return {failed: connection.failure};
     }
-    const opened = connection.value;
+    let opened = connection.value;
     held.lease = opened;
     options.onHostReported?.();
     if (opened.storedRecord === undefined) {
@@ -469,6 +471,7 @@ async function runSteps(
       // the title alone. A reuse stays quiet, so that a reload of a connected window shows no progress.
       options.onPhase({kind: 'opened'});
     }
+    const waitsOfLease = waits === undefined;
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
@@ -487,6 +490,31 @@ async function runSteps(
         return {ended: failure(clientLock.failure)};
       }
       held.clientLock = clientLock.value;
+      // A retry finds the lock free and takes it with no takeover of its own, but it leases the alias's helper no more
+      // than the first attempt did: the other window's install is still running behind it.
+      held.tookOver = held.tookOver === true || clientLock.value.takenOver;
+      if (held.tookOver) {
+        const own = await steps.openOwnConnection(
+          input,
+          attemptTerms,
+          cancellation,
+        );
+        if (own !== undefined) {
+          opened.release();
+          held.lease = undefined;
+          if (own.kind === 'failed') {
+            return {failed: own.failure};
+          }
+          options.logger.info(
+            'the client lock was taken over: this connect uses a connection of its own',
+          );
+          opened = own.value;
+          held.lease = opened;
+          if (waitsOfLease && opened.waits !== undefined) {
+            waits = opened.waits;
+          }
+        }
+      }
     }
     const dropped = cancelled();
     if (dropped !== undefined) {
@@ -519,6 +547,9 @@ async function runSteps(
     // choice is tried at once and kept nowhere.
     held.lease?.release();
     held.lease = undefined;
+    // The first attempt's client lock goes with its lease: the retry takes the lock again, and would wait on this
+    // window's own file while it stayed held.
+    installed();
     const picked = await steps.pickAfterBrokenPipe(input, cancellation);
     const stopped = cancelled();
     if (stopped !== undefined) {

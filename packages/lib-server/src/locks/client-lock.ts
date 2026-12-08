@@ -105,7 +105,8 @@ async function tookOverUnderTicket(
  * holder never refreshes the file: on a clean end it removes it, and a
  * dead holder is taken over only by the age rule, under a ticket. The holder's removal leaves a
  * file whose modification time is not the one read at its create, since that file is another
- * window's after a takeover; `work` is given that time. `onWaiting` is called once, before the
+ * window's after a takeover; `work` is given that time, and whether the create followed directly on this call's own
+ * takeover of a stale file. `onWaiting` is called once, before the
  * first poll. The error of `work` propagates and the file is still removed.
  */
 export async function withClientLock<T>(
@@ -113,7 +114,7 @@ export async function withClientLock<T>(
   folder: string,
   hostIdentity: string,
   clock: Clock,
-  work: (modified: number | undefined) => Promise<T>,
+  work: (modified: number | undefined, takenOver: boolean) => Promise<T>,
   onWaiting: () => void,
   options?: Partial<ClientLockOptions>,
 ): Promise<
@@ -123,6 +124,7 @@ export async function withClientLock<T>(
   const path = clientLockPath(folder, hostIdentity);
   const started = clock.now();
   let waitingNotified = false;
+  let takenOver = false;
   for (;;) {
     if (isCancelled(merged)) {
       return {kind: 'cancelled'};
@@ -135,17 +137,20 @@ export async function withClientLock<T>(
         return {kind: 'cancelled'};
       }
       try {
-        return {kind: 'done', value: await work(modified)};
+        return {kind: 'done', value: await work(modified, takenOver)};
       } finally {
         await port.removeIfModified(path, modified);
       }
     }
+    // A create that fails, as after a takeover whose file another window created first, is no create after a takeover.
+    takenOver = false;
     const fileAge = await port.ageMilliseconds(path);
     if (
       fileAge !== undefined &&
       fileAge >= merged.takeoverAgeMilliseconds &&
       (await tookOverUnderTicket(port, path, merged))
     ) {
+      takenOver = true;
       continue;
     }
     if (!waitingNotified) {

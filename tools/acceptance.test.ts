@@ -114,7 +114,10 @@ import type {RunCluster} from './acceptance-kubernetes.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
-import {processListingCommand} from './browser-stand-in.ts';
+import {
+  browserOriginsCommand,
+  processListingCommand,
+} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -148,7 +151,7 @@ async function withErrorLines<Result>(
   }
 }
 
-/** A harness whose commands succeed, recording each call; `answers` overrides the result of a program. */
+/** A harness whose commands succeed, recording each call; `answers` overrides the result of a command line, or of a program and its first argument. */
 class FakeHarness implements HarnessDependencies {
   readonly calls: string[] = [];
   readonly sleeps: number[] = [];
@@ -187,7 +190,9 @@ class FakeHarness implements HarnessDependencies {
       this.installState.push(process.env.XDG_STATE_HOME);
       this.installGallery.push(process.env.VSCODE_GALLERY_SERVICE_URL);
     }
-    const answer = this.answers.get(`${program} ${programArguments[0] ?? ''}`);
+    const answer =
+      this.answers.get([program, ...programArguments].join(' ')) ??
+      this.answers.get(`${program} ${programArguments[0] ?? ''}`);
     if (answer !== undefined) {
       return answer;
     }
@@ -1859,7 +1864,13 @@ describe('acceptance', () => {
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
             client: 'vscodium',
           },
-          ...['wsl-linux', 'wsl-linux-web', 'wsl', 'wsl-absent'].map(wslOnly),
+          ...[
+            'wsl-linux',
+            'wsl-linux-web',
+            'wsl',
+            'wsl-absent',
+            'wsl-nodistro',
+          ].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),
@@ -2163,6 +2174,41 @@ describe('acceptance', () => {
       );
     });
 
+    it('#4465: a run of hostless launches alone makes no docker call, starts no download host and waits for no host, and its variables name its launches in place of a host', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'wsl-absent',
+        'wsl-nodistro',
+      ]);
+      deepStrictEqual(
+        [
+          harness.calls.filter(
+            call =>
+              call.startsWith('docker ') ||
+              call.startsWith('ssh ') ||
+              call === 'downloads started',
+          ),
+          harness.variables?.HARNESS_HOSTLESS,
+          harness.variables?.HARNESS_CONTAINER,
+        ],
+        [[], 'wsl-absent,wsl-nodistro', undefined],
+      );
+    });
+
+    it('#4465: a run that mixes a hostless launch with another builds and waits for the host as before, and names no hostless run', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'wsl-absent',
+        'local',
+      ]);
+      deepStrictEqual(
+        [
+          harness.calls.some(call => call.startsWith('docker build ')),
+          harness.calls.some(call => call.startsWith('ssh ')),
+          harness.variables?.HARNESS_HOSTLESS,
+        ],
+        [true, true, undefined],
+      );
+    });
+
     it('#2600: a run whose chosen launches ask for no pinned OpenSSH client builds none and passes no HARNESS_SSH_CLIENT', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['ssh-core']);
       deepStrictEqual(
@@ -2455,7 +2501,7 @@ describe('acceptance', () => {
     it('#3545: a run in which a web browser started fails and names it, and a run with none does not', async () => {
       const listing = processListingCommand(process.platform);
       harness.answers.set(
-        `${listing.program} ${listing.programArguments[0] ?? ''}`,
+        [listing.program, ...listing.programArguments].join(' '),
         {
           status: 0,
           stdout:
@@ -2463,17 +2509,58 @@ describe('acceptance', () => {
           stderr: '',
         },
       );
+      const origins = browserOriginsCommand(process.platform, ['4242 chrome']);
+      harness.answers.set(
+        [origins.program, ...origins.programArguments].join(' '),
+        {
+          status: 0,
+          stdout:
+            process.platform === 'win32'
+              ? '4242\t4100\texplorer\t2026-12-05T13:45:19.0000000Z\tchrome https://x.test/a?code=1\n'
+              : '4242 4100 Sat Dec  5 13:45:19 2026 chrome https://x.test/a?code=1\n',
+          stderr: '',
+        },
+      );
       const {result, lines} = await withErrorLines(() =>
         runAcceptance(workspace.root, harness),
       );
       deepStrictEqual(
-        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          result,
+          lines.filter(
+            line => line.includes('real browser') || line.includes('came from'),
+          ),
+        ],
         [
           1,
           [
             'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+            `acceptance: where they came from (process, parent, start, program, hosts):\n${process.platform === 'win32' ? '4242 parent 4100 explorer 2026-12-05T13:45:19.0000000Z' : '4242 parent 4100 Sat Dec  5 13:45:19 2026'} program chrome address https://x.test`,
           ],
         ],
+      );
+    });
+
+    it('#4861: the process listing and the browser origins of Windows share a program and a first argument, and the fake harness still answers each with its own', () => {
+      const listing = processListingCommand('win32');
+      const origins = browserOriginsCommand('win32', ['4242 chrome']);
+      function answer(stdout: string): CommandResult {
+        return {status: 0, stdout, stderr: ''};
+      }
+      harness.answers.set(
+        [listing.program, ...listing.programArguments].join(' '),
+        answer('listing'),
+      );
+      harness.answers.set(
+        [origins.program, ...origins.programArguments].join(' '),
+        answer('origins'),
+      );
+      deepStrictEqual(
+        [
+          harness.command(listing.program, listing.programArguments).stdout,
+          harness.command(origins.program, origins.programArguments).stdout,
+        ],
+        ['listing', 'origins'],
       );
     });
 
