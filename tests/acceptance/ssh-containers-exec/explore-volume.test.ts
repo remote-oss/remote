@@ -4,8 +4,8 @@
  * dialog is the one of a window that already has a remote, with Retry, Close Remote and More Actions... and no Cancel,
  * and with it reachable a picked volume of the host opens the window on the host's engine.
  *
- * Linux, Windows and macOS: the host is a Linux container of the job's own engine on all three, so the programs the rows
- * put on the host are shell scripts there whatever the client is.
+ * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch. The host is a
+ * Linux container of the job's own engine, so the programs the rows put on it are shell scripts.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -58,10 +58,10 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
     putRunEnvironmentBack();
     writeSshOnlyFolder();
     host = await sshEngineHost();
-    // The host fetches the server itself on the exec-server path, from the download host's address a container reaches.
+    // The host fetches the server itself on the exec-server path, from the download host's name the host's container resolves.
     await setUserSetting(
       SERVER_TEMPLATE,
-      `${variable('HARNESS_DOWNLOADS_BRIDGE')}/ok/` + '${os}-${arch}/${commit}',
+      `${variable('HARNESS_DOWNLOADS_HTTP')}/ok/` + '${os}-${arch}/${commit}',
     );
   });
 
