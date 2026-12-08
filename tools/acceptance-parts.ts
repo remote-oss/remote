@@ -15,9 +15,12 @@
  * stamps of the `acceptance: launch <label>` lines for each launch.
  */
 
+import {createHash} from 'node:crypto';
 import {readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {format, resolveConfig} from 'prettier';
+import {hostlessRun} from './acceptance-hostless.ts';
+import {chosenLaunches} from './acceptance.ts';
 import {type Launch, launchesOf, launchGroupOf} from './acceptance-launches.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 import {drifted, PARTS_TABLE} from './acceptance-weights.ts';
@@ -256,9 +259,10 @@ export function partsOfTable(
 
 /**
  * The measured minutes of rows a platform job's part of a launch aims at. The Windows and macOS clients run the rows
- * two to four times slower than the table's Linux runs, and a platform job ends at 240 minutes (#2763).
+ * two to four times slower than the table's Linux runs, a file up to seven times, and a platform job ends at 240
+ * minutes (#2763); at 20, the jobs of run 47838168317 that ran past it are each at most 120 (#4706).
  */
-export const PLATFORM_TARGET_MINUTES = 40;
+export const PLATFORM_TARGET_MINUTES = 20;
 
 /** The platform targets a run may ask for, in measured minutes: from a job of a few files to most of a launch. */
 export const PLATFORM_TARGET_RANGE = {least: 10, most: 120} as const;
@@ -285,9 +289,29 @@ export interface PlatformGroup {
 }
 
 /**
+ * The longest name a platform group keeps as written. The workflow puts the name into its job's concurrency group, and
+ * GitHub creates no job of the matrix at all when one entry's group passes 400 characters (#3552).
+ */
+export const PLATFORM_GROUP_NAME_CHARACTERS = 100;
+
+/**
+ * The name of a platform group written as `group`: the text itself when it is short enough, else its first 60
+ * characters, how many launches and files it names, and a hash of the whole text, so that no two groups of a run share
+ * a name, and so a concurrency group.
+ */
+export function platformGroupNameOf(group: string): string {
+  if (group.length <= PLATFORM_GROUP_NAME_CHARACTERS) {
+    return group;
+  }
+  const entries = group.split(/[,+]/u).length;
+  const hash = createHash('sha256').update(group).digest('hex').slice(0, 8);
+  return `${group.slice(0, 60)}… (${String(entries)} entries, ${hash})`;
+}
+
+/**
  * The platform workflow's jobs for `text`, its groups separated by `;`, blanks dropped: a group that is one plain
  * launch the table measures by file, over `target` measured minutes, is a job per run of its files, each named by the
- * launch and its place; every other group is one job, named as written.
+ * launch and its place; every other group is one job, named by platformGroupNameOf.
  */
 export function platformGroupsOf(
   text: string,
@@ -307,13 +331,43 @@ export function platformGroupsOf(
           ? undefined
           : fileRunsOf(launch, table, suiteFiles, target);
       if (runs === undefined || runs.length === 1) {
-        return [{name: group, launches: group}];
+        return [{name: platformGroupNameOf(group), launches: group}];
       }
       return runs.map((stretch, index) => ({
         name: `${group} ${String(index + 1)}/${String(runs.length)}`,
         launches: `${group}:${stretch.members.join('+')}`,
       }));
     });
+}
+
+/**
+ * What is wrong with the platform groups of `text`: each group whose launches, as a run's selection makes them (a
+ * `<label>:<file>` entry, an `@<group>` and a `!` entry included), hold a hostless launch beside another launch. A
+ * hostless launch's job has no engine for the host another launch's run makes, and each of them sets up its machine
+ * its own way, so it needs a group of its own (#4465). None when every hostless launch has one; a group with an unknown
+ * entry is the run's own error.
+ */
+export function hostlessGroupProblem(
+  text: string,
+  launches: readonly Launch[],
+): string | undefined {
+  const mixed = text
+    .split(';')
+    .map(group => group.replace(/\s/gu, ''))
+    .filter(group => {
+      const chosen = chosenLaunches(
+        launches,
+        group.split(',').filter(entry => entry !== ''),
+      );
+      return (
+        typeof chosen !== 'string' &&
+        chosen.length > 1 &&
+        chosen.some(launch => hostlessRun([launch]))
+      );
+    });
+  return mixed.length === 0
+    ? undefined
+    : `a hostless launch needs a group of its own: ${mixed.join('; ')}`;
 }
 
 /** The test files directly in a suite's folder, by name. */
@@ -500,9 +554,16 @@ if (isMainModule(import.meta.url)) {
     commandArguments[0] === '--platform-groups'
   ) {
     const target = platformTargetOf(commandArguments[2] ?? '');
+    const hostless = hostlessGroupProblem(
+      String(commandArguments[1]),
+      launchesOf(REPOSITORY_ROOT),
+    );
     if (typeof target === 'string') {
       console.error(`acceptance-parts: ${target}`);
       process.exitCode = 2;
+    } else if (hostless !== undefined) {
+      console.error(`acceptance-parts: ${hostless}`);
+      process.exitCode = 1;
     } else if (!refused(table)) {
       console.log(
         JSON.stringify(

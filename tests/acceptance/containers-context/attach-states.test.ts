@@ -63,11 +63,14 @@ describe('Attached containers that changed after the pick (card containers-163, 
   before(async () => {
     await rememberPage('local');
     await started('c163-stale', 'stale');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-stale', 'stale'));
-    stale = await attachedWindow('c163-stale', windowNames());
-    await docker('rm', '-f', 'c163-stale');
-    await waitForDialog(stale, 240_000);
-    await setUserSetting(DOCKER_PATH, undefined);
+    try {
+      await setUserSetting(DOCKER_PATH, listingOnly('c163-stale', 'stale'));
+      stale = await attachedWindow('c163-stale', windowNames());
+      await docker('rm', '-f', 'c163-stale');
+      await waitForDialog(stale, 240_000);
+    } finally {
+      await setUserSetting(DOCKER_PATH, undefined);
+    }
   });
 
   after(async () => {

@@ -1033,13 +1033,19 @@ describe("acceptance-reach: what a workflow file's change reaches (card tooling-
 });
 
 describe('acceptance-reach: the image folders (card tooling-188)', () => {
-  it("tooling-188: in the repository only the engine fixture names the SSH engine's folder, and a change there reaches the launches of the tests that import the fixture, not every launch", () => {
+  it("tooling-188: in the repository only the engine fixture names the SSH engine's folder, and a change there reaches the launches of the tests that import the fixture, directly or through another module, not every launch", () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const builder = String(IMAGE_FOLDERS.get('ssh-engine'));
     const graph = sourceGraph(REPOSITORY_ROOT);
-    const importers = [
-      ...(graph?.importers.get(builder.replace(/\.ts$/, '')) ?? []),
-    ];
+    const importers = [builder.replace(/\.ts$/, '')];
+    for (const source of importers) {
+      for (const importer of graph?.importers.get(source) ?? []) {
+        const module = importer.replace(/\.ts$/, '');
+        if (!importers.includes(module)) {
+          importers.push(module);
+        }
+      }
+    }
     const reach =
       measuredPaths(
         ['tests/acceptance/ssh-engine/Dockerfile'],
@@ -1060,7 +1066,7 @@ describe('acceptance-reach: the image folders (card tooling-188)', () => {
             importers.some(
               importer =>
                 importer.startsWith(`tests/acceptance/${launch.suite}/`) &&
-                importer.endsWith('.test.ts'),
+                importer.endsWith('.test'),
             ),
           )
           .map(launch => launch.label)

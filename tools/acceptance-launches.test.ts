@@ -165,6 +165,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux-web',
     'wsl',
     'wsl-absent',
+    'wsl-nodistro',
     'windows-host',
     'ssh-win-bundled',
     'mac-host',
@@ -212,17 +213,22 @@ const CONTAINERS_LAUNCHES = [
   'containers-no-proposals',
   'containers-trust',
   'containers-nodocker',
+  'containers-agent',
+  'containers-agent-none',
+  'containers-agent-dead',
   'containers-volume',
   'containers-first-clone',
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
+  'containers-single',
   'containers-ports',
   'containers-ports-ctx',
   'containers-features',
   'containers-shutdown',
   'containers-index-broken',
   'containers-index-down',
+  'containers-index-proxy',
   'containers-killed-23',
   'containers-killed-35',
   'containers-killed-43',
@@ -661,6 +667,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-nodistro', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
         ['ssh-win-bundled', undefined, true, undefined],
         ['mac-host', undefined, true, undefined],
@@ -728,6 +735,19 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-agent-none',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         [
           'containers-volume',
           ['remote-oss.remote-containers'],
@@ -754,6 +774,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-explorer',
+          ['remote-oss.remote-containers', 'remote-oss.remote-explorer'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-single',
           ['remote-oss.remote-containers', 'remote-oss.remote-explorer'],
           true,
           undefined,
@@ -790,6 +816,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-index-down',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-index-proxy',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -897,7 +929,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('containers-09, containers-12: the containers launches draw dialogs in the window and download the server from the run’s host; containers and containers-standdown have the other extension’s stand-in, only containers-no-proposals turns the proposed API off, containers-volume has neither, containers-explorer adds the explorer, and only containers-trust silences core’s startup trust prompt', () => {
+  it('containers-09, containers-12: the containers launches draw dialogs in the window and download the server from the run’s host; containers and containers-standdown have the other extension’s stand-in, only containers-no-proposals turns the proposed API off, containers-volume has neither, containers-explorer adds the explorer, and containers-trust, containers-nodocker, containers-volume-trust and containers-single silence core’s startup trust prompt', () => {
     const shared = {
       'window.title': '[${rootName}]',
       'window.dialogStyle': 'custom',
@@ -959,6 +991,21 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
+        ['containers-agent', 'containers-agent', shared, undefined, undefined],
+        [
+          'containers-agent-none',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
         [
           'containers-volume',
           'containers-volume',
@@ -991,6 +1038,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-explorer',
           'containers-explorer',
           shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-single',
+          'containers-single',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
           undefined,
         ],
@@ -1031,6 +1085,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-index-down',
+          'containers-index',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-index-proxy',
           'containers-index',
           shared,
           undefined,
@@ -1146,7 +1207,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-121: the explorer-stand-in launch carries the code stand-in of Remote - SSH, names the mode file in the run, and draws core’s dialogs in the window; no other launch has a code stand-in', () => {
+  it('tooling-121: the explorer-stand-in launch carries the code stand-in of Remote - SSH, names the mode file in the run, and draws core’s dialogs in the window; containers-single is the only other launch with a code stand-in', () => {
     const launch = launchesOf(REPOSITORY_ROOT).find(
       each => each.label === 'explorer-stand-in',
     );
@@ -1165,7 +1226,7 @@ describe('the launches of the VSCodium run', () => {
         ['remote-oss.remote-ssh'],
         '<run>/stand-in-mode.json',
         'custom',
-        ['explorer-stand-in'],
+        ['explorer-stand-in', 'containers-single'],
       ],
     );
   });
@@ -1211,7 +1272,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker and containers-volume-trust are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust and containers-trust turn the prompt off', () => {
+  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single turn the prompt off', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' && launch.workspaceTrust !== undefined
@@ -1226,6 +1287,14 @@ describe('the launches of the VSCodium run', () => {
             'window.title': '[${rootName}]',
             'security.workspace.trust.startupPrompt': 'never',
             'window.dialogStyle': 'custom',
+          },
+        ],
+        [
+          'wsl-nodistro',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'security.workspace.trust.startupPrompt': 'never',
           },
         ],
         [
@@ -1314,6 +1383,18 @@ describe('the launches of the VSCodium run', () => {
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
+        [
+          'containers-single',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
       ],
     );
   });
@@ -1378,6 +1459,99 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('card #4819 follow-up: a launch that installs Dev Containers runs its log at info, which its own settings can change, and no other launch names the level', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const installing = launches.filter(
+      launch =>
+        launch.kind === 'plain' &&
+        (launch.withExtensions ?? []).includes('remote-oss.remote-containers'),
+    );
+    const first = installing[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch with Dev Containers');
+    }
+    deepStrictEqual(
+      [
+        installing.filter(
+          launch =>
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info' &&
+            launch.settings?.['dev.containers.logLevel'] === undefined,
+        ).length,
+        launches
+          .filter(launch => !installing.includes(launch))
+          .filter(
+            launch =>
+              settingsOfLaunch(launch)['dev.containers.logLevel'] !== undefined,
+          ).length,
+        settingsOfLaunch({
+          ...first,
+          settings: {'dev.containers.logLevel': 'debug'},
+        })['dev.containers.logLevel'],
+      ],
+      [0, 0, 'debug'],
+    );
+  });
+
+  it('#4827: every launch whose suite has a file that reads the Dev Containers log runs that log at info, or names its own level, so no row that compares its lines sees debug lines it did not ask for', () => {
+    const readsLog = /containersLog(?:Since)?\(/u;
+    const suitesReading = readdirSync(
+      path.join(REPOSITORY_ROOT, 'tests', 'acceptance'),
+      {withFileTypes: true},
+    )
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .filter(suite =>
+        readdirSync(path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite))
+          .filter(file => file.endsWith('.test.ts'))
+          .some(file =>
+            readsLog.test(
+              readFileSync(
+                path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite, file),
+                'utf8',
+              ),
+            ),
+          ),
+      );
+    /** The launches of `table` that read the log and have neither the harness's info nor a level of their own. */
+    function unleveled(table: readonly Launch[]): string[] {
+      return table
+        .filter(
+          launch =>
+            suitesReading.includes(launch.suite) &&
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info' &&
+            launch.settings?.['dev.containers.logLevel'] === undefined,
+        )
+        .map(launch => launch.label);
+    }
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const inheriting = launches.find(
+      launch =>
+        suitesReading.includes(launch.suite) &&
+        launch.settings?.['dev.containers.logLevel'] === undefined,
+    );
+    if (inheriting === undefined) {
+      throw new Error('the table has no launch that reads the log');
+    }
+    const bare: Launch = {
+      kind: 'plain',
+      label: 'bare',
+      suite: inheriting.suite,
+    };
+    deepStrictEqual(
+      [
+        unleveled(launches),
+        unleveled([
+          {
+            ...inheriting,
+            settings: {'dev.containers.logLevel': 'debug'},
+          },
+        ]),
+        unleveled([bare]),
+      ],
+      [[], [], ['bare']],
+    );
+  });
+
   it('containers-101: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman while no other launch gets it', () => {
     const podman = launches.find(
       launch => launch.label === 'containers-podman',
@@ -1427,6 +1601,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-licence',
         'wsl',
         'wsl-absent',
+        'wsl-nodistro',
         'windows-host',
         'ssh-win-bundled',
         'mac-host',
@@ -1584,12 +1759,15 @@ describe('the launches of the VSCodium run', () => {
     }
   });
 
-  it('#4217: only containers-ports-ctx drops a variable of the run’s environment from its editor, and it is DOCKER_HOST', () => {
+  it('#4217, #4796: only containers-ports-ctx drops DOCKER_HOST and only containers-agent-none drops SSH_AUTH_SOCK from the run’s environment of its editor', () => {
     deepStrictEqual(
       launchesOf(REPOSITORY_ROOT)
         .filter(launch => launch.withoutVariables !== undefined)
         .map(launch => [launch.label, launch.withoutVariables]),
-      [['containers-ports-ctx', ['DOCKER_HOST']]],
+      [
+        ['containers-agent-none', ['SSH_AUTH_SOCK']],
+        ['containers-ports-ctx', ['DOCKER_HOST']],
+      ],
     );
   });
 
@@ -2971,6 +3149,7 @@ describe('the platform cases (card coverage-12)', () => {
             VSCODE_CLI: '1',
           },
         ],
+        ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         [
           'containers-volume',
           {
@@ -3007,6 +3186,14 @@ describe('the platform cases (card coverage-12)', () => {
             REMOTE_OSS_TEMPLATE_INDEX:
               '${HARNESS_DOWNLOADS_LOCAL}/templates/unreachable',
             HARNESS_INDEX_CASE: 'down',
+          },
+        ],
+        [
+          'containers-index-proxy',
+          {
+            REMOTE_OSS_TEMPLATE_INDEX:
+              'http://catalogue.invalid/templates/devcontainer-index.json',
+            HARNESS_INDEX_CASE: 'proxy',
           },
         ],
         ['containers-killed-23', {HARNESS_KILLED_CASE: '23'}],
@@ -3138,6 +3325,7 @@ describe('the platform cases (card coverage-12)', () => {
         'containers-features',
         'containers-index-broken',
         'containers-index-down',
+        'containers-index-proxy',
       ],
     );
   });
