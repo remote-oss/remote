@@ -208,7 +208,7 @@
       "setup": ["rm -f /home/harness/.wgetrc"],
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
-      "leftovers": "/home/harness/.vscodium-server-insiders"
+      "noUnpackStage": "/home/harness/.vscodium-server-insiders"
     },
     {
       "label": "install-repaired-prime",
@@ -228,9 +228,17 @@
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}"
       },
+      "setup": [
+        "mkdir -p '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}.stage.424242/bin'",
+        "printf 'planted truncated server binary of card 4828\\n' > '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}.stage.424242/bin/codium-server-insiders'",
+        "mkdir -p '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}'",
+        "printf 'planted downloaded archive of card 4828\\n' > '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}/.archive.424242'",
+        "chown -R harness:harness /home/harness/.vscodium-server-insiders"
+      ],
       "keepFiles": true,
       "outcome": "connected",
       "installedIn": "/home/harness/.vscodium-server-insiders",
+      "plantedTruncated": true,
       "needs": "install-repaired-prime"
     },
     {
@@ -285,11 +293,12 @@
     },
     {
       "label": "template-placeholder",
-      "cite": "F-3902 AC-5 (template-placeholder)",
+      "cite": "F-3902 AC-5, AC-25 (template-placeholder)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${platform}"
       },
       "outcome": "dialog",
+      "dialog": "The value of remote.SSH.serverDownloadUrlTemplate is not a usable server download URL template: the placeholder ${platform} is not known.",
       "dialogIncludes": ["remote.SSH.serverDownloadUrlTemplate", "${platform}"],
       "requests": {
         "count": 0
@@ -326,7 +335,7 @@
     },
     {
       "label": "install-tilde-path",
-      "cite": "F-2407 AC-7 (ruling-1277-tilde)",
+      "cite": "F-2407 AC-24 (install-tilde-path)",
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}",
         "remote.SSH.serverInstallPath": {

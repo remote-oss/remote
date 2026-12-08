@@ -247,7 +247,7 @@ function Save-Archive([string]$Address, [string]$Archive, [bool]$ReportProgress 
       $Item = Get-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
       if ($Total -gt 0 -and $null -ne $Item) {
         $Percent = [int][math]::Floor($Item.Length * 100 / $Total)
-        if ($Percent -lt 100 -and ($Percent - $Last) -ge 5) {
+        if ($Percent -le 95 -and ($Percent - $Last) -ge 5) {
           Write-StepProgress 'download' $Percent
           $Last = $Percent
         }
@@ -326,9 +326,9 @@ if ($DATA_ROOT -eq '' -or $CLI_NAME -eq '') {
   Complete-Step 'CreateInstallDirFailed'
 }
 try {
-  New-Folder $INSTALL_DIR
+  New-Folder $DATA_DIR
 } catch {
-  Write-Failed $INSTALL_DIR (Get-FailureMessage $_)
+  Write-Failed $DATA_DIR (Get-FailureMessage $_)
 }
 if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {
   Add-Fact 'cli.path' $CLI_FILE

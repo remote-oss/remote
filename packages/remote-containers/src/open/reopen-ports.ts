@@ -3,10 +3,11 @@
  * and the engine, and the CLI and the opener it calls. Types only; the editor's adapters are made in `extension.ts`.
  */
 
-import type {OpenerHost} from 'lib-authority';
+import type {DecodedTarget, OpenerHost} from 'lib-authority';
 import type {Logger} from 'lib-log';
 import type {SerializedUri} from '../authority/payload.ts';
 import type {CliBridge} from '../cli/cli-bridge.ts';
+import type {SshHost} from '../connect/ssh-connect.ts';
 import type {ProblematicPorts} from '../features/problematic-check.ts';
 import type {ConfigurationPorts} from '../config/choose-configuration.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -22,13 +23,24 @@ import type {OpenGatePorts} from './open-gate.ts';
 import type {PreReloadProgressPorts} from './pre-reload-progress.ts';
 import type {WorkspaceFolderPorts} from './workspace-folders.ts';
 
+/** What the host route of a window reached through another remote came to. */
+export type HostRouteOutcome =
+  /** The editor's exec server for the window was refused, or the host could not be made from it. */
+  | {kind: 'refused'; reason: string}
+  /** The ports over the host, the window's own authority as the outer hop of the container's, and the host itself. */
+  | {kind: 'routed'; ports: ReopenPorts; outer: DecodedTarget; host: SshHost};
+
+/** A host route that went through. */
+export type RoutedHost = Extract<HostRouteOutcome, {kind: 'routed'}>;
+
 /** What the command reads of the window it runs in, at each call. */
 interface WindowPort {
   /** The name of the remote the window is on; none for a local window. */
   remoteName(): string | undefined;
   /** Whether the manifest offers command `commandId` in this window. */
   admits(commandId: string): boolean;
-  folders(): ReadonlyArray<{scheme: string; fsPath: string}>;
+  /** The folders the window has open, by scheme, path on this machine and path in the folder's own file system. */
+  folders(): ReadonlyArray<{scheme: string; fsPath: string; path: string}>;
   /** The workspace file the window shows: a `file` one for a saved workspace, an `untitled` one for an unsaved one; none for a folder. */
   workspaceFile(): {scheme: string; fsPath: string} | undefined;
   /** The editor's URI for a local file, as the payload writes it. */
@@ -52,6 +64,11 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
   /** The guard of the open path, which holds the command back while a proposal it needs is missing. */
   gate: OpenGatePorts;
   window: WindowPort;
+  /**
+   * Asks the editor for the exec server of the window's remote authority and makes the ports of the host from it. The
+   * command calls it first in a window reached through SSH or a tunnel, and in no other.
+   */
+  hostRoute(): Promise<HostRouteOutcome>;
   /** The trust check of the window's folder, which asks the editor's dialog when the folder isn't trusted yet. */
   ensureTrusted(commandTitle: string): Promise<TrustOutcome>;
   /** Where a rebuild leaves its intent for the resolve that follows the reload. */

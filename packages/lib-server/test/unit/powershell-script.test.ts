@@ -235,6 +235,7 @@ describe('the PowerShell bootstrap script, run under pwsh', function () {
           'host.arch',
           'host.libc',
           'host.release',
+          'host.prettyName',
           'host.tool.tar',
           'host.tool.curl',
           'host.tool.wget',
@@ -248,6 +249,7 @@ describe('the PowerShell bootstrap script, run under pwsh', function () {
           'host.arch': 'x64',
           'host.libc': 'unknown',
           'host.release': 'windows',
+          'host.prettyName': '',
           'host.tool.tar': 'yes',
           'host.tool.curl': 'yes',
           'host.tool.wget': 'no',
@@ -569,7 +571,9 @@ function listenOnFreePort(
 /**
  * Serves the downloads the progress rows need, at one address: `parts.zip` answers HEAD with the archive's length and
  * writes the archive in eight parts a second apart, `plain.zip` answers without a length and writes the archive at
- * once, and every other address answers 404.
+ * once, and every other address answers 404. `hold.zip` answers HEAD with the archive's length and writes the archive
+ * in four steps a second apart — a quarter, a half, three quarters, then 98 percent — holding three seconds at that
+ * percent before the rest, so the monitor's one-second sample sits inside the hold.
  */
 function servingProgress(
   archive: Buffer,
@@ -582,7 +586,7 @@ function servingProgress(
       return;
     }
     if (incoming.method === 'HEAD') {
-      if (address.includes('parts')) {
+      if (address.includes('parts') || address.includes('hold')) {
         response.writeHead(200, {'Content-Length': String(archive.length)});
       } else {
         response.writeHead(200);
@@ -609,6 +613,30 @@ function servingProgress(
         }
       }
       writeNext();
+      return;
+    }
+    if (address.includes('hold')) {
+      response.writeHead(200, {'Content-Length': String(archive.length)});
+      const shares = [0.25, 0.5, 0.75, 0.98];
+      let written = 0;
+      let step = 0;
+      function writeShare() {
+        const end = Math.floor(archive.length * (shares[step] ?? 1));
+        if (end > written) {
+          response.write(archive.subarray(written, end));
+          written = end;
+        }
+        step += 1;
+        if (step < shares.length) {
+          setTimeout(writeShare, 1000);
+        } else {
+          setTimeout(() => {
+            response.write(archive.subarray(written));
+            response.end();
+          }, 3000);
+        }
+      }
+      writeShare();
       return;
     }
     incoming.resume();
@@ -934,6 +962,32 @@ describe('the PowerShell install, run under pwsh', function () {
       deepStrictEqual(
         [...downloadShape(percents), downloadsBeforeUnpack(lines)],
         [0, 100, true, true, true, true],
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a download that holds at 98 percent reports every step five points or more, the closing 100 included', async () => {
+    const host = powershellHost();
+    const archive = readFileSync(
+      serverArchive(host, 'codium', undefined, 500000),
+    );
+    const {server, address} = await servingProgress(archive);
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}hold.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      const percents = downloadPercents(lines);
+      deepStrictEqual(
+        downloadShape(percents),
+        [0, 100, true, true, true],
+        `percents: ${percents.join(' ')}`,
       );
     } finally {
       server.close();
@@ -1670,23 +1724,58 @@ const COMMIT_C = 'c'.repeat(40);
 describe('the PowerShell cleanup, run under pwsh', function () {
   this.timeout(60000);
 
-  it('F-2413: keepNewest keeps the newest installs and the current one', () => {
+  it('F-2413, F-2413 AC-30: keepNewest keeps the current install, which counts as one of the installs kept, and the newest old ones, whether the current one is the oldest, the newest or in between', () => {
+    const parameters = {
+      ...parametersFor(),
+      cleanup: {kind: 'keepNewest' as const, count: 3},
+    };
+    deepStrictEqual(
+      [
+        {
+          [parameters.commit]: 400,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+        {
+          [parameters.commit]: 5,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+        {
+          [parameters.commit]: 15,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+      ].map(ages => {
+        const host = powershellHost();
+        const installs = installsAged(host, parameters, ages);
+        runOn(host, single('cleanup'), parameters);
+        return readdirSync(installs).sort();
+      }),
+      [
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+      ],
+    );
+  });
+
+  it('F-2413 AC-30: keepNewest of a data folder with no install of the current commit keeps the newest installs up to the count', () => {
     const host = powershellHost();
     const parameters = {
       ...parametersFor(),
       cleanup: {kind: 'keepNewest' as const, count: 2},
     };
     const installs = installsAged(host, parameters, {
-      [parameters.commit]: 400,
       [COMMIT_A]: 10,
       [COMMIT_B]: 20,
       [COMMIT_C]: 30,
     });
     runOn(host, single('cleanup'), parameters);
-    deepStrictEqual(
-      readdirSync(installs).sort(),
-      [COMMIT_A, COMMIT_B, parameters.commit].sort(),
-    );
+    deepStrictEqual(readdirSync(installs).sort(), [COMMIT_A, COMMIT_B].sort());
   });
 
   it('F-2413: keepNewest removes a leftover that was modified two hours ago, and one modified a minute ago stays, as does another folder', () => {
@@ -1817,6 +1906,45 @@ describe('the PowerShell CLI install, run under pwsh', function () {
         {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
         'launcher',
         false,
+      ],
+    );
+  });
+
+  it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install makes no bin folder, and a data folder that cannot be made is a write failure, named', () => {
+    const host = powershellHost();
+    const parameters = cliParameters(host, {
+      archivePath: serverArchive(host, 'codium'),
+    });
+    const installed = factsOf(runOn(host, single('installCli'), parameters), [
+      'cli.path',
+    ]);
+    const dataFolder = path.join(host.home, parameters.dataFolderName);
+    const blocked = powershellHost();
+    const blockedParameters = cliParameters(blocked, {
+      archivePath: serverArchive(blocked, 'codium'),
+    });
+    writeFileSync(
+      path.join(blocked.home, blockedParameters.dataFolderName),
+      'a file',
+    );
+    deepStrictEqual(
+      [
+        installed,
+        existsSync(path.join(dataFolder, 'bin')),
+        factsOf(runOn(blocked, single('installCli'), blockedParameters), [
+          'server.writeFailedPath',
+        ]),
+      ],
+      [
+        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
+        false,
+        {
+          status: 'CreateInstallDirFailed',
+          'server.writeFailedPath': path.join(
+            blocked.home,
+            blockedParameters.dataFolderName,
+          ),
+        },
       ],
     );
   });

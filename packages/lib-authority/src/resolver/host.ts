@@ -20,6 +20,8 @@ import {mapFailure} from './failure-mapping.ts';
 export type PhaseName =
   | 'initializing'
   | 'waitingForOtherWindow'
+  /** The host's lock is held by another connect; the stage carries `retry`. */
+  | 'waitingForHostLock'
   | 'downloading'
   | 'downloadingLocally'
   | 'copyingWithScp'
@@ -51,6 +53,8 @@ const PROGRESS_CLOSE_MILLISECONDS = 2000;
 export interface ConnectPhase {
   name: PhaseName;
   percent?: number;
+  /** For `waitingForHostLock`: the attempts that found the host lock held so far. */
+  retry?: number;
   /** Whether the progress shows the "(details)" link in front of this stage's text. */
   details?: boolean;
   /** Sets the text the progress shows without opening it; a stage that is not quiet opens it. */
@@ -145,12 +149,19 @@ export interface EditorResolver {
     authority: string,
     context: {resolveAttempt: number; execServer?: ExecServerHandle},
   ) => Promise<ExecServerHandle>;
-  /** The local path a URI of this window stands for, for a family that maps one (windows contracts §3.2). */
+  /** What a URI of this window stands for, for a family that maps one (windows contracts §3.2). */
   canonicalPath?: (
     authority: string,
     path: string,
-  ) => Promise<string | undefined>;
+  ) => Promise<CanonicalAnswer | undefined>;
 }
+
+/**
+ * What a URI of a window stands for (windows contracts §3.2): a local path, or a URI of the family's own scheme that
+ * names no local path.
+ */
+type CanonicalAnswer =
+  string | {scheme: string; authority: string; path: string};
 
 /** What the progress shows and how the user can act on it. */
 export interface ProgressRequest {
@@ -248,13 +259,14 @@ export interface ResolverOptions {
   progressDelayMilliseconds?: number;
   /**
    * The family's canonical mapping, registered as the resolver's `getCanonicalURI` (windows contracts §3.2): the local
-   * path a `vscode-remote` URI of this window stands for, or nothing. `warn` logs a mapping that failed.
+   * path a `vscode-remote` URI of this window stands for, a URI of the family's own scheme, or nothing. `warn` logs a
+   * mapping that failed.
    */
   canonical?: {
     pathOf(
       uri: {authority: string; path: string},
       decodedTarget: DecodedTarget,
-    ): Promise<string | undefined>;
+    ): Promise<CanonicalAnswer | undefined>;
     warn(message: string): void;
   };
 }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import {REGISTER_WAIT_MILLISECONDS} from '../../src/shutdown/helper-request.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
+import {containerSetupFailed} from '../../src/connect/failures.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   inputOf,
@@ -56,12 +57,13 @@ function plainPass(
   };
 }
 
-/** A scene with the volume dependencies, its bootstrap answering by `answer`. */
+/** A scene with the volume dependencies on a client of `clientPlatform`, its bootstrap answering by `answer`. */
 function volumeScene(
   answer = plainPass(),
   overrides: Partial<Pick<Scene, 'dockerPath'>> = {},
+  clientPlatform = 'linux',
 ): Scene {
-  const scene = sceneOf(overrides, {volumes: true});
+  const scene = sceneOf(overrides, {volumes: true, clientPlatform});
   scene.bootstrapAnswer = answer;
   return scene;
 }
@@ -71,15 +73,44 @@ function linesOf(scene: Scene): string[] {
   return scene.engineCalls.map(call => call.argv.join(' '));
 }
 
+/** A recovery payload for the volume `r-volume`, and a scene whose user picks that volume. */
+function pickedRecoveryScene(): {
+  recovery: ReturnType<typeof volumePayloadOf>;
+  scene: Scene;
+} {
+  const recovery = volumePayloadOf({
+    kind: 'volume',
+    repositoryPath: 'https://github.com/o/r',
+    volumeName: 'r-volume',
+    folder: 'r',
+    inspectVolume: true,
+    recovery: true,
+  });
+  const scene = volumeScene(argv =>
+    ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
+  );
+  scene.recoveryPicks.push('r-volume');
+  return {recovery, scene};
+}
+
 describe('the connector of a clone in a volume (card containers-151)', () => {
-  it('F-0416 AC-41: a clone into a volume asks for its container with the account id update defaulting to off', async () => {
-    const scene = volumeScene();
+  /** The account id update a clone into a volume asks for on a client of `clientPlatform`. */
+  async function uidUpdateOn(clientPlatform: string): Promise<unknown[]> {
+    const scene = volumeScene(plainPass(), {}, clientPlatform);
     await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     await new Promise(setImmediate);
     scene.backgroundStages[0]?.ended();
+    return scene.prepared.map(request => request.updateRemoteUserUidDefault);
+  }
+
+  it('F-0416 AC-41, platform table (#4107): a clone into a volume asks for no account id update at all, even when its configuration asks for one, on Windows, macOS and Linux clients alike', async () => {
     deepStrictEqual(
-      scene.prepared.map(request => request.updateRemoteUserUidDefault),
-      ['off'],
+      [
+        await uidUpdateOn('win32'),
+        await uidUpdateOn('darwin'),
+        await uidUpdateOn('linux'),
+      ],
+      [['never'], ['never'], ['never']],
     );
   });
 
@@ -167,7 +198,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
           'buildContext',
           'clearTyped',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
-          'bootstrapBridge boot1 /workspaces/r docker',
+          'bootstrapBridge boot1 node /workspaces/r docker',
           'hostBridge {"image": "alpine"} type=volume,source=VOLUME,target=/workspaces',
           'standIn disposed',
         ],
@@ -206,6 +237,61 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('card #4183 (F-0704 6.1): a custom image gets the CLI placed over its bootstrap’s channel after the tool check and before the clone, builds no image, and up runs on the placed node', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        calls: scene.volumeCalls.filter(
+          call => !call.startsWith('hostBridge') && !call.startsWith('standIn'),
+        ),
+        placedBeforeClone:
+          lines.findIndex(line => line.includes(' clone ')) >
+          lines.findIndex(line => line.includes('command -v')),
+      },
+      {
+        calls: [
+          'consent',
+          'typed 7b227265',
+          'bootstrapCli boot1 true',
+          'clearTyped',
+          'bootstrapBridge boot1 /root/.server/node /workspaces/r docker',
+        ],
+        placedBeforeClone: true,
+      },
+    );
+  });
+
+  it('card #4183 (F-0704 7.E3, BR-9a): a CLI that can’t be placed ends the attempt with its failure, removes the bootstrap, and clones and prepares nothing', async () => {
+    const scene = volumeScene();
+    scene.bootstrapSettings = {
+      ...scene.bootstrapSettings,
+      image: 'example/custom:1',
+    };
+    scene.bootstrapCli = {kind: 'failed', failure: containerSetupFailed()};
+    const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const lines = linesOf(scene);
+    deepStrictEqual(
+      {
+        failure: 'kind' in failed && failed.kind,
+        removed: lines.includes('rm --force -- boot1'),
+        cloned: lines.some(line => line.includes(' clone ')),
+        prepared: scene.prepared.length,
+      },
+      {
+        failure: 'containerSetupFailed',
+        removed: true,
+        cloned: false,
+        prepared: 0,
+      },
+    );
+  });
+
   it("F-0417 BR-5, F-0701 AC-14: the clone counts for the shutdown helper before its container is looked up, so an earlier window's check cannot stop the container it reuses", async () => {
     const scene = volumeScene();
     const ready = scene.outcome;
@@ -223,6 +309,37 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
           .length,
       ],
       [['register'], 1],
+    );
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): the clone’s relay host runs in the bootstrap as root with the ipc and ssh-agent kinds, whatever the helper location, and only the clone’s git calls carry its socket', async () => {
+    const scene = volumeScene();
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
+        dispose: () => undefined,
+      },
+    };
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    const inBootstrap = scene.relayHostRequests.filter(
+      request => request.containerId === 'boot1',
+    );
+    const [request] = inBootstrap;
+    const carrying = linesOf(scene).filter(line =>
+      line.includes('REMOTE_CONTAINERS_IPC='),
+    );
+    deepStrictEqual(
+      [
+        inBootstrap.length,
+        request?.containerId,
+        request?.remoteUser,
+        request?.kinds.map(kind => kind.kind),
+        carrying.map(line => line.includes(' git ')),
+        carrying.some(line => line.includes(' clone ')),
+      ],
+      [1, 'boot1', 'root', ['ipc', 'ssh-agent'], [true, true], true],
     );
   });
 
@@ -326,6 +443,21 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0410 AC-31 (card #4403): a recovery window tells the shutdown helper about its connection before its volume, its image or its container is asked of the engine, so a reload that finds the container running holds it before the old connection’s check', async () => {
+    const {recovery, scene} = pickedRecoveryScene();
+    await scene.connector.connect(inputOf(recovery));
+    const registerAt = scene.shutdownSent.findIndex(
+      request => request.type === 'register',
+    );
+    const before = scene.engineCalls
+      .slice(0, scene.engineCallsAtShutdown[registerAt])
+      .map(call => String(call.argv[0]));
+    deepStrictEqual(
+      [registerAt >= 0, before.includes('volume'), before.includes('build')],
+      [true, false, false],
+    );
+  });
+
   it('F-0410 AC-14 (ruling-2162-recovery-gate): a recovery payload for a volume the user never asked to recover is refused, with no up, no container and no engine call', async () => {
     const crafted = volumePayloadOf({
       kind: 'volume',
@@ -353,18 +485,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
   });
 
   it('F-0410 AC-16b (ruling-2162-recovery-gate): a picked recovery reconnects on a reload, and its payload is the same', async () => {
-    const recovery = volumePayloadOf({
-      kind: 'volume',
-      repositoryPath: 'https://github.com/o/r',
-      volumeName: 'r-volume',
-      folder: 'r',
-      inspectVolume: true,
-      recovery: true,
-    });
-    const scene = volumeScene(argv =>
-      ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
-    );
-    scene.recoveryPicks.push('r-volume');
+    const {recovery, scene} = pickedRecoveryScene();
     const first = await scene.connector.connect(inputOf(recovery));
     const second = await scene.connector.connect(inputOf(recovery));
     deepStrictEqual(
@@ -658,6 +779,87 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0102 AC-12: a clone whose payload carries a file of the host runs up on the host from that file as given, with the bootstrap removed and no picker', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    const scene = volumeScene(
+      plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
+    );
+    scene.derived['https://github.com/o/r'] = {
+      file,
+      text: '{"image": "external"}',
+    };
+    const connected = await scene.connector.connect(
+      inputOf(
+        volumePayloadOf({
+          kind: 'volume',
+          repositoryPath: 'https://github.com/o/r',
+          volumeName: '__UNIQUE__',
+          folder: 'r',
+          cloneInfo: {urlToClone: 'https://github.com/o/r'},
+          externalConfiguration: file,
+          inspectVolume: false,
+        }),
+      ),
+    );
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      {
+        connected: 'connectionToken' in connected,
+        prepared: scene.prepared.map(request => [
+          request.folder,
+          request.configFile,
+        ]),
+        read: scene.configurationReads.map(read => [
+          read.target.workspaceFolder,
+          read.target.configFile,
+        ]),
+        added: scene.volumeCalls.filter(call =>
+          call.startsWith('addConfiguration'),
+        ),
+        bridges: scene.volumeCalls.filter(call =>
+          call.startsWith('bootstrapBridge'),
+        ),
+        removed: linesOf(scene).some(line => line.startsWith('rm ')),
+      },
+      {
+        connected: true,
+        prepared: [['/tmp/stand-in', file]],
+        read: [['/tmp/stand-in', file]],
+        added: [],
+        bridges: [],
+        removed: true,
+      },
+    );
+  });
+
+  it('F-0102 AC-12: a clone whose payload names a file of the host that the settings do not give for its URL is not built from it: nothing is prepared on the host', async () => {
+    const scene = volumeScene(
+      plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
+    );
+    scene.derived['https://github.com/o/r'] = {
+      file: '/roots/github.com/o/r/.devcontainer/devcontainer.json',
+      text: '{"image": "external"}',
+    };
+    await scene.connector.connect(
+      inputOf(
+        volumePayloadOf({
+          kind: 'volume',
+          repositoryPath: 'https://github.com/o/r',
+          volumeName: '__UNIQUE__',
+          folder: 'r',
+          cloneInfo: {urlToClone: 'https://github.com/o/r'},
+          externalConfiguration: '/elsewhere/devcontainer.json',
+          inspectVolume: false,
+        }),
+      ),
+    );
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      scene.prepared.some(request => request.configFile.startsWith('/roots')),
+      false,
+    );
+  });
+
   it('F-0704 7.E2: a resolve that fails ends with its failure and disposes of the stand-in, with no lifecycle made', async () => {
     const scene = volumeScene(
       plainPass(argv => (argv.at(-1) === 'git' ? exited(1) : undefined)),
@@ -790,9 +992,13 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
       await unread.connector.connect(inputOf(VOLUME_PAYLOAD)),
       await refused.connector.connect(inputOf(VOLUME_PAYLOAD)),
     ];
+    // The scene's relay host has no credential socket, which is the relay's own line and not this row's.
     const warnings = [unread, refused].map(scene =>
       scene.sink.lines
-        .filter(line => line.level === 'warn')
+        .filter(
+          line =>
+            line.level === 'warn' && !line.message.startsWith('the relay host'),
+        )
         .map(line => line.message),
     );
     deepStrictEqual(
@@ -813,5 +1019,33 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     const scene = sceneOf();
     const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     deepStrictEqual('kind' in failed && failed.kind, 'malformedAuthority');
+  });
+
+  it('coverage-4387: the prepared connect supplies a channelAs that runs a script as the owner it is given, over the prepared container', async () => {
+    const scene = volumeScene();
+    scene.outcome = {...READY, volumeMounted: true};
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    const request = scene.serverRequests[0];
+    const owner = request?.channelAs?.('1000:1000');
+    const outcome = await owner?.runScript(
+      {
+        script: 'true\n',
+        interpreter: 'posixShell',
+        environment: {},
+        input: {kind: 'text', text: ''},
+        cancellation: new AbortController().signal,
+      },
+      () => undefined,
+    );
+    const spawned = scene.engineCalls.filter(call => call.argv[0] === 'exec');
+    deepStrictEqual(
+      [spawned.at(-1)?.argv.slice(0, 5), outcome],
+      [
+        ['exec', '-i', '--user', '1000:1000', 'c1c1c1c1c1c1c1c1'],
+        {kind: 'exited', status: 0},
+      ],
+    );
   });
 });

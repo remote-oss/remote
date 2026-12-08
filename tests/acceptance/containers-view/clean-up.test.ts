@@ -17,6 +17,8 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  type DialogKind,
+  dialogKindOf,
   dialogOf,
   notifications,
   titleActions,
@@ -25,6 +27,7 @@ import {
   pressQuickPickTitleButton,
   pressEscape,
   pressQuickPickOk,
+  primaryButtonOf,
   quickPickChecks,
   quickPickChrome,
   quickPickFacts,
@@ -43,6 +46,7 @@ import {
   viewed,
   VIEW,
 } from '../windows/dev-containers-view.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {readStateDatabase} from '../windows/state-database.ts';
 
 const LOCAL = 'local';
@@ -145,6 +149,90 @@ async function picker(
     placeholder: (await quickPickFacts(LOCAL))?.placeholder ?? '',
     rows: await quickPickChecks(LOCAL),
   };
+}
+
+/** What a dialog of the extension shows: its two texts, its buttons in the order drawn, the primary one and the icon's kind. */
+interface DialogFacts {
+  message: string;
+  details: string;
+  buttons: string[];
+  primary: string | undefined;
+  kind: DialogKind | undefined;
+}
+
+/** F-0202's dialog for an engine that answers with an error, which the first check of both Clean Up commands shows. */
+const ENGINE_ERROR: DialogFacts = {
+  message: 'Docker returned an error.',
+  details: 'Make sure the Docker daemon is running.',
+  buttons: coreButtons(['Cancel', 'Show Log']),
+  primary: 'Show Log',
+  kind: 'error',
+};
+
+/** F-0201's missing-Docker dialog, 7.E1, for a program written as `value`. */
+function missingDocker(value: string): DialogFacts {
+  return {
+    message: 'Docker version 17.12.0 or later required.',
+    details: `Command not found: '${value}'. Check the license for details.`,
+    buttons: coreButtons(['License', 'Cancel', 'Install']),
+    primary: 'Install',
+    kind: 'error',
+  };
+}
+
+/** What a Clean Up command showed: its dialog, whether a picker stood with it, and what stood after Cancel. */
+interface Shown {
+  command: string;
+  dialog: DialogFacts;
+  pickerWithDialog: boolean;
+  dialogAfter: boolean;
+  pickerAfter: boolean;
+  notices: string[];
+}
+
+/** What each Clean Up command shows when its first check ends in `dialog`: no picker, and nothing after Cancel. */
+function expectedShown(dialog: DialogFacts): Shown[] {
+  return [CLEAN_CONTAINERS, CLEAN_VOLUMES].map(command => ({
+    command,
+    dialog,
+    pickerWithDialog: false,
+    dialogAfter: false,
+    pickerAfter: false,
+    notices: [],
+  }));
+}
+
+/** Runs each Clean Up command with `dev.containers.dockerPath` set to `program`, answers its dialog with Cancel, and reads what showed. */
+async function shownWith(program: string): Promise<Shown[]> {
+  await setUserSetting('dev.containers.dockerPath', program);
+  try {
+    const shown: Shown[] = [];
+    for (const command of [CLEAN_CONTAINERS, CLEAN_VOLUMES]) {
+      await start(command, true);
+      const opened = await waitForDialog(LOCAL, 60_000);
+      const dialog = {
+        message: opened.message,
+        details: opened.details,
+        buttons: [...opened.buttons],
+        primary: await primaryButtonOf(LOCAL),
+        kind: await dialogKindOf(LOCAL),
+      };
+      const pickerWithDialog = (await quickPickOf(LOCAL)) !== undefined;
+      await answerDialog(LOCAL, 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 1_500));
+      shown.push({
+        command,
+        dialog,
+        pickerWithDialog,
+        dialogAfter: (await dialogOf(LOCAL)) !== undefined,
+        pickerAfter: (await quickPickOf(LOCAL)) !== undefined,
+        notices: await notifications(LOCAL),
+      });
+    }
+    return shown;
+  } finally {
+    await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
+  }
 }
 
 /** Closes what a row left open: a picker, a dialog. */
@@ -603,36 +691,41 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
     );
   });
 
-  it('F-0905 AC-19 (docker-unreachable): with docker failing, or no program at the configured path, Clean Up Dev Containers ends in core’s error dialog and Clean Up Dev Volumes shows nothing at all', async () => {
-    const shown: unknown[] = [];
-    try {
-      for (const program of [
-        dockerWrapper('clean-up-failing', 'exit 1'),
-        '/nonexistent/docker-c168',
-      ]) {
-        await setUserSetting('dev.containers.dockerPath', program);
-        await start(CLEAN_CONTAINERS, true);
-        const dialog = await waitForDialog(LOCAL, 60_000);
-        await answerDialog(LOCAL, 'OK');
-        await start(CLEAN_VOLUMES, true);
-        await new Promise(resolve => setTimeout(resolve, 5_000));
-        shown.push([
-          dialog.message,
-          await dialogOf(LOCAL),
-          await quickPickOf(LOCAL),
-          await notifications(LOCAL),
-        ]);
-      }
-    } finally {
-      await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
+  it('F-0905 AC-19 (docker-unreachable): with an endpoint that does not answer, Clean Up Dev Containers and Clean Up Dev Volumes each show the first check’s dialog, Docker returned an error with Cancel and Show Log, with a path that holds no program the missing-Docker dialog, before any picker, and Cancel ends the command with nothing removed', async () => {
+    const kept = await stopped('c168-unreachable');
+    const volume = await volumeOf('c168-unreachable-volume');
+    volumes.push(volume);
+    const endpoint = dockerWrapper(
+      'clean-up-failing',
+      'exec docker -H unix:///nonexistent/docker.sock "$@"',
+    );
+    const missingPath = '/nonexistent/docker-c168';
+    deepStrictEqual(
+      [
+        await shownWith(endpoint),
+        await shownWith(missingPath),
+        await stateOf(kept),
+        await volumeExists(volume),
+      ],
+      [
+        expectedShown(ENGINE_ERROR),
+        expectedShown(missingDocker(missingPath)),
+        'exited',
+        true,
+      ],
+    );
+  });
+
+  it('F-0905 AC-19 (c4114-linux-missing): a program that is missing, a bare name or a path, gives Clean Up Dev Containers and Clean Up Dev Volumes the missing-Docker dialog with that value in its details', async () => {
+    const programs = ['docker-c4114-missing', '/nonexistent/docker-c4114'];
+    const shown = [];
+    for (const program of programs) {
+      shown.push(await shownWith(program));
     }
-    const expected = [
-      "Command 'Dev Containers: Clean Up Dev Containers...' resulted in an error",
-      undefined,
-      undefined,
-      [],
-    ];
-    deepStrictEqual(shown, [expected, expected]);
+    deepStrictEqual(
+      shown,
+      programs.map(program => expectedShown(missingDocker(program))),
+    );
   });
 
   it('F-0905 AC-23, AC-24 (leaves-nothing): a clean up shows no progress indicator at any moment and changes no setting and no value the extension keeps', async () => {

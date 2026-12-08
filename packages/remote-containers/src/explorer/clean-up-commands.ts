@@ -5,6 +5,8 @@
  */
 
 import type {EngineHost} from '../engine/engine-host.ts';
+import type {FirstCheckResult} from '../engine/preflight.ts';
+import {missingProgramDetail} from '../engine/missing-program.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {
   type CleanUpPorts,
@@ -28,6 +30,8 @@ export interface CleanUpHost {
   engine(): EngineHost | undefined;
   /** The program `dev.containers.dockerPath` names, as the user wrote it. */
   program(): string;
+  /** Runs the first check against the setting's program, showing its dialog; `stopped` when the dialog ended the command. */
+  check(cancellation: AbortSignal): Promise<FirstCheckResult>;
   /** Shows the multi-select picker, none checked, and gives the indexes the user checked, or none when it was dismissed. */
   pickMany(
     placeholder: string,
@@ -39,6 +43,10 @@ export interface CleanUpHost {
   refresh(): Promise<void>;
   report(line: string): void;
   translate: Translate;
+  /** `process.platform`. */
+  platform: string;
+  /** The extension host's environment, whose PATH the engine is looked up on. */
+  environment: Readonly<Record<string, string | undefined>>;
   cancellation: AbortSignal;
 }
 
@@ -50,9 +58,19 @@ export interface CleanUpCommands {
 
 /** The commands over `host`. */
 export function cleanUpCommandsOf(host: CleanUpHost): CleanUpCommands {
-  const {printed, containers, volumes} = engineListingOf(host);
+  const {printed, containers, volumes} = engineListingOf({
+    ...host,
+    failureDetail: detail =>
+      missingProgramDetail(
+        detail,
+        host.program(),
+        host.platform,
+        host.environment,
+      ),
+  });
 
   const ports: CleanUpPorts = {
+    check: () => host.check(host.cancellation),
     scanContainers: async () => containerRowsOf(await containers()),
     scanVolumes: async () => volumeRowsOf(await volumes(), await containers()),
     pick: async (placeholder, rows) => {

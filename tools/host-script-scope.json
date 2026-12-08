@@ -1,48 +1,104 @@
 {
   "rows": {
-    "packages/lib-host/test/unit/channel-rules.test.ts": 6,
+    "packages/lib-host/test/unit/channel-rules.test.ts": 8,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
-    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 57,
-    "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 24,
+    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 62,
+    "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 25,
     "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 98,
     "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 63,
-    "packages/lib-server/test/unit/cli-script.test.ts": 40,
+    "packages/lib-server/test/unit/cli-script.test.ts": 43,
     "packages/lib-server/test/unit/exec-host-channel.test.ts": 20,
     "packages/lib-server/test/unit/extensions.test.ts": 10,
     "packages/lib-server/test/unit/host-process.test.ts": 2,
     "packages/lib-server/test/unit/lifecycle.test.ts": 10,
+    "packages/lib-server/test/unit/posix-start-release.test.ts": 2,
     "packages/lib-server/test/unit/local-channel-goldens.test.ts": 1,
     "packages/lib-server/test/unit/runtime.test.ts": 10,
-    "packages/lib-server/test/unit/tree-install.test.ts": 34,
+    "packages/lib-server/test/unit/tree-install.test.ts": 47,
     "packages/lib-ssh/test/unit/shared-channel-contract.test.ts": 1,
+    "packages/lib-wsl/test/unit/host-channel-contract.test.ts": 1,
+    "packages/remote-containers/test/unit/bootstrap-relay.test.ts": 1,
+    "packages/remote-containers/test/unit/cli-markers.test.ts": 3,
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
-    "packages/remote-containers/test/unit/git-config-copy.test.ts": 14,
+    "packages/remote-containers/test/unit/extension-cache.test.ts": 18,
+    "packages/remote-containers/test/unit/git-config-copy.test.ts": 16,
     "packages/remote-containers/test/unit/git-config-sources.test.ts": 4,
     "packages/remote-containers/test/unit/git-credentials.test.ts": 13,
     "packages/remote-containers/test/unit/git-global-helper.test.ts": 6,
     "packages/remote-containers/test/unit/gitconfig-text.test.ts": 1,
-    "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
+    "packages/remote-containers/test/unit/host-files.test.ts": 2,
+    "packages/remote-containers/test/unit/host-folder.test.ts": 5,
+    "packages/remote-containers/test/unit/host-override-store.test.ts": 2,
+    "packages/remote-containers/test/unit/known-hosts-copy.test.ts": 5,
+    "packages/remote-containers/test/unit/placed-cli.test.ts": 5,
+    "packages/remote-containers/test/unit/relay-host-script.test.ts": 8,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
+    "packages/remote-containers/test/unit/remote-environment.test.ts": 1,
+    "packages/remote-containers/test/unit/ssh-connect.test.ts": 4,
+    "packages/remote-containers/test/unit/wayland.test.ts": 14,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
+    "packages/remote-ssh/test/unit/link-command.test.ts": 7,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
     "tools/acceptance-clients.test.ts": 27,
-    "tools/apt-fetch.test.ts": 8
+    "tools/acceptance-downloads.test.ts": 2,
+    "tools/apt-fetch.test.ts": 8,
+    "tools/browser-stand-in.test.ts": 1,
+    "tools/sample-forks/sync.test.ts": 4
   },
   "posixClientPaths": {
+    "packages/remote-containers/test/unit/cli-launchers.test.ts": {
+      "rows": 3,
+      "windowsBranch": [
+        "F-1201 BR-15, BR-16: the Windows launcher, run by cmd, runs the editor’s program as a Node on the launcher program with every argument as cmd gave it"
+      ]
+    },
+    "packages/remote-containers/test/unit/cli-preload.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "#4617: on Windows a spawn whose working directory ends in a dot runs from the temporary folder, and the preload says so once"
+      ]
+    },
+    "packages/remote-containers/test/unit/net-host-end.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "F-1008 AC-17 (c184a-windows-own-display): on Windows the distro’s DISPLAY is the display and Windows’ own DISPLAY=:0 is not used, and S097 names WSL",
+        "F-1008 AC-17 (c184a-windows-none): on Windows a distro with no display gives none, whatever Windows’ own DISPLAY is"
+      ]
+    },
+    "packages/remote-containers/test/unit/wayland.test.ts": {
+      "rows": 3,
+      "windowsBranch": [
+        "F-1008 AC-6, AC-14, AC-20: the setting off, or an engine that cannot see the path, gives no mount"
+      ]
+    },
+    "packages/remote-ssh/test/unit/login-terminal.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was",
+        "runs ssh as the terminal’s own process where the editor gives no status files"
+      ]
+    },
     "tools/acceptance-keys.test.ts": {
-      "rows": 7,
+      "rows": 8,
       "windowsBranch": [
         "tooling-118: on Windows the agent is the service's pipe, and no short folder is made",
         "tooling-118: on Windows the control folder is the run's folder, however deep",
-        "tooling-118: on Windows loosening a key grants Everyone's read with icacls, and ssh-keygen refuses it"
+        "tooling-118: on Windows loosening a key grants Everyone's read with icacls, and ssh-keygen refuses it",
+        "tooling-118: on Windows in CI the run empties the service's agent at its start and at its end, and starts no agent"
       ]
     },
     "tools/install-podman.test.ts": {
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
     },
+    "tools/remote-target.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "cancels on the console's Ctrl+C and Ctrl+Break (SIGINT, SIGBREAK): the run phase's session ends, the target's cancel phase ends the run, and the code is 130"
+      ]
+    },
     "tools/start-display.test.ts": {
-      "rows": 5,
+      "rows": 6,
       "linuxRunnerJob": ".github/workflows/ci.yml#acceptance-genuine"
     }
   }

@@ -55,13 +55,14 @@ describe('the acceptance files that reach the X11 tools (#2831)', () => {
     );
   });
 
-  it('#2831: outside the harness’s own windows folder, the display driver is imported by the trust gate’s chooser answer and the ssh-core help commands alone', () => {
+  it('#2831: outside the harness’s own windows folder, the display driver is imported by the trust gate’s chooser answer, the ssh-core help commands and the ssh-core new-window rows alone', () => {
     deepStrictEqual(
       matching(/from '(\.\.?\/)+(windows\/)?display\.ts'/, DRIVER).filter(
         file => !file.startsWith(`windows${path.sep}`),
       ),
       [
         path.join('containers-trust', 'native-folder-dialog.ts'),
+        path.join('ssh-core', 'connect-new-window.test.ts'),
         path.join('ssh-core', 'help-commands.test.ts'),
       ],
     );

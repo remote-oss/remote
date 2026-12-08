@@ -7,6 +7,9 @@
 import {execFileSync} from 'node:child_process';
 import {chmodSync} from 'node:fs';
 
+/** What sets the permission bits of a folder. */
+type ModeChanger = (folder: string, mode: number) => void;
+
 /** The folder's access, taken away and given back. */
 export interface WriteAccess {
   deny(): void;
@@ -20,10 +23,11 @@ export function icaclsArguments(folder: string, denied: boolean): string[] {
     : [folder, '/remove:d', '*S-1-1-0'];
 }
 
-/** The access of `folder` on `platform`. */
+/** The access of `folder` on `platform`, its permission bits set by `changeMode` where the platform has them. */
 export function writeAccessOf(
   folder: string,
   platform: string = process.platform,
+  changeMode: ModeChanger = chmodSync,
 ): WriteAccess {
   if (platform === 'win32') {
     return {
@@ -37,10 +41,10 @@ export function writeAccessOf(
   }
   return {
     deny: () => {
-      chmodSync(folder, 0o555);
+      changeMode(folder, 0o555);
     },
     allow: () => {
-      chmodSync(folder, 0o755);
+      changeMode(folder, 0o755);
     },
   };
 }

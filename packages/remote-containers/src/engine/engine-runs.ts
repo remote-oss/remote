@@ -43,6 +43,7 @@ export function spawnedEngineHost(
     if (spawned.kind === 'failed') {
       return spawned;
     }
+    options.started?.();
     const {process} = spawned;
     const printed: Buffer[] = [];
     const complaints: Buffer[] = [];

@@ -3,6 +3,7 @@
  * imports nothing from the harness or the editor, so that the tools project can test it.
  */
 
+import {createHash} from 'node:crypto';
 import {realpathSync} from 'node:fs';
 import nodePath from 'node:path';
 
@@ -14,6 +15,11 @@ export function editorFolderOf(folder: string): string {
   return /^[A-Za-z]:[\\/]/.test(folder)
     ? `${folder.charAt(0).toLowerCase()}${folder.slice(1)}`
     : folder;
+}
+
+/** The sha256 of `folder` as the editor names it, which is the hash the dev container CLI puts in the tag of the image it builds for the folder. */
+export function folderHashOf(folder: string): string {
+  return createHash('sha256').update(editorFolderOf(folder)).digest('hex');
 }
 
 /**

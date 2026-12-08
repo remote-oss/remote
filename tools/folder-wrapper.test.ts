@@ -1,7 +1,10 @@
 import {deepStrictEqual, throws} from 'node:assert';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {folderProgram} from '../tests/acceptance/windows/folder-wrapper.ts';
+import {
+  dockerExeOf,
+  folderProgram,
+} from '../tests/acceptance/windows/folder-wrapper.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 describe("the folder's own Docker program for a relative dockerPath (card #2828)", () => {
@@ -80,6 +83,17 @@ describe("the folder's own Docker program for a relative dockerPath (card #2828)
           'C:\\nothing',
         ),
       {message: 'no docker.exe on the PATH: C:\\nothing'},
+    );
+  });
+
+  it('#4550: names the first docker.exe of the Windows path by its full path', () => {
+    workspace.write('first/docker.exe', 'one');
+    workspace.write('second/docker.exe', 'two');
+    deepStrictEqual(
+      dockerExeOf(
+        `${path.join(workspace.root, 'none')};${path.join(workspace.root, 'first')};${path.join(workspace.root, 'second')}`,
+      ),
+      path.join(workspace.root, 'first', 'docker.exe'),
     );
   });
 });

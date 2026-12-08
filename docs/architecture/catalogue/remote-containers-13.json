@@ -5,7 +5,7 @@
   "label": "spec:reviewed",
   "title": "Declared port forwarding",
   "epic": "E11",
-  "acCount": 41,
+  "acCount": 42,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -228,7 +228,7 @@
   "label": "spec:reviewed",
   "title": "Install devcontainer CLI",
   "epic": "E12",
-  "acCount": 66,
+  "acCount": 67,
   "surfaces": {
    "commands": [
     "remote-containers.installUserCLI"
@@ -375,7 +375,7 @@
   "label": "spec:reviewed",
   "title": "Dev containers on SSH hosts and tunnels",
   "epic": "E13",
-  "acCount": 25,
+  "acCount": 27,
   "surfaces": {
    "commands": [
     "remote-containers.reopenInContainer",

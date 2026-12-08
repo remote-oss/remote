@@ -14,6 +14,7 @@ import {
   CERTIFIED_PRINCIPAL,
   makeRunKeys,
   PASSPHRASE_KEY_COMMENT,
+  probeOutcome,
   loosenKey,
   type RunKeys,
   sshConfigPath,
@@ -21,7 +22,11 @@ import {
   WINDOWS_AGENT_PIPE,
   writeAskpass,
 } from './acceptance-keys.ts';
-import {type CommandRunner, runCommand} from './command-runner.ts';
+import {
+  type CommandResult,
+  type CommandRunner,
+  runCommand,
+} from './command-runner.ts';
 import {describePosixClientPaths, KEEPS_MODES} from './platform-scope.ts';
 
 /** What a program did: its status (none when it was killed), whether the timeout killed it, and both outputs. */
@@ -31,9 +36,21 @@ interface ProgramResult {
   output: string;
 }
 
-/** Whether the program ended by itself with a failure: a program the timeout killed has not refused anything. */
+/** Whether the probe counts as refused under the one reading: an exit with a failure, or a kill after OpenSSH's refusal. */
 function refused(result: ProgramResult): boolean {
-  return !result.timedOut && result.status !== null && result.status !== 0;
+  return (
+    probeOutcome(result.status, result.timedOut, result.output) === 'refused'
+  );
+}
+
+/** Runs `call` and gives the message of the failure it throws, or that the probe passed when it throws none. */
+function failureOf(call: () => void): string {
+  try {
+    call();
+    return 'the probe passed';
+  } catch (failure) {
+    return failure instanceof Error ? failure.message : String(failure);
+  }
 }
 
 /** Runs a program with extra variables and gives its status and both outputs. */
@@ -59,16 +76,15 @@ function runProgram(
   };
 }
 
-/** The command lines `recording` ran. */
+/** The command lines the recording runner ran. */
 const commandLines: string[] = [];
 
-/** Runs a command and keeps its command line. */
-function recording(
-  program: string,
-  programArguments: readonly string[],
-): ReturnType<CommandRunner> {
-  commandLines.push([program, ...programArguments].join(' '));
-  return runCommand(program, programArguments);
+/** A command runner that keeps each command line and forwards every argument, the timeout included, to the runner it is given. */
+function recordingOver(inner: CommandRunner): CommandRunner {
+  return (program, programArguments, timeoutMilliseconds) => {
+    commandLines.push([program, ...programArguments].join(' '));
+    return inner(program, programArguments, timeoutMilliseconds);
+  };
 }
 
 /** A command runner that keeps each command line in `commands` and whose every command succeeds, printing nothing. */
@@ -91,7 +107,7 @@ describe('makeRunKeys', function () {
 
   before(() => {
     folder = mkdtempSync(path.join(tmpdir(), 'run-keys-'));
-    keys = makeRunKeys(recording, folder);
+    keys = makeRunKeys(recordingOver(runCommand), folder);
   });
 
   after(() => {
@@ -274,6 +290,22 @@ describe('makeRunKeys', function () {
       '--env',
       `CA_PUBLIC_KEY=${publicKeyOf(path.join(folder, 'ca'))}`,
     ]);
+  });
+  it("#4490: the recording runner passes each command's timeout on to the runner it wraps", () => {
+    const timeouts: Array<number | undefined> = [];
+    function recordingInto(
+      program: string,
+      programArguments: readonly string[],
+      timeoutMilliseconds?: number,
+    ) {
+      timeouts.push(timeoutMilliseconds);
+      return {status: 1, stdout: '', stderr: ''};
+    }
+    checkProtected(
+      recordingOver(recordingInto),
+      path.join(tmpdir(), 'id_forwarded'),
+    );
+    deepStrictEqual(timeouts, [10_000]);
   });
 });
 
@@ -556,26 +588,95 @@ describe('the run agent', function () {
     }
   });
 
-  it('#4062: a probe that timed out counts as refused and does not stop the run', () => {
+  it("#4062: a probe the timeout killed after printing OpenSSH's refusal counts as refused and does not stop the run", () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'probe-timed-out-'));
     const file = path.join(folder, 'id_probe');
     try {
       runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
-      function timedOut(): CommandRunner {
+      function killedAfterRefusal(): CommandRunner {
         return () => ({
           status: 1,
           stdout: '',
-          stderr: 'spawnSync ssh-keygen ETIMEDOUT',
+          stderr:
+            'Load key "/run/id_probe": incorrect passphrase supplied to decrypt private key',
+          timedOut: true,
         });
       }
       doesNotThrow(() => {
-        checkProtected(timedOut(), file);
-        loosenKey(timedOut(), file, 'linux');
+        checkProtected(killedAfterRefusal(), file);
+        loosenKey(killedAfterRefusal(), file, 'linux');
       });
     } finally {
       rmSync(folder, {recursive: true, force: true});
     }
   });
+
+  it('#4495: a probe the timeout killed without the refusal fails the check, naming what it wrote', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'probe-no-refusal-'));
+    const file = path.join(folder, 'id_probe');
+    try {
+      runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+      function killedWithoutRefusal(): CommandRunner {
+        return () => ({
+          status: 1,
+          stdout: '',
+          stderr: 'the console waits, and nothing else is written',
+          timedOut: true,
+        });
+      }
+      deepStrictEqual(
+        [
+          failureOf(() => {
+            checkProtected(killedWithoutRefusal(), file);
+          }),
+          failureOf(() => {
+            loosenKey(killedWithoutRefusal(), file, 'linux');
+          }),
+        ].map(message =>
+          message.endsWith(
+            "ended without OpenSSH's refusal and without an exit: the console waits, and nothing else is written",
+          ),
+        ),
+        [true, true],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  (process.platform === 'linux' ? it : it.skip)(
+    '(linux) #4495: a program a signal killed, an ending that is not an exit, fails the checks naming what it wrote',
+    () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'probe-signalled-'));
+      const file = path.join(folder, 'id_probe');
+      try {
+        runCommand('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', file]);
+        function signalled(): CommandResult {
+          return runCommand(process.execPath, [
+            '-e',
+            'process.stdout.write("wrote before the signal"); process.kill(process.pid, "SIGTERM")',
+          ]);
+        }
+        deepStrictEqual(
+          [
+            failureOf(() => {
+              checkProtected(signalled, file);
+            }),
+            failureOf(() => {
+              loosenKey(signalled, file, 'linux');
+            }),
+          ].map(message =>
+            message.endsWith(
+              "ended without OpenSSH's refusal and without an exit: wrote before the signal",
+            ),
+          ),
+          [true, true],
+        );
+      } finally {
+        rmSync(folder, {recursive: true, force: true});
+      }
+    },
+  );
 
   it('tooling-29: the agent sees no variable through which it could ask', () => {
     deepStrictEqual(
@@ -591,25 +692,27 @@ describe('the run agent', function () {
     );
   });
 
-  it('tooling-29: the run agent listens on its socket, starts empty and ends on stop', async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), 'run-agent-'));
-    const socket = path.join(folder, 'agent.sock');
-    try {
-      const agent = startRunAgent(socket);
-      for (let attempt = 0; attempt < 50 && !existsSync(socket); attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
+  describePosixClientPaths('the run agent on a socket', () => {
+    it('tooling-29: the run agent listens on its socket, starts empty and ends on stop', async () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'run-agent-'));
+      const socket = path.join(folder, 'agent.sock');
+      try {
+        const agent = startRunAgent(socket);
+        for (let attempt = 0; attempt < 50 && !existsSync(socket); attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        const listed = runProgram('ssh-add', ['-l'], {SSH_AUTH_SOCK: socket});
+        await agent.stop();
+        for (let attempt = 0; attempt < 50 && existsSync(socket); attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        deepStrictEqual(
+          [listed.status, listed.output.trim(), existsSync(socket)],
+          [1, 'The agent has no identities.', false],
+        );
+      } finally {
+        rmSync(folder, {recursive: true, force: true});
       }
-      const listed = runProgram('ssh-add', ['-l'], {SSH_AUTH_SOCK: socket});
-      await agent.stop();
-      for (let attempt = 0; attempt < 50 && existsSync(socket); attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-      deepStrictEqual(
-        [listed.status, listed.output.trim(), existsSync(socket)],
-        [1, 'The agent has no identities.', false],
-      );
-    } finally {
-      rmSync(folder, {recursive: true, force: true});
-    }
+    });
   });
 });

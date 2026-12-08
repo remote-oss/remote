@@ -12,6 +12,7 @@ import {FakeLocalPort} from 'lib-forwarding/testing/fake-network';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {FakeEndpointPort} from 'lib-helper/testing/fake-endpoint';
 import {MemoryFilePort} from 'lib-helper/testing/memory-file-port';
+import type {LockWait, StepRun} from 'lib-server';
 import {MemoryLockPort} from 'lib-server/testing/memory-lock-port';
 import {clientEnvironment} from 'lib-helper/testing/client-environment';
 import type {SettingHost, SettingInspection} from 'lib-identifiers';
@@ -132,7 +133,12 @@ function assemblyInputs(
       exists: () => Promise.resolve(false),
     },
     processEnvironment: {PATH: '/usr/bin', UNSET: undefined},
-    clientSearch: {searchPath: '/usr/bin', programFilesFolder: ''},
+    clientSearch: {
+      searchPath: '/usr/bin',
+      programFilesFolder: '',
+      systemRootFolder: '',
+    },
+    fileExists: () => false,
     spawner: spawnerOf(
       {[SSH_PROGRAM]: OPENSSH},
       {kind: 'exit', output: OPTIONS_TEXT, status: 0},
@@ -228,6 +234,31 @@ function assemblyOverFiles(
   );
 }
 
+/** The assembled ports over surfaces whose warning notice records its messages. */
+function portsWarningInto(): {
+  ports: ReturnType<typeof wiringPortsOf>;
+  warned: string[];
+} {
+  const {surfaces, machine, recorded} = assemblyInputs();
+  const warned: string[] = [];
+  const ports = wiringPortsOf(
+    {
+      ...surfaces,
+      notice: {
+        showInformation: () => Promise.resolve(undefined),
+        showWarning: message => {
+          warned.push(message);
+          return Promise.resolve(undefined);
+        },
+        showError: () => Promise.resolve(undefined),
+      },
+    },
+    machine,
+    loggerOf(recorded),
+  );
+  return {ports, warned};
+}
+
 describe('the Kill Local Connection Server of the assembled connect (card connect-21)', () => {
   /** The assembly over a helper client on a file port the test can read afterwards. */
   function killing(): {
@@ -258,6 +289,22 @@ describe('the Kill Local Connection Server of the assembled connect (card connec
     deepStrictEqual(new Set(files.calls.map(call => call.path)).size, 2);
   });
 });
+
+/** A host's answer to a step that took the lock, or found it held. */
+function lockAnswer(status: 'Ok' | 'LockBusy'): StepRun {
+  return {
+    kind: 'result',
+    block: {
+      status,
+      hostFacts: {},
+      serverFacts: {},
+      cliFacts: {},
+      installFacts: {},
+      timings: {},
+    },
+    exitStatus: 0,
+  };
+}
 
 describe('the connect assembled from the editor and the machine', () => {
   it('connect-14: a connect looks the host up with the found client, then asks the helper to start', async () => {
@@ -306,6 +353,35 @@ describe('the connect assembled from the editor and the machine', () => {
   it('F-2601: a helper that cannot start fails the connect, which the window is told', async () => {
     const {result} = await connected();
     deepStrictEqual((result as Failed).kind, 'unknown');
+  });
+
+  it('F-2408 5.1 step 3: the lock loop of a connect tells its listener each attempt that found the host lock held, out of the 30 it makes, and nothing for the take', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs({});
+    const waits: LockWait[] = [];
+    const loop = wiringPortsOf(
+      surfaces,
+      machine,
+      loggerOf(recorded),
+    ).server.lockLoopFor(wait => {
+      waits.push(wait);
+    });
+    const answers: StepRun[] = [
+      lockAnswer('LockBusy'),
+      lockAnswer('LockBusy'),
+      lockAnswer('Ok'),
+    ];
+    let runs = 0;
+    await loop(() => {
+      runs += 1;
+      return Promise.resolve(answers[runs - 1] ?? lockAnswer('Ok'));
+    }, new AbortController().signal);
+    deepStrictEqual(
+      waits.filter(wait => wait.kind === 'busy'),
+      [
+        {kind: 'busy', attempt: 1, attempts: 30},
+        {kind: 'busy', attempt: 2, attempts: 30},
+      ],
+    );
   });
 
   it('F-2304: the progress starts with S129 naming the host alias', () => {
@@ -501,6 +577,7 @@ describe("the assembled ports' settings", () => {
     ports.server.onInstallFolderRefused();
     ports.server.onCommandMissing('tar');
     ports.server.onPrerequisitesMissing();
+    ports.server.onServerStartFailed();
     ports.server.onLocalDownloadFailed('Failed to fetch');
     ports.server.onLocalBootstrapFailed({cause: 'missing', path: '/x.tar.gz'});
     ports.server.onLocalBootstrapFailed({
@@ -515,6 +592,7 @@ describe("the assembled ports' settings", () => {
       'CreateInstallDirFailed',
       'CommandMissing',
       'LinuxPrereqs',
+      'ServerFailedToStart',
       'LocalDownloadFailed',
       'LocalBootstrapFailed',
       'LocalBootstrapFailed',
@@ -685,6 +763,30 @@ describe("the assembled ports' settings", () => {
       ],
       ['yes', undefined],
     );
+  });
+
+  it('F-2101 AC-22: the Windows client warning is off only where the setting is switched on', () => {
+    const written = assemblyInputs({
+      'remote.SSH.suppressWindowsSshWarning': true,
+    });
+    const unset = assemblyInputs();
+    deepStrictEqual(
+      [written, unset].map(inputs =>
+        wiringPortsOf(
+          inputs.surfaces,
+          inputs.machine,
+          loggerOf(inputs.recorded),
+        ).locate.windowsWarningSuppressed(),
+      ),
+      [true, false],
+    );
+  });
+
+  it('F-2101 AC-22: the Windows client warning is a warning notice through the surfaces', async () => {
+    const {ports, warned} = portsWarningInto();
+    ports.locate.warnWindowsBundled();
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(warned.length, 1);
   });
 
   it("connect-14: the processes get the editor's environment without its unset entries", () => {
@@ -1498,23 +1600,7 @@ describe("the assembled ports' platform notice", () => {
 
 describe("the assembled ports' manual bootstrap (F-2406, ruling-2878-manual-bootstrap)", () => {
   it("BR-3, BR-4: the warning is STR:S088 through the surfaces' notice, and the archive is read from the home's bootstrap folder", async () => {
-    const {surfaces, machine, recorded} = assemblyInputs();
-    const warned: string[] = [];
-    const ports = wiringPortsOf(
-      {
-        ...surfaces,
-        notice: {
-          showInformation: () => Promise.resolve(undefined),
-          showWarning: message => {
-            warned.push(message);
-            return Promise.resolve(undefined);
-          },
-          showError: () => Promise.resolve(undefined),
-        },
-      },
-      machine,
-      loggerOf(recorded),
-    );
+    const {ports, warned} = portsWarningInto();
     ports.warnManualBootstrap();
     await new Promise(resolve => setImmediate(resolve));
     deepStrictEqual(

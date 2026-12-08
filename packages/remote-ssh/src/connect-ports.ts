@@ -72,6 +72,7 @@ import {
   serverDownloadProgress,
 } from './cli/server-download-progress.ts';
 import {announcePlatform} from './connect/platform-notice.ts';
+import {warnWindowsBundledClient} from './connect/windows-client-notice.ts';
 import type {PlatformPickVariant} from './connect/platform-picker.ts';
 import type {RemotePlatform} from './pipeline/platform.ts';
 import type {HeldClientLocks} from './pipeline/client-lock-step.ts';
@@ -82,6 +83,7 @@ import {downloadRefusalHint} from './diagnostics/download-refusal.ts';
 import {commandMissingHint} from './diagnostics/command-missing-hint.ts';
 import {installFolderHint} from './diagnostics/install-folder-hint.ts';
 import {prerequisitesHint} from './diagnostics/prerequisites-hint.ts';
+import {serverStartHint} from './diagnostics/server-start-hint.ts';
 import {installPathHint} from './diagnostics/install-path-hint.ts';
 import {localDownloadHint} from './diagnostics/local-download-hint.ts';
 import {localBootstrapHint} from './diagnostics/local-bootstrap-hint.ts';
@@ -216,6 +218,8 @@ export interface ConnectMachine {
   processEnvironment: Readonly<Record<string, string | undefined>>;
   /** The program search path and Program Files folder the client search reads. */
   clientSearch: ClientEnvironment;
+  /** Whether a file exists on this machine: where the search path's first `ssh.exe` is told from. */
+  fileExists: (file: string) => boolean;
   spawner: ProcessSpawner;
   /** The window's client of the helpers, with the extension's waits. */
   helpers: ConnectionClientEnvironment['helper'];
@@ -442,6 +446,17 @@ export function wiringPortsOf(
       ptySetting: () => valueOf(settings, 'permitPtyAllocation'),
       mode: () => (terminalMode() ? 'terminal' : 'shared'),
       environment: machine.clientSearch,
+      fileExists: machine.fileExists,
+      windowsWarningSuppressed: () =>
+        switchOf(settings, 'suppressWindowsSshWarning'),
+      warnWindowsBundled: () => {
+        warnWindowsBundledClient({
+          notice: surfaces.notice,
+          writeUserSetting: surfaces.writeUserSetting,
+          translate: surfaces.translate,
+          logger,
+        });
+      },
       platform: machine.platform,
       homeFolder: machine.homeFolder,
       spawner: machine.spawner,
@@ -534,6 +549,9 @@ export function wiringPortsOf(
       onPrerequisitesMissing: () => {
         surfaces.hints.record(prerequisitesHint());
       },
+      onServerStartFailed: () => {
+        surfaces.hints.record(serverStartHint(surfaces.translate));
+      },
       onLocalDownloadFailed: value => {
         surfaces.hints.record(localDownloadHint(value, surfaces.translate));
       },
@@ -552,11 +570,13 @@ export function wiringPortsOf(
           ),
         );
       },
-      lockLoop: hostLockLoopOf(
-        machine.clock,
-        HOST_LOCK_ATTEMPTS,
-        HOST_LOCK_INTERVAL_MILLISECONDS,
-      ),
+      lockLoopFor: onWait =>
+        hostLockLoopOf(
+          machine.clock,
+          HOST_LOCK_ATTEMPTS,
+          HOST_LOCK_INTERVAL_MILLISECONDS,
+          onWait,
+        ),
       clientFolder: machine.folders.clientTemporary,
       archiveCache: {kind: 'none'},
       downloadBounds: CLIENT_DOWNLOAD_BOUNDS,

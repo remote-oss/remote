@@ -11,12 +11,7 @@ import {
   started,
 } from '../windows/attach-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {
-  openWindowNames,
-  variable,
-  waitFor,
-  windowNames,
-} from '../windows/harness.ts';
+import {openWindowNames, variable, waitFor} from '../windows/harness.ts';
 import {
   notificationCentre,
   pressEscape,
@@ -24,6 +19,7 @@ import {
   statusItem,
 } from '../windows/renderer.ts';
 import {
+  echoes,
   ensureListening,
   listenInTerminal,
   portsOf,
@@ -92,6 +88,22 @@ async function noticeShown(window: string, port: number): Promise<boolean> {
   );
 }
 
+/** Waits for the notice for `port` in `window`; the error that a timeout throws says what the notification centre held. */
+async function noticeWaited(window: string, port: number): Promise<void> {
+  try {
+    await waitFor(
+      `the notice for port ${String(port)}`,
+      () => noticeShown(window, port),
+      60_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the notification centre held ${JSON.stringify(await notificationCentre(window))}`,
+      {cause: caught},
+    );
+  }
+}
+
 /** The ports the status bar says are forwarded in `window`, once `ready` holds for them. */
 async function forwardedWhen(
   window: string,
@@ -134,7 +146,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     label: readonly unknown[],
     file: Readonly<Record<string, unknown>>,
   ): Promise<{window: string; containerId: string; imageFile: string}> {
-    const before = windowNames();
+    const open = openWindowNames();
     const containerId = await started(
       NAME,
       'ports',
@@ -157,7 +169,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     );
     mkdirSync(imageFolder(), {recursive: true});
     writeFileSync(imageFile, JSON.stringify(file));
-    const window = await attachedWindow(NAME, before);
+    const window = await attachedWindow(NAME, open);
     return {window, containerId, imageFile};
   }
 
@@ -208,11 +220,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       const rows = await rowsWhen(window, shown =>
         portsOf(shown).includes(String(port)),
       );
-      await waitFor(
-        `the notice for port ${String(port)}`,
-        () => noticeShown(window, port),
-        60_000,
-      );
+      await noticeWaited(window, port);
       deepStrictEqual(
         [
           attributes,
@@ -248,11 +256,17 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
           [String(ignored)]: {onAutoForward: 'ignore'},
         },
       });
-      for (const port of [silent, ignored, other]) {
+      // The third port starts listening once the first two have been seen: core decides what to show for the ports it
+      // detects together, and a notice for the unconfigured port that is detected with a silent one is not given.
+      for (const port of [ignored, silent]) {
         await ensureListening(containerId, port, () =>
           listenInTerminal(window, containerId, port),
         );
       }
+      await forwardedWhen(window, ports => ports.includes(String(silent)));
+      await ensureListening(containerId, other, () =>
+        listenInTerminal(window, containerId, other),
+      );
       await forwardedWhen(window, ports =>
         [silent, other].every(port => ports.includes(String(port))),
       );
@@ -260,11 +274,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       const rows = await rowsWhen(window, shown =>
         [silent, other].every(port => portsOf(shown).includes(String(port))),
       );
-      await waitFor(
-        `the notice for port ${String(other)}`,
-        () => noticeShown(window, other),
-        60_000,
-      );
+      await noticeWaited(window, other);
       await new Promise(resolve => setTimeout(resolve, 10_000));
       deepStrictEqual(
         [
@@ -283,6 +293,40 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
         ],
       );
     } finally {
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+    }
+  });
+
+  // Skipped: the attached families' registration (connect/register-connector.ts:464-470) never calls the
+  // forwarder, so an attach window forwards nothing its file declares, where the F-0602 spec forwards the
+  // file's forwardPorts on every attach; measured on #4343, carded as #4451. AC-34 stays todo.
+  it.skip('F-0602 AC-34 (c3829-localhost-forward): waits for #4451 (the attached registration never calls the forwarder, so an attach window forwards nothing its file declares): a forwardPorts entry that names localhost forwards its port to the local host’s localhost', async () => {
+    const open = openWindowNames();
+    // Core's own auto-forwarding would forward the listener by itself and hide the product's forward, so the row
+    // turns it off the way F-1101 AC-36 does: only the product's forward can answer (card #4343's mutation of this
+    // row stayed green until the row did this).
+    await setUserSetting('remote.autoForwardPorts', false);
+    try {
+      const {window, containerId} = await attachedWith([], {
+        forwardPorts: ['localhost:8123'],
+      });
+      await ensureListening(containerId, 8123, () =>
+        listenInTerminal(window, containerId, 8123),
+      );
+      await showPorts(window);
+      const rows = await rowsWhen(window, shown =>
+        portsOf(shown).includes('8123'),
+      );
+      deepStrictEqual(
+        {
+          view: portsOf(rows).includes('8123'),
+          hostAnswers: await echoes('localhost:8123'),
+        },
+        {view: true, hostAnswers: true},
+      );
+    } finally {
+      await setUserSetting('remote.autoForwardPorts', undefined);
       await closedWindowsBut(open);
       await removeGroup('ports');
     }
