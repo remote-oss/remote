@@ -45,6 +45,7 @@
     "connect-pickers": {"connect-pick.test.ts": 0.5},
     "containers-a": {
       "attach-command.test.ts": 1.7,
+      "attach-rows.test.ts": 0.2,
       "attach-container-apple.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
@@ -152,6 +153,7 @@
     },
     "containers-context": {
       "attach-connect.test.ts": 0.9,
+      "attach-views.test.ts": 19.4,
       "attach-files.test.ts": 5.4,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
