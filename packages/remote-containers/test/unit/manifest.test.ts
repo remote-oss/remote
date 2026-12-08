@@ -928,6 +928,30 @@ describe('the manifest', () => {
       ],
     );
   });
+  it('F-0104 AC-18 (card #4817): the log level is contributed as an application string of info, debug and trace, debug by default, with the spec’s English text', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, unknown>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        properties['dev.containers.logLevel'],
+        readJson('package.nls.json')['setting.LogLevel.description'],
+      ],
+      [
+        {
+          type: 'string',
+          default: 'debug',
+          enum: ['info', 'debug', 'trace'],
+          scope: 'application',
+          description: '%setting.LogLevel.description%',
+        },
+        'The log level for the extension.',
+      ],
+    );
+  });
+
   it('F-0411 3.2, F-0102 3.2: the two mount settings and the deprecated consistency key are contributed with their shapes, and nothing else', () => {
     const properties = (
       MANIFEST.contributes as {

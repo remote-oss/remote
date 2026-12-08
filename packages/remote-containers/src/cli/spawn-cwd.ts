@@ -13,6 +13,8 @@ export interface MovedSpawn {
   command: string;
   programArguments: string[];
   cwd: string | undefined;
+  /** Variables the moved spawn adds to its environment. */
+  environment?: Readonly<Record<string, string>>;
 }
 
 /** The marker the preload writes on stderr when it first moves a spawn (ADR-0010 rule 1). */
@@ -50,8 +52,8 @@ function runsCompose(spawned: MovedSpawn): boolean {
 
 /**
  * The spawn the CLI asked for, moved out of a working directory Win32 can't represent: on win32, a `cwd` with a segment
- * that ends in a dot or a space runs from `temporary`. A git call keeps the folder through `-C <folder>`, and a
- * relative Compose file becomes absolute against the folder. Any other spawn, and every spawn off win32, is unchanged.
+ * that ends in a dot or a space runs from `temporary`. A git call finds no repository there (its search ends at
+ * `temporary`, by `GIT_CEILING_DIRECTORIES`), and a relative Compose file becomes absolute against the folder. Any other spawn, and every spawn off win32, is unchanged.
  */
 export function movedSpawn(
   spawned: MovedSpawn,
@@ -67,10 +69,12 @@ export function movedSpawn(
     programOf(spawned.command) === 'git' &&
     !spawned.programArguments.includes('-C')
   ) {
+    // Git trims a dot that ends the folder too, whatever the form of `-C`, and could answer for a sibling folder: the call
+    // runs from the temporary folder, where the ceiling ends its search, so it finds no repository and never another.
     return {
       ...spawned,
-      programArguments: ['-C', folder, ...spawned.programArguments],
       cwd: directory.cwd,
+      environment: {GIT_CEILING_DIRECTORIES: path.win32.dirname(temporary)},
     };
   }
   if (runsCompose(spawned)) {

@@ -891,6 +891,17 @@
           "ignoreSync": true,
           "description": "%setting.MountWaylandSocket.description%"
         },
+        "dev.containers.logLevel": {
+          "type": "string",
+          "default": "debug",
+          "enum": [
+            "info",
+            "debug",
+            "trace"
+          ],
+          "scope": "application",
+          "description": "%setting.LogLevel.description%"
+        },
         "dev.containers.defaultExtensions": {
           "type": "array",
           "default": [],
