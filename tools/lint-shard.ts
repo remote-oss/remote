@@ -4,8 +4,9 @@
  *     node tools/lint-shard.ts --shard <index>/<count>
  *
  * The files are the ones `eslint .` lints: each JavaScript and TypeScript file under the repository that the
- * configuration does not ignore, sorted, and every count-th of them from the index-th (coverage.ts's shardOf), so the
- * shards together lint each file once, with the same configuration and its typed rules. It prints eslint's report and
+ * configuration does not ignore, written with `/` on every platform, sorted, and every count-th of them from the
+ * index-th (coverage.ts's shardOf), so the shards together lint each file once, with the same configuration and its
+ * typed rules, and a shard holds the same files on Windows as on Linux (#4778). It prints eslint's report and
  * exits as eslint does: 1 when a file has an error.
  */
 
@@ -21,11 +22,14 @@ const LINTED = /\.(?:[cm]?[jt]s|tsx)$/;
 /** The folders the walk skips: what the configuration ignores anyway, or git's own. */
 const SKIPPED = new Set(['node_modules', '.git', '.vscode-test', '.tsc']);
 
-/** The JavaScript and TypeScript files in `folder` of `root` and below it, dot files included, but for SKIPPED. */
+/**
+ * The JavaScript and TypeScript files in `folder` of `root` and below it, dot files included, but for SKIPPED, each
+ * relative to `root` and written with `/`.
+ */
 function candidatesIn(root: string, folder: string): string[] {
   return readdirSync(path.join(root, folder), {withFileTypes: true}).flatMap(
     entry => {
-      const relative = path.join(folder, entry.name);
+      const relative = path.posix.join(folder, entry.name);
       if (entry.isDirectory()) {
         return SKIPPED.has(entry.name) ? [] : candidatesIn(root, relative);
       }
@@ -34,7 +38,7 @@ function candidatesIn(root: string, folder: string): string[] {
   );
 }
 
-/** The files under `root` that `eslint` would lint, relative to `root`, sorted. */
+/** The files under `root` that `eslint` would lint, relative to `root` and written with `/`, sorted. */
 export async function lintedFiles(
   root: string,
   eslint: ESLint,
