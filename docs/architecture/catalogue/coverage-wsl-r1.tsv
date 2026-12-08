@@ -10,7 +10,7 @@ F-6001.AC-8	todo
 F-6001.AC-9	core	core: the trust dialog a terminal launch in an untrusted folder raises
 F-6001.AC-10	core	core: the trust dialog's Trust Folder & Continue ending Restricted Mode without a reload
 F-6001.AC-11	core	core: the terminal process failure notification when the trust dialog is cancelled
-F-6001.AC-12	todo	
+F-6001.AC-12	acceptance	
 F-6001.AC-13	acceptance	
 F-6001.AC-14	acceptance	
 F-6001.AC-15	todo	

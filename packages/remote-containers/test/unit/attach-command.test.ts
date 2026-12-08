@@ -169,7 +169,7 @@ describe('the running containers of the attach picker (card containers-162, brie
       ],
     );
   });
-  it('F-0903 AC-19 (c165-source): a container by its id is its image, name and state as an attach needs them, and one that inspect does not find is none', async () => {
+  it('F-0903 AC-19 (c165-source-part): a container by its id is its image, name and state as an attach needs them, and one that inspect does not find is none', async () => {
     const found = engineOf(
       [],
       [inspected('web', 'nginx:1', fullId('1'), 'exited')],
@@ -597,7 +597,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     );
   });
 
-  it('F-0902 AC-7, AC-33, AC-46 (c165-row): attaching from a row shows the warning and the checks first, starts a container that is not running, and opens its window in the window asked', async () => {
+  it('F-0902 AC-7, AC-33, AC-46 (c165-row-part): attaching from a row shows the warning and the checks first, starts a container that is not running, and opens its window in the window asked', async () => {
     const stopped = sceneOf([NGINX]);
     const started: string[] = [];
     const ports = {
@@ -637,7 +637,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     );
   });
 
-  it('F-0902 AC-7, F-0601 PRE-1 (c165-source-stops): a warning that is not accepted, a check that stops, and a container that cannot be started each end the attach from a source before any window opens', async () => {
+  it('F-0902 AC-7, F-0601 PRE-1 (c165-source-stops-part): a warning that is not accepted, a check that stops, and a container that cannot be started each end the attach from a source before any window opens', async () => {
     const refused = sceneOf([NGINX]);
     refused.warning = false;
     const stopped = sceneOf([NGINX]);
@@ -671,7 +671,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       ],
     );
   });
-  it('F-0902 AC-7 (c165-no-engine): a running container is not attached to when no engine is held, after the warning and the checks', async () => {
+  it('F-0902 AC-7 (c165-no-engine-part): a running container is not attached to when no engine is held, after the warning and the checks', async () => {
     const scene = sceneOf([NGINX]);
     scene.engine = undefined;
     await attachToContainerRow(
@@ -681,7 +681,7 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     );
     deepStrictEqual([scene.events, scene.windows], [['warning', 'checks'], []]);
   });
-  it('F-0901 AC-13, F-0902 AC-8 (c165-folder): a folder of the history is opened as given, whatever folder the attach configuration names', async () => {
+  it('F-0901 AC-13, F-0902 AC-8 (c165-folder-part): a folder of the history is opened as given, whatever folder the attach configuration names', async () => {
     const scene = sceneOf([NGINX]);
     scene.files['/s/names/web.json'] = '{"workspaceFolder": "/configured"}';
     await attachToContainerRow(

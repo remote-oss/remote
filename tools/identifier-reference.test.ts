@@ -26,6 +26,21 @@ function asArrays(reference: ReferenceIdentifiers): Record<string, string[]> {
   return listed;
 }
 
+/** The files the reports name, relative to the root, in the platform's form. */
+const CATALOGUE_FILE = path.join(
+  'docs',
+  'architecture',
+  'catalogue',
+  'remote-x-01.json',
+);
+const INVENTORY_FILE = path.join(
+  'packages',
+  'remote-x',
+  'test',
+  'fixtures',
+  'identity-inventory.json',
+);
+
 describe('identifier-reference', () => {
   let workspace: TemporaryWorkspace;
 
@@ -126,24 +141,21 @@ describe('identifier-reference', () => {
     it('names the file of a catalogue that is not a card array', () => {
       writeCatalogue('remote-x', '01', {id: 'F-0001'});
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          'docs/architecture/catalogue/remote-x-01.json: the catalogue must list its cards as an array',
+        message: `${CATALOGUE_FILE}: the catalogue must list its cards as an array`,
       });
     });
 
     it('names the file of a card that is not an object', () => {
       writeCatalogue('remote-x', '01', ['a card']);
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          'docs/architecture/catalogue/remote-x-01.json: a catalogue card must be an object',
+        message: `${CATALOGUE_FILE}: a catalogue card must be an object`,
       });
     });
 
     it('names the file of surfaces that are not an object', () => {
       writeCatalogue('remote-x', '01', [{surfaces: ['remote-x.open']}]);
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          "docs/architecture/catalogue/remote-x-01.json: a card's surfaces must be an object",
+        message: `${CATALOGUE_FILE}: a card's surfaces must be an object`,
       });
     });
 
@@ -152,16 +164,14 @@ describe('identifier-reference', () => {
         {surfaces: {commands: 'remote-x.open'}},
       ]);
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          "docs/architecture/catalogue/remote-x-01.json: a card's commands surfaces must be an array of ids",
+        message: `${CATALOGUE_FILE}: a card's commands surfaces must be an array of ids`,
       });
     });
 
     it('names the file of an id that is not a string', () => {
       writeCatalogue('remote-x', '01', [{surfaces: {commands: [42]}}]);
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          "docs/architecture/catalogue/remote-x-01.json: a card's commands surfaces must be an array of ids",
+        message: `${CATALOGUE_FILE}: a card's commands surfaces must be an array of ids`,
       });
     });
 
@@ -169,7 +179,7 @@ describe('identifier-reference', () => {
       workspace.write('docs/architecture/catalogue/remote-x-01.json', '{');
       throws(
         () => referenceIdentifiers(workspace.root, 'remote-x'),
-        /docs\/architecture\/catalogue\/remote-x-01\.json: /,
+        (error: Error) => error.message.startsWith(`${CATALOGUE_FILE}: `),
       );
     });
   });
@@ -213,32 +223,28 @@ describe('identifier-reference', () => {
     it('names the file of an inventory that is not an object', () => {
       writeInventory('remote-x', []);
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          'packages/remote-x/test/fixtures/identity-inventory.json: the inventory must be an object',
+        message: `${INVENTORY_FILE}: the inventory must be an object`,
       });
     });
 
     it('names the file of commands that are not an array', () => {
       writeInventory('remote-x', {commands: 'remote-x.open'});
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          "packages/remote-x/test/fixtures/identity-inventory.json: the inventory's commands must be an array",
+        message: `${INVENTORY_FILE}: the inventory's commands must be an array`,
       });
     });
 
     it('names the file of a command entry without its id', () => {
       writeInventory('remote-x', {commands: [{title: 'Open'}]});
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          'packages/remote-x/test/fixtures/identity-inventory.json: an inventory commands entry must name its id',
+        message: `${INVENTORY_FILE}: an inventory commands entry must name its id`,
       });
     });
 
     it('names the file of a setting entry without its key', () => {
       writeInventory('remote-x', {settings: [{type: 'boolean'}]});
       throws(() => referenceIdentifiers(workspace.root, 'remote-x'), {
-        message:
-          'packages/remote-x/test/fixtures/identity-inventory.json: an inventory settings entry must name its key',
+        message: `${INVENTORY_FILE}: an inventory settings entry must name its key`,
       });
     });
 
@@ -249,7 +255,7 @@ describe('identifier-reference', () => {
       );
       throws(
         () => referenceIdentifiers(workspace.root, 'remote-x'),
-        /packages\/remote-x\/test\/fixtures\/identity-inventory\.json: /,
+        (error: Error) => error.message.startsWith(`${INVENTORY_FILE}: `),
       );
     });
   });
