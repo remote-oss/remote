@@ -640,7 +640,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       );
       return {
         folder,
-        tag: `${each.prefix}${digestOf(folder)}`,
+        imageTag: `${each.prefix}${digestOf(folder)}`,
         unbuildable: windows && each.folder === 'f412end.',
       };
     });
@@ -669,13 +669,15 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       );
       deepStrictEqual(
         {
-          built: made.map(each => repositories.includes(each.tag)),
+          built: made.map(each => repositories.includes(each.imageTag)),
           runs,
           refused,
         },
         {
           built: made.map(each => !each.unbuildable),
-          runs: made.map(each => (each.unbuildable ? undefined : each.tag)),
+          runs: made.map(each =>
+            each.unbuildable ? undefined : each.imageTag,
+          ),
           refused: windows
             ? {
                 dialog: recoveryDialog(S034),
