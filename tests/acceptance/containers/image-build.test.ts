@@ -736,6 +736,25 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
   }
 
   /**
+   * The cache-import steps BuildKit wrote, one entry for each step in the order first seen. A step spanning a progress
+   * tick is written twice, in progress and then with its `done`, and a loaded machine writes the whole import again: the
+   * entry has `done` when the step's done form was written, whatever else was.
+   */
+  function importSteps(lines: readonly string[]): string[] {
+    const steps = new Map<string, boolean>();
+    for (const line of lines.filter(each =>
+      /importing cache manifest from|inferred cache manifest type/.test(each),
+    )) {
+      const step = line
+        .replace(/^#\d+ /, '')
+        .replace(/:\d+\//, ':<port>/')
+        .replace(/ done$/, '');
+      steps.set(step, (steps.get(step) ?? false) || line.endsWith(' done'));
+    }
+    return [...steps].map(([step, done]) => (done ? `${step} done` : step));
+  }
+
+  /**
    * Connects a dev container whose build names `imageTag` in `cacheFrom`, and gives what the log held while it built:
    * the cache-import lines BuildKit wrote, the lines about the cache that say it failed, and the folder's containers.
    */
@@ -758,20 +777,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const containers = (await devContainersOf(folder)).length;
       await closeWindow(name);
       return {
-        // The log can hold the import more than once when the machine is loaded: each distinct line counts.
-        imported: [
-          ...new Set(
-            lines
-              .filter(line =>
-                /importing cache manifest from|inferred cache manifest type/.test(
-                  line,
-                ),
-              )
-              .map(line =>
-                line.replace(/^#\d+ /, '').replace(/:\d+\//, ':<port>/'),
-              ),
-          ),
-        ],
+        imported: importSteps(lines),
         failed: lines.filter(
           line => /cache/i.test(line) && /fail|error/i.test(line),
         ),

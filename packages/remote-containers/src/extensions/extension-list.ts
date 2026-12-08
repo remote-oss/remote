@@ -29,15 +29,9 @@ export function configurationEntries(
   );
 }
 
-/**
- * The entries of the user's setting: the new key's value when the user set it at all, even to an empty list, else the
- * deprecated key's. Each is the key's user value, `undefined` when unset.
- */
-export function settingEntries(
-  primary: unknown,
-  deprecated: unknown,
-): string[] {
-  return stringsOf(primary === undefined ? deprecated : primary);
+/** The entries of the setting's effective value (the new key's, even an empty list, else the deprecated key's). */
+export function settingEntries(effective: unknown): string[] {
+  return stringsOf(effective);
 }
 
 /** The id of an entry: the text after a leading `-` and before the first `@`. */

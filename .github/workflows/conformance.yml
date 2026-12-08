@@ -132,6 +132,9 @@ jobs:
       # the stand-in host of the editor's server (tools/conformance-server.ts): the port the package's identity file names
       # in its server download setting, below the slots' client ports (30000 and up) and the kernel's ephemeral range
       CONFORMANCE_SERVER_PORT: '28473'
+      # the size of the windows the suite's Linux cases were recorded in (#4630): every case's editor opens at it, where
+      # a window with no folder would open at the editor's own 1200x800 and fold the panel's tabs into a menu
+      ENCODE_WINDOW_SIZE: '1440x900'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -282,9 +285,22 @@ jobs:
       # by a stand-in host that answers their paths only: any other commit, platform or path gets 404, and the host never
       # fetches (tools/conformance-server.ts). The package's identity file points its server download setting at it.
       # A case's SSH target reaches the host at the runner's own address on the targets' network (--targets).
+      # The archives are cached under their pins: the key is the pinned commit and each archive's sha256 (cache-key), so a
+      # new pin is a new key. fetch keeps a restored archive only when it matches its pin, and serve refuses one that does
+      # not, so a restored archive is checked as a fetched one is. The first shard whose host serves saves them at once,
+      # whatever its cases do later; a run of this branch after it, or a rerun of a shard, restores them. A download the
+      # update service drops is tried again (FETCH_TRIES, #4641).
+      - name: The cache key of the editor's server archives
+        id: server-key
+        run: echo "key=$(node tools/conformance-server.ts cache-key)" >> "$GITHUB_OUTPUT"
+      - id: server-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .conformance-server
+          key: ${{ steps.server-key.outputs.key }}
       - name: The editor's server, from a stand-in host on this runner
         run: |
-          folder="$CONFORMANCE_WORK/server"
+          folder="$GITHUB_WORKSPACE/.conformance-server"
           # Node gives each address of a dual-stack name 250 ms before it drops it for the next; where IPv6 is unreachable, an
           # IPv4 connect slower than that failed the fetch (connect ETIMEDOUT). The attempt gets 10 s here.
           node --network-family-autoselection-attempt-timeout=10000 tools/conformance-server.ts fetch "$folder"
@@ -299,6 +315,11 @@ jobs:
           grep -q '^serving ' "$RUNNER_TEMP/server-host.out"
         env:
           SYSTEMS: ${{ steps.targets.outputs.systems }}
+      - if: steps.server-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .conformance-server
+          key: ${{ steps.server-key.outputs.key }}
       # The stand-in host's server comes under the server licence terms, so a fresh profile asks for their acceptance on
       # its first connect. The package's identity file names ENCODE_GLOBAL_STATE: the entry this commit's own store
       # records on "Accept and Continue" for the editor's product.json, which the runner puts in each slot's profile
@@ -310,6 +331,23 @@ jobs:
           node tools/conformance-licence.ts "$editor/resources/app/product.json" > "$file"
           cat "$file"
           echo "ENCODE_GLOBAL_STATE=$file" >> "$GITHUB_ENV"
+      # The suite was recorded with OpenSSH 10.2p1's client, and the Ubuntu image has 9.6p1; some recorded outcomes turn on
+      # the client's version. tools/install-openssh-replay builds the recorded release from its tarball, checked against
+      # its pinned sha256, into a folder named by its version and digest, which is cached; where the runner's own client
+      # is that release already, it names the runner's own. The replay step puts the folder first on its PATH.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/remote-oss
+          key: openssh-replay-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/install-openssh-replay') }}
+      - name: The OpenSSH client the suite was recorded with
+        run: |
+          # the build's compiler and headers, on an Ubuntu runner whose image lacks them
+          if ! command -v dnf >/dev/null && ! dpkg -s build-essential libssl-dev libkrb5-dev >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential libssl-dev libkrb5-dev
+          fi
+          bin=$(tools/install-openssh-replay)
+          echo "OPENSSH_REPLAY_BIN=$bin" >> "$GITHUB_ENV"
       - name: Replay this shard's cases
         run: |
           vsix=$(realpath vsix/*.vsix)
@@ -329,6 +367,9 @@ jobs:
           for feature in $FEATURES; do args="$args --feature $feature"; done
           for id in $IDS; do args="$args --case $id"; done
           display() { if command -v xvfb-run >/dev/null; then xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' "$@"; else DISPLAY=${DISPLAY:-:99} "$@"; fi; }
+          # the recorded OpenSSH client ahead of the runner's own, for the editor's windows and the runner alike; where the
+          # runner's own is that release, the PATH stays as it is
+          [ "$OPENSSH_REPLAY_BIN" = "$(dirname "$(command -v ssh)")" ] || export PATH="$OPENSSH_REPLAY_BIN:$PATH"
           # shellcheck disable=SC2086 # args is a list of options
           ENCODE_EXTENSION="$vsix" display tests/conformance/runner/bin/conformance run $args --slots "$ENCODE_SLOTS" || rc=$?
           echo "rc=${rc:-0}" >> "$GITHUB_ENV"
