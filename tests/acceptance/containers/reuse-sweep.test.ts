@@ -65,14 +65,11 @@ import {
   eventually,
   noDaemonDocker,
 } from './resolve-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */
 const S034 = 'An error occurred setting up the container.';
-const RECOVERY_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
+const RECOVERY_BUTTONS = recoveryButtons();
 
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;

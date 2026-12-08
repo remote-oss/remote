@@ -21,6 +21,7 @@ import {
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -266,7 +267,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         containers: 0,
         message: '',
         details: 'An error occurred setting up the container.',
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: recoveryButtons(),
       });
     } finally {
       await removeContainers(folder);

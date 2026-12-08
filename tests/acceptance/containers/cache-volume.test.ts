@@ -56,6 +56,7 @@ import {
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -734,10 +735,7 @@ async function damagedCacheConnect(
           later: await stateOf(containerId),
         },
         {
-          dialog: [
-            S034,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          dialog: [S034, recoveryButtons()],
           serverStarted: false,
           archiveRemoved: true,
           status: 'running',
@@ -933,10 +931,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
             reserved('mounts', '/vscode/data'),
             reserved('mounts', '/vscode/data'),
           ],
-          offered: [
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          offered: [recoveryButtons(), recoveryButtons()],
           containers: [[], []],
           volumes: [false, false],
           remote: null,
@@ -1756,10 +1751,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         {
           keptAtFirstFailure: true,
           requestedFromCache: true,
-          dialog: [
-            S034,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          dialog: [S034, recoveryButtons()],
           withinThirtySeconds: true,
           goneAtDialog: true,
           statusAtFailure: 'running',

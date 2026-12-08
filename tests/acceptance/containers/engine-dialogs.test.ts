@@ -64,6 +64,7 @@ import {
   standaloneLines,
 } from '../windows/compose-support.ts';
 import {dockerObjects} from './resolve-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** Whether the run's host can start a shell script as `dev.containers.dockerPath`. */
 const RUNS_SCRIPTS = process.platform !== 'win32';
@@ -125,11 +126,7 @@ const OLD_ENGINE: DialogFacts = {
 };
 
 /** The buttons of F-0202's dialog in the window that reloaded for a failed second check, and its message (none). */
-const SECOND_CHECK_BUTTONS = coreButtons([
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-]);
+const SECOND_CHECK_BUTTONS = recoveryButtons();
 
 /** Writes the program `name` of the run, a shell script of `lines`, and gives its path. */
 function scriptOf(name: string, lines: readonly string[]): string {

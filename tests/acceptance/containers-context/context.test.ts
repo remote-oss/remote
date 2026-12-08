@@ -21,6 +21,7 @@ import {
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -110,7 +111,7 @@ describe('F-0502 a window whose Docker context was deleted (card containers-43)'
           dialogs: [1, 2, 3].map(() => [
             '',
             'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.',
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+            recoveryButtons(),
           ]),
           primary: 'Retry',
           entryLabel: `${folder} @ ${CONTEXT} [Dev Container]`,

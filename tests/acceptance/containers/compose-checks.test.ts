@@ -34,6 +34,7 @@ import {
   removeComposeContainers,
 } from '../windows/compose-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
 const GENERIC_DIALOG = 'An error occurred setting up the container.';
@@ -266,7 +267,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
         cases.map(([label]) => [
           label,
           {text: GENERIC_DIALOG, messageLine: false},
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          recoveryButtons(),
           [],
         ]),
         [],
