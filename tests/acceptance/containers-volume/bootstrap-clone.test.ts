@@ -1,7 +1,6 @@
 /**
  * @fileoverview F-0704, the bootstrap container of a clone into a volume, on a Linux engine (card #4185, part C of
- * #4182): the rows read the Linux button order and the daemon host's `/tmp`, so they run on Linux only; the platforms'
- * forms are part D's. The fixture images derive from the built-in bootstrap image and the repositories are served from
+ * #4182): the rows read the daemon host's `/tmp`, so they run on Linux only; the platforms' forms are part D's. The fixture images derive from the built-in bootstrap image and the repositories are served from
  * a container of the run, so nothing is pulled from a registry.
  */
 
