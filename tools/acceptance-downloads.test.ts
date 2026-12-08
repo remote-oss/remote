@@ -1586,7 +1586,7 @@ async function servedCliOf(
             },
             archivesFolder,
           },
-      process.platform,
+      'linux',
       true,
     );
     const port = Number(
@@ -1659,6 +1659,9 @@ describe('the download host in the run', () => {
         runFolder,
         'arm64',
         archives,
+        undefined,
+        undefined,
+        'linux',
       );
       await without.stop();
       const withoutAsked = [...asked];
@@ -1672,7 +1675,7 @@ describe('the download host in the run', () => {
         archives,
         undefined,
         undefined,
-        process.platform,
+        'linux',
         false,
         true,
       );
@@ -1719,6 +1722,7 @@ describe('the download host in the run', () => {
             return Promise.resolve(Buffer.from('cli'));
           },
         },
+        'linux',
       );
       const port = Number(
         /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
@@ -1744,6 +1748,9 @@ describe('the download host in the run', () => {
         runFolder,
         'arm64',
         pinned,
+        undefined,
+        undefined,
+        'linux',
       );
       await plain.stop();
       deepStrictEqual(
@@ -1964,6 +1971,9 @@ describe('the download host in the run', () => {
           'alpine-arm64': createHash('sha256').update('cached').digest('hex'),
           'linux-arm64': createHash('sha256').update('glibc').digest('hex'),
         },
+        undefined,
+        undefined,
+        'linux',
       );
       const port = Number(
         /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
@@ -2050,6 +2060,8 @@ describe('the download host in the run', () => {
         'arm64',
         pinned,
         release,
+        undefined,
+        'linux',
       );
       const port = Number(
         /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
@@ -2069,6 +2081,9 @@ describe('the download host in the run', () => {
         runFolder,
         'arm64',
         pinned,
+        undefined,
+        undefined,
+        'linux',
       );
       const plainVariables = Object.keys(plain.variables);
       await plain.stop();
@@ -2408,14 +2423,19 @@ describe('the update service pin on the harness host (card tooling-99)', () => {
     return spawnSync('sh', ['-c', script]).status;
   }
 
+  /** `file` as the shell reads a path: with `/`, which a backslash of the platform's form is not. */
+  function forShell(file: string): string {
+    return file.split(path.sep).join('/');
+  }
+
   it('unpinning drops the service’s own line in place and keeps the others, and pinning puts it back', () => {
     const {file, remove} = hostsFile(HOSTS);
     try {
       const inode = statSync(file).ino;
-      const unpinned = shell(updateServicePinCommand(false, file));
+      const unpinned = shell(updateServicePinCommand(false, forShell(file)));
       const afterUnpin = readFileSync(file, 'utf8');
       const kept = readFileSync(`${file}.update-service`, 'utf8');
-      const pinned = shell(updateServicePinCommand(true, file));
+      const pinned = shell(updateServicePinCommand(true, forShell(file)));
       deepStrictEqual(
         [
           unpinned,
@@ -2455,7 +2475,7 @@ describe('the update service pin on the harness host (card tooling-99)', () => {
     try {
       deepStrictEqual(
         [
-          shell(updateServicePinCommand(false, file)) !== 0,
+          shell(updateServicePinCommand(false, forShell(file))) !== 0,
           readFileSync(file, 'utf8'),
         ],
         [true, '127.0.0.1\tlocalhost\n'],
