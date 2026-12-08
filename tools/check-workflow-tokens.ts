@@ -6,10 +6,13 @@
  * someone with write access pushed. A job whose token may write runs only on `push`, `schedule`, `workflow_dispatch`,
  * or `pull_request` behind the guard that skips a fork's pull request. A job whose `if:` pins it to one event
  * (`github.event_name == 'schedule'`, the whole condition or an operand of its top-level `&&`) runs on that event
- * alone, so only that one is checked: the nightly judge in ci.yml writes on the schedule only (#4706). Every other
- * event, `pull_request_target`,
- * `workflow_run`, `issue_comment` and `issues` among them, fails the check, and so does a workflow that leaves its
- * token to the repository's default.
+ * alone, so only that one is checked: the nightly judge in ci.yml writes on the schedule only (#4706). A job whose
+ * token may write runs on `workflow_run` only behind the guard that skips a run of another repository's code: GitHub
+ * starts it when a run of the workflow it names ends, a fork's pull request's among them, and the branch filter reads
+ * the name of the head's branch, which a fork chooses. The guard is the whole condition or an operand of the top-level
+ * `&&`, alone or as the other side of `github.event_name != 'workflow_run' || …`, so the job's other events pass it
+ * (#4883). Every other event, `pull_request_target`, `issue_comment` and `issues` among them, fails the check, and so
+ * does a workflow that leaves its token to the repository's default.
  *
  * Each confined secret reaches one kind of step only, which holds it in its own `env`: the secret that reads the CLI
  * archives' repository reaches the step that fetches them, the Open VSX token reaches the steps that run `ovsx`, and
@@ -37,7 +40,9 @@
  * Every file a job that publishes, holds `id-token` or reads the secret loads has a code owner in `.github/CODEOWNERS`
  * (ADR-0017, decision 9), so the ruleset on main asks one to review a change to any of them: its workflow, the local
  * actions and workflows it uses, each path its checkouts name, and the scripts it starts with node with the local
- * modules they import. Such a job checks out only the paths it names.
+ * modules they import. Such a job checks out only the paths it names. The job that decides what prerelease.yml
+ * publishes, `plan`, holds no credential and checks out the whole repository, but the scripts it starts and the modules
+ * they import have a code owner too, and the workflow keeps that job (ADR-0017, decision 2; #4883).
  */
 
 import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs';
@@ -61,6 +66,13 @@ const WRITE_EVENTS = new Set([
 /** The guard that skips a fork's pull request, as the workflows write it. */
 const FORK_GUARD =
   'github.event.pull_request.head.repo.full_name == github.repository';
+
+/** The guard that skips a run of a workflow that ended unless it ran this repository's own code, as the workflows write it. */
+const WORKFLOW_RUN_GUARD =
+  'github.event.workflow_run.head_repository.full_name == github.repository';
+
+/** The test that lets a job's other events past its guard on a run of a workflow that ended. */
+const NOT_WORKFLOW_RUN = "github.event_name != 'workflow_run'";
 
 /** A workflow's or a job's `permissions`: `read-all`, `write-all`, or a scope per permission. */
 type Permissions = string | Readonly<Record<string, string>> | undefined;
@@ -589,6 +601,11 @@ export function publicationProblems(
   return problems;
 }
 
+/** The job that decides what a workflow's publishing jobs publish, by the workflow: what it loads has a code owner too. */
+const DECIDING_JOBS: ReadonlyMap<string, string> = new Map([
+  [PRERELEASE_WORKFLOW, 'plan'],
+]);
+
 /** Where the code owners are named (ADR-0017, decision 9). */
 const CODE_OWNERS = '.github/CODEOWNERS';
 
@@ -697,7 +714,8 @@ function scriptClosure(
  * load: a job that publishes, holds `id-token` or reads the Open VSX token checks out only the paths it names, and every
  * file it loads has a code owner, so the ruleset on main asks one to review a change to any of them. A job loads its
  * workflow, the local actions and workflows it uses, each path its checkouts name (each file within a folder), and the
- * scripts it starts with node with the local modules they import.
+ * scripts it starts with node with the local modules they import. The workflow's deciding job may check out the whole
+ * repository, and every other file it loads has a code owner.
  */
 export function codeOwnerProblems(
   root: string,
@@ -714,14 +732,15 @@ export function codeOwnerProblems(
       reach.commands.some(command => PUBLISHING_COMMAND.test(command)) ||
       holdsIdToken(definition.permissions) ||
       READS_OPEN_VSX_TOKEN.test(JSON.stringify(definition));
-    if (!credentialed) {
+    if (!credentialed && DECIDING_JOBS.get(file) !== name) {
       return [];
     }
     const seen = new Set<string>();
+    const checkouts = credentialed ? reach.checkouts : [];
     const loaded = new Set([
       file,
       ...reach.files,
-      ...reach.checkouts.flatMap(paths =>
+      ...checkouts.flatMap(paths =>
         (paths ?? []).flatMap(entry => filesAt(root, entry)),
       ),
       ...reach.commands.flatMap(command =>
@@ -731,7 +750,7 @@ export function codeOwnerProblems(
       ),
     ]);
     return [
-      ...(reach.checkouts.includes(undefined)
+      ...(checkouts.includes(undefined)
         ? [
             `${file}: job ${name} checks out the whole repository, which no code owner can cover; name its paths`,
           ]
@@ -745,6 +764,17 @@ export function codeOwnerProblems(
         ),
     ];
   });
+}
+
+/** What is wrong with the workflow `file` whose text is `text` in its deciding job, if it has one: that the job is gone. */
+export function decidingJobProblems(file: string, text: string): string[] {
+  const deciding = DECIDING_JOBS.get(file);
+  const workflow = (parseYaml(text) ?? {}) as {jobs?: object};
+  return deciding === undefined || Object.hasOwn(workflow.jobs ?? {}, deciding)
+    ? []
+    : [
+        `${file}: has no job ${deciding}, which decides what its publishing jobs publish, so no check reads what that job loads`,
+      ];
 }
 
 /** What is wrong with the composite action `file` whose text is `text`: any read of the Open VSX token. */
@@ -770,6 +800,39 @@ function eventsOf(on: unknown): string[] {
   return typeof on === 'object' && on !== null ? Object.keys(on) : [];
 }
 
+/** The depth of the parentheses at each character of `text`, the parenthesis there counted. */
+function depthsOf(text: string): number[] {
+  let depth = 0;
+  return text.split('').map(character => {
+    depth += character === '(' ? 1 : character === ')' ? -1 : 0;
+    return depth;
+  });
+}
+
+/** The operands of the top-level `operator` of `text`, each trimmed: `text` alone when it has none. */
+function operandsOf(text: string, operator: '&&' | '||'): string[] {
+  const depths = depthsOf(text);
+  const operands: string[] = [];
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (depths[index] === 0 && text.startsWith(operator, index)) {
+      operands.push(text.slice(start, index).trim());
+      start = index + operator.length;
+      index += operator.length - 1;
+    }
+  }
+  operands.push(text.slice(start).trim());
+  return operands;
+}
+
+/** `operand` without the parentheses around the whole of it, as many pairs as it has. */
+function unwrapped(operand: string): string {
+  return operand.startsWith('(') &&
+    depthsOf(operand).indexOf(0) === operand.length - 1
+    ? unwrapped(operand.slice(1, -1).trim())
+    : operand;
+}
+
 /**
  * The operands of the top-level `&&` of an expression, each trimmed, with `${{ }}` around the whole taken off; none
  * when the expression has a top-level `||`, since `||` binds looser and its other side would run the job alone.
@@ -779,32 +842,35 @@ function conjunctsOf(expression: string): string[] | undefined {
     .trim()
     .replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
     .trim();
-  const operands: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
-    depth += character === '(' ? 1 : character === ')' ? -1 : 0;
-    if (depth === 0 && text.startsWith('||', index)) {
-      return undefined;
-    }
-    if (depth === 0 && text.startsWith('&&', index)) {
-      operands.push(text.slice(start, index).trim());
-      start = index + 2;
-      index += 1;
-    }
-  }
-  operands.push(text.slice(start).trim());
-  return operands;
+  return operandsOf(text, '||').length > 1 ? undefined : operandsOf(text, '&&');
 }
 
 /** Whether a job's `if` holds the fork guard as the whole condition or as one operand of its top-level `&&`. */
 function forkGuarded(condition: unknown): boolean {
   const operands =
     typeof condition === 'string' ? conjunctsOf(condition) : undefined;
-  return (operands ?? []).some(
-    operand => operand === FORK_GUARD || operand === `(${FORK_GUARD})`,
-  );
+  return (operands ?? []).some(operand => unwrapped(operand) === FORK_GUARD);
+}
+
+/**
+ * Whether a job's `if` holds the guard on a run of a workflow that ended, in one operand of its top-level `&&` or as
+ * the whole: the guard, or `github.event_name != 'workflow_run' || …` whose other side holds the guard as the whole or
+ * as one operand of its own top-level `&&`.
+ */
+function workflowRunGuarded(condition: unknown): boolean {
+  const operands =
+    typeof condition === 'string' ? conjunctsOf(condition) : undefined;
+  return (operands ?? []).some(operand => {
+    const sides = operandsOf(unwrapped(operand), '||');
+    const opened = sides.length === 1 || sides[0] === NOT_WORKFLOW_RUN;
+    return (
+      sides.length <= 2 &&
+      opened &&
+      (conjunctsOf(unwrapped(String(sides.at(-1)))) ?? []).some(
+        conjunct => unwrapped(conjunct) === WORKFLOW_RUN_GUARD,
+      )
+    );
+  });
 }
 
 /** The events of `events` a job runs on: the one its `if` pins as the whole condition or an operand of its top-level `&&`, else all. */
@@ -843,7 +909,11 @@ export function workflowTokenProblems(file: string, text: string): string[] {
     }
     const jobEvents = jobEventsOf(events, definition.if);
     for (const event of jobEvents) {
-      if (!WRITE_EVENTS.has(event)) {
+      if (event === 'workflow_run' && !workflowRunGuarded(definition.if)) {
+        problems.push(
+          `${file}: job ${name} holds a write permission on workflow_run without the guard that skips a run of another repository's code`,
+        );
+      } else if (event !== 'workflow_run' && !WRITE_EVENTS.has(event)) {
         problems.push(
           `${file}: job ${name} holds a write permission and runs on ${event}, which someone without write access can start`,
         );
@@ -878,6 +948,7 @@ export function workflowsTokenProblems(root: string): string[] {
         ...unpinnedUseProblems(file, text),
         ...publicationProblems(root, file, text),
         ...codeOwnerProblems(root, file, text),
+        ...decidingJobProblems(file, text),
       ];
     })
     .concat(

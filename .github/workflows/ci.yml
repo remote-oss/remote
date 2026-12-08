@@ -219,6 +219,25 @@ jobs:
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+      # the night's parts, kept for the pre-release plan (tools/prerelease-night.ts): each planned part must have its
+      # job in the run, and each launch of a part its record in that part's outcomes
+      - if: github.event_name == 'schedule'
+        env:
+          PARTS: ${{ steps.plan.outputs.parts }}
+          CONTAINERS_PARTS: ${{ steps.plan.outputs.containers-parts }}
+          CLI_PARTS: ${{ steps.plan.outputs.cli-parts }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/night-plan"
+          jq -n --argjson vscodium "$PARTS" --argjson containers "$CONTAINERS_PARTS" --argjson cli "$CLI_PARTS" \
+            '{"acceptance-vscodium": $vscodium, "acceptance-vscodium-containers": $containers, "acceptance-vscodium-cli": $cli}' \
+            > "$RUNNER_TEMP/night-plan/night-plan.json"
+      - if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: night-plan
+          path: ${{ runner.temp }}/night-plan
+          retention-days: 30
+          if-no-files-found: error
       - id: tag-jobs
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: node tools/tag-scope.ts --jobs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
@@ -297,6 +316,9 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: tools/publish
       - run: node tools/publish-proof.ts dist/remote-explorer-*.vsix
+      # the dry run of a pre-release (ADR-0017, #3733): packed with --pre-release, its manifest checked, the release
+      # VSIX passed by publish.yml's release check, and the pre-release uploaded as it is to a stand-in registry
+      - run: node tools/prerelease-proof.ts
       # the tag's VSIX, as packed and checked above, with its release's notes and title, for publish.yml (#3365)
       - if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -672,8 +694,10 @@ jobs:
       - run: tools/start-display
         env:
           START_DISPLAY_PACKAGE_FILES: ${{ runner.temp }}/display-packages
-      # the part's launches: whole launches and some files of launches, or the launches a dispatch names
-      - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # the part's launches: whole launches and some files of launches, or the launches a dispatch names. The pre-release
+      # plan reads a part that failed in this step alone by its name (tools/prerelease-night.ts)
+      - name: The part's launches
+        run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
@@ -792,8 +816,10 @@ jobs:
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
-      # the part's launches: whole launches and some files of launches, or the launches a dispatch names
-      - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # the part's launches: whole launches and some files of launches, or the launches a dispatch names. The pre-release
+      # plan reads a part that failed in this step alone by its name (tools/prerelease-night.ts)
+      - name: The part's launches
+        run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
