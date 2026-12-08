@@ -2008,9 +2008,6 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-ports',
       suite: 'containers-ports',
       registry: true,
-      // A recording xdg-open the rows write into the run's folder comes first on the editor's PATH, so that opening a
-      // port in the browser opens nothing on the machine.
-      environment: {PATH: '<run>/xdg-bin:<path>'},
       // The other Dev Containers, installed and disabled, as in `containers`: the Ports view's rows are core's.
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -2022,7 +2019,6 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-ports-ctx',
       suite: 'containers-ports-ctx',
       registry: true,
-      environment: {PATH: '<run>/xdg-bin:<path>'},
       withoutVariables: ['DOCKER_HOST'],
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -2169,6 +2165,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         PATH: `${RUN_FOLDER_TOKEN}/docker-only-bin`,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
       },
     },
     // A Kubernetes cluster of the run's own (#3773): the editor's KUBECONFIG is the cluster's, and its PATH
