@@ -7,6 +7,8 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
+import {newlyOpenWindows} from './new-windows.ts';
+import {chosenUntilClosed} from './pick-retry.ts';
 import {
   containersLog,
   containersLogSince,
@@ -29,6 +31,7 @@ import {
   chooseQuickPickRow,
   pageAddresses,
   pageTitles,
+  quickPickOf,
   quickPickRows,
   rememberPage,
   rememberPageAt,
@@ -104,6 +107,14 @@ export async function removeGroup(group: string): Promise<void> {
 /** The command that opens the picker of the running containers. */
 const ATTACH_COMMAND = 'remote-containers.attachToRunningContainer';
 
+/** Chooses the row `label` of the picker of the window `local`, again while the picker still lists it (#4802). */
+async function chosenRow(label: string): Promise<void> {
+  await chosenUntilClosed(
+    () => chooseQuickPickRow('local', label),
+    async () => (await quickPickOf('local'))?.items.includes(label) ?? false,
+  );
+}
+
 /** Runs the attach command in the window `local`, accepts the warning when it comes, and waits for the one row. */
 export async function openedPicker(): Promise<void> {
   await startInWindow('local', ATTACH_COMMAND);
@@ -136,13 +147,13 @@ export async function pickedContainerAmong(label: string): Promise<void> {
       (await quickPickRows('local')).some(entry => entry.label === label),
     60_000,
   );
-  await chooseQuickPickRow('local', label);
+  await chosenRow(label);
 }
 
 /** Opens the picker as above and picks the one row `label`. */
 export async function pickedContainer(label: string): Promise<void> {
   await openedPicker();
-  await chooseQuickPickRow('local', label);
+  await chosenRow(label);
 }
 
 /** The attach configuration file of the container `name`, in the extension's global storage of the run. */
@@ -228,12 +239,15 @@ export async function attachedAfter(
   const mark = containersLog().length;
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
+  const openAtStart = openWindowNames();
+  function opened(): string[] {
+    return newlyOpenWindows(openWindowNames(), before, openAtStart);
+  }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () =>
-        Promise.resolve(openWindowNames().some(each => !before.includes(each))),
+      () => Promise.resolve(opened().length > 0),
       120_000,
     );
   } catch (caught) {
@@ -242,9 +256,7 @@ export async function attachedAfter(
       {cause: caught},
     );
   }
-  const [attached = ''] = openWindowNames().filter(
-    each => !before.includes(each),
-  );
+  const [attached = ''] = opened();
   await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is

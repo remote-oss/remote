@@ -5,6 +5,7 @@ import {
   pruneVolumes,
 } from '../../src/explorer/clean-up.ts';
 import type {CleanUpRow} from '../../src/explorer/clean-up-scans.ts';
+import type {FirstCheckResult} from '../../src/engine/preflight.ts';
 
 const TEXTS = {
   containersPlaceholder: 'containers?',
@@ -21,6 +22,8 @@ interface Scenario {
   /** The answers to the pickers in order: the targets to check, or none for Escape. */
   picks?: Array<string[] | undefined>;
   failRemoval?: 'containers' | 'volumes';
+  /** What the first check gives; a pass when absent. */
+  check?: FirstCheckResult;
 }
 
 /** A volume scan that fails with `value` as its reason, which is no error. */
@@ -40,6 +43,10 @@ async function outcomeOf(
   const scans = [...(scenario.volumes ?? [[]])];
   const picks = [...(scenario.picks ?? [])];
   const ports: CleanUpPorts = {
+    check: () => {
+      steps.push('check');
+      return Promise.resolve(scenario.check ?? 'proceed');
+    },
     scanContainers: () => {
       steps.push('scan containers');
       const rows = scenario.containers ?? [];
@@ -113,6 +120,7 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
       }),
       {
         steps: [
+          'check',
           'scan containers',
           'pick containers? c1,c2,c2',
           'rm c1,c2',
@@ -131,7 +139,7 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
         picks: [undefined],
       }),
       {
-        steps: ['scan containers', 'pick containers? c1,c2,c2'],
+        steps: ['check', 'scan containers', 'pick containers? c1,c2,c2'],
         ended: 'resolved',
       },
     );
@@ -146,6 +154,7 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
       }),
       {
         steps: [
+          'check',
           'scan containers',
           'pick containers? c1,c2,c2',
           'scan volumes',
@@ -178,6 +187,7 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
       }),
       {
         steps: [
+          'check',
           'scan containers',
           'scan volumes',
           'pick volumes? v1',
@@ -197,6 +207,7 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
       }),
       {
         steps: [
+          'check',
           'scan containers',
           'scan volumes',
           'pick volumes? v1',
@@ -209,7 +220,7 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
 
   it('F-0905 AC-7: with nothing to offer the dialog shows at once, with no picker', async () => {
     deepStrictEqual(await outcomeOf(cleanUpDevContainers, {}), {
-      steps: ['scan containers', 'scan volumes', 'dialog done'],
+      steps: ['check', 'scan containers', 'scan volumes', 'dialog done'],
       ended: 'resolved',
     });
   });
@@ -223,7 +234,12 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
         failRemoval: 'containers',
       }),
       {
-        steps: ['scan containers', 'pick containers? c1,c2,c2', 'rm c1'],
+        steps: [
+          'check',
+          'scan containers',
+          'pick containers? c1,c2,c2',
+          'rm c1',
+        ],
         ended: 'rejected gone',
       },
     );
@@ -234,7 +250,17 @@ describe('Clean Up Dev Containers (card containers-168)', () => {
       await outcomeOf(cleanUpDevContainers, {
         containers: new Error('no engine'),
       }),
-      {steps: ['scan containers'], ended: 'rejected no engine'},
+      {steps: ['check', 'scan containers'], ended: 'rejected no engine'},
+    );
+  });
+
+  it('F-0201 AC-23, decision F-0201 Q6: a first check that stops ends the command before any scan, picker or dialog', async () => {
+    deepStrictEqual(
+      await outcomeOf(cleanUpDevContainers, {
+        check: 'stopped',
+        containers: CONTAINERS,
+      }),
+      {steps: ['check'], ended: 'resolved'},
     );
   });
 });
@@ -248,10 +274,13 @@ describe('Clean Up Dev Volumes (card containers-168)', () => {
       ],
       [
         {
-          steps: ['scan volumes', 'pick volumes? v1', 'volume rm v1'],
+          steps: ['check', 'scan volumes', 'pick volumes? v1', 'volume rm v1'],
           ended: 'resolved',
         },
-        {steps: ['scan volumes', 'pick volumes? v1'], ended: 'resolved'},
+        {
+          steps: ['check', 'scan volumes', 'pick volumes? v1'],
+          ended: 'resolved',
+        },
       ],
     );
   });
@@ -259,13 +288,13 @@ describe('Clean Up Dev Volumes (card containers-168)', () => {
   it('F-0905 AC-2: Escape on the picker removes nothing and shows no dialog', async () => {
     deepStrictEqual(
       await outcomeOf(pruneVolumes, {volumes: [VOLUMES], picks: [undefined]}),
-      {steps: ['scan volumes', 'pick volumes? v1'], ended: 'resolved'},
+      {steps: ['check', 'scan volumes', 'pick volumes? v1'], ended: 'resolved'},
     );
   });
 
   it('F-0905 AC-8, AC-14: with no unused volume the dialog says so at once, with no picker', async () => {
     deepStrictEqual(await outcomeOf(pruneVolumes, {}), {
-      steps: ['scan volumes', 'dialog no volumes'],
+      steps: ['check', 'scan volumes', 'dialog no volumes'],
       ended: 'resolved',
     });
   });
@@ -275,6 +304,7 @@ describe('Clean Up Dev Volumes (card containers-168)', () => {
       await outcomeOf(pruneVolumes, {volumes: [new Error('no engine')]}),
       {
         steps: [
+          'check',
           'scan volumes',
           'log the unused volumes could not be listed: no engine',
         ],
@@ -288,6 +318,7 @@ describe('Clean Up Dev Volumes (card containers-168)', () => {
       await outcomeOf(pruneVolumes, {volumes: ['gone for good']}),
       {
         steps: [
+          'check',
           'scan volumes',
           'log the unused volumes could not be listed: gone for good',
         ],
@@ -304,9 +335,16 @@ describe('Clean Up Dev Volumes (card containers-168)', () => {
         failRemoval: 'volumes',
       }),
       {
-        steps: ['scan volumes', 'pick volumes? v1', 'volume rm v1'],
+        steps: ['check', 'scan volumes', 'pick volumes? v1', 'volume rm v1'],
         ended: 'rejected gone',
       },
+    );
+  });
+
+  it('F-0201 AC-49: a first check that stops ends the command before any scan, picker or dialog', async () => {
+    deepStrictEqual(
+      await outcomeOf(pruneVolumes, {check: 'stopped', volumes: [VOLUMES]}),
+      {steps: ['check'], ended: 'resolved'},
     );
   });
 });

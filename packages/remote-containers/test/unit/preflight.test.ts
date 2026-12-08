@@ -68,6 +68,8 @@ function sceneOf(
     environmentSecret?: string;
     /** The endpoint in effect, when the scene has one. */
     endpoint?: string;
+    /** Whether the endpoint lookup never ends until its cancellation aborts. */
+    endpointHangs?: boolean;
   } = {},
 ): Scene {
   const sink = new MemorySink();
@@ -136,9 +138,19 @@ function sceneOf(
     clock: () => 0,
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
     searchPath: () => '/usr/bin:/bin',
-    ...(options.endpoint === undefined
-      ? {}
-      : {endpoint: () => Promise.resolve(options.endpoint)}),
+    ...(options.endpointHangs === true
+      ? {
+          endpoint: (base: string | undefined, cancellation: AbortSignal) =>
+            new Promise<string | undefined>(resolve => {
+              cancellation.addEventListener('abort', () => {
+                scene.aborted.push(true);
+                resolve(undefined);
+              });
+            }),
+        }
+      : options.endpoint === undefined
+        ? {}
+        : {endpoint: () => Promise.resolve(options.endpoint)}),
   };
   Object.defineProperty(scene, 'lines', {
     get: () => sink.lines.map(line => `${line.level}: ${line.message}`),
@@ -368,6 +380,66 @@ describe('the first check', () => {
       [before, scene.timers[0]?.milliseconds, scene.aborted, scene.dialogs],
       [[0, 0], 60_000, [true], [ERROR_DIALOG]],
     );
+  });
+
+  it('F-0201 AC-20, BR-14: a context lookup that never ends is cut at 60 000 ms and the check shows the engine error with no query run', async () => {
+    const scene = sceneOf({}, {endpointHangs: true});
+    const checking = firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await Promise.resolve();
+    scene.timers[0]?.callback();
+    deepStrictEqual(
+      [
+        await checking,
+        scene.timers[0]?.milliseconds,
+        scene.argvs,
+        scene.aborted,
+        scene.dialogs,
+      ],
+      ['stopped', 60_000, [], [true], [ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0201 BR-14: a lookup that ends in time stops its deadline, and the queries run with their own timers', async () => {
+    const scene = sceneOf(PASSING, {endpoint: 'unix:///var/run/docker.sock'});
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.timers.map(timer => timer.stopped),
+        scene.argvs,
+      ],
+      ['proceed', [true, true, true], [VERSION, STRUCTURED]],
+    );
+  });
+
+  /** What a check cancelled while its lookup hangs gives: the result, the dialogs and the lookup-cut-off lines; the deadline fires too when `deadlineFires`. */
+  async function cancelledInLookup(
+    deadlineFires: boolean,
+  ): Promise<[string, unknown[], string[]]> {
+    const scene = sceneOf({}, {endpointHangs: true});
+    const cancelled = new AbortController();
+    const checking = firstCheck(
+      scene.dependencies,
+      undefined,
+      cancelled.signal,
+    );
+    await Promise.resolve();
+    cancelled.abort();
+    if (deadlineFires) {
+      scene.timers[0]?.callback();
+    }
+    return [
+      await checking,
+      scene.dialogs,
+      scene.lines.filter(line => line.includes('did not finish')),
+    ];
+  }
+
+  it('F-0201 AC-20: a check cancelled during the lookup is stopped with no dialog', async () => {
+    deepStrictEqual(await cancelledInLookup(false), ['stopped', [], []]);
+  });
+
+  it('F-0201 AC-20: a check cancelled as the lookup deadline fires is stopped with no dialog and no warning of a lookup cut off', async () => {
+    deepStrictEqual(await cancelledInLookup(true), ['stopped', [], []]);
   });
 
   it('F-0201 AC-22: the setting is read at every call', async () => {

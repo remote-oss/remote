@@ -565,6 +565,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'extensions.test.ts',
   'gate.test.ts',
   'glibc-server.test.ts',
+  'help.test.ts',
   'host-requirements.test.ts',
   'image-build.test.ts',
   'initialize-input.test.ts',
@@ -904,12 +905,20 @@ export interface HostCaseSuite {
 }
 
 /**
- * The two ways the template catalogue fails on the download host (tooling-57): an index that does not parse and an
- * address whose connection is dropped. Each is a launch of `containers-index`, whose index address is that path.
+ * The cases of the template catalogue (tooling-57): an index on the download host that does not parse, an address on it
+ * whose connection is dropped, and an address no resolver knows, which only the `http.proxy` setting can reach. Each is a
+ * launch of `containers-index`, whose index address is that case's.
  */
 const INDEX_CASES = [
-  {label: 'broken', path: 'broken-index.json'},
-  {label: 'down', path: 'unreachable'},
+  {
+    label: 'broken',
+    address: '${HARNESS_DOWNLOADS_LOCAL}/templates/broken-index.json',
+  },
+  {label: 'down', address: '${HARNESS_DOWNLOADS_LOCAL}/templates/unreachable'},
+  {
+    label: 'proxy',
+    address: 'http://catalogue.invalid/templates/devcontainer-index.json',
+  },
 ] as const;
 
 /** The host-case suites, in the order the run makes their launches. */
@@ -1128,7 +1137,8 @@ export function withoutVariablesOf(
  * `containers-killed-43` run the same `containers-killed` suite, each naming its killed case in
  * `HARNESS_KILLED_CASE`, so that a launch runs one row and kills the launch's editor last;
  * `extensionpack` installs Dev Containers and Remote - SSH from their VSIX files and then the extension pack from its own,
- * with the editor's gallery variables pointed at a closed port, so that no gallery data is the state it starts from;
+ * with the editor's gallery variables pointed at a closed port, so that no gallery data is the state it starts from, and
+ * core's dialogs drawn in the window, so the row on the pick answers core's external-link prompt there;
  * and each case of the host-case suites (suite-ports, then suite-install) runs after every other launch,
  * with its host setup and its own script.
  */
@@ -2080,6 +2090,25 @@ export function launchesOf(root: string): Launch[] {
     },
     {
       ...CONTAINERS_LAUNCH,
+      label: 'containers-single',
+      suite: 'containers-single',
+      withExtensions: [
+        'remote-oss.remote-containers',
+        'remote-oss.remote-explorer',
+      ],
+      // The SSH companion is a stand-in carrying Remote - SSH's id but contributing no remoteHelp, so this extension is
+      // the only contributor: the section's rows open its own links directly, as in a dev-container window (AC-15).
+      codeStandIns: ['remote-oss.remote-ssh'],
+      // The criterion's folder window is in Restricted Mode: workspace trust on and core's startup prompt off, as the
+      // other trust launches do, so the folder opens untrusted and silent.
+      workspaceTrust: true,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
       label: 'containers-ports',
       suite: 'containers-ports',
       registry: true,
@@ -2131,7 +2160,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-index',
       templates: true,
       environment: {
-        REMOTE_OSS_TEMPLATE_INDEX: `\${HARNESS_DOWNLOADS_LOCAL}/templates/${indexCase.path}`,
+        REMOTE_OSS_TEMPLATE_INDEX: indexCase.address,
         HARNESS_INDEX_CASE: indexCase.label,
       },
     })),
@@ -2276,6 +2305,11 @@ export function launchesOf(root: string): Launch[] {
         'remote-oss.remote-ssh',
         'remote-oss.vscode-remote-extensionpack',
       ],
+      // Its row answers core's external-link prompt in the window, which the renderer helpers read.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+      },
       environment: UNREACHABLE_GALLERY,
     },
     // The same, in German, with no language pack: the display language the pack's strings are read for.

@@ -29,6 +29,7 @@ import {
   galleryQueryOf,
   pickOf,
 } from '../../src/connect/extension-cache.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const PACKAGE =
   'https://gallery.invalid/api/acme/tool/1.2.0/file/acme.tool-1.2.0.vsix';
@@ -417,116 +418,356 @@ describe('the extensions cache', () => {
       return path.join(root, 'shared', 'acme.tool-1.2.0.vsix');
     }
 
-    it('F-0419 AC-4, AC-17: a package not yet cached goes to the server as its id, and the background step downloads, checks and publishes it, and gives the container its own copy', async () => {
-      const {channel} = containerOf();
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const installs = await plannedAndCached(ports, requestOf(true));
-      deepStrictEqual(
-        [
-          installs,
-          readFileSync(sharedFile(), 'utf8'),
-          lstatSync(ownFile()).isSymbolicLink(),
-          readFileSync(ownFile(), 'utf8'),
-          execFileSync('ls', ['-A', path.join(root, 'client')], {
-            encoding: 'utf8',
-          }),
-        ],
-        [['acme.tool'], PACKAGE_BYTES, false, PACKAGE_BYTES, ''],
-      );
-    });
+    describeHostScriptRuns('the container script, run by sh', () => {
+      it('F-0419 AC-4, AC-17: a package not yet cached goes to the server as its id, and the background step downloads, checks and publishes it, and gives the container its own copy', async () => {
+        const {channel} = containerOf();
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const installs = await plannedAndCached(ports, requestOf(true));
+        deepStrictEqual(
+          [
+            installs,
+            readFileSync(sharedFile(), 'utf8'),
+            lstatSync(ownFile()).isSymbolicLink(),
+            readFileSync(ownFile(), 'utf8'),
+            execFileSync('ls', ['-A', path.join(root, 'client')], {
+              encoding: 'utf8',
+            }),
+          ],
+          [['acme.tool'], PACKAGE_BYTES, false, PACKAGE_BYTES, ''],
+        );
+      });
 
-    it('F-0505 AC-2: a pinned version is cached as that version', async () => {
-      const {channel} = containerOf();
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      deepStrictEqual(
-        [
-          await plannedAndCached(ports, {
-            ...requestOf(true),
-            extensions: ['acme.tool@1.2.0'],
-          }),
-          readFileSync(sharedFile(), 'utf8'),
-        ],
-        [['acme.tool@1.2.0'], PACKAGE_BYTES],
-      );
-    });
+      it('F-0505 AC-2: a pinned version is cached as that version', async () => {
+        const {channel} = containerOf();
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        deepStrictEqual(
+          [
+            await plannedAndCached(ports, {
+              ...requestOf(true),
+              extensions: ['acme.tool@1.2.0'],
+            }),
+            readFileSync(sharedFile(), 'utf8'),
+          ],
+          [['acme.tool@1.2.0'], PACKAGE_BYTES],
+        );
+      });
 
-    it('F-0419 AC-5, ruling-3604-extension-cache: a package the shared cache holds is copied, the copy matched against the published checksum, and the package not downloaded again', async () => {
-      const {channel} = containerOf();
-      const {ports, downloads, sink} = portsOf(
-        channel,
-        sha256Text(PACKAGE_BYTES),
-      );
-      const request = requestOf(true);
-      writeFileSync(sharedFile(), PACKAGE_BYTES);
-      const installs = await plannedAndCached(ports, request);
-      deepStrictEqual(
-        [
-          installs,
-          downloads,
-          lstatSync(ownFile()).isSymbolicLink(),
-          readFileSync(ownFile(), 'utf8'),
-          sink.lines.some(({message: line}) =>
-            line.includes(
-              'acme.tool@1.2.0 is copied from the shared cache and matches its published checksum',
+      it('F-0419 AC-5, ruling-3604-extension-cache: a package the shared cache holds is copied, the copy matched against the published checksum, and the package not downloaded again', async () => {
+        const {channel} = containerOf();
+        const {ports, downloads, sink} = portsOf(
+          channel,
+          sha256Text(PACKAGE_BYTES),
+        );
+        const request = requestOf(true);
+        writeFileSync(sharedFile(), PACKAGE_BYTES);
+        const installs = await plannedAndCached(ports, request);
+        deepStrictEqual(
+          [
+            installs,
+            downloads,
+            lstatSync(ownFile()).isSymbolicLink(),
+            readFileSync(ownFile(), 'utf8'),
+            sink.lines.some(({message: line}) =>
+              line.includes(
+                'acme.tool@1.2.0 is copied from the shared cache and matches its published checksum',
+              ),
             ),
-          ),
-        ],
-        [[ownFile()], [CHECKSUM], false, PACKAGE_BYTES, true],
-      );
-    });
+          ],
+          [[ownFile()], [CHECKSUM], false, PACKAGE_BYTES, true],
+        );
+      });
 
-    it('ruling-3604-extension-cache: a planted shared package is never installed: its copy is removed, the server installs from the gallery, and the log says why', async () => {
-      const {channel} = containerOf();
-      const {ports, sink} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const request = requestOf(true);
-      writeFileSync(sharedFile(), 'planted');
-      const plan = await planExtensions(ports, request);
-      deepStrictEqual(
-        [
-          plan.installs,
-          execFileSync('ls', ['-A', path.join(root, 'own')], {
-            encoding: 'utf8',
-          }),
-          sink.lines.some(({message: line}) =>
-            line.includes(
-              "the shared cache's package of acme.tool@1.2.0 doesn't match its published checksum; the server installs it from the gallery",
+      it('ruling-3604-extension-cache: a planted shared package is never installed: its copy is removed, the server installs from the gallery, and the log says why', async () => {
+        const {channel} = containerOf();
+        const {ports, sink} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const request = requestOf(true);
+        writeFileSync(sharedFile(), 'planted');
+        const plan = await planExtensions(ports, request);
+        deepStrictEqual(
+          [
+            plan.installs,
+            execFileSync('ls', ['-A', path.join(root, 'own')], {
+              encoding: 'utf8',
+            }),
+            sink.lines.some(({message: line}) =>
+              line.includes(
+                "the shared cache's package of acme.tool@1.2.0 doesn't match its published checksum; the server installs it from the gallery",
+              ),
             ),
-          ),
-        ],
-        [['acme.tool'], '', true],
-      );
-    });
+          ],
+          [['acme.tool'], '', true],
+        );
+      });
 
-    it('ruling-3604-extension-cache: a link in the container’s cache, as 0.1.0 made, is replaced by a checked copy', async () => {
-      const {channel} = containerOf();
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const request = requestOf(true);
-      writeFileSync(sharedFile(), PACKAGE_BYTES);
-      mkdirSync(path.join(root, 'own'));
-      symlinkSync(sharedFile(), ownFile());
-      const plan = await planExtensions(ports, request);
-      deepStrictEqual(
-        [
-          plan.installs,
-          lstatSync(ownFile()).isSymbolicLink(),
-          readFileSync(ownFile(), 'utf8'),
-        ],
-        [[ownFile()], false, PACKAGE_BYTES],
-      );
-    });
-
-    it('ruling-3604-extension-cache: an entry of the container’s own that matches is used with no copy, and one that doesn’t is not', async () => {
-      const outcomes = [];
-      for (const content of [PACKAGE_BYTES, 'something else']) {
-        rmSync(path.join(root, 'own'), {recursive: true, force: true});
+      it('ruling-3604-extension-cache: a link in the container’s cache, as 0.1.0 made, is replaced by a checked copy', async () => {
         const {channel} = containerOf();
         const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
         const request = requestOf(true);
-        mkdirSync(path.join(root, 'own'), {recursive: true});
-        writeFileSync(ownFile(), content);
-        outcomes.push((await planExtensions(ports, request)).installs);
-      }
-      deepStrictEqual(outcomes, [[ownFile()], ['acme.tool']]);
+        writeFileSync(sharedFile(), PACKAGE_BYTES);
+        mkdirSync(path.join(root, 'own'));
+        symlinkSync(sharedFile(), ownFile());
+        const plan = await planExtensions(ports, request);
+        deepStrictEqual(
+          [
+            plan.installs,
+            lstatSync(ownFile()).isSymbolicLink(),
+            readFileSync(ownFile(), 'utf8'),
+          ],
+          [[ownFile()], false, PACKAGE_BYTES],
+        );
+      });
+
+      it('ruling-3604-extension-cache: an entry of the container’s own that matches is used with no copy, and one that doesn’t is not', async () => {
+        const outcomes = [];
+        for (const content of [PACKAGE_BYTES, 'something else']) {
+          rmSync(path.join(root, 'own'), {recursive: true, force: true});
+          const {channel} = containerOf();
+          const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+          const request = requestOf(true);
+          mkdirSync(path.join(root, 'own'), {recursive: true});
+          writeFileSync(ownFile(), content);
+          outcomes.push((await planExtensions(ports, request)).installs);
+        }
+        deepStrictEqual(outcomes, [[ownFile()], ['acme.tool']]);
+      });
+
+      it("F-0419: a package that doesn't match its checksum writes nothing and is left to the server", async () => {
+        const {channel, copies} = containerOf();
+        const {ports, sink} = portsOf(channel, sha256Text('another package'));
+        const installs = await plannedAndCached(ports, requestOf(true));
+        deepStrictEqual(
+          [
+            installs,
+            copies,
+            existsSync(sharedFile()),
+            sink.lines.some(({message: line}) =>
+              line.includes("doesn't match its published checksum"),
+            ),
+          ],
+          [['acme.tool'], [], false, true],
+        );
+      });
+
+      it('F-0419: with no volume a kept package whose copy into the container fails is left to the server', async () => {
+        const {channel} = containerOf(true);
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const request = requestOf(false);
+        writeFileSync(
+          path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
+          PACKAGE_BYTES,
+        );
+        deepStrictEqual(await plannedAndCached(ports, request), ['acme.tool']);
+      });
+
+      it("F-0419: a package that can't be downloaded is left to the server", async () => {
+        const {channel} = containerOf();
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES), true);
+        deepStrictEqual(await plannedAndCached(ports, requestOf(true)), [
+          'acme.tool',
+        ]);
+      });
+
+      it('F-0419: a copy into the volume that fails is left to the server', async () => {
+        const {channel} = containerOf(true);
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        deepStrictEqual(await plannedAndCached(ports, requestOf(true)), [
+          'acme.tool',
+        ]);
+      });
+
+      it('F-0419: a package another container published first is kept in the shared cache, and this container gets its own checked copy', async () => {
+        const {channel} = containerOf();
+        const request = requestOf(true);
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        let racedBefore = false;
+        const racing = {
+          ...ports,
+          channel: {
+            ...channel,
+            copyToHost: (copy: Parameters<HostChannel['copyToHost']>[0]) => {
+              if (!racedBefore) {
+                racedBefore = true;
+                writeFileSync(sharedFile(), 'published first');
+              }
+              return channel.copyToHost(copy);
+            },
+          },
+        };
+        const installs = await plannedAndCached(racing, request);
+        deepStrictEqual(
+          [
+            installs,
+            readFileSync(sharedFile(), 'utf8'),
+            readFileSync(ownFile(), 'utf8'),
+          ],
+          [['acme.tool'], 'published first', PACKAGE_BYTES],
+        );
+      });
+
+      it('F-0419 AC-39: with no volume the client keeps the package and the container gets a copy', async () => {
+        const {channel} = containerOf();
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const request = requestOf(false);
+        const installs = await plannedAndCached(ports, request);
+        deepStrictEqual(
+          [
+            installs,
+            readFileSync(
+              path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
+              'utf8',
+            ),
+            lstatSync(ownFile()).isSymbolicLink(),
+            readFileSync(ownFile(), 'utf8'),
+          ],
+          [['acme.tool'], PACKAGE_BYTES, false, PACKAGE_BYTES],
+        );
+      });
+
+      it('F-0419: with no volume a package the client keeps is copied and not downloaded again', async () => {
+        const {channel} = containerOf();
+        const {ports, downloads} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const request = requestOf(false);
+        writeFileSync(
+          path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
+          PACKAGE_BYTES,
+        );
+        deepStrictEqual(
+          [
+            await plannedAndCached(ports, request),
+            downloads.filter(address => !address.endsWith('.sha256')),
+          ],
+          [[ownFile()], []],
+        );
+      });
+
+      it('F-0419 AC-17: the plan downloads no package, only the published checksum, so an uncached extension is installed by the server after it starts', async () => {
+        const {channel} = containerOf();
+        const {ports, downloads} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const plan = await planExtensions(ports, requestOf(true));
+        deepStrictEqual(
+          [plan.installs, plan.pending.map(pick => pick.fileName), downloads],
+          [['acme.tool'], ['acme.tool-1.2.0.vsix'], [CHECKSUM]],
+        );
+      });
+
+      it('F-0419 AC-5: after the background step a second container takes the package from the cache as its path', async () => {
+        const {channel} = containerOf();
+        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const first = await plannedAndCached(ports, requestOf(true));
+        rmSync(path.join(root, 'own'), {recursive: true, force: true});
+        const second = await planExtensions(ports, requestOf(true));
+        deepStrictEqual(
+          [first, second.installs, second.pending],
+          [['acme.tool'], [ownFile()], []],
+        );
+      });
+
+      it('F-0419: the background step never replaces an entry the server wrote in the container’s cache, with a volume or without', async () => {
+        const seen: unknown[] = [];
+        for (const shared of [true, false]) {
+          rmSync(path.join(root, 'own'), {recursive: true, force: true});
+          rmSync(path.join(root, 'shared'), {recursive: true, force: true});
+          rmSync(path.join(root, 'client'), {recursive: true, force: true});
+          const {channel, copies} = containerOf();
+          const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+          const request = requestOf(shared);
+          const plan = await planExtensions(ports, request);
+          mkdirSync(path.join(root, 'own'), {recursive: true});
+          writeFileSync(ownFile(), 'the server wrote this');
+          await cacheInBackground(
+            ports,
+            request,
+            plan.pending,
+            new AbortController().signal,
+          );
+          seen.push([
+            lstatSync(ownFile()).isSymbolicLink(),
+            readFileSync(ownFile(), 'utf8'),
+            shared ? readFileSync(sharedFile(), 'utf8') : copies.length,
+          ]);
+        }
+        deepStrictEqual(seen, [
+          [false, 'the server wrote this', PACKAGE_BYTES],
+          [false, 'the server wrote this', 0],
+        ]);
+      });
+
+      it('F-0419: the background step stops when the connection ends, and when its time runs out, each with one log line', async () => {
+        const {channel} = containerOf();
+        const {ports, downloads, sink} = portsOf(
+          channel,
+          sha256Text(PACKAGE_BYTES),
+        );
+        const request = requestOf(true);
+        const plan = await planExtensions(ports, request);
+        const planned = downloads.length;
+        const ended = new AbortController();
+        ended.abort();
+        await cacheInBackground(ports, request, plan.pending, ended.signal);
+        const afterEnded = downloads.slice(planned);
+        await cacheInBackground(
+          {
+            ...ports,
+            download: {
+              relay: () => Promise.reject(new Error('not relayed')),
+              download: download =>
+                new Promise(resolve => {
+                  download.cancellation.addEventListener('abort', () => {
+                    resolve({kind: 'failed', detail: 'cancelled'});
+                  });
+                }),
+            },
+          },
+          request,
+          [...plan.pending, ...plan.pending],
+          new AbortController().signal,
+          10,
+        );
+        deepStrictEqual(
+          [
+            afterEnded,
+            sink.lines
+              .map(({message}) => message)
+              .filter(message =>
+                message.startsWith('the extensions cache stopped'),
+              ),
+          ],
+          [
+            [],
+            [
+              'the extensions cache stopped before acme.tool@1.2.0: the connection ended',
+              'the extensions cache stopped before acme.tool@1.2.0: its time ran out',
+            ],
+          ],
+        );
+      });
+
+      it('F-0419: an error inside the background step is one log line, and the step goes on to the next', async () => {
+        const {channel} = containerOf();
+        const {ports, sink} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+        const request = requestOf(true);
+        const plan = await planExtensions(ports, request);
+        await cacheInBackground(
+          {
+            ...ports,
+            newTemporaryToken: () => {
+              throw new Error('no token');
+            },
+          },
+          request,
+          [...plan.pending, ...plan.pending],
+          new AbortController().signal,
+        );
+        deepStrictEqual(
+          sink.lines
+            .map(({message}) => message)
+            .filter(message => message.includes('could not be cached')),
+          [
+            'the extension acme.tool@1.2.0 could not be cached: no token',
+            'the extension acme.tool@1.2.0 could not be cached: no token',
+          ],
+        );
+      });
     });
 
     it('ruling-3604-extension-cache: a container with no sha256sum uses no shared package, and the log says why', async () => {
@@ -563,23 +804,6 @@ describe('the extensions cache', () => {
           ),
         ],
         [['acme.tool'], true],
-      );
-    });
-
-    it("F-0419: a package that doesn't match its checksum writes nothing and is left to the server", async () => {
-      const {channel, copies} = containerOf();
-      const {ports, sink} = portsOf(channel, sha256Text('another package'));
-      const installs = await plannedAndCached(ports, requestOf(true));
-      deepStrictEqual(
-        [
-          installs,
-          copies,
-          existsSync(sharedFile()),
-          sink.lines.some(({message: line}) =>
-            line.includes("doesn't match its published checksum"),
-          ),
-        ],
-        [['acme.tool'], [], false, true],
       );
     });
 
@@ -644,17 +868,6 @@ describe('the extensions cache', () => {
       deepStrictEqual([installs, downloads], [['acme.tool'], []]);
     });
 
-    it('F-0419: with no volume a kept package whose copy into the container fails is left to the server', async () => {
-      const {channel} = containerOf(true);
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const request = requestOf(false);
-      writeFileSync(
-        path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
-        PACKAGE_BYTES,
-      );
-      deepStrictEqual(await plannedAndCached(ports, request), ['acme.tool']);
-    });
-
     it("F-0419: with no volume a package the client can't keep is left to the server", async () => {
       const {channel} = containerOf();
       const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
@@ -671,87 +884,6 @@ describe('the extensions cache', () => {
           requestOf(false),
         ),
         ['acme.tool'],
-      );
-    });
-
-    it("F-0419: a package that can't be downloaded is left to the server", async () => {
-      const {channel} = containerOf();
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES), true);
-      deepStrictEqual(await plannedAndCached(ports, requestOf(true)), [
-        'acme.tool',
-      ]);
-    });
-
-    it('F-0419: a copy into the volume that fails is left to the server', async () => {
-      const {channel} = containerOf(true);
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      deepStrictEqual(await plannedAndCached(ports, requestOf(true)), [
-        'acme.tool',
-      ]);
-    });
-
-    it('F-0419: a package another container published first is kept in the shared cache, and this container gets its own checked copy', async () => {
-      const {channel} = containerOf();
-      const request = requestOf(true);
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      let racedBefore = false;
-      const racing = {
-        ...ports,
-        channel: {
-          ...channel,
-          copyToHost: (copy: Parameters<HostChannel['copyToHost']>[0]) => {
-            if (!racedBefore) {
-              racedBefore = true;
-              writeFileSync(sharedFile(), 'published first');
-            }
-            return channel.copyToHost(copy);
-          },
-        },
-      };
-      const installs = await plannedAndCached(racing, request);
-      deepStrictEqual(
-        [
-          installs,
-          readFileSync(sharedFile(), 'utf8'),
-          readFileSync(ownFile(), 'utf8'),
-        ],
-        [['acme.tool'], 'published first', PACKAGE_BYTES],
-      );
-    });
-
-    it('F-0419 AC-39: with no volume the client keeps the package and the container gets a copy', async () => {
-      const {channel} = containerOf();
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const request = requestOf(false);
-      const installs = await plannedAndCached(ports, request);
-      deepStrictEqual(
-        [
-          installs,
-          readFileSync(
-            path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
-            'utf8',
-          ),
-          lstatSync(ownFile()).isSymbolicLink(),
-          readFileSync(ownFile(), 'utf8'),
-        ],
-        [['acme.tool'], PACKAGE_BYTES, false, PACKAGE_BYTES],
-      );
-    });
-
-    it('F-0419: with no volume a package the client keeps is copied and not downloaded again', async () => {
-      const {channel} = containerOf();
-      const {ports, downloads} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const request = requestOf(false);
-      writeFileSync(
-        path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
-        PACKAGE_BYTES,
-      );
-      deepStrictEqual(
-        [
-          await plannedAndCached(ports, request),
-          downloads.filter(address => !address.endsWith('.sha256')),
-        ],
-        [[ownFile()], []],
       );
     });
 
@@ -898,135 +1030,6 @@ describe('the extensions cache', () => {
       deepStrictEqual(await plannedAndCached(failing, requestOf(true)), [
         'acme.tool',
       ]);
-    });
-
-    it('F-0419 AC-17: the plan downloads no package, only the published checksum, so an uncached extension is installed by the server after it starts', async () => {
-      const {channel} = containerOf();
-      const {ports, downloads} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const plan = await planExtensions(ports, requestOf(true));
-      deepStrictEqual(
-        [plan.installs, plan.pending.map(pick => pick.fileName), downloads],
-        [['acme.tool'], ['acme.tool-1.2.0.vsix'], [CHECKSUM]],
-      );
-    });
-
-    it('F-0419 AC-5: after the background step a second container takes the package from the cache as its path', async () => {
-      const {channel} = containerOf();
-      const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const first = await plannedAndCached(ports, requestOf(true));
-      rmSync(path.join(root, 'own'), {recursive: true, force: true});
-      const second = await planExtensions(ports, requestOf(true));
-      deepStrictEqual(
-        [first, second.installs, second.pending],
-        [['acme.tool'], [ownFile()], []],
-      );
-    });
-
-    it('F-0419: the background step never replaces an entry the server wrote in the container’s cache, with a volume or without', async () => {
-      const seen: unknown[] = [];
-      for (const shared of [true, false]) {
-        rmSync(path.join(root, 'own'), {recursive: true, force: true});
-        rmSync(path.join(root, 'shared'), {recursive: true, force: true});
-        rmSync(path.join(root, 'client'), {recursive: true, force: true});
-        const {channel, copies} = containerOf();
-        const {ports} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-        const request = requestOf(shared);
-        const plan = await planExtensions(ports, request);
-        mkdirSync(path.join(root, 'own'), {recursive: true});
-        writeFileSync(ownFile(), 'the server wrote this');
-        await cacheInBackground(
-          ports,
-          request,
-          plan.pending,
-          new AbortController().signal,
-        );
-        seen.push([
-          lstatSync(ownFile()).isSymbolicLink(),
-          readFileSync(ownFile(), 'utf8'),
-          shared ? readFileSync(sharedFile(), 'utf8') : copies.length,
-        ]);
-      }
-      deepStrictEqual(seen, [
-        [false, 'the server wrote this', PACKAGE_BYTES],
-        [false, 'the server wrote this', 0],
-      ]);
-    });
-
-    it('F-0419: the background step stops when the connection ends, and when its time runs out, each with one log line', async () => {
-      const {channel} = containerOf();
-      const {ports, downloads, sink} = portsOf(
-        channel,
-        sha256Text(PACKAGE_BYTES),
-      );
-      const request = requestOf(true);
-      const plan = await planExtensions(ports, request);
-      const planned = downloads.length;
-      const ended = new AbortController();
-      ended.abort();
-      await cacheInBackground(ports, request, plan.pending, ended.signal);
-      const afterEnded = downloads.slice(planned);
-      await cacheInBackground(
-        {
-          ...ports,
-          download: {
-            relay: () => Promise.reject(new Error('not relayed')),
-            download: download =>
-              new Promise(resolve => {
-                download.cancellation.addEventListener('abort', () => {
-                  resolve({kind: 'failed', detail: 'cancelled'});
-                });
-              }),
-          },
-        },
-        request,
-        [...plan.pending, ...plan.pending],
-        new AbortController().signal,
-        10,
-      );
-      deepStrictEqual(
-        [
-          afterEnded,
-          sink.lines
-            .map(({message}) => message)
-            .filter(message =>
-              message.startsWith('the extensions cache stopped'),
-            ),
-        ],
-        [
-          [],
-          [
-            'the extensions cache stopped before acme.tool@1.2.0: the connection ended',
-            'the extensions cache stopped before acme.tool@1.2.0: its time ran out',
-          ],
-        ],
-      );
-    });
-
-    it('F-0419: an error inside the background step is one log line, and the step goes on to the next', async () => {
-      const {channel} = containerOf();
-      const {ports, sink} = portsOf(channel, sha256Text(PACKAGE_BYTES));
-      const request = requestOf(true);
-      const plan = await planExtensions(ports, request);
-      await cacheInBackground(
-        {
-          ...ports,
-          newTemporaryToken: () => {
-            throw new Error('no token');
-          },
-        },
-        request,
-        [...plan.pending, ...plan.pending],
-        new AbortController().signal,
-      );
-      deepStrictEqual(
-        sink.lines
-          .map(({message}) => message)
-          .filter(message => message.includes('could not be cached')),
-        [
-          'the extension acme.tool@1.2.0 could not be cached: no token',
-          'the extension acme.tool@1.2.0 could not be cached: no token',
-        ],
-      );
     });
 
     it('F-0419: a log line gives an error’s message, or the thrown value itself', () => {

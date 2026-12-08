@@ -151,7 +151,7 @@ async function withErrorLines<Result>(
   }
 }
 
-/** A harness whose commands succeed, recording each call; `answers` overrides the result of a program. */
+/** A harness whose commands succeed, recording each call; `answers` overrides the result of a command line, or of a program and its first argument. */
 class FakeHarness implements HarnessDependencies {
   readonly calls: string[] = [];
   readonly sleeps: number[] = [];
@@ -190,7 +190,9 @@ class FakeHarness implements HarnessDependencies {
       this.installState.push(process.env.XDG_STATE_HOME);
       this.installGallery.push(process.env.VSCODE_GALLERY_SERVICE_URL);
     }
-    const answer = this.answers.get(`${program} ${programArguments[0] ?? ''}`);
+    const answer =
+      this.answers.get([program, ...programArguments].join(' ')) ??
+      this.answers.get(`${program} ${programArguments[0] ?? ''}`);
     if (answer !== undefined) {
       return answer;
     }
@@ -665,13 +667,18 @@ const LAUNCH_ORDER = [
     'containers-config',
   ],
   'containers-explorer',
+  'containers-single',
   ...[
     'containers-ports',
     'containers-ports-ctx',
     'containers-features',
     'containers-shutdown',
   ],
-  ...['containers-index-broken', 'containers-index-down'],
+  ...[
+    'containers-index-broken',
+    'containers-index-down',
+    'containers-index-proxy',
+  ],
   ...['containers-killed-23', 'containers-killed-35', 'containers-killed-43'],
   'containers-context',
   'containers-env-host',
@@ -1842,6 +1849,19 @@ describe('acceptance', () => {
           client: 'vscodium',
         };
       }
+      /** The install of a launch that has the containers and the explorer extension beside the run's. */
+      function containersExplorer(label: string) {
+        return {
+          folder: path.join('/run', `extensions-${label}`),
+          files: [
+            '/dist/remote-ssh.vsix',
+            '/run/window-agent.vsix',
+            path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            path.join(workspace.root, 'dist', 'remote-explorer-0.0.0.vsix'),
+          ],
+          client: 'vscodium',
+        };
+      }
       deepStrictEqual(
         installsOf(
           workspace.root,
@@ -1905,16 +1925,9 @@ describe('acceptance', () => {
             'containers-volume-trust',
             'containers-config',
           ].map(containersOnly),
-          {
-            folder: path.join('/run', 'extensions-containers-explorer'),
-            files: [
-              '/dist/remote-ssh.vsix',
-              '/run/window-agent.vsix',
-              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
-              path.join(workspace.root, 'dist', 'remote-explorer-0.0.0.vsix'),
-            ],
-            client: 'vscodium',
-          },
+          ...['containers-explorer', 'containers-single'].map(
+            containersExplorer,
+          ),
           {
             folder: path.join('/run', 'extensions-containers-ports'),
             files: [
@@ -1951,21 +1964,19 @@ describe('acceptance', () => {
             ],
             client: 'vscodium',
           },
-          ...['containers-index-broken', 'containers-index-down'].map(
-            label => ({
-              folder: path.join('/run', `extensions-${label}`),
-              files: [
-                '/dist/remote-ssh.vsix',
-                '/run/window-agent.vsix',
-                path.join(
-                  workspace.root,
-                  'dist',
-                  'remote-containers-0.1.0.vsix',
-                ),
-              ],
-              client: 'vscodium',
-            }),
-          ),
+          ...[
+            'containers-index-broken',
+            'containers-index-down',
+            'containers-index-proxy',
+          ].map(label => ({
+            folder: path.join('/run', `extensions-${label}`),
+            files: [
+              '/dist/remote-ssh.vsix',
+              '/run/window-agent.vsix',
+              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            ],
+            client: 'vscodium',
+          })),
           {
             folder: path.join('/run', 'extensions-containers-killed-23'),
             files: [
@@ -2499,7 +2510,7 @@ describe('acceptance', () => {
     it('#3545: a run in which a web browser started fails and names it, and a run with none does not', async () => {
       const listing = processListingCommand(process.platform);
       harness.answers.set(
-        `${listing.program} ${listing.programArguments[0] ?? ''}`,
+        [listing.program, ...listing.programArguments].join(' '),
         {
           status: 0,
           stdout:
@@ -2509,7 +2520,7 @@ describe('acceptance', () => {
       );
       const origins = browserOriginsCommand(process.platform, ['4242 chrome']);
       harness.answers.set(
-        `${origins.program} ${origins.programArguments[0] ?? ''}`,
+        [origins.program, ...origins.programArguments].join(' '),
         {
           status: 0,
           stdout:
@@ -2536,6 +2547,29 @@ describe('acceptance', () => {
             `acceptance: where they came from (process, parent, start, program, hosts):\n${process.platform === 'win32' ? '4242 parent 4100 explorer 2026-12-05T13:45:19.0000000Z' : '4242 parent 4100 Sat Dec  5 13:45:19 2026'} program chrome address https://x.test`,
           ],
         ],
+      );
+    });
+
+    it('#4861: the process listing and the browser origins of Windows share a program and a first argument, and the fake harness still answers each with its own', () => {
+      const listing = processListingCommand('win32');
+      const origins = browserOriginsCommand('win32', ['4242 chrome']);
+      function answer(stdout: string): CommandResult {
+        return {status: 0, stdout, stderr: ''};
+      }
+      harness.answers.set(
+        [listing.program, ...listing.programArguments].join(' '),
+        answer('listing'),
+      );
+      harness.answers.set(
+        [origins.program, ...origins.programArguments].join(' '),
+        answer('origins'),
+      );
+      deepStrictEqual(
+        [
+          harness.command(listing.program, listing.programArguments).stdout,
+          harness.command(origins.program, origins.programArguments).stdout,
+        ],
+        ['listing', 'origins'],
       );
     });
 

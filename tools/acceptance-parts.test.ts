@@ -16,9 +16,11 @@ import {
   limitOf,
   PARTS_TABLE,
   type PartsTable,
+  PLATFORM_GROUP_NAME_CHARACTERS,
   PLATFORM_TARGET_MINUTES,
   PLATFORM_TARGET_RANGE,
   partsOfTable,
+  platformGroupNameOf,
   platformGroupsOf,
   platformTargetOf,
   refreshedTable,
@@ -591,6 +593,46 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
           {name: 'nothing', launches: 'nothing'},
         ],
       ],
+    );
+  });
+
+  it('#3552: a group of more than 100 characters is named by its first 60, its count of launches and files, and a hash of its text, so two groups of one run never share a name; a shorter group keeps its text', () => {
+    const files = [...Array.from({length: 30}).keys()].map(
+      index => `f${String(index).padStart(2, '0')}.test.ts`,
+    );
+    const first = `long:${files.join('+')}`;
+    const second = `long:${files.slice(0, 29).join('+')},local`;
+    const groups = platformGroupsOf(
+      `${first};${second};local`,
+      LAUNCHES,
+      {targetMinutes: 15, minutes: {}},
+      suiteFiles,
+    );
+    const names = groups.map(group => group.name);
+    deepStrictEqual(
+      {
+        names: names.map(name => name.replace(/, [0-9a-f]{8}\)$/u, ', hash)')),
+        launches: groups.map(group => group.launches),
+        distinct: new Set(names).size,
+        short: names.every(
+          name => name.length <= PLATFORM_GROUP_NAME_CHARACTERS,
+        ),
+        edge: [
+          platformGroupNameOf('a'.repeat(100)),
+          platformGroupNameOf('a'.repeat(101)).startsWith(`${'a'.repeat(60)}…`),
+        ],
+      },
+      {
+        names: [
+          `${first.slice(0, 60)}… (30 entries, hash)`,
+          `${second.slice(0, 60)}… (30 entries, hash)`,
+          'local',
+        ],
+        launches: [first, second, 'local'],
+        distinct: 3,
+        short: true,
+        edge: ['a'.repeat(100), true],
+      },
     );
   });
 

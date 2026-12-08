@@ -94,6 +94,14 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:unit --parallel --jobs 4
+      # the extensionless devcontainer launcher from Git Bash (#4852; containers-cli has no other Windows leg). It runs
+      # whether the unit suite passed or not, so a red unit row cannot hide it, and only on a build that succeeded; a
+      # pending row (no launcher built) fails it.
+      - id: build
+        if: ${{ !cancelled() }}
+        run: pnpm build
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm exec mocha --no-config --extension ts --timeout 300000 --forbid-pending tests/acceptance/containers-cli/git-bash.test.ts
 
   windows:
     needs: groups
@@ -105,6 +113,8 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.groups.outputs.windows) }}
+    # a group's name is at most 100 characters (platformGroupNameOf), so its concurrency group stays within GitHub's
+    # 400, past which no job of the matrix is created (#3552)
     concurrency:
       group: platform-windows-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false
@@ -438,6 +448,8 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.groups.outputs.macos) }}
+    # a group's name is at most 100 characters (platformGroupNameOf), so its concurrency group stays within GitHub's
+    # 400, past which no job of the matrix is created (#3552)
     concurrency:
       group: platform-macos-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false
