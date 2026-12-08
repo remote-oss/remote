@@ -11,6 +11,7 @@ import {readFileSync} from 'node:fs';
 import {
   appendScript,
   closeWindow,
+  connected,
   onHost,
   onHostAs,
   openWindow,
@@ -34,9 +35,6 @@ const DOWNLOAD_FAILED =
 
 /** The buttons of that dialog, in the order the product passes them. */
 const DOWNLOAD_FAILED_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
-
-/** How long after a connect's progress ended its failure dialog is waited for before the window is taken as connected. */
-const DIALOG_AFTER_PROGRESS_MILLISECONDS = 10_000;
 
 /** The requests of the download host so far, one text each: its time, the path and the user agent. */
 function requests(): string[] {
@@ -72,20 +70,15 @@ async function connectedFrom(
     const mark = requests().length;
     appendScript(dismissals(name));
     await openWindow('harness', name);
+    // The connect's progress ends when the connect fails, before the failure dialog is built, so the end of the progress
+    // says nothing: the window is connected when it is on the remote and a file it writes reaches the host.
     await waitFor(
       `${name} to connect or to show its dialog`,
-      () =>
+      async () =>
         recordLines('failureDialog', name).length > 0 ||
-        recordLines('progressEnd', name).length > 0,
+        (await connected(name)),
       180_000,
     );
-    // The connect's progress ends when the connect fails, and the dialog of the failure is shown after it: a window that
-    // has no dialog yet is not connected until the dialog's time has passed.
-    await waitFor(
-      `${name} to show its dialog after its progress ended, or to stay without one`,
-      () => recordLines('failureDialog', name).length > 0,
-      DIALOG_AFTER_PROGRESS_MILLISECONDS,
-    ).catch(() => undefined);
     const dialog = recordLines('failureDialog', name)[0]?.question;
     return {
       outcome: dialog ?? 'connected',
