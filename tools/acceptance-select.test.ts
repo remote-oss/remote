@@ -689,7 +689,9 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
     );
   });
 
-  it('the program: a wrong argument list prints its usage and exits 2, and a change of a pull request prints its plan', () => {
+  it('the program: a wrong argument list prints its usage and exits 2, and a change of a pull request prints its plan', function () {
+    // It runs the program twice: 5.7 s alone and 7.1 s under the coverage step's c8, against mocha's 10 s (#4392).
+    this.timeout(30_000);
     /** The exit status, the first line of stderr and stdout of the program run with `commandArguments`. */
     function outcomeOf(commandArguments: readonly string[]) {
       const result = spawnSync(

@@ -20,7 +20,7 @@ import {
 } from '../windows/harness.ts';
 import {
   dialogOf,
-  notificationCentre,
+  noticesOnceSettled,
   statusItem,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -430,7 +430,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       const keptMcp = await mcpConfigurationOf(kept);
       const keptMarkedAt = await modifiedAt(kept, settingsMarker());
       const keptMcpMarkedAt = await modifiedAt(kept, mcpMarker());
-      const notices = await notificationCentre(name);
+      const notices = await noticesOnceSettled(name);
       edited(folder, {
         remoteUser: 'root',
         mounts: [...homeOnVolume.mounts, `target=${dataFolder()},type=volume`],
@@ -521,7 +521,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
           '{{.State.Running}}',
           containerId,
         ),
-        notices: await notificationCentre(name),
+        notices: await noticesOnceSettled(name),
         marker: await inContainer(
           containerId,
           `test -e '${settingsMarker()}' && echo made || echo none`,
@@ -564,7 +564,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
           '{{.State.Running}}',
           containerId,
         ),
-        notices: await notificationCentre(mcpName),
+        notices: await noticesOnceSettled(mcpName),
         marker: await inContainer(
           containerId,
           `test -e '${mcpMarker()}' && echo made || echo none`,
@@ -856,7 +856,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       await reopenInContainer(name);
       await onlyContainerOf(folder);
       await new Promise(resolve => setTimeout(resolve, 10_000));
-      deepStrictEqual(await notificationCentre(name), []);
+      deepStrictEqual(await noticesOnceSettled(name), []);
     } finally {
       await closeWindow(name);
       await removeContainers(folder);

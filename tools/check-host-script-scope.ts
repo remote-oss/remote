@@ -127,6 +127,8 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
     issue: '#4124',
   },
   {file: 'tools/acceptance-downloads.test.ts', count: 1, issue: '#4122'},
+  {file: 'tools/acceptance-keys.test.ts', count: 1, issue: '#4495'},
+  {file: 'tools/command-runner.test.ts', count: 1, issue: '#4495'},
   {file: 'tools/fetch-cli-archives.test.ts', count: 1, issue: '#4122'},
 ];
 

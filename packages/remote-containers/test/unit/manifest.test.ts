@@ -95,8 +95,12 @@ const STANDING_DOWN = '!remote-containers:standingDown';
 const WELCOME_TEXTS = {
   'viewsWelcome.targetsContainers.needsDockerStartOrInstall': {
     message:
-      'Get started with containers by installing Docker or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
-    comment: ["{Locked='](command:remote-containers.explorerTargetsRefresh)'}"],
+      'Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the [help view](command:~remote.helpPanel.focus). [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
+    comment: [
+      "{Locked='](command:remote-containers.installDocker)'}",
+      "{Locked='](command:~remote.helpPanel.focus)'}",
+      "{Locked='](command:remote-containers.explorerTargetsRefresh)'}",
+    ],
   },
   'viewsWelcome.targetsContainers.needsSSHCredentials': {
     message:
@@ -455,6 +459,11 @@ describe('the manifest', () => {
           {
             command: 'remote-containers.showReopenInContainerNotificationReset',
             title: '%commands.Showreopenincontainernotificationreset.title%',
+            category: 'Dev Containers',
+          },
+          {
+            command: 'remote-containers.showRecoveryContainerNotificationReset',
+            title: '%commands.showRecoveryContainerNotificationReset.title%',
             category: 'Dev Containers',
           },
           {
@@ -1336,6 +1345,29 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0410 AC-18 (card #4403): the recovery notice’s reset command is contributed under Dev Containers, with no entry in the palette that hides it and its title in the translation', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<{command: string; title: string}>;
+      menus: {commandPalette: Array<{command: string}>};
+    };
+    const command = 'remote-containers.showRecoveryContainerNotificationReset';
+    const entry = contributes.commands.find(each => each.command === command);
+    deepStrictEqual(
+      [
+        entry?.title,
+        contributes.menus.commandPalette.some(each => each.command === command),
+        readJson('package.nls.json')[
+          'commands.showRecoveryContainerNotificationReset.title'
+        ],
+      ],
+      [
+        '%commands.showRecoveryContainerNotificationReset.title%',
+        false,
+        "Reset Don't Show Recovery Container Notification",
+      ],
+    );
+  });
+
   it('F-0402 3.1: the reset command is contributed under Dev Containers, with no entry in the palette that hides it', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<{command: string}>;
@@ -1936,7 +1968,11 @@ describe('the manifest', () => {
   });
 
   it('#960 link rule: every link of a welcome text names a command the package registers, and the words of the links to others stay as plain words', () => {
-    const registered = VIEW_PARTS.commands.map(entry => entry.command);
+    // The help view's focus command is the editor's own, whose view is the Remote Explorer's help panel.
+    const registered = [
+      ...VIEW_PARTS.commands.map(entry => entry.command),
+      '~remote.helpPanel.focus',
+    ];
     const linked = VIEW_PARTS.viewsWelcome.flatMap(welcome =>
       [
         ...englishEntry(
@@ -1955,9 +1991,11 @@ describe('the manifest', () => {
         [
           'remote-containers.explorerTargetsRefresh',
           'remote-containers.explorerTargetsRefresh',
+          'remote-containers.installDocker',
           'remote-containers.openFolder',
           'remote-containers.openFolder',
           'remote-containers.reopenInContainer',
+          '~remote.helpPanel.focus',
         ],
         [
           'targetsContainers',

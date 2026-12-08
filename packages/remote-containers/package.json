@@ -148,6 +148,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.showRecoveryContainerNotificationReset",
+        "title": "%commands.showRecoveryContainerNotificationReset.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.explorerTargetsRefresh",
         "title": "%commands.explorerTargetsRefresh.title%",
         "category": "Dev Containers",
@@ -252,6 +257,11 @@
       {
         "command": "remote-containers.inspectVolume",
         "title": "%commands.inspectVolume.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.installDocker",
+        "title": "%commands.installDocker.title%",
         "category": "Dev Containers"
       },
       {
@@ -873,6 +883,13 @@
           "scope": "application",
           "deprecationMessage": "%setting.CacheVolume.deprecationMessage%",
           "markdownDeprecationMessage": "%setting.CacheVolume.markdownDeprecationMessage%"
+        },
+        "dev.containers.mountWaylandSocket": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "ignoreSync": true,
+          "description": "%setting.MountWaylandSocket.description%"
         },
         "dev.containers.defaultExtensions": {
           "type": "array",
