@@ -231,6 +231,13 @@ export async function dialogsOfPages(): Promise<string[]> {
   return shown;
 }
 
+/** Whether the launch's editor has a debugging port, which the renderer helpers need: a plain launch may have none. */
+export function rendererAvailable(): boolean {
+  return existsSync(
+    path.join(variable('HARNESS_USER_DATA'), 'DevToolsActivePort'),
+  );
+}
+
 /** The port the editor chose, from the file it writes in the launch's user-data folder. */
 async function debuggingPort(): Promise<number> {
   const file = path.join(variable('HARNESS_USER_DATA'), 'DevToolsActivePort');
@@ -586,6 +593,26 @@ export async function pageOf(
  */
 export async function rememberPage(name: string): Promise<void> {
   await pageOf(name);
+}
+
+/**
+ * Remembers the page at `address` for window `name`, without the page choice: the page a window's own open added to
+ * the editor's list is its own, whatever titles the list holds.
+ */
+export async function rememberPageAt(
+  name: string,
+  address: string,
+): Promise<void> {
+  const found = await pages();
+  const page = found.find(each => each.webSocketDebuggerUrl === address);
+  if (page === undefined) {
+    throw new Error(
+      `no page of the editor's list is at ${address}; the list holds ${JSON.stringify(
+        found.map(each => each.title),
+      )}`,
+    );
+  }
+  REMEMBERED_PAGES.set(name, page.id);
 }
 
 /**
@@ -3826,6 +3853,19 @@ export async function dialogTextAt(
       `page ${address}`,
       `document.querySelector('${DIALOG_BOX}')?.textContent ?? null`,
     )) ?? undefined
+  );
+}
+
+/** The dialog open in the page at `address`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+export async function dialogReadingAt(
+  address: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluateAt<PageDialog | null>(
+      address,
+      `page ${address}`,
+      DIALOG_READING_EXPRESSION,
+    ),
   );
 }
 

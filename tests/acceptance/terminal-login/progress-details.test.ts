@@ -10,19 +10,11 @@ import {
   callCommand,
   closeWindow,
   connectedWithin,
-  openWindow,
   readUserSettings,
   restoreUserSettings,
-  userSettings,
   waitFor,
 } from '../windows/harness.ts';
-import {
-  ASK_WITHOUT,
-  askLines,
-  freshKnown,
-  hostBlock,
-  writeConfig,
-} from '../windows/config-keywords-support.ts';
+import {openAsking} from '../windows/asking-host.ts';
 import {closeAllButLocal, freshHost} from '../windows/maintenance.ts';
 import {
   chooseQuickPickRow,
@@ -50,23 +42,6 @@ const QUESTION = 'Are you sure you want to continue connecting';
  */
 function asksQuestion(text: string): boolean {
   return text.replaceAll('\n', '').includes(QUESTION);
-}
-
-/**
- * Points the window's settings at a host `alias` whose key is unknown, in terminal mode with the login terminal shown
- * or not, and opens window `alias` on it.
- */
-async function openAsking(alias: string, shown: boolean): Promise<void> {
-  const file = writeConfig(alias, [
-    hostBlock(alias, askLines(freshKnown(alias)), ASK_WITHOUT),
-  ]);
-  await userSettings({
-    'remote.SSH.configFile': file,
-    'remote.SSH.useLocalServer': false,
-    'remote.SSH.showLoginTerminal': shown,
-    'remote.SSH.remotePlatform': {[alias]: 'linux'},
-  });
-  await openWindow(alias, alias);
 }
 
 describe('"details" while ssh waits for a host-key answer (card #2654)', function () {
