@@ -136,6 +136,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
           each => each.description === container && each.icon === 'vm',
         ),
       );
+      await expandedRow('local', VIEW, FOLDER);
       const local = await readFrom('local');
       const connectedRows = [
         [
