@@ -2,14 +2,21 @@
  * @fileoverview known-reds: the pull request gate's list of rows that are red on main, each owned by an open issue, and the verdict of a
  * launch against it.
  *
- * On a pull request's run, a plain launch whose only failures are test rows named on tools/known-reds.json for that
- * launch passes, and every such row is printed with the message it failed with and its issue. A failed hook, a launch
- * whose run did not end, a launch with no outcome and a row not on the list fail it as before. On every other event
- * (the post-merge, nightly and dispatched runs) the list changes nothing, so those runs report every red.
+ * On a pull request's run, and a merge queue's group's (#4718), a plain launch whose only failures are test rows named
+ * on tools/known-reds.json for that launch passes, and every such row is printed with the message it failed with and
+ * its issue. A failed hook, a launch whose run did not end, a launch with no outcome and a row not on the list fail it
+ * as before. On every other event (the post-merge, nightly and dispatched runs) the list changes nothing, so those runs
+ * report every red.
  */
 
 import {appendFileSync, existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+
+/** The events whose runs the list judges: a pull request's, and a merge queue's group's. */
+const JUDGED_EVENTS: ReadonlySet<string> = new Set([
+  'pull_request',
+  'merge_group',
+]);
 
 /** The variable that names the file a plain launch's mocha writes its outcome to. */
 export const OUTCOME_VARIABLE = 'REMOTE_OSS_ACCEPTANCE_OUTCOME';
@@ -183,7 +190,7 @@ export function judgedExitCode(
   environment: Readonly<Record<string, string | undefined>>,
   report: (line: string) => void,
 ): number {
-  if (environment.GITHUB_EVENT_NAME !== 'pull_request') {
+  if (!JUDGED_EVENTS.has(String(environment.GITHUB_EVENT_NAME))) {
     return exitCode;
   }
   const outcome = readOutcome(outcomeFile);
