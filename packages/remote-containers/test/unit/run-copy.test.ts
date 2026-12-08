@@ -173,7 +173,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
 
   it('#4637 (c4637-sweep-stale): a copy that last changed 25 hours ago is removed before the run', async () => {
     const world = copyWorld();
-    const stale = `${FOLDER}/left-behind.json`;
+    const stale = path.join(FOLDER, 'left-behind.json');
     world.files[stale] = '{}';
     world.changed[stale] = CLOCK - 25 * HOUR;
     const seen: boolean[] = [];
@@ -186,7 +186,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
 
   it('#4637 (c4637-sweep-live): a copy that last changed 23 hours ago is kept', async () => {
     const world = copyWorld();
-    const live = `${FOLDER}/live.json`;
+    const live = path.join(FOLDER, 'live.json');
     world.files[live] = '{}';
     world.changed[live] = CLOCK - 23 * HOUR;
     await withRunCopy(world.ports, '{}', () => Promise.resolve());
@@ -195,7 +195,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
 
   it('#4637 (c4637-sweep-boundary): a copy that last changed exactly the stale time ago is kept', async () => {
     const world = copyWorld();
-    const edge = `${FOLDER}/edge.json`;
+    const edge = path.join(FOLDER, 'edge.json');
     world.files[edge] = '{}';
     world.changed[edge] = CLOCK - STALE_COPY_MILLISECONDS;
     await withRunCopy(world.ports, '{}', () => Promise.resolve());
@@ -204,7 +204,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
 
   it('#4637 (c4637-sweep-other-files): a file that does not end in .json is kept however old', async () => {
     const world = copyWorld();
-    const notes = `${FOLDER}/notes.txt`;
+    const notes = path.join(FOLDER, 'notes.txt');
     world.files[notes] = 'mine';
     world.changed[notes] = CLOCK - 25 * HOUR;
     await withRunCopy(world.ports, '{}', () => Promise.resolve());
@@ -228,7 +228,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
 
   it('#4637 (c4637-sweep-removal-failed): a removal that fails is logged, and the run still runs with its copy', async () => {
     const world = copyWorld();
-    const stale = `${FOLDER}/stuck.json`;
+    const stale = path.join(FOLDER, 'stuck.json');
     world.files[stale] = '{}';
     world.changed[stale] = CLOCK - 25 * HOUR;
     world.unremovable = [stale];
@@ -246,7 +246,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
 
   it('#4637 (c4637-sweep-time-failed): a time read that fails is logged, and the run still runs with its copy', async () => {
     const world = copyWorld();
-    const unread = `${FOLDER}/unread.json`;
+    const unread = path.join(FOLDER, 'unread.json');
     world.files[unread] = '{}';
     world.ports.changedAt = () => Promise.reject(new Error('EIO'));
     const given = await filesGivenToRun(world);
