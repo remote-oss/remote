@@ -59,7 +59,7 @@ export async function withoutStaleLocks(): Promise<void> {
 }
 
 /** The settings of an install from the run's slow source in legacy mode, with `settings` over them. */
-function slowInstallSettings(
+export function slowInstallSettings(
   settings: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
   return {
