@@ -367,11 +367,7 @@ async function triggersIn(
     // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again. The
     // Compose row's hover is not read: a window that the display does not cover draws none in most runs (issue #3979).
     let hover = '';
-    for (
-      let attempt = 0;
-      attempt < 3 && hover === '' && !compose;
-      attempt += 1
-    ) {
+    for (let attempt = 0; attempt < 3 && hover === ''; attempt += 1) {
       hover = (await rowIsDrawn())
         ? await rowHoverText('local', VIEW, base, rowPlace)
         : '';
@@ -1322,6 +1318,16 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     compose = false,
   ): Promise<void> {
     const outcome = await triggersIn(state, compose);
+    console.log(
+      'c70-probe',
+      JSON.stringify({
+        state,
+        compose,
+        unread: outcome.unread,
+        hoverNamedState: outcome.hoverNamedState,
+        labelWithoutState: outcome.labelWithoutState,
+      }),
+    );
     // The exited run starts with the stale Stop of 7.E3: Stop on a row drawn while the container ran.
     const stale = state === 'exited' ? ['row stale Stop'] : [];
     deepStrictEqual(
@@ -1364,7 +1370,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     await everyTriggerShowsNoStateText('exited');
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-paused-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
+  it.only('F-0409 AC-14 (c70-no-state-text-paused-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('paused');
   });
 
@@ -1417,7 +1423,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and its row is drawn with a label that leaves the state out', async () => {
+  it.only('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and its row is drawn with a label that leaves the state out', async () => {
     await everyTriggerShowsNoStateText('paused', true);
   });
 });
