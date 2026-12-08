@@ -31,6 +31,26 @@ function hostAnswering(outcome: EngineRunOutcome) {
     cliFor: () => {
       throw new Error('no CLI in these rows');
     },
+    volumeBridgeFor: () => {
+      throw new Error(
+        "the rows of the pre-check do not use the host's volumeBridgeFor",
+      );
+    },
+    standIn: () => {
+      throw new Error(
+        "the rows of the pre-check do not use the host's standIn",
+      );
+    },
+    exploreStorage: () => {
+      throw new Error(
+        "the rows of the pre-check do not use the host's exploreStorage",
+      );
+    },
+    buildContext: () => {
+      throw new Error(
+        "the rows of the pre-check do not use the host's buildContext",
+      );
+    },
   };
   return {host, made, runs};
 }

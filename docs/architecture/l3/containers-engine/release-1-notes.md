@@ -95,9 +95,10 @@ the rulings stays here.
 - **"Learn More" in the dialog that says the container doesn't meet the server's requirements opens our own
   requirements page, and "Open Documentation" opens our own documentation page.**
   - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
-    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
+    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. F-0503 AC-15
+    has the same "Learn More" open that FAQ, and its row proves the same pick and status. Ours opens
     the requirements section of our README and our documentation instead (athena on #892, rulings 2 and 3; R-31, ADR-0008).
-    Rows: `c163-requirements-learn-more`.
+    Rows: `c163-requirements-learn-more` (AC-48), `s15-learn` (AC-15).
 
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file

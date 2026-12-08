@@ -455,6 +455,26 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
           cliFor: () => {
             throw new Error('the rows of the reopen do not run the CLI');
           },
+          volumeBridgeFor: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's volumeBridgeFor",
+            );
+          },
+          standIn: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's standIn",
+            );
+          },
+          exploreStorage: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's exploreStorage",
+            );
+          },
+          buildContext: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's buildContext",
+            );
+          },
         },
         ports: {
           ...ports,

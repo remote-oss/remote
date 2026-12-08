@@ -4,12 +4,17 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
   type CloneCommandPorts,
   type CloneTrustAnswer,
+  type CloneTrustPorts,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneSample,
+  resolveConsented,
   cloneTrustAnswerOf,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
+import {cloneSourceOf} from '../../src/volumes/clone-source.ts';
+import {uniqueVolumeName} from '../../src/volumes/volume-name.ts';
 import {volumeTargetOf} from '../../src/volumes/volume-payload.ts';
 import {trustPortsOf} from './clone-trust.fixture.ts';
 
@@ -22,6 +27,8 @@ interface Answers {
   typed: string | {github: PickedRepository | undefined} | undefined;
   precheck: PrecheckOutcome;
   currentRepository: string | undefined;
+  /** The file of the host a clone of any URL would build from, when no configuration of its own. */
+  external: string | undefined;
   /** The outer hop of the window the clone opens, when the window is nested in a host. */
   outerHop?: string;
 }
@@ -30,7 +37,7 @@ interface Answers {
 async function runWith(
   changes: Partial<Answers> = {},
   link?: string,
-  entry: 'command' | 'linkHandler' = 'command',
+  entry: 'command' | 'linkHandler' | 'sample' = 'command',
   repeated = false,
   logged: string[] = [],
 ): Promise<string[]> {
@@ -41,6 +48,7 @@ async function runWith(
     typed: 'https://github.com/o/r/tree/main',
     precheck: 'reachable',
     currentRepository: undefined,
+    external: undefined,
     ...changes,
   };
   const calls: string[] = [];
@@ -79,9 +87,18 @@ async function runWith(
     },
     currentRepository: () => answers.currentRepository,
     engine: () => ({context: 'ctx1'}),
+    externalConfiguration: () => Promise.resolve(answers.external),
+    clearRecoveryNotice: volumeName => {
+      calls.push(`clear ${volumeName}`);
+      return Promise.resolve();
+    },
     outerHop: () => answers.outerHop,
     recordTyped: payload => {
       calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
+      return Promise.resolve();
+    },
+    recordSample: url => {
+      calls.push(`sample ${url}`);
       return Promise.resolve();
     },
     reload: uri => {
@@ -102,11 +119,36 @@ async function runWith(
   const cancellation = new AbortController().signal;
   if (entry === 'linkHandler') {
     await cloneFromLink(ports, String(link), repeated, cancellation);
+  } else if (entry === 'sample') {
+    await cloneSample(ports, String(link));
   } else {
     await cloneInUniqueVolume(ports, cancellation, link);
   }
   logged.push(...sink.lines.map(line => line.message));
   return calls;
+}
+
+/** The `externalConfiguration` member of the target each reload of `calls` carries. */
+function carriedBy(calls: string[]): Array<string | undefined> {
+  return calls
+    .filter(call => call.startsWith('reload'))
+    .map(
+      call =>
+        (
+          JSON.parse(call.slice(call.indexOf('{'))) as {
+            externalConfiguration?: string;
+          }
+        ).externalConfiguration,
+    );
+}
+
+/** The name of the volume a clone of `repository` makes, which the notice of its recovery window is cleared for. */
+function volumeOf(repository: string): string {
+  const source = cloneSourceOf(repository, 'typed');
+  if ('refused' in source) {
+    throw new Error('the repository of the rows is accepted');
+  }
+  return uniqueVolumeName(source);
 }
 
 describe('Clone Repository in Container Volume, up to the reload (card containers-151)', () => {
@@ -115,6 +157,7 @@ describe('Clone Repository in Container Volume, up to the reload (card container
       'engine',
       'pick',
       'precheck https://github.com/o/r typed',
+      `clear ${volumeOf('https://github.com/o/r/tree/main')}`,
       `typed ${JSON.stringify({
         kind: 'volume',
         repositoryPath: 'https://github.com/o/r/tree/main',
@@ -134,6 +177,44 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         context: 'ctx1',
       })}`,
     ]);
+  });
+
+  it('F-0102 AC-12: a clone whose URL has a configuration under a root carries its file in the payload, from the command and from a link, so a reload builds from the same file', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    deepStrictEqual(
+      [
+        carriedBy(await runWith({external: file})),
+        carriedBy(
+          await runWith(
+            {external: file},
+            'https://github.com/o/r',
+            'linkHandler',
+          ),
+        ),
+        carriedBy(await runWith()),
+      ],
+      [[file], [file], [undefined]],
+    );
+  });
+
+  it('F-0410 AC-17 (card #4403): a new clone makes the recovery notice of its volume show again, before the window reloads, from the command and from a link; a clone that ends early clears nothing', async () => {
+    const command = await runWith();
+    const link = await runWith(
+      {accepted: true},
+      'https://github.com/o/r',
+      'linkHandler',
+    );
+    const unreachable = await runWith({precheck: 'unreachable'});
+    const name = volumeOf('https://github.com/o/r/tree/main');
+    deepStrictEqual(
+      [
+        command.indexOf(`clear ${name}`) <
+          command.findIndex(each => each.startsWith('reload')),
+        link.some(each => each.startsWith('clear ')),
+        unreachable.some(each => each.startsWith('clear ')),
+      ],
+      [true, true, false],
+    );
   });
 
   it('F-1302 AC-12: in a window on an SSH host, the window the clone opens is the volume’s authority with the host’s hop, and the typed record is the volume’s payload alone', async () => {
@@ -400,7 +481,7 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
           'remember',
         ],
         true,
-        5,
+        6,
       ],
     );
   });
@@ -450,6 +531,117 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
         ['engine'],
         ['engine', 'precheck https://github.com/o/r link'],
         ['engine', 'precheck https://github.com/o/r link', 'trust'],
+      ],
+    );
+  });
+});
+
+describe('Clone a sample, up to the reload (card containers-158)', () => {
+  const SAMPLE = 'https://github.com/remote-oss/vscode-remote-try-go';
+
+  it('F-0808 AC-2, BR-3: the sample’s address is recorded as picked from the table, then the window reloads into the unique volume’s payload with the engine pinned, and nothing is asked: no trust confirmation, no engine check, no access check', async () => {
+    deepStrictEqual(await runWith({accepted: false}, SAMPLE, 'sample'), [
+      `sample ${SAMPLE}`,
+      `reload vscode-remote-try-go ${JSON.stringify({
+        kind: 'volume',
+        repositoryPath: SAMPLE,
+        volumeName: '__UNIQUE__',
+        folder: 'vscode-remote-try-go',
+        cloneInfo: {urlToClone: SAMPLE},
+        inspectVolume: false,
+        context: 'ctx1',
+      })}`,
+    ]);
+  });
+
+  it('F-0808 AC-8: the sample the window is the clone of already does nothing', async () => {
+    deepStrictEqual(
+      await runWith({currentRepository: SAMPLE}, SAMPLE, 'sample'),
+      [],
+    );
+  });
+
+  it('F-0808 AC-8: an address the clone refuses reloads nothing', async () => {
+    deepStrictEqual(
+      await runWith({}, 'ext::sh -c touch% /tmp/x', 'sample'),
+      [],
+    );
+  });
+
+  /** The trust ports of a profile that never gave the confirmation, with the samples recorded as picked, and what they were asked. */
+  function resolveScene(recorded: string[]): {
+    trust: CloneTrustPorts;
+    asked: string[];
+  } {
+    const asked: string[] = [];
+    return {
+      asked,
+      trust: {
+        accepted: () => false,
+        confirm: () => {
+          asked.push('confirm');
+          return Promise.resolve('gotIt');
+        },
+        remember: () => {
+          asked.push('remember');
+          return Promise.resolve();
+        },
+        learnMore: () => {
+          asked.push('learnMore');
+        },
+        takeSample: url => {
+          const index = recorded.indexOf(url);
+          if (index >= 0) {
+            recorded.splice(index, 1);
+          }
+          return Promise.resolve(index >= 0);
+        },
+      },
+    };
+  }
+
+  it('F-0808 AC-2: the resolve of the address picked from the table asks no confirmation in a profile that never gave it, once', async () => {
+    const {trust, asked} = resolveScene([SAMPLE]);
+    const first = await resolveConsented(trust, SAMPLE);
+    const second = await resolveConsented(trust, SAMPLE);
+    deepStrictEqual(
+      [first, second, asked],
+      [true, true, ['confirm', 'remember']],
+    );
+  });
+
+  // The record is of the exact address the command recorded: another form of it, one that names a branch, a commit or a
+  // pull request, or that differs by `.git` or a trailing slash, asks the confirmation and leaves the record for the address itself.
+  for (const [name, form] of [
+    ['a branch', `${SAMPLE}/tree/main`],
+    ['a pull request', `${SAMPLE}/pull/7`],
+    ['a commit', `${SAMPLE}/commit/0123456789abcdef0123456789abcdef01234567`],
+    ['the .git form', `${SAMPLE}.git`],
+    ['a trailing slash', `${SAMPLE}/`],
+  ] as const) {
+    it(`F-0808 AC-2: ${name} of the recorded sample’s repository asks the confirmation and leaves the record, which the exact address then uses`, async () => {
+      const {trust, asked} = resolveScene([SAMPLE]);
+      await resolveConsented(trust, form);
+      const afterForm = [...asked];
+      await resolveConsented(trust, SAMPLE);
+      deepStrictEqual(
+        [afterForm, asked.slice(afterForm.length)],
+        [['confirm', 'remember'], []],
+      );
+    });
+  }
+
+  it('F-0808 AC-2: the resolve of any other address asks the confirmation as the profile’s record says, a recorded sample or not', async () => {
+    const {trust, asked} = resolveScene([SAMPLE]);
+    const answers = [
+      await resolveConsented(trust, `${SAMPLE}-other`),
+      await resolveConsented(trust, 'ext::sh -c touch% /tmp/x'),
+    ];
+    deepStrictEqual(
+      [answers, asked],
+      [
+        [true, true],
+        ['confirm', 'remember', 'confirm', 'remember'],
       ],
     );
   });

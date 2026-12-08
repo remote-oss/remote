@@ -1,0 +1,14 @@
+{
+  "category": "Remote-Tunnels",
+  "configuration.title": "Remote - Tunnels",
+  "description": "Connect to a machine through a tunnel of the project's relay.",
+  "commands.connectCurrentWindowToTunnel.title": "Connect to Tunnel...",
+  "commands.getStarted.title": "Get Started with Tunnels",
+  "commands.reportIssue.title": "Report Issue...",
+  "commands.settings.title": "Settings",
+  "commands.openOnDesktop.title": "Continue Working in VS Code Desktop",
+  "commands.showUsageLimits.title": "Show Usage Limits",
+  "commands.signIntoTunnelWithDifferentAccount.title": "Sign in to Tunnel with a Different Account",
+  "settings.defaultExtensions.description": "List of extensions that should be installed automatically on all tunnel hosts.",
+  "settings.alwaysUpdateCLI.description": "Always update the VS Code CLI if there is an update available. Set to 'never' to disable CLI updates."
+}

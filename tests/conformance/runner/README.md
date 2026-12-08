@@ -50,6 +50,7 @@ Fixtures are never shipped as tarballs: you build them from their definitions (`
 | `CONFORMANCE_SUITE` | a suite's `tests/conformance` folder, when this runner is not the suite's own copy (the monorepo's shared runner) |
 | `ENCODE_IDENTITY`, `ENCODE_RULES` | the package's identity file and encode rules; default: `identity.yaml` and `rules.json` beside the suite, else this runner's own (the monorepo keeps them in `tests/conformance/packages/<package>/`) |
 | `ENCODE_WAIT_SCALE` | every case wait times this factor; default: `runner.wait_scale` in the identity file, else 1 |
+| `ENCODE_WINDOW_SIZE` | the size every case's editor windows open at, `<width>x<height>` in pixels (a replay sets the recordings' `1440x900`): provisioning writes it over the profile snapshot's stored window state. Unset: the snapshot's own, or the editor's default |
 | `ENCODE_VSIX_DIR` | fixture extensions a case adds by package name (default `$CONFORMANCE_WORK/vsix`); `memfs-sample.vsix` is VS Code's MIT file system provider sample (`fsprovider-sample` in microsoft/vscode-extension-samples), packaged with `vsce` |
 | `ENCODE_LANGPACK_DIR` | where a case's display-language pack is downloaded once and checked (default `~/.cache/encode-langpacks`): `locale: de` is the German pack `ms-ceintl.vscode-language-pack-de` 1.131.0 from Open VSX, pinned by sha256 (MIT, the vscode-loc repository). No German pack exists for 1.132 to 1.139, so core strings newer than 1.131 stay English. The CLI that installs it is `ENCODE_CODE_CLI` |
 

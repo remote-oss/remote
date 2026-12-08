@@ -326,6 +326,26 @@ export async function secondCheck(
   return latest;
 }
 
+/**
+ * Whether the Docker CLI that `dev.containers.dockerPath` names starts: a program that runs, whatever it answers, and not
+ * one that is absent or cannot be started. No folder is read, so a relative value names no program.
+ */
+export async function dockerResolves(
+  dependencies: PreflightDependencies,
+  cancellation: AbortSignal,
+): Promise<boolean> {
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    undefined,
+    dependencies.platform,
+  );
+  return (
+    executable.kind === 'spawn' &&
+    (await query(dependencies, executable, ['--version'], cancellation))
+      .kind === 'ran'
+  );
+}
+
 /** The result of one query, or none when docker was not found. */
 async function resultOf(
   dependencies: PreflightDependencies,

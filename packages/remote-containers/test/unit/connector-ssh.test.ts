@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import type {Connected, DecodedTarget, Failed} from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
+import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   inputOf,
   leaveRebuildIntent,
@@ -27,13 +28,16 @@ interface Seen {
   dockerPaths: string[];
 }
 
-/** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`. */
-function sshScene(failure?: string) {
+/** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`; with volumes, a clone can connect. */
+function sshScene(failure?: string, volumes = false) {
   const seen: Seen = {servers: [], dockerPaths: []};
   const hostFolders: {exists: boolean} = {exists: true};
+  const routeCalls: string[] = [];
+  const standIns = {disposeFails: false};
   const scene = sceneOf(
     {},
     {
+      volumes,
       sshHosts: (engine, bridge) => ({
         hostOf: (server: ExecServer) => {
           seen.servers.push(server);
@@ -47,7 +51,46 @@ function sshScene(failure?: string) {
               return engine;
             },
             pathExists: () => Promise.resolve(hostFolders.exists),
-            cliFor: () => bridge,
+            cliFor: environment => {
+              routeCalls.push(
+                `cliFor ${String(environment.REMOTE_OSS_INSPECT_VOLUME)}`,
+              );
+              return bridge;
+            },
+            volumeBridgeFor: (environment, volume) => {
+              routeCalls.push(
+                `volumeBridgeFor ${volume.configText} ${JSON.stringify(environment)}`,
+              );
+              return bridge;
+            },
+            standIn: () => {
+              routeCalls.push('standIn');
+              return Promise.resolve({
+                folder: '/tmp/host-stand-in',
+                dispose: () => {
+                  routeCalls.push('standIn disposed');
+                  return standIns.disposeFails
+                    ? Promise.reject(new Error('the exec server is closed'))
+                    : Promise.resolve();
+                },
+              });
+            },
+            exploreStorage: () => {
+              routeCalls.push('exploreStorage');
+              return Promise.resolve({
+                storageFolder: '/home/dev/.local/state/remote-oss',
+                join: (...parts: string[]) => parts.join('/'),
+                exists: () => Promise.resolve(true),
+                write: () => Promise.resolve(),
+              });
+            },
+            buildContext: sources => {
+              routeCalls.push(`buildContext ${sources.dockerfile}`);
+              return Promise.resolve({
+                folder: '/tmp/host-context',
+                dispose: () => Promise.resolve(),
+              });
+            },
           };
           return Promise.resolve(host);
         },
@@ -55,7 +98,7 @@ function sshScene(failure?: string) {
       }),
     },
   );
-  return {scene, seen, hostFolders};
+  return {scene, seen, hostFolders, routeCalls, standIns};
 }
 
 /** A connect of the folder's payload nested in `outer`, handed `execServer`. */
@@ -192,5 +235,161 @@ describe('the connector nested in an SSH window (card #3245)', () => {
       ),
     );
     deepStrictEqual([failedKind(result), seen.servers], ['remoteEngine', []]);
+  });
+});
+
+const VOLUME_PAYLOAD = volumePayloadOf({
+  kind: 'volume',
+  repositoryPath: 'https://github.com/o/r',
+  volumeName: '__UNIQUE__',
+  folder: 'r',
+  cloneInfo: {urlToClone: 'https://github.com/o/r'},
+  inspectVolume: false,
+});
+
+const EXPLORED = volumePayloadOf({
+  kind: 'volume',
+  repositoryPath: '',
+  volumeName: 'data',
+  folder: 'volume',
+  inspectVolume: true,
+});
+
+/** A connect of the clone nested in `outer`, handed `execServer`. */
+function volumeInput(payload = VOLUME_PAYLOAD) {
+  return {
+    ...inputOf(payload),
+    target: {payload, outer: OUTER},
+    execServer: {},
+  };
+}
+
+/** The bootstrap engine's answers of a clone that starts: its container is boot1. */
+function bootstrapStarts(argv: readonly string[]) {
+  return argv[0] === 'run'
+    ? {kind: 'ran' as const, status: 0, stdout: 'boot1\n', stderr: ''}
+    : undefined;
+}
+
+/** What the local volume side was asked, which a routed clone must not ask. */
+const LOCAL_ONLY = ['standIn', 'buildContext', 'hostBridge'];
+
+/** The calls of the local volume side that a routed clone must never make. */
+function localCalls(scene: {volumeCalls: string[]}): string[] {
+  return scene.volumeCalls.filter(call =>
+    LOCAL_ONLY.some(name => call.startsWith(name)),
+  );
+}
+
+describe('the connector of a clone in a volume nested in an SSH window (card #4391)', () => {
+  it('F-1302 AC-12: the clone is built on the SSH host: its engine, its CLI bridge, its stand-in folder and its build context are the route’s, and none of the local ones is made', async () => {
+    const {scene, seen, routeCalls} = sshScene(undefined, true);
+    scene.bootstrapAnswer = bootstrapStarts;
+    const result = await scene.connector.connect(volumeInput());
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    deepStrictEqual(
+      {
+        connected: 'connectionToken' in result,
+        dockerPaths: seen.dockerPaths,
+        routed: routeCalls.map(call => call.split(' ')[0]),
+        local: localCalls(scene),
+        localEngine: scene.engineFiles,
+        shutdown: scene.shutdownSent.map(request => request.type),
+      },
+      {
+        connected: true,
+        dockerPaths: ['docker'],
+        routed: [
+          'standIn',
+          'buildContext',
+          'volumeBridgeFor',
+          'volumeBridgeFor',
+          'standIn',
+        ],
+        local: [],
+        localEngine: [],
+        shutdown: [],
+      },
+    );
+  });
+
+  it('F-1302 AC-12: the routed clone’s stand-in folder is removed when the resolve fails', async () => {
+    const {scene, routeCalls} = sshScene(undefined, true);
+    scene.bootstrapAnswer = argv =>
+      argv.at(-1) === 'git'
+        ? {kind: 'ran', status: 1, stdout: '', stderr: ''}
+        : argv[0] === 'run'
+          ? {kind: 'ran', status: 0, stdout: 'boot1\n', stderr: ''}
+          : undefined;
+    const failed = await scene.connector.connect(volumeInput());
+    deepStrictEqual(
+      ['reason' in failed, routeCalls.at(-1), localCalls(scene)],
+      [true, 'standIn disposed', []],
+    );
+  });
+
+  it('F-1302 AC-12: a clone that has no exec server is still the remote-engine failure', async () => {
+    const {scene} = sshScene(undefined, true);
+    const result = await scene.connector.connect({
+      ...inputOf(VOLUME_PAYLOAD),
+      target: {payload: VOLUME_PAYLOAD, outer: OUTER},
+    });
+    deepStrictEqual(failedKind(result), 'remoteEngine');
+  });
+
+  it('F-0705 AC-26: an explored volume over the SSH host runs its definition from the host’s storage, on the host’s engine and CLI, and registers nothing with the local shutdown helper', async () => {
+    const {scene, seen, routeCalls} = sshScene(undefined, true);
+    const result = await scene.connector.connect(volumeInput(EXPLORED));
+    deepStrictEqual(
+      {
+        connected: 'connectionToken' in result,
+        dockerPaths: seen.dockerPaths,
+        routed: routeCalls,
+        local: [scene.volumeCalls, scene.cliEnvironments.length],
+        localEngine: scene.engineFiles,
+        shutdown: scene.shutdownSent.map(request => request.type),
+        prepared: scene.prepared.length,
+      },
+      {
+        connected: true,
+        dockerPaths: ['docker'],
+        routed: ['exploreStorage', 'cliFor data'],
+        local: [[], 0],
+        localEngine: [],
+        shutdown: [],
+        prepared: 1,
+      },
+    );
+  });
+
+  it('F-1302 AC-12: a clone connected on this machine is unchanged: the local stand-in, bridge and build context, and nothing of a route', async () => {
+    const {scene, routeCalls} = sshScene(undefined, true);
+    const result = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    deepStrictEqual(
+      ['connectionToken' in result, routeCalls, localCalls(scene).length > 0],
+      [true, [], true],
+    );
+  });
+
+  it('F-1302 AC-12: a stand-in that cannot be removed once the clone is connected, for the host’s exec server has gone, is logged and the window stays connected', async () => {
+    const {scene, standIns} = sshScene(undefined, true);
+    standIns.disposeFails = true;
+    scene.bootstrapAnswer = bootstrapStarts;
+    const result = await scene.connector.connect(volumeInput());
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        scene.sink.lines.some(line =>
+          line.message.includes(
+            'the stand-in folder was not removed: the exec server is closed',
+          ),
+        ),
+      ],
+      [true, true],
+    );
   });
 });
