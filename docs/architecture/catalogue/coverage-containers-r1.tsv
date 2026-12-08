@@ -94,7 +94,7 @@ F-0201.AC-15	unit
 F-0201.AC-16	unit	
 F-0201.AC-17	todo	
 F-0201.AC-18	todo	
-F-0201.AC-20	todo	
+F-0201.AC-20	open	(e20-hang-first), (e20-hang-second), (e20-slow-build), (e20-slow-pull)
 F-0201.AC-21	unit	
 F-0201.AC-22	unit	
 F-0201.AC-23	todo	

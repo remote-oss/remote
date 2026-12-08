@@ -666,7 +666,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-first-part): a docker whose every call never exits gives the engine-error dialog within 30 s to 66 s of its first call, and its first call is left no process running', async function () {
+  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits gives the engine-error dialog within 30 s to 66 s of its first call, and its first call is left no process running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-first');
     const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-pid');
@@ -697,7 +697,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-hang-second-part): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
+  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
     const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-pid');
@@ -735,7 +735,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-slow-build-part): a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+  it('F-0201 AC-20 (e20-slow-build): the slow build clause: a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-slow-build', {
       image: undefined,
@@ -772,7 +772,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-slow-pull-part): a working docker whose image pull takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+  it('F-0201 AC-20 (e20-slow-pull): the slow pull clause: a working docker whose image pull takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
     needsScripts(this);
     const image = 'e20-pull-image:latest';
     const {name, folder} = await windowOf('e20-slow-pull', {image});
