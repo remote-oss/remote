@@ -31,6 +31,7 @@ import {
 import type {InputBoxFacts} from './settled-answer.ts';
 import {
   connectDiagnosis,
+  environmentOf,
   inWindow,
   isOpen,
   variable,
@@ -229,6 +230,13 @@ export async function dialogsOfPages(): Promise<string[]> {
     }
   }
   return shown;
+}
+
+/** Whether the launch's editor has a debugging port, which the renderer helpers need: a plain launch may have none. */
+export function rendererAvailable(): boolean {
+  return existsSync(
+    path.join(variable('HARNESS_USER_DATA'), 'DevToolsActivePort'),
+  );
 }
 
 /** The port the editor chose, from the file it writes in the launch's user-data folder. */
@@ -586,6 +594,40 @@ export async function pageOf(
  */
 export async function rememberPage(name: string): Promise<void> {
   await pageOf(name);
+}
+
+/**
+ * Remembers the page at `address` for window `name`, without the page choice: the page a window's own open added to
+ * the editor's list is its own, whatever titles the list holds.
+ */
+export async function rememberPageAt(
+  name: string,
+  address: string,
+): Promise<void> {
+  const found = await pages();
+  const page = found.find(each => each.webSocketDebuggerUrl === address);
+  if (page === undefined) {
+    throw new Error(
+      `no page of the editor's list is at ${address}; the list holds ${JSON.stringify(
+        found.map(each => each.title),
+      )}`,
+    );
+  }
+  REMEMBERED_PAGES.set(name, page.id);
+}
+
+/**
+ * The title and address of each page of the editor's list at `addresses`, for the addresses the list still
+ * holds: the words a failure that cannot tell the pages apart names in its message.
+ */
+export async function titledPagesAt(
+  addresses: string[],
+): Promise<Array<[string, string]>> {
+  const found = await pages();
+  return addresses.flatMap((address): Array<[string, string]> => {
+    const page = found.find(each => each.webSocketDebuggerUrl === address);
+    return page === undefined ? [] : [[page.title, address]];
+  });
 }
 
 /**
@@ -1207,6 +1249,7 @@ async function rowPoint(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
+  position?: RowPosition,
 ): Promise<{x: number; y: number} | null> {
   return evaluate<{x: number; y: number} | null>(
     name,
@@ -1216,10 +1259,10 @@ async function rowPoint(
       }
       const pane = ${paneExpression(viewName)};
       const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
-      if (rows.length !== 1) {
+      if (rows.length !== ${String(position?.count ?? 1)}) {
         return null;
       }
-      const box = rows[0].getBoundingClientRect();
+      const box = rows[${String(position?.index ?? 0)}].getBoundingClientRect();
       return {x: box.x + box.width / 2, y: box.y + box.height / 2};
     })()`,
   );
@@ -1248,11 +1291,15 @@ export async function hoverRow(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
+  position?: RowPosition,
 ): Promise<void> {
   const point = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
-    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        point => point ?? undefined,
+      ),
   );
   await moveMouseTo(name, point);
 }
@@ -1271,6 +1318,35 @@ async function hoverRowIfPresent(
     return;
   }
   await moveMouseTo(name, point);
+}
+
+/**
+ * The text of the hover that the row labelled `rowLabel` of view `viewName` in window `name` draws, as the editor draws
+ * it two seconds after the mouse rests on the row (not its accessible label, which the screen reader reads); the mouse
+ * is then taken off every row. With `position`, the row is the one at that place among the rows with the label.
+ */
+export async function rowHoverText(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string> {
+  await hoverRow(name, viewName, rowLabel, position);
+  await new Promise(resolve => setTimeout(resolve, 2_000));
+  // The editor keeps the hover widgets it drew before in the page, hidden and empty: the one that shows is the one read.
+  const text = await evaluate<string>(
+    name,
+    `(() => {
+      const shown = [...document.querySelectorAll('.monaco-hover')].filter(hover => {
+        const box = hover.getBoundingClientRect();
+        const style = getComputedStyle(hover);
+        return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+      });
+      return shown.at(-1)?.querySelector('.monaco-hover-content')?.textContent ?? '';
+    })()`,
+  );
+  await hoverRow(name, viewName, undefined);
+  return text;
 }
 
 /**
@@ -1580,6 +1656,105 @@ export async function rowContextMenu(
 }
 
 /**
+ * Expands the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is collapsed: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function expandedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'false') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * Collapses the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is expanded: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function collapsedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'true') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * The titles of the inline actions that show when the pointer is over the row `rowLabel` of view `viewName` in window
+ * `name`, in order. It waits for the row to be drawn, as `rowContextMenu` does.
+ */
+export async function rowInlineActions(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position: RowPosition = {index: 0, count: 1},
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const titles = await evaluate<string[] | null>(
+        name,
+        `(async () => {
+      const pane = ${paneExpression(viewName)};
+      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (rows.length !== ${String(position.count)}) {
+        return null;
+      }
+      const row = rows[${String(position.index)}];
+      row.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const titles = [...row.querySelectorAll('.actions-container .action-label')].map(label => label.getAttribute('aria-label') ?? label.getAttribute('title') ?? '');
+      row.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
+      return titles;
+    })()`,
+      );
+      return titles ?? undefined;
+    },
+  );
+}
+
+/**
  * Clicks the item `itemLabel` of the context menu that a right click on the row `rowLabel` of view `viewName` in
  * window `name` opens. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it
  * fails naming the row, or the menu's items, when it finds no such row or item.
@@ -1626,6 +1801,61 @@ export async function rowMenuAction(
       `window ${name}, view ${viewName}, row ${JSON.stringify(rowLabel)}: ${outcome ?? 'no reply'}`,
     );
   }
+}
+
+/**
+ * Opens the context menu of the row `rowLabel` of view `viewName` in window `name`, runs `between` with the menu still
+ * open, then clicks its item `itemLabel`: an action on a menu whose offer is stale by the time it is clicked. It gives the
+ * items the menu offered when it opened, and fails naming them when the item is not among them.
+ */
+export async function rowMenuActionAfter(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  itemLabel: string,
+  between: () => Promise<void>,
+): Promise<string[]> {
+  const offered = await settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const items = await evaluate<string[] | null>(
+        name,
+        rowMenuScript(
+          viewName,
+          rowLabel,
+          'null',
+          `return items.map(label => label.textContent ?? '');`,
+        ),
+      );
+      return items ?? undefined;
+    },
+  );
+  if (!offered.includes(itemLabel)) {
+    throw new Error(
+      `window ${name}, view ${viewName}, row ${JSON.stringify(rowLabel)}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)}`,
+    );
+  }
+  await between();
+  const clicked = await evaluate<boolean>(
+    name,
+    `(() => {
+      const item = [...document.querySelectorAll('.context-view .monaco-menu .action-label')].find(label => label.textContent === ${JSON.stringify(itemLabel)});
+      if (item === undefined) {
+        return false;
+      }
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        (item.closest('li') ?? item).dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button: 0}));
+      }
+      return true;
+    })()`,
+  );
+  if (!clicked) {
+    throw new Error(
+      `window ${name}, view ${viewName}, row ${JSON.stringify(rowLabel)}: the menu that offered ${JSON.stringify(itemLabel)} was gone before it was clicked`,
+    );
+  }
+  return offered;
 }
 
 /** The text in the Extensions view's search box of window `name`; none when the view is not drawn. */
@@ -1703,9 +1933,20 @@ export async function extensionContextMenu(
   return menu;
 }
 
-/** The display language window `name` runs in, as its page reports it: the one the editor was started with (`--locale`). */
+/**
+ * The display language window `name` was started with (`--locale`), as the editor's configuration for its extension host
+ * says it. The page's `navigator.language` follows `--locale` only where core passes Electron its language, which it
+ * does not on macOS, and the language core resolved is `en` when no language pack is installed.
+ */
 export async function displayLanguageOf(name: string): Promise<string> {
-  return evaluate<string>(name, 'navigator.language');
+  const configuration = await environmentOf(name, 'VSCODE_NLS_CONFIG');
+  const {userLocale} = JSON.parse(configuration ?? '{}') as {
+    userLocale?: string;
+  };
+  if (userLocale === undefined) {
+    throw new Error(`window ${name}: its NLS configuration has no userLocale`);
+  }
+  return userLocale;
 }
 
 /** The language the editor's own strings of window `name` are in: the one an installed language pack gave it, else `en`. */
@@ -2642,6 +2883,8 @@ export interface RowDetails {
   ariaLabel: string;
   /** The codicon of the row (`vm-running`), or the file name of its own icon (`vm-active.svg`). */
   icon: string;
+  /** Whether the row is expanded (`true`) or collapsed (`false`); none for a row with nothing under it. */
+  expanded: boolean | undefined;
 }
 
 /** The rows of view `viewName` in window `name` with their icons and accessible labels; `undefined` when no pane has the view. */
@@ -2666,6 +2909,7 @@ export async function rowDetails(
           description: row.querySelector('.label-description')?.textContent ?? '',
           ariaLabel: row.getAttribute('aria-label') ?? '',
           icon: image ?? codicon?.slice('codicon-'.length) ?? '',
+          expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : undefined,
         };
       });
     })()`,
@@ -2926,6 +3170,22 @@ export async function notificationProgress(
     message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
     progress: ${TOAST_PROGRESS},
   };
+})()`,
+  ).then(found => found ?? undefined);
+}
+
+/** The percentage a toast's progress bar shows, from the width of its bit, or nothing when the toast or the bar is not there or is indeterminate. */
+export async function notificationPercent(
+  name: string,
+  messageStart: string,
+): Promise<number | undefined> {
+  return evaluate<number | null>(
+    name,
+    `(() => {
+  const item = [...document.querySelectorAll('.notifications-toasts .notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
+  const bit = item?.parentElement?.querySelector('.monaco-progress-container:not(.infinite) .progress-bit') ?? null;
+  const width = bit === null ? '' : bit.style.width;
+  return width.endsWith('%') ? Number(width.slice(0, -1)) : null;
 })()`,
   ).then(found => found ?? undefined);
 }
@@ -3618,7 +3878,7 @@ export async function statusItemIcons(
 export type {DialogKind};
 
 /** The dialog open in window `name`, read at one instant with its primary button and its kind, or `undefined` when none is. */
-async function dialogReadingOf(
+export async function dialogReadingOf(
   name: string,
 ): Promise<DialogReading | undefined> {
   return readingOf(
@@ -3631,6 +3891,20 @@ export async function dialogKindOf(
   name: string,
 ): Promise<DialogKind | undefined> {
   return (await dialogReadingOf(name))?.kind;
+}
+
+/**
+ * The classes of the icon of the dialog open in window `name`: `dialog-icon codicon codicon-loading codicon-modifier-spin`
+ * for the countdown of a connection that is being restored, an error or warning icon for the others; `undefined` when
+ * no dialog is open or it draws no icon.
+ */
+export async function dialogIconOf(name: string): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `document.querySelector('${DIALOG_BOX} .dialog-icon')?.className ?? null`,
+    )) ?? undefined
+  );
 }
 
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
@@ -3826,6 +4100,19 @@ export async function dialogTextAt(
       `page ${address}`,
       `document.querySelector('${DIALOG_BOX}')?.textContent ?? null`,
     )) ?? undefined
+  );
+}
+
+/** The dialog open in the page at `address`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+export async function dialogReadingAt(
+  address: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluateAt<PageDialog | null>(
+      address,
+      `page ${address}`,
+      DIALOG_READING_EXPRESSION,
+    ),
   );
 }
 

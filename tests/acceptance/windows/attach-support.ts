@@ -4,23 +4,28 @@
  */
 
 import {execFile} from 'node:child_process';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {
+  containersLog,
+  containersLogSince,
   runLabelArguments,
   startInWindow,
   variable,
   waitFor,
   closeWindow,
+  inWindow,
   openWindowNames,
-  windowNames,
   windowState,
 } from './harness.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
+  pageAddresses,
   quickPickRows,
   rememberPage,
+  rememberPageAt,
   waitForDialog,
   waitForQuickPick,
 } from './renderer.ts';
@@ -44,22 +49,26 @@ export async function docker(...parameters: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** Starts a container `name` of the group, doing nothing, with the labels `labels` (as `name=value`) besides; gives its full id. */
+/** Starts a container `name` of the group, doing nothing, with the labels `labels` (as `name=value`), the environment variables `envs` (as `name=value`) and the `docker run` arguments `runArguments` besides; gives its full id. */
 export async function started(
   name: string,
   group: string,
   image = variable('HARNESS_DEVCONTAINER_IMAGE'),
   labels: readonly string[] = [],
+  envs: readonly string[] = [],
+  runArguments: readonly string[] = [],
 ): Promise<string> {
   return docker(
     'run',
     '-d',
     '--name',
     name,
+    ...runArguments,
     ...runLabelArguments(),
     '--label',
     `${GROUP}=${group}`,
     ...labels.flatMap(label => ['--label', label]),
+    ...envs.flatMap(env => ['-e', env]),
     image,
     'sleep',
     'infinity',
@@ -123,28 +132,75 @@ export async function pickedContainer(label: string): Promise<void> {
   await chooseQuickPickRow('local', label);
 }
 
+/** The attach configuration file of the container `name`, in the extension's global storage of the run. */
+export function attachFileOf(name: string): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    'nameConfigs',
+    `${name}.json`,
+  );
+}
+
 /**
- * Picks the container `name` in the attach picker, waits for the new window that attaches to it (none of `before`),
- * remembers its page, and gives its name.
+ * Picks the container `name` in the attach picker of window `local`, and gives the new window once it is attached. A
+ * window is new when its name is among the open windows now and was not before: a closed window's name may come back.
  */
-export async function attachedWindow(
+export function attachedWindow(
   name: string,
-  before: readonly string[],
+  known: readonly string[] = openWindowNames(),
 ): Promise<string> {
-  await pickedContainer(`/${name}`);
+  return attachedAfter(() => pickedContainer(`/${name}`), known);
+}
+
+/** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
+export async function attachedAfter(
+  attach: () => Promise<void>,
+  before: readonly string[] = openWindowNames(),
+): Promise<string> {
+  const mark = containersLog().length;
+  const pagesBefore = await pageAddresses();
+  await attach();
   await waitFor(
     'a new window',
-    () => Promise.resolve(windowNames().length > before.length),
+    () =>
+      Promise.resolve(openWindowNames().some(each => !before.includes(each))),
     120_000,
   );
-  const [attached = ''] = windowNames().filter(each => !before.includes(each));
-  await waitFor(
-    'the new window to connect as an attached container',
-    async () =>
-      (await windowState(attached)).remoteName === 'attached-container',
-    240_000,
+  const [attached = ''] = openWindowNames().filter(
+    each => !before.includes(each),
   );
-  await rememberPage(attached);
+  // The window's remote name is known when it opens; its connection is made when the log says how long it took.
+  try {
+    await waitFor(
+      'the new window to connect as an attached container',
+      async () =>
+        (await windowState(attached)).remoteName === 'attached-container' &&
+        containersLogSince(mark).some(line =>
+          /^Resolving Remote: \d+ ms$/.test(line),
+        ),
+      240_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
+      {cause: caught},
+    );
+  }
+  // A window an earlier row left open and no name remembers carries the same `[]` title as this
+  // window's, and the page choice cannot tell the two apart, so the page this attach opened is
+  // the one the list did not hold before, and the row remembers it by its address.
+  const fresh = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  const [freshPage] = fresh;
+  if (fresh.length === 1 && freshPage !== undefined) {
+    await rememberPageAt(attached, freshPage);
+  } else {
+    await rememberPage(attached);
+  }
   return attached;
 }
 
@@ -189,5 +245,68 @@ export async function closedWindowsBut(
       return openWindowNames().every(name => known.includes(name));
     },
     300_000,
+  );
+}
+
+/** How many terminal command files this process has named, so each call reads its own. */
+let terminalWrites = 0;
+
+/**
+ * Runs `command` in a new terminal of window `window` and gives what it prints, read from the file the command writes
+ * in container `container`. The terminal is a user's: a new one opens and the command is typed into it; the file it
+ * names is this call's own, so successive calls do not read one another's output.
+ */
+export async function terminalOutput(
+  window: string,
+  container: string,
+  command: string,
+): Promise<string> {
+  terminalWrites += 1;
+  const file = `/tmp/term-output-${String(terminalWrites)}`;
+  await inWindow(window, 'workbench.action.terminal.new');
+  await inWindow(window, 'workbench.action.terminal.sendSequence', {
+    text: `${command} > ${file}\n`,
+  });
+  let text = '';
+  let typed = 1;
+  const started = Date.now();
+  await waitFor(
+    `the terminal of ${window} to write ${file}`,
+    async () => {
+      text = await docker('exec', container, 'cat', file).catch(() => '');
+      // The shell of a new terminal may not be ready when the command is typed, and keys
+      // typed before it are lost; the wait types the command again every 15 seconds while
+      // the file stays empty. Typing it again is harmless: the file holds one run's output.
+      if (text === '' && typed < 3 && Date.now() - started >= typed * 15_000) {
+        typed += 1;
+        await inWindow(window, 'workbench.action.terminal.sendSequence', {
+          text: `${command} > ${file}\n`,
+        });
+      }
+      return text !== '';
+    },
+    60_000,
+  );
+  await docker('exec', container, 'rm', '-f', file).catch(() => undefined);
+  return text.trim();
+}
+
+/**
+ * The environment of a new terminal of window `window` in container `container`, as the pairs its `env` prints: the
+ * terminal is the user's, so what it holds is what the attach gave a terminal of that window.
+ */
+export async function terminalEnvironment(
+  window: string,
+  container: string,
+): Promise<Record<string, string>> {
+  const text = await terminalOutput(window, container, 'env');
+  return Object.fromEntries(
+    text
+      .split('\n')
+      .filter(line => line.includes('='))
+      .map(line => [
+        line.slice(0, line.indexOf('=')),
+        line.slice(line.indexOf('=') + 1),
+      ]),
   );
 }

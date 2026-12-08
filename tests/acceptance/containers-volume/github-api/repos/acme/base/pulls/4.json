@@ -1,0 +1,26 @@
+{
+  "number": 4,
+  "state": "open",
+  "head": {
+    "ref": "gone",
+    "repo": {
+      "name": "base",
+      "full_name": "acme/base",
+      "owner": {
+        "login": "acme"
+      },
+      "clone_url": "https://github.com/acme/base.git"
+    }
+  },
+  "base": {
+    "ref": "main",
+    "repo": {
+      "name": "base",
+      "full_name": "acme/base",
+      "owner": {
+        "login": "acme"
+      },
+      "clone_url": "https://github.com/acme/base.git"
+    }
+  }
+}

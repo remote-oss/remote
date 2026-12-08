@@ -284,13 +284,17 @@ describe('known-reds: the exit code a launch counts with', () => {
     );
   });
 
-  it('on a pull request a failure of known reds only counts as passed', () => {
-    const [code, lines] = judged(
-      1,
-      ended([failedRow(ENTRY.title)]),
-      'pull_request',
+  it("on a pull request and on a merge queue's group (#4718) a failure of known reds only counts as passed", () => {
+    deepStrictEqual(
+      ['pull_request', 'merge_group'].map(event => {
+        const [code, lines] = judged(1, ended([failedRow(ENTRY.title)]), event);
+        return [code, lines.length];
+      }),
+      [
+        [0, 1],
+        [0, 1],
+      ],
     );
-    deepStrictEqual([code, lines.length], [0, 1]);
   });
 
   it('on a pull request an unlisted red, a launch with no outcome and a hook keep the code', () => {
