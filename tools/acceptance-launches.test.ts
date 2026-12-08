@@ -2513,6 +2513,26 @@ describe('the environment of a run (card #3172)', () => {
 });
 
 describe('the run tokens (card coverage-11)', () => {
+  it('#3976: <pathsep> is a colon, and a semicolon on Windows, where a drive letter holds a colon', () => {
+    deepStrictEqual(
+      [
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          '/run',
+          '/bin',
+          'linux',
+        ),
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          'C:\\run',
+          'C:\\bin',
+          'win32',
+        ),
+      ],
+      ['/run/askpass-bin:/bin', 'C:\\run/askpass-bin;C:\\bin'],
+    );
+  });
+
   it('coverage-11: <run> and <path> are replaced at any depth', () => {
     deepStrictEqual(
       withRunTokens(
@@ -2532,9 +2552,9 @@ describe('the run tokens (card coverage-11)', () => {
     );
   });
 
-  it('#4590: <path-delimiter> is the delimiter of the platform, a colon elsewhere and a semicolon on Windows, and a colon written before <path> is left as it is', () => {
+  it('#4590: the ssh-engine launches name <pathsep> before <path>, and a colon written before <path> is left as it is', () => {
     const environment = {
-      PATH: '<run>/ssh-engine-bin<path-delimiter><path>',
+      PATH: '<run>/ssh-engine-bin<pathsep><path>',
       other: '<run>/xdg-bin:<path>',
     };
     deepStrictEqual(
@@ -2982,7 +3002,7 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-ssh-engine',
           {
             DOCKER_CONFIG: '<run>/docker-config',
-            PATH: '<run>/ssh-engine-bin<path-delimiter><path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [
@@ -2990,7 +3010,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             DOCKER_HOST: 'ssh://engine@127.0.0.1:23722',
-            PATH: '<run>/ssh-engine-bin<path-delimiter><path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [
