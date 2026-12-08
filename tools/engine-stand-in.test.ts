@@ -160,13 +160,13 @@ describe('the engine stand-in in front of a WSL engine (card #2511)', () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'stand-in-'));
     try {
       const long = longPath(folder);
+      const readsLong =
+        process.platform === 'win32'
+          ? statSync(long).ino === statSync(folder).ino && !/~\d/.test(long)
+          : long === folder;
       deepStrictEqual(
-        [
-          statSync(long).ino === statSync(folder).ino,
-          /~\d/.test(long),
-          longPath(path.join(folder, 'missing')),
-        ],
-        [true, false, path.join(folder, 'missing')],
+        [readsLong, longPath(path.join(folder, 'missing'))],
+        [true, path.join(folder, 'missing')],
       );
     } finally {
       rmSync(folder, {recursive: true});
