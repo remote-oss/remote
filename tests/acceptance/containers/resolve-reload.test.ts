@@ -68,6 +68,9 @@ function reportedResolve(label: string, lines: readonly string[]): number {
     line => /\d+/.exec(line)?.[0],
   );
   console.log(`${label}: reload resolve ms: ${times.join(', ') || 'none'}`);
+  for (const line of matching(lines, /phase-e-ms /)) {
+    console.log(`${label}: ${line}`);
+  }
   return resolvedMilliseconds(lines);
 }
 
