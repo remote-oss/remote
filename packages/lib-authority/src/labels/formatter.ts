@@ -19,7 +19,15 @@ export interface ResourceLabelFormatter {
     tildify: boolean;
     normalizeDriveLetter: boolean;
     workspaceSuffix: string;
+    workspaceTooltip?: string;
   };
+}
+
+/** What a registration names: the authority exactly as a window carries it, the suffix, and a tooltip when there is one. */
+export interface LabelRegistration {
+  authority: string;
+  workspaceSuffix: string;
+  workspaceTooltip?: string;
 }
 
 /** What the editor offers for registering a formatter: the member of its `workspace` namespace. */
@@ -27,6 +35,31 @@ export interface LabelFormatterHost {
   registerResourceLabelFormatter(formatter: ResourceLabelFormatter): {
     dispose(): void;
   };
+}
+
+/**
+ * Registers the formatter of `registration.authority`, exactly as given: never re-encoded, its case kept. It writes
+ * paths with `/` and `~` for the home folder, puts `workspaceSuffix` after workspace names, and sets a tooltip only
+ * when the registration has one.
+ */
+export function registerLabel(
+  host: LabelFormatterHost,
+  registration: LabelRegistration,
+): {dispose(): void} {
+  return host.registerResourceLabelFormatter({
+    scheme: REMOTE_SCHEME,
+    authority: registration.authority,
+    formatting: {
+      label: '${path}',
+      separator: '/',
+      tildify: true,
+      normalizeDriveLetter: true,
+      workspaceSuffix: registration.workspaceSuffix,
+      ...(registration.workspaceTooltip === undefined
+        ? {}
+        : {workspaceTooltip: registration.workspaceTooltip}),
+    },
+  });
 }
 
 /**
@@ -40,15 +73,8 @@ export function registerAuthorityLabel(
   decoded: DecodedTarget,
   suffix: string,
 ): {dispose(): void} {
-  return host.registerResourceLabelFormatter({
-    scheme: REMOTE_SCHEME,
+  return registerLabel(host, {
     authority: `${decoded.family}+${decoded.rawHostString}`,
-    formatting: {
-      label: '${path}',
-      separator: '/',
-      tildify: true,
-      normalizeDriveLetter: true,
-      workspaceSuffix: suffix,
-    },
+    workspaceSuffix: suffix,
   });
 }

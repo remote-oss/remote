@@ -71,61 +71,97 @@ function watchedDialer(
   };
 }
 
+/** How many other ports a relay tries after a listen fails, as another process can take the chosen one first. */
+const LISTEN_RETRIES = 5;
+
+/** The prober, with the ports already tried reported as taken. */
+function skipping(
+  prober: PortProber,
+  skipped: ReadonlySet<number>,
+): PortProber {
+  return {
+    probe: port =>
+      skipped.has(port) ? Promise.resolve('open') : prober.probe(port),
+  };
+}
+
+/** The container's own port when the host has it free, else any free port, or undefined when there is none. */
+async function choosePort(
+  prober: PortProber,
+  containerPort: number,
+): Promise<number | undefined> {
+  const same = await findFreePort(prober, {
+    first: containerPort,
+    last: containerPort,
+  });
+  const chosen = 'port' in same ? same : await findFreePort(prober, undefined);
+  return 'port' in chosen ? chosen.port : undefined;
+}
+
 /** Opens the listener and the relay, or says why not. */
 export async function openHostRelay(
   dependencies: RelayDependencies,
   request: RelayRequest,
 ): Promise<OpenRelay | {kind: 'failed'; failure: Failed}> {
   const {logger} = dependencies;
-  const same = await findFreePort(dependencies.prober, {
-    first: request.containerPort,
-    last: request.containerPort,
-  });
-  const chosen =
-    'port' in same ? same : await findFreePort(dependencies.prober, undefined);
-  if (!('port' in chosen)) {
-    logger.info('no free port on the host for the relay');
-    return {kind: 'failed', failure: relayFailed()};
-  }
-  const hostPort = chosen.port;
   let armed = false;
-  const outcome = await openRelayTunnel({
-    dialer: watchedDialer(
-      request.dialer ??
-        execDialer(
-          request.engine,
-          request.containerId,
-          request.remoteUser,
-          request.nodePath,
-          request.relayPath,
-        ),
-      () => armed,
-      request.onConnectionClosed,
-    ),
-    local: dependencies.local,
-    scheduler: dependencies.scheduler,
-    target: {kind: 'port', port: request.containerPort},
-    localPort: hostPort,
-    limits: TUNNEL_WAIT_LIMITS,
-  });
-  if (outcome.kind !== 'open') {
-    logger.info(`the relay did not open: ${outcome.kind}`);
-    return {kind: 'failed', failure: relayFailed()};
-  }
-  armed = true;
-  logger.info(
-    `forwarding local port ${String(hostPort)} to container port ${String(request.containerPort)}`,
+  const dialer = watchedDialer(
+    request.dialer ??
+      execDialer(
+        request.engine,
+        request.containerId,
+        request.remoteUser,
+        request.nodePath,
+        request.relayPath,
+      ),
+    () => armed,
+    request.onConnectionClosed,
   );
-  return {
-    kind: 'open',
-    hostPort,
-    close: () => {
-      outcome.close();
-    },
-    onClosed: listener => {
-      outcome.onClosed(() => {
-        listener();
-      });
-    },
-  };
+  const skipped = new Set<number>();
+  for (let attempt = 0; ; attempt++) {
+    const hostPort = await choosePort(
+      skipping(dependencies.prober, skipped),
+      request.containerPort,
+    );
+    if (hostPort === undefined) {
+      logger.info('no free port on the host for the relay');
+      return {kind: 'failed', failure: relayFailed()};
+    }
+    const outcome = await openRelayTunnel({
+      dialer,
+      local: dependencies.local,
+      scheduler: dependencies.scheduler,
+      target: {kind: 'port', port: request.containerPort},
+      localPort: hostPort,
+      limits: TUNNEL_WAIT_LIMITS,
+    });
+    if (outcome.kind === 'open') {
+      armed = true;
+      logger.info(
+        `forwarding local port ${String(hostPort)} to container port ${String(request.containerPort)}`,
+      );
+      return {
+        kind: 'open',
+        hostPort,
+        close: () => {
+          outcome.close();
+        },
+        onClosed: listener => {
+          outcome.onClosed(() => {
+            listener();
+          });
+        },
+      };
+    }
+    const cause =
+      outcome.kind === 'listenFailed'
+        ? `listenFailed on host port ${String(hostPort)}: ${outcome.detail}${outcome.code === undefined ? '' : ` (${outcome.code})`}`
+        : `${outcome.kind} on host port ${String(hostPort)}`;
+    logger.info(`the relay did not open: ${cause}`);
+    if (outcome.kind !== 'listenFailed' || attempt >= LISTEN_RETRIES) {
+      return {kind: 'failed', failure: relayFailed()};
+    }
+    skipped.add(hostPort);
+    logger.info(`trying another host port for the relay`);
+  }
 }

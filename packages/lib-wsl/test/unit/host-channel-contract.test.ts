@@ -176,6 +176,10 @@ const WSL_HARNESS: ChannelHarness = {
   scriptFailures: ['channelClosed', 'spawnFailed'],
   copyFailures: ['channelClosed', 'copyFailed'],
   reachesClientFiles: true,
+  missingFolder: {
+    kind: 'notApplicable',
+    reason: 'a scripted transport: its host has no real file system',
+  },
   stage: async (scenario: ContractScenario): Promise<StagedChannel> => {
     const next = runsFor(scenario);
     const fake = fakeWsl(() => next());

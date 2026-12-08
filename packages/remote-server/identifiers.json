@@ -1,4 +1,93 @@
 {
   "source": "remote-oss/remote-server#7 (F-8901)",
-  "standsDownFor": "ms-vscode.remote-server"
+  "standsDownFor": "ms-vscode.remote-server",
+  "standingDownKey": "remote-tunnels.standingDown",
+  "namespaces": {
+    "commands": ["remote-tunnels."],
+    "settings": ["remote.tunnels."],
+    "contextKeys": ["remote-tunnels."],
+    "internalCommands": ["remote-tunnels."]
+  },
+  "contextKeys": [
+    {
+      "id": "remote-tunnels.standingDown",
+      "setter": "extension"
+    }
+  ],
+  "infoLineCommands": [],
+  "runtimeCommands": [],
+  "internal": [
+    {
+      "id": "remote-tunnels.isConnectedToRemote",
+      "role": "served",
+      "kind": "query"
+    },
+    {
+      "id": "remote-tunnels.connectNewWindowToTunnel",
+      "role": "served",
+      "kind": "change"
+    },
+    {
+      "id": "remote-tunnels.internal.isAuthenticated",
+      "role": "served",
+      "kind": "query"
+    },
+    {
+      "id": "remote-tunnels.internal.getTunnelsList",
+      "role": "served",
+      "kind": "query"
+    },
+    {
+      "id": "remote-tunnels.internal.getActiveRemote",
+      "role": "served",
+      "kind": "query"
+    },
+    {
+      "id": "remote-tunnels.internal.getFoldersHistory",
+      "role": "served",
+      "kind": "query"
+    },
+    {
+      "id": "remote-tunnels.internal.connectToRemote",
+      "role": "served",
+      "kind": "change"
+    },
+    {
+      "id": "remote-tunnels.internal.deleteFolderFromHistory",
+      "role": "served",
+      "kind": "change"
+    },
+    {
+      "id": "remote-tunnels.internal.unregisterTunnel",
+      "role": "served",
+      "kind": "change"
+    }
+  ],
+  "invented": [
+    {
+      "id": "remote-tunnels.standingDown",
+      "kind": "contextKeys",
+      "spec": "F-8001",
+      "date": "2026-12-03"
+    }
+  ],
+  "settingPairs": [],
+  "ungated": [],
+  "pseudoLocalized": true,
+  "locales": [
+    "cs",
+    "de",
+    "es",
+    "fr",
+    "it",
+    "ja",
+    "ko",
+    "pl",
+    "pt-br",
+    "qps-ploc",
+    "ru",
+    "tr",
+    "zh-cn",
+    "zh-tw"
+  ]
 }

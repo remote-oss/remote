@@ -6,13 +6,17 @@
  * archives' paths only: any other commit, platform or path gets 404, and it never fetches anything itself.
  *
  * usage: node tools/conformance-server.ts fetch <folder>
- *          the pinned archives into <folder>, each checked against its sha256; a file already there that matches is kept
+ *          the pinned archives into <folder>, each checked against its sha256; a file already there that matches is kept,
+ *          and a download that fails is tried again, up to FETCH_TRIES
  *        node tools/conformance-server.ts serve <folder> <port> <log file> [--targets]
  *          the stand-in host on 127.0.0.1:<port> until the process ends, once the archives in <folder> match their pins,
  *          and with --targets on the SSH targets' address too; prints `serving <base URL>` for each address it listens on
+ *        node tools/conformance-server.ts cache-key
+ *          the key the replay job caches <folder> under: the pinned commit, then each platform with its archive's sha256
  */
 import {writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {
   type Download,
   type PinnedHost,
@@ -20,7 +24,7 @@ import {
   startPinnedHost,
   UPDATE_SERVICE_NAME,
 } from './acceptance-downloads.ts';
-import {isMainModule} from './repository.ts';
+import {isMainModule, messageOf} from './repository.ts';
 
 /** The recorded editor's server: its commit, its quality and each served archive's sha256 by platform. */
 export const PINNED_SERVER = {
@@ -68,6 +72,55 @@ export async function fetchBytes(address: string): Promise<Uint8Array> {
 
 /** The sha256 of each archive the host serves, by the platform the update service names it for. */
 export type ServerPins = Readonly<Record<string, string>>;
+
+/** How the fetch asks again when a download fails. */
+export interface FetchTries {
+  /** How many tries an archive gets in all. */
+  tries: number;
+  /** The wait before the second try; each later try waits that much longer than the one before. */
+  pauseMilliseconds: number;
+}
+
+/**
+ * The fetch's tries: the update service has closed the connection during a download (#4641), and a try that brings the
+ * archive is checked against its pin like any other.
+ */
+export const FETCH_TRIES: FetchTries = {tries: 3, pauseMilliseconds: 5000};
+
+/**
+ * `download`, tried again after a failure until `retry.tries` tries have failed: each failure but the last is written
+ * with `write`, and the last is thrown.
+ */
+export function retriedDownload(
+  download: Download,
+  retry: FetchTries,
+  write: (text: string) => void,
+): Download {
+  return async address => {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await download(address);
+      } catch (caught) {
+        if (attempt >= retry.tries) {
+          throw caught;
+        }
+        write(
+          `try ${String(attempt)} of ${String(retry.tries)} failed for ${address}: ${messageOf(caught)}\n`,
+        );
+        await delay(attempt * retry.pauseMilliseconds);
+      }
+    }
+  };
+}
+
+/** The key the replay job caches the fetched archives under: the pinned commit, then each platform and its sha256. */
+export function cacheKeyOf(pins: ServerPins): string {
+  return [
+    'conformance-server',
+    PINNED_SERVER.commit,
+    ...Object.entries(pins).flat(),
+  ].join('-');
+}
 
 /** Each pinned archive in `folder`: kept when it matches its sha256, else fetched from the update service and checked. */
 export async function fetchArchives(
@@ -129,11 +182,21 @@ export async function main(
   download: Download = fetchBytes,
   pins: ServerPins = PINNED_SERVER.sha256,
   targetsAddress: string = TARGETS_ADDRESS,
+  retry: FetchTries = FETCH_TRIES,
 ): Promise<PinnedHost | undefined> {
   const [command, folder, port, logFile, ...flags] = argv;
   const targets = flags.length === 1 && flags[0] === '--targets';
+  if (command === 'cache-key' && argv.length === 1) {
+    write(`${cacheKeyOf(pins)}\n`);
+    return undefined;
+  }
   if (command === 'fetch' && folder !== undefined) {
-    for (const file of await fetchArchives(folder, download, pins)) {
+    const files = await fetchArchives(
+      folder,
+      retriedDownload(download, retry, write),
+      pins,
+    );
+    for (const file of files) {
       write(`fetched ${file}\n`);
     }
     return undefined;
@@ -159,7 +222,7 @@ export async function main(
     return host;
   }
   throw new Error(
-    'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file> [--targets]',
+    'usage: conformance-server.ts fetch <folder> | serve <folder> <port> <log file> [--targets] | cache-key',
   );
 }
 
