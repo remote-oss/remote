@@ -307,6 +307,8 @@
   "Reinstall": "Reinstall",
   "The Docker Desktop installation is started. Complete the installation and then start Docker Desktop.": "The Docker Desktop installation is started. Complete the installation and then start Docker Desktop.",
   "Download": "Download",
+  "Select a sample repository to clone in a container volume": "Select a sample repository to clone in a container volume",
+  "Do you want to continue with trying a sample Dev Container?": "Do you want to continue with trying a sample Dev Container?",
   "Named configurations are only available for Docker containers.": "Named configurations are only available for Docker containers.",
   "Choose a configuration file": "Choose a configuration file",
   "No configuration found.": "No configuration found.",

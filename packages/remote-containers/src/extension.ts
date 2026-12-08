@@ -37,7 +37,12 @@ import {
   nodeTimer,
   runtimeFolder,
 } from 'lib-helper';
-import {type CommandHandler, identifierHost} from 'lib-identifiers';
+import {
+  type CommandHandler,
+  identifierHost,
+  readSetting,
+  type SettingEntry,
+} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
 import {
   type OverrideValue,
@@ -148,7 +153,6 @@ import {
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
 import {
-  redirectHostsOf,
   runServerSteps,
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
@@ -184,9 +188,10 @@ import {
   CLONE_TRUST_KEY,
   CLONE_TRUST_PAGE,
   type CloneCommandPorts,
-  cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneSample,
+  resolveConsented,
   cloneTrustAnswerOf,
   type CloneTrustPorts,
   volumeWindowUriOf,
@@ -196,6 +201,7 @@ import {
   storeTypedSource,
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
+import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
 import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
@@ -350,6 +356,7 @@ import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
 import {installDocker} from './engine/install-docker.ts';
 import {downloadInstaller} from './engine/installer-download.ts';
 import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
+import {trySample} from './volumes/try-sample.ts';
 import {exploreRowOf} from './volumes/explore-row.ts';
 import {
   engineListingOf,
@@ -868,6 +875,17 @@ function featureDiagnosticsHost(): DiagnosticsHost {
   };
 }
 
+/** The effective value of `entry`, read from the editor as it is now: the winning side of its pair, else the default. */
+function effectiveSetting(entry: SettingEntry): unknown {
+  return readSetting(
+    {
+      inspectSetting: settingId =>
+        vscode.workspace.getConfiguration().inspect(settingId) ?? {},
+    },
+    entry,
+  );
+}
+
 /** The sources of the effective engine, read from the editor as they are now. */
 function engineSources(): EngineSources {
   const configuration = vscode.workspace.getConfiguration();
@@ -890,8 +908,7 @@ function windowEnginePortsOf(preflight: {
 > {
   return {
     platform: process.platform,
-    dockerPath: () =>
-      vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+    dockerPath: () => effectiveSetting(settings.dockerPath),
     trusted: () => vscode.workspace.isTrusted,
     folders: () =>
       (vscode.workspace.workspaceFolders ?? []).map(
@@ -1072,9 +1089,7 @@ export async function activate(
           trusted: () => vscode.workspace.isTrusted,
           roots: () =>
             repositoryRootsOf(
-              vscode.workspace
-                .getConfiguration()
-                .get(settings.repositoryConfigurationPaths.id),
+              effectiveSetting(settings.repositoryConfigurationPaths),
             ),
           remotes: directory =>
             gitRemotesOf(
@@ -1151,6 +1166,7 @@ export async function activate(
       learnMore: () => {
         void vscode.env.openExternal(vscode.Uri.parse(CLONE_TRUST_PAGE));
       },
+      takeSample: url => takeSampleSource(context.globalState, url, Date.now()),
     };
   }
   /** The wizard's ports over `authoringFiles`, with its log lines to `logger`. */
@@ -1378,8 +1394,7 @@ export async function activate(
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
           ),
-        dockerPath: () =>
-          vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+        dockerPath: () => effectiveSetting(settings.dockerPath),
         dialogs: {
           showError: (message, detail, items) =>
             Promise.resolve(
@@ -1512,6 +1527,8 @@ export async function activate(
           engine,
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
+          recordSample: url =>
+            storeSampleSource(context.globalState, url, Date.now()),
           reload: async uri => {
             await vscode.commands.executeCommand(
               'vscode.openFolder',
@@ -1769,6 +1786,32 @@ export async function activate(
             );
           },
         };
+      }
+      /** Try a Dev Container Sample: the picker of the table's repositories, and the clone of the one picked. */
+      async function trySampleCommand(): Promise<void> {
+        const engine = await windowPinnedEngine();
+        const ports = clonePortsOf(() => engine);
+        await trySample({
+          engineReady: () => ports.engineReady(),
+          trusted: () => vscode.workspace.isTrusted,
+          pick: async (rows, placeholder) =>
+            vscode.window.showQuickPick(
+              rows.map(each => ({...each})),
+              {placeHolder: placeholder},
+            ),
+          confirm: async (message, buttons) =>
+            (
+              await vscode.window.showWarningMessage(
+                ...modalArguments(message, undefined),
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
+          clone: address => cloneSample(ports, address),
+          translate,
+        });
       }
       /** Opens the repository an "Open in Dev Containers" link names, or shows why the link can't be used. */
       async function openCloneLink(uri: vscode.Uri): Promise<void> {
@@ -2106,10 +2149,7 @@ export async function activate(
                       vscode.env.openExternal(vscode.Uri.parse(address)),
                     ),
                 },
-                composePath: () =>
-                  vscode.workspace
-                    .getConfiguration()
-                    .get(settings.dockerComposePath.id),
+                composePath: () => effectiveSetting(settings.dockerComposePath),
               },
               engineBaseOf({folder: base, trusted: vscode.workspace.isTrusted}),
               cancellation,
@@ -2134,20 +2174,11 @@ export async function activate(
           translate,
         },
         settings: {
-          dockerPath: () =>
-            vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+          dockerPath: () => effectiveSetting(settings.dockerPath),
           mountGitWorktreeCommonDir: () =>
-            vscode.workspace
-              .getConfiguration()
-              .inspect(settings.experimentalMountGitWorktreeCommonDir.id)
-              ?.globalValue,
-          defaultFeatures: () =>
-            vscode.workspace
-              .getConfiguration()
-              .inspect(settings.defaultFeatures.id)?.globalValue,
-          lockfile: () =>
-            vscode.workspace.getConfiguration().inspect(settings.lockfile.id)
-              ?.globalValue,
+            effectiveSetting(settings.experimentalMountGitWorktreeCommonDir),
+          defaultFeatures: () => effectiveSetting(settings.defaultFeatures),
+          lockfile: () => effectiveSetting(settings.lockfile),
         },
         engine: {
           firstCheck: (base, dialogs, cancellation) =>
@@ -2899,6 +2930,9 @@ export async function activate(
                 ...modalArguments('', message),
                 ...buttons,
               ),
+            informModal: text => reopenPorts.informModal(text),
+            readWorkspaceFile: file => reopenPorts.readWorkspaceFile(file),
+            confirmModal: text => reopenPorts.confirmModal(text),
             openFolder: () =>
               vscode.commands.executeCommand(
                 'workbench.action.files.openFolder',
@@ -2956,6 +2990,7 @@ export async function activate(
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
         installDocker: {execute: () => installDockerCommand()},
+        trySample: {execute: () => trySampleCommand()},
         inspectInBasicDevContainer: {
           execute: argument => exploreRow(argument),
         },
@@ -3073,25 +3108,21 @@ export async function activate(
         attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
     };
     /** The settings of the server's download, as the user wrote them. */
-    function serverDownloadSettingsOf(
-      configuration: vscode.WorkspaceConfiguration,
-    ): {
+    function serverDownloadSettingsOf(): {
       serverDownloadBaseUrl: OverrideValue | undefined;
       serverDownloadFolder: unknown;
       serverDownloadRedirectHosts: unknown;
     } {
-      const written = configuration.inspect(
-        settings.serverDownloadBaseUrl.id,
-      )?.globalValue;
+      const written = effectiveSetting(settings.serverDownloadBaseUrl);
       return {
         serverDownloadBaseUrl:
           typeof written === 'string' && written !== ''
             ? {value: written, layer: 'defaultProfileUser'}
             : undefined,
-        serverDownloadFolder: configuration.get(
-          settings.serverDownloadFolder.id,
+        serverDownloadFolder: effectiveSetting(settings.serverDownloadFolder),
+        serverDownloadRedirectHosts: effectiveSetting(
+          settings.serverDownloadRedirectHosts,
         ),
-        serverDownloadRedirectHosts: redirectHostsOf(configuration),
       };
     }
 
@@ -3100,9 +3131,7 @@ export async function activate(
       return {
         place: (request: PlaceRequest) =>
           placeCli(
-            serverStepDependenciesOf(
-              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
-            ),
+            serverStepDependenciesOf(serverDownloadSettingsOf()),
             request,
           ),
         clientCli: () =>
@@ -3261,11 +3290,10 @@ export async function activate(
       cliFor: environment => bridgeFor(environment, logger),
       volumes: {
         bootstrapSettings: () => {
-          const configuration = vscode.workspace.getConfiguration();
           return bootstrapSettingsOf({
-            image: configuration.get(settings.bootstrapImage.id),
-            pull: configuration.get(settings.bootstrapImagePull.id),
-            socketPath: configuration.get(settings.dockerSocketPath.id),
+            image: effectiveSetting(settings.bootstrapImage),
+            pull: effectiveSetting(settings.bootstrapImagePull),
+            socketPath: effectiveSetting(settings.dockerSocketPath),
           });
         },
         exploreDefinition: image =>
@@ -3314,11 +3342,7 @@ export async function activate(
             {
               place: request =>
                 placeCli(
-                  serverStepDependenciesOf(
-                    serverDownloadSettingsOf(
-                      vscode.workspace.getConfiguration(),
-                    ),
-                  ),
+                  serverStepDependenciesOf(serverDownloadSettingsOf()),
                   request,
                 ),
               placeFiles: (request, folders) =>
@@ -3378,8 +3402,11 @@ export async function activate(
             dispose: () => rm(folder, {recursive: true, force: true}),
           };
         },
-        consent: async () => {
-          const given = await cloneConsented(cloneTrustPorts());
+        consent: async repositoryPath => {
+          const given = await resolveConsented(
+            cloneTrustPorts(),
+            repositoryPath,
+          );
           if (!given) {
             closeRemoteAfterResolve();
           }
@@ -3467,9 +3494,7 @@ export async function activate(
                         engineFor: nodeEngineHost,
                         platform: process.platform,
                         composePath: () =>
-                          vscode.workspace
-                            .getConfiguration()
-                            .get(settings.dockerComposePath.id),
+                          effectiveSetting(settings.dockerComposePath),
                         base: engineBaseOf({
                           folder: base,
                           trusted: vscode.workspace.isTrusted,
@@ -3505,32 +3530,20 @@ export async function activate(
       settings: () => {
         const configuration = vscode.workspace.getConfiguration();
         return {
-          dockerPath: configuration.get(settings.dockerPath.id),
-          ...serverDownloadSettingsOf(configuration),
+          dockerPath: effectiveSetting(settings.dockerPath),
+          ...serverDownloadSettingsOf(),
           cacheVolume: () =>
-            cacheVolumeOf(
-              configuration.inspect(settings.cacheVolume.id)?.globalValue,
-              configuration.inspect(settings.cacheVolume.legacyId)?.globalValue,
-            ),
-          workspaceMountConsistency: configuration.inspect(
-            settings.workspaceMountConsistency.id,
-          )?.globalValue,
-          legacyWorkspaceMountConsistency: configuration.inspect(
-            settings.workspaceMountConsistency.legacyId,
-          )?.globalValue,
-          gpuAvailability: configuration.get(settings.gpuAvailability.id),
-          mountGitWorktreeCommonDir: configuration.inspect(
-            settings.experimentalMountGitWorktreeCommonDir.id,
-          )?.globalValue,
-          defaultFeatures: configuration.inspect(settings.defaultFeatures.id)
-            ?.globalValue,
-          lockfile: configuration.inspect(settings.lockfile.id)?.globalValue,
-          defaultExtensions: configuration.inspect(
-            settings.defaultExtensions.id,
-          )?.globalValue,
-          deprecatedDefaultExtensions: configuration.inspect(
-            settings.defaultExtensions.legacyId,
-          )?.globalValue,
+            cacheVolumeOf(effectiveSetting(settings.cacheVolume)),
+          workspaceMountConsistency: effectiveSetting(
+            settings.workspaceMountConsistency,
+          ),
+          gpuAvailability: effectiveSetting(settings.gpuAvailability),
+          mountGitWorktreeCommonDir: effectiveSetting(
+            settings.experimentalMountGitWorktreeCommonDir,
+          ),
+          defaultFeatures: effectiveSetting(settings.defaultFeatures),
+          lockfile: effectiveSetting(settings.lockfile),
+          defaultExtensions: effectiveSetting(settings.defaultExtensions),
           personalization: {
             copyGitConfig: configuration.inspect(settings.copyGitConfig.id)
               ?.globalValue,
@@ -3594,6 +3607,7 @@ export async function activate(
       editorEnvironment: process.env,
       intents: rebuildHandoffs,
       pausedRetries: context.globalState,
+      trustedContainers: context.globalState,
       trust: served.trust,
       trustNeeds: {
         translate,
@@ -3714,19 +3728,6 @@ export async function activate(
         showError: text => vscode.window.showErrorMessage(text),
         logger,
         translate,
-        attributes: {
-          effective: key => vscode.workspace.getConfiguration().get(key),
-          onChanged: listener =>
-            vscode.workspace.onDidChangeConfiguration(event => {
-              if (
-                event.affectsConfiguration('remote.portsAttributes') ||
-                event.affectsConfiguration('remote.otherPortsAttributes')
-              ) {
-                listener();
-              }
-            }),
-        },
-        scheduler: {setTimer: nodeTimer},
       }),
     };
     const registrationServed = {
@@ -4033,7 +4034,10 @@ export async function activate(
       onEngineChange: listener => engineWatch.onEngineChange(listener),
       onDockerPathChange: listener =>
         vscode.workspace.onDidChangeConfiguration(event => {
-          if (event.affectsConfiguration(settings.dockerPath.id)) {
+          if (
+            event.affectsConfiguration(settings.dockerPath.id) ||
+            event.affectsConfiguration(settings.dockerPath.legacyId)
+          ) {
             listener();
           }
         }),
@@ -4098,6 +4102,8 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
+      platform: process.platform,
+      environment: process.env,
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),

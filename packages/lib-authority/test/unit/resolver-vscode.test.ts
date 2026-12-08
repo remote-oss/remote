@@ -486,7 +486,13 @@ describe('the editor behind the resolver host: getCanonicalURI (card containers-
     const seen: Seen = {events: []};
     const editor = Object.assign(fakeEditor(seen), {
       // eslint-disable-next-line id-length -- the editor's class is named Uri
-      Uri: {file: (path: string) => ({scheme: 'file', path})},
+      Uri: {
+        file: (path: string) => ({scheme: 'file', path}),
+        from: (parts: {scheme: string; authority: string; path: string}) => ({
+          ...parts,
+          from: true,
+        }),
+      },
     });
     resolverEditorOf(editor, {
       detailsCommand: DETAILS,
@@ -508,6 +514,25 @@ describe('the editor behind the resolver host: getCanonicalURI (card containers-
     deepStrictEqual(
       await registered?.getCanonicalURI?.(remoteUri('vscode-remote', '/w/p')),
       {scheme: 'file', path: '/home/u/p'},
+    );
+  });
+
+  it("contracts §3.2: an answer of the family's own scheme is given as that URI, not as a file", async () => {
+    const registered = canonicalThrough(() =>
+      Promise.resolve({
+        scheme: 'dev-container-trust',
+        authority: 'c0ffee',
+        path: '/tmp',
+      }),
+    );
+    deepStrictEqual(
+      await registered?.getCanonicalURI?.(remoteUri('vscode-remote', '/tmp')),
+      {
+        scheme: 'dev-container-trust',
+        authority: 'c0ffee',
+        path: '/tmp',
+        from: true,
+      },
     );
   });
 
