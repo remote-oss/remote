@@ -425,11 +425,13 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
   });
   let repositories: BrokenRepository;
   let settingsBefore: string | undefined;
+  let saved = false;
   let kept: string[] = [];
 
   before(async () => {
-    repositories = await startBrokenRepository();
     settingsBefore = readUserSettings();
+    saved = true;
+    repositories = await startBrokenRepository();
     for (const url of [
       repositories.historyUrl,
       repositories.rootConfigUrl,
@@ -451,6 +453,9 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
   });
 
   after(async () => {
+    if (!saved) {
+      return;
+    }
     restoreUserSettings(settingsBefore);
     for (const url of [
       repositories.historyUrl,

@@ -4,7 +4,9 @@
  * release ships (`SHIPPED_EXTENSION_IDS`), and that manifest's version. So a tag can publish neither a package that no
  * release decision listed, nor a version its manifest doesn't hold. The workflows start a tag's run on `remote-*-v[0-9]*.[0-9]*.[0-9]*`
  * only. The notes are the `## <version>` section of the package's `CHANGELOG.md`, or of `docs/<folder>/CHANGELOG.md`
- * for a package that ships none (the pack), and the GitHub release's title is the display name and the version. The
+ * for a package that ships none (the pack), and the GitHub release's title is the display name and the version. A
+ * CHANGELOG that still holds a `## Next release` section isn't ready for a release: the release's pull request renames
+ * that section to the version (ADR-0017, decision 8). The
  * tag's commit must be on main as the run fetched it (`refs/remotes/origin/main`), or on the tag's own release branch
  * `release/<folder>-<version>` (#3459), which the run fetches when it exists.
  *
@@ -30,8 +32,11 @@ export interface Release {
   notes: string;
 }
 
-/** A tag: a package folder, `-v`, and a semantic version with an optional pre-release part. */
-const TAG_SHAPE = /^(.+)-v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+/** A tag: a package folder, `-v`, and a plain `major.minor.patch`, the only version form the galleries take. */
+const TAG_SHAPE = /^(.+)-v(\d+\.\d+\.\d+)$/;
+
+/** The heading of the CHANGELOG section that the pull requests after a release fill, until the next release names it. */
+export const NEXT_RELEASE_HEADING = '## Next release';
 
 /** The package folders a release tag may name: the release owner's decision, which a pull request changes. */
 const RELEASES_FILE = 'tools/release-packages.json';
@@ -83,8 +88,23 @@ function sectionOf(changelog: string, version: string): string {
   return (end < 0 ? rest : rest.slice(0, end)).join('\n').trim();
 }
 
-/** The release tag `releaseTag` names in the repository at `root`, or what is wrong with it. */
-export function releaseOf(root: string, releaseTag: string): Release | string {
+/** The package a release tag names: its folder, the version the tag names, its folder's path and its manifest. */
+export interface TaggedPackage {
+  folder: string;
+  version: string;
+  directory: string;
+  manifest: Manifest;
+}
+
+/**
+ * The package `releaseTag` names in the repository at `root`, or what is wrong with the tag: its shape, a folder that
+ * is no package, isn't releasable or doesn't ship, or a version its manifest doesn't hold. The CHANGELOG is not read:
+ * tools/tag-scope.ts picks a tag run's parts from this alone, and `releaseOf` adds the notes.
+ */
+export function taggedPackageOf(
+  root: string,
+  releaseTag: string,
+): TaggedPackage | string {
   const parts = TAG_SHAPE.exec(releaseTag);
   if (parts === null) {
     return `${releaseTag} is no release tag: a tag is <folder>-v<version>`;
@@ -102,15 +122,30 @@ export function releaseOf(root: string, releaseTag: string): Release | string {
   }
   const directory = path.join(root, 'packages', folder);
   const manifest = jsonOf(path.join(directory, 'package.json')) as Manifest;
-  const name = String(manifest.name);
   if (
-    !SHIPPED_EXTENSION_IDS.includes(`${String(manifest.publisher)}.${name}`)
+    !SHIPPED_EXTENSION_IDS.includes(
+      `${String(manifest.publisher)}.${String(manifest.name)}`,
+    )
   ) {
     return `${releaseTag} names packages/${folder}, which the release doesn't ship`;
   }
   if (manifest.version !== version) {
     return `${releaseTag} names version ${version}, but packages/${folder} is at ${String(manifest.version)}`;
   }
+  return {folder, version, directory, manifest};
+}
+
+/**
+ * The release `releaseTag` names in the repository at `root`, or what is wrong with it: the tag's package, then its
+ * CHANGELOG, which has no `## Next release` section left and has text under `## <version>`.
+ */
+export function releaseOf(root: string, releaseTag: string): Release | string {
+  const tagged = taggedPackageOf(root, releaseTag);
+  if (typeof tagged === 'string') {
+    return tagged;
+  }
+  const {folder, version, directory, manifest} = tagged;
+  const name = String(manifest.name);
   const changelog = [
     path.posix.join('packages', folder, 'CHANGELOG.md'),
     path.posix.join('docs', folder, 'CHANGELOG.md'),
@@ -118,10 +153,15 @@ export function releaseOf(root: string, releaseTag: string): Release | string {
   if (changelog === undefined) {
     return `${releaseTag}: neither packages/${folder} nor docs/${folder} has a CHANGELOG.md`;
   }
-  const notes = sectionOf(
-    readFileSync(path.join(root, changelog), 'utf8'),
-    version,
-  );
+  const changelogText = readFileSync(path.join(root, changelog), 'utf8');
+  if (
+    changelogText
+      .split('\n')
+      .some(line => line.trimEnd() === NEXT_RELEASE_HEADING)
+  ) {
+    return `${releaseTag}: ${changelog} still has a ${NEXT_RELEASE_HEADING} section; the release names it ## ${version}`;
+  }
+  const notes = sectionOf(changelogText, version);
   if (notes === '') {
     return `${releaseTag}: ${changelog} has no text under ## ${version}`;
   }

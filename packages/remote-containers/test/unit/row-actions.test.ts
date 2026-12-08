@@ -71,6 +71,7 @@ function sceneOf(
     spawn: () => Promise.resolve({kind: 'failed', detail: 'no spawn'}),
   };
   const actions = rowActionsOf({
+    setTimer: () => () => undefined,
     engine: () => (options.engine === false ? undefined : engine),
     program: () => options.program ?? 'docker',
     confirm: confirmation => {

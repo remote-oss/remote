@@ -1,8 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
-import {RecordingChannel} from 'lib-host/testing/recording-channel';
-import {channelAnswering} from './answering-channel.ts';
 import {
   ECHO_VARIABLE,
   harnessRelayKindsOf,
@@ -17,7 +15,7 @@ import {
   type RelayKind,
   startRelayHost,
 } from '../../src/relays/relay-host.ts';
-import {relayHostScriptPath} from '../../src/relays/relay-host-script.ts';
+import {RELAY_HOST_SCRIPT} from '../../src/relays/relay-host-script.ts';
 import {fakeEngine, type FakeProcess, type SpawnPlan} from './fake-engine.ts';
 
 const TEXT = new TextEncoder();
@@ -47,25 +45,10 @@ function settle(): Promise<void> {
   });
 }
 
-/** A channel that answers each of its first `count` scripts with exit status 0. */
-function channelAnsweringTimes(count: number): RecordingChannel {
-  return new RecordingChannel({
-    identity: 'c1',
-    platformHint: 'linux',
-    scripts: Array.from({length: count}, () => ({
-      interpreter: 'posixShell' as const,
-      matches: () => true,
-      lines: [],
-      ending: {kind: 'exit' as const, status: 0},
-    })),
-  });
-}
-
 /** A start over a fake engine: what it gave, what it logged, its process, and its timers. */
 async function started(
   options: {
     kinds?: readonly RelayKind[];
-    channel?: ReturnType<typeof channelAnswering>;
     plan?: SpawnPlan;
     cancellation?: AbortSignal;
   } = {},
@@ -94,11 +77,9 @@ async function started(
     },
     {
       engine,
-      channel: options.channel ?? channelAnswering(0),
       containerId: 'c1',
       remoteUser: 'node',
       nodePath: '/srv/node',
-      dataFolder: '/d',
       kinds: options.kinds ?? harnessRelayKindsOf(ECHO_ON),
       cancellation: options.cancellation ?? new AbortController().signal,
     },
@@ -123,27 +104,17 @@ function framesSent(process: FakeProcess | undefined): string[] {
 }
 
 describe('a connection’s relay host (card containers-179, part 2)', () => {
-  it('with no kind set up nothing is written or run, and there are no variables', async () => {
-    const channel = channelAnswering(0);
-    const scene = await started({kinds: [], channel});
+  it('with no kind set up nothing is run, and there are no variables', async () => {
+    const scene = await started({kinds: []});
     if (scene.start.kind === 'started') {
       scene.start.host.dispose();
     }
     deepStrictEqual(
       [
         scene.start.kind === 'started' && scene.start.host.variables,
-        channel.calls.length,
         scene.engine.processes.length,
       ],
-      [{}, 0, 0],
-    );
-  });
-
-  it('a script that can’t be written fails the start with its detail, and nothing runs', async () => {
-    const scene = await started({channel: channelAnswering(1)});
-    deepStrictEqual(
-      [scene.start.kind, scene.engine.processes.length],
-      ['failed', 0],
+      [{}, 0],
     );
   });
 
@@ -170,7 +141,9 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
           'node',
           'c1',
           '/srv/node',
-          relayHostScriptPath('/d'),
+          '-e',
+          RELAY_HOST_SCRIPT,
+          'relay-host',
           'echo',
         ],
         {[ECHO_VARIABLE]: socket},
@@ -275,11 +248,9 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
       },
       {
         engine,
-        channel: channelAnswering(0),
         containerId: 'c1',
         remoteUser: 'node',
         nodePath: '/srv/node',
-        dataFolder: '/d',
         kinds: harnessRelayKindsOf(ECHO_ON),
         cancellation: new AbortController().signal,
       },
@@ -318,11 +289,9 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
       },
       {
         engine,
-        channel: channelAnswering(0),
         containerId: 'c1',
         remoteUser: 'node',
         nodePath: '/srv/node',
-        dataFolder: '/d',
         kinds: harnessRelayKindsOf(ECHO_ON),
         cancellation: late.signal,
       },
@@ -395,7 +364,6 @@ describe('the sockets of a kind’s own and the sockets a session lists (F-1008,
   async function readied(kinds: readonly RelayKind[], payload: string) {
     const scene = await started({
       kinds,
-      channel: channelAnsweringTimes(3),
       plan: process => {
         process.print(frameOf('ready', 0, payload));
       },

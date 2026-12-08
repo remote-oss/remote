@@ -10,13 +10,6 @@
  * It ends when its standard input does.
  */
 
-import type {HostChannel} from 'lib-host';
-import {
-  dataScriptPath,
-  installDataScript,
-  type RelayInstall,
-} from '../exec/relay-script.ts';
-
 /** The script, in CommonJS for the server's `node`; its frames are those of `relay-frames.ts`. */
 export const RELAY_HOST_SCRIPT = `'use strict';
 const net = require('net');
@@ -128,22 +121,3 @@ process.stdin.on('data', chunk => {
 });
 process.stdin.on('end', () => process.exit(0));
 `;
-
-/** Where the relay host goes in the server's data folder. */
-export function relayHostScriptPath(dataFolder: string): string {
-  return dataScriptPath(dataFolder, 'relay-host', RELAY_HOST_SCRIPT);
-}
-
-/** Writes the relay host into the data folder as the channel's user, mode 0644. */
-export function installRelayHostScript(
-  channel: HostChannel,
-  dataFolder: string,
-  cancellation: AbortSignal,
-): Promise<RelayInstall> {
-  return installDataScript(
-    channel,
-    dataFolder,
-    {name: 'relay-host', text: RELAY_HOST_SCRIPT},
-    cancellation,
-  );
-}

@@ -111,6 +111,13 @@ rulings stays here.
   - Rows: `ruling-1985-forwarding-fails`.
   - F-2604 BR-5, AC-6 and AC-19, and F-2304 AC-20, describe the reference's wait; ruled on remote#1985 (F-2604 Q3).
 
+- **A failed server install removes what its unpack staged**; the reference's partial `code` file and its downloaded
+  archive stay in the install folder until a later successful install.
+  - BR-9, POST-5 and the final state of F-2403's 7.E2 record that the reference cleans nothing up after a failed
+    install. Ours removes the stage its failed unpack made, under a name no other install reuses, so the folder
+    cannot grow by one stage per failed attempt; the next connect starts over as the reference's does (athena's
+    ruling on #4828). Rows: `ruling-4828-no-failed-stage`.
+
 ## Known issues
 
 - **In a new Remote - SSH window, Terminal: Select Default Profile, Debug: Select and Start Debugging and Tasks: Run Task show empty lists, or nothing, until a terminal has been opened in the window.**

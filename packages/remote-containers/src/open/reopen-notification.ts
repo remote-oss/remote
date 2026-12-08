@@ -167,7 +167,8 @@ function offerFor(
 /**
  * Offers to reopen the window in its container, once: the folder of a window with one, or a saved or unsaved workspace
  * when any of its roots has a configuration. The user data variant is for a configuration newly written to the store,
- * which the folder's own files do not show, and is for a window with one folder only.
+ * which the folder's own files do not show, and is for a window with one folder or a saved workspace of two or more
+ * roots.
  */
 export async function offerReopen(
   ports: ReopenNotificationPorts,
@@ -175,13 +176,16 @@ export async function offerReopen(
 ): Promise<void> {
   const {window, translate, logger} = ports;
   const roots = window.folders;
+  const userDataOffered =
+    window.workspace === 'none' ||
+    (window.workspace === 'saved' && roots.length > 1);
   if (
     window.remote ||
     roots.length === 0 ||
     roots.some(root => root.scheme !== 'file') ||
     (window.workspace === 'none' && roots.length !== 1) ||
     (window.workspace === 'untitled' && roots.length < 2) ||
-    (variant === 'userData' && window.workspace !== 'none') ||
+    (variant === 'userData' && !userDataOffered) ||
     isSuppressed(
       ports.global.get(REOPEN_NOTIFICATION_KEY),
       ports.workspace.get(REOPEN_NOTIFICATION_KEY),

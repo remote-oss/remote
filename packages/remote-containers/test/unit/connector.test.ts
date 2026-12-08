@@ -3548,14 +3548,12 @@ describe('the container connector: the extensions cache after the start (#1810)'
         request?.containerId,
         request?.remoteUser,
         request?.nodePath,
-        request?.dataFolder,
       ],
       [
         [AGENT_KIND, echo, IPC_KIND],
         'c1c1c1c1c1c1c1c1',
         'node',
         '/home/node/.server/bin/abc/node',
-        '/home/node/.server',
       ],
     );
   });
@@ -3632,6 +3630,22 @@ describe('the container connector: the extensions cache after the start (#1810)'
     await connected(none);
     await connected(noSocket);
     deepStrictEqual([none.helperScripts, noSocket.helperScripts], [[], []]);
+  });
+
+  it('F-0502 AC-2 (card #4814): the remote user’s id for the system helper is read while the relay host starts, not after it has', async () => {
+    const scene = withIpc();
+    let release: (() => void) | undefined;
+    scene.relayHostHold = new Promise(resolve => {
+      release = resolve;
+    });
+    const running = connected(scene);
+    for (let tick = 0; tick < 200 && scene.userIdReads === 0; tick += 1) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    const whileStarting = scene.userIdReads;
+    release?.();
+    await running;
+    deepStrictEqual([whileStarting, scene.userIdReads], [1, 1]);
   });
 
   it('brief-personalization §3.6 (card containers-181): a system step that fails is logged at warn, and the connect goes on', async () => {
