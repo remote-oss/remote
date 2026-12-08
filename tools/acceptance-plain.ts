@@ -6,6 +6,7 @@
  */
 
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
+import {LAUNCH_VARIABLE} from './acceptance-file-times.ts';
 import {OUTCOME_VARIABLE, outcomeFileOf} from './known-reds.ts';
 import {spawn, spawnSync} from 'node:child_process';
 import {
@@ -523,6 +524,8 @@ export function plainTestsOf(
     ],
     environment: {
       ...environment,
+      // the launch whose entry in the parts table the reporter warns against (#4406)
+      [LAUNCH_VARIABLE]: launch.label,
       ...(measuresDisplay ? {[HARNESS_SUITE_VARIABLE]: launch.suite} : {}),
     },
   };

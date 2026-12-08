@@ -23,8 +23,11 @@ import {
   windowEvents,
 } from '../windows/harness.ts';
 import {
+  pageAddresses,
   rememberPage,
+  rememberPageAt,
   statusBarText,
+  titledPagesAt,
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
@@ -41,6 +44,9 @@ import {
 /** The buttons a rejected name's dialog carries; the reference's "Diagnose with Copilot" is not ours (F-3907). */
 const BUTTONS = ['Retry', 'More Actions...', 'Close Remote'];
 
+/** The milliseconds a wait for the page a window's open added to the editor's list lasts. */
+const PAGE_ADDED_MILLISECONDS = 60_000;
+
 /** The bytes of the run's ssh_config. */
 function configFile(): string {
   return readFileSync(variable('HARNESS_SSH_CONFIG'), 'utf8');
@@ -54,13 +60,51 @@ function noticesSince(mark: number, window: string): Array<[string, string[]]> {
     .map(line => [line.question, line.buttons ?? []]);
 }
 
+/**
+ * The address of the one page the open of window `name` added to the editor's list beside `pagesBefore`: the list
+ * can lag the window's `activated`, which is all `nextEmptyWindow` waits for, so this reads the list until it
+ * differs from the snapshot by exactly one address, the page the open added, whatever titles the list holds. A
+ * list that holds two or more new addresses cannot tell the window from the launch's, and fails naming them and
+ * their titles, so the next red says which pages they were.
+ */
+async function pageAddedBy(
+  name: string,
+  pagesBefore: string[],
+): Promise<string> {
+  const deadline = Date.now() + PAGE_ADDED_MILLISECONDS;
+  for (;;) {
+    const addresses = await pageAddresses();
+    const added = addresses.filter(address => !pagesBefore.includes(address));
+    const [addedPage] = added;
+    if (added.length === 1 && addedPage !== undefined) {
+      return addedPage;
+    }
+    if (added.length > 1) {
+      throw new Error(
+        `the open of ${name} added ${String(added.length)} pages to the editor's list, and no choice tells them apart: ${JSON.stringify(await titledPagesAt(added))}`,
+      );
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `timed out waiting for the open of ${name} to add a page to the editor's list`,
+      );
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+}
+
 /** Types `host` into the connect pick of a fresh window and waits until that window's failure dialog was shown. */
 async function reject(host: string): Promise<string> {
   const name = nextEmptyName();
   appendScript([hostAnswer('local', {typed: host}), ...dismissals(name)]);
+  // The new folder-less window carries the local window's `[]` title, and at the front of a launch no
+  // page is remembered, so the page choice cannot tell the two apart; the page this open added is the
+  // window's own, and the row waits for the list to show it and remembers it by its address.
+  const pagesBefore = await pageAddresses();
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
   );
+  await rememberPageAt(name, await pageAddedBy(name, pagesBefore));
   await waitFor(
     `the failure dialog of ${name}`,
     () => recordLines('failureDialog', name).length > 0,
