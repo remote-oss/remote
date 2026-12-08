@@ -4,10 +4,13 @@
  * engine itself.
  */
 
+import type {FirstCheckResult} from '../engine/preflight.ts';
 import type {CleanUpRow} from './clean-up-scans.ts';
 
 /** What the commands need of the editor and the engine. */
 export interface CleanUpPorts {
+  /** The first check of the engine, with its dialog for any outcome but a pass; `stopped` ends the command. */
+  check(): Promise<FirstCheckResult>;
   /** The rows of the stopped containers; a failing engine rejects. */
   scanContainers(): Promise<CleanUpRow[]>;
   /** The rows of the unused volumes; a failing engine rejects. */
@@ -43,11 +46,14 @@ function targetsOf(rows: readonly CleanUpRow[]): string[] {
 }
 
 /**
- * "Clean Up Dev Containers...": the containers picker when a container is stopped, then, once they are removed, the
- * volumes picker when a volume is unused, else the completion dialog. A failing engine rejects, and so does a removal
+ * "Clean Up Dev Containers...": after the first check, which ends the command when it stops, the containers picker when
+ * a container is stopped, then, once they are removed, the volumes picker when a volume is unused, else the completion dialog. A failing engine rejects, and so does a removal
  * that fails, which ends the command before any further picker.
  */
 export async function cleanUpDevContainers(ports: CleanUpPorts): Promise<void> {
+  if ((await ports.check()) === 'stopped') {
+    return;
+  }
   const containers = await ports.scanContainers();
   const chained = containers.length > 0;
   if (chained) {
@@ -89,10 +95,13 @@ async function removeChosen(
 }
 
 /**
- * "Clean Up Dev Volumes...": the volumes picker when a volume is unused, else a dialog that says none is. An engine that
- * cannot be asked is logged and shows nothing; a removal that fails rejects.
+ * "Clean Up Dev Volumes...": after the first check, which ends the command when it stops, the volumes picker when a
+ * volume is unused, else a dialog that says none is. An engine that cannot be asked is logged and shows nothing; a removal that fails rejects.
  */
 export async function pruneVolumes(ports: CleanUpPorts): Promise<void> {
+  if ((await ports.check()) === 'stopped') {
+    return;
+  }
   let volumes: CleanUpRow[];
   try {
     volumes = await ports.scanVolumes();

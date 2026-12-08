@@ -298,6 +298,62 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
     deepStrictEqual(presentations, ['plain']);
   });
 
+  it('F-0415 AC-31 (c31): a ptyHangup marker line is told as one warning line for the Dev Containers log, and not as the marker itself', async () => {
+    const fake = fakeSystem();
+    const {running, presentations, lines} = capturingRun(
+      fake,
+      `${JSON.stringify({marker: 'remote-oss-cli-preload', ptyHangup: {command: 'touch x'}})}\n`,
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    fake.exit(0);
+    await running;
+    deepStrictEqual(
+      [presentations, lines],
+      [
+        ['plain'],
+        [
+          {
+            stream: 'stderr',
+            line: JSON.stringify({
+              type: 'text',
+              level: 4,
+              text: 'the terminal reported a hangup (SIGHUP) for touch x after it ran; it is read as success',
+            }),
+          },
+        ],
+      ],
+    );
+  });
+
+  it('F-0415 AC-31 (c31): a ptyHangup marker does not set the presentation: the nodePty marker after it still does', async () => {
+    const fake = fakeSystem();
+    const {running, presentations} = capturingRun(
+      fake,
+      `${JSON.stringify({marker: 'remote-oss-cli-preload', ptyHangup: {command: 'touch x'}})}\n${markerLine(true)}`,
+    );
+    await new Promise(resolve => setImmediate(resolve));
+    fake.exit(0);
+    await running;
+    deepStrictEqual(presentations, ['echoed']);
+  });
+
+  it('F-0415 AC-31 (c31): a marker with neither nodePty nor a ptyHangup that has a command is a CLI line, and sets no presentation', async () => {
+    const lines = [
+      '{"marker":"remote-oss-cli-preload"}',
+      '{"marker":"remote-oss-cli-preload","ptyHangup":null}',
+      '{"marker":"remote-oss-cli-preload","ptyHangup":{}}',
+      '{"marker":"remote-oss-cli-preload","ptyHangup":{"command":3}}',
+    ];
+    const {presentations, lines: told} = await markerlessRun(
+      fakeSystem(),
+      `${lines.join('\n')}\n`,
+    );
+    deepStrictEqual(
+      [presentations, told.map(entry => entry.line)],
+      [['plain'], lines],
+    );
+  });
+
   /** A run over `fake` whose stderr is `text` and no marker; the host offers no writer until the run has ended. */
   async function markerlessRun(
     fake: Fake,
@@ -342,10 +398,9 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
     );
   });
 
-  it('ADR-0011: a marker with no nodePty, or nodePty not an object, gives plain', async () => {
+  it('ADR-0011: a marker whose nodePty is not an object, or holds no loaded, gives plain', async () => {
     const results = [];
     for (const text of [
-      '{"marker":"remote-oss-cli-preload"}',
       '{"marker":"remote-oss-cli-preload","nodePty":null}',
       '{"marker":"remote-oss-cli-preload","nodePty":{}}',
     ]) {
@@ -365,7 +420,7 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
       fake.exit(0);
       await running;
     }
-    deepStrictEqual(results, [['plain'], ['plain'], ['plain']]);
+    deepStrictEqual(results, [['plain'], ['plain']]);
   });
 
   it("ADR-0011: an echoed run's CR reaches the CLI's stdin as typed", async () => {
@@ -388,6 +443,37 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
       (fake.spawns[0]?.options as {env: Record<string, string>}).env
         .REMOTE_OSS_EDITOR_MODULES,
       PATHS.editorModules,
+    );
+  });
+
+  it("card #4814: the spawn's environment carries REMOTE_OSS_COMPILE_CACHE when the paths name a cache folder, and no other variable of the cache", async () => {
+    const fake = fakeSystem();
+    const running = nodeCliHost(
+      {...PATHS, compileCache: '/storage/cli-compile-cache'},
+      {},
+      fake.ports,
+    ).run([], () => undefined, new AbortController().signal);
+    fake.exit(0);
+    await running;
+    const env = (fake.spawns[0]?.options as {env: Record<string, string>}).env;
+    deepStrictEqual(
+      [
+        env.REMOTE_OSS_COMPILE_CACHE,
+        Object.keys(env).filter(name => name.startsWith('NODE_')),
+      ],
+      ['/storage/cli-compile-cache', []],
+    );
+  });
+
+  it("card #4814: without a cache folder the spawn's environment has no cache variable", async () => {
+    const fake = fakeSystem();
+    const running = bareRun(fake);
+    fake.exit(0);
+    await running;
+    deepStrictEqual(
+      'REMOTE_OSS_COMPILE_CACHE' in
+        (fake.spawns[0]?.options as {env: Record<string, string>}).env,
+      false,
     );
   });
 

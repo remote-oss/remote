@@ -28,9 +28,22 @@ const PLACED_NODE = '/root/server data/node';
 
 const KIND: RelayKind = {
   kind: 'ipc',
-  variable: 'REMOTE_CONTAINERS_IPC',
+  variables: path => ({REMOTE_CONTAINERS_IPC: path}),
   connect: () => Promise.reject(new Error('not used')),
 };
+
+const AGENT_KIND: RelayKind = {
+  kind: 'ssh-agent',
+  variables: path => ({SSH_AUTH_SOCK: path}),
+  listed: true,
+  connect: () => Promise.reject(new Error('not used')),
+};
+
+/** What the host has of an agent and a known_hosts file, and how often the file was asked for. */
+interface HostFiles {
+  hostAgentPath: string | undefined;
+  knownHosts: Buffer | undefined;
+}
 
 /** What a scene did: the relay, the requests the relay host was asked, the log, and how often it was disposed. */
 interface SceneRecord {
@@ -39,6 +52,7 @@ interface SceneRecord {
   warnings: string[];
   disposed: number;
   channels: string[];
+  knownHostsAsked: number;
 }
 
 /** A relay host that runs with `variables`. */
@@ -54,6 +68,7 @@ async function sceneOf(
     REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock',
   },
   node = PLACED_NODE,
+  host: HostFiles = {hostAgentPath: undefined, knownHosts: undefined},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const record: SceneRecord = {
@@ -62,6 +77,7 @@ async function sceneOf(
     warnings: [],
     disposed: 0,
     channels: [],
+    knownHostsAsked: 0,
   };
   const engine: EngineHost = {
     // eslint-disable-next-line id-length -- the port's method is named run
@@ -80,6 +96,11 @@ async function sceneOf(
         return Promise.resolve(start(variables));
       },
       kind: KIND,
+      agent: {kind: AGENT_KIND, hostAgentPath: host.hostAgentPath},
+      hostKnownHosts: () => {
+        record.knownHostsAsked += 1;
+        return Promise.resolve(host.knownHosts);
+      },
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
     },
     'boot1',
@@ -93,7 +114,7 @@ async function sceneOf(
 }
 
 describe('the credential relay of a clone in a volume (card containers-181, F-1002 AC-9)', () => {
-  it('F-1002 6.4 step 5: one relay host with the ipc kind alone runs in the bootstrap as root, on the node it is given, with the client in the image’s folder, and what a git call takes is the socket variable and a helper option', async () => {
+  it('F-1002 6.4 step 5: one relay host with the ipc and ssh-agent kinds runs in the bootstrap as root, on the node it is given, with the client in the image’s folder, and what a git call takes is the socket variable and a helper option', async () => {
     let disposed = 0;
     const scene = await sceneOf(
       endingChannel({kind: 'exit', status: 0}),
@@ -116,7 +137,6 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         request?.containerId,
         request?.remoteUser,
         request?.nodePath,
-        request?.dataFolder,
         request?.kinds.map(kind => kind.kind),
         scene.relay?.environment,
         scene.relay?.helperArguments.length,
@@ -134,8 +154,7 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         'boot1',
         'root',
         PLACED_NODE,
-        '/usr/local/share/remote-oss',
-        ['ipc'],
+        ['ipc', 'ssh-agent'],
         {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'},
         2,
         '-c',
@@ -145,6 +164,47 @@ describe('the credential relay of a clone in a volume (card containers-181, F-10
         [],
       ],
     );
+  });
+
+  it('F-1003 AC-24, BR-12: with a host agent a git call of the clone has SSH_AUTH_SOCK of the bootstrap’s relay, with none it has no such variable, and no key or agent path of the host is among them', async () => {
+    const variables = {
+      REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock',
+      SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
+    };
+    const withAgent = await sceneOf(
+      endingChannel({kind: 'exit', status: 0}),
+      () => started(variables),
+      variables,
+      PLACED_NODE,
+      {hostAgentPath: '/run/user/1000/agent.sock', knownHosts: undefined},
+    );
+    const withoutAgent = await sceneOf(
+      endingChannel({kind: 'exit', status: 0}),
+      () => started(variables),
+      variables,
+    );
+    deepStrictEqual(
+      [withAgent.relay?.environment, withoutAgent.relay?.environment],
+      [variables, {REMOTE_CONTAINERS_IPC: '/tmp/remote-oss-abc123/ipc.sock'}],
+    );
+  });
+
+  it('F-1003 AC-24, BR-12: the host’s known_hosts is asked for once, whatever the agent, and a clone with no relay host asks for nothing', async () => {
+    const started = await sceneOf(
+      endingChannel({kind: 'exit', status: 0}),
+      vars => ({
+        kind: 'started',
+        host: {variables: vars, dispose: () => undefined},
+      }),
+      undefined,
+      PLACED_NODE,
+      {hostAgentPath: undefined, knownHosts: Buffer.from('host key\n')},
+    );
+    const failed = await sceneOf(
+      endingChannel({kind: 'exit', status: 0}),
+      () => ({kind: 'failed', detail: 'no node'}),
+    );
+    deepStrictEqual([started.knownHostsAsked, failed.knownHostsAsked], [1, 0]);
   });
 
   it('F-1002 6.4 step 5, §3.6 (card containers-181): a client that is not written, a relay host that does not start, or one with no credential socket gives no relay and a warn line, never a throw', async () => {

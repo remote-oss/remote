@@ -7,7 +7,7 @@
 import path from 'node:path';
 import {type ContainerFacts, type Decision} from '../lifecycle/labels.ts';
 import {decideByLabels} from '../lifecycle/labels.ts';
-import {type CloneOrigin, cloneSourceOf} from './clone-source.ts';
+import {type CloneOrigin, sourceOfTarget} from './clone-source.ts';
 import {VOLUME_ROOT} from './clone-steps.ts';
 import {mountFieldOf} from './bootstrap.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
@@ -19,6 +19,9 @@ const VOLUME_LABEL = 'vsch.local.volume';
 /** The label that names the synthetic configuration a recovery container was made from. */
 const CONFIG_LABEL = 'devcontainer.config_file';
 
+/** The folder of the extension's storage that holds the synthetic configurations. */
+const RECOVERY_FOLDER = 'recovery-volume';
+
 /**
  * The target of the recovery container of the volume window `volume`: the same volume, named for real, with no clone to
  * make and no dev container to build. None when the window's source is one the clone refuses.
@@ -27,7 +30,7 @@ export function recoveryTargetOf(
   volume: DevContainerVolume,
   origin: CloneOrigin,
 ): DevContainerVolume | undefined {
-  const source = cloneSourceOf(volume.repositoryPath, origin);
+  const source = sourceOfTarget(volume, origin);
   if ('refused' in source) {
     return undefined;
   }
@@ -55,10 +58,30 @@ export function recoveryConfigFileOf(
 ): string {
   return path.join(
     storageFolder,
-    'recovery-volume',
+    RECOVERY_FOLDER,
     extensionVersion,
     volumeName,
     '.devcontainer.json',
+  );
+}
+
+/** The folder of a clone's volume as the recovery container shows it: the workspace folder of its window. */
+export function recoveryWorkspaceFolderOf(folder: string): string {
+  return `${VOLUME_ROOT}/${folder}`;
+}
+
+/** The repository's own configuration in the workspace folder `workspaceFolder` of a recovery window. */
+export function recoveryCloneConfigOf(workspaceFolder: string): string {
+  return `${workspaceFolder}/.devcontainer/devcontainer.json`;
+}
+
+/** Whether `configFile` is the synthetic configuration of a recovery container, which lies in `storageFolder`. */
+export function recoveryConfigFileHeld(
+  storageFolder: string,
+  configFile: string,
+): boolean {
+  return configFile.startsWith(
+    `${path.join(storageFolder, RECOVERY_FOLDER)}${path.sep}`,
   );
 }
 
@@ -72,7 +95,7 @@ export function recoveryConfigurationOf(
     {
       image,
       workspaceMount: `type=volume,${mountFieldOf('source', volumeName)},target=${VOLUME_ROOT}`,
-      workspaceFolder: `${VOLUME_ROOT}/${folder}`,
+      workspaceFolder: recoveryWorkspaceFolderOf(folder),
       remoteUser: 'root',
       overrideCommand: true,
     },

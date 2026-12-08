@@ -60,6 +60,14 @@ export function readingOf(page: PageDialog | null): DialogReading | undefined {
       };
 }
 
+/** The buttons of F-0410's generic dialog in the order `platform` draws them: "Retry", the primary one, first on Windows. */
+export function recoveryButtons(platform: string = process.platform): string[] {
+  return coreButtons(
+    ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    platform,
+  );
+}
+
 /**
  * F-0410's generic dialog with `details`, as the rows expect to read it on `platform` (F-0412 AC-10, AC-38): no message
  * line, the error icon, its three buttons in the order the platform draws them and "Retry" the primary one.
@@ -71,10 +79,7 @@ export function recoveryDialog(
   return {
     message: '',
     details,
-    buttons: coreButtons(
-      ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-      platform,
-    ),
+    buttons: recoveryButtons(platform),
     primary: 'Retry',
     kind: 'error',
   };

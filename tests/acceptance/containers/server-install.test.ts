@@ -11,6 +11,7 @@ import {
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {volumeServerFolder} from 'lib-product';
+import {recoveryDialog} from '../windows/dialog-reading.ts';
 import {
   activeEditorOf,
   closeWindow,
@@ -450,11 +451,7 @@ describe('F-0503 server install (card containers-41)', function () {
         {
           message: '',
           details: S034,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryDialog(S034).buttons,
           messageLine: false,
         },
       );
@@ -462,6 +459,63 @@ describe('F-0503 server install (card containers-41)', function () {
       await removeContainers(folder);
       await execFileAsync('docker', ['volume', 'rm', '--force', volume]);
       await removeImagesOf('c41-mount-user');
+    }
+  });
+
+  it('F-0506 AC-16 (c506-settings-folder-part): a new root container with port attributes, so the connect has machine settings to write, whose home is on a volume with a folder at Machine/settings.json: the settings read refuses the folder and the setup fails with the generic dialog, stays at Opening Remote..., keeps running and shows no notification', async () => {
+    const volume = `c506-home-${variable('HARNESS_RUN_ID')}`;
+    const product = editorProduct();
+    await execFileAsync('docker', [
+      'run',
+      '--rm',
+      '--volume',
+      `${volume}:/root`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'mkdir',
+      '-p',
+      `/root/${product.serverDataFolderName}/data/Machine/settings.json`,
+    ]);
+    const folder = folderOf('c506-settings-folder', {
+      remoteUser: 'root',
+      portsAttributes: {'3000': {label: 'App'}},
+      mounts: [{type: 'volume', source: volume, target: '/root'}],
+    });
+    try {
+      const name = await openFolderWindow(folder);
+      opened.push(name);
+      await reopenStarted(name);
+      const dialog = await waitForDialog(name, 180_000);
+      const containers = await devContainersOf(folder);
+      const {stdout} = await execFileAsync('docker', [
+        'inspect',
+        '-f',
+        '{{.State.Running}}',
+        containers[0] ?? '',
+      ]);
+      deepStrictEqual(
+        {
+          message: dialog.message,
+          details: dialog.details,
+          buttons: dialog.buttons,
+          host: (await statusItem(name, 'status.host')).text,
+          containers: containers.length,
+          running: stdout.trim(),
+          notifications: await notifications(name),
+        },
+        {
+          message: '',
+          details: S034,
+          buttons: recoveryDialog(S034).buttons,
+          host: 'Opening Remote...',
+          containers: 1,
+          running: 'true',
+          notifications: [],
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+      await execFileAsync('docker', ['volume', 'rm', '--force', volume]);
+      await removeImagesOf('c506-settings-folder');
     }
   });
 
@@ -508,7 +562,7 @@ describe('F-0503 server install (card containers-41)', function () {
   const FAILED_SETUP = {
     message: '',
     details: S034,
-    buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    buttons: recoveryDialog(S034).buttons,
   };
 
   /** What a connect to a folder whose download fails shows: the dialog, its primary button, the notices and the log's URL. */
@@ -713,7 +767,7 @@ describe('F-0503 server install (card containers-41)', function () {
     });
   });
 
-  it('F-0503 AC-43 (ruling-server-layout): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
+  it('F-0503 AC-43 (ruling-server-layout-part): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
     await removeTree();
     const downloads = path.join(variable('HARNESS_RUN_FOLDER'), 'c41-names');
     mkdirSync(downloads, {recursive: true});
@@ -876,7 +930,7 @@ describe('F-0503 server install (card containers-41)', function () {
     );
   });
 
-  it('F-0503 AC-10, AC-29 (s14): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
+  it('F-0503 AC-29 (s14): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
     const connected = await connect(folderOf('c41-alpine'));
     await new Promise(resolve => setTimeout(resolve, 3000));
     const platform = await platformName();

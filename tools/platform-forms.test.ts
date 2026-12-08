@@ -2,10 +2,13 @@ import {deepStrictEqual} from 'node:assert';
 import {
   backKeybinding,
   cliReadsImageWithoutPull,
+  closeWindowStroke,
   containerLabel,
   coreButtons,
   engineMountSourceOf,
+  sharedBindOf,
   engineSuffix,
+  configFileUriOf,
   folderUriOf,
   ioPerformanceRows,
   isPreReloadNotice,
@@ -17,7 +20,9 @@ import {
   checksMillisecondsOf,
   recentPlaceholder,
   shownLabel,
+  engineFakesSkipped,
   extensionlessScriptSpawns,
+  skipUntilEngineFakes,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -55,6 +60,24 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ['Reload Window', 'Cancel'],
         ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
         [],
+      ],
+    );
+  });
+
+  it('#4945: a configuration file URI has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
+    deepStrictEqual(
+      [
+        configFileUriOf(
+          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\.devcontainer\\devcontainer.json',
+          'win32',
+        ),
+        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'linux'),
+        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'darwin'),
+      ],
+      [
+        'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/.devcontainer/devcontainer.json',
+        'file:///tmp/run/.devcontainer/devcontainer.json',
+        'file:///tmp/run/.devcontainer/devcontainer.json',
       ],
     );
   });
@@ -254,6 +277,36 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
+  it('#4509: the bind of a shared folder names its engine path on both sides on Windows, the long form of a short name spelled out, and no C:\\ form is left in it', () => {
+    deepStrictEqual(
+      [
+        sharedBindOf(
+          'C:\\Users\\RUNNER~1\\.cache\\c133env',
+          'win32',
+          () => 'C:\\Users\\runneradmin\\.cache\\c133env',
+        ),
+        sharedBindOf('/mnt/c/Users/runneradmin/.cache/c133env', 'win32'),
+      ],
+      [
+        '/mnt/c/Users/runneradmin/.cache/c133env:/mnt/c/Users/runneradmin/.cache/c133env',
+        '/mnt/c/Users/runneradmin/.cache/c133env:/mnt/c/Users/runneradmin/.cache/c133env',
+      ],
+    );
+  });
+
+  it('#4509: the bind of a shared folder names the folder as written on both sides on Linux and macOS', () => {
+    deepStrictEqual(
+      [
+        sharedBindOf('/home/runner/.cache/c133env', 'linux'),
+        sharedBindOf('/Users/selene/.cache/c133env', 'darwin'),
+      ],
+      [
+        '/home/runner/.cache/c133env:/home/runner/.cache/c133env',
+        '/Users/selene/.cache/c133env:/Users/selene/.cache/c133env',
+      ],
+    );
+  });
+
   it('#3487: the Open Recent picker names the platform’s keys: Cmd-key and Option-key on macOS, Ctrl-key and Alt-key on the others [oss]', () => {
     deepStrictEqual(
       [
@@ -301,6 +354,37 @@ describe('backKeybinding (#3484)', () => {
   });
 });
 
+describe('closeWindowStroke (#4442)', () => {
+  it('#4442: the Close Window stroke per platform pins the chord the pinned bundle registers', () => {
+    deepStrictEqual(
+      ['win32', 'darwin', 'linux'].map(platform => closeWindowStroke(platform)),
+      [
+        {
+          key: 'W',
+          code: 'KeyW',
+          windowsVirtualKeyCode: 87,
+          nativeVirtualKeyCode: 87,
+          modifiers: 10,
+        },
+        {
+          key: 'W',
+          code: 'KeyW',
+          windowsVirtualKeyCode: 87,
+          nativeVirtualKeyCode: 87,
+          modifiers: 12,
+        },
+        {
+          key: 'W',
+          code: 'KeyW',
+          windowsVirtualKeyCode: 87,
+          nativeVirtualKeyCode: 87,
+          modifiers: 10,
+        },
+      ],
+    );
+  });
+});
+
 describe('ioPerformanceRows (#2828)', () => {
   it('#2828: the Details view adds the I/O performance hint under a bind mount on Windows only', () => {
     deepStrictEqual(
@@ -335,6 +419,38 @@ describe('userIdSyncs (#2828)', () => {
         cliReadsImageWithoutPull('win32'),
       ],
       [true, false, false],
+    );
+  });
+
+  it('#4507: a row that fakes how the engine answers with a program at dockerPath skips on Windows alone, until card #3421', () => {
+    const skipped: string[] = [];
+    const context = {
+      skip: (): never => {
+        skipped.push('skipped');
+        throw new Error('skip');
+      },
+    };
+    const outcomes = ['linux', 'darwin', 'win32'].map(platform => {
+      try {
+        skipUntilEngineFakes(context, platform);
+        return 'ran';
+      } catch {
+        return 'skipped';
+      }
+    });
+    deepStrictEqual(
+      {
+        outcomes,
+        calls: skipped,
+        predicate: ['linux', 'darwin', 'win32'].map(platform =>
+          engineFakesSkipped(platform),
+        ),
+      },
+      {
+        outcomes: ['ran', 'ran', 'skipped'],
+        calls: ['skipped'],
+        predicate: [false, false, true],
+      },
     );
   });
 });

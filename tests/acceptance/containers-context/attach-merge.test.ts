@@ -10,7 +10,7 @@ import {
   listingOnly,
   machineSettingsOf,
   noticesOf,
-  openedPicker,
+  openedPickerListing,
   reloadedAttachedWindow,
   removeGroup,
   started,
@@ -323,7 +323,7 @@ describe('The merge of an attach file with the image label and the user (card #3
     );
     const earlierPages = await pageAddresses();
     const before = windowNames();
-    await openedPicker();
+    await openedPickerListing(`/${FIRST}`);
     await docker('stop', '-t', '0', FIRST);
     await chooseQuickPickRow('local', `/${FIRST}`);
     const {address} = await waitForDialogElsewhere(

@@ -14,7 +14,7 @@ function layersOf(...layers: unknown[]): Record<string, unknown> {
 function listOf(layers: unknown[], setting?: unknown): string[] {
   return effectiveExtensions([
     ...configurationEntries(layersOf(...layers)),
-    ...settingEntries(setting, undefined),
+    ...settingEntries(setting),
   ]);
 }
 
@@ -153,23 +153,12 @@ describe('the extensions of a new container (card containers-16)', () => {
     );
   });
 
-  it('F-0505 AC-27: the deprecated setting when the new one is unset', () => {
-    deepStrictEqual(settingEntries(undefined, ['x.y']), ['x.y']);
-  });
-
-  it("F-0505 AC-28: the new setting wins, even when it's []", () => {
-    deepStrictEqual(
-      [settingEntries([], ['x.y']), settingEntries(['y.z'], ['x.y'])],
-      [[], ['y.z']],
-    );
-  });
-
   it('contracts: a non-array setting gives nothing, and only its strings count', () => {
     deepStrictEqual(
       [
-        settingEntries('x.y', undefined),
-        settingEntries(undefined, undefined),
-        settingEntries(['a.b', 3, null], undefined),
+        settingEntries('x.y'),
+        settingEntries(undefined),
+        settingEntries(['a.b', 3, null]),
       ],
       [[], [], ['a.b']],
     );

@@ -122,14 +122,14 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
     }
   }
 
-  it('F-0502 AC-17 (c43-preview-alpine): the connect that creates an Alpine container on x64 logs Support for Alpine Linux is in preview. once and shows nothing of it', async () => {
+  it('F-0502 AC-17 (c43-preview-alpine-part): the connect that creates an Alpine container on x64 logs Support for Alpine Linux is in preview. once and shows nothing of it', async () => {
     deepStrictEqual(await previewOf('c43-preview-alpine'), {
       lines: ['Support for Alpine Linux is in preview.'],
       shown: [],
     });
   });
 
-  it('F-0502 AC-17 (c43-preview-ubuntu): the connect that creates a base:ubuntu container on x64 logs no preview line', async () => {
+  it('F-0502 AC-17 (c43-preview-ubuntu-part): the connect that creates a base:ubuntu container on x64 logs no preview line', async () => {
     deepStrictEqual(await previewOf('c43-preview-ubuntu', UBUNTU_IMAGE), {
       lines: [],
       shown: [],

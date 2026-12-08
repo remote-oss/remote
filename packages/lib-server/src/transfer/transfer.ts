@@ -68,7 +68,17 @@ export type ArchiveCache =
       /** The full path of the archive in the cache; the folder is the caller's. */
       kind: 'kept';
       archivePath: string;
+      /** Where the SHA-256 of each archive that was verified when it was kept is recorded, apart from the cache. */
+      hashes: KeptArchiveHashes;
     };
+
+/** The SHA-256 of each kept archive as it was when it passed the checks of its download. */
+export interface KeptArchiveHashes {
+  /** The recorded SHA-256 of the archive at `archivePath`, or none. */
+  read(archivePath: string): string | undefined;
+  /** Records `sha256` for `archivePath`, in place of an earlier one. */
+  record(archivePath: string, sha256: string): Promise<void>;
+}
 
 /** What one transfer is asked to do. */
 export interface TransferInput {
@@ -121,6 +131,27 @@ export interface TransferDependencies {
   sessionLock?: boolean;
 }
 
+/** The log text of an unpack failure: the step, the tool's exit and the free space, then the tool's own text. */
+export function unpackDetailOf(
+  failure: Extract<TransferFailure, {kind: 'unpack'}>,
+): string {
+  if (failure.missing !== undefined) {
+    return `unpack (missing ${failure.missing})`;
+  }
+  if (failure.step === undefined) {
+    return 'unpack';
+  }
+  const held = [failure.step];
+  if (failure.status !== undefined) {
+    held.push(`exit ${String(failure.status)}`);
+  }
+  if (failure.freeKilobytes !== undefined) {
+    held.push(`${String(failure.freeKilobytes)} KiB free`);
+  }
+  const head = `unpack (${held.join(', ')})`;
+  return failure.error === undefined ? head : `${head}: ${failure.error}`;
+}
+
 /** Why the server is not installed. */
 export type TransferFailure =
   | {
@@ -138,7 +169,19 @@ export type TransferFailure =
     }
   | {kind: 'downloadTimeout'; reason: 'deadline' | 'stalled'}
   | {kind: 'verification'; mismatch: 'checksum' | 'length'}
-  | {kind: 'unpack'; missing?: string}
+  | {
+      kind: 'unpack';
+      /** The program the unpack needs that the host lacks. */
+      missing?: string;
+      /** The step of the unpack that failed, as the script named it. */
+      step?: string;
+      /** The exit status of the tool that failed, when it gave one. */
+      status?: number;
+      /** The KiB the file system of the install folder held free at the failure. */
+      freeKilobytes?: number;
+      /** The text the failing tool wrote, at most its last 400 bytes. */
+      error?: string;
+    }
   /** A manual bootstrap's archive is not at its path, or could not be staged; `detail` is the file system's text. */
   | {kind: 'localBootstrap'; cause: 'missing'; path: string}
   | {kind: 'localBootstrap'; cause: 'unreadable'; detail: string}
@@ -234,8 +277,19 @@ function outcomeOf(
     }
     case 'NoDownloaderAvailable':
       return failed({kind: 'serverDownload', cause: 'noDownloader'});
-    case 'UnpackFailed':
-      return failed({kind: 'unpack'});
+    case 'UnpackFailed': {
+      const {unpackStep, unpackStatus, unpackFree, unpackError} =
+        block.installFacts;
+      const status = Number(unpackStatus);
+      const freeKilobytes = Number(unpackFree);
+      return failed({
+        kind: 'unpack',
+        ...(unpackStep === undefined ? {} : {step: unpackStep}),
+        ...(Number.isInteger(status) ? {status} : {}),
+        ...(Number.isInteger(freeKilobytes) ? {freeKilobytes} : {}),
+        ...(unpackError === undefined ? {} : {error: unpackError}),
+      });
+    }
     case 'CommandMissing': {
       // The program `tar` or `gzip` the unpack needs, which the script found missing before it unpacked.
       const {missing} = block.installFacts;
@@ -591,6 +645,18 @@ async function copyWatched(
     : outcome;
 }
 
+/** Whether the kept archive is the file whose SHA-256 was recorded when its download passed the checks. */
+async function keptArchiveIsAsVerified(
+  cache: Extract<ArchiveCache, {kind: 'kept'}>,
+  files: ClientFilePort,
+): Promise<boolean> {
+  const recorded = cache.hashes.read(cache.archivePath);
+  return (
+    recorded !== undefined &&
+    (await files.sha256(cache.archivePath)) === recorded
+  );
+}
+
 /** Why the downloaded archive was not kept, or nothing when the rename made it the cache entry. */
 async function keep(
   files: ClientFilePort,
@@ -866,9 +932,13 @@ async function viaClient(
     cache.kind === 'kept' &&
     (await dependencies.files.exists(cache.archivePath))
   ) {
-    const found = await deliver(input, dependencies, cache.archivePath);
-    if (!unpackFailed(found)) {
-      return found.kind === 'transferred' ? {...found, fromCache: true} : found;
+    if (await keptArchiveIsAsVerified(cache, dependencies.files)) {
+      const found = await deliver(input, dependencies, cache.archivePath);
+      if (!unpackFailed(found)) {
+        return found.kind === 'transferred'
+          ? {...found, fromCache: true}
+          : found;
+      }
     }
     await removeQuietly(dependencies.files, cache.archivePath);
   }
@@ -887,6 +957,10 @@ async function viaClient(
     if (cache.kind === 'none') {
       return await deliver(input, dependencies, temporary);
     }
+    await cache.hashes.record(
+      cache.archivePath,
+      await dependencies.files.sha256(temporary),
+    );
     const notKept = await keep(
       dependencies.files,
       temporary,

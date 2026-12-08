@@ -151,6 +151,31 @@ export function backLabel(platform: string = process.platform): string {
 }
 
 /**
+ * The chord of core's Close Window keybinding on `platform`, as the pinned bundle registers
+ * `workbench.action.closeWindow` (card #4442's decode against its KeyMod and KeyCode tables, as #3484's for Back):
+ * the keybinding is `{mac: {primary: 3125}, linux: {primary: 574, secondary: [3125]}, win: {primary: 574,
+ * secondary: [3125]}}`, where 3125 is CtrlCmd | Shift | KeyW and 574 is Alt | F4. CtrlCmd is the Meta key on macOS
+ * and the Control key elsewhere, so the chord to send is Command+Shift+W on darwin and Control+Shift+W (the
+ * secondary binding) on win32 and linux: `modifiers` in the protocol's terms, 12 being 4 Meta + 8 Shift and 10
+ * being 2 Control + 8 Shift.
+ */
+export function closeWindowStroke(platform: string = process.platform): {
+  key: string;
+  code: string;
+  windowsVirtualKeyCode: number;
+  nativeVirtualKeyCode: number;
+  modifiers: number;
+} {
+  return {
+    key: 'W',
+    code: 'KeyW',
+    windowsVirtualKeyCode: 87,
+    nativeVirtualKeyCode: 87,
+    modifiers: platform === 'darwin' ? 12 : 10,
+  };
+}
+
+/**
  * Whether `toast` is the notice of the checks before a reload (S283) as the product shows it: a Cancel and an endless
  * bar. Whether the notice is a fault is what {@link preReloadNoticeFor} says of the checks.
  */
@@ -192,6 +217,21 @@ export function engineMountSourceOf(
   return platform === 'win32'
     ? (distroPathOf(folder, longPathOf) ?? folder)
     : folder;
+}
+
+/**
+ * The `-v` argument that mounts `folder` into a second engine's container at the path the engine reads it by (card
+ * #4509): the engine's form of the folder on both sides. The fixtures' docker goes through the engine stand-in, which
+ * rewrites a `C:\\…` source to its `/mnt/c/…` path but not the target, so the daemon refused the target
+ * (`invalid mode: \\Users\\…`); with the form on both sides the stand-in has nothing left to rewrite.
+ */
+export function sharedBindOf(
+  folder: string,
+  platform: string = process.platform,
+  longPathOf: (source: string) => string = longPath,
+): string {
+  const path = engineMountSourceOf(folder, platform, longPathOf);
+  return `${path}:${path}`;
 }
 
 /**
@@ -256,6 +296,22 @@ export function folderUriOf(
     : `file://${folder}`;
 }
 
+/**
+ * A file's URI as the label `devcontainer.config_file` of a container records it: on Windows the editor's `Uri.toString()`,
+ * with a third slash, the drive letter in lower case and its colon written `%3A` (observed on the Windows job,
+ * `file:///c%3A/Users/…`), and on Linux and macOS the path after `file://`.
+ */
+export function configFileUriOf(
+  file: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `file:///${editorFolderOf(file)
+        .replaceAll('\\', '/')
+        .replace(/^([a-z]):/u, '$1%3A')}`
+    : `file://${file}`;
+}
+
 /** The rows the Details view adds under a bind mount on `platform`: the I/O performance hint where the Windows-side CLI runs the engine (F-0708), none elsewhere. */
 export function ioPerformanceRows(
   platform: string = process.platform,
@@ -294,6 +350,30 @@ export function extensionlessScriptSpawns(
   platform: string = process.platform,
 ): boolean {
   return platform !== 'win32';
+}
+
+/** Whether the rows that fake how the engine answers with a program at `dockerPath` skip on `platform`. */
+export function engineFakesSkipped(
+  platform: string = process.platform,
+): boolean {
+  return platform === 'win32';
+}
+
+/**
+ * Skips the row on Windows, naming card #3421: the row fakes how the engine answers with a program at
+ * `dev.containers.dockerPath`, which the engine address of `tools/engine-stand-in.ts` takes over on every client
+ * (reading-2828-engine-fakes). `context` is the row's or the hook's `this`.
+ */
+export function skipUntilEngineFakes(
+  context: {skip(): never},
+  platform: string = process.platform,
+): void {
+  if (engineFakesSkipped(platform)) {
+    console.log(
+      'skipped on Windows until card #3421 gives the row an engine address in place of a program at dockerPath; the Linux and macOS runs cover the row',
+    );
+    context.skip();
+  }
 }
 
 /**

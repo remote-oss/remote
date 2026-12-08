@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {chmodSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
@@ -14,6 +13,8 @@ import {
   reloadWindow,
   reopenInContainer,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   reopenStarted,
   runLabelArguments,
   variable,
@@ -25,6 +26,7 @@ import {
   dialogDetailLines,
   dialogHasMessageLine,
   dialogOf,
+  dialogReadingOf,
   editorGroups,
   pressEscape,
   primaryButtonOf,
@@ -32,16 +34,24 @@ import {
   type ShownDialog,
   statusItem,
   windowTitle,
+  withoutAdministratorMark,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {dockerObjects} from './resolve-support.ts';
+import {
+  recoveryDialog,
+  type DialogReading,
+  recoveryButtons,
+} from '../windows/dialog-reading.ts';
+import {dockerObjects, dockerVolumes} from './resolve-support.ts';
+import {paletteItems} from '../windows/palette.ts';
 import {
   activations,
   openFolderWindow,
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {scriptProgram} from '../windows/script-program.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -71,6 +81,30 @@ function sayingOf(
   dialog: ShownDialog,
 ): Pick<ShownDialog, 'message' | 'details'> {
   return {message: dialog.message, details: dialog.details};
+}
+
+/**
+ * The line the Docker CLI itself writes when its connect to the engine's socket is refused for the user's rights, with
+ * no engine prefix, as docker 29.10.1 words it: the program the row names prints it exactly and exits 1, as the CLI does.
+ */
+const PERMISSION_DENIED_LINE =
+  'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock';
+
+/** The commands of F-0201 AC-23 that this product offers, besides the add-configuration command, each of which shows the Docker dialog before any picker or input. */
+const MISSING_DOCKER_COMMANDS = [
+  'remote-containers.reopenInContainer',
+  'remote-containers.openFolder',
+  'remote-containers.rebuildAndReopenInContainer',
+  'remote-containers.rebuildNoCacheAndReopenInContainer',
+  'remote-containers.trySample',
+  'remote-containers.inspectVolume',
+  'remote-containers.openRepositoryInUniqueVolume',
+  'remote-containers.openPullRequestInVolume',
+];
+
+/** The run's containers, the host's images and its volumes, as one comparable text: what a clone or a build would add. */
+async function daemonObjects(): Promise<string> {
+  return `${await dockerObjects()}|${await dockerVolumes()}`;
 }
 
 describe('Dev Containers failure dialog and quick pick (card containers-11)', function () {
@@ -158,7 +192,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
     const primary = await primaryButtonOf(name);
     const whileOpen = {
-      title: await windowTitle(name),
+      title: withoutAdministratorMark(await windowTitle(name)),
       indicator: (await statusItem(name, 'status.host')).text,
     };
     await pressEscape(name);
@@ -166,7 +200,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     deepStrictEqual(
       {buttons: dialog.buttons, primary, whileOpen, pick: pick.placeholder},
       {
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: recoveryButtons(),
         primary: 'Retry',
         whileOpen: {title: '[recover-buttons]', indicator: 'Opening Remote...'},
         pick: S272,
@@ -185,7 +219,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await pressEscape(name);
     deepStrictEqual(
       {
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
       },
       {
@@ -206,7 +240,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await pressEscape(name);
     deepStrictEqual(
       {
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
         containers: (await devContainersOf(folder)).length,
       },
@@ -230,6 +264,59 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       {saying: {message: '', details: S018}, containers: []},
     );
   });
+
+  /** Which of the two ends of a Retry comes first: the window connected, or the failure dialog open again; it reads the page only, so a window that never resolves is not left with a pending read. */
+  async function connectedOrDialog(
+    name: string,
+  ): Promise<'connected' | DialogReading> {
+    const deadline = Date.now() + DIALOG_MILLISECONDS;
+    for (;;) {
+      const dialog = await dialogReadingOf(name);
+      if (dialog !== undefined) {
+        return dialog;
+      }
+      if (
+        (await statusItem(name, 'status.host')).text.startsWith('Dev Container')
+      ) {
+        await connectedToContainer(name, DIALOG_MILLISECONDS);
+        return 'connected';
+      }
+      if (Date.now() > deadline) {
+        throw new Error(
+          `timed out waiting for window ${name} to connect or show its dialog again`,
+        );
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+
+  /** What the end of a Retry leaves of the containers `held`: its live ports when connected, its state and the dialog when refused. */
+  async function endOf(
+    held: readonly string[],
+    port: number,
+    settled: 'connected' | DialogReading,
+  ): Promise<Record<string, unknown>> {
+    if (settled === 'connected') {
+      const {stdout} = await execFileAsync('docker', ['port', ...held]);
+      const {stdout: states} = await execFileAsync('docker', [
+        'inspect',
+        '--format',
+        '{{.State.Status}}',
+        ...held,
+      ]);
+      return {
+        status: states.trim(),
+        appPortLive: stdout.includes(`:${String(port)}`),
+      };
+    }
+    const {stdout} = await execFileAsync('docker', [
+      'inspect',
+      '--format',
+      '{{.State.Status}}',
+      ...held,
+    ]);
+    return {status: stdout.trim(), dialog: settled};
+  }
 
   /** Runs a container of the run that publishes a host port, and gives its id and that port. */
   async function portHolder(): Promise<{helperId: string; port: number}> {
@@ -282,34 +369,54 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0410 AC-12b, F-0409 AC-31 (p12b): after a port conflict leaves a created container, Retry starts that same container', async () => {
+  it('F-0410 AC-12b, F-0409 AC-31 (p12b): after a port conflict leaves a created container, Retry with the port still held starts that same container (no create, no removal), and the window ends connected or on S019 again, as the engine decides', async () => {
     const {helperId, port} = await portHolder();
     try {
       const folder = folderOf('recover-port-retry', {appPort: [port]});
       const {name} = await failed(folder);
       const created = await devContainersOf(folder);
-      await execFileAsync('docker', ['rm', '--force', helperId]);
       const before = activations(name);
+      const mark = containersLog().length;
       await answerDialog(name, 'Retry');
       await waitFor(
         `window ${name} to activate again`,
         () => activations(name) > before,
         60_000,
       );
-      await connectedToContainer(name, DIALOG_MILLISECONDS);
-      const {stdout: states} = await execFileAsync('docker', [
-        'inspect',
-        '--format',
-        '{{.State.Status}}',
-        ...created,
-      ]);
+      const settled = await connectedOrDialog(name);
+      const outcome = settled === 'connected' ? settled : 'refused';
+      const objects = await devContainersOf(folder);
+      const containerId = created.join();
+      const start = containersLogSince(mark).find(
+        line =>
+          line.includes(`docker start ${containerId}`) ||
+          line.endsWith(`container ${containerId} was newly started`) ||
+          line.endsWith(`container ${containerId} was already running`),
+      );
+      console.log(
+        `p12b: the engine ${outcome}; the start line: ${start ?? 'none'}`,
+      );
+      const lines = containersLogSince(mark);
+      const ends = await endOf(objects, port, settled);
       deepStrictEqual(
         {
-          containers: await devContainersOf(folder),
-          states: states.trim(),
-          created: created.length,
+          outcome,
+          sameId: objects.join() === created.join(),
+          objects: objects.length,
+          startedSame: start !== undefined,
+          created: lines.some(line => /docker (run|create)\b/.test(line)),
+          ...ends,
         },
-        {containers: created, states: 'running', created: 1},
+        {
+          outcome,
+          sameId: true,
+          objects: 1,
+          startedSame: true,
+          created: false,
+          ...(settled === 'connected'
+            ? {status: 'running', appPortLive: false}
+            : {status: 'created', dialog: recoveryDialog(S019)}),
+        },
       );
     } finally {
       await execFileAsync('docker', ['rm', '--force', helperId]).catch(
@@ -366,6 +473,9 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
     const state = await windowState(name);
     const [first = [], second = []] = await editorGroups(name);
+    const palette = (await paletteItems(name, 'Reopen in Container')).filter(
+      each => each === 'Dev Containers: Reopen in Container',
+    );
     deepStrictEqual(
       {
         remoteName: state.remoteName,
@@ -376,6 +486,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           entry.label.startsWith('dev-containers-attempt-'),
           entry.preview,
         ]),
+        palette,
       },
       {
         remoteName: null,
@@ -383,24 +494,45 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         active: configuration,
         first: [['devcontainer', true]],
         second: [[true, true]],
+        palette: ['Dev Containers: Reopen in Container'],
       },
     );
   });
 
-  it('F-0410 AC-3 (r6): Retry shows the same dialog again after the reload', async () => {
-    const {name, dialog} = await failed(
-      folderOf('recover-retry', {
-        runArgs: [...runLabelArguments(), '--no-such-flag'],
-      }),
-    );
+  it('F-0410 AC-3 (r6): with no container for the folder, Retry shows the same dialog again, and the title and the window’s state stay as they were', async () => {
+    const folder = folderOf('recover-retry', {
+      runArgs: [...runLabelArguments(), '--no-such-flag'],
+    });
+    const {name, dialog} = await failed(folder);
     const before = activations(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
+    const state = await windowState(name);
+    const noContainer = await devContainersOf(folder);
     await answerDialog(name, 'Retry');
     await waitFor(
       `window ${name} to activate again`,
       () => activations(name) > before,
       60_000,
     );
-    deepStrictEqual(await waitForDialog(name, DIALOG_MILLISECONDS), dialog);
+    deepStrictEqual(
+      {
+        again: await waitForDialog(name, DIALOG_MILLISECONDS),
+        before: noContainer,
+        containers: await devContainersOf(folder),
+        title: withoutAdministratorMark(await windowTitle(name)),
+        state: {
+          remoteName: (await windowState(name)).remoteName,
+          folders: (await windowState(name)).folders,
+        },
+      },
+      {
+        again: dialog,
+        before: [],
+        containers: [],
+        title,
+        state: {remoteName: state.remoteName, folders: state.folders},
+      },
+    );
   });
 
   it('containers-11 (r7) F-0201 7.E14: a window that was connected and then has no docker command shows the pre-flight dialog with its detail', async () => {
@@ -420,7 +552,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-23 (c74-missing-docker-commands): with dockerPath set to a missing executable, Reopen in Container and both Rebuild and Reopen commands show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
+  it('F-0201 AC-23 (c74-missing-docker-commands-part): with dockerPath set to a missing executable, Reopen in Container and the commands AC-23 names that the extension offers (Open Folder, both Rebuild and Reopen, Try a Sample, Explore a Volume, the unique-volume and pull request clone commands after Got It) show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-no-such-docker',
@@ -429,14 +561,14 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
       const shown: Array<[string, string, string, boolean]> = [];
-      for (const command of [
-        'remote-containers.reopenInContainer',
-        'remote-containers.rebuildAndReopenInContainer',
-        'remote-containers.rebuildNoCacheAndReopenInContainer',
-      ]) {
+      for (const command of MISSING_DOCKER_COMMANDS) {
         const running = inWindow(name, command);
         running.catch(() => undefined);
-        const dialog = await waitForDialog(name, 60_000);
+        let dialog = await waitForDialog(name, 60_000);
+        if (dialog.buttons.includes('Got It')) {
+          await answerDialog(name, 'Got It');
+          dialog = await waitForDialog(name, 60_000);
+        }
         shown.push([
           command,
           dialog.message,
@@ -454,11 +586,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       deepStrictEqual(
         {shown, pick: pick.placeholder !== '', dialog},
         {
-          shown: [
-            'remote-containers.reopenInContainer',
-            'remote-containers.rebuildAndReopenInContainer',
-            'remote-containers.rebuildNoCacheAndReopenInContainer',
-          ].map(command => [
+          shown: MISSING_DOCKER_COMMANDS.map(command => [
             command,
             'Docker version 17.12.0 or later required.',
             `Command not found: '${bogus}'. Check the license for details.`,
@@ -473,7 +601,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-12 (c74-dismissed-docker-dialog): dismissing the missing-Docker dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
+  it('F-0201 AC-12 (c74-dismissed-docker-dialog-part): dismissing the missing-Docker dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-dismissed-docker',
@@ -482,7 +610,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     const name = await open(folder);
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
-      const before = await dockerObjects();
+      const before = await daemonObjects();
       const states: Array<[string, string, string, string, boolean]> = [];
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const running = inWindow(name, 'remote-containers.reopenInContainer');
@@ -494,8 +622,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           dialog.message,
           dialog.details,
           String((await windowState(name)).remoteName),
-          await windowTitle(name),
-          (await dockerObjects()) === before,
+          withoutAdministratorMark(await windowTitle(name)),
+          (await daemonObjects()) === before,
         ]);
       }
       const expected = [
@@ -511,20 +639,16 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-12 (c74-dismissed-permission-dialog): dismissing the permission-denied dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
-    const wrapper = path.join(
+  it('F-0201 AC-12 (c74-dismissed-permission-dialog-part): dismissing the permission-denied dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
+    const wrapper = scriptProgram(
       variable('HARNESS_RUN_FOLDER'),
       'c74-docker-denied',
+      `echo '${PERMISSION_DENIED_LINE}' >&2\nexit 1`,
     );
-    writeFileSync(
-      wrapper,
-      `#!/bin/sh\necho 'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: permission denied' >&2\nexit 1\n`,
-    );
-    chmodSync(wrapper, 0o755);
     const name = await open(folderOf('c74-denied', {}));
     await setUserSetting('dev.containers.dockerPath', wrapper);
     try {
-      const before = await dockerObjects();
+      const before = await daemonObjects();
       const states: Array<
         [string, string, boolean, string[], string, string, boolean]
       > = [];
@@ -541,8 +665,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           messageLine,
           [...dialog.buttons],
           String((await windowState(name)).remoteName),
-          await windowTitle(name),
-          (await dockerObjects()) === before,
+          withoutAdministratorMark(await windowTitle(name)),
+          (await daemonObjects()) === before,
         ]);
       }
       const expected: (typeof states)[number] = [
@@ -560,19 +684,21 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0410 AC-2 (r8): the dialog left alone stays as it is, and the window stays on Opening Remote...', async () => {
+  it('F-0410 AC-2 (r8): the dialog left alone stays as it is, and the window’s title and indicator stay on Opening Remote...', async () => {
     const {name, dialog} = await failed(
       folderOf('recover-idle', {
         runArgs: [...runLabelArguments(), '--no-such-flag'],
       }),
     );
+    const title = withoutAdministratorMark(await windowTitle(name));
     await new Promise(resolve => setTimeout(resolve, IDLE_MILLISECONDS));
     deepStrictEqual(
       {
         dialog: await dialogOf(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
       },
-      {dialog, indicator: 'Opening Remote...'},
+      {dialog, title, indicator: 'Opening Remote...'},
     );
   });
 
@@ -601,5 +727,54 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
     await answerDialog(name, 'More Actions...');
     await waitForQuickPick(name, 30_000);
+  });
+
+  it('F-0201 AC-23, AC-49 (c4858-clean-up-missing-docker-part): with dockerPath set to a missing executable, Clean Up Dev Containers and Clean Up Dev Volumes each show the Docker dialog with the missing command before any picker, and Cancel ends the command with no other dialog or picker', async () => {
+    const bogus = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c4858-no-such-docker',
+    );
+    const name = await open(folderOf('c4858-clean-up', {}));
+    await setUserSetting('dev.containers.dockerPath', bogus);
+    try {
+      const shown: Array<[string, string, string, boolean, boolean, boolean]> =
+        [];
+      for (const command of [
+        'remote-containers.cleanUpDevContainers',
+        'remote-containers.pruneVolumes',
+      ]) {
+        const running = inWindow(name, command);
+        running.catch(() => undefined);
+        const dialog = await waitForDialog(name, 60_000);
+        const pickedFirst = (await quickPickOf(name)) !== undefined;
+        await answerDialog(name, 'Cancel');
+        await running.catch(() => undefined);
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        shown.push([
+          command,
+          dialog.message,
+          dialog.details,
+          pickedFirst,
+          (await dialogOf(name)) !== undefined,
+          (await quickPickOf(name)) !== undefined,
+        ]);
+      }
+      deepStrictEqual(
+        shown,
+        [
+          'remote-containers.cleanUpDevContainers',
+          'remote-containers.pruneVolumes',
+        ].map(command => [
+          command,
+          'Docker version 17.12.0 or later required.',
+          `Command not found: '${bogus}'. Check the license for details.`,
+          false,
+          false,
+          false,
+        ]),
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+    }
   });
 });

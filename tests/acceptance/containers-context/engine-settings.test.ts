@@ -82,9 +82,13 @@ describe('the engine the Dev Containers view uses, from settings and contexts (c
       [{'docker.host': plain.address}, true],
     ];
     const seen: boolean[] = [];
-    for (const [change] of steps) {
+    for (const [change, expected] of steps) {
       await settingsAre(change);
-      seen.push(await lists(plain.marker));
+      // An absence is read from the welcome content, which shows only once the view has taken the settings: `lists`
+      // answers `true` on the view as it stood before the change.
+      seen.push(
+        expected ? await lists(plain.marker) : !(await showsNoEngine()),
+      );
     }
     deepStrictEqual(
       seen,

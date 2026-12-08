@@ -2,21 +2,25 @@ import {deepStrictEqual} from 'node:assert';
 import {
   attachedWindow,
   docker,
-  listingOnly,
-  openedPicker,
+  openedPickerListing,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  isOpen,
+  readUserSettings,
+  restoreUserSettings,
+  userSettings,
   waitFor,
   windowNames,
   windowState,
 } from '../windows/harness.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
+  closePageAt,
   dialogOf,
   pageAddresses,
   pressEscape,
@@ -26,21 +30,26 @@ import {
   waitForDialogElsewhere,
 } from '../windows/renderer.ts';
 
-const DOCKER_PATH = 'dev.containers.dockerPath';
-
-/** Picks the one row `label` after `change` has altered the container behind it. */
+/** Picks the row `label` after `change` has altered the container behind it. */
 async function pickedAfter(
   label: string,
   change: () => Promise<unknown>,
 ): Promise<void> {
-  await openedPicker();
+  await openedPickerListing(label);
   await change();
   await chooseQuickPickRow('local', label);
 }
 
-/** Closes the windows that opened since `before`, as far as their agents name them. */
+/**
+ * Closes the windows that opened since `before` and are open, as far as their agents name them. A window whose
+ * agent has already reported its one deactivation — the product's attach-failure cleanup stops the extension host
+ * of F-0601 AC-13's window while its page stays (card #4442's measurement) — is left alone: `closeWindow` on it
+ * waits its full minute for a second deactivation that never comes.
+ */
 async function closedSince(before: readonly string[]): Promise<void> {
-  for (const name of windowNames().filter(each => !before.includes(each))) {
+  for (const name of windowNames().filter(
+    each => !before.includes(each) && isOpen(each),
+  )) {
     await closeWindow(name).catch(() => undefined);
   }
 }
@@ -54,11 +63,17 @@ describe('Attached containers that changed after the pick (card containers-163, 
   before(async () => {
     await rememberPage('local');
     await started('c163-stale', 'stale');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-stale', 'stale'));
     stale = await attachedWindow('c163-stale', windowNames());
-    await docker('rm', '-f', 'c163-stale');
-    await waitForDialog(stale, 240_000);
-    await setUserSetting(DOCKER_PATH, undefined);
+    // With no engine to ask, the window cannot tell that the container is gone, so the editor's reconnect dialog opens.
+    const saved = readUserSettings();
+    try {
+      await engineSettingsAre(saved, {'docker.host': DEAD});
+      await docker('rm', '-f', 'c163-stale');
+      await waitForDialog(stale, 240_000);
+    } finally {
+      restoreUserSettings(saved);
+      await userSettings({});
+    }
   });
 
   after(async () => {
@@ -71,12 +86,10 @@ describe('Attached containers that changed after the pick (card containers-163, 
 
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
-    await setUserSetting(DOCKER_PATH, undefined);
   });
 
   it('F-0601 AC-11, AC-12 (c163-stopped): a container stopped after the pick gives the not-running dialog in the new window, and Start Container starts it and attaches in that window', async () => {
     await started('c163-stopped', 'stopped');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-stopped', 'stopped'));
     const before = windowNames();
     const earlierPages = await pageAddresses();
     try {
@@ -140,19 +153,20 @@ describe('Attached containers that changed after the pick (card containers-163, 
 
   it('F-0601 AC-13 (c163-removed): a container removed after the pick gives the no-longer-exists dialog in the new window, with its name', async () => {
     await started('c163-removed', 'removed');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-removed', 'removed'));
     const before = windowNames();
     const earlierPages = await pageAddresses();
+    let address: string | undefined;
     try {
       await pickedAfter('/c163-removed', () =>
         docker('rm', '-f', 'c163-removed'),
       );
-      const {dialog, address} = await waitForDialogElsewhere(
+      const {dialog, address: shownAt} = await waitForDialogElsewhere(
         'local',
         120_000,
         earlierPages,
       );
-      await answerDialogAt(address, 'Close Remote');
+      address = shownAt;
+      await answerDialogAt(shownAt, 'Close Remote');
       deepStrictEqual(
         [dialog.details, dialog.buttons],
         [
@@ -161,8 +175,43 @@ describe('Attached containers that changed after the pick (card containers-163, 
         ],
       );
     } finally {
+      if (address !== undefined) {
+        await closePageAt(address);
+      }
       await closedSince(before);
       await removeGroup('removed');
+    }
+  });
+
+  it('F-0601 AC-63 (c4396-read-only): a container with a read-only root file system and no writable mount gives the attach error dialog in the new window, not the set-up error', async () => {
+    await started(
+      'c4396-read-only',
+      'read-only',
+      undefined,
+      [],
+      [],
+      ['--read-only'],
+    );
+    const before = windowNames();
+    const earlierPages = await pageAddresses();
+    try {
+      await pickedAfter('/c4396-read-only', () => Promise.resolve());
+      const {dialog, address} = await waitForDialogElsewhere(
+        'local',
+        240_000,
+        earlierPages,
+      );
+      await answerDialogAt(address, 'Close Remote');
+      deepStrictEqual(
+        [dialog.details, dialog.buttons],
+        [
+          'An error occurred attaching to the container.',
+          ['Close Remote', 'More Actions...', 'Retry'],
+        ],
+      );
+    } finally {
+      await closedSince(before);
+      await removeGroup('read-only');
     }
   });
 });

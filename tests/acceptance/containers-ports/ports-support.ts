@@ -1,11 +1,5 @@
 import {execFile} from 'node:child_process';
-import {
-  chmodSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {connect, createServer, type Server} from 'node:net';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -22,26 +16,53 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
-import {portsRows, terminalText, type PortsRow} from '../windows/renderer.ts';
+import {
+  dialogOf,
+  notificationCentre,
+  portsRows,
+  type PortsRow,
+  quickInputsSince,
+  watchQuickInput,
+} from '../windows/renderer.ts';
+
+export {freePort} from './free-ports.ts';
+
+/** The prompts a window showed: a modal dialog open now, the placeholder of each quick input shown since the watch began, and every notification the centre holds. */
+export interface Prompts {
+  dialog: unknown;
+  quickInputs: string[];
+  notifications: string[];
+}
+
+/** Starts the history of the quick inputs of `window` and gives the mark that {@link promptsSince} reads from. */
+export function watchPrompts(window: string): Promise<number> {
+  return watchQuickInput(window);
+}
+
+/**
+ * Every prompt of any kind that `window` has shown since `mark`, each read as a history: the dialog open, the quick
+ * inputs that became visible and the notifications of the centre, which keeps those a toast let go of.
+ */
+export async function promptsSince(
+  window: string,
+  mark: number,
+): Promise<Prompts> {
+  return {
+    dialog: await dialogOf(window),
+    quickInputs: await quickInputsSince(window, mark),
+    notifications: await notificationCentre(window),
+  };
+}
+
+/** What a window that showed no prompt of any kind holds. */
+export const NO_PROMPTS: Prompts = {
+  dialog: undefined,
+  quickInputs: [],
+  notifications: [],
+};
 
 /** The command that focuses core's Ports view. */
 const FOCUS_PORTS = '~remote.forwardedPorts.focus';
-
-/** A port nothing on this machine listens on, from the range the system hands out. */
-export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      const port =
-        typeof address === 'object' && address !== null ? address.port : 0;
-      probe.close(() => {
-        resolve(port);
-      });
-    });
-  });
-}
 
 /** Whether a connection to `address` (`host:port`) is answered with what it sent. */
 export function echoes(address: string): Promise<boolean> {
@@ -141,24 +162,6 @@ export async function reloaded(window: string): Promise<void> {
 /** The promisified docker runner of this suite. */
 const execFileAsync = promisify(execFile);
 
-/**
- * The run's recording `xdg-open`: the containers-ports launch puts the run's `xdg-bin` first on the editor's PATH,
- * so a browser or preview ask lands in the log. The script is installed fresh with an empty log, and the log's
- * path comes back.
- */
-export function recordBrowserOpens(): string {
-  const binFolder = path.join(variable('HARNESS_RUN_FOLDER'), 'xdg-bin');
-  const logFile = path.join(variable('HARNESS_RUN_FOLDER'), 'xdg-open.log');
-  mkdirSync(binFolder, {recursive: true});
-  writeFileSync(
-    path.join(binFolder, 'xdg-open'),
-    `#!/bin/sh\nprintf '%s\\n' "$1" >> '${logFile}'\n`,
-  );
-  chmodSync(path.join(binFolder, 'xdg-open'), 0o755);
-  rmSync(logFile, {force: true});
-  return logFile;
-}
-
 /** Holds `port` on the host's loopback until the returned function is called. */
 export async function occupy(port: number): Promise<() => Promise<void>> {
   const holder: Server = createServer();
@@ -200,15 +203,6 @@ export async function localPortOf(
   return Number((address ?? '').split(':').at(-1));
 }
 
-/** The addresses the run's recording `xdg-open` was asked to open; an uncreated log means it was never asked. */
-export function browserOpens(logFile: string): string[] {
-  try {
-    return readFileSync(logFile, 'utf8').split('\n').filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 /**
  * Starts `command` in a new terminal of the window, as a user does: core's detection looks at the processes that
  * terminals started. The way to end every process of that command comes back.
@@ -219,13 +213,6 @@ async function inTerminal(
   command: string,
 ): Promise<() => Promise<void>> {
   await inWindow(window, 'workbench.action.terminal.new');
-  // Text sent before the shell has drawn its prompt loses its first characters (the shell then ran `41883 -e cat &`).
-  await waitFor(
-    `the shell of the new terminal of ${window} to show its prompt`,
-    async () => (await terminalText(window)).trim() !== '',
-    60_000,
-  );
-  await new Promise(resolve => setTimeout(resolve, 1000));
   await inWindow(window, 'workbench.action.terminal.sendSequence', {
     text: `${command} &\n`,
   });
@@ -240,17 +227,36 @@ async function inTerminal(
   };
 }
 
-/** Starts a listener on `port` in a terminal of the window (an echo server on every address). */
-export function listenInTerminal(
+/** How many times a listener is started in a new terminal before the start is given up. */
+const LISTENER_STARTS = 3;
+
+/**
+ * Starts a listener on `port` in a terminal of the window (an echo server on every address), and comes back once the
+ * container listens on it. Keys typed before a new terminal's shell is ready are lost, so a start that never ran is
+ * ended and made again in a new terminal; it throws when none of the starts ran.
+ */
+export async function listenInTerminal(
   window: string,
   containerId: string,
   port: number,
   address = '',
 ): Promise<() => Promise<void>> {
-  return inTerminal(
-    window,
-    containerId,
-    `nc -lk ${address === '' ? '' : `-s ${address} `}-p ${String(port)} -e cat`,
+  const command = `nc -lk ${address === '' ? '' : `-s ${address} `}-p ${String(port)} -e cat`;
+  for (let start = 1; start <= LISTENER_STARTS; start += 1) {
+    const stop = await inTerminal(window, containerId, command);
+    try {
+      await waitFor(
+        `a listener on ${String(port)}`,
+        async () => (await listeningPorts(containerId)).includes(String(port)),
+        15_000,
+      );
+      return stop;
+    } catch {
+      await stop();
+    }
+  }
+  throw new Error(
+    `the listener on ${String(port)} never ran in ${String(LISTENER_STARTS)} starts`,
   );
 }
 
@@ -291,34 +297,6 @@ export async function serverPortOf(
   ]);
   const port = stdout.trim();
   return port === '' ? undefined : port;
-}
-
-/**
- * Runs `start`, which gives the way to end the listener, until `port` is among the container's listening ports,
- * starting it again when a start never ran. Throws when it never did.
- */
-export async function ensureListening(
-  containerId: string,
-  port: number,
-  start: () => Promise<() => Promise<void>>,
-  tries = 3,
-): Promise<() => Promise<void>> {
-  for (let attempt = 1; attempt <= tries; attempt += 1) {
-    const stop = await start();
-    try {
-      await waitFor(
-        `a listener on ${String(port)}`,
-        async () => (await listeningPorts(containerId)).includes(String(port)),
-        15_000,
-      );
-      return stop;
-    } catch {
-      await stop();
-    }
-  }
-  throw new Error(
-    `the listener on ${String(port)} never ran in ${String(tries)} starts`,
-  );
 }
 
 /**

@@ -2,12 +2,14 @@ import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
+  activeEditorOf,
   closeWindow,
   containersLog,
   devContainersOf,
   inWindow,
   reopenStarted,
   variable,
+  waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
@@ -32,6 +34,7 @@ import {
   removeComposeContainers,
 } from '../windows/compose-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The generic dialog of a setup that fails (F-0410's). */
 const GENERIC_DIALOG = 'An error occurred setting up the container.';
@@ -145,6 +148,47 @@ describe('the checks of a Compose configuration before and while it connects (ca
     );
   });
 
+  it('F-0301 AC-77 (c3575-root-workspace-folder): a Compose configuration with no workspaceFolder stored as a root .devcontainer.json shows S412 with the primary button "Open devcontainer.json", not the file’s base name, and Open opens the root file as the active preview with the window local', async () => {
+    const folder = composeFolder({
+      name: 'c3575-root',
+      place: 'root',
+      configuration: {workspaceFolder: undefined},
+    });
+    const name = await openFolderWindow(folder);
+    const running = inWindow(name, 'remote-containers.reopenInContainer');
+    running.catch(() => undefined);
+    const dialog = await waitForDialog(name, 60_000);
+    const primary = await primaryButtonOf(name);
+    await answerDialog(name, 'Open devcontainer.json');
+    await running.catch(() => undefined);
+    await waitFor(
+      'the root file to open',
+      async () => (await activeEditorOf(name)) !== null,
+      60_000,
+    );
+    const record = {
+      shown: [dialog.message, dialog.details].filter(line => line !== ''),
+      buttons: dialog.buttons,
+      primary,
+      editor: await activeEditorOf(name),
+      tabs: await editorTabs(name),
+      remote: (await placeOf(name)).remote,
+      containers: await composeContainersOfRun(),
+    };
+    await closeWindow(name);
+    deepStrictEqual(record, {
+      shown: [S412],
+      buttons: coreButtons(['Cancel', 'Open devcontainer.json']),
+      primary: 'Open devcontainer.json',
+      editor: path.join(folder, '.devcontainer.json'),
+      tabs: [
+        {label: '.devcontainer', active: true, preview: true, dirty: false},
+      ],
+      remote: null,
+      containers: [],
+    });
+  });
+
   it('F-0301 AC-70 (c143-workspace-folder-escape): Escape on the S412 dialog acts as Cancel', async () => {
     const folder = composeFolder({
       name: 'c143-wf-escape',
@@ -223,7 +267,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
         cases.map(([label]) => [
           label,
           {text: GENERIC_DIALOG, messageLine: false},
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          [...recoveryButtons()].sort(),
           [],
         ]),
         [],
@@ -232,7 +276,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
     );
   });
 
-  it('F-0301 AC-64, AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
+  it('F-0301 AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
     const folder = composeFolder({
       name: 'c143-precedence',
       place: 'devcontainer',

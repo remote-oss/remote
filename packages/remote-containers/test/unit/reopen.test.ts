@@ -7,6 +7,7 @@ import type {ReopenPorts} from '../../src/open/reopen-ports.ts';
 import {pendingOf, settled} from './pending.ts';
 import {
   CONFIG,
+  FOLDER,
   CONFIGURATION,
   linesOf,
   portsOf,
@@ -367,25 +368,86 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0405 AC-35: a saved or an unsaved workspace with a root that is not a local folder does nothing and shows nothing', async () => {
-    const seen = [];
-    for (const workspaceFile of [
-      {scheme: 'file', fsPath: '/w/p/team.code-workspace'},
-      {scheme: 'untitled', fsPath: '/Untitled-1'},
-    ]) {
-      const state = setup();
-      state.workspaceFile = workspaceFile;
-      state.folders = [{scheme: 'memfs', fsPath: '/'}];
-      const {lines} = await reopened(state);
-      seen.push([state.modals, state.calls, state.commands, lines]);
-    }
-    const nothing = [
-      [],
-      [],
-      [],
-      ['info: Reopen in Container does nothing in this window'],
-    ];
-    deepStrictEqual(seen, [nothing, nothing]);
+  it('F-0405 AC-35, F-0404.AC-13: a saved workspace whose only root is virtual asks the S363 dialog naming S408, and Cancel runs nothing; an untitled one of the same root gets the save-first modal, and nothing else', async () => {
+    const saved = setup();
+    saved.workspaceFile = {scheme: 'file', fsPath: '/w/p/team.code-workspace'};
+    saved.folders = [{scheme: 'memfs', fsPath: '/'}];
+    saved.workspaceRead = {
+      kind: 'text',
+      text: '{"folders": [{"uri": "memfs:/"}]}',
+    };
+    saved.continueAnswer = false;
+    const savedSeen = await reopened(saved);
+    const untitled = setup();
+    untitled.workspaceFile = {scheme: 'untitled', fsPath: '/Untitled-1'};
+    untitled.folders = [{scheme: 'memfs', fsPath: '/'}];
+    const untitledSeen = await reopened(untitled);
+    deepStrictEqual(
+      [
+        [
+          saved.confirms,
+          saved.modals,
+          saved.calls,
+          saved.commands,
+          savedSeen.lines,
+        ],
+        [
+          untitled.modals,
+          untitled.confirms,
+          untitled.calls,
+          untitled.commands,
+          untitledSeen.lines,
+        ],
+      ],
+      [
+        [
+          [
+            "The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
+          ],
+          [],
+          ['ensureTrusted'],
+          [],
+          [],
+        ],
+        [
+          [
+            'You need to first save your workspace in a folder containing all its workspace folders.',
+          ],
+          [],
+          [],
+          [],
+          [],
+        ],
+      ],
+    );
+  });
+
+  it('F-0404.AC-13: an untitled workspace whose only root is on disk takes the folder route on that root, with no save-first modal', async () => {
+    const state = setup();
+    state.workspaceFile = {scheme: 'untitled', fsPath: '/Untitled-1'};
+    state.folders = [{scheme: 'file', fsPath: '/w/p/a'}];
+    state.existing = ['/w/p/a/.devcontainer/devcontainer.json'];
+    state.read = {...CONFIGURATION, workspaceFolder: '/workspaces/p/a'};
+    await reopened(state);
+    deepStrictEqual(
+      [
+        state.modals,
+        state.calls,
+        state.commands.map(each => each.command),
+        (state.commands[0]?.parameters[0] as {path: string}).path,
+      ],
+      [
+        [],
+        [
+          'ensureTrusted',
+          'firstCheck /w/p/a',
+          'readConfiguration /w/p/a',
+          'pinnedEngine',
+        ],
+        ['vscode.openFolder'],
+        '/workspaces/p/a',
+      ],
+    );
   });
 
   it('F-0401 6.5: a remote window with a workspace file does nothing and shows nothing', async () => {
@@ -405,7 +467,7 @@ describe('Reopen in Container', () => {
         state.remoteName = 'dev-container';
       },
       state => {
-        state.remoteName = 'ssh-remote';
+        state.remoteName = 'attached-container';
       },
       state => {
         state.folders = [];
@@ -1231,5 +1293,94 @@ describe('Reopen in Container', () => {
         [],
       );
     });
+  });
+});
+
+describe('Reopen in Container in an SSH window', () => {
+  /** A window on the folder `FOLDER` of the SSH host `devbox`. */
+  function sshWindow(): Setup {
+    const state = setup();
+    state.remoteName = 'ssh-remote';
+    state.folders = [{scheme: 'vscode-remote', fsPath: FOLDER, path: FOLDER}];
+    return state;
+  }
+
+  it('F-1302 AC-6: the exec server is asked for before the trust check, the checks run on the host\u2019s ports, and the window reloads on the container authority with the SSH authority as its outer hop', async () => {
+    const state = sshWindow();
+    await reopened(state);
+    const parameter = state.commands[0]?.parameters[0] as
+      {authority: string; path: string} | undefined;
+    deepStrictEqual(
+      [
+        state.calls.slice(0, 3),
+        state.commands.map(each => each.command),
+        parameter?.authority.startsWith('dev-container+'),
+        parameter?.authority.endsWith('@ssh-remote+devbox'),
+      ],
+      [
+        ['hostRoute', 'ensureTrusted', 'host engine'],
+        ['vscode.openFolder'],
+        true,
+        true,
+      ],
+    );
+  });
+
+  it('F-1302 AC-6: the rebuild variants take the same route', async () => {
+    const state = sshWindow();
+    await reopened(state, {buildNoCache: false});
+    deepStrictEqual([state.calls[0], state.commands.length], ['hostRoute', 1]);
+  });
+
+  it('F-1302 AC-13: a refused exec server shows its reason in one dialog, and the window is left as it was: no trust check, no engine check, no reload', async () => {
+    const state = sshWindow();
+    state.route = {kind: 'refused', reason: 'direct mode has no exec server'};
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.shown, state.commands],
+      [
+        ['hostRoute'],
+        [
+          'error Dev Containers could not use the remote host of this window. direct mode has no exec server',
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-1302 AC-6: a window whose folder is not the one folder of the host, or that shows a workspace, does nothing after the route', async () => {
+    const twoFolders = sshWindow();
+    twoFolders.folders = [
+      ...twoFolders.folders,
+      {scheme: 'vscode-remote', fsPath: '/q', path: '/q'},
+    ];
+    const plainFile = sshWindow();
+    plainFile.folders = [{scheme: 'file', fsPath: '/w/p', path: '/w/p'}];
+    await reopened(twoFolders);
+    await reopened(plainFile);
+    deepStrictEqual(
+      [
+        twoFolders.calls,
+        plainFile.calls,
+        twoFolders.commands,
+        plainFile.commands,
+      ],
+      [['hostRoute'], ['hostRoute'], [], []],
+    );
+  });
+
+  it('F-0107, F-1302 AC-6: a WSL window is offered the command and asks for its route, as an SSH window does; a local window is not routed', async () => {
+    const wslWindow = sshWindow();
+    wslWindow.remoteName = 'wsl';
+    const plainFile = setup();
+    await reopened(wslWindow);
+    await reopened(plainFile);
+    deepStrictEqual(
+      [
+        wslWindow.calls.includes('hostRoute'),
+        plainFile.calls.includes('hostRoute'),
+      ],
+      [true, false],
+    );
   });
 });

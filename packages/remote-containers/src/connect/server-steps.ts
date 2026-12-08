@@ -37,6 +37,7 @@ import {
   hostLockLoopOf,
   type LicenceModal,
   type LockWait,
+  type KeptArchiveHashes,
   type Plan,
   plan,
   probe,
@@ -47,6 +48,7 @@ import {
   type ProbedHost,
   transfer,
   type TransferFailure,
+  unpackDetailOf,
 } from 'lib-server';
 import {
   folderExistsOver,
@@ -57,6 +59,7 @@ import {
   type MachineSettings,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
+import {writeMcpConfiguration} from '../settings/mcp-configuration.ts';
 import {
   cancelled,
   noServerSource,
@@ -87,9 +90,6 @@ const DOWNLOAD_SECONDS = 30 * 60;
 const LOCK_ATTEMPTS = 30;
 const LOCK_INTERVAL_MILLISECONDS = 1000;
 
-/** The folder under the system's temporary folder that holds the archives the client downloads. */
-const DEFAULT_CACHE_FOLDER = 'vscode-remote-containers';
-
 /** The setting where the user adds the hosts a download may be redirected to. */
 const REDIRECT_HOSTS_KEY = settings.serverDownloadRedirectHosts.id;
 
@@ -104,6 +104,10 @@ export interface ServerStepDependencies {
   redirectHosts: unknown;
   /** The system's temporary folder on the client. */
   temporaryFolder: string;
+  /** The cache folder when no setting names one: the user's own, checked; see `client-cache-folder.ts`. */
+  defaultCacheFolder: () => string;
+  /** Where the kept server archives' hashes are recorded. */
+  archiveHashes: KeptArchiveHashes;
   store: AcceptanceStore;
   modal: LicenceModal;
   download: DownloadPort;
@@ -113,6 +117,7 @@ export interface ServerStepDependencies {
   newTemporaryToken: () => string;
   /** Posts a query to the product's extension gallery and gives the answer's JSON, or undefined when it gave none. */
   queryGallery: ExtensionCachePorts['queryGallery'];
+  ownFile: ExtensionCachePorts['ownFile'];
   /** The text of a client file, or undefined when it can't be read. */
   readText: ExtensionCachePorts['readText'];
   logger: Logger;
@@ -146,6 +151,8 @@ interface ServerRequestBase {
   devPort: string;
   /** The settings to set in the container's machine settings before the server starts. */
   machineSettings: MachineSettings;
+  /** The merged MCP configuration to write to the container's User/mcp.json before the server starts. */
+  mcpConfiguration: Record<string, unknown>;
   onPhase(phase: 'installing' | 'startingServer'): void;
   /** The share of the server archive downloaded so far, from 0 to 100. */
   onDownloadPercent(percent: number): void;
@@ -219,6 +226,8 @@ export function transferredDetail(failure: TransferFailure): string {
       return `downloadTimeout (${failure.reason})`;
     case 'verification':
       return `verification (${failure.mismatch})`;
+    case 'unpack':
+      return unpackDetailOf(failure);
     case 'copy':
     case 'channelFailed':
       return `${failure.kind} (${failure.failure.kind}): ${failure.failure.detail}`;
@@ -404,7 +413,7 @@ function cacheRootOf(dependencies: ServerStepDependencies): string {
   const {downloadFolder} = dependencies;
   return typeof downloadFolder === 'string' && downloadFolder !== ''
     ? downloadFolder
-    : `${dependencies.temporaryFolder}/${DEFAULT_CACHE_FOLDER}`;
+    : dependencies.defaultCacheFolder();
 }
 
 /** The failure of a probe that gave no host. */
@@ -453,16 +462,6 @@ function retryLine(
   cachePath: string,
 ): string {
   return `the server download failed (${address}, ${cachePath}): ${failure.detail}; retrying once`;
-}
-
-/**
- * The user's own value of `remote.serverDownloadRedirectHosts`: the global one only, so a value of the workspace, a
- * folder or the default is never read.
- */
-export function redirectHostsOf(configuration: {
-  inspect(key: string): {globalValue?: unknown} | undefined;
-}): unknown {
-  return configuration.inspect(REDIRECT_HOSTS_KEY)?.globalValue;
 }
 
 /**
@@ -645,7 +644,11 @@ async function installServerFiles(
                   treeOnly: true,
                 },
           clientFolder: dependencies.temporaryFolder,
-          cache: {kind: 'kept', archivePath: keptArchive},
+          cache: {
+            kind: 'kept',
+            archivePath: keptArchive,
+            hashes: dependencies.archiveHashes,
+          },
           downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
           temporaryToken: dependencies.newTemporaryToken(),
           verification: CONTAINERS_POLICY.verification,
@@ -845,6 +848,16 @@ export async function runServerSteps(
     );
     return failedWith(containerSetupFailed());
   }
+  const mcpWrite = await writeMcpConfiguration(
+    channel,
+    dataFolder,
+    request.mcpConfiguration,
+    cancellation,
+  );
+  if (mcpWrite.kind === 'failed') {
+    logger.info(`the MCP configuration was not written: ${mcpWrite.detail}`);
+    return failedWith(containerSetupFailed());
+  }
   const files = await installServerFiles(dependencies, request, {
     platform,
     host,
@@ -861,6 +874,7 @@ export async function runServerSteps(
     queryGallery: dependencies.queryGallery,
     download: dependencies.download,
     files: dependencies.files,
+    ownFile: dependencies.ownFile,
     readText: dependencies.readText,
     channel,
     newTemporaryToken: dependencies.newTemporaryToken,

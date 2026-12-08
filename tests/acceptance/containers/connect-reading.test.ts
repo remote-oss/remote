@@ -7,6 +7,7 @@ import {
   connectedToContainer,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   reloadingAction,
@@ -16,6 +17,7 @@ import {
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {pullsSince} from './resolve-support.ts';
 import {
   answerFolderDialog,
   answerToast,
@@ -91,30 +93,30 @@ async function stateOf(
   return {id: fullId, status, startedAt};
 }
 
-/** The image pulls `docker events` recorded after `since`, as their actor ids. */
-async function pullsSince(since: number): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'events',
-    '--since',
-    String(since),
-    '--until',
-    String(Math.floor(Date.now() / 1000) + 1),
-    '--filter',
-    'type=image',
-    '--filter',
-    'event=pull',
-    '--format',
-    '{{.Actor.ID}}',
-  ]);
-  return stdout;
-}
-
 const CONNECTING = 'Connecting to Dev Container (show log)';
 const LOG_LINK = 'command:remote-containers.revealLogTerminal';
 const DISCOVERY = 'Folder contains a Dev Container configuration file.';
 
 /** The pause between two readings of the rows that time the progress. */
 const FAST_SAMPLE_MILLISECONDS = 25;
+
+/** The time of a stamped log line, `<ISO time> [level] <message>`, in milliseconds. */
+function stampOf(line: string): number {
+  return Date.parse(line.slice(0, line.indexOf(' ')));
+}
+
+/**
+ * How long the connect took from the line "Resolving Remote" to the line "containerReady", which both paths write once
+ * the container is usable: the difference between them is the start the stopped path does, and only that, since the
+ * steps after it (the server, the lifecycle commands) are the same for both and drown it. Infinity when a line is missing.
+ */
+function readyMilliseconds(stamped: readonly string[]): number {
+  const begun = stamped.find(line => line.endsWith('] Resolving Remote'));
+  const ready = stamped.find(line => line.endsWith('] containerReady'));
+  return begun === undefined || ready === undefined
+    ? Infinity
+    : stampOf(ready) - stampOf(begun);
+}
 
 /** One reading of window `name` with the time it was taken. */
 async function timedSurface(
@@ -184,6 +186,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       const samples = await sampler.stop();
       const onScreen = shownMilliseconds(samples);
       const lines = containersLogSince(mark);
+      const readyRunning = readyMilliseconds(containersLogStampedSince(mark));
       const connectMilliseconds = Number(
         lines
           .map(line => /^Resolving Remote: (\d+) ms$/.exec(line)?.[1])
@@ -201,6 +204,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await reopenInContainer(stopped);
       const stoppedOnScreen = shownMilliseconds(await stoppedSampler.stop());
       const stoppedLines = containersLogSince(stoppedMark);
+      const readyStopped = readyMilliseconds(
+        containersLogStampedSince(stoppedMark),
+      );
       const stoppedMilliseconds = Number(
         stoppedLines
           .map(line => /^Resolving Remote: (\d+) ms$/.exec(line)?.[1])
@@ -208,7 +214,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       );
       await closeWindow(stopped);
       console.log(
-        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, S087 on screen ${String(onScreen)} ms running and ${String(stoppedOnScreen)} ms stopped`,
+        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, ready after ${String(readyRunning)} ms running and ${String(readyStopped)} ms stopped, S087 on screen ${String(onScreen)} ms running and ${String(stoppedOnScreen)} ms stopped`,
       );
       deepStrictEqual(
         {
@@ -221,7 +227,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           startedFromStopped: stoppedLines.includes('Starting container'),
           state: secondState,
           brief: onScreen <= stoppedOnScreen,
-          fastest: connectMilliseconds < stoppedMilliseconds,
+          fastest: readyRunning < readyStopped,
         },
         {
           already: true,
@@ -316,6 +322,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await reopenInContainer(name);
       const surfaces = (await sampler.stop()).flat();
       const lines = containersLogSince(mark);
+      console.log(
+        `acceptance: c68-pull: ${lines.find(line => /^Reading configuration: \d+ ms$/.test(line)) ?? 'no read time in the log'}`,
+      );
       const step = lines.indexOf('Starting container');
       const started = lines.indexOf('Container started');
       const pull = lines.findIndex(line => line.includes('Pulling from'));
@@ -360,7 +369,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     }
   });
 
-  it('F-0408 AC-21 (c68-entry-points): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
+  it('F-0408 AC-21 (c68-entry-points-part): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
     const seen: Record<string, unknown> = {};
     const first = devContainerFolder('c68-entry-a', {name: 'Entry A'});
     const second = devContainerFolder('c68-entry-b', {name: 'Entry B'});

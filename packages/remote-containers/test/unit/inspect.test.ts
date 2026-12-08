@@ -17,12 +17,16 @@ const CONTAINER: TargetRow = {
   children: [],
 };
 
-/** The Image row of the Details view, whose description is the image the container was created from. */
+/** The id of the image the container runs, which `docker rmi alpine:3.20` leaves in place. */
+const IMAGE_ID = `sha256:${'b'.repeat(64)}`;
+
+/** The Image row of the Details view: its description is the image the container was created from, and it carries the id of the image the container runs. */
 const IMAGE = {
   id: 'attributes/image',
   label: 'Image',
   description: 'alpine:3.20',
   viewItem: 'image',
+  imageId: IMAGE_ID,
   children: [],
 };
 
@@ -87,13 +91,35 @@ describe('Inspect of the Dev Containers view (card containers-104)', () => {
     );
   });
 
-  it('F-0902 AC-40: the Image row of the Details view is inspected as an image, by the reference it shows', async () => {
+  it('F-0902 AC-40 (c4987-by-id): the Image row of the Details view is inspected as an image by the id of the image the container runs, never by the reference it shows, which `docker rmi` may have removed', async () => {
     const {scene, inspect} = sceneOf(finished(0, '[{"Id":"sha256:1"}]'));
     await inspect(IMAGE);
     deepStrictEqual(scene.events, [
-      'image inspect alpine:3.20',
+      `image inspect ${IMAGE_ID}`,
       'open {\n\t"Id": "sha256:1"\n}',
     ]);
+  });
+
+  it('F-0902 AC-40 (c4987-no-id): an Image row that carries no image id, or an empty one, is inspected by nothing', async () => {
+    const {scene, inspect} = sceneOf(finished(0, '[{"Id":"sha256:1"}]'));
+    await inspect({...IMAGE, imageId: undefined});
+    await inspect({...IMAGE, imageId: ''});
+    await inspect({...IMAGE, imageId: 7});
+    deepStrictEqual(scene.events, []);
+  });
+
+  it('F-0902 AC-29: a Dev Volumes row of either kind is inspected as a volume by its raw name, and its object is opened', async () => {
+    const {scene, inspect} = sceneOf(
+      finished(0, '[{"Name":"owner-repo-1","Driver":"local"}]'),
+    );
+    await inspect({id: 'owner-repo-1', viewItem: 'uniqueDevVolume'});
+    await inspect({id: '-dashed', viewItem: 'devVolume'});
+    await inspect({id: 'ignored', viewItem: 'other'});
+    await inspect({id: 5, viewItem: 'devVolume'});
+    deepStrictEqual(
+      scene.events.filter(event => !event.startsWith('open ')),
+      ['volume inspect -- owner-repo-1', 'volume inspect -- -dashed'],
+    );
   });
 
   it('F-0902 AC-56: anything else than a container row or an Image row with a reference does nothing at all', async () => {
