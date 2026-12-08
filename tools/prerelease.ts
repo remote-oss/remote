@@ -1,30 +1,31 @@
 /**
  * @fileoverview prerelease: the version, the guards and the plan of the pre-releases that
- * `.github/workflows/prerelease.yml` publishes from a green main (ADR-0017).
+ * `.github/workflows/prerelease.yml` publishes (ADR-0017).
  *
  * A pre-release takes an odd minor: the smallest above both the minor of the package's newest release tag
  * (`<folder>-v<x.y.z>`) and the minor of its manifest. Its patch is the UTC date and hour at the plan's start, so
- * `0.3.2026120306`. The plan builds only the commit the run pinned, main's head at its start, and only when that
- * commit's own push run of ci.yml ended with `ci-gate` success. It skips a package whose newest pre-release came from
- * that commit, or that already has one from the same UTC day; a dispatch with `replace` and a reason lifts the second
- * rule only. It refuses a version whose minor is even, whose patch is no date and hour, or that is not above Open VSX's
- * newest version of the package. The earlier pre-releases are read from prerelease.yml's earlier runs, with no state
- * file: each publish job is named `publish <folder> <version> from <sha>`, and one that succeeded published that version
- * from that commit.
+ * `0.3.2026120306`. The plan builds only the commit the run pinned, the `head_sha` of the newest finished nightly, and
+ * only when that night's reds are all known reds (tools/prerelease-night.ts, ADR-0017 decision 2). It skips a package
+ * whose newest pre-release came from that commit, or that already has one from the same UTC day; a dispatch with
+ * `replace` and a reason lifts the second rule only. It refuses a version whose minor is even, whose patch is no date
+ * and hour, or that is not above Open VSX's newest version of the package. The earlier pre-releases are read from
+ * prerelease.yml's earlier runs, with no state file: each publish job is named `publish <folder> <version> from <sha>`,
+ * and one that succeeded published that version from that commit. The build job packs with tools/prerelease-pack.ts.
  *
  *     node tools/prerelease.ts plan   the plan job: prints `packages=` and `refused=` (JSON) for the step's outputs,
  *                                     and the plan to stderr and the step's summary
- *     node tools/prerelease.ts pack   the build job: packs each planned package into dist/prerelease/ in pre-release
- *                                     mode, checks its manifest, and prints `hashes=` (JSON, sha256 by folder)
  *
  * The plan reads `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `GH_TOKEN`, `PRERELEASE_SHA` (the pinned commit),
- * `PRERELEASE_REPLACE` and `PRERELEASE_REASON`; the pack reads `PRERELEASE_SHA` and `PRERELEASE_PACKAGES` (the plan's
- * `packages`).
+ * `PRERELEASE_NIGHT` (the night's run), `PRERELEASE_DOWNLOADS` (the night's plan and outcomes, as the job downloaded
+ * them), `PRERELEASE_REPLACE` and `PRERELEASE_REASON`. The plan job loads this file and what it imports, so each has
+ * code owners (.github/CODEOWNERS).
  */
 
 import {spawnSync} from 'node:child_process';
 import {appendFileSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import {gitHubLookups, type Lookups} from './check-known-reds.ts';
+import {nightProblems} from './prerelease-night.ts';
 import {isMainModule, messageOf, REPOSITORY_ROOT} from './repository.ts';
 
 /** A plain `major.minor.patch` version, by its three numbers. */
@@ -70,13 +71,19 @@ export interface PlanReaders {
   openVsxVersions(namespace: string, name: string): Promise<string[]>;
   /** The output of `git ls-remote --tags` for the release tags. */
   releaseTags(): string;
+  /** The issues and runs the known-reds entries name, read now (tools/check-known-reds.ts). */
+  knownRedLookups: Lookups;
 }
 
 /** The run the plan belongs to. */
 export interface PlanContext {
   repository: string;
   runId: string;
+  /** The night's run id, whose `head_sha` is `commit`. */
+  night: string;
   commit: string;
+  /** Where the plan job downloaded the night's plan and outcomes. */
+  downloads: string;
   start: Date;
   replace: boolean;
   reason: string;
@@ -85,9 +92,6 @@ export interface PlanContext {
 /** The workflow whose earlier runs hold the earlier pre-releases, and how many of its runs the plan reads at most. */
 const WORKFLOW = 'prerelease.yml';
 const RUNS_READ = 50;
-
-/** The job of ci.yml whose success on the pinned commit's push run lets the plan build it. */
-const GATE_JOB = 'ci-gate';
 
 /** The name prerelease.yml gives each publish job: `publish <folder> <version> from <sha>`. */
 const PUBLISH_JOB = /^publish (\S+) (\d+\.\d+\.\d+) from ([0-9a-f]{40})$/;
@@ -301,34 +305,6 @@ async function jobsOf(
   }
 }
 
-/** Why the commit `commit` may not be built, by its own push run of ci.yml; none when its `ci-gate` succeeded. */
-export async function gateProblem(
-  readers: PlanReaders,
-  repository: string,
-  commit: string,
-): Promise<string | undefined> {
-  const runs = listOf<Run>(
-    await readers.github(
-      `/repos/${repository}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${commit}&per_page=10`,
-    ),
-    'workflow_runs',
-  );
-  const sha7 = commit.slice(0, 7);
-  const [pushRun] = runs;
-  if (pushRun === undefined) {
-    return `main's head ${sha7} has no push run of ci.yml`;
-  }
-  if (pushRun.status !== 'completed') {
-    return `main's head ${sha7}'s push run ${String(pushRun.id)} hasn't finished`;
-  }
-  const gate = (await jobsOf(readers, repository, pushRun.id)).find(
-    eachJob => eachJob.name === GATE_JOB,
-  );
-  return gate?.conclusion === 'success'
-    ? undefined
-    : `main's head ${sha7}'s push run ${String(pushRun.id)} has ${GATE_JOB} ${gate?.conclusion ?? 'missing'}, not success`;
-}
-
 /**
  * The newest pre-release of each package that prerelease.yml's earlier runs published, read newest run first until each
  * of `folders` has one or the runs run out; the run `runId` itself is left out.
@@ -452,11 +428,23 @@ export async function planOf(
   if (context.replace) {
     plan.notes.push(`a replacement: ${context.reason.trim()}`);
   }
-  const gate = await gateProblem(readers, context.repository, context.commit);
-  if (gate !== undefined) {
-    plan.notes.push(`no pre-release: ${gate}`);
+  const night = await nightProblems(readers, {
+    repository: context.repository,
+    night: context.night,
+    commit: context.commit,
+    root,
+    downloads: context.downloads,
+  });
+  if (night.length > 0) {
+    plan.notes.push(
+      `no pre-release: the night ${context.night} of ${context.commit.slice(0, 7)} can't be built`,
+      ...night,
+    );
     return plan;
   }
+  plan.notes.push(
+    `the night ${context.night} of ${context.commit.slice(0, 7)}: every red is a known red`,
+  );
   const folders = JSON.parse(
     readFileSync(path.join(root, RELEASES_FILE), 'utf8'),
   ) as string[];
@@ -570,6 +558,10 @@ export function defaultReaders(
       environment.OPEN_VSX_URL ?? 'https://open-vsx.org',
     ),
     releaseTags: () => lsRemoteTags(root),
+    knownRedLookups: gitHubLookups(
+      String(environment.GITHUB_REPOSITORY),
+      environment.GH_TOKEN,
+    ),
   };
 }
 
@@ -614,7 +606,9 @@ export async function runCommand(
         {
           repository: String(environment.GITHUB_REPOSITORY),
           runId: String(environment.GITHUB_RUN_ID),
+          night: environment.PRERELEASE_NIGHT ?? '',
           commit,
+          downloads: environment.PRERELEASE_DOWNLOADS ?? '',
           start: new Date(),
           replace: environment.PRERELEASE_REPLACE === 'true',
           reason: environment.PRERELEASE_REASON ?? '',

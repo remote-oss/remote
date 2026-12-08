@@ -9,7 +9,6 @@ import {
   datePatch,
   defaultReaders,
   earlierPublishes,
-  gateProblem,
   githubReader,
   isDatePatch,
   newestRelease,
@@ -35,6 +34,19 @@ const START = new Date('2026-12-03T06:20:00Z');
 
 /** The routes of the fake GitHub: ci.yml's and prerelease.yml's runs, by a pattern of the resource. */
 const CI_RUNS = 'workflows/ci\\.yml/runs';
+
+/** The night the tests' runs build: a finished scheduled run of ci.yml on main of `COMMIT`, in its first attempt. */
+const NIGHT = {
+  id: 700,
+  path: '.github/workflows/ci.yml',
+  event: 'schedule',
+  head_branch: 'main',
+  head_sha: COMMIT,
+  run_attempt: 1,
+  status: 'completed',
+  repository: {full_name: 'remote-oss/remote'},
+  head_repository: {full_name: 'remote-oss/remote'},
+};
 const PRERELEASE_RUNS = 'workflows/prerelease\\.yml/runs';
 
 /** A `git ls-remote --tags` listing: annotated and lightweight tags, a package whose name prefixes another's. */
@@ -260,6 +272,15 @@ describe('prerelease (ADR-0017)', () => {
           : Promise.resolve(versions);
       },
       releaseTags: () => LISTING,
+      knownRedLookups: {
+        issue: async () => Promise.resolve({state: 'open', pullRequest: false}),
+        runFacts: async () =>
+          Promise.resolve({
+            branch: 'main',
+            event: 'schedule',
+            repository: 'remote-oss/remote',
+          }),
+      },
     };
 
     /** The context of a scheduled run of `COMMIT` at `START`. */
@@ -267,7 +288,9 @@ describe('prerelease (ADR-0017)', () => {
       return {
         repository: 'remote-oss/remote',
         runId: '900',
+        night: '700',
         commit: COMMIT,
+        downloads: path.join(workspace.root, 'downloads'),
         start: START,
         replace: false,
         reason: '',
@@ -318,13 +341,21 @@ describe('prerelease (ADR-0017)', () => {
         'remote-oss.remote-ssh': ['0.1.0'],
         'remote-oss.remote-ssh-edit': ['0.1.0', '0.1.1'],
       };
+      // a green night: its one job of ci.yml succeeded, with no part planned
+      workspace.write('.github/workflows/ci.yml', 'jobs:\n  checks:\n');
+      workspace.write('downloads/night-plan/night-plan.json', {
+        'acceptance-vscodium': [],
+        'acceptance-vscodium-containers': [],
+        'acceptance-vscodium-cli': [],
+      });
       routes = new Map<string, unknown>([
-        [CI_RUNS, {workflow_runs: [{id: 700, status: 'completed'}]}],
+        ['/actions/runs/700$', NIGHT],
+        [CI_RUNS, {workflow_runs: [NIGHT]}],
+        [
+          '/actions/runs/700/attempts/1/jobs',
+          {total_count: 1, jobs: [{name: 'checks', conclusion: 'success'}]},
+        ],
         [PRERELEASE_RUNS, {workflow_runs: []}],
-      ]);
-      jobsOfRun(700, [
-        ['checks', 'success'],
-        ['ci-gate', 'success'],
       ]);
     });
 
@@ -361,6 +392,7 @@ describe('prerelease (ADR-0017)', () => {
           },
         ],
         notes: [
+          'the night 700 of ccccccc: every red is a known red',
           'remote-containers: 0.3.2026120306 from ccccccc',
           'remote-explorer: 0.3.2026120306 from ccccccc',
           'remote-ssh: 0.3.2026120306 from ccccccc',
@@ -370,45 +402,52 @@ describe('prerelease (ADR-0017)', () => {
       });
     });
 
-    it('builds nothing, with a note, when the head has no push run, an unfinished one, or a ci-gate that is not success', async () => {
-      const notes: string[][] = [];
-      routes.set(CI_RUNS, {workflow_runs: []});
-      notes.push((await planOf(workspace.root, context(), readers)).notes);
-      routes.set(CI_RUNS, {
-        workflow_runs: [{id: 701, status: 'in_progress'}],
+    it("builds nothing, with the night's reasons, when the night can't be built", async () => {
+      routes.set('/actions/runs/700$', {...NIGHT, event: 'push'});
+      const pushed = await planOf(workspace.root, context(), readers);
+      routes.set('/actions/runs/700$', NIGHT);
+      routes.set('/actions/runs/700/attempts/1/jobs', {
+        total_count: 1,
+        jobs: [{name: 'checks', conclusion: 'failure'}],
       });
-      notes.push((await planOf(workspace.root, context(), readers)).notes);
-      routes.set(CI_RUNS, {
-        workflow_runs: [{id: 700, status: 'completed'}],
-      });
-      jobsOfRun(700, [['ci-gate', 'failure']]);
-      notes.push((await planOf(workspace.root, context(), readers)).notes);
-      jobsOfRun(700, [['checks', 'success']]);
-      notes.push((await planOf(workspace.root, context(), readers)).notes);
-      deepStrictEqual(notes, [
-        ["no pre-release: main's head ccccccc has no push run of ci.yml"],
-        ["no pre-release: main's head ccccccc's push run 701 hasn't finished"],
+      const failed = await planOf(workspace.root, context(), readers);
+      deepStrictEqual(
+        [pushed, failed.notes],
         [
-          "no pre-release: main's head ccccccc's push run 700 has ci-gate failure, not success",
+          {
+            packages: [],
+            notes: [
+              "no pre-release: the night 700 of ccccccc can't be built",
+              'run 700 is a push run, not a scheduled one',
+            ],
+            refused: [],
+          },
+          [
+            "no pre-release: the night 700 of ccccccc can't be built",
+            'checks ended failure',
+          ],
         ],
-        [
-          "no pre-release: main's head ccccccc's push run 700 has ci-gate missing, not success",
-        ],
-      ]);
+      );
     });
 
-    it("reads a run's jobs page by page until it has them all", async () => {
+    it("reads an earlier run's jobs page by page until it has them all", async () => {
+      routes.set(PRERELEASE_RUNS, {
+        workflow_runs: [{id: 899, status: 'completed'}],
+      });
       let page = 0;
       const paged: PlanReaders = {
         ...readers,
         github: async resource => {
-          if (resource.includes('/jobs')) {
+          if (resource.includes('/actions/runs/899/jobs')) {
             page += 1;
             return Promise.resolve({
               total_count: 2,
               jobs: [
                 {
-                  name: page === 1 ? 'checks' : 'ci-gate',
+                  name:
+                    page === 1
+                      ? 'plan'
+                      : publishJob('remote-ssh', '0.3.2026120206', EARLIER),
                   conclusion: 'success',
                 },
               ],
@@ -418,8 +457,20 @@ describe('prerelease (ADR-0017)', () => {
         },
       };
       deepStrictEqual(
-        [await gateProblem(paged, 'remote-oss/remote', COMMIT), page],
-        [undefined, 2],
+        [
+          [
+            ...(
+              await earlierPublishes(paged, 'remote-oss/remote', '900', [
+                'remote-ssh',
+              ])
+            ).values(),
+          ],
+          page,
+        ],
+        [
+          [{folder: 'remote-ssh', version: '0.3.2026120206', commit: EARLIER}],
+          2,
+        ],
       );
     });
 
@@ -451,19 +502,21 @@ describe('prerelease (ADR-0017)', () => {
         [
           plan.packages.map(planned => planned.folder),
           plan.notes,
-          requests
-            .filter(resource => resource.includes('/jobs'))
-            .map(resource => /runs\/(\d+)\/jobs/.exec(resource)?.[1]),
+          requests.flatMap(resource => {
+            const read = /runs\/(\d+)\/jobs/.exec(resource)?.[1];
+            return read === undefined ? [] : [read];
+          }),
         ],
         [
           ['remote-explorer', 'remote-ssh-edit'],
           [
+            'the night 700 of ccccccc: every red is a known red',
             'remote-containers: skipped, its newest pre-release 0.3.2026120200 came from this commit',
             'remote-explorer: 0.3.2026120306 from ccccccc',
             "remote-ssh: skipped, 0.3.2026120300 is today's pre-release already",
             'remote-ssh-edit: 0.3.2026120306 from ccccccc',
           ],
-          ['700', '899', '898', '897'],
+          ['899', '898', '897'],
         ],
       );
     });
@@ -490,13 +543,14 @@ describe('prerelease (ADR-0017)', () => {
       deepStrictEqual(
         [
           replaced.packages.map(planned => planned.folder),
-          replaced.notes.slice(0, 3),
+          replaced.notes.slice(0, 4),
           unexplained,
         ],
         [
           ['remote-containers', 'remote-ssh', 'remote-ssh-edit'],
           [
             'a replacement: the 00:00 build lost its icon',
+            'the night 700 of ccccccc: every red is a known red',
             'remote-containers: 0.3.2026120306 from ccccccc',
             'remote-explorer: skipped, its newest pre-release 0.3.2026120300 came from this commit',
           ],
@@ -572,7 +626,12 @@ describe('prerelease (ADR-0017)', () => {
         const code = await runCommand(
           command,
           workspace.root,
-          {PRERELEASE_SHA: COMMIT, ...environment},
+          {
+            PRERELEASE_SHA: COMMIT,
+            PRERELEASE_NIGHT: '700',
+            PRERELEASE_DOWNLOADS: path.join(workspace.root, 'downloads'),
+            ...environment,
+          },
           {
             output: line => outputs.push(line),
             note: line => notes.push(line),
