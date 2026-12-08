@@ -792,10 +792,11 @@ jobs:
         with:
           pattern: outcomes-*
           path: ${{ runner.temp }}/outcomes
-      # a night whose launches left no record judges an empty folder
+      # a night whose launches left no record judges an empty folder. A dry run until its first nightly's actions are
+      # read on #4706 (athena): it prints each action it plans and takes none; --apply comes in a pull request of its own
       - run: |
           mkdir -p "$OUTCOMES"
-          node tools/nightly-judge.ts --run "$RUN_ID" --outcomes "$OUTCOMES" --apply
+          node tools/nightly-judge.ts --run "$RUN_ID" --outcomes "$OUTCOMES"
         env:
           GH_TOKEN: ${{ github.token }}
           OUTCOMES: ${{ runner.temp }}/outcomes
