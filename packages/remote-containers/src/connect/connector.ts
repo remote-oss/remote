@@ -2125,7 +2125,9 @@ export function containerConnectorOf(
       logger.info(`the folder ${folder.hostPath} doesn't exist`);
       return containerSetupFailed();
     }
+    mark('path-exists');
     const given = await toolsOf(folder, cancellation, route);
+    mark('tools-of');
     if ('withheld' in given) {
       logWithheld(folder, given);
       return given.withheld === 'cancelled'
@@ -2144,6 +2146,7 @@ export function containerConnectorOf(
       await dropTrusted(dependencies.trustedContainers, payload);
     }
     const reading = await readWithinCap(payload, folder, tools);
+    mark('configuration-read');
     const read = reading?.kind === 'configuration' ? reading : undefined;
     if (!(await trustedFolder(folder, cancellation, trustedAtStart))) {
       return trustDeclined();
@@ -2155,6 +2158,7 @@ export function containerConnectorOf(
     if (connectionId !== undefined) {
       await afterShutdownRegister();
     }
+    mark('shutdown-registered');
     const {rebuild, failure} = await takenBeforeCheck(
       input,
       engine,
@@ -2162,6 +2166,7 @@ export function containerConnectorOf(
       folder.hostPath,
       cancellation,
     );
+    mark('checked-before');
     if (failure !== undefined) {
       return failure;
     }
@@ -2242,6 +2247,7 @@ export function containerConnectorOf(
         ),
       );
     }
+    mark('prepared');
     failedContainer = {containerId: prepared.containerId, paused: false};
     if (read !== undefined) {
       const readName = read.configuration.name;
