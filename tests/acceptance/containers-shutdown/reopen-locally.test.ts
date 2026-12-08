@@ -143,7 +143,12 @@ describe('Reopen Folder Locally from a dev container window (card coverage-103, 
       await reloadingCommand(connected.window, REOPEN_LOCALLY);
       const seconds = (Date.now() - from) / 1000;
       const state = await windowState(connected.window);
-      const palette = await paletteRows(connected.window, 'Dev Containers');
+      // The palette lists the rows its widget draws, about twenty of the commands that match; every label read here has
+      // "Reopen" in it, so the text names it, and a command added to the category does not push one of them out of view.
+      const palette = await paletteRows(
+        connected.window,
+        'Dev Containers: Reopen',
+      );
       const after = await shownBy(connected.window);
       const outcome = await watched(connected.containerId, 30, from);
       deepStrictEqual(
