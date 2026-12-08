@@ -63,7 +63,7 @@ import {
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
 import {dismissalOf} from './close-dismissal.ts';
-import {backKeybinding} from './platform-forms.ts';
+import {backKeybinding, closeWindowStroke} from './platform-forms.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -352,10 +352,11 @@ async function pages(): Promise<DebugTarget[]> {
 }
 
 /**
- * The title of a window as the lookup of its page reads it: without the ` [Administrator]` the editor adds to every title
- * when it runs elevated, as it does on Windows runners, so that the empty window is `[]` there too and a title with the
- * mark does not read as a remote one. Only the lookup of a page by its title uses it: the pages are listed with the
- * titles the editor gave them, and a row that asserts a window's title reads `document.title`, with the mark.
+ * A window's title without the ` [Administrator]` the editor adds to every title when it runs elevated, as it does on
+ * Windows runners. The mark is core's, not the product's, and no criterion's title has it, so a row that asserts a
+ * title drops it and asserts everything else as it stands, the engine's suffix and the labels included; the lookup of a
+ * page by its title drops it too, so that the empty window is `[]` there as well and a title with the mark does not
+ * read as a remote one. Only the exact trailing mark is dropped.
  */
 export function withoutAdministratorMark(title: string): string {
   return title.replace(/ \[Administrator\]$/u, '');
@@ -1185,12 +1186,16 @@ export async function rowTooltip(
   name: string,
   viewName: string,
   rowLabel: string,
+  position?: RowPosition,
 ): Promise<string> {
-  await hoverRow(name, viewName, rowLabel);
+  await hoverRow(name, viewName, rowLabel, position);
   const point = await settled(
     () =>
       `the row ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
-    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        point => point ?? undefined,
+      ),
   );
   await dispatchAt(await pageOf(name), name, [
     {
@@ -1210,7 +1215,21 @@ export async function rowTooltip(
     }
   }
   await hoverRow(name, viewName, undefined);
-  return text;
+  // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
+  return text.replaceAll('\u00a0', ' ');
+}
+
+/** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
+export async function rowTooltipAfterRebuild(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string> {
+  let tooltip = '';
+  for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
+    tooltip = await rowTooltip(name, viewName, rowLabel);
+  }
+  return tooltip;
 }
 
 /**
@@ -1249,7 +1268,7 @@ async function rowPoint(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
-  position?: RowPosition,
+  position: RowPosition = {index: 0, count: 1},
 ): Promise<{x: number; y: number} | null> {
   return evaluate<{x: number; y: number} | null>(
     name,
@@ -1259,10 +1278,10 @@ async function rowPoint(
       }
       const pane = ${paneExpression(viewName)};
       const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
-      if (rows.length !== ${String(position?.count ?? 1)}) {
+      if (rows.length !== ${String(position.count)}) {
         return null;
       }
-      const box = rows[${String(position?.index ?? 0)}].getBoundingClientRect();
+      const box = rows[${String(position.index)}].getBoundingClientRect();
       return {x: box.x + box.width / 2, y: box.y + box.height / 2};
     })()`,
   );
@@ -1298,7 +1317,7 @@ export async function hoverRow(
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
     () =>
       rowPoint(name, viewName, rowLabel, position).then(
-        point => point ?? undefined,
+        found => found ?? undefined,
       ),
   );
   await moveMouseTo(name, point);
@@ -1385,6 +1404,113 @@ export async function clickRowLabel(
       params: {type, ...point, button: 'left', clickCount: 1},
     })),
   );
+}
+
+/**
+ * The labels of the rows of the Remote Explorer's "Help and feedback" pane, in the order they are drawn. That pane's
+ * renderer is core's own: each row carries its text in its `.help-item-label`, and holds no standard tree row's
+ * `.label-name`. None when the window has no such pane.
+ */
+export async function helpPanelRows(
+  name: string,
+): Promise<string[] | undefined> {
+  const labels = await evaluate<string[] | null>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      if (pane === undefined) {
+        return null;
+      }
+      return [...pane.querySelectorAll('[role="treeitem"]')]
+        .map(row => row.querySelector('.help-item-label')?.textContent ?? '');
+    })()`,
+  );
+  return labels ?? undefined;
+}
+
+/**
+ * Clicks with the mouse the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`, which
+ * selects and focuses it. Its rows hold their text in `.help-item-label`, so the row is found there, where
+ * `clickRowLabel` finds no `.label-name`; it waits for the row to be drawn, like `clickRowLabel` does.
+ */
+async function clickHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<void> {
+  const point = await settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of the Help and feedback pane in window ${name}`,
+    async () => {
+      const found = await evaluate<{x: number; y: number} | null>(
+        name,
+        `(() => {
+          const pane = ${paneExpression('Help and feedback')};
+          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)});
+          if (rows.length !== 1) {
+            return null;
+          }
+          const box = rows[0].querySelector('.help-item-label').getBoundingClientRect();
+          return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+        })()`,
+      );
+      return found ?? undefined;
+    },
+  );
+  await dispatchAt(
+    await pageOf(name),
+    name,
+    ['mousePressed', 'mouseReleased'].map(type => ({
+      method: 'Input.dispatchMouseEvent',
+      params: {type, ...point, button: 'left', clickCount: 1},
+    })),
+  );
+}
+
+/**
+ * Whether the one row labelled `rowLabel` of the "Help and feedback" pane of window `name` is the one its list has
+ * selected. The pane's rows select on a click, and the selected row is what an Enter then activates.
+ */
+async function helpRowSelected(
+  name: string,
+  rowLabel: string,
+): Promise<boolean> {
+  return evaluate<boolean>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(
+        candidate =>
+          candidate.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)},
+      );
+      return row !== undefined && row.classList.contains('selected');
+    })()`,
+  );
+}
+
+/**
+ * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: the click on the row
+ * selects it and activates it at once — the activation opens the row's pick, or the row's link — so no key follows the
+ * click, and an Enter there would be the pick's own accept of the row it has focused. The list drops a click that
+ * lands while it is still settling after the pane's expansion, so a dropped click is repeated, up to five, with a
+ * short pause between the attempts, until the row is the selected one.
+ */
+export async function activateHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<void> {
+  let selected = false;
+  for (let attempt = 0; attempt < 5 && !selected; attempt += 1) {
+    await clickHelpPanelRow(name, rowLabel);
+    selected = await helpRowSelected(name, rowLabel);
+    if (!selected) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  }
+  if (!selected) {
+    throw new Error(
+      `the ${rowLabel} row of the Help and feedback pane of window ${name} never became its list's selected row`,
+    );
+  }
 }
 
 /**
@@ -2385,6 +2511,86 @@ export async function issueReporterExtensions(): Promise<string[]> {
   return names;
 }
 
+/** The form of an open "Issue Reporter" window as it holds it: the source it has selected, its Extension list and its selection, and the text of its body field. */
+export interface IssueReporterForm {
+  /** The text of the source option the form has selected. */
+  source: string;
+  /** The names its Extension list holds, in the order shown, without its prompt. */
+  extensions: string[];
+  /** The text of the Extension option the form has selected; none when the list holds a selection not yet. */
+  extension: string | undefined;
+  /** The text of its body field; none when the form holds no readable body field. */
+  body: string | undefined;
+}
+
+/** The address of the open "Issue Reporter" window; it fails when no such window opens. */
+async function issueReporterAddress(): Promise<string> {
+  return settled(
+    () => 'the Issue Reporter window',
+    async () => {
+      return (await listedTargets(await debuggingPort())).find(
+        target => target.type === 'page' && target.title === 'Issue Reporter',
+      )?.webSocketDebuggerUrl;
+    },
+  );
+}
+
+/**
+ * The form of the open "Issue Reporter" window, read once as it holds it: the read changes nothing in it, and the
+ * window stays open. Its Extension list may still fill when the read comes in, so a caller that needs a selection
+ * waits for `extension` to be named.
+ */
+export async function issueReporterForm(): Promise<IssueReporterForm> {
+  const form = await evaluateAt<{
+    source: string;
+    extensions: string[];
+    extension: string | null;
+    body: string | null;
+  }>(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      const optionText = option => (option?.textContent ?? '').trim();
+      const source = [...(document.getElementById('issue-source')?.options ?? [])].find(option => option.selected);
+      const selector = document.getElementById('extension-selector');
+      const selected = [...(selector?.options ?? [])].find(option => option.selected);
+      const body = [...document.querySelectorAll('textarea')].map(textarea => textarea.value).find(text => text !== '');
+      return {
+        source: optionText(source),
+        extensions: [...(selector?.options ?? [])].map(optionText).filter(text => text !== '' && !/select extension/i.test(text)),
+        extension: selected === undefined ? null : optionText(selected),
+        body: body === undefined ? null : body,
+      };
+    })()`,
+  );
+  return {
+    source: form.source,
+    extensions: form.extensions,
+    extension: form.extension ?? undefined,
+    body: form.body ?? undefined,
+  };
+}
+
+/** How many "Issue Reporter" windows the run's editor holds open. */
+export async function issueReporterWindows(): Promise<number> {
+  const targets = await listedTargets(await debuggingPort());
+  return targets.filter(
+    target => target.type === 'page' && target.title === 'Issue Reporter',
+  ).length;
+}
+
+/** Closes the open "Issue Reporter" window, as the window's own close does; it fails when no such window opens. */
+export async function closeIssueReporter(): Promise<void> {
+  await evaluateAt(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      setTimeout(() => window.close(), 100);
+      return null;
+    })()`,
+  );
+}
+
 /** The text of the FEATURES tab of the details page open in window `name`, which the call selects. */
 export async function extensionFeaturesOf(name: string): Promise<string> {
   return evaluate<string>(
@@ -2964,6 +3170,23 @@ export async function welcomeText(
   );
 }
 
+/** The message the tree of view `viewName` in window `name` shows above its rows (`TreeView.message`); none when it shows none. */
+export async function treeMessage(
+  name: string,
+  viewName: string,
+): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `(() => {
+      const pane = ${paneExpression(viewName)};
+      const message = pane?.querySelector('.message');
+      return message !== null && message !== undefined && message.getClientRects().length > 0 ? message.innerText || null : null;
+    })()`,
+    )) ?? undefined
+  );
+}
+
 /** The words of the links in the welcome text of view `viewName` in window `name`, in order; none when it shows none. */
 export async function welcomeLinks(
   name: string,
@@ -3174,6 +3397,54 @@ export async function notificationProgress(
   ).then(found => found ?? undefined);
 }
 
+/**
+ * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
+ * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
+ * still seen. A page that reloads loses its record, so a row that waits across a reload calls this again, and
+ * calling it again keeps the record.
+ */
+export async function watchToasts(
+  name: string,
+  messageStart: string,
+): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__toastLog === undefined) {
+        const log = new Set();
+        window.__toastLog = log;
+        const read = () => {
+          for (const item of document.querySelectorAll('.notifications-toasts .notification-list-item')) {
+            const message = item.querySelector('.notification-list-item-message')?.textContent ?? '';
+            if (message.startsWith(${JSON.stringify(messageStart)})) {
+              log.add(message + ' | ' + ${TOAST_PROGRESS});
+            }
+          }
+        };
+        new MutationObserver(read).observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['class'],
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
+export async function toastsSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
+}
+
+/** Empties the record of {@link watchToasts} in window `name`, for a row that reads one attempt at a time. */
+export async function forgetToasts(name: string): Promise<void> {
+  await evaluate<null>(name, `(window.__toastLog?.clear(), null)`);
+}
+
 /** The percentage a toast's progress bar shows, from the width of its bit, or nothing when the toast or the bar is not there or is indeterminate. */
 export async function notificationPercent(
   name: string,
@@ -3382,31 +3653,93 @@ export interface CentreNotification {
   buttons: string[];
 }
 
+/** Opens the notification centre of the page when it is closed, and gives whether it is open. */
+const CENTRE_OPENS = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') !== null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
+/** Closes the notification centre of the page when it is open, and gives whether it is closed. */
+const CENTRE_CLOSES = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') === null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
 /**
- * Each notification of window `name`, newest first, read in the notification centre, which this opens when it is
- * closed. Unlike the toasts, the centre holds a notification core did not raise as a toast.
+ * Opens the notification centre of window `name` and leaves it open, for a read that takes the centre's notifications
+ * with the toasts; gives whether the centre was closed, so the caller can close it again.
+ */
+export async function openNotificationCentre(name: string): Promise<boolean> {
+  let wasClosed = false;
+  await settled(
+    () => `the notification centre of window ${name} to open`,
+    async () => {
+      if (await evaluate<boolean>(name, CENTRE_OPENS)) {
+        return true;
+      }
+      wasClosed = true;
+      return undefined;
+    },
+  );
+  return wasClosed;
+}
+
+/** Closes the notification centre of window `name`, which shows the window's new notifications as toasts again. */
+export async function closeNotificationCentre(name: string): Promise<void> {
+  await settled(
+    () => `the notification centre of window ${name} to close`,
+    async () =>
+      (await evaluate<boolean>(name, CENTRE_CLOSES)) ? true : undefined,
+  );
+}
+
+/** The notifications the open notification centre of window `name` lists, newest first. */
+async function centreList(name: string): Promise<CentreNotification[]> {
+  return evaluate<CentreNotification[]>(
+    name,
+    `[...document.querySelectorAll('${OPEN_CENTRE} .notification-list-item')].map(item => ({
+  message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
+  buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
+}))`,
+  );
+}
+
+/** Whether two notifications of a list have the same message and the same buttons. */
+function listedTwice(list: readonly CentreNotification[]): boolean {
+  const keys = list.map(each => JSON.stringify([each.message, each.buttons]));
+  return new Set(keys).size !== keys.length;
+}
+
+/**
+ * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
+ * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
+ * centre keeps core from raising new notifications as toasts.
+ *
+ * Core never holds two equal notifications: it closes the older one. Its centre can still list one twice, after the
+ * centre was open with nothing in it, got a notification and was closed, since closing then leaves the list it hid on
+ * opening as it was, and the next opening adds every notification to that list again. A read that lists one twice is
+ * that list; closing the centre once it has shown clears the list, so the read closes it, opens it and reads again.
  */
 export async function centreNotifications(
   name: string,
 ): Promise<CentreNotification[]> {
-  return settled(
-    () => `the notification centre of window ${name}`,
-    async () =>
-      (await evaluate<CentreNotification[] | null>(
-        name,
-        `(() => {
-  const centre = document.querySelector('${OPEN_CENTRE}');
-  if (centre === null) {
-    document.querySelector('${CENTRE_BELL}')?.click();
-    return null;
+  const opened = await openNotificationCentre(name);
+  let read = await centreList(name);
+  if (listedTwice(read)) {
+    await closeNotificationCentre(name);
+    await openNotificationCentre(name);
+    read = await centreList(name);
   }
-  return [...centre.querySelectorAll('.notification-list-item')].map(item => ({
-    message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
-    buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
-  }));
-})()`,
-      )) ?? undefined,
-  );
+  if (opened) {
+    await closeNotificationCentre(name);
+  }
+  return read;
 }
 
 /** Whether a notice is the editor's own startup progress: it shows while a window starts, later on a slower machine, and is the notice of no extension. */
@@ -3438,7 +3771,7 @@ export async function noticesOnceSettled(
 
 /**
  * The toasts of window `name` once the editor's own progress has gone, for a row that asserts that no toast shows. It
- * reads the toasts only: reading the notification centre opens it, which hides the toasts the row reads next.
+ * reads the toasts only.
  */
 export async function toastsOnceSettled(
   name: string,
@@ -4012,6 +4345,11 @@ export interface DialogElsewhere {
   address: string;
 }
 
+/** The titles of the editor's pages now, for a failure to name what is open. */
+export async function pageTitles(): Promise<string[]> {
+  return (await pages()).map(page => page.title);
+}
+
 /** The addresses of the renderer's pages now, for a later wait that only takes a page opened after them. */
 export async function pageAddresses(): Promise<string[]> {
   return (await pages()).flatMap(page =>
@@ -4128,6 +4466,29 @@ export async function answerDialogAt(
   );
   if (missing !== null) {
     throw new Error(`page ${address}: ${missing}`);
+  }
+}
+
+/** Closes the window whose page is at `address`, which no agent names, and waits until the page has left the list. */
+export async function closePageAt(
+  address: string,
+  milliseconds = 30_000,
+): Promise<void> {
+  if (!(await pageAddresses()).includes(address)) {
+    return;
+  }
+  await pressStroke(address, `page ${address}`, closeWindowStroke());
+  const deadline = Date.now() + milliseconds;
+  for (;;) {
+    if (!(await pageAddresses()).includes(address)) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `page ${address}: still listed ${String(milliseconds)} ms after Close Window`,
+      );
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
 
@@ -4816,6 +5177,22 @@ export async function hasStatusItem(
   return evaluate<boolean>(
     name,
     `document.getElementById(${JSON.stringify(itemId)}) !== null`,
+  );
+}
+
+/** The text of the status bar of window `name`, item by item as the bar shows them. */
+export async function statusBarContents(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.statusbar')?.innerText ?? ''",
+  );
+}
+
+/** The text the Output panel of window `name` shows now: the lines of the channel it has open. */
+export async function outputPanelText(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.panel .view-lines')?.innerText ?? ''",
   );
 }
 

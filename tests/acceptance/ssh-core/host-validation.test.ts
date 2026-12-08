@@ -23,6 +23,7 @@ import {
   windowEvents,
 } from '../windows/harness.ts';
 import {
+  indicatorDisconnects,
   pageAddresses,
   rememberPage,
   rememberPageAt,
@@ -97,9 +98,9 @@ async function pageAddedBy(
 async function reject(host: string): Promise<string> {
   const name = nextEmptyName();
   appendScript([hostAnswer('local', {typed: host}), ...dismissals(name)]);
-  // The new folder-less window carries the local window's `[]` title, and at the front of a launch no
-  // page is remembered, so the page choice cannot tell the two apart; the page this open added is the
-  // window's own, and the row waits for the list to show it and remembers it by its address.
+  // The new folder-less window carries the local window's `[]` title, so the page choice cannot tell the
+  // two apart; the page this open added is the window's own, and the row waits for the list to show it and
+  // remembers it by its address.
   const pagesBefore = await pageAddresses();
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
@@ -148,6 +149,8 @@ function failureDialog(name: string): {
 
 describe('host and user name validation (card coverage-120)', function () {
   this.timeout(900_000);
+  // The first row opens a folder-less window at the front of the launch, while the local window may still be loading:
+  // its page settles, titled `[]`, and is remembered before any row takes its snapshot of the page list.
   before(() => rememberPage('local'));
   beforeEach(closeAllButLocal);
 
@@ -156,6 +159,7 @@ describe('host and user name validation (card coverage-120)', function () {
     const name = await reject('-oProxyCommand=x');
     try {
       const dialog = failureDialog(name);
+      await indicatorDisconnects(name);
       deepStrictEqual(
         [
           dialog.detail,

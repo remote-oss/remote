@@ -1,5 +1,6 @@
 import type {DiagnosticStringId} from 'lib-ssh';
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {FailureHint} from 'lib-ssh';
 import {hintRecorderOf} from '../../src/diagnostics/hint-recorder.ts';
 import {installPathHint} from '../../src/diagnostics/install-path-hint.ts';
@@ -388,7 +389,7 @@ describe('the hint recorder (card connect-119)', () => {
     await settled();
     deepStrictEqual(
       [...files.files.keys()].filter(
-        file => !file.startsWith(`${HINT_FOLDER}/`),
+        file => !file.startsWith(path.join(HINT_FOLDER, path.sep)),
       ),
       [],
     );

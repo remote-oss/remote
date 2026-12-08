@@ -5,6 +5,7 @@
  */
 
 import {deepStrictEqual, strictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   boundReached,
   launchLimits,
@@ -261,7 +262,7 @@ describe('a launch past its limits', () => {
             '-KILL',
             '-f',
             '--',
-            '/tmp/acceptance-7-abc/user-data(-[a-z0-9-]+)?( |$)',
+            `${path.join('/tmp/acceptance-7-abc', 'user-data')}(-[a-z0-9-]+)?( |$)`,
           ],
         ],
       ],

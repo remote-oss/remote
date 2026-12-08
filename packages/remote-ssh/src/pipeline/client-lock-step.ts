@@ -125,7 +125,7 @@ export function holdClientLockStep(
         dependencies.folder,
         key,
         dependencies.clock,
-        modified => {
+        (modified, takenOver) => {
           if (!dependencies.held.hold(path, modified)) {
             resolve({kind: 'failed', failure: {kind: 'cancelled'}});
             // The extension is ending and the file is gone already: the lock's own removal must not follow, since
@@ -147,6 +147,7 @@ export function holdClientLockStep(
               release: () => {
                 hold.end?.();
               },
+              takenOver,
             },
           });
           return holding;
@@ -165,7 +166,10 @@ export function holdClientLockStep(
           dependencies.logger.warn(
             `the local install lock ${named} could not be used: ${String(caught)}`,
           );
-          resolve({kind: 'done', value: {release: () => undefined}});
+          resolve({
+            kind: 'done',
+            value: {release: () => undefined, takenOver: false},
+          });
         },
       );
     });

@@ -10,19 +10,27 @@ const NAME_FILE = path.join(STORAGE, 'nameConfigs', 'web.json');
 const IMAGE_FILE = path.join(STORAGE, 'imageConfigs', 'alpine%3alatest.json');
 const CONTAINER = {image: 'alpine:latest', name: 'web'};
 
-/** Write-back over a profile that keeps what is written: the files by path, and the lines the sink got. */
-function profileOf(files: Record<string, string> = {}): {
+/**
+ * Write-back over a profile that keeps what is written: the files by path, the lines the sink got, and the editor's
+ * calls; `tabs` are the documents editor tabs hold.
+ */
+function profileOf(
+  files: Record<string, string> = {},
+  tabs: Record<string, {text: string; dirty: boolean}> = {},
+): {
   files: Record<string, string>;
   writes: ReturnType<typeof writeBackOf>;
   lines: MemorySink;
+  calls: string[];
 } {
   const held = {...files};
-  const {ports} = fakePortsOf({files: held});
+  const {ports, calls} = fakePortsOf({files: held, tabs});
   const pending = new Map<string, string>();
   const sink = new MemorySink();
   return {
     files: held,
     lines: sink,
+    calls,
     writes: writeBackOf({
       storage: STORAGE,
       exists: file => Promise.resolve(file in held),
@@ -128,5 +136,55 @@ describe('what an attached window writes into its attach file (card #3829, F-060
     deepStrictEqual(JSON.parse(files[IMAGE_FILE] ?? ''), {
       workspaceFolder: '/c',
     });
+  });
+
+  it('F-0602 AC-45 (card #4496): settings saved while a tab holds the name file unchanged go through the tab and are saved', async () => {
+    const {calls, writes} = profileOf(
+      {[NAME_FILE]: '{\n}'},
+      {[NAME_FILE]: {text: '{\n}', dirty: false}},
+    );
+    const outcome = await writes.settings(CONTAINER, '{"editor.fontSize": 17}');
+    deepStrictEqual(
+      [outcome, calls.filter(call => /^(edit|save|write)/.test(call))],
+      [
+        'written',
+        [
+          `edit ${NAME_FILE} ${JSON.stringify('{\n  "settings": {\n    "editor.fontSize": 17\n  }\n}')}`,
+          `save ${NAME_FILE}`,
+        ],
+      ],
+    );
+  });
+
+  it("F-0602 AC-45 (card #4496): settings saved while a tab holds the user's unsaved changes to the name file wait in the tab, unsaved, with a warning", async () => {
+    const {calls, lines, writes} = profileOf(
+      {[NAME_FILE]: '{\n}'},
+      {[NAME_FILE]: {text: '{\n}', dirty: true}},
+    );
+    const outcome = await writes.settings(CONTAINER, '{"editor.fontSize": 17}');
+    deepStrictEqual(
+      [
+        outcome,
+        calls.some(call => call.startsWith('save')),
+        lines.lines.map(line => `${line.level} ${line.message}`),
+      ],
+      [
+        'pending',
+        false,
+        [`warn the settings of ${NAME_FILE} is in its open editor, unsaved`],
+      ],
+    );
+  });
+
+  it('F-0602 BR-8 (card #4496): a folder written while a tab holds the name file unchanged is saved too', async () => {
+    const {calls, writes} = profileOf(
+      {[NAME_FILE]: '{\n}'},
+      {[NAME_FILE]: {text: '{\n}', dirty: false}},
+    );
+    const outcome = await writes.folder(CONTAINER, '/work');
+    deepStrictEqual(
+      [outcome, calls.filter(call => call.startsWith('save'))],
+      ['written', [`save ${NAME_FILE}`]],
+    );
   });
 });

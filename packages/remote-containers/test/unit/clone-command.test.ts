@@ -27,6 +27,10 @@ interface Answers {
   typed: string | {github: PickedRepository | undefined} | undefined;
   precheck: PrecheckOutcome;
   currentRepository: string | undefined;
+  /** The file of the host a clone of any URL would build from, when no configuration of its own. */
+  external: string | undefined;
+  /** The outer hop of the window the clone opens, when the window is nested in a host. */
+  outerHop?: string;
 }
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
@@ -44,6 +48,7 @@ async function runWith(
     typed: 'https://github.com/o/r/tree/main',
     precheck: 'reachable',
     currentRepository: undefined,
+    external: undefined,
     ...changes,
   };
   const calls: string[] = [];
@@ -82,10 +87,12 @@ async function runWith(
     },
     currentRepository: () => answers.currentRepository,
     engine: () => ({context: 'ctx1'}),
+    externalConfiguration: () => Promise.resolve(answers.external),
     clearRecoveryNotice: volumeName => {
       calls.push(`clear ${volumeName}`);
       return Promise.resolve();
     },
+    outerHop: () => answers.outerHop,
     recordTyped: payload => {
       calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
       return Promise.resolve();
@@ -95,6 +102,10 @@ async function runWith(
       return Promise.resolve();
     },
     reload: uri => {
+      if (answers.outerHop !== undefined) {
+        calls.push(`reload ${uri}`);
+        return Promise.resolve();
+      }
       const [authority, folder] = uri
         .slice('vscode-remote://dev-container+'.length)
         .split('/workspaces/');
@@ -115,6 +126,20 @@ async function runWith(
   }
   logged.push(...sink.lines.map(line => line.message));
   return calls;
+}
+
+/** The `externalConfiguration` member of the target each reload of `calls` carries. */
+function carriedBy(calls: string[]): Array<string | undefined> {
+  return calls
+    .filter(call => call.startsWith('reload'))
+    .map(
+      call =>
+        (
+          JSON.parse(call.slice(call.indexOf('{'))) as {
+            externalConfiguration?: string;
+          }
+        ).externalConfiguration,
+    );
 }
 
 /** The name of the volume a clone of `repository` makes, which the notice of its recovery window is cleared for. */
@@ -154,6 +179,24 @@ describe('Clone Repository in Container Volume, up to the reload (card container
     ]);
   });
 
+  it('F-0102 AC-12: a clone whose URL has a configuration under a root carries its file in the payload, from the command and from a link, so a reload builds from the same file', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    deepStrictEqual(
+      [
+        carriedBy(await runWith({external: file})),
+        carriedBy(
+          await runWith(
+            {external: file},
+            'https://github.com/o/r',
+            'linkHandler',
+          ),
+        ),
+        carriedBy(await runWith()),
+      ],
+      [[file], [file], [undefined]],
+    );
+  });
+
   it('F-0410 AC-17 (card #4403): a new clone makes the recovery notice of its volume show again, before the window reloads, from the command and from a link; a clone that ends early clears nothing', async () => {
     const command = await runWith();
     const link = await runWith(
@@ -171,6 +214,31 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         unreachable.some(each => each.startsWith('clear ')),
       ],
       [true, true, false],
+    );
+  });
+
+  it('F-1302 AC-12: in a window on an SSH host, the window the clone opens is the volume’s authority with the host’s hop, and the typed record is the volume’s payload alone', async () => {
+    const calls = await runWith({outerHop: 'ssh-remote+devbox'});
+    const reload = calls.at(-1) ?? '';
+    deepStrictEqual(
+      [
+        reload.startsWith('reload vscode-remote://dev-container+'),
+        reload.includes('@ssh-remote+devbox/workspaces/r'),
+        calls.some(call => call.startsWith('typed {"kind":"volume"')),
+      ],
+      [true, true, true],
+    );
+  });
+
+  it('F-1302 AC-12: a link cloned from a window on an SSH host opens the hop’s authority too', async () => {
+    const calls = await runWith(
+      {outerHop: 'ssh-remote+devbox'},
+      'https://github.com/o/r',
+      'linkHandler',
+    );
+    deepStrictEqual(
+      calls.at(-1)?.includes('@ssh-remote+devbox/workspaces/r'),
+      true,
     );
   });
 

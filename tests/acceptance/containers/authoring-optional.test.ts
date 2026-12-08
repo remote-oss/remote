@@ -14,10 +14,12 @@ import {activations} from '../windows/folder-windows.ts';
 import {backLabel} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
+  closeNotificationCentre,
   dialogOf,
   focusForPalette,
   editorTabs,
   notificationCentre,
+  openNotificationCentre,
   pageText,
   pressEscape,
   pressQuickPickBack,
@@ -175,9 +177,13 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       const before = activations(window);
       await pressQuickPickOk(window);
       const files = await writtenFiles(window, folder);
+      const opened = await openNotificationCentre(window);
       const notices = (await toastFacts(window)).filter(each =>
         each.message.startsWith(NOTICE_START),
       );
+      if (opened) {
+        await closeNotificationCentre(window);
+      }
       deepStrictEqual(
         [
           files,
