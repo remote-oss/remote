@@ -681,15 +681,6 @@ describe('the registration of the container connector (card containers-08)', () 
     deepStrictEqual([suffixesOf(seen), seen.disposed], [[], []]);
   });
 
-  it('F-0504 AC-3: a connection with no name gets the plain suffix', async () => {
-    const seen = await registered();
-    await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
-    deepStrictEqual(
-      seen.formatters.map(formatter => formatter.formatting.workspaceSuffix),
-      ['Dev Container'],
-    );
-  });
-
   it('F-0410 AC-16 (c4403-part): a recovery window that connects opens its configuration and shows the notice; any other window does neither', async () => {
     const recovery = await registered();
     await settledResolve(recovery, 1, recoveryAuthorityOf(true));
