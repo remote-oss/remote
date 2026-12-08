@@ -1,4 +1,4 @@
-import {deepStrictEqual} from 'node:assert';
+import {deepStrictEqual, strictEqual} from 'node:assert';
 import {execFileSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
 import os from 'node:os';
@@ -10,6 +10,7 @@ import {
   withBrowserStandIn,
   writeBrowserStandIn,
 } from './browser-stand-in.ts';
+import {describeHostScriptRuns} from './platform-scope.ts';
 
 describe('the recording browser every launch has on its PATH (card #3545)', () => {
   it('#3545: the stand-in goes after the folders a launch put first itself and before the run’s search path, not twice, and last on a PATH that does not end in the search path', () => {
@@ -54,21 +55,20 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
     );
   });
 
-  it('#3545: the written xdg-open records the address it is asked to open, whole, beside the run folder', () => {
+  it('#3545: the browser folder holds the xdg-open, the open and the Windows recording browser, and the xdg-open starts with its shebang', () => {
     const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
     writeBrowserStandIn(runFolder);
-    execFileSync(path.join(browserFolderOf(runFolder), 'xdg-open'), [
-      'https://example.test/a b?x=1&y=2',
-    ]);
     deepStrictEqual(
       [
-        readFileSync(path.join(runFolder, 'browser-urls'), 'utf8'),
-        existsSync(path.join(browserFolderOf(runFolder), 'open')),
-        existsSync(
-          path.join(browserFolderOf(runFolder), 'acceptance-browser.cmd'),
+        ...['xdg-open', 'open', 'acceptance-browser.cmd'].map(name =>
+          existsSync(path.join(browserFolderOf(runFolder), name)),
         ),
+        readFileSync(
+          path.join(browserFolderOf(runFolder), 'xdg-open'),
+          'utf8',
+        ).split('\n')[0],
       ],
-      ['https://example.test/a b?x=1&y=2\n', true, true],
+      [true, true, true, '#!/bin/sh'],
     );
   });
 
@@ -180,6 +180,23 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
         browsersStartedIn(`${String(process.pid)} 0-00:00:03 chrome`, 60),
       ],
       [1, true, [`${String(process.pid)} chrome`]],
+    );
+  });
+});
+
+describeHostScriptRuns('the recording xdg-open (card #3545)', () => {
+  it('#3545: the written xdg-open records the address it is asked to open, whole, beside the run folder', () => {
+    const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
+    writeBrowserStandIn(runFolder);
+    execFileSync('sh', [
+      '-c',
+      '"$0" "$1"',
+      path.join(browserFolderOf(runFolder), 'xdg-open'),
+      'https://example.test/a b?x=1&y=2',
+    ]);
+    strictEqual(
+      readFileSync(path.join(runFolder, 'browser-urls'), 'utf8'),
+      'https://example.test/a b?x=1&y=2\n',
     );
   });
 });

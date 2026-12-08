@@ -38,6 +38,7 @@
     "tools/acceptance-clients.test.ts": 27,
     "tools/acceptance-downloads.test.ts": 2,
     "tools/apt-fetch.test.ts": 8,
+    "tools/browser-stand-in.test.ts": 1,
     "tools/sample-forks/sync.test.ts": 4
   },
   "posixClientPaths": {
