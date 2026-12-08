@@ -197,7 +197,7 @@ const DETAILS_IMAGE_INSPECT = {
 const DETAILS_MOUNT_PERFORMANCE = {
   command: 'remote-containers.openInformationAboutMountPerformance',
   group: 'inline@1',
-  when: 'view == detailsContainers && viewItem == mountPerformance && !remote-containers:standingDown',
+  when: 'view == detailsContainers && viewItem == mountPerformanceInfo && !remote-containers:standingDown',
 };
 
 const TARGETS_TITLE_WHEN =
