@@ -1718,7 +1718,19 @@ export async function activate(
           fail: async (message, buttons) =>
             vscode.window.showErrorMessage(message, ...buttons),
           question: (message, buttons) =>
-            questionIn(vscode.window, message, buttons),
+            questionIn(
+              {
+                // MUTATION (never merged): the question is a warning again.
+                showInformationMessage: (shownMessage, options, ...items) =>
+                  vscode.window.showWarningMessage(
+                    shownMessage,
+                    options,
+                    ...items,
+                  ),
+              },
+              message,
+              buttons,
+            ),
           download: async (address, destination) => {
             await mkdir(path.dirname(destination), {recursive: true});
             await downloadInstaller(nodeDownloadHost(), address, destination);
