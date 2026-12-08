@@ -425,7 +425,7 @@ describe('connection helper', () => {
       return spawner.started[0]?.specification.environment;
     }
 
-    it('puts a launcher in the folder of the runtime folder that is only the user', async () => {
+    it('puts a launcher in the askpass folder of the runtime folder, named by its text', async () => {
       await sshEnvironment();
       deepStrictEqual(
         [...launchers.keys()].map(file => [
