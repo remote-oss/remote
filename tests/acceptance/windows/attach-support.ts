@@ -273,13 +273,15 @@ export async function attachedAfter(
 
 /**
  * Picks the container `name` in the attach picker and waits for a window that is open now and none of `open`, then for it
- * to connect as an attached container, remembers its page and gives its name. A window that opens the folder of a window
- * closed earlier has that window's name again, so it is told by being open and not by being new.
+ * to connect as an attached container (`connectedWindow`: the attach has applied its files), remembers its page and gives
+ * its name. A window that opens the folder of a window closed earlier has that window's name again, so it is told by
+ * being open and not by being new.
  */
 export async function attachedWindowOpening(
   name: string,
   open: readonly string[],
 ): Promise<string> {
+  const mark = containersLog().length;
   await pickedContainer(`/${name}`);
   let attached = '';
   await waitFor(
@@ -290,12 +292,7 @@ export async function attachedWindowOpening(
     },
     120_000,
   );
-  await waitFor(
-    'the window to connect as an attached container',
-    async () =>
-      (await windowState(attached)).remoteName === 'attached-container',
-    240_000,
-  );
+  await connectedWindow(attached, mark);
   await rememberPage(attached);
   return attached;
 }
