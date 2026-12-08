@@ -7,12 +7,12 @@ import {
   dispatchFallbackOf,
   dispatchGroupProblems,
   mergeGroupProblems,
-  NIGHTLY_JOBS,
   nightlyProblems,
   poolJobProblems,
   SAME_REPOSITORY_GUARD,
   shardProblems,
 } from './check-ci-gate.ts';
+import {NIGHTLY_JOBS} from './nightly-jobs.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
 function workflow(gateNeeds: string): string {

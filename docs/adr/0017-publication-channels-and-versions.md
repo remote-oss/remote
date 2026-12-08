@@ -101,13 +101,19 @@ These facts bind the design:
      says `Next release`.
    - `release-tag.ts`'s semver-suffix support (`TAG_SHAPE` and its test) goes, since no gallery takes suffixes.
 9. **Protection** (the user, 2026-12-02: "Option A", then "Go with A").
-   - `.github/CODEOWNERS` names @bot-athena and @bot-proteus, and only them, as owners of eight paths:
-     `.github/workflows/**`, `tools/publish/**`, `.github/CODEOWNERS`, `tools/prerelease*.ts`,
-     `tools/package-extensions.ts`, `tools/check-workflow-tokens.ts`, `tools/repository.ts` and, since #3971,
-     `tools/sample-forks/**`.
-   - **The closure rule:** every file a publishing job runs must be code-owned. `codeOwnerProblems` in
-     `tools/check-workflow-tokens.ts` follows the publishing jobs' scripts and their imports, and fails CI on any file
-     that no owner line covers, so the list can't go stale.
+   - `.github/CODEOWNERS` names @bot-athena and @bot-proteus, and only them, as owners of the paths that publish or
+     decide a publish:
+     - the publishing paths: `.github/workflows/**`, `tools/publish/**`, `.github/CODEOWNERS`, `tools/prerelease*.ts`,
+       `tools/package-extensions.ts`, `tools/check-workflow-tokens.ts`, `tools/repository.ts` and, since #3971,
+       `tools/sample-forks/**`;
+     - since #4891, what the pre-release plan decides with: the modules it loads (`tools/night-outcomes.ts`,
+       `tools/known-reds.ts`, `tools/check-known-reds.ts`, `tools/github-read.ts` and `tools/nightly-jobs.ts`) and the
+       data it reads (`tools/known-reds.json` and `tools/release-packages.json`).
+   - **The closure rule:** every file a publishing job runs, and every file `prerelease.yml`'s `plan` job loads, must be
+     code-owned. `codeOwnerProblems` in `tools/check-workflow-tokens.ts` follows those jobs' scripts and their imports,
+     and fails CI on any file that no owner line covers, so the list can't go stale. The two data files aren't imports,
+     so the closure check doesn't find them: their owner lines are kept by hand, and changing `.github/CODEOWNERS` is
+     itself code-owned.
    - **Known limits of the closure check:**
      - It doesn't follow a `require()`, a `bash` script, `pnpm run` or a `git clone` inside a publishing job.
      - What such a job can reach on disk is bounded by its sparse checkout, and a credentialed job that checks out the
