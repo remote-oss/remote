@@ -352,6 +352,26 @@
         "title": "%commands.openRepositoryFromGitWithEditSession.title%",
         "category": "Dev Containers",
         "icon": "$(repo-clone)"
+      },
+      {
+        "command": "remote-containers.getHelp",
+        "title": "%commands.getHelp.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.getStarted",
+        "title": "%commands.getStarted.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.reportIssue",
+        "title": "%commands.reportIssue.title%",
+        "category": "Dev Containers"
+      },
+      {
+        "command": "remote-containers.provideFeedback",
+        "title": "%commands.provideFeedback.title%",
+        "category": "Dev Containers"
       }
     ],
     "menus": {
@@ -547,6 +567,14 @@
         {
           "command": "remote-containers.openRepositoryFromGitWithEditSession",
           "when": "false"
+        },
+        {
+          "command": "remote-containers.getStarted",
+          "when": "(remoteName == '' && !virtualWorkspace) && !remote-containers:standingDown || remoteName == wsl && !remote-containers:standingDown || remoteName == ssh-remote && !remote-containers:standingDown || remoteName == tunnel && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.provideFeedback",
+          "when": "remoteName == dev-container && !remote-containers:standingDown || remoteName == attached-container && !remote-containers:standingDown || remoteName == exec && !remote-containers:standingDown || remoteName == k8s-container && !remote-containers:standingDown || remoteName == apple-container && !remote-containers:standingDown"
         }
       ],
       "view/title": [
@@ -1139,6 +1167,18 @@
         "when": "git.state == initialized && gitOpenRepositoryCount != 0 && remoteName =~ /(codespaces*.*|tunnel)/ && false && !remote-containers:standingDown"
       }
     ],
+    "remoteHelp": {
+      "remoteName": [
+        "dev-container",
+        "attached-container",
+        "exec",
+        "k8s-container",
+        "apple-container"
+      ],
+      "getStarted": "https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md",
+      "documentation": "https://github.com/remote-oss/remote/tree/main/docs/remote-containers",
+      "issues": "https://github.com/remote-oss/remote/issues?q=is%3Aissue%20label%3Aext%3Aremote-containers"
+    },
     "jsonValidation": [
       {
         "fileMatch": "%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/imageConfigs/*.json",

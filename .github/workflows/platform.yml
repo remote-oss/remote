@@ -105,6 +105,8 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.groups.outputs.windows) }}
+    # a group's name is at most 100 characters (platformGroupNameOf), so its concurrency group stays within GitHub's
+    # 400, past which no job of the matrix is created (#3552)
     concurrency:
       group: platform-windows-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false
@@ -246,6 +248,50 @@ jobs:
           & $docker info --format '{{.OperatingSystem}} | {{.KernelVersion}}'
           wsl -l -v
           $env:DESKTOP_BIN >> $env:GITHUB_PATH
+      # An X server in the default WSL distro, for containers-desktop's Windows-local X11 rows (#4808, #4816): a window
+      # on Desktop's engine forwards X11 to the default distro's DISPLAY, which the extension reads inside the distro with
+      # `wsl.exe --exec` (no shell startup file runs there), through socat there. After Desktop's step its own distro is
+      # the only one and the default, so an Ubuntu distro is added and made the default. Where WSLg runs, it gives the
+      # distro DISPLAY=:0 and an X server on :0; otherwise an Xvfb is started on :0, by a wsl.exe that stays, so the
+      # server outlives this step. The step prints the distro's DISPLAY and X socket as the extension's probe sees them.
+      - name: An X server in the default WSL distro, for the containers-desktop launch
+        if: contains(env.LAUNCHES, 'containers-desktop')
+        timeout-minutes: 15
+        run: |
+          wsl --install Ubuntu-24.04 --no-launch --web-download
+          wsl --set-default Ubuntu-24.04
+          wsl -d Ubuntu-24.04 -u root -- sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb x11-utils socat 2>&1 | tail -2'
+          wsl -d Ubuntu-24.04 --exec sh -c 'for program in Xvfb xdpyinfo socat; do command -v $program || exit 1; done'
+          if ($LASTEXITCODE -ne 0) { "the distro lacks Xvfb, xdpyinfo or socat"; exit 1 }
+          # no double quote in it, which wsl.exe would take apart
+          $probe = 'echo DISPLAY=$DISPLAY; test -S /tmp/.X11-unix/X0 && echo X0=socket; test -d /mnt/wslg && echo WSLG=folder; true'
+          "the default distro before any X server is started here:"
+          $before = @(wsl -d Ubuntu-24.04 --exec sh -c $probe)
+          $before
+          if ($before -notcontains 'X0=socket') {
+            # a WSLg that is set up but not running leaves /tmp/.X11-unix a read-only mount or a link, where Xvfb can
+            # make no socket
+            wsl -d Ubuntu-24.04 -u root --exec sh -c 'if test -L /tmp/.X11-unix; then rm /tmp/.X11-unix; elif mountpoint -q /tmp/.X11-unix; then umount /tmp/.X11-unix; fi; mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix'
+            Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', 'Ubuntu-24.04', '-u', 'root', '--exec', 'Xvfb', ':0', '-nolisten', 'tcp'
+            $up = $false
+            for ($i = 0; $i -lt 30 -and -not $up; $i++) {
+              Start-Sleep 1
+              wsl -d Ubuntu-24.04 --exec test -S /tmp/.X11-unix/X0
+              $up = $LASTEXITCODE -eq 0
+            }
+            if (-not $up) { "Xvfb made no socket /tmp/.X11-unix/X0 in 30 s"; wsl -d Ubuntu-24.04 --exec sh -c 'ls -la /tmp/.X11-unix; findmnt /tmp/.X11-unix'; exit 1 }
+          }
+          "the default distro with its X server:"
+          $after = @(wsl -d Ubuntu-24.04 --exec sh -c $probe)
+          $after
+          $info = @(wsl -d Ubuntu-24.04 --exec xdpyinfo -display :0)
+          $answered = $LASTEXITCODE
+          $info | Select-Object -First 4
+          if ($answered -ne 0) { "no X server answers on :0 in the default distro"; exit 1 }
+          if ($after -notcontains 'DISPLAY=:0') {
+            # the other rows of the launch still run; the X11 rows say what they found
+            "::warning::the default distro's DISPLAY in a wsl.exe --exec session is not :0 ($($after -match '^DISPLAY=')), so the Windows-local X11 rows find no display there (#4816)"
+          }
       # the run's download host listens on the Windows side's WSL adapter, where the distro's containers reach it: inbound
       # to Node on that adapter only
       - name: The download host is reached from the WSL distro
@@ -394,6 +440,8 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.groups.outputs.macos) }}
+    # a group's name is at most 100 characters (platformGroupNameOf), so its concurrency group stays within GitHub's
+    # 400, past which no job of the matrix is created (#3552)
     concurrency:
       group: platform-macos-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false

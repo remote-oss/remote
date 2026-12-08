@@ -117,6 +117,11 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
     issue: '#4125',
   },
   {
+    file: 'packages/remote-containers/test/unit/cli-launchers.test.ts',
+    count: 1,
+    issue: '#4123',
+  },
+  {
     file: 'packages/remote-containers/test/unit/cli-preload.test.ts',
     count: 4,
     issue: '#4123',

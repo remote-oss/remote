@@ -45,7 +45,7 @@ describe('the host side of the Git configuration copy (card containers-181, F-10
   it('F-1001 AC-22 (c181-copy-part): the allow-list key is read as Git’s global scope gives it, with ~ expanded', async () => {
     writeFileSync(path.join(home, '.gitconfig'), SIGNERS_SECTION);
     deepStrictEqual(
-      await hostWith().allowedSignersFile(NEVER),
+      spelled(await hostWith().allowedSignersFile(NEVER)),
       path.join(home, '.ssh', 'allowed_signers'),
     );
   });
