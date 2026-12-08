@@ -7,6 +7,8 @@ import {
   installDocker,
   installerOf,
   type InstallPorts,
+  questionIn,
+  type QuestionWindow,
 } from '../../src/engine/install-docker.ts';
 
 /** What the command asked of its surroundings, in order. */
@@ -575,5 +577,57 @@ describe('Install Docker on macOS (card containers-201)', () => {
     await installDocker(scene.ports);
     await installDocker(scene.ports);
     deepStrictEqual(scene.calls.filter(call => call[0] === 'image').length, 2);
+  });
+});
+
+describe('the reinstall question of Install Docker (card #4963, F-0203 AC-32)', () => {
+  /** A window that records the dialog it was asked for and presses `pressed` in it. */
+  function windowPressing(pressed: string | undefined): {
+    window: QuestionWindow;
+    shown: unknown[][];
+  } {
+    const shown: unknown[][] = [];
+    return {
+      shown,
+      window: {
+        showInformationMessage: (...shownWith) => {
+          shown.push(['information', ...shownWith]);
+          return Promise.resolve(
+            pressed === undefined ? undefined : {title: pressed},
+          );
+        },
+      },
+    };
+  }
+
+  it('F-0203 AC-32: the question is core’s modal information message, with the first button primary and the last the close affordance, and gives the title pressed', async () => {
+    const {window, shown} = windowPressing('Reinstall');
+    const answer = await questionIn(window, 'Question?', [
+      'Reinstall',
+      'Cancel',
+    ]);
+    deepStrictEqual(
+      [answer, shown],
+      [
+        'Reinstall',
+        [
+          [
+            'information',
+            'Question?',
+            {modal: true},
+            {title: 'Reinstall', isCloseAffordance: false},
+            {title: 'Cancel', isCloseAffordance: true},
+          ],
+        ],
+      ],
+    );
+  });
+
+  it('F-0203 AC-32: closing the dialog gives no answer', async () => {
+    const {window} = windowPressing(undefined);
+    deepStrictEqual(
+      await questionIn(window, 'Question?', ['Reinstall', 'Cancel']),
+      undefined,
+    );
   });
 });

@@ -403,7 +403,7 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
-import {installDocker} from './engine/install-docker.ts';
+import {installDocker, questionIn} from './engine/install-docker.ts';
 import {downloadInstaller} from './engine/installer-download.ts';
 import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
 import {trySample} from './volumes/try-sample.ts';
@@ -1717,19 +1717,8 @@ export async function activate(
           },
           fail: async (message, buttons) =>
             vscode.window.showErrorMessage(message, ...buttons),
-          // The last button is the close affordance, so that core adds no Cancel of its own beside ours. The question
-          // is core's modal information message, with the info icon, not a warning.
-          question: async (message, buttons) =>
-            (
-              await vscode.window.showInformationMessage(
-                message,
-                {modal: true},
-                ...buttons.map((title, index) => ({
-                  title,
-                  isCloseAffordance: index === buttons.length - 1,
-                })),
-              )
-            )?.title,
+          question: (message, buttons) =>
+            questionIn(vscode.window, message, buttons),
           download: async (address, destination) => {
             await mkdir(path.dirname(destination), {recursive: true});
             await downloadInstaller(nodeDownloadHost(), address, destination);
