@@ -62,6 +62,7 @@
         "ssh-newclient/*.test.ts",
         "ssh-newclient-pickers/*.test.ts",
         "ssh-agents/*.test.ts",
+        "connect-pickers/*.test.ts",
         "ssh-askpass/*.test.ts",
         "ssh-askpass-env/*.test.ts",
         "ssh-askpass-space/*.test.ts",

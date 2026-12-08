@@ -610,6 +610,7 @@ const LAUNCH_ORDER = [
   'ssh-newclient',
   'ssh-newclient-pickers',
   'ssh-agents',
+  'connect-pickers',
   'ssh-askpass',
   'ssh-askpass-env',
   'ssh-askpass-space',

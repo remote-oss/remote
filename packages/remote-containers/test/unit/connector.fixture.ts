@@ -147,6 +147,8 @@ export const IPC_KIND: RelayKind = {
 export interface Scene {
   /** The path of the window's own root folder, or none. */
   windowRoot: string | undefined;
+  /** The text of the files of the host that the connector reads, by path. */
+  hostFiles: Map<string, string>;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -521,6 +523,7 @@ export function sceneOf(
     steps: [],
     cliEvents: [],
     windowRoot: undefined,
+    hostFiles: new Map(),
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -866,6 +869,7 @@ export function sceneOf(
       ? {}
       : {sshHosts: options.sshHosts(engine, bridge)}),
     windowRoot: () => scene.windowRoot,
+    readHostText: file => Promise.resolve(scene.hostFiles.get(file)),
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')

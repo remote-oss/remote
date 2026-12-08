@@ -501,6 +501,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-newclient',
         'ssh-newclient-pickers',
         'ssh-agents',
+        'connect-pickers',
         'ssh-askpass',
         'ssh-askpass-env',
         'ssh-askpass-space',
@@ -635,6 +636,7 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-newclient', undefined, true, undefined],
         ['ssh-newclient-pickers', undefined, true, undefined],
         ['ssh-agents', undefined, true, undefined],
+        ['connect-pickers', undefined, true, undefined],
         ['ssh-askpass', undefined, true, undefined],
         ['ssh-askpass-env', undefined, true, undefined],
         ['ssh-askpass-space', undefined, true, undefined],
@@ -1663,6 +1665,7 @@ describe('the launches of the VSCodium run', () => {
         [
           'ssh-core',
           'ssh-agents',
+          'connect-pickers',
           'terminal-login',
           'wsl-linux',
           'trust',
@@ -1678,7 +1681,7 @@ describe('the launches of the VSCodium run', () => {
           .filter(value => value !== 0),
         history(launchLabelled(launches, 'windows')),
       ],
-      [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [], undefined],
+      [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [], undefined],
     );
   });
 
@@ -1768,6 +1771,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-newclient',
         'ssh-newclient-pickers',
         'ssh-agents',
+        'connect-pickers',
         'ssh-askpass',
         'ssh-askpass-env',
         'ssh-askpass-space',
