@@ -822,7 +822,7 @@ class WorkspaceChecker {
       {encoding: 'utf8', cwd: this.root},
     );
     console.log(
-      `CW-DIAG ${JSON.stringify({where, root: this.root, status: result.status, signal: result.signal, error: result.error === undefined ? null : String(result.error), stdout: result.stdout.slice(0, 6000), stderr: result.stderr.slice(0, 3000)})}`,
+      `CW-DIAG ${JSON.stringify({where, root: this.root, status: result.status, signal: result.signal, error: result.error === undefined ? null : String(result.error), listed: result.stdout.split('\n').length, stdout: result.stdout.split('\n').filter(line => !line.includes('/typescript/lib/')), stderr: result.stderr.slice(0, 3000)})}`,
     );
     const offenders = new Set<WorkspacePackage>();
     const declarationHits = new Set<WorkspacePackage>();
