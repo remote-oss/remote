@@ -3516,6 +3516,15 @@ export async function activate(
             folder.uri.scheme === 'vscode-remote' &&
             folder.uri.authority === vscode.env.remoteAuthority,
         )?.uri.path,
+      readHostText: async file => {
+        try {
+          return new TextDecoder().decode(
+            await vscode.workspace.fs.readFile(vscode.Uri.file(file)),
+          );
+        } catch {
+          return undefined;
+        }
+      },
       pathExists: async place => {
         try {
           await vscode.workspace.fs.stat(vscode.Uri.file(place));
