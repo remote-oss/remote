@@ -753,11 +753,18 @@ export function containerLifecycleOf(dependencies: {
     const relayEvent = relayed(onCliEvent);
     stage = 'idle';
     runStart = clock();
+    const prepareBegan = performance.now();
+    const mark = (step: string): void => {
+      logger.info(
+        `resolve-ms prepare-${step} ${Math.round(performance.now() - prepareBegan)}`,
+      );
+    };
     onStep('findingContainer');
     const composeResolution: ComposeResolution =
       compose === undefined
         ? {kind: 'none'}
         : await compose({workspaceFolder: folder, configFile, cancellation});
+    mark('compose');
     if (isAborted(cancellation)) {
       return {kind: 'cancelled'};
     }
@@ -782,6 +789,7 @@ export function containerLifecycleOf(dependencies: {
       queriesOf(request, composeResolution),
       cancellation,
     );
+    mark('discovered');
     if (discovery.kind === 'cancelled') {
       return {kind: 'cancelled'};
     }
@@ -949,6 +957,7 @@ export function containerLifecycleOf(dependencies: {
         );
       }
     }
+    mark('before-up');
     const upResult = await bridge.up(
       {
         ...target,
@@ -973,6 +982,7 @@ export function containerLifecycleOf(dependencies: {
       // eslint-disable-next-line @typescript-eslint/unbound-method -- the presenter's method holds no this
       presenter.attachStdin,
     );
+    mark('up-returned');
     if (upResult.kind !== 'up') {
       if (
         upResult.kind === 'lifecycleFailed' &&
@@ -1008,6 +1018,7 @@ export function containerLifecycleOf(dependencies: {
       );
     }
     const mounts = await containerMounts(upResult.containerId, cancellation);
+    mark('mounts');
     ready = {
       target,
       containerId: upResult.containerId,

@@ -309,6 +309,13 @@ export function cliBridgeOf(
     cancellation: AbortSignal,
     onStdin?: StdinOf,
   ): Promise<Result | CliFailure> {
+    const driveBegan = performance.now();
+    const stamp = (step: string): void => {
+      logger.info(
+        `resolve-ms cli-${step} ${Math.round(performance.now() - driveBegan)}`,
+      );
+    };
+    let firstEvent = false;
     const configText = await files.readText(target.configFile).catch(() => '');
     const secrets = referencedSecrets(configText, editorEnvironment);
     const rewritten = rewrite(configText);
@@ -324,15 +331,24 @@ export function cliBridgeOf(
         overrideFile === undefined
           ? target
           : {...target, overrideConfigFile: overrideFile};
-      return await runCli(
+      stamp('override-written');
+      const ran = await runCli(
         argumentsOf(prepared),
         prepared.environment,
         secrets,
         read,
-        onEvent,
+        (event: CliEvent) => {
+          if (!firstEvent) {
+            firstEvent = true;
+            stamp('first-event');
+          }
+          onEvent(event);
+        },
         cancellation,
         onStdin,
       );
+      stamp('ended');
+      return ran;
     } finally {
       if (overrideFile !== undefined) {
         await overrides.remove(overrideFile).catch((caught: unknown) => {
