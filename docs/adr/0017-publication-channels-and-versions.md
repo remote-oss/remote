@@ -77,6 +77,9 @@ These facts bind the design:
    - **The entry names `prerelease.yml` and the environment `publish-prerelease`.** That environment's only deployment
      branch is main, so a run of a branch's own copy of the workflow can't get a token Open VSX accepts. Only the
      publishing job holds `id-token: write`.
+   - **`publish-prerelease` holds no secret.** With no PAT given, ovsx 1.4.0 exchanges the job's GitHub OIDC token
+     for a short-lived Open VSX token through the trusted-publisher entry (`lib/publish.js` and
+     `lib/trusted-publishing.js`, read in the 1.4.0 tarball on 2026-12-08). The first pre-release measures it.
    - **Releases keep the `OVSX_PAT` secret of the `publish` environment, behind the user's approval.** `publish.yml`
      gets no `id-token: write`, and that environment's deployment branches are limited to the release tags. The
      channels are separated by credential as well as by workflow: neither workflow can publish with the other's.
@@ -125,13 +128,16 @@ These facts bind the design:
     - A bad pre-release is replaced by a fixed, higher one through a dispatch.
     - Deleting a version on Open VSX is the user's, as the namespace owner.
 
-**The user's one-time settings** (nothing publishes before them):
-1. the environment `publish-prerelease`, with main as its only deployment branch;
+**The user's one-time settings** (nothing publishes before them). Their state on 2026-12-08, read by ansible-owner
+(#3368, comment 7520767499) and from the records:
+1. the environment `publish-prerelease`, with main as its only deployment branch, and no secret: **in place**;
 2. Open VSX's one trusted-publisher entry per extension changed to `prerelease.yml` with the environment
-   `publish-prerelease`; the `publish` environment keeps `OVSX_PAT`, with its deployment branches limited to release
-   tags;
-3. the variable `PRERELEASE_ENABLED=true`;
-4. the code-owner ruleset of point 9 (seven paths, the two architects as owners).
+   `publish-prerelease` (**in place**, the user, 2026-12-02); the `publish` environment keeps `OVSX_PAT`, with its
+   deployment branches limited to release tags (**in place**: `remote-*-v[0-9]*.[0-9]*.[0-9]*`, the user's review
+   required);
+3. the variable `PRERELEASE_ENABLED=true`: **not yet**, and only after `prerelease.yml` checks point 2's nightly
+   condition;
+4. the code-owner ruleset of point 9 (seven paths, the two architects as owners): **in place** (2026-12-02).
 
 ## Options considered
 
