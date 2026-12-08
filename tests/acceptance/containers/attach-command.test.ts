@@ -24,6 +24,7 @@ import {
   rememberPage,
   typeInQuickPick,
   waitForDialog,
+  waitForOpenQuickPick,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 
@@ -251,7 +252,7 @@ describe('Attach to Running Container (card containers-162)', function () {
         await answerDialog('local', 'Got It');
       }
       const began = Date.now();
-      const empty = await waitForQuickPick('local', 60_000);
+      const empty = await waitForOpenQuickPick('local', 60_000);
       const opening = Date.now() - began;
       await waitFor(
         'the picker filled',
@@ -286,7 +287,7 @@ describe('Attach to Running Container (card containers-162)', function () {
       if ((await dialogOf('local')) !== undefined) {
         await answerDialog('local', 'Got It');
       }
-      const during = await waitForQuickPick('local', 60_000);
+      const during = await waitForOpenQuickPick('local', 60_000);
       const shown = await waitForDialog('local', 120_000);
       const atDialog = await quickPickOf('local');
       await answerDialog('local', 'OK');

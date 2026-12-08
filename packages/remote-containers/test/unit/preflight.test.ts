@@ -469,6 +469,27 @@ describe('the first check for a picker that opens while it runs (card #4756)', (
     );
   });
 
+  it('F-0601 PRE-1, F-0101 AC-20: a start of a Docker run of the endpoint lookup, before any query of the check, is reported too', async () => {
+    const scene = sceneOf(PASSING);
+    const starts: string[] = [];
+    const looked: PreflightDependencies = {
+      ...scene.dependencies,
+      endpoint: (base, cancellation, started) => {
+        started?.();
+        return Promise.resolve(undefined);
+      },
+    };
+    deepStrictEqual(
+      [
+        await firstCheckEnd(looked, undefined, NEVER_ABORTED, () =>
+          starts.push(String(scene.argvs.length)),
+        ),
+        starts,
+      ],
+      ['passed', ['0', '1']],
+    );
+  });
+
   it('F-0601 PRE-1 (a): a program that cannot start is never reported started, and its dialog stops', async () => {
     const scene = sceneOf(
       {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
@@ -1314,6 +1335,41 @@ describe('the key of the effective engine (card containers-142)', () => {
           ),
         ],
         ['ssh://h', 'tcp://far:2376', 'ssh://user@box'],
+      );
+    });
+
+    it('F-0601 PRE-1 (card #4756): each Docker run the lookup makes is reported started, and a host setting makes none', async () => {
+      const scene = sceneOf({
+        'context show': finished(0, 'box\n'),
+        'context inspect box --format {{json .Endpoints.docker.Host}}':
+          finished(0, '"ssh://user@box"'),
+      });
+      const starts: string[] = [];
+      function counted(): void {
+        starts.push(scene.argvs.at(-1)?.slice(0, 2).join(' ') ?? '');
+      }
+      const fromHost = await endpointInEffect(
+        {...NO_SETTINGS, dockerHost: 'ssh://h'},
+        scene.dependencies,
+        undefined,
+        NEVER_ABORTED,
+        counted,
+      );
+      const hostStarts = [...starts];
+      deepStrictEqual(
+        [
+          fromHost,
+          hostStarts,
+          await endpointInEffect(
+            NO_SETTINGS,
+            scene.dependencies,
+            undefined,
+            NEVER_ABORTED,
+            counted,
+          ),
+          starts,
+        ],
+        ['ssh://h', [], 'ssh://user@box', ['context show', 'context inspect']],
       );
     });
 

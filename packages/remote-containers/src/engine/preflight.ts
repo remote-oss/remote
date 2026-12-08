@@ -80,10 +80,14 @@ export interface PreflightDependencies {
   searchPath(): string;
   /** The boxes an SSH endpoint's questions open; a query's timer waits while one is open. */
   boxes?: BoxCounter;
-  /** The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as local. */
+  /**
+   * The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as
+   * local. `started` is called once a Docker run it makes has started.
+   */
   endpoint?(
     base: string | undefined,
     cancellation: AbortSignal,
+    started?: () => void,
   ): Promise<string | undefined>;
   /** Starts Docker Desktop when the second check finds the daemon down; a host without it has none. */
   desktop?: DesktopPorts;
@@ -265,7 +269,7 @@ export async function firstCheckEnd(
     base,
     dependencies.platform,
   );
-  const endpoint = await dependencies.endpoint?.(base, cancellation);
+  const endpoint = await dependencies.endpoint?.(base, cancellation, started);
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
     dependencies.logger.warn(
@@ -386,6 +390,7 @@ async function resultOf(
   base: string | undefined,
   argv: readonly string[],
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<QueryResult | undefined> {
   const executable = executableOf(
     dependencies.dockerPath(),
@@ -393,7 +398,7 @@ async function resultOf(
     dependencies.platform,
   );
   return executable.kind === 'spawn'
-    ? query(dependencies, executable, argv, cancellation)
+    ? query(dependencies, executable, argv, cancellation, started)
     : undefined;
 }
 
@@ -507,6 +512,7 @@ export async function contextState(
   dependencies: PreflightDependencies,
   base: string | undefined,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<ContextState> {
   const executable = executableOf(
     dependencies.dockerPath(),
@@ -519,6 +525,7 @@ export async function contextState(
       executable,
       ['context', 'show'],
       cancellation,
+      started,
     );
     if (succeeded(result) && result.kind === 'ran') {
       return {kind: 'context', name: result.stdout.trim()};
@@ -554,6 +561,7 @@ export async function contextEndpoint(
   base: string | undefined,
   name: string,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<string | undefined> {
   const result = await resultOf(
     dependencies,
@@ -566,6 +574,7 @@ export async function contextEndpoint(
       '{{json .Endpoints.docker.Host}}',
     ],
     cancellation,
+    started,
   );
   if (result === undefined) {
     return undefined;
