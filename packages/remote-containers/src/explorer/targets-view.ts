@@ -223,6 +223,7 @@ export async function showTargets(
   /** The containers the engine lists, or why it can't. */
   async function listedBy(
     engine: EngineHost | undefined,
+    cancellation: AbortSignal,
   ): Promise<readonly ListedContainer[] | 'unreachable'> {
     if (engine === undefined) {
       return unreachable('no Docker program is named');
@@ -234,7 +235,7 @@ export async function showTargets(
       engine,
       LIST_ARGUMENTS,
       ports.setTimer,
-      tracked.signal,
+      cancellation,
     );
     if (listed.kind !== 'ran' || listed.status !== 0) {
       return unreachable(
@@ -254,7 +255,7 @@ export async function showTargets(
       engine,
       inspectArguments(wanted),
       ports.setTimer,
-      tracked.signal,
+      cancellation,
     );
     if (inspected.kind !== 'ran') {
       return unreachable(inspected.detail);
@@ -298,9 +299,12 @@ export async function showTargets(
   }
 
   /** Reads the engine and the window, builds the next tree and swaps it in. */
-  async function build(): Promise<TargetsTree> {
+  async function build(cancellation: AbortSignal): Promise<TargetsTree> {
     const held = dockerConnectionOf(ports.held());
-    const containers = await listedBy(engineOfWindow(ports, held));
+    const containers = await listedBy(
+      engineOfWindow(ports, held),
+      cancellation,
+    );
     const next = targetsTreeOf({
       containers,
       window: {
@@ -323,7 +327,7 @@ export async function showTargets(
       translate: ports.translate,
       platform: ports.platform,
     });
-    if (tracked.signal.aborted) {
+    if (cancellation.aborted) {
       return next;
     }
     const replaced = current !== undefined;

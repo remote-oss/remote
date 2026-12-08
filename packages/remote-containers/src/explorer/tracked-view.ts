@@ -34,7 +34,7 @@ export interface TrackedPorts {
 
 /** A view kept current. */
 export interface Tracked<Result> {
-  /** Ends when the view is disposed; the build gives it to what it runs on the engine. */
+  /** Ends when the view is disposed. */
   signal: AbortSignal;
   /** Rebuilds now, or joins the rebuild that is running. */
   rebuild: () => Promise<Result>;
@@ -49,14 +49,24 @@ export interface Tracked<Result> {
   dispose: () => void;
 }
 
-/** The view called `name` in the log, whose rows `build` makes; the first build is the caller's. */
+/**
+ * The view called `name` in the log, whose rows `build` makes; the first build is the caller's. A build gets the
+ * cancellation of its own run: it ends when the view is disposed, and when a change of `dev.containers.dockerPath`
+ * supersedes the run, which a build that is hung on the old program must not outlast.
+ */
 export function trackedOf<Result>(
   ports: TrackedPorts,
   name: string,
-  build: () => Promise<Result>,
+  build: (cancellation: AbortSignal) => Promise<Result>,
 ): Tracked<Result> {
   const listeners = new Set<() => void>();
   const stopping = new AbortController();
+  let run = new AbortController();
+  /** The number of the latest rebuild or supersession: a rebuild that is no longer the latest leaves `reading` alone. */
+  let sequence = 0;
+  stopping.signal.addEventListener('abort', () => {
+    run.abort();
+  });
   let reading: Promise<Result> | undefined;
   let visible = false;
   let engineChange: {dispose(): void} | undefined;
@@ -69,22 +79,31 @@ export function trackedOf<Result>(
   let changedWhileReading = false;
 
   function rebuild(): Promise<Result> {
-    reading ??= (async () => {
+    if (reading !== undefined) {
+      return reading;
+    }
+    const cancellation = run.signal;
+    sequence += 1;
+    const mine = sequence;
+    const started = (async () => {
       try {
-        let result = await build();
-        while (changedWhileReading) {
+        let result = await build(cancellation);
+        while (changedWhileReading && !cancellation.aborted) {
           changedWhileReading = false;
-          result = await build();
+          result = await build(cancellation);
         }
         if (visible && !stopping.signal.aborted) {
           events.start();
         }
         return result;
       } finally {
-        reading = undefined;
+        if (sequence === mine) {
+          reading = undefined;
+        }
       }
     })();
-    return reading;
+    reading = started;
+    return started;
   }
 
   function rebuildLogged(): void {
@@ -107,6 +126,23 @@ export function trackedOf<Result>(
     } else {
       stale.then(rebuildLogged, rebuildLogged);
     }
+  }
+
+  /** The Docker program changed: the run that reads with the old one is ended, and the rows are read again at once. */
+  function dockerPathChanged(): void {
+    if (dockerConnectionOf(ports.held()) !== undefined) {
+      return;
+    }
+    events.stop();
+    run.abort();
+    run = new AbortController();
+    if (stopping.signal.aborted) {
+      run.abort();
+    }
+    sequence += 1;
+    reading = undefined;
+    changedWhileReading = false;
+    rebuildLogged();
   }
 
   return {
@@ -145,7 +181,7 @@ export function trackedOf<Result>(
             engineChange = undefined;
           }
         }),
-        ports.onDockerPathChange(engineMayHaveChanged),
+        ports.onDockerPathChange(dockerPathChanged),
         ports.onTrustGranted(engineMayHaveChanged),
       ];
     },

@@ -158,7 +158,6 @@ function sceneOf(): Scene {
 /** A fake `docker` that records its runs under `name`. */
 function engineOf(scene: Scene, name: string): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options) => {
       scene.runs.push(`${name} ${String(argv[0])}`);
       scene.signals.push(options.cancellation);
@@ -435,6 +434,45 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
+  it('F-0901 6.21, F-0201 AC-20 (c4962-path-supersedes): a change of dockerPath ends the listing that hangs on the old program and lists again at once, and the new tree is read within 5 s', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OTHER)];
+    const {view, provider} = await shown(scene);
+    const before = idsOf(await provider.getChildren(undefined));
+    scene.listing = () =>
+      new Promise(resolve => {
+        scene.signals.at(-1)?.addEventListener('abort', () => {
+          resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
+        });
+      });
+    scene.runs.length = 0;
+    const hungRefresh = view.refresh();
+    await settled();
+    const hung = scene.signals.at(-1);
+    scene.listing = undefined;
+    scene.dockerPath = 'other-docker';
+    scene.pathListeners.forEach(listener => {
+      listener();
+    });
+    const read = await Promise.race([
+      hungRefresh.then(async () => provider.getChildren(undefined)),
+      new Promise<'late'>(resolve => {
+        setTimeout(() => {
+          resolve('late');
+        }, 5000);
+      }),
+    ]);
+    await settled();
+    deepStrictEqual(
+      [
+        hung?.aborted,
+        scene.runs.filter(run => run.endsWith(' ps')).length,
+        read === 'late' ? read : idsOf(read),
+      ],
+      [true, 2, before],
+    );
+  });
+
   it('F-0906 7.E1: a view that core registers after the package activated is shown on the next look, once, and then no look is made', async () => {
     const scene = sceneOf();
     scene.commands = [];
@@ -707,27 +745,6 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual(
       [scene.runs, Object.keys(scene.docker)],
       [['setting ps', 'setting inspect'], []],
-    );
-  });
-
-  it('F-0901 6.21: a dockerPath change while a read runs waits for it and then reads again with the new program', async () => {
-    const scene = sceneOf();
-    scene.containers = [containerOf(OTHER)];
-    const {view, hold, provider} = await populatedThenHeld(scene);
-    const refreshing = view.refresh();
-    await settled();
-    scene.runs.length = 0;
-    scene.dockerPath = '/other/docker';
-    scene.pathListeners[0]?.();
-    await settled();
-    const during = [...scene.runs];
-    scene.listing = undefined;
-    hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
-    await refreshing;
-    await settled();
-    deepStrictEqual(
-      [during, scene.runs, idsOf(await rowsOf(provider))],
-      [[], ['setting inspect', 'setting ps', 'setting inspect'], [OTHER]],
     );
   });
 
