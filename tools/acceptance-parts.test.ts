@@ -578,15 +578,13 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         ),
       ],
       [
-        40,
+        20,
         [
           {name: 'local,second', launches: 'local,second'},
-          {name: 'long 1/3', launches: 'long:l1.test.ts'},
-          {
-            name: 'long 2/3',
-            launches: 'long:l2.test.ts+l3.test.ts+l4.test.ts',
-          },
-          {name: 'long 3/3', launches: 'long:new.test.ts'},
+          {name: 'long 1/4', launches: 'long:l1.test.ts'},
+          {name: 'long 2/4', launches: 'long:l2.test.ts'},
+          {name: 'long 3/4', launches: 'long:l3.test.ts'},
+          {name: 'long 4/4', launches: 'long:l4.test.ts+new.test.ts'},
           {name: 'boxes', launches: 'boxes'},
           {name: 'second', launches: 'second'},
           {name: 'long:l2.test.ts', launches: 'long:l2.test.ts'},
@@ -636,7 +634,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     );
   });
 
-  it('#2763: a run may ask for a finer target, and the same launch is then cut into more runs of its files, in their order', () => {
+  it('#2763: a run may ask for a coarser target, and the same launch is then cut into fewer runs of its files, in their order', () => {
     const table: PartsTable = {
       targetMinutes: 15,
       minutes: {
@@ -649,11 +647,13 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         },
       },
     };
-    deepStrictEqual(platformGroupsOf('long', LAUNCHES, table, suiteFiles, 20), [
-      {name: 'long 1/4', launches: 'long:l1.test.ts'},
-      {name: 'long 2/4', launches: 'long:l2.test.ts'},
-      {name: 'long 3/4', launches: 'long:l3.test.ts'},
-      {name: 'long 4/4', launches: 'long:l4.test.ts+new.test.ts'},
+    deepStrictEqual(platformGroupsOf('long', LAUNCHES, table, suiteFiles, 40), [
+      {name: 'long 1/3', launches: 'long:l1.test.ts'},
+      {
+        name: 'long 2/3',
+        launches: 'long:l2.test.ts+l3.test.ts+l4.test.ts',
+      },
+      {name: 'long 3/3', launches: 'long:new.test.ts'},
     ]);
   });
 
@@ -724,7 +724,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
       return {groups, split};
     }
     const standard = splitAt(PLATFORM_TARGET_MINUTES);
-    const finer = splitAt(20);
+    const finer = splitAt(10);
     deepStrictEqual(
       [
         standard.split.map(({once, within}) => ({once, within})),
@@ -757,7 +757,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     );
   });
 
-  it("#3557: the platform workflow's dispatch defaults are its schedule's, every launch they name is one the harness makes, and no group's text is over 64 characters", () => {
+  it("#3557, #4706: the Windows dispatch default is its schedule's; macOS's groups are those of every night and two halves of containers groups, each group in one list, which an empty dispatch default takes; every launch they name is one the harness makes, and no group's text is over 64 characters", () => {
     const workflow = readFileSync(
       `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
       'utf8',
@@ -765,16 +765,14 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     const labels = new Set(
       launchesOf(REPOSITORY_ROOT).map(launch => launch.label),
     );
-    function textsOf(platform: string): string[] {
-      return [
+    /** The dispatch default of a client's launches, the text after `default: ` up to the line's end. */
+    function dispatchDefaultOf(platform: string): string {
+      return (
         new RegExp(
-          `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (\\S+)\\n`,
+          `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (.+)\\n`,
           'u',
-        ).exec(workflow)?.[1] ?? '',
-        new RegExp(`inputs\\.${platform}-launches \\|\\| '([^']+)'`, 'u').exec(
-          workflow,
-        )?.[1] ?? '',
-      ];
+        ).exec(workflow)?.[1] ?? ''
+      );
     }
     function unknownIn(text: string): string[] {
       return text
@@ -787,18 +785,28 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         .split(';')
         .filter(group => group.length > PLATFORM_GROUP_CHARACTERS);
     }
-    const [windowsDispatch = '', windowsSchedule = ''] = textsOf('windows');
-    const [macosDispatch = '', macosSchedule = ''] = textsOf('macos');
+    const windowsDispatch = dispatchDefaultOf('windows');
+    const windowsSchedule =
+      /inputs\.windows-launches \|\| '([^']+)'/u.exec(workflow)?.[1] ?? '';
+    const macosLists = ['EVERY', 'EVEN', 'ODD'].map(
+      name =>
+        new RegExp(`MACOS_${name}: '([^']+)'`, 'u').exec(workflow)?.[1] ?? '',
+    );
+    const macosGroups = macosLists.join(';').split(';');
     deepStrictEqual(
       [
         windowsDispatch === windowsSchedule && windowsDispatch !== '',
-        macosDispatch === macosSchedule && macosDispatch !== '',
+        dispatchDefaultOf('macos'),
+        macosLists.every(text => text !== ''),
+        macosGroups.filter(
+          (group, index) => macosGroups.indexOf(group) !== index,
+        ),
         unknownIn(windowsDispatch),
-        unknownIn(macosDispatch),
+        unknownIn(macosLists.join(';')),
         longGroupsIn(windowsDispatch),
-        longGroupsIn(macosDispatch),
+        longGroupsIn(macosLists.join(';')),
       ],
-      [true, true, [], [], [], []],
+      [true, "''", true, [], [], [], [], []],
     );
   });
 
