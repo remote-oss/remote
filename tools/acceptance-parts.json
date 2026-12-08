@@ -47,6 +47,7 @@
       "attach-command.test.ts": 1.7,
       "attach-rows.test.ts": 0.2,
       "attach-container-apple.test.ts": 0.2,
+      "attach-rows.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
       "authoring-feature-options.test.ts": 2.8,
@@ -84,6 +85,7 @@
       "created-container.test.ts": 0.2,
       "details.test.ts": 1.2,
       "dev-port.test.ts": 0.9,
+      "dev-volumes.test.ts": 0.5,
       "docker-context.test.ts": 0.5,
       "dockerfile.test.ts": 0.7,
       "edit-session-dormant.test.ts": 0.1,
@@ -112,7 +114,8 @@
       "docker-availability.test.ts": 1.5,
       "host-requirements.test.ts": 0.2,
       "apple-command.test.ts": 0.2,
-      "engine-dialogs.test.ts": 6.2
+      "engine-dialogs.test.ts": 6.2,
+      "help.test.ts": 4
     },
     "containers-b": {
       "recent-entry.test.ts": 0.9,
@@ -157,6 +160,7 @@
       "attach-files.test.ts": 5.4,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
+      "attach-views.test.ts": 19.4,
       "attach-window.test.ts": 20.3,
       "config-watch-reuse.test.ts": 1.3,
       "context-follow.test.ts": 0.3,
@@ -175,11 +179,13 @@
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
-      "git-copy.test.ts": 4.3
+      "git-copy.test.ts": 4.3,
+      "git-ssh-server.test.ts": 2
     },
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
       "gate.test.ts": 0.3,
+      "help-panel.test.ts": 3,
       "workspace-host.test.ts": 0.7
     },
     "containers-features": {
@@ -207,7 +213,8 @@
       "read.test.ts": 0.3,
       "default-missing.test.ts": 0.1,
       "explore-missing.test.ts": 0.1,
-      "setup-wrapped.test.ts": 0.1
+      "setup-wrapped.test.ts": 0.1,
+      "clone-missing.test.ts": 0.3
     },
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -272,6 +279,7 @@
       "targets-view.test.ts": 0.3
     },
     "containers-volume": {
+      "bootstrap-clone.test.ts": 8,
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
       "clone-pull-request-head.test.ts": 15,
@@ -353,6 +361,7 @@
     "explorer-trust-pickers": {"position.test.ts": 0.1},
     "extensionpack": {
       "cli.test.ts": 0,
+      "help-picker.test.ts": 0.5,
       "manage.test.ts": 0.1,
       "page.test.ts": 0.3,
       "smoke.test.ts": 0,
@@ -509,6 +518,7 @@
       "configure-features.test.ts": 0.5,
       "engine-down.test.ts": 0.5,
       "install-docker.test.ts": 0.3,
+      "offered.test.ts": 0.5,
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
@@ -525,6 +535,7 @@
       "agent-setting.test.ts": 0,
       "agent-terminals.test.ts": 0.9,
       "bootstrap-mode.test.ts": 1.4,
+      "centre-read.test.ts": 0.2,
       "code-cli.test.ts": 0.5,
       "code-files.test.ts": 0.6,
       "connection-logs.test.ts": 0.4,
@@ -572,7 +583,8 @@
       "session-check.test.ts": 0.1,
       "ssh-config-keywords.test.ts": 1.7,
       "install-path.test.ts": 14.4,
-      "host-validation.test.ts": 7.1
+      "host-validation.test.ts": 7.1,
+      "report-issue.test.ts": 2
     },
     "ssh-killed-12": {
       "killed.test.ts": 6.4
@@ -585,6 +597,7 @@
     },
     "ssh-locks": {
       "host-locks.test.ts": 12,
+      "client-lock.test.ts": 5,
       "pair-locks.test.ts": 4,
       "session-locks.test.ts": 7
     },
@@ -625,7 +638,8 @@
       "restricted-activation.test.ts": 0.3,
       "restricted.test.ts": 0.2,
       "troubleshooting.test.ts": 0.3,
-      "trust.test.ts": 0.4
+      "trust.test.ts": 0.4,
+      "report-issue.test.ts": 0.4
     },
     "trust-terminal": 4.6,
     "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
@@ -671,5 +685,19 @@
     },
     "x11": 0.3,
     "x11-noxauth": 0.3
+  },
+  "bounds": {
+    "containers-a": {
+      "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet"
+    },
+    "containers-explorer": {
+      "help-panel.test.ts": "the rows of the Remote Explorer's Help and feedback section (card containers-218), with no hosted measurement yet"
+    },
+    "extensionpack": {
+      "help-picker.test.ts": "core's Help and feedback quick pick of the extensionpack launch (card containers-218, AC-24), with no hosted measurement yet"
+    },
+    "ssh-containers": {
+      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet"
+    }
   }
 }

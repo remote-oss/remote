@@ -181,6 +181,47 @@ describe("the conformance replay's server source", function () {
     }
   });
 
+  it("#4502: serve answers our build's Alpine x64 path with the pinned linux-alpine archive, and no other Alpine path, nor that one without its pin", async () => {
+    await fetchArchives(folder, recording([]), PINS);
+    const commit = `commit:${PINNED_SERVER.commit}`;
+    const answers: Array<Array<[number, string]>> = [];
+    for (const pins of [PINS, {'linux-x64': PINS['linux-x64'] ?? ''}]) {
+      const host = await serveArchives(
+        folder,
+        0,
+        path.join(folder, 'requests.log'),
+        pins,
+      );
+      const base = `http://${HOST_ADDRESS}:${String(host.port)}${BASE_PATH}`;
+      try {
+        const served: Array<[number, string]> = [];
+        for (const below of [
+          `/${commit}/server-alpine-x64/stable`,
+          `/${commit}/server-alpine-arm64/stable`,
+          `/${commit}/server-alpine-x64/insider`,
+        ]) {
+          const response = await fetch(`${base}${below}`);
+          served.push([response.status, await response.text()]);
+        }
+        answers.push(served);
+      } finally {
+        await host.stop();
+      }
+    }
+    deepStrictEqual(answers, [
+      [
+        [200, 'the alpine server'],
+        [404, ''],
+        [404, ''],
+      ],
+      [
+        [404, ''],
+        [404, ''],
+        [404, ''],
+      ],
+    ]);
+  });
+
   it('#3767: serve refuses a missing archive or one that does not match its pin, and fetches nothing', async () => {
     const missing = await failure(
       serveArchives(folder, 0, path.join(folder, 'log'), PINS),
@@ -269,15 +310,18 @@ describe("the conformance replay's server source", function () {
   it('#4641: a failed download is tried again after a pause that grows with each try, and each failure but the last is written', async () => {
     const asked: string[] = [];
     const written: string[] = [];
-    const started = performance.now();
+    const paused: number[] = [];
     const bytes = await retriedDownload(
       dropping(asked, 2),
       {tries: 3, pauseMilliseconds: 100},
       text => written.push(text),
+      milliseconds => {
+        paused.push(milliseconds);
+        return Promise.resolve();
+      },
     )(updateAddress('linux-x64'));
-    const elapsed = performance.now() - started;
     deepStrictEqual(
-      [new TextDecoder().decode(bytes), asked.length, written, elapsed >= 300],
+      [new TextDecoder().decode(bytes), asked.length, written, paused],
       [
         'the x64 server',
         3,
@@ -285,7 +329,7 @@ describe("the conformance replay's server source", function () {
           `try 1 of 3 failed for ${updateAddress('linux-x64')}: terminated 1\n`,
           `try 2 of 3 failed for ${updateAddress('linux-x64')}: terminated 2\n`,
         ],
-        true,
+        [100, 200],
       ],
     );
   });

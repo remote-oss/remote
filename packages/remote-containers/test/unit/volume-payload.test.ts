@@ -36,6 +36,35 @@ describe('the volume payload (card containers-151)', () => {
     );
   });
 
+  it('F-0102 AC-12: the file of the host a clone builds from is a member of the payload, after the clone request, and reads back; one that is empty or no text makes the payload unreadable', () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    const carried: DevContainerVolume = {...CLONE, externalConfiguration: file};
+    const written = JSON.parse(textOf(volumePayloadOf(carried))) as object;
+    deepStrictEqual(
+      [
+        Object.keys(written),
+        volumeTargetOf(volumePayloadOf(carried)),
+        volumeTargetOf(hexOf({...written, externalConfiguration: ''})),
+        volumeTargetOf(hexOf({...written, externalConfiguration: 7})),
+        textOf(volumePayloadOf(CLONE)).includes('externalConfiguration'),
+      ],
+      [
+        [
+          'repositoryPath',
+          'volumeName',
+          'folder',
+          'cloneInfo',
+          'externalConfiguration',
+          'inspectVolume',
+        ],
+        carried,
+        undefined,
+        undefined,
+        false,
+      ],
+    );
+  });
+
   it('F-0205 BR-19: a pinned engine joins as settings, and the payload reads back to the same target', () => {
     const pinned: DevContainerVolume = {...CLONE, context: 'ctx1'};
     deepStrictEqual(

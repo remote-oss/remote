@@ -23,6 +23,17 @@ function protocolOptions(origin: CloneOrigin): string[] {
     : [];
 }
 
+/**
+ * The option that keeps the path of `url` in the credential requests of a git call that reaches it, so the host's git
+ * matches its URL-scoped sections as its own clone would; none for a URL that is not http(s), or that holds an `=` or
+ * a line break, since git splits a `-c` option at its first `=`.
+ */
+export function pathKeptOptions(url: string): string[] {
+  return /^https?:\/\/[^=\r\n]*$/iu.test(url)
+    ? ['-c', `credential.${url}.useHttpPath=true`]
+    : [];
+}
+
 /** The access pre-check on the host: `git ls-remote` of the repository part, its refs only. */
 export function lsRemoteArguments(
   source: CloneSource,
@@ -97,6 +108,7 @@ export function cloneArguments(
     container,
     [
       ...protocolOptions(origin),
+      ...(relay === undefined ? [] : pathKeptOptions(request.urlToClone)),
       'clone',
       '--depth=1',
       '--no-single-branch',
@@ -112,6 +124,7 @@ export function cloneArguments(
 /** The fetch of a commit's SHA into the clone at `folder`. */
 export function commitFetchArguments(
   container: string,
+  remoteUrl: string,
   commitSha: string,
   origin: CloneOrigin,
   folder: string,
@@ -121,6 +134,7 @@ export function commitFetchArguments(
     container,
     [
       ...protocolOptions(origin),
+      ...(relay === undefined ? [] : pathKeptOptions(remoteUrl)),
       '-C',
       folder,
       'fetch',
@@ -216,6 +230,7 @@ export function configSetArguments(
  */
 export function deepenArguments(
   container: string,
+  remoteUrl: string,
   origin: CloneOrigin,
   folder: string,
   relay?: CloneRelay,
@@ -226,6 +241,7 @@ export function deepenArguments(
       '-c',
       `safe.directory=${folder}`,
       ...protocolOptions(origin),
+      ...(relay === undefined ? [] : pathKeptOptions(remoteUrl)),
       '-C',
       folder,
       'fetch',

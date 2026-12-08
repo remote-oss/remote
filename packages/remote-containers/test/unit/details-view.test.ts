@@ -462,7 +462,7 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
-  it('F-0903 AC-19 (c165-shown-registered): the view that waits for core says nothing is shown before it is registered, and which container it shows once it is', async () => {
+  it('F-0903 AC-19 (c165-shown-registered-part): the view that waits for core says nothing is shown before it is registered, and which container it shows once it is', async () => {
     const scene = sceneOf();
     scene.commands = [];
     const view = showDetailsWhenRegistered(portsOf(scene));
@@ -493,7 +493,7 @@ describe('the Details view (card containers-33)', () => {
     );
   });
 
-  it('F-0903 AC-19 (c165-shown-held): a window that holds a connection and has chosen nothing shows its own container, and the id says so', async () => {
+  it('F-0903 AC-19 (c165-shown-held-part): a window that holds a connection and has chosen nothing shows its own container, and the id says so', async () => {
     const scene = sceneOf();
     scene.held = connectionOf(scene);
     const {view} = await shown(scene);

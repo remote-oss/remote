@@ -11,7 +11,7 @@ import {
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPOSITORY = path.resolve(HERE, '../../../..');
@@ -36,7 +36,7 @@ describe('the root hooks of the unit tests (card #3851)', () => {
       const file = path.join(workspace, `host-${String(number)}.test.ts`);
       writeFileSync(
         file,
-        `import {fakeHost} from ${JSON.stringify(path.join(HERE, 'fake-host.ts'))};\nit('makes a fake host', () => {\n  fakeHost();\n});\n`,
+        `import {fakeHost} from ${JSON.stringify(pathToFileURL(path.join(HERE, 'fake-host.ts')).href)};\nit('makes a fake host', () => {\n  fakeHost();\n});\n`,
       );
       return file;
     });
@@ -54,7 +54,12 @@ describe('the root hooks of the unit tests (card #3851)', () => {
       ],
       {
         cwd: REPOSITORY,
-        env: {...process.env, TMPDIR: temporary},
+        env: {
+          ...process.env,
+          ...Object.fromEntries(
+            ['TMPDIR', 'TEMP', 'TMP'].map(name => [name, temporary]),
+          ),
+        },
         encoding: 'utf8',
       },
     );

@@ -5,9 +5,11 @@ import {
   ciGateProblems,
   dispatchFallbackOf,
   dispatchGroupProblems,
+  mergeGroupProblems,
   nightlyProblems,
   poolJobProblems,
   SAME_REPOSITORY_GUARD,
+  shardProblems,
 } from './check-ci-gate.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
@@ -147,6 +149,7 @@ describe('check-ci-gate', () => {
           'changes',
           'vscodium-plan',
           'checks',
+          'lint',
           'unit',
           'quality',
           'acceptance-slice-1',
@@ -239,6 +242,209 @@ describe('check-ci-gate', () => {
         ),
       ],
       [[], [problem], [problem], []],
+    );
+  });
+  it("#4706: a sharded job's matrix holds exactly the shards 1 to the count its name and steps name, and they name one count", () => {
+    /** A workflow whose job `lint` is named `name`, has the matrix `matrix` (none when empty) and runs `run`. */
+    function shardedWorkflow(
+      name: string,
+      matrix: string,
+      run: string,
+    ): string {
+      const strategy =
+        matrix === ''
+          ? ''
+          : `    strategy:\n      matrix:\n        shard: ${matrix}\n`;
+      return `jobs:\n  lint:\n    name: ${name}\n${strategy}    steps:\n      - uses: actions/checkout@x\n      - run: ${run}\n  other:\n    steps:\n      - run: pnpm check\n  bare:\n    runs-on: x\n`;
+    }
+    const sharded = 'lint ${{ matrix.shard }}/3';
+    const command = 'pnpm lint:shard --shard ${{ matrix.shard }}/3';
+    deepStrictEqual(
+      [
+        shardProblems(shardedWorkflow(sharded, '[1, 2, 3]', command)),
+        shardProblems(shardedWorkflow('lint', '[1, 2, 3]', command)),
+        shardProblems(shardedWorkflow(sharded, '[1, 3]', command)),
+        shardProblems(shardedWorkflow(sharded, '', command)),
+        shardProblems(
+          shardedWorkflow(
+            sharded,
+            '[1, 2]',
+            'pnpm x --shard ${{ matrix.shard }}/2',
+          ),
+        ),
+        shardProblems('{}'),
+        shardProblems(
+          readFileSync(
+            path.join(REPOSITORY_ROOT, '.github', 'workflows', 'ci.yml'),
+            'utf8',
+          ),
+        ),
+      ],
+      [
+        [],
+        [],
+        [
+          ".github/workflows/ci.yml: lint runs 3 shards, and its matrix's shards are [1,3], not 1 to 3, so a shard's files can go unchecked",
+        ],
+        [
+          ".github/workflows/ci.yml: lint runs 3 shards, and its matrix's shards are null, not 1 to 3, so a shard's files can go unchecked",
+        ],
+        ['.github/workflows/ci.yml: lint names the shard counts 3 and 2'],
+        [],
+        [],
+      ],
+    );
+  });
+
+  it("#4718: a merge queue's group runs the short set as a same-repository pull request does; each mutation is named", () => {
+    const ciText = [
+      'on:',
+      '  pull_request:',
+      '  merge_group:',
+      '    types: [checks_requested]',
+      'concurrency:',
+      '  group: g',
+      "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+      'jobs:',
+      '  changes:',
+      "    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'merge_group'",
+      '    steps:',
+      '      - id: diff',
+      '        env:',
+      '          GROUP_BASE: ${{ github.event.merge_group.base_sha }}',
+      '  quality:',
+      "    if: (github.event_name != 'pull_request' && github.event_name != 'merge_group') || ((github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true')",
+      '  nightly:',
+      '    if: false',
+      '  ci-gate:',
+      '    if: always()',
+      '  build:',
+      '    runs-on: x',
+      '',
+    ].join('\n');
+    const launchesText = [
+      'jobs:',
+      '  select:',
+      '    steps:',
+      '      - id: select',
+      '        env:',
+      '          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}',
+      '          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}',
+      '',
+    ].join('\n');
+    /** The problems once `original` becomes `replacement` in the file `file`. */
+    function mutated(
+      file: string,
+      original: string,
+      replacement: string,
+    ): string[] {
+      const texts: Record<string, string> = {
+        'ci.yml': ciText,
+        'acceptance-launches.yml': launchesText,
+      };
+      texts[file] = String(texts[file]).replace(original, replacement);
+      return mergeGroupProblems(texts);
+    }
+    const ciFile = '.github/workflows/ci.yml';
+    deepStrictEqual(
+      [
+        mutated('ci.yml', '', ''),
+        mutated(
+          'ci.yml',
+          '  merge_group:\n    types: [checks_requested]\n',
+          '',
+        ),
+        mutated('ci.yml', 'checks_requested', 'destroyed'),
+        mutated('ci.yml', 'always()', "github.event_name == 'pull_request'"),
+        mutated('ci.yml', ") || github.event_name == 'merge_group'", ')'),
+        mutated('ci.yml', "github.event_name == 'merge_group' ||", ''),
+        mutated(
+          'ci.yml',
+          '    if: false',
+          "    if: github.event_name == 'merge_group'",
+        ),
+        mutated('ci.yml', "${{ github.event_name == 'pull_request' }}", 'true'),
+        mutated(
+          'ci.yml',
+          '    runs-on: x',
+          '    concurrency:\n      cancel-in-progress: true',
+        ),
+        mutated(
+          'ci.yml',
+          'GROUP_BASE: ${{ github.event.merge_group.base_sha }}',
+          'GROUP_BASE: HEAD^1',
+        ),
+        mutated(
+          'acceptance-launches.yml',
+          ' || github.event.merge_group.base_sha',
+          '',
+        ),
+        mutated(
+          'acceptance-launches.yml',
+          '      - id: select',
+          '      - id: other',
+        ),
+      ],
+      [
+        [],
+        [
+          `${ciFile}: no merge_group trigger for checks_requested, so a merge queue's group runs no CI and ci-gate never reports on it`,
+        ],
+        [
+          `${ciFile}: no merge_group trigger for checks_requested, so a merge queue's group runs no CI and ci-gate never reports on it`,
+        ],
+        [
+          `${ciFile}: ci-gate runs on a same-repository pull request (docs-only false) but is skipped on a merge queue's group`,
+          `${ciFile}: ci-gate runs on a same-repository pull request (docs-only true) but is skipped on a merge queue's group`,
+        ],
+        [
+          `${ciFile}: changes runs on a same-repository pull request (docs-only false) but is skipped on a merge queue's group`,
+          `${ciFile}: changes runs on a same-repository pull request (docs-only true) but is skipped on a merge queue's group`,
+        ],
+        [
+          `${ciFile}: quality runs on a same-repository pull request (docs-only false) but is skipped on a merge queue's group`,
+        ],
+        [
+          `${ciFile}: nightly is skipped on a same-repository pull request (docs-only false) but runs on a merge queue's group`,
+          `${ciFile}: nightly is skipped on a same-repository pull request (docs-only true) but runs on a merge queue's group`,
+        ],
+        [
+          `${ciFile}: the workflow's concurrency cancels a merge queue's group in progress`,
+        ],
+        [
+          `${ciFile}: build's concurrency cancels a merge queue's group in progress`,
+        ],
+        [
+          `${ciFile}: changes's step diff doesn't diff a pull request's or a merge queue's group's own commits (GROUP_BASE)`,
+        ],
+        [
+          ".github/workflows/acceptance-launches.yml: select's step select doesn't diff a pull request's or a merge queue's group's own commits (BASE)",
+        ],
+        [
+          ".github/workflows/acceptance-launches.yml: select's step select doesn't diff a pull request's or a merge queue's group's own commits (BASE)",
+          ".github/workflows/acceptance-launches.yml: select's step select doesn't diff a pull request's or a merge queue's group's own commits (HEAD)",
+        ],
+      ],
+    );
+  });
+
+  it("#4718: the repository's own workflows run the short set on a merge queue's group, and a missing file is no trigger", () => {
+    /** The text of a workflow of the repository. */
+    function workflowText(file: string): string {
+      return readFileSync(
+        path.join(REPOSITORY_ROOT, '.github', 'workflows', file),
+        'utf8',
+      );
+    }
+    deepStrictEqual(
+      [
+        mergeGroupProblems({
+          'ci.yml': workflowText('ci.yml'),
+          'acceptance-launches.yml': workflowText('acceptance-launches.yml'),
+        }),
+        mergeGroupProblems({}).length,
+      ],
+      [[], 4],
     );
   });
 });
