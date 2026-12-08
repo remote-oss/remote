@@ -203,7 +203,12 @@ describe('the failure presenter C8 (card containers-11)', () => {
   it('F-0410 AC-3, AC-7, AC-7b: the dialog’s first button is the Retry, and answering it, by Enter or by click, is a fresh attempt that resolves the reload', async () => {
     const failed = containerSetupFailed();
     const {outcome, calls} = await present(failed, {errors: ['Retry']});
-    const dialog = failureDialogOf(failed, TARGET, template => template, false);
+    const dialog = failureDialogOf(
+      failed,
+      TARGET,
+      template => template,
+      'plain',
+    );
     deepStrictEqual(
       [outcome, calls, [dialog.buttons[0]?.label, dialog.buttons[0]?.action]],
       [
