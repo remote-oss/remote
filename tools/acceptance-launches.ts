@@ -744,9 +744,10 @@ export function withRunTokens<Value>(
 
 /**
  * The harness variables a launch's settings and host setup may name, as `${<name>}`: the download host's bases (a WSL
- * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
+ * distro's too), its port and its certificate file, the pinned OpenSSH client's path, and the client's commit.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_CLIENT_COMMIT',
   'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',

@@ -34,6 +34,8 @@ interface InstallCase {
   outcome: 'connected' | 'dialog' | 'any';
   dialog?: string;
   dialogIncludes?: string[];
+  /** The failure dialog's buttons, in the order the product passes them; unchecked when absent. */
+  buttons?: string[];
   stages?: string[];
   noStages?: string[];
   noRecordText?: string[];
@@ -42,7 +44,10 @@ interface InstallCase {
   noDownloadProgress?: boolean;
   installedIn?: string;
   hostLacks?: string[];
-  leftovers?: string;
+  /** The data folder under whose `bin` the case's failed unpack leaves no stage of its own. */
+  noUnpackStage?: string;
+  /** Whether the case plants, before its connect, a partial install in the form an interrupted unpack leaves: a stage with a truncated server binary and the downloaded archive where the install keeps one. */
+  plantedTruncated?: true;
   requests?: ExpectedRequests;
   licenceDetail?: string;
   noArchiveLeft?: boolean;
@@ -82,6 +87,11 @@ function dialogQuestion(): string | undefined {
   return recordLines('failureDialog').at(0)?.question;
 }
 
+/** The buttons of the window's failure dialog, as the product passed them; none when no dialog was shown. */
+function dialogButtons(): string[] {
+  return recordLines('failureDialog').at(0)?.buttons ?? [];
+}
+
 /** The texts of the window's `progress` lines, in order. */
 function progressTexts(): string[] {
   return recordLines('progress').map(line => line.question);
@@ -116,15 +126,16 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
   }
 
   if (installCase?.outcome === 'dialog') {
-    const {dialog, dialogIncludes} = installCase;
+    const {dialog, dialogIncludes, buttons} = installCase;
     it(`${cite}: the connect ended as the case says`, () => {
       const question = dialogQuestion() ?? '';
       deepStrictEqual(
         [
           dialog ?? question,
           (dialogIncludes ?? []).filter(text => !question.includes(text)),
+          buttons ?? dialogButtons(),
         ],
-        [question, []],
+        [question, [], dialogButtons()],
       );
     });
 
@@ -191,10 +202,9 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
 
   if (
     installCase?.installedIn !== undefined ||
-    installCase?.hostLacks !== undefined ||
-    installCase?.leftovers !== undefined
+    installCase?.hostLacks !== undefined
   ) {
-    const {installedIn, hostLacks, leftovers} = installCase;
+    const {installedIn, hostLacks} = installCase;
     it(`${cite}: the host holds what the case says`, async () => {
       deepStrictEqual(
         [
@@ -204,11 +214,52 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
           await Promise.all(
             (hostLacks ?? []).map(async hostPath => existsOnHost(hostPath)),
           ),
-          leftovers === undefined
-            ? true
-            : (await binEntries(leftovers)).length > 0,
         ],
-        [1, (hostLacks ?? []).map(() => false), true],
+        [1, (hostLacks ?? []).map(() => false)],
+      );
+    });
+  }
+
+  // The deviation of ruling-4828-no-failed-stage: a failed unpack removes the stage it made, so none remains.
+  if (installCase?.noUnpackStage !== undefined) {
+    const {noUnpackStage} = installCase;
+    it(`${cite}: no stage of the failed unpack remains under the data folder (ruling-4828-no-failed-stage)`, async () => {
+      const stages = (await binEntries(noUnpackStage)).filter(name =>
+        /^[0-9a-f]{40}\.stage\.\d+/.test(name),
+      );
+      deepStrictEqual(
+        stages,
+        [],
+        `stages of the failed unpack under ${noUnpackStage}/bin: ${JSON.stringify(stages)}\nthe folder:\n${await folderListing(noUnpackStage)}`,
+      );
+    });
+  }
+
+  // AC-22's Given, planted by the case's setup in the form an interrupted unpack leaves, and its Then's last part:
+  // the truncated binary is not the one that runs.
+  if (installCase?.plantedTruncated === true) {
+    it(`${cite}: the truncated binary the case planted is not the one that runs`, async () => {
+      const commit = runVariable('HARNESS_CLIENT_COMMIT');
+      const dataFolder = '/home/harness/.vscodium-server-insiders';
+      const planted = `${dataFolder}/bin/${commit}.stage.424242/bin/codium-server-insiders`;
+      const launcher = `${dataFolder}/bin/${commit}/bin/codium-server-insiders`;
+      const [plantedHolds = 'no', launcherSize = '0', identical = 'unknown'] = (
+        await onHost(
+          'sh',
+          '-c',
+          [
+            `test -s '${planted}' && echo yes || echo no`,
+            `stat -c %s '${launcher}' 2>/dev/null || echo 0`,
+            `cmp -s '${planted}' '${launcher}' && echo yes || echo no`,
+          ].join('; '),
+        )
+      )
+        .split('\n')
+        .map(line => line.trim());
+      deepStrictEqual(
+        [plantedHolds, Number(launcherSize) > 0, identical],
+        ['yes', true, 'no'],
+        `the planted truncated binary ${planted}: ${plantedHolds}; the launcher ${launcher}: ${launcherSize} bytes, the planted file: ${identical}\nthe folder:\n${await folderListing(dataFolder)}`,
       );
     });
   }
