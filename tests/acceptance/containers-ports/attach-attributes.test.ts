@@ -234,11 +234,14 @@ describe('the port attributes of an attach file act as the configuration’s (ca
         ];
         await showPorts(window);
         await rowsWhen(window, shown => shown.length > 0);
+        // The manual forward answers its box with keys that would close a dialog the declared batch left open.
+        const declaredBatch = await promptsSince(window, mark);
         await forwardByHand(window, 82);
         await rowsWhen(window, shown => shown.length > 1);
         deepStrictEqual(
           [
             attributes,
+            declaredBatch,
             (await localPortOf(window, 81)) >= unprivileged,
             (await localPortOf(window, 82)) >= unprivileged,
             await promptsSince(window, mark),
@@ -246,6 +249,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
           ],
           [
             [{'81': {elevateIfNeeded: true}}, {elevateIfNeeded: true}],
+            NO_PROMPTS,
             true,
             true,
             // The one quick input is the Forward a Port box that the manual forward itself opens.
