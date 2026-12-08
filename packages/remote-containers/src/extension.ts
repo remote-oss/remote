@@ -349,6 +349,7 @@ import {
   offerReopen,
   resetReopenNotification,
 } from './open/reopen-notification.ts';
+import {markdownOfText} from './explorer/markdown-text.ts';
 import {
   clearRecoveryNotice,
   resetRecoveryNotice,
@@ -720,7 +721,10 @@ function treeItemOf(
     item.description = spec.description;
   }
   if (spec.tooltip !== undefined) {
-    item.tooltip = spec.tooltip;
+    item.tooltip =
+      spec.tooltipAsText === true
+        ? new vscode.MarkdownString(markdownOfText(spec.tooltip))
+        : spec.tooltip;
   }
   if (spec.contextValue !== undefined) {
     item.contextValue = spec.contextValue;
