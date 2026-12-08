@@ -14,6 +14,7 @@ import {
 import {type FakeHost, parametersFor, runScript, single} from './fake-host.ts';
 import {installHostHooks} from './bootstrap-script.fixture.ts';
 import {placed} from './cli-stand-in.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The most a script's pipes may stay open after it ended, in milliseconds; the stand-ins sleep for 20 s. */
 const RELEASE_MILLISECONDS = 2000;
@@ -72,47 +73,53 @@ function ended(processId: number): void {
   }
 }
 
-describe('the POSIX start scripts and descriptor 3 (card #3810)', () => {
-  let host: FakeHost;
-  installHostHooks(made => {
-    host = made;
-  });
+describeHostScriptRuns(
+  'the POSIX start scripts and descriptor 3 (card #3810)',
+  () => {
+    let host: FakeHost;
+    installHostHooks(made => {
+      host = made;
+    });
 
-  /** The close time of a start step's run, and whether the process it left is alive after, which the row then ends. */
-  async function released(
-    step: 'start' | 'startCli',
-    parameters: ScriptParameters,
-    environment: Readonly<Record<string, string>>,
-  ): Promise<[boolean, boolean]> {
-    const closed = await closedAfter(
-      host,
-      scriptFor(single(step), 'posixShell', parameters),
-      environment,
-    );
-    const parsed = parseResult(closed.lines);
-    const block = 'block' in parsed ? parsed.block : undefined;
-    const processId = Number(
-      step === 'start' ? block?.serverFacts.pid : block?.cliFacts.pid,
-    );
-    const usable = Number.isInteger(processId) && processId > 0;
-    const remains = usable && alive(processId);
-    if (usable) {
-      ended(processId);
+    /** The close time of a start step's run, and whether the process it left is alive after, which the row then ends. */
+    async function released(
+      step: 'start' | 'startCli',
+      parameters: ScriptParameters,
+      environment: Readonly<Record<string, string>>,
+    ): Promise<[boolean, boolean]> {
+      const closed = await closedAfter(
+        host,
+        scriptFor(single(step), 'posixShell', parameters),
+        environment,
+      );
+      const parsed = parseResult(closed.lines);
+      const block = 'block' in parsed ? parsed.block : undefined;
+      const processId = Number(
+        step === 'start' ? block?.serverFacts.pid : block?.cliFacts.pid,
+      );
+      const usable = Number.isInteger(processId) && processId > 0;
+      const remains = usable && alive(processId);
+      if (usable) {
+        ended(processId);
+      }
+      return [closed.milliseconds < RELEASE_MILLISECONDS, remains];
     }
-    return [closed.milliseconds < RELEASE_MILLISECONDS, remains];
-  }
 
-  it('c3810-server: the server start line leaves the launcher running and every pipe closes within two seconds', async () => {
-    runScript(host, single('install'), parametersFor());
-    deepStrictEqual(await released('start', parametersFor(), {}), [true, true]);
-  }).timeout(LONGEST_MILLISECONDS);
+    it('c3810-server: the server start line leaves the launcher running and every pipe closes within two seconds', async () => {
+      runScript(host, single('install'), parametersFor());
+      deepStrictEqual(await released('start', parametersFor(), {}), [
+        true,
+        true,
+      ]);
+    }).timeout(LONGEST_MILLISECONDS);
 
-  it('c3810-cli: the CLI start line leaves the CLI running and every pipe closes within two seconds', async () => {
-    deepStrictEqual(
-      await released('startCli', placed(host), {
-        VSCODE_CLI_REQUIRE_TOKEN: 'tok-xyz',
-      }),
-      [true, true],
-    );
-  }).timeout(LONGEST_MILLISECONDS);
-});
+    it('c3810-cli: the CLI start line leaves the CLI running and every pipe closes within two seconds', async () => {
+      deepStrictEqual(
+        await released('startCli', placed(host), {
+          VSCODE_CLI_REQUIRE_TOKEN: 'tok-xyz',
+        }),
+        [true, true],
+      );
+    }).timeout(LONGEST_MILLISECONDS);
+  },
+);

@@ -52,6 +52,7 @@
   "setting.CacheVolume.description": "Controls whether a Docker volume should be used to cache the VS Code server and extensions.",
   "setting.CacheVolume.deprecationMessage": "Use 'dev.containers.cacheVolume' instead.",
   "setting.CacheVolume.markdownDeprecationMessage": "Use `#dev.containers.cacheVolume#` instead.",
+  "setting.LogLevel.description": "The log level for the extension.",
   "setting.MountWaylandSocket.description": "Controls whether a Wayland socket, if one exists, should be mounted into the Dev Container.",
   "setting.Defaultextensions.description": "Configures the list of extensions to always install while creating a container.",
   "setting.Defaultextensions.itemError": "Expected format '${publisher}.${name}'. Example: 'vscode.csharp'.",
@@ -95,8 +96,17 @@
     "message": "Get started with containers by running one of the Dev Containers commands. You can open an existing folder in a container.\n[Open Folder in Container](command:remote-containers.openFolder)\nIf you're new to containers and want to try a sample, there are several to choose from.",
     "comment": ["{Locked='](command:remote-containers.openFolder)'}"]
   },
+  "commands.explorerVolumesRefresh.title": "Refresh",
+  "commands.removeVolume.title": "Remove",
   "commands.explorerDetailsRefresh.title": "Refresh",
   "views.detailsContainers.name": "Details (Containers)",
+  "views.devVolumes.name": "Dev Volumes",
+  "viewsWelcome.devVolumes.noDevVolumes": {
+    "message": "If there's a repository you want to work with you can clone that directly in a container volume. [Clone Repository in Container Volume](command:remote-containers.openRepositoryInUniqueVolume)",
+    "comment": [
+      "{Locked='](command:remote-containers.openRepositoryInUniqueVolume)'}"
+    ]
+  },
   "setting.DefaultFeatures.description": "Configures the list of features to always install while creating a container.",
   "setting.Lockfile.description": "Controls whether a devcontainer-lock.json should be written.",
   "setting.RepositoryConfigurationPaths.description": "List of additional paths to search for [repository configurations](https://code.visualstudio.com/docs/devcontainers/create-dev-container#_alternative-repository-configuration-folders).",

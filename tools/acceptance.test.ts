@@ -6,7 +6,12 @@ import {
   throws,
 } from 'node:assert';
 import type {FixtureLicence} from './acceptance-cli-editor.ts';
-import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
+import {
+  changedKeyHostsFile,
+  PASSKEY_VARIANTS,
+  passkeyCopies,
+  WINDOWS_AGENT_PIPE,
+} from './acceptance-keys.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -22,6 +27,10 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 import {resolveCliPathFromVSCodeExecutablePath} from '@vscode/test-electron';
 import {
   acceptanceConfiguration,
@@ -105,7 +114,10 @@ import type {RunCluster} from './acceptance-kubernetes.ts';
 import {runDistros, type RunWslDistros} from './acceptance-wsl.ts';
 import {STOP_PROGRAM} from './acceptance-helper-stop.ts';
 import {acceptanceRunId, devContainerImageOf} from './acceptance-run.ts';
-import {processListingCommand} from './browser-stand-in.ts';
+import {
+  browserOriginsCommand,
+  processListingCommand,
+} from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
@@ -717,6 +729,16 @@ function chosenLabels(
     ? [chosen]
     : chosen.map(launch => launch.label);
 }
+/**
+ * Where a run's editor writes its logs: under its state folder on Linux, and under `logs` of the run's user-data folder
+ * on the other platforms, which ignore `XDG_STATE_HOME`.
+ */
+function editorLogsOf(stateFolder: string): string {
+  return process.platform === 'linux'
+    ? stateFolder
+    : path.join('/run', 'user-data', 'logs');
+}
+
 describe('acceptance', () => {
   let workspace: TemporaryWorkspace;
   let harness: FakeHarness;
@@ -808,9 +830,14 @@ describe('acceptance', () => {
 
   it('writes Host harness with the run key, its own known hosts and no agent', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[0],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[0],
       [
         'Host harness',
         '  HostName 127.0.0.1',
@@ -833,6 +860,8 @@ describe('acceptance', () => {
       '/run',
       '/run/agent.sock',
       ROUTED_ADDRESS,
+      '/run',
+      'linux',
     ).split('\n\n');
     strictEqual(
       blocks.find(block => block.startsWith('Host harness-second\n')),
@@ -892,9 +921,14 @@ describe('acceptance', () => {
 
   it('coverage-13: Host 127.0.0.1 reaches the harness host by the address as typed', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[1],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[1],
       [
         'Host 127.0.0.1',
         '  Port 49153',
@@ -912,9 +946,14 @@ describe('acceptance', () => {
 
   it('F-2601 AC-1: Host refused points at a closed port of the loopback', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[2],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[2],
       [
         'Host refused',
         '  HostName 127.0.0.1',
@@ -930,6 +969,8 @@ describe('acceptance', () => {
       '/run',
       '/run/agent.sock',
       ROUTED_ADDRESS,
+      '/run',
+      'linux',
     ).split('\n\n');
     strictEqual(
       blocks.find(block => block.startsWith('Host blackhole'))?.trimEnd(),
@@ -939,9 +980,14 @@ describe('acceptance', () => {
 
   it('F-2601 AC-3: Host nowhere names a host that never resolves', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[3],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[3],
       ['Host nowhere', '  HostName nowhere.invalid', '  BatchMode yes'].join(
         '\n',
       ),
@@ -950,9 +996,14 @@ describe('acceptance', () => {
 
   it('F-2601 AC-6: Host stranger is the harness host with its own empty known hosts, and asks', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[4],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[4],
       [
         'Host stranger',
         '  HostName 127.0.0.1',
@@ -970,7 +1021,14 @@ describe('acceptance', () => {
   /** The alias blocks of the host's other accounts, after the four failure aliases. */
   function accountBlock(name: string): string {
     return (
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS)
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      )
         .split('\n\n')
         .find(block => block.startsWith(`Host ${name}\n`))
         ?.trimEnd() ?? ''
@@ -1030,7 +1088,7 @@ describe('acceptance', () => {
         '  StrictHostKeyChecking no',
         '  BatchMode yes',
         '  ConnectTimeout 10',
-        '  UserKnownHostsFile /run/known_hosts_changedkey',
+        `  UserKnownHostsFile ${changedKeyHostsFile('/run')}`,
       ].join('\n'),
     );
   });
@@ -1515,6 +1573,7 @@ describe('acceptance', () => {
           '/run/agent.sock',
           ROUTED_ADDRESS,
           '/tmp/control-x',
+          'linux',
         )
           .split('\n\n')
           .find(block => block.startsWith(`Host ${alias}\n`))
@@ -1803,7 +1862,13 @@ describe('acceptance', () => {
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
             client: 'vscodium',
           },
-          ...['wsl-linux', 'wsl-linux-web', 'wsl', 'wsl-absent'].map(wslOnly),
+          ...[
+            'wsl-linux',
+            'wsl-linux-web',
+            'wsl',
+            'wsl-absent',
+            'wsl-nodistro',
+          ].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),
@@ -2107,6 +2172,41 @@ describe('acceptance', () => {
       );
     });
 
+    it('#4465: a run of hostless launches alone makes no docker call, starts no download host and waits for no host, and its variables name its launches in place of a host', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'wsl-absent',
+        'wsl-nodistro',
+      ]);
+      deepStrictEqual(
+        [
+          harness.calls.filter(
+            call =>
+              call.startsWith('docker ') ||
+              call.startsWith('ssh ') ||
+              call === 'downloads started',
+          ),
+          harness.variables?.HARNESS_HOSTLESS,
+          harness.variables?.HARNESS_CONTAINER,
+        ],
+        [[], 'wsl-absent,wsl-nodistro', undefined],
+      );
+    });
+
+    it('#4465: a run that mixes a hostless launch with another builds and waits for the host as before, and names no hostless run', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'wsl-absent',
+        'local',
+      ]);
+      deepStrictEqual(
+        [
+          harness.calls.some(call => call.startsWith('docker build ')),
+          harness.calls.some(call => call.startsWith('ssh ')),
+          harness.variables?.HARNESS_HOSTLESS,
+        ],
+        [true, true, undefined],
+      );
+    });
+
     it('#2600: a run whose chosen launches ask for no pinned OpenSSH client builds none and passes no HARNESS_SSH_CLIENT', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['ssh-core']);
       deepStrictEqual(
@@ -2407,15 +2507,33 @@ describe('acceptance', () => {
           stderr: '',
         },
       );
+      const origins = browserOriginsCommand(process.platform, ['4242 chrome']);
+      harness.answers.set(
+        `${origins.program} ${origins.programArguments[0] ?? ''}`,
+        {
+          status: 0,
+          stdout:
+            process.platform === 'win32'
+              ? '4242\t4100\texplorer\t2026-12-05T13:45:19.0000000Z\tchrome https://x.test/a?code=1\n'
+              : '4242 4100 Sat Dec  5 13:45:19 2026 chrome https://x.test/a?code=1\n',
+          stderr: '',
+        },
+      );
       const {result, lines} = await withErrorLines(() =>
         runAcceptance(workspace.root, harness),
       );
       deepStrictEqual(
-        [result, lines.filter(line => line.includes('real browser'))],
+        [
+          result,
+          lines.filter(
+            line => line.includes('real browser') || line.includes('came from'),
+          ),
+        ],
         [
           1,
           [
             'acceptance: a real browser started during the run, so a link reached it past the recording one: 4242 chrome',
+            `acceptance: where they came from (process, parent, start, program, hosts):\n${process.platform === 'win32' ? '4242 parent 4100 explorer 2026-12-05T13:45:19.0000000Z' : '4242 parent 4100 Sat Dec  5 13:45:19 2026'} program chrome address https://x.test`,
           ],
         ],
       );
@@ -2882,10 +3000,21 @@ describe('acceptance', () => {
   });
 
   describe('runLaunches', () => {
+    /** What the platform of the client adds to a launch's settings: the recording browser, and on Windows the silenced warning about its bundled ssh. */
+    const CLIENT_SETTINGS: Record<string, unknown> =
+      process.platform === 'linux'
+        ? {}
+        : {
+            [BROWSER_SETTING]: BROWSER_NAME,
+            ...(process.platform === 'win32'
+              ? {'remote.SSH.suppressWindowsSshWarning': true}
+              : {}),
+          };
     const BASE = {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
       'terminal.integrated.gpuAcceleration': 'off',
+      ...CLIENT_SETTINGS,
     };
     const TERMINAL: Launch = {
       label: 'terminal',
@@ -3844,9 +3973,9 @@ describe('acceptance', () => {
         [
           '1.139.1',
           [
-            '--user-data-dir=/run/user-data',
-            '--shared-data-dir=/run/shared-data',
-            '--extensions-dir=/run/extensions',
+            `--user-data-dir=${path.join('/run', 'user-data')}`,
+            `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+            `--extensions-dir=${path.join('/run', 'extensions')}`,
             '--enable-proposed-api=remote-oss.remote-ssh',
             '--enable-proposed-api=remote-oss.acceptance-window-agent',
             '--disable-workspace-trust',
@@ -3871,7 +4000,10 @@ describe('acceptance', () => {
       ).env;
       deepStrictEqual(
         [XDG_STATE_HOME, HARNESS_EDITOR_LOGS],
-        ['/run/runner/state', '/run/runner/state'],
+        [
+          path.join('/run', 'runner', 'state'),
+          editorLogsOf(path.join('/run', 'runner', 'state')),
+        ],
       );
     });
 
@@ -3879,7 +4011,7 @@ describe('acceptance', () => {
       strictEqual(
         acceptanceConfiguration('/repo', {HARNESS_RUN_FOLDER: '/run'}).env
           .HARNESS_USER_DATA,
-        '/run/user-data',
+        path.join('/run', 'user-data'),
       );
     });
   });
@@ -4230,6 +4362,13 @@ describe('acceptance', () => {
       strictEqual(harness.calls.includes('downloads stopped'), true);
     });
 
+    /** Whether `socket` is where the client's run agent listens: the agent service's pipe on Windows, `agent.sock` elsewhere. */
+    function isAgentSocket(socket: string | undefined): boolean {
+      return process.platform === 'win32'
+        ? socket === WINDOWS_AGENT_PIPE
+        : path.basename(socket ?? '') === 'agent.sock';
+    }
+
     it("tooling-29: the VSCodium run gives the host the further keys and the authority, and starts the run's agent", async () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       const containerRun =
@@ -4240,7 +4379,8 @@ describe('acceptance', () => {
           containerRun.includes('CA_PUBLIC_KEY='),
           harness.calls.some(
             call =>
-              call.startsWith('agent started ') && call.endsWith('/agent.sock'),
+              call.startsWith('agent started ') &&
+              isAgentSocket(call.slice('agent started '.length)),
           ),
         ],
         [true, true, true],
@@ -4251,10 +4391,11 @@ describe('acceptance', () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
-          harness.variables?.SSH_AUTH_SOCK?.endsWith('/agent.sock'),
+          isAgentSocket(harness.variables?.SSH_AUTH_SOCK),
           harness.variables?.HARNESS_AGENT_SOCKET ===
             harness.variables?.SSH_AUTH_SOCK,
-          harness.variables?.HARNESS_PASSPHRASE_FILE?.endsWith('/passphrase'),
+          path.basename(harness.variables?.HARNESS_PASSPHRASE_FILE ?? '') ===
+            'passphrase',
         ],
         [true, true, true],
       );
@@ -4383,21 +4524,27 @@ describe('acceptance', () => {
         [
           windows.length > 0,
           windows.filter(launch => {
-            const settings = settingsOfLaunch(launch);
+            const settings = settingsOfLaunch(launch, 'linux');
             return settings['extensions.autoCheckUpdates'] !== false;
           }),
-          settingsOfLaunch({
-            kind: 'plain',
-            label: 'own',
-            suite: 'own',
-            settings: {'extensions.autoCheckUpdates': true},
-          })['extensions.autoCheckUpdates'],
-          settingsOfLaunch({
-            kind: 'plain',
-            label: 'genuine-own',
-            suite: 'own',
-            client: 'vscode',
-          }),
+          settingsOfLaunch(
+            {
+              kind: 'plain',
+              label: 'own',
+              suite: 'own',
+              settings: {'extensions.autoCheckUpdates': true},
+            },
+            'linux',
+          )['extensions.autoCheckUpdates'],
+          settingsOfLaunch(
+            {
+              kind: 'plain',
+              label: 'genuine-own',
+              suite: 'own',
+              client: 'vscode',
+            },
+            'linux',
+          ),
         ],
         [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
       );
@@ -4414,7 +4561,14 @@ describe('acceptance', () => {
               .map(call => call.split(' ')[0]),
           ),
         ],
-        [path.join('bin', 'codium-insiders')],
+        [
+          path.join(
+            'bin',
+            process.platform === 'win32'
+              ? 'codium-insiders.cmd'
+              : 'codium-insiders',
+          ),
+        ],
       );
     });
 
@@ -4752,9 +4906,9 @@ describe('acceptance', () => {
         [
           [
             path.join('/run', LAUNCH.label, 'state'),
-            path.join('/run', LAUNCH.label, 'state'),
+            editorLogsOf(path.join('/run', LAUNCH.label, 'state')),
           ],
-          ['/run/xdg/state', '/run/xdg/state'],
+          ['/run/xdg/state', editorLogsOf('/run/xdg/state')],
         ],
       );
     });
@@ -4807,7 +4961,9 @@ describe('acceptance', () => {
           ),
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
-          HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          HARNESS_EDITOR_LOGS: editorLogsOf(
+            path.join('/run', 'extra', 'state'),
+          ),
           PATH: path.join('/run', 'browser-bin'),
         },
       );
@@ -4902,7 +5058,10 @@ describe('acceptance', () => {
     it("tooling-70: the run's own ssh_config is ssh_config, and another base's sits beside it", () => {
       deepStrictEqual(
         [sshConfigOf('/run'), sshConfigOf('/run', 'ubuntu-26.04')],
-        ['/run/ssh_config', '/run/ssh_config-ubuntu-26.04'],
+        [
+          path.join('/run', 'ssh_config'),
+          path.join('/run', 'ssh_config-ubuntu-26.04'),
+        ],
       );
     });
 

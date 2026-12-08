@@ -21,10 +21,11 @@ import {
   primaryButtonOf,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {editorFolderOf, folderHashOf} from '../windows/editor-folder.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -133,7 +134,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
           option: labels['gate.option'],
           base: labels['gate.base'],
           built: await docker('exec', containerId, 'cat', '/built'),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
         },
         {
           containerCount: 1,
@@ -141,7 +142,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
           option: 'two',
           base: 'one',
           built: 'built',
-          title: '[gate-dockerfile [Dev Container: Gate Two]]',
+          title: `[gate-dockerfile [Dev Container: Gate Two${engineSuffix()}]]`,
         },
       );
       await closeWindow(name);

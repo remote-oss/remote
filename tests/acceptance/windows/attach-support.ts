@@ -10,19 +10,25 @@ import {dockerWrapper} from './dev-containers-view.ts';
 import {
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   runLabelArguments,
   startInWindow,
   variable,
   waitFor,
   closeWindow,
   inWindow,
+  messagesSince,
   openWindowNames,
+  recordLines,
+  windowEvents,
+  windowNames,
   windowState,
 } from './harness.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
   pageAddresses,
+  pageTitles,
   quickPickRows,
   rememberPage,
   rememberPageAt,
@@ -162,24 +168,16 @@ export function attachedWindow(
   return attachedAfter(() => pickedContainer(`/${name}`), known);
 }
 
-/** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
-export async function attachedAfter(
-  attach: () => Promise<void>,
-  before: readonly string[] = openWindowNames(),
-): Promise<string> {
-  const mark = containersLog().length;
-  const pagesBefore = await pageAddresses();
-  await attach();
-  await waitFor(
-    'a new window',
-    () =>
-      Promise.resolve(openWindowNames().some(each => !before.includes(each))),
-    120_000,
-  );
-  const [attached = ''] = openWindowNames().filter(
-    each => !before.includes(each),
-  );
-  // The window's remote name is known when it opens; its connection is made when the log says how long it took.
+/**
+ * Waits until the attached window `attached` is connected. The window's remote name is known when it opens; its
+ * connection is made when the log says how long it took, after `mark` lines of the containers log. A row that reads or
+ * closes the window before then reads a window that has not applied the attach files, or closes it mid-attach. A window
+ * that reloads has its reconnect after the reload: take `mark` before the reload.
+ */
+export async function connectedWindow(
+  attached: string,
+  mark: number,
+): Promise<void> {
   try {
     await waitFor(
       'the new window to connect as an attached container',
@@ -196,6 +194,58 @@ export async function attachedAfter(
       {cause: caught},
     );
   }
+}
+
+/**
+ * What the attach that opened no window left to read, for the failure to name: the windows open before it, the pages
+ * now and before, what the windows told the user, the picker's rows, the Dev Containers log, and each window's
+ * activations and deactivations (a name whose activations do not outnumber its deactivations is not open).
+ */
+async function missingWindowFacts(
+  before: readonly string[],
+  pagesBefore: number,
+  recorded: number,
+  mark: number,
+): Promise<string> {
+  function counted(name: string, event: string): number {
+    return windowEvents(name).filter(each => each.event === event).length;
+  }
+  return [
+    `the windows open before ${JSON.stringify(before)}`,
+    `the pages now ${JSON.stringify(await pageTitles().catch((caught: unknown) => [`unreadable: ${String(caught)}`]))}, ${String(pagesBefore)} before`,
+    `what the windows told the user since the attach ${JSON.stringify(messagesSince(recorded))}`,
+    `the rows of local's quick pick now ${JSON.stringify((await quickPickRows('local').catch(() => [])).map(each => each.label))}`,
+    `the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
+    `every window seen, with its activations and deactivations ${JSON.stringify(windowNames().map(each => [each, counted(each, 'activated'), counted(each, 'deactivated')]))}`,
+  ].join('; ');
+}
+
+/** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
+export async function attachedAfter(
+  attach: () => Promise<void>,
+  before: readonly string[] = openWindowNames(),
+): Promise<string> {
+  const mark = containersLog().length;
+  const recorded = recordLines().length;
+  const pagesBefore = await pageAddresses();
+  await attach();
+  try {
+    await waitFor(
+      'a new window',
+      () =>
+        Promise.resolve(openWindowNames().some(each => !before.includes(each))),
+      120_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; ${await missingWindowFacts(before, pagesBefore.length, recorded, mark).catch((reading: unknown) => `its facts could not be read: ${String(reading)}`)}`,
+      {cause: caught},
+    );
+  }
+  const [attached = ''] = openWindowNames().filter(
+    each => !before.includes(each),
+  );
+  await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is
   // the one the list did not hold before, and the row remembers it by its address.
