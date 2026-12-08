@@ -1,6 +1,8 @@
 /**
- * @fileoverview "Dev Containers: Install Docker" in a window on an SSH host (card containers-201, F-0203 AC-27): the
- * host is a Linux one, so the command opens Docker's install page on the client and nothing else.
+ * @fileoverview "Dev Containers: Install Docker" in a window on an SSH host (card containers-201, F-0203 AC-27): given
+ * a Linux client, the command opens Docker's install page and nothing else. The extension runs on the client's side, so
+ * the platform that decides is the client's: on a Windows client the command runs as it does in a local window (F-0203
+ * 6.3, and its reinstall question when the Docker CLI resolves), and the row does not run there.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -30,7 +32,13 @@ const EXTERNAL_SITE = `Do you want ${editorProduct().nameLong} to open the exter
 describe('Install Docker in a window on an SSH host (card containers-201)', function () {
   this.timeout(600_000);
 
-  it('F-0203 AC-27 (c201-ssh-window): in a window on a Linux SSH host the command opens Docker’s install page once and nothing else, and the window stays on its host', async () => {
+  before(function () {
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
+  });
+
+  it('F-0203 AC-27 (c201-ssh-window): on a Linux client, in a window on a Linux SSH host the command opens Docker’s install page once and nothing else, and the window stays on its host', async () => {
     installBrowser();
     await openWindow('harness', 'c201-ssh-window');
     try {

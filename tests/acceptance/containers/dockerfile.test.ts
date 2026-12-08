@@ -25,7 +25,11 @@ import {
 } from '../windows/renderer.ts';
 import {editorFolderOf, folderHashOf} from '../windows/editor-folder.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
+import {
+  coreButtons,
+  engineSuffix,
+  userIdSyncs,
+} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -90,12 +94,26 @@ async function linesIn(containerId: string, file: string): Promise<number> {
   }
 }
 
+/** Whether the folder's `-uid` sync image of a non-root container user exists. */
+async function syncMade(folder: string): Promise<boolean> {
+  try {
+    await docker('image', 'inspect', `${builtTag(folder)}-uid`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Removes the containers of `folder` and the images a row made. */
 async function cleanUp(folder: string): Promise<void> {
   await removeContainers(folder);
-  await execFileAsync('docker', ['image', 'rm', '-f', builtTag(folder)]).catch(
-    () => undefined,
-  );
+  await execFileAsync('docker', [
+    'image',
+    'rm',
+    '-f',
+    builtTag(folder),
+    `${builtTag(folder)}-uid`,
+  ]).catch(() => undefined);
 }
 
 describe('Dev Containers: the Dockerfile path and the lifecycle (card containers-15)', function () {
@@ -180,6 +198,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
             '{{.Config.Image}}',
             containerId,
           ),
+          user: await docker('inspect', '-f', '{{.Config.User}}', containerId),
           alpine: await docker(
             'image',
             'inspect',
@@ -187,8 +206,9 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
             '-f',
             '{{.Id}}',
           ).catch(() => 'none'),
+          sync: await syncMade(folder),
         },
-        {image: builtTag(folder), alpine: noted},
+        {image: builtTag(folder), user: '', alpine: noted, sync: false},
       );
       await closeWindow(name);
     } finally {
@@ -196,6 +216,40 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
       if (noted !== 'none') {
         await execFileAsync('docker', ['tag', noted, 'alpine:3.22']);
       }
+      await execFileAsync('docker', ['image', 'rm', '-f', 'gate-base:2']).catch(
+        () => undefined,
+      );
+    }
+  });
+
+  it('F-0412 AC-43 (gate-row-2b-user): an image beside a Dockerfile build whose last user is not root runs the built tag’s -uid image where the CLI syncs the account to the host’s ids, and the built tag itself where it does not', async () => {
+    await buildBase();
+    const folder = devContainerFolder(
+      'gate-both-user',
+      buildConfiguration('Gate Both User', {image: 'alpine:3.22'}),
+    );
+    try {
+      writeDockerfile(folder, 'FROM gate-base:2\nUSER node\n');
+      const name = await openFolderWindow(folder);
+      await reopenInContainer(name);
+      const [containerId = ''] = await devContainersOf(folder);
+      deepStrictEqual(
+        {
+          image: await docker(
+            'inspect',
+            '-f',
+            '{{.Config.Image}}',
+            containerId,
+          ),
+          sync: await syncMade(folder),
+        },
+        userIdSyncs()
+          ? {image: `${builtTag(folder)}-uid`, sync: true}
+          : {image: builtTag(folder), sync: false},
+      );
+      await closeWindow(name);
+    } finally {
+      await cleanUp(folder);
       await execFileAsync('docker', ['image', 'rm', '-f', 'gate-base:2']).catch(
         () => undefined,
       );
@@ -274,7 +328,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
         imageMade,
       },
       {
-        detail: `"${path.join(folder, '.devcontainer', 'Missing')}" does not exist.`,
+        detail: `"${path.join(editorFolderOf(folder), '.devcontainer', 'Missing')}" does not exist.`,
         dialogGone: true,
         remoteName: null,
         activeTab: null,

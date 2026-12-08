@@ -67,11 +67,9 @@ export async function startBootstrapRelay(
   }
   const started = await dependencies.startRelayHost({
     engine,
-    channel,
     containerId: bootstrap,
     remoteUser: 'root',
     nodePath: node,
-    dataFolder: RELAY_FOLDER,
     kinds: [dependencies.kind, dependencies.agent.kind],
     cancellation,
   });
