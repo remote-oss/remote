@@ -15,7 +15,7 @@ import type {
   WslProcess,
   WslProcessSpawner,
 } from '../../../packages/lib-wsl/src/process-port.ts';
-import {localSpawner} from '../../../packages/remote-wsl/src/process/local-process.ts';
+import {localSpawner} from '../../../packages/lib-wsl/src/local-process.ts';
 import {
   inDistro,
   installedDistro,
@@ -69,6 +69,10 @@ describe('the host channel over real WSL meets the shared contract (card #3312)'
     scriptFailures: [],
     copyFailures: [],
     reachesClientFiles: false,
+    missingFolder: {
+      kind: 'notApplicable',
+      reason: 'this suite runs the rule cases only',
+    },
     stage: (scenario: ContractScenario): Promise<StagedChannel> => {
       readout(distro, `staging ${scenario.kind}`);
       largestWriteSeen = 0;

@@ -14,7 +14,6 @@ import type {SessionCheck, SharedRecord} from 'lib-ssh';
 import {
   type CliControl,
   insideSessionLine,
-  type Plan,
   type ProbedHost,
   type StartedServer,
   type TransferPhase,
@@ -61,6 +60,8 @@ export type PhaseEvent =
   | {kind: 'opened'}
   | {kind: 'runningPreconnectScript'}
   | {kind: 'waitingForOtherWindow'}
+  /** The host's lock is held by another connect: `retry` is the attempts that found it held. */
+  | {kind: 'waitingForHostLock'; retry: number}
   | {kind: 'downloading'}
   | {kind: 'downloadingLocally'}
   | {kind: 'copyingWithScp'}
@@ -78,8 +79,8 @@ export interface ConnectOptions {
    * whose record holds it. Nothing before it means the host was reached.
    */
   onHostReported?: () => void;
-  /** Called once the plan of the install is made, with its kind: the CLI path (`cli`), a download, or a reuse. */
-  onPlanned?: (kind: Plan['kind']) => void;
+  /** Called once the window's local port to the host's program is open, on the CLI path, before the server is served. */
+  onWindowPortOpen?: () => void;
   /** The value of `remote.SSH.maxReconnectionAttempts`, as the user wrote it. */
   maximumReconnectionAttempts: unknown;
   /** How long the pre-connection script may take, with its question to the user. */
@@ -203,8 +204,10 @@ type Purpose = 'window' | 'control';
 /** What a connect has made so far, to give back when it fails; the tunnel is last, and it is the window's to close. */
 interface Held {
   lease?: ConnectionLease | undefined;
-  /** The alias's client install lock, from the start of the window's setup until its install phase is over. */
+  /** The alias's client install lock, from the open of the window's connection until its install phase is over. */
   clientLock?: ClientLockHold | undefined;
+  /** Whether an attempt of this connect took the client lock over, which every later attempt of it carries on. */
+  tookOver?: boolean | undefined;
 }
 
 /** The text of anything a step throws. */
@@ -441,19 +444,6 @@ async function runSteps(
     }
     waits = located.value;
   }
-  if (purpose === 'window') {
-    const clientLock = await steps.holdClientLock(
-      input,
-      () => {
-        options.onPhase({kind: 'waitingForOtherWindow'});
-      },
-      cancellation,
-    );
-    if (clientLock.kind === 'failed') {
-      return failure(clientLock.failure);
-    }
-    held.clientLock = clientLock.value;
-  }
   /**
    * Opens the connection and probes the host with `attemptTerms`: the step failure to return, a failed connect already
    * given back, or the lease and the host.
@@ -473,7 +463,7 @@ async function runSteps(
     if (connection.kind === 'failed') {
       return {failed: connection.failure};
     }
-    const opened = connection.value;
+    let opened = connection.value;
     held.lease = opened;
     options.onHostReported?.();
     if (opened.storedRecord === undefined) {
@@ -481,9 +471,50 @@ async function runSteps(
       // the title alone. A reuse stays quiet, so that a reload of a connected window shows no progress.
       options.onPhase({kind: 'opened'});
     }
+    const waitsOfLease = waits === undefined;
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
+    }
+    // The lock is taken once the connection is open, so that a window joining another's login answers its question
+    // through the connection server; it still covers the probe, the CLI's take-up and the install.
+    if (purpose === 'window') {
+      const clientLock = await steps.holdClientLock(
+        input,
+        () => {
+          options.onPhase({kind: 'waitingForOtherWindow'});
+        },
+        cancellation,
+      );
+      if (clientLock.kind === 'failed') {
+        return {ended: failure(clientLock.failure)};
+      }
+      held.clientLock = clientLock.value;
+      // A retry finds the lock free and takes it with no takeover of its own, but it leases the alias's helper no more
+      // than the first attempt did: the other window's install is still running behind it.
+      held.tookOver = held.tookOver === true || clientLock.value.takenOver;
+      if (held.tookOver) {
+        const own = await steps.openOwnConnection(
+          input,
+          attemptTerms,
+          cancellation,
+        );
+        if (own !== undefined) {
+          opened.release();
+          held.lease = undefined;
+          if (own.kind === 'failed') {
+            return {failed: own.failure};
+          }
+          options.logger.info(
+            'the client lock was taken over: this connect uses a connection of its own',
+          );
+          opened = own.value;
+          held.lease = opened;
+          if (waitsOfLease && opened.waits !== undefined) {
+            waits = opened.waits;
+          }
+        }
+      }
     }
     const dropped = cancelled();
     if (dropped !== undefined) {
@@ -516,6 +547,9 @@ async function runSteps(
     // choice is tried at once and kept nowhere.
     held.lease?.release();
     held.lease = undefined;
+    // The first attempt's client lock goes with its lease: the retry takes the lock again, and would wait on this
+    // window's own file while it stayed held.
+    installed();
     const picked = await steps.pickAfterBrokenPipe(input, cancellation);
     const stopped = cancelled();
     if (stopped !== undefined) {
@@ -748,7 +782,6 @@ async function runSteps(
   if ('failure' in planned) {
     return failure(ofPlan(planned.failure));
   }
-  options.onPlanned?.(planned.plan.kind);
   const gate = await steps.gate(input, cancellation);
   const stopped = cancelled();
   if (stopped !== undefined) {
@@ -799,6 +832,9 @@ async function runSteps(
       serve: options.serve,
       useExecServer: options.useExecServer,
       failedOf: detail => failedWith(detail, contextOf(input, options, detail)),
+      onWindowPortOpen: () => {
+        options.onWindowPortOpen?.();
+      },
       onServerPhase: options.onPhase,
       takeUpMilliseconds: options.cliTakeUpMilliseconds,
       cancellation,

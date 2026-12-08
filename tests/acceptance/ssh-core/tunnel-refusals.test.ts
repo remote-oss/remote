@@ -207,8 +207,8 @@ describe('the tunnel of a window that its host or its configuration refuses (car
     const exhausted =
       'Could not establish connection to "fwd-clearall": Error establishing tunnel (Max wait time exhausted).';
     deepStrictEqual(seen, [
-      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH: fwd-clearall'],
-      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH: fwd-clearall'],
+      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH'],
+      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH'],
     ]);
   });
 
@@ -228,7 +228,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
       await keepingSettings(async () => {
         const failed = await failing(
           'c79-bind-wait',
-          'harness',
+          'fwd-bind-wait',
           settings,
           25_000,
         );
@@ -249,10 +249,10 @@ describe('the tunnel of a window that its host or its configuration refuses (car
       });
     }
     const exhausted =
-      'Could not establish connection to "harness": Error establishing tunnel (Max wait time exhausted).';
+      'Could not establish connection to "fwd-bind-wait": Error establishing tunnel (Max wait time exhausted).';
     deepStrictEqual(seen, [
-      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH: harness'],
-      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH: harness'],
+      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH'],
+      [true, 10, exhausted, BUTTONS, 'Disconnected from SSH'],
     ]);
   });
 
@@ -394,7 +394,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
       deepStrictEqual(result, {
         dialogs: ['Could not establish connection to "noforward".'],
         notices: 0,
-        indicator: 'Disconnected from SSH: noforward',
+        indicator: 'Disconnected from SSH',
         atTheBound: 10,
       });
     });
@@ -429,7 +429,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
     });
   });
 
-  it('F-2104 AC-25 (c79-exit-busy): with ExitOnForwardFailure and a LocalForward busy on both loopbacks the dialog comes within a second of the start, with no reason', async () => {
+  it('F-2104 AC-25, F-2507 AC-26 (c79-exit-busy): with ExitOnForwardFailure and a LocalForward busy on both loopbacks the dialog comes within a second of the start, with no reason', async () => {
     await keepingSettings(async () => {
       await withPortHeld([13020], ['127.0.0.1', '::1'], async () => {
         const failed = await failing(
@@ -483,8 +483,8 @@ describe('the tunnel of a window that its host or its configuration refuses (car
       });
     }
     deepStrictEqual(seen, [
-      ['fwd-busy-exit', true, 'Disconnected from SSH: fwd-busy-exit'],
-      ['fwd-dynamic-exit', true, 'Disconnected from SSH: fwd-dynamic-exit'],
+      ['fwd-busy-exit', true, 'Disconnected from SSH'],
+      ['fwd-dynamic-exit', true, 'Disconnected from SSH'],
     ]);
   });
 
@@ -610,7 +610,7 @@ describe('the tunnel of a window that its host or its configuration refuses (car
           [
             'Could not establish connection to "fwd-busy-exit".',
             BUTTONS,
-            // c79-exit-busy-second connected fwd-busy-exit's server, so core holds its label from then on.
+            // c79-exit-busy-one connected fwd-busy-exit, so core holds its label from then on.
             'Disconnected from SSH: fwd-busy-exit',
           ],
         );
@@ -627,8 +627,8 @@ describe('the tunnel of a window that its host or its configuration refuses (car
       await keepingSettings(async () => {
         const failed = await failing(
           'c79-bind-host',
-          'harness',
-          {...settings, 'remote.SSH.bindHost': {harness: address}},
+          'fwd-bind-host',
+          {...settings, 'remote.SSH.bindHost': {'fwd-bind-host': address}},
           25_000,
         );
         seen.push([
@@ -640,10 +640,10 @@ describe('the tunnel of a window that its host or its configuration refuses (car
     }
     // Both paths fail the connect at once (ruling-1985-forwarding-fails); nothing at the bind address is a connect failed, not a prohibited forward, so the reason is the connection closed.
     const closed =
-      'Could not establish connection to "harness": Connection closed.';
+      'Could not establish connection to "fwd-bind-host": Connection closed.';
     deepStrictEqual(seen, [
-      ['Disconnected from SSH: harness', closed, true],
-      ['Disconnected from SSH: harness', closed, true],
+      ['Disconnected from SSH', closed, true],
+      ['Disconnected from SSH', closed, true],
     ]);
   });
 

@@ -5,8 +5,6 @@
 #   APT_SOURCES  the apt folder it reads (/etc/apt on a machine)
 #   OS_RELEASE   the file that names the release (/etc/os-release on a machine)
 #   LOGS         the folder where the logs of the calls and the sources folder go
-# and, when a job's cache keeps the packages' .deb files,
-#   APT_PACKAGE_FILES  the cache's folder of them
 # and then calls `isolated_sources` and `apt_install <package>...`.
 
 # How long one apt-get call may run (the rows of the scripts' tests lower both limits): the five minutes it may wait for the dpkg lock, and two more for its work.
@@ -28,9 +26,6 @@ APT_CALL_ENDED=0
 APT_MIRROR_LISTS=()
 # The options that point every apt call at the sources `isolated_sources` gathers.
 APT_SOURCE_OPTIONS=()
-APT_PACKAGE_FILES=${APT_PACKAGE_FILES:-}
-# The options that keep the .deb files an install fetches in APT_PACKAGE_FILES, for the job's cache to save.
-APT_FILE_OPTIONS=()
 
 # Runs one call as root, apt-get or dpkg, its output kept in a log of its own, $LOGS/apt-<n>.log (pipefail gives the
 # pipe the call's own status). A call that hasn't returned after APT_CALL_SECONDS, or when the step's budget runs out,
@@ -69,40 +64,7 @@ root_call() {
 # the same mirror: apt's own retries try a file on that mirror first, so a mirror that stalled cost each file four
 # timeouts before the next mirror (#3970). A source with a single address leaves its retries to the step's attempts.
 apt_call() {
-  root_call apt-get "$1" -o DPkg::Lock::Timeout=300 -o Acquire::Retries=0 -o "Acquire::http::Timeout=$APT_STALL_SECONDS" -o "Acquire::https::Timeout=$APT_STALL_SECONDS" -o Dpkg::Use-Pty=0 "${APT_SOURCE_OPTIONS[@]}" "${APT_FILE_OPTIONS[@]}" "${@:2}"
-}
-
-# Installs the packages named from the .deb files of APT_PACKAGE_FILES, which the job's cache restored, with no update
-# and no fetch: apt reads no source, an empty folder of its own, so it takes each package and each dependency the
-# machine lacks from those files, even when the image keeps lists that name a later version. False when the folder
-# holds none, or when apt refuses them (a package or a dependency that no file holds); the packages are then fetched.
-kept_install() {
-  local files=() none=$LOGS/$APT_TOOL-no-sources
-  [ -n "$APT_PACKAGE_FILES" ] || return 1
-  shopt -s nullglob
-  files=("$APT_PACKAGE_FILES"/*.deb)
-  shopt -u nullglob
-  [ "${#files[@]}" -gt 0 ] || return 1
-  mkdir -p "$none"
-  if apt_call install -o "Dir::Etc::sourcelist=$none/sources.list" -o "Dir::Etc::sourceparts=$none" -y "$@" "${files[@]}"; then
-    echo "$APT_TOOL: installed $* from the ${#files[@]} files of the cache in $((SECONDS - APT_STARTED)) s"
-    return 0
-  fi
-  echo "$APT_TOOL: the cache's files did not install $*, so they are fetched" >&2
-  return 1
-}
-
-# Points the install at APT_PACKAGE_FILES, so that the .deb files it fetches stay there, and after the install gives
-# them to the job's user without apt's lock and partial folder, so that the job's cache can save them.
-keep_fetched_files() {
-  [ -n "$APT_PACKAGE_FILES" ] || return 0
-  if [ "$1" = before ]; then
-    mkdir -p "$APT_PACKAGE_FILES/partial"
-    APT_FILE_OPTIONS=(-o "Dir::Cache::Archives=$APT_PACKAGE_FILES/" -o APT::Keep-Downloaded-Packages=true)
-  else
-    sudo rm -rf "$APT_PACKAGE_FILES/partial" "$APT_PACKAGE_FILES/lock"
-    sudo chown -R "$(id -u):$(id -g)" "$APT_PACKAGE_FILES"
-  fi
+  root_call apt-get "$1" -o DPkg::Lock::Timeout=300 -o Acquire::Retries=0 -o "Acquire::http::Timeout=$APT_STALL_SECONDS" -o "Acquire::https::Timeout=$APT_STALL_SECONDS" -o Dpkg::Use-Pty=0 "${APT_SOURCE_OPTIONS[@]}" "${@:2}"
 }
 
 # Installs the packages named, updating the lists first. A fresh hosted runner's unattended-upgrades holds the dpkg lock
@@ -113,22 +75,18 @@ keep_fetched_files() {
 # call ended while dpkg was unpacking leaves dpkg interrupted, and apt-get refuses to install until it is configured, so
 # a later attempt starts with `dpkg --configure -a` when an earlier call was ended. The step stops, named, when its
 # budget is used. When every attempt fails, the packages' candidates and the sources are printed, so the failure names
-# which it was. With APT_PACKAGE_FILES, the files the job's cache restored are installed first (`kept_install`), and the
-# packages are fetched only when they don't install, into that folder.
+# which it was.
 apt_install() {
   local attempt attempts=$((${#APT_PAUSES[@]} + 1)) pause first call stops=()
   APT_STARTED=$SECONDS
-  ! kept_install "$@" || return 0
-  keep_fetched_files before
   for ((attempt = 1; attempt <= attempts; attempt++)); do
-    if [ "$APT_ENDED" = 1 ]; then
+    if [ "$attempt" -gt 1 ] && [ "$APT_ENDED" = 1 ]; then
       root_call dpkg --configure -a || true
     fi
     print_mirror_order "$attempt"
     first=$((APT_CALLS + 1))
     if apt_call update && apt_call install -y "$@"; then
       echo "$APT_TOOL: installed $* in $((SECONDS - APT_STARTED)) s"
-      keep_fetched_files after
       return 0
     fi
     echo "$APT_TOOL: installing $* failed (attempt $attempt of $attempts)" >&2

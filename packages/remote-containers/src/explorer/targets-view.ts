@@ -4,7 +4,7 @@
  * on Refresh, replaces the whole tree in one change and never shows an empty one in between.
  */
 
-import type {Logger} from 'lib-log';
+import type {FolderHistory} from '../attach/folder-history.ts';
 import type {HeldConnection} from '../connect/connector.ts';
 import {dockerConnectionOf} from './docker-connection.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
@@ -16,13 +16,18 @@ import {
   localFolderOf,
 } from '../lifecycle/labels.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
-import type {ContainerEventsSource} from './targets-events.ts';
 import {
   inspectArguments,
   LIST_ARGUMENTS,
   type ListedContainer,
   listedContainersOf,
 } from './listed-containers.ts';
+import type {TooltipLine} from './volumes-model.ts';
+import {
+  type EditorTreeView,
+  type TrackedPorts,
+  trackedOf,
+} from './tracked-view.ts';
 import {whenRegistered} from './when-registered.ts';
 import {
   type RowIcon,
@@ -56,7 +61,7 @@ function iconOf(icon: RowIcon): TreeIcon {
     case 'vm':
       return {kind: 'theme', id: 'vm'};
     case 'folder':
-      return {kind: 'theme', id: 'folder'};
+      return {kind: 'resource', file: 'folder.svg'};
     case 'folderActive':
       return {kind: 'resource', file: 'folder-active.svg'};
     default:
@@ -69,7 +74,9 @@ export interface TreeItemSpec {
   id: string;
   label: string;
   description: string | undefined;
-  tooltip: string | undefined;
+  tooltip: string | readonly TooltipLine[] | undefined;
+  /** Whether a string tooltip is shown as a markdown text of the same words, so that the row's accessibility label stays its label and description. */
+  tooltipAsText?: true;
   contextValue: string | undefined;
   /** Whether the node starts expanded; a node with nothing under it never does. */
   expanded: boolean;
@@ -87,14 +94,6 @@ export interface TargetsProvider {
   getTreeItem(node: TargetsNode): TreeItemSpec;
 }
 
-/** The tree view the editor made. */
-interface EditorTreeView {
-  onDidChangeVisibility(listener: (visible: boolean) => void): {
-    dispose(): void;
-  };
-  dispose(): void;
-}
-
 /** The parts of the editor the view uses. */
 interface TargetsEditor {
   /** The ids of the commands the editor has registered now. */
@@ -104,7 +103,7 @@ interface TargetsEditor {
 }
 
 /** Everything the view needs. */
-export interface TargetsViewPorts {
+export interface TargetsViewPorts extends TrackedPorts {
   editor: TargetsEditor;
   /** The platform of the editor's UI, which decides how a row's name is split from its folder label. */
   platform: string;
@@ -112,37 +111,33 @@ export interface TargetsViewPorts {
   loaded(): void;
   /** Whether the Docker host in effect is an `ssh://` one whose host name starts with a dash, which no process may be started for. */
   dashHost?(): Promise<boolean>;
-  /** The connection the window holds, from the connector. */
-  held(): HeldConnection | undefined;
   /** `dev.containers.dockerPath` as the editor reports it now. */
   dockerPath(): unknown;
   /** Whether the window's workspace is trusted now. */
   trusted(): boolean;
   /** The paths of the window's workspace folders. */
   folders(): readonly string[];
+  /** The folders opened in attached containers, which the profile keeps. */
+  folderHistory(): Promise<FolderHistory>;
   /** The Docker CLI for a program. */
   engineFor(file: string): EngineHost;
-  /** The Docker events of the window, shared with the other views. */
-  events: ContainerEventsSource;
   /** Whether a file exists on this machine. */
   exists(file: string): Promise<boolean>;
   now(): number;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
   setTimer(milliseconds: number, callback: () => void): () => void;
-  /** Calls the listener when the effective engine changes; the watch behind it runs only while there is a listener. */
-  onEngineChange(listener: () => void): {dispose(): void};
-  /** Calls the listener when `dev.containers.dockerPath` changes. */
-  onDockerPathChange(listener: () => void): {dispose(): void};
-  /** Calls the listener when the window's workspace is granted trust. */
-  onTrustGranted(listener: () => void): {dispose(): void};
   translate: Translate;
-  logger: Logger;
 }
 
 /** The view while it is shown. */
 export interface TargetsView {
   /** Rebuilds the tree now, or joins the rebuild that is running. */
   refresh(): Promise<void>;
+  /**
+   * Rebuilds the tree for a change that has been made: a rebuild that is running may have read before it, so another
+   * follows that one. With none running it is a refresh.
+   */
+  changed(): Promise<void>;
   dispose(): void;
 }
 
@@ -164,6 +159,7 @@ export function specOf(node: TargetsNode): TreeItemSpec {
     label: node.label,
     description: node.description,
     tooltip: node.tooltip,
+    tooltipAsText: true,
     contextValue: node.viewItem,
     expanded: node.children.length > 0,
     icon: iconOf(node.icon),
@@ -215,11 +211,7 @@ export async function showTargets(
   if (!commands.includes(`${views.targetsContainers}.focus`)) {
     return undefined;
   }
-  const listeners = new Set<() => void>();
-  const stopping = new AbortController();
   let current: TargetsTree | undefined;
-  let reading: Promise<TargetsTree> | undefined;
-  let visible = false;
 
   /** Says in the log why the containers could not be listed. */
   function unreachable(reason: string): 'unreachable' {
@@ -237,7 +229,7 @@ export async function showTargets(
     if ((await ports.dashHost?.()) === true) {
       return unreachable('the Docker host over ssh starts with a dash');
     }
-    const options = {cancellation: stopping.signal};
+    const options = {cancellation: tracked.signal};
     const listed = await engine.run(LIST_ARGUMENTS, {kind: 'none'}, options);
     if (listed.kind !== 'ran' || listed.status !== 0) {
       return unreachable(
@@ -316,6 +308,7 @@ export async function showTargets(
                 remoteWorkspaceFolder: held.remoteWorkspaceFolder,
               },
       },
+      folderHistory: await ports.folderHistory(),
       withConfiguration:
         containers === 'unreachable'
           ? new Set()
@@ -324,7 +317,7 @@ export async function showTargets(
       translate: ports.translate,
       platform: ports.platform,
     });
-    if (stopping.signal.aborted) {
+    if (tracked.signal.aborted) {
       return next;
     }
     const replaced = current !== undefined;
@@ -338,91 +331,28 @@ export async function showTargets(
       ),
     );
     if (replaced) {
-      listeners.forEach(listener => {
-        listener();
-      });
-    }
-    if (visible) {
-      events.start();
+      tracked.fire();
     }
     return next;
   }
 
-  const events = ports.events.watch(() => rebuild());
-
-  function rebuild(): Promise<TargetsTree> {
-    reading ??= build().finally(() => {
-      reading = undefined;
-    });
-    return reading;
-  }
+  const tracked = trackedOf(ports, 'Dev Containers', build);
 
   const treeView = editor.createTreeView(views.targetsContainers, {
-    onDidChangeTreeData: listener => {
-      listeners.add(listener);
-      return {
-        dispose: () => {
-          listeners.delete(listener);
-        },
-      };
-    },
-    getChildren: async node => childrenOf(current ?? (await rebuild()), node),
+    onDidChangeTreeData: tracked.onDidChangeTreeData,
+    getChildren: async node =>
+      childrenOf(current ?? (await tracked.rebuild()), node),
     getTreeItem: specOf,
   });
-  function rebuildLogged(): void {
-    rebuild().catch((caught: unknown) => {
-      logger.error(
-        `the Dev Containers view could not be rebuilt: ${caught instanceof Error ? caught.message : String(caught)}`,
-      );
-    });
-  }
-
-  let engineChange: {dispose(): void} | undefined;
-  const visibility = treeView.onDidChangeVisibility(isVisible => {
-    visible = isVisible;
-    if (isVisible) {
-      events.start();
-      rebuildLogged();
-      // A switch of the Docker context is followed only while the view is shown.
-      engineChange ??= ports.onEngineChange(engineMayHaveChanged);
-    } else {
-      events.stop();
-      engineChange?.dispose();
-      engineChange = undefined;
-    }
-  });
-  /** The window may have another engine now: the events start again and the tree is read again, unless it holds one. */
-  function engineMayHaveChanged(): void {
-    if (dockerConnectionOf(ports.held()) !== undefined) {
-      return;
-    }
-    events.stop();
-    const stale = reading;
-    if (stale === undefined) {
-      rebuildLogged();
-    } else {
-      stale.then(rebuildLogged, rebuildLogged);
-    }
-  }
-  const dockerPath = ports.onDockerPathChange(engineMayHaveChanged);
-  const trustGranted = ports.onTrustGranted(engineMayHaveChanged);
+  tracked.follow(treeView);
   return {
     refresh: async () => {
-      await rebuild();
+      await tracked.rebuild();
     },
-    dispose: () => {
-      if (stopping.signal.aborted) {
-        return;
-      }
-      stopping.abort();
-      events.stop();
-      engineChange?.dispose();
-      dockerPath.dispose();
-      trustGranted.dispose();
-      visibility.dispose();
-      treeView.dispose();
-      listeners.clear();
+    changed: async () => {
+      await tracked.changed();
     },
+    dispose: tracked.dispose,
   };
 }
 
@@ -430,5 +360,20 @@ export async function showTargets(
 export function showTargetsWhenRegistered(
   ports: TargetsViewPorts,
 ): TargetsView {
-  return whenRegistered(() => showTargets(ports), ports, 'Dev Containers');
+  let shown: TargetsView | undefined;
+  const handle = whenRegistered(
+    async () => {
+      shown = await showTargets(ports);
+      return shown;
+    },
+    ports,
+    'Dev Containers',
+  );
+  return {
+    ...handle,
+    // A change before core has registered the view has nothing to rebuild.
+    changed: async () => {
+      await shown?.changed();
+    },
+  };
 }

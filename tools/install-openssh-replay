@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# install-openssh-replay: the OpenSSH client tools of the Remote - SSH conformance replay, at the version its suite was
+# recorded with.
+#
+#   tools/install-openssh-replay    print the folder of the pinned client's programs on the last line: this machine's
+#                                   own when its ssh is the pinned release, else the cache folder's, built there unless
+#                                   it is there already; the build's own output goes to stderr
+#
+# The suite's recordings ran OpenSSH 10.2p1, and the runners' Ubuntu 24.04 has 9.6p1. Some recorded outcomes turn on
+# the client's version: which host key algorithms it negotiates, and the last line it writes when a connection fails.
+# So the replay runs these tools first on its PATH. Unlike tools/install-openssh's client they are built with OpenSSL,
+# which RSA and ECDSA keys need, and with GSSAPI, as the distributions' clients are, so the GSSAPI options of their
+# system-wide configuration are read without a complaint on every connection: the build needs the headers of OpenSSL
+# and Kerberos (Ubuntu's libssl-dev and libkrb5-dev) besides a C compiler and make. The portable release's tarball is
+# checked against its pinned sha256, the one openssh.com publishes for it, and the programs of a client are built:
+# ssh, ssh-keygen, ssh-add, ssh-agent, scp and sftp. The cache folder is named by the version and the digest, so a pin
+# change builds afresh, and the workflow caches it under the same name. Like the system's client, the built one reads
+# its system-wide configuration from /etc/ssh, where the runner shows a window its SSH target aliases, and it must
+# read this machine's without a complaint: a distribution's own options there (Fedora's crypto policy, say) stop it,
+# so on such a machine only its own client at the pinned release will do.
+set -euo pipefail
+
+OPENSSH_VERSION=10.2p1
+OPENSSH_SHA256=ccc42c0419937959263fa1dbd16dafc18c56b984c03562d2937ce56a60f798b2
+PROGRAMS=(ssh ssh-keygen ssh-add ssh-agent scp sftp)
+CACHE_FOLDER="${XDG_CACHE_HOME:-$HOME/.cache}/remote-oss/openssh-replay-$OPENSSH_VERSION-${OPENSSH_SHA256:0:12}"
+BIN="$CACHE_FOLDER/bin"
+
+# whether the cached tools are the pinned release, its client built with OpenSSL and reading this machine's
+# configuration
+pinned_tools_built() {
+  local version program config
+  for program in "${PROGRAMS[@]}"; do
+    [ -x "$BIN/$program" ] || return 1
+  done
+  # read whole, then tested: a reader that stops at the first match could end the client with SIGPIPE, which pipefail
+  # reports as a failure of the whole pipe
+  version=$("$BIN/ssh" -V 2>&1) || return 1
+  [[ $version == "OpenSSH_$OPENSSH_VERSION, OpenSSL "* ]] || return 1
+  # this machine's system-wide configuration, where it has one: read, and without a complaint
+  [ -f /etc/ssh/ssh_config ] || return 0
+  config=$("$BIN/ssh" -T -v -G localhost 2>&1 >/dev/null) || return 1
+  [[ $config == *"Reading configuration data /etc/ssh/ssh_config"* ]] || return 1
+  ! grep -qv '^debug' <<<"$config"
+}
+
+# this machine's own client, when it is the pinned release with OpenSSL: nothing to build
+system=$(command -v ssh || true)
+if [ -n "$system" ] && [[ $("$system" -V 2>&1) == "OpenSSH_$OPENSSH_VERSION, OpenSSL "* ]]; then
+  "$system" -V >&2
+  dirname "$system"
+  exit 0
+fi
+
+if ! pinned_tools_built; then
+  for tool in cc make curl krb5-config; do
+    command -v "$tool" >/dev/null || {
+      echo "install-openssh-replay: $tool is missing (krb5-config: libkrb5-dev), and building OpenSSH" \
+        "$OPENSSH_VERSION needs it" >&2
+      exit 1
+    }
+  done
+  printf '#include <openssl/evp.h>\n' | cc -E - >/dev/null 2>&1 || {
+    echo "install-openssh-replay: OpenSSL's headers are missing (libssl-dev), and this build of OpenSSH needs them" >&2
+    exit 1
+  }
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  archive="$work/openssh-$OPENSSH_VERSION.tar.gz"
+  # seven tries, curl doubling its pause from 1 s (63 s in all), so a burst of the host's 5xx answers passes
+  curl -fsSL --retry 6 --retry-all-errors -o "$archive" "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-$OPENSSH_VERSION.tar.gz"
+  printf '%s  %s\n' "$OPENSSH_SHA256" "$archive" >"$work/checksum"
+  sha256sum -c "$work/checksum" >/dev/null || {
+    echo "install-openssh-replay: openssh-$OPENSSH_VERSION.tar.gz does not match its pinned sha256 $OPENSSH_SHA256" >&2
+    exit 1
+  }
+  tar -xzf "$archive" -C "$work"
+  (
+    cd "$work/openssh-$OPENSSH_VERSION"
+    ./configure --prefix="$CACHE_FOLDER" --sysconfdir=/etc/ssh --with-kerberos5 --without-zlib --without-pam --without-selinux \
+      --with-privsep-path="$work/empty" >&2
+    make -j"$(nproc)" "${PROGRAMS[@]}" >&2
+  )
+  mkdir -p "$BIN"
+  for program in "${PROGRAMS[@]}"; do
+    install -m 0755 "$work/openssh-$OPENSSH_VERSION/$program" "$BIN/$program"
+  done
+  pinned_tools_built || {
+    echo "install-openssh-replay: the built client is not OpenSSH $OPENSSH_VERSION with OpenSSL, or does not read" \
+      "this machine's /etc/ssh/ssh_config without a complaint:" >&2
+    { "$BIN/ssh" -V 2>&1; "$BIN/ssh" -T -G localhost 2>&1 >/dev/null | head -3; } >&2 || true
+    exit 1
+  }
+fi
+"$BIN/ssh" -V >&2
+echo "$BIN"

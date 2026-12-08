@@ -38,6 +38,10 @@ import {
 import {idLabels} from '../lifecycle/labels.ts';
 import {dashHostOf, sshHostOf} from './ssh-endpoint.ts';
 import {apiCheckSkipped} from './version-reply.ts';
+import {
+  remoteEngineErrorShown,
+  type RemoteWindowPorts,
+} from './remote-engine-error.ts';
 
 /** The log line of a first check whose version reply names no server API version. */
 const API_CHECK_SKIPPED =
@@ -83,6 +87,8 @@ export interface PreflightDependencies {
   ): Promise<string | undefined>;
   /** Starts Docker Desktop when the second check finds the daemon down; a host without it has none. */
   desktop?: DesktopPorts;
+  /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
+  remote?: RemoteWindowPorts;
 }
 
 /** How the first check ended for its caller: the window may go on, or it must not. */
@@ -219,6 +225,35 @@ async function firstQueries(
 }
 
 /**
+ * The endpoint in effect, looked up under one deadline of the query timeout, so that a lookup that never ends costs the
+ * check no more than a query does; `inTime` is false when the deadline cut the lookup off.
+ */
+async function endpointWithin(
+  dependencies: PreflightDependencies,
+  base: string | undefined,
+  cancellation: AbortSignal,
+): Promise<{endpoint: string | undefined; inTime: boolean}> {
+  if (dependencies.endpoint === undefined) {
+    return {endpoint: undefined, inTime: true};
+  }
+  const deadline = new AbortController();
+  const cancelTimer = pausableTimer(
+    (milliseconds, callback) => dependencies.setTimer(milliseconds, callback),
+    QUERY_TIMEOUT_MILLISECONDS,
+    () => {
+      deadline.abort();
+    },
+    dependencies.boxes,
+  );
+  const endpoint = await dependencies.endpoint(
+    base,
+    AbortSignal.any([cancellation, deadline.signal]),
+  );
+  cancelTimer();
+  return {endpoint, inTime: !deadline.signal.aborted};
+}
+
+/**
  * The first check, before a reload or a picker: the client version, then the structured version. It shows one modal
  * error dialog for any outcome but a pass and resolves `proceed` for a pass and for the dialog's "Ignore", `stopped`
  * otherwise. Nothing is remembered: every call runs both queries again.
@@ -233,7 +268,11 @@ export async function firstCheck(
     base,
     dependencies.platform,
   );
-  const endpoint = await dependencies.endpoint?.(base, cancellation);
+  const {endpoint, inTime} = await endpointWithin(
+    dependencies,
+    base,
+    cancellation,
+  );
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
     dependencies.logger.warn(
@@ -257,7 +296,14 @@ export async function firstCheck(
       ? {passed: true}
       : {passed: false, errorText: last?.kind === 'ran' ? last.stderr : ''};
   }
-  await checkedOrStarted(dependencies.desktop, check, cancellation);
+  if (inTime || cancellation.aborted) {
+    await checkedOrStarted(dependencies.desktop, check, cancellation);
+  } else {
+    dependencies.logger.warn(
+      `the Docker context lookup did not finish in ${String(QUERY_TIMEOUT_MILLISECONDS / 1000)} s`,
+    );
+    seen.outcome = 'engineError';
+  }
   if (cancellation.aborted) {
     return 'stopped';
   }
@@ -271,6 +317,16 @@ export async function firstCheck(
   }
   if (seen.outcome === 'passed') {
     return 'proceed';
+  }
+  if (seen.outcome === 'engineError' && dependencies.remote?.hasRemote()) {
+    return remoteEngineErrorShown({
+      ports: dependencies.remote,
+      translate: dependencies.translate,
+      openExternal: dependencies.dialogs.openExternal.bind(
+        dependencies.dialogs,
+      ),
+      again: () => firstCheck(dependencies, base, cancellation),
+    });
   }
   const dialog = dialogOf(
     seen.outcome,
@@ -308,6 +364,26 @@ export async function secondCheck(
   }
   await checkedOrStarted(dependencies.desktop, check, cancellation);
   return latest;
+}
+
+/**
+ * Whether the Docker CLI that `dev.containers.dockerPath` names starts: a program that runs, whatever it answers, and not
+ * one that is absent or cannot be started. No folder is read, so a relative value names no program.
+ */
+export async function dockerResolves(
+  dependencies: PreflightDependencies,
+  cancellation: AbortSignal,
+): Promise<boolean> {
+  const executable = executableOf(
+    dependencies.dockerPath(),
+    undefined,
+    dependencies.platform,
+  );
+  return (
+    executable.kind === 'spawn' &&
+    (await query(dependencies, executable, ['--version'], cancellation))
+      .kind === 'ran'
+  );
 }
 
 /** The result of one query, or none when docker was not found. */

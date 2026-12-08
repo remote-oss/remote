@@ -65,7 +65,7 @@ describe('Connect to Host... on the run’s configuration file (card coverage-18
     await new Promise(resolve => setTimeout(resolve, 1000));
   });
 
-  it('F-2202 AC-31: a listed host that ssh cannot resolve opens a window whose dialog says so, and the picking window is unchanged', async () => {
+  it('F-2202 AC-31, F-2301 AC-28: a listed host that ssh cannot resolve opens a window whose dialog says so, and the picking window is unchanged, also after the failed window is closed', async () => {
     const before = await snapshot('local');
     const next = nextEmptyName();
     appendScript([
@@ -85,20 +85,88 @@ describe('Connect to Host... on the run’s configuration file (card coverage-18
       () => recordLines('failureDialog', name).length > 0,
       60_000,
     );
+    const question = recordLines('failureDialog', name)[0]?.question;
+    const whileOpen = await snapshot('local');
+    await closeWindow(name);
+    deepStrictEqual(
+      [question, whileOpen, await snapshot('local')],
+      [
+        'Could not establish connection to "nowhere": Could not resolve hostname.',
+        before,
+        before,
+      ],
+    );
+  });
+
+  it('F-2301 AC-29: spaces typed in the picker open a window on ssh-remote+ and the spaces, whose dialog says the host has invalid characters, and the picking window is unchanged', async () => {
+    const before = await snapshot('local');
+    const next = nextEmptyName();
+    appendScript([
+      {
+        surface: 'hostPick',
+        match: HOST_QUESTION,
+        answer: {typed: '   '},
+        window: 'local',
+      },
+      ...failureEntries(next),
+    ]);
+    const name = await nextEmptyWindow(() =>
+      inWindow('local', 'opensshremotes.openEmptyWindow'),
+    );
+    await waitFor(
+      'the dialog of the new window',
+      () => recordLines('failureDialog', name).length > 0,
+      60_000,
+    );
     deepStrictEqual(
       [
+        (await windowState(name)).remoteAuthority,
         recordLines('failureDialog', name)[0]?.question,
         await snapshot('local'),
       ],
       [
-        'Could not establish connection to "nowhere": Could not resolve hostname.',
+        'ssh-remote+   ',
+        'Could not establish connection to "   ": Hostname contains invalid characters.',
         before,
       ],
     );
     await closeWindow(name);
   });
 
-  it('F-2202 AC-22, F-2201 AC-17: a host added to the file while the picker is closed is in the next pick in its place, with no reload', async () => {
+  it('F-2301 AC-23 (c2328-space): the typed host that holds a space opens a window whose dialog says the hostname contains invalid characters, and the picking window is unchanged', async () => {
+    const before = await snapshot('local');
+    const next = nextEmptyName();
+    appendScript([
+      {
+        surface: 'hostPick',
+        match: HOST_QUESTION,
+        answer: {typed: 'a b.invalid'},
+        window: 'local',
+      },
+      ...failureEntries(next),
+    ]);
+    const name = await nextEmptyWindow(() =>
+      inWindow('local', 'opensshremotes.openEmptyWindow'),
+    );
+    await waitFor(
+      'the dialog of the new window',
+      () => recordLines('failureDialog', name).length > 0,
+      60_000,
+    );
+    deepStrictEqual(
+      [
+        recordLines('failureDialog', name)[0]?.question,
+        await snapshot('local'),
+      ],
+      [
+        'Could not establish connection to "a b.invalid": Hostname contains invalid characters.',
+        before,
+      ],
+    );
+    await closeWindow(name);
+  });
+
+  it('F-2202 AC-22, F-2201 AC-17, F-2301 AC-26: a host added to the file while the picker is closed is in the next pick in its place, with no reload', async () => {
     const before = await snapshot('local');
     writeFileSync(
       configFile(),

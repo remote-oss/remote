@@ -1,6 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {readdirSync} from 'node:fs';
-import path from 'node:path';
 import {isTrusted, waitFor} from '../windows/harness.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
@@ -17,6 +15,7 @@ import {
 import {
   BOOLEAN_SCREEN,
   FEATURES_PLACEHOLDER,
+  filesIn,
   screenWith,
   startedWith,
   STRING_SCREENS,
@@ -27,16 +26,6 @@ import {
 const OPTIONAL_PLACEHOLDER = 'Include the following optional files/directories';
 
 const NOTICE_START = 'Folder contains a Dev Container configuration file.';
-
-/** The files under `folder`, relative and sorted. */
-function filesIn(folder: string): string[] {
-  return readdirSync(folder, {recursive: true, withFileTypes: true})
-    .filter(entry => entry.isFile())
-    .map(entry =>
-      path.relative(folder, path.join(entry.parentPath, entry.name)),
-    )
-    .sort();
-}
 
 /** What a run of the stage showed and wrote. */
 interface StageRun {

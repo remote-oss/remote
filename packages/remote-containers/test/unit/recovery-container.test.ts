@@ -2,10 +2,13 @@ import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {
   recoveryConfigFileOf,
+  recoveryCloneConfigOf,
+  recoveryConfigFileHeld,
   recoveryConfigurationOf,
   recoveryDecisionOf,
   recoveryIdLabels,
   recoveryTargetOf,
+  recoveryWorkspaceFolderOf,
 } from '../../src/volumes/recovery-container.ts';
 import {
   type DevContainerVolume,
@@ -13,8 +16,14 @@ import {
   volumePayloadOf,
   volumeTargetOf,
 } from '../../src/volumes/volume-payload.ts';
-import {cloneSourceOf} from '../../src/volumes/clone-source.ts';
+import {
+  type CloneSource,
+  cloneSourceOf,
+  sourceOfTarget,
+} from '../../src/volumes/clone-source.ts';
 import {uniqueVolumeName} from '../../src/volumes/volume-name.ts';
+import {uniqueVolumeTargetOf} from '../../src/volumes/clone-command.ts';
+import {pullRequestTextOf} from '../../src/volumes/pull-request-url.ts';
 
 const CLONE: DevContainerVolume = {
   kind: 'volume',
@@ -25,6 +34,34 @@ const CLONE: DevContainerVolume = {
   inspectVolume: false,
   context: 'remote',
 };
+
+/** The source `cloneSourceOf` accepts, for a row that builds windows over it. */
+function acceptedSource(text: string): CloneSource {
+  const source = cloneSourceOf(text, 'typed');
+  if ('refused' in source) {
+    throw new Error(`the source is refused: ${source.refused}`);
+  }
+  return source;
+}
+
+/**
+ * The source `clone-pull-request.ts` builds for a pull-request window: the base read as a link, with the window's
+ * address and the segment kept beside it.
+ */
+function pullRequestSource(text: string): CloneSource {
+  const named = pullRequestTextOf(text);
+  if (named === undefined) {
+    throw new Error(`the text is no pull request address: ${text}`);
+  }
+  const base = cloneSourceOf(
+    `https://github.com/${named.owner}/${named.repository}`,
+    'link',
+  );
+  if ('refused' in base) {
+    throw new Error(`the base is refused: ${base.refused}`);
+  }
+  return {...base, repositoryPath: named.typed, pullRequestId: named.segment};
+}
 
 /** A container as discovery reports it. */
 function container(
@@ -64,6 +101,47 @@ describe('the recovery container of a volume (card containers-160, brief-recover
         recoveryTargetOf({...CLONE, repositoryPath: ' '}, 'typed'),
       ],
       ['named', undefined],
+    );
+  });
+
+  it('F-0410 AC-14: the recovery of every unique clone window names the volume its clone made', () => {
+    const windows = [
+      acceptedSource('https://github.com/o/r'),
+      acceptedSource('https://github.com/o/r/tree/feature/x'),
+      acceptedSource('git@example.com:o/r.git'),
+      pullRequestSource('https://github.com/o/r/pull/5'),
+      pullRequestSource('https://github.com/o/r/pull/007'),
+      pullRequestSource('https://github.com/o/r/pull/5/files'),
+    ].map(source => uniqueVolumeTargetOf(source, {}));
+    deepStrictEqual(
+      windows.map(target => recoveryTargetOf(target, 'typed')?.volumeName),
+      windows.map(target => {
+        const source = sourceOfTarget(target, 'link');
+        if ('refused' in source) {
+          throw new Error(`the clone's source is refused: ${source.refused}`);
+        }
+        return uniqueVolumeName(source);
+      }),
+    );
+  });
+
+  it('F-0812 AC-39 (c4295-recovery-paths-part): the workspace folder of a recovery window is the clone’s folder in the volume, the clone’s own configuration lies in it, and only a file in the storage’s recovery folder is a synthetic one', () => {
+    const synthetic = recoveryConfigFileOf('/storage', '0.1.0', 'vol-a');
+    deepStrictEqual(
+      [
+        recoveryWorkspaceFolderOf('repo'),
+        recoveryCloneConfigOf(recoveryWorkspaceFolderOf('repo')),
+        recoveryConfigFileHeld('/storage', synthetic),
+        recoveryConfigFileHeld('/storage', '/w/repo/.devcontainer.json'),
+        recoveryConfigFileHeld('/other', synthetic),
+      ],
+      [
+        '/workspaces/repo',
+        '/workspaces/repo/.devcontainer/devcontainer.json',
+        true,
+        false,
+        false,
+      ],
     );
   });
 

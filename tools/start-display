@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
 # start-display: the display the acceptance launches run on, :99 at 1920x1080x24 with openbox as its window manager.
 #
-#   tools/start-display              start that display when :99 has none, and name it in $GITHUB_ENV when that is set
-#   tools/start-display --cache-key  print `key=` and the key a job's cache keeps the packages' .deb files under: the
-#                                    runner's image and its version, and the packages this machine lacks; empty when it
-#                                    lacks none or names no image
+#   tools/start-display    start that display when :99 has none, and name it in $GITHUB_ENV when that is set
 #
 # A machine whose :99 is already served keeps it. Otherwise Xvfb and then openbox start in the background, each
 # installed with apt-get when it is missing; both keep running until the job's processes are ended. xdotool, which the
 # row that answers the operating system's own folder chooser types with, and xprop, which tells the key driver whether a
 # window is a frame the window manager manages, are installed when they are missing on either kind of machine. Without a window
 # manager no window takes the focus, and the rows that type into a dialog, a menu or a picker are written against a
-# focused window. With START_DISPLAY_PACKAGE_FILES, the folder of the packages' .deb files a job's cache restores and
-# saves under the key above, the packages are installed from those files, and fetched into it when they don't install
-# (tools/apt-install.sh). A new image version takes a new key, so it fetches the packages again rather than installing
-# those of the image before.
+# focused window.
 # shellcheck disable=SC2034 # the apt step of tools/apt-install.sh reads the settings below
 set -euo pipefail
 
@@ -25,7 +19,6 @@ SOCKET=${START_DISPLAY_SOCKET:-/tmp/.X11-unix/X99}
 APT_SOURCES=${START_DISPLAY_APT_SOURCES:-/etc/apt}
 OS_RELEASE=${START_DISPLAY_OS_RELEASE:-/etc/os-release}
 LOGS=${RUNNER_TEMP:-/tmp}
-APT_PACKAGE_FILES=${START_DISPLAY_PACKAGE_FILES:-}
 
 missing=()
 if [ ! -S "$SOCKET" ]; then
@@ -38,14 +31,6 @@ command -v xdotool >/dev/null || missing+=(xdotool)
 command -v xprop >/dev/null || missing+=(x11-utils)
 # The _NET_CLOSE_WINDOW of the leftover windows the display closes, in wmctrl.
 command -v wmctrl >/dev/null || missing+=(wmctrl)
-if [ "${1:-}" = --cache-key ]; then
-  if [ "${#missing[@]}" -gt 0 ] && [ -n "${ImageOS:-}" ] && [ -n "${ImageVersion:-}" ]; then
-    echo "key=$ImageOS-$ImageVersion-$(IFS=+ && echo "${missing[*]}")"
-  else
-    echo 'key='
-  fi
-  exit 0
-fi
 APT_TOOL=start-display
 # shellcheck source=tools/apt-install.sh
 source "${BASH_SOURCE[0]%/*}/apt-install.sh"

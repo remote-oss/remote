@@ -17,9 +17,11 @@ import {
   configurationFingerprint,
 } from '../../src/config-watch/fingerprint.ts';
 
-const FOLDER = '/w/.devcontainer';
-const CONFIG = `${FOLDER}/devcontainer.json`;
-const DOCKERFILE = `${FOLDER}/Dockerfile`;
+/** The folders and files of the rows, as the client's path module writes them: the watcher resolves each against the configuration's folder. */
+const WORKSPACE = path.resolve('/w');
+const FOLDER = path.join(WORKSPACE, '.devcontainer');
+const CONFIG = path.join(FOLDER, 'devcontainer.json');
+const DOCKERFILE = path.join(FOLDER, 'Dockerfile');
 function MESSAGE(names: string): string {
   return `Configuration file(s) changed: ${names}. The container might need to be rebuilt to apply the changes.`;
 }
@@ -552,8 +554,8 @@ describe('the rebuild prompt when the configuration changes (card containers-141
     const scene = sceneOf(
       {
         [CONFIG]: configuration,
-        [`${FOLDER}/docker-compose.yml`]: 'a: 1\n',
-        [`${FOLDER}/docker-compose.override.yml`]: 'b: 1\n',
+        [path.join(FOLDER, 'docker-compose.yml')]: 'a: 1\n',
+        [path.join(FOLDER, 'docker-compose.override.yml')]: 'b: 1\n',
       },
       {
         'devcontainer.json': configHash(configuration),
@@ -562,8 +564,8 @@ describe('the rebuild prompt when the configuration changes (card containers-141
       },
     );
     await scene.watch.activate(FOUND);
-    scene.change(`${FOLDER}/docker-compose.yml`, 'a: 2\n');
-    scene.change(`${FOLDER}/docker-compose.override.yml`, 'b: 2\n');
+    scene.change(path.join(FOLDER, 'docker-compose.yml'), 'a: 2\n');
+    scene.change(path.join(FOLDER, 'docker-compose.override.yml'), 'b: 2\n');
     await scene.advance(5000);
     const live = scene.messages();
     await scene.edit(configuration.replace('app', 'web'));
@@ -584,11 +586,11 @@ describe('the rebuild prompt when the configuration changes (card containers-141
   it('F-0303 AC-26: a service’s Dockerfile is named by its path from the configuration’s folder at the next activation, and a compose file with a variable, an empty name or a non-list value watches nothing', async () => {
     const configuration =
       '{"dockerComposeFile":"docker-compose.yml","service":"app"}';
-    const dockerfile = '/w/.devcontainer/sub/Df.app';
+    const dockerfile = path.join(FOLDER, 'sub', 'Df.app');
     const scene = sceneOf(
       {
         [CONFIG]: configuration,
-        [`${FOLDER}/docker-compose.yml`]: 'a: 1\n',
+        [path.join(FOLDER, 'docker-compose.yml')]: 'a: 1\n',
         [dockerfile]: 'FROM a\n',
       },
       {
@@ -612,8 +614,8 @@ describe('the rebuild prompt when the configuration changes (card containers-141
     const scene = sceneOf(
       {
         [CONFIG]: configuration,
-        [`${FOLDER}/docker-compose.yml`]: 'a: 1\n',
-        '/w/Df.root': 'FROM a\n',
+        [path.join(FOLDER, 'docker-compose.yml')]: 'a: 1\n',
+        [path.join(WORKSPACE, 'Df.root')]: 'FROM a\n',
       },
       {
         'devcontainer.json': configHash(configuration),
@@ -621,7 +623,10 @@ describe('the rebuild prompt when the configuration changes (card containers-141
         'Df.app': fileHash('FROM a\n'),
       },
     );
-    await scene.watch.activate({...FOUND, serviceDockerfile: '/w/Df.root'});
+    await scene.watch.activate({
+      ...FOUND,
+      serviceDockerfile: path.join(WORKSPACE, 'Df.root'),
+    });
     deepStrictEqual(scene.messages(), [MESSAGE('../Df.root, Df.app')]);
   });
 
@@ -651,7 +656,7 @@ describe('the rebuild prompt when the configuration changes (card containers-141
       {[CONFIG]: '{"build":{"dockerfile":"../OutsideDockerfile"}}'},
       {'devcontainer.json': 'old'},
     );
-    scene.change('/w/OutsideDockerfile', 'FROM a\n');
+    scene.change(path.join(WORKSPACE, 'OutsideDockerfile'), 'FROM a\n');
     await scene.watch.activate(FOUND);
     deepStrictEqual(scene.messages(), [
       MESSAGE('../OutsideDockerfile, devcontainer.json'),
@@ -661,13 +666,13 @@ describe('the rebuild prompt when the configuration changes (card containers-141
   it('F-0303 AC-28: a root .devcontainer.json is told with its dot, before the Dockerfile', async () => {
     const scene = sceneOf(
       {
-        '/w/.devcontainer.json': BUILD,
-        '/w/Dockerfile': 'FROM a\n',
+        [path.join(WORKSPACE, '.devcontainer.json')]: BUILD,
+        [path.join(WORKSPACE, 'Dockerfile')]: 'FROM a\n',
       },
       {'.devcontainer.json': 'old', Dockerfile: 'old'},
     );
     await scene.watch.activate({
-      configFile: '/w/.devcontainer.json',
+      configFile: path.join(WORKSPACE, '.devcontainer.json'),
       created: false,
     });
     deepStrictEqual(scene.messages(), [
