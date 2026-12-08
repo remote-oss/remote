@@ -63,7 +63,7 @@ import {
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
 import {dismissalOf} from './close-dismissal.ts';
-import {backKeybinding} from './platform-forms.ts';
+import {backKeybinding, closeWindowStroke} from './platform-forms.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -4232,6 +4232,29 @@ export async function answerDialogAt(
   );
   if (missing !== null) {
     throw new Error(`page ${address}: ${missing}`);
+  }
+}
+
+/** Closes the window whose page is at `address`, which no agent names, and waits until the page has left the list. */
+export async function closePageAt(
+  address: string,
+  milliseconds = 30_000,
+): Promise<void> {
+  if (!(await pageAddresses()).includes(address)) {
+    return;
+  }
+  await pressStroke(address, `page ${address}`, closeWindowStroke());
+  const deadline = Date.now() + milliseconds;
+  for (;;) {
+    if (!(await pageAddresses()).includes(address)) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `page ${address}: still listed ${String(milliseconds)} ms after Close Window`,
+      );
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
 

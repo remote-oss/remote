@@ -85,6 +85,7 @@
       "created-container.test.ts": 0.2,
       "details.test.ts": 1.2,
       "dev-port.test.ts": 0.9,
+      "dev-volumes.test.ts": 0.5,
       "docker-context.test.ts": 0.5,
       "dockerfile.test.ts": 0.7,
       "edit-session-dormant.test.ts": 0.1,
@@ -579,7 +580,8 @@
       "session-check.test.ts": 0.1,
       "ssh-config-keywords.test.ts": 1.7,
       "install-path.test.ts": 14.4,
-      "host-validation.test.ts": 7.1
+      "host-validation.test.ts": 7.1,
+      "report-issue.test.ts": 2
     },
     "ssh-killed-12": {
       "killed.test.ts": 6.4
@@ -632,7 +634,8 @@
       "restricted-activation.test.ts": 0.3,
       "restricted.test.ts": 0.2,
       "troubleshooting.test.ts": 0.3,
-      "trust.test.ts": 0.4
+      "trust.test.ts": 0.4,
+      "report-issue.test.ts": 0.4
     },
     "trust-terminal": 4.6,
     "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
