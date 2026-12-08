@@ -4292,7 +4292,8 @@ describe('acceptance', () => {
           containerRun.includes('CA_PUBLIC_KEY='),
           harness.calls.some(
             call =>
-              call.startsWith('agent started ') && call.endsWith('/agent.sock'),
+              call.startsWith('agent started ') &&
+              path.basename(call) === 'agent.sock',
           ),
         ],
         [true, true, true],
@@ -4303,10 +4304,12 @@ describe('acceptance', () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
-          harness.variables?.SSH_AUTH_SOCK?.endsWith('/agent.sock'),
+          path.basename(harness.variables?.SSH_AUTH_SOCK ?? '') ===
+            'agent.sock',
           harness.variables?.HARNESS_AGENT_SOCKET ===
             harness.variables?.SSH_AUTH_SOCK,
-          harness.variables?.HARNESS_PASSPHRASE_FILE?.endsWith('/passphrase'),
+          path.basename(harness.variables?.HARNESS_PASSPHRASE_FILE ?? '') ===
+            'passphrase',
         ],
         [true, true, true],
       );
