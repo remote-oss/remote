@@ -35,7 +35,12 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  containerLabel,
+  coreButtons,
+  engineSuffix,
+  recordedFolderOf,
+} from '../windows/platform-forms.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
 import {
@@ -257,16 +262,16 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         otherEnabled: false,
         remoteName: 'dev-container',
         folders: [true],
-        title: '[gate-image [Dev Container: Gate One]]',
+        title: `[gate-image [Dev Container: Gate One${engineSuffix()}]]`,
         indicator: {
-          text: 'Dev Container: Gate One',
-          ariaLabel: 'remote  Dev Container: Gate One',
-          hover: 'Editing on Dev Container: Gate One',
+          text: containerLabel('Gate One'),
+          ariaLabel: `remote  ${containerLabel('Gate One')}`,
+          hover: `Editing on Dev Container: Gate One${engineSuffix()}`,
         },
         centre: [],
         containerCount: 1,
         probe: 'x',
-        labels: `${folder}|${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+        labels: `${recordedFolderOf(folder)}|${path.join(recordedFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
         reopenRegistered: true,
       },
     );
