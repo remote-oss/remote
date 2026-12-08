@@ -269,15 +269,18 @@ describe("the conformance replay's server source", function () {
   it('#4641: a failed download is tried again after a pause that grows with each try, and each failure but the last is written', async () => {
     const asked: string[] = [];
     const written: string[] = [];
-    const started = performance.now();
+    const paused: number[] = [];
     const bytes = await retriedDownload(
       dropping(asked, 2),
       {tries: 3, pauseMilliseconds: 100},
       text => written.push(text),
+      milliseconds => {
+        paused.push(milliseconds);
+        return Promise.resolve();
+      },
     )(updateAddress('linux-x64'));
-    const elapsed = performance.now() - started;
     deepStrictEqual(
-      [new TextDecoder().decode(bytes), asked.length, written, elapsed >= 300],
+      [new TextDecoder().decode(bytes), asked.length, written, paused],
       [
         'the x64 server',
         3,
@@ -285,7 +288,7 @@ describe("the conformance replay's server source", function () {
           `try 1 of 3 failed for ${updateAddress('linux-x64')}: terminated 1\n`,
           `try 2 of 3 failed for ${updateAddress('linux-x64')}: terminated 2\n`,
         ],
-        true,
+        [100, 200],
       ],
     );
   });
