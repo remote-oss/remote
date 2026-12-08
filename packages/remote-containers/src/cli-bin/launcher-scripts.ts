@@ -35,7 +35,7 @@ done
 here="$(cd "$(dirname "$self")" && pwd -P)"
 editor="$(cat "$here/${EDITOR_PATH_FILE}")"
 ${EDITOR_PROGRAM_VARIABLE}="$editor" ELECTRON_RUN_AS_NODE=1 exec "$editor" "$(cat "$here/${EXTENSION_PATH_FILE}")/${LAUNCHER_PROGRAM}" "$@"
-`;
+`.replaceAll('\n', '\r\n');
 
 /** The Windows launcher: the arguments go on as `%*`, and nothing of them is quoted again. */
 export const WINDOWS_LAUNCHER = `@echo off\r
