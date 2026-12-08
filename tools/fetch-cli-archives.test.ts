@@ -18,6 +18,7 @@ import {
   cliArchivesMarked,
   fetchCliArchives,
   serverCliArchive,
+  serverCliDownload,
 } from './fetch-cli-archives.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
@@ -515,6 +516,42 @@ describe('serverCliArchive (card #4736)', () => {
       'cli-linux-x64.tar.gz',
       'cli-linux-x64.tar.gz',
     ]);
+  });
+
+  it('a failed first try is reported on stderr, so that stdout holds nothing before the line', async () => {
+    const answers = [new Response('busy', {status: 500}), new Response(BYTES)];
+    const {dependencies} = fresh(() => Promise.resolve(BYTES));
+    const written: Record<'log' | 'error', unknown[][]> = {log: [], error: []};
+    const {log, error} = console;
+    console.log = (...parts: unknown[]) => written.log.push(parts);
+    console.error = (...parts: unknown[]) => written.error.push(parts);
+    const line = await (async () => {
+      try {
+        return await serverCliArchive(REPOSITORY_ROOT, {}, 'token', {
+          ...dependencies,
+          pins: PINS,
+          download: serverCliDownload(
+            () => Promise.resolve(answers.shift() ?? new Response(BYTES)),
+            () => Promise.resolve(),
+          ),
+        });
+      } finally {
+        console.log = log;
+        console.error = error;
+      }
+    })();
+    deepStrictEqual(
+      [line.startsWith('REMOTE_OSS_CLI_ARCHIVE='), written.log, written.error],
+      [
+        true,
+        [],
+        [
+          [
+            'acceptance: https://api.github.com/repos/remote-oss/cli-archives/releases/assets/7: 500; try 2 in 5 s',
+          ],
+        ],
+      ],
+    );
   });
 
   it('fails naming the platform when no archive is pinned for it', async () => {

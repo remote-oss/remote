@@ -20,6 +20,7 @@
 import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
+  type Sleeper,
   chosenLaunches,
   privateAssetDownload,
   runArgumentsOf,
@@ -132,6 +133,20 @@ export async function fetchCliArchives(
 }
 
 /**
+ * The download of the `--server-cli` mode: its failed tries are reported on stderr, so that stdout holds the one line
+ * the mode prints, for a shell's `export "$(…)"` and a workflow's `>> "$GITHUB_ENV"`.
+ */
+export function serverCliDownload(
+  fetcher: typeof fetch = fetch,
+  pause?: Sleeper,
+): FetchDependencies['download'] {
+  return (address, token) =>
+    privateAssetDownload(address, token, fetcher, pause, line => {
+      console.error(line);
+    });
+}
+
+/**
  * The line `REMOTE_OSS_CLI_ARCHIVE=<absolute path>` for the CLI archive of the SSH host's platform, `<libc>-<arch>`:
  * `alpine` on the Alpine base (the default) and `linux` on every glibc base, and the machine's architecture. The
  * archive is fetched into the run's download cache as `fetchCliArchives` does, or copied from `archivesFolder`. Throws
@@ -171,6 +186,7 @@ if (isMainModule(import.meta.url)) {
           process.env.REMOTE_OSS_CLI_ARCHIVES_TOKEN,
           {
             ...REAL_DEPENDENCIES,
+            download: serverCliDownload(),
             archivesFolder: cliArchivesFolderOf(process.env),
           },
         ),
