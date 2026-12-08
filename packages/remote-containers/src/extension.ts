@@ -4641,6 +4641,15 @@ export async function activate(
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
+      check: cancellation =>
+        firstCheck(
+          served.preflight,
+          engineBaseOf({
+            folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+            trusted: vscode.workspace.isTrusted,
+          }),
+          cancellation,
+        ),
       pickMany: async (placeholder, items) => {
         const picked = await vscode.window.showQuickPick([...items], {
           canPickMany: true,
