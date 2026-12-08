@@ -834,6 +834,8 @@ def replay_case(path, host, slot, result_path, log=print):
                 res["reads_identity_settings"] = read
         if (tr.get("provision") or {}).get("global_state"):   # the identity's global state the slot got (remote#3767)
             res["global_state"] = tr["provision"]["global_state"]
+        if (tr.get("provision") or {}).get("window_size"):   # the size the slot's windows opened at (remote#4630)
+            res["window_size"] = tr["provision"]["window_size"]
         if tr.get("link_prompts"):   # each link prompt the run answered (caserules.py's LINK_PROMPT)
             res["link_prompts"] = tr["link_prompts"]
         if tr.get("host_key_prompts"):   # each host-key answer the run gave (caserules.py's HOST_KEY_PROMPT)

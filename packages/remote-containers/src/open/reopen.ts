@@ -63,8 +63,9 @@ export function reopenHandlersOf(
 
   /**
    * What to reopen in this window: its one `file` folder; or, in a saved workspace, whatever its roots, the folder of
-   * the workspace file and the file in it. An unsaved workspace is told to be saved first, and any other window gets
-   * nothing.
+   * the workspace file and the file in it. An untitled workspace that has no single on-disk folder holding all its
+   * roots is told to save first; one with a single on-disk root takes the folder route on that root. Any other window
+   * gets nothing.
    */
   async function targetToReopen(title: string): Promise<Target | undefined> {
     const folders = window.folders();
@@ -81,11 +82,6 @@ export function reopenHandlersOf(
       logger.info(`${title} does nothing in this window`);
       return undefined;
     }
-    // A root that is not a local folder (a virtual one) is out of both workspace routes, as it is out of the folder one.
-    if (folders.some(folder => folder.scheme !== 'file')) {
-      logger.info(`${title} does nothing in this window`);
-      return undefined;
-    }
     if (workspaceFile?.scheme === 'file') {
       const folder = path.dirname(workspaceFile.fsPath);
       return {
@@ -97,11 +93,13 @@ export function reopenHandlersOf(
       };
     }
     if (workspaceFile?.scheme === 'untitled') {
-      await untitledWorkspaceRefusal(ports);
-      return undefined;
+      if (folders.length > 1 || only?.scheme !== 'file') {
+        await untitledWorkspaceRefusal(ports);
+        return undefined;
+      }
     }
     if (
-      workspaceFile === undefined &&
+      (workspaceFile === undefined || workspaceFile.scheme === 'untitled') &&
       folders.length === 1 &&
       only?.scheme === 'file'
     ) {

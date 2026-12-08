@@ -95,8 +95,12 @@ const STANDING_DOWN = '!remote-containers:standingDown';
 const WELCOME_TEXTS = {
   'viewsWelcome.targetsContainers.needsDockerStartOrInstall': {
     message:
-      'Get started with containers by installing Docker or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
-    comment: ["{Locked='](command:remote-containers.explorerTargetsRefresh)'}"],
+      'Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the [help view](command:~remote.helpPanel.focus). [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
+    comment: [
+      "{Locked='](command:remote-containers.installDocker)'}",
+      "{Locked='](command:~remote.helpPanel.focus)'}",
+      "{Locked='](command:remote-containers.explorerTargetsRefresh)'}",
+    ],
   },
   'viewsWelcome.targetsContainers.needsSSHCredentials': {
     message:
@@ -296,6 +300,11 @@ const ENGLISH = {
     'Configures the list of features to always install while creating a container.',
   'setting.Lockfile.description':
     'Controls whether a devcontainer-lock.json should be written.',
+  'resourceLabelFormatters.dev-container.workspaceSuffix': 'Dev Container',
+  'resourceLabelFormatters.attached-container.workspaceSuffix': 'Container',
+  'resourceLabelFormatters.exec.workspaceSuffix': 'Exec',
+  'resourceLabelFormatters.k8s-container.workspaceSuffix': 'Kubernetes',
+  'resourceLabelFormatters.apple-container.workspaceSuffix': 'Apple Container',
 };
 
 const FEATURE_SETTINGS = {
@@ -337,9 +346,17 @@ const MOUNT_SETTINGS = {
     type: 'boolean',
     default: false,
     scope: 'application',
-    description: '%setting.MountGitWorktreeCommonDir.description%',
+    tags: ['experimental'],
+    markdownDescription: '%setting.MountGitWorktreeCommonDir.description%',
   },
 };
+
+/** The twins whose `dev.containers.*` side the extension already read (card #3827), with the replacement the twin names. */
+const LEGACY_TWINS = [
+  ['dockerPath', 'DockerPath'],
+  ['dockerComposePath', 'DockerComposePath'],
+  ['repositoryConfigurationPaths', 'RepositoryConfigurationPaths'],
+] as const;
 
 /** The palette clause of Open Container Configuration File: F-0812 BR-1's three situations, and no stand-down. */
 const OPEN_FILE_WHEN =
@@ -442,6 +459,11 @@ describe('the manifest', () => {
           {
             command: 'remote-containers.showReopenInContainerNotificationReset',
             title: '%commands.Showreopenincontainernotificationreset.title%',
+            category: 'Dev Containers',
+          },
+          {
+            command: 'remote-containers.showRecoveryContainerNotificationReset',
+            title: '%commands.showRecoveryContainerNotificationReset.title%',
             category: 'Dev Containers',
           },
           {
@@ -811,6 +833,31 @@ describe('the manifest', () => {
     deepStrictEqual(MANIFEST.extensionKind, ['ui']);
   });
 
+  it('F-0501 3.3, BR-5 (card #4397): the five label formatters of the vscode-remote scheme, one per authority family, with the one shape and their suffixes from the string table', () => {
+    const contributes = MANIFEST.contributes as {
+      resourceLabelFormatters: unknown;
+    };
+    deepStrictEqual(
+      contributes.resourceLabelFormatters,
+      [
+        'dev-container',
+        'attached-container',
+        'exec',
+        'k8s-container',
+        'apple-container',
+      ].map(family => ({
+        scheme: 'vscode-remote',
+        authority: `${family}+*`,
+        formatting: {
+          label: '${path}',
+          separator: '/',
+          tildify: true,
+          workspaceSuffix: `%resourceLabelFormatters.${family}.workspaceSuffix%`,
+        },
+      })),
+    );
+  });
+
   it('F-0101.AC-14 (the proposals), BR-9, F-0707 BR-8: the six proposals of our route are declared, as a set, and contribEditSessions, which the reference’s seven include, is not', () => {
     deepStrictEqual([...(MANIFEST.enabledApiProposals as string[])].sort(), [
       'contribRemoteHelp',
@@ -890,6 +937,58 @@ describe('the manifest', () => {
     deepStrictEqual(
       Object.keys(MOUNT_SETTINGS).map(key => properties[key]),
       Object.values(MOUNT_SETTINGS),
+    );
+  });
+
+  it('F-0102 3.2, BR-1: each legacy twin of the docker program, the Compose program and the repository roots has the one shape the spec gives, naming its replacement, and its English texts', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, unknown>};
+      }
+    ).configuration.properties;
+    const english = readJson('package.nls.json');
+    deepStrictEqual(
+      LEGACY_TWINS.map(([name, message]) => [
+        properties[`remote.containers.${name}`],
+        english[`setting.${message}.deprecationMessage`],
+        english[`setting.${message}.markdownDeprecationMessage`],
+      ]),
+      LEGACY_TWINS.map(([name, message]) => [
+        {
+          scope: 'application',
+          deprecationMessage: `%setting.${message}.deprecationMessage%`,
+          markdownDeprecationMessage: `%setting.${message}.markdownDeprecationMessage%`,
+        },
+        `Use 'dev.containers.${name}' instead.`,
+        `Use \`#dev.containers.${name}#\` instead.`,
+      ]),
+    );
+  });
+
+  it('F-0102 3.2: the repository roots setting describes itself in markdown with the reference text, and the experimental worktree setting is tagged', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, Record<string, unknown>>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        properties['dev.containers.repositoryConfigurationPaths'],
+        readJson('package.nls.json')[
+          'setting.RepositoryConfigurationPaths.description'
+        ],
+      ],
+      [
+        {
+          type: 'array',
+          default: [],
+          scope: 'application',
+          items: {type: 'string'},
+          markdownDescription:
+            '%setting.RepositoryConfigurationPaths.description%',
+        },
+        'List of additional paths to search for [repository configurations](https://code.visualstudio.com/docs/devcontainers/create-dev-container#_alternative-repository-configuration-folders).',
+      ],
     );
   });
 
@@ -985,7 +1084,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
+  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries, the schema bindings and the label formatters', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
@@ -1003,6 +1102,7 @@ describe('the manifest', () => {
           'configuration',
           'continueEditSession',
           'jsonValidation',
+          'resourceLabelFormatters',
         ],
       ],
     );
@@ -1241,6 +1341,29 @@ describe('the manifest', () => {
         ],
         'Continue Working in Container Volume',
         false,
+      ],
+    );
+  });
+
+  it('F-0410 AC-18 (card #4403): the recovery notice’s reset command is contributed under Dev Containers, with no entry in the palette that hides it and its title in the translation', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<{command: string; title: string}>;
+      menus: {commandPalette: Array<{command: string}>};
+    };
+    const command = 'remote-containers.showRecoveryContainerNotificationReset';
+    const entry = contributes.commands.find(each => each.command === command);
+    deepStrictEqual(
+      [
+        entry?.title,
+        contributes.menus.commandPalette.some(each => each.command === command),
+        readJson('package.nls.json')[
+          'commands.showRecoveryContainerNotificationReset.title'
+        ],
+      ],
+      [
+        '%commands.showRecoveryContainerNotificationReset.title%',
+        false,
+        "Reset Don't Show Recovery Container Notification",
       ],
     );
   });
@@ -1845,7 +1968,11 @@ describe('the manifest', () => {
   });
 
   it('#960 link rule: every link of a welcome text names a command the package registers, and the words of the links to others stay as plain words', () => {
-    const registered = VIEW_PARTS.commands.map(entry => entry.command);
+    // The help view's focus command is the editor's own, whose view is the Remote Explorer's help panel.
+    const registered = [
+      ...VIEW_PARTS.commands.map(entry => entry.command),
+      '~remote.helpPanel.focus',
+    ];
     const linked = VIEW_PARTS.viewsWelcome.flatMap(welcome =>
       [
         ...englishEntry(
@@ -1864,9 +1991,11 @@ describe('the manifest', () => {
         [
           'remote-containers.explorerTargetsRefresh',
           'remote-containers.explorerTargetsRefresh',
+          'remote-containers.installDocker',
           'remote-containers.openFolder',
           'remote-containers.openFolder',
           'remote-containers.reopenInContainer',
+          '~remote.helpPanel.focus',
         ],
         [
           'targetsContainers',
@@ -2277,6 +2406,11 @@ describe('the manifest', () => {
           legacy: 'remote.containers.workspaceMountConsistency',
           winner: 'current',
         },
+        ...LEGACY_TWINS.map(([name]) => ({
+          current: `dev.containers.${name}`,
+          legacy: `remote.containers.${name}`,
+          winner: 'current',
+        })),
       ],
       ungated: [],
     });
@@ -2331,6 +2465,53 @@ describe('where Configure Container Features is offered (F-0807 AC-1 to AC-5)', 
     deepStrictEqual(
       [remoteNamesAllowedBy(entry?.when ?? ''), entry?.group],
       [['dev-container'], 'remote_30_dev-container_2_actions@4'],
+    );
+  });
+});
+
+describe('where Try a Dev Container Sample is offered (card containers-158)', () => {
+  const contributes = MANIFEST.contributes as {
+    menus: {
+      'statusBar/remoteIndicator': Array<{command: string}>;
+      commandPalette: Array<{when: string; command: string}>;
+    };
+    commands: Array<{category: string; command: string; title: string}>;
+  };
+  const COMMAND = 'remote-containers.trySample';
+
+  it('F-0808 AC-11 (the window kinds that are built): the palette offers it in a local, an SSH and a tunnel window, in no dev container window and for no window whose roots are all virtual, and the remote indicator does not list it', () => {
+    const entry = contributes.menus.commandPalette.find(
+      each => each.command === COMMAND,
+    );
+    const pattern = /remoteName =~ \/(.*?)\//.exec(entry?.when ?? '')?.[1];
+    deepStrictEqual(
+      [
+        [
+          '',
+          'dev-container',
+          'attached-container',
+          'wsl',
+          'ssh-remote',
+          'tunnel',
+        ].filter(name => new RegExp(pattern ?? '').test(name)),
+        (entry?.when ?? '').includes('!virtualWorkspace'),
+        (entry?.when ?? '').includes('!remote-containers:standingDown'),
+        contributes.menus['statusBar/remoteIndicator'].some(
+          each => each.command === COMMAND,
+        ),
+        contributes.commands.find(each => each.command === COMMAND),
+      ],
+      [
+        ['', 'ssh-remote', 'tunnel'],
+        true,
+        true,
+        false,
+        {
+          command: COMMAND,
+          title: '%commands.trySample.title%',
+          category: 'Dev Containers',
+        },
+      ],
     );
   });
 });
