@@ -2403,7 +2403,14 @@ const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
  */
 const WINDOWS_WARNING_SETTING = 'remote.SSH.suppressWindowsSshWarning';
 
-/** The user settings a launch gets: the terminal's renderer, on a Windows client the silenced warning about the bundled ssh, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
+/**
+ * The level of Dev Containers' log. Its default is `debug`, whose extra lines break the rows that compare
+ * the log's lines exactly, so a launch of Dev Containers runs at `info` and a row about the debug lines names `debug` in
+ * its launch's own settings.
+ */
+const LOG_LEVEL_SETTING = 'dev.containers.logLevel';
+
+/** The user settings a launch gets: the terminal's renderer, on a Windows client the silenced warning about the bundled ssh, the info level of Dev Containers' log for a launch that installs it, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
   platform: NodeJS.Platform = process.platform,
@@ -2416,6 +2423,7 @@ export function settingsOfLaunch(
       ? {[BROWSER_SETTING]: BROWSER_NAME}
       : {}),
     ...(platform === 'win32' ? {[WINDOWS_WARNING_SETTING]: true} : {}),
+    ...(installsContainers(launch) ? {[LOG_LEVEL_SETTING]: 'info'} : {}),
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),
@@ -2432,12 +2440,19 @@ export function settingsOfLaunch(
     : {...ranged, 'dev.containers.dockerPath': launch.engine};
 }
 
+/** Whether a launch installs Dev Containers. */
+function installsContainers(launch: Launch): boolean {
+  return (
+    launch.kind === 'plain' &&
+    (launch.withExtensions ?? []).includes('remote-oss.remote-containers')
+  );
+}
+
 /** Whether a launch installs Dev Containers, whose rows need the run's dev container image; a launch that publishes its templates builds it too, because the run's `mini` template names it. */
 export function needsDevContainerImage(launch: Launch): boolean {
   return (
-    launch.kind === 'plain' &&
-    ((launch.withExtensions ?? []).includes('remote-oss.remote-containers') ||
-      launch.templates === true)
+    installsContainers(launch) ||
+    (launch.kind === 'plain' && launch.templates === true)
   );
 }
 
