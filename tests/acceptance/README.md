@@ -470,7 +470,7 @@ and publish templates into it before its launches (`tools/acceptance-templates.t
   into a copy of the folder first); and `lab-advised`, which the run's control manifest advises against. The collection
   `remote-oss-community/features`, a second owner, is only listed
   (`custom-community-features.json`; nothing builds it): `add-community`, `Add Community Tool` and `Adobe Community
-  Kit`, whose labels sort differently without regard to case than by code unit (F-0804's sort). Two more collections are only listed too: one whose repository is not on github.com (`custom-elsewhere-features.json`: `elsewhere-tool`, and `elsewhere-bare` with no description), and one under the look-alike owner `devcontainers-extra` (`custom-extra-features.json`: `extra-tool`), for F-0804 AC-2's owner, badge and second line. For the Features stage
+  Kit`, whose labels sort differently without regard to case than by code unit (F-0804's sort); the description of `Adobe Community Kit` is longer than a quick pick is wide (F-0804's cut second line). Two more collections are only listed too: one whose repository is not on github.com (`custom-elsewhere-features.json`: `elsewhere-tool`, and `elsewhere-bare` with no description), and one under the look-alike owner `devcontainers-extra` (`custom-extra-features.json`: `extra-tool`), for F-0804 AC-2's owner, badge and second line. For the Features stage
   (F-0804, F-0803, F-0414).
 
 The CLI the package bundles publishes the templates, the mirrored ones as `devcontainers/templates` and ours as
