@@ -420,6 +420,27 @@ describe('the first check', () => {
     deepStrictEqual([await checking, scene.dialogs], ['stopped', []]);
   });
 
+  it('F-0201 AC-20: a check cancelled as the lookup deadline fires is stopped with no dialog and no warning of a lookup cut off', async () => {
+    const scene = sceneOf({}, {endpointHangs: true});
+    const cancelled = new AbortController();
+    const checking = firstCheck(
+      scene.dependencies,
+      undefined,
+      cancelled.signal,
+    );
+    await Promise.resolve();
+    cancelled.abort();
+    scene.timers[0]?.callback();
+    deepStrictEqual(
+      [
+        await checking,
+        scene.dialogs,
+        scene.lines.filter(line => line.includes('did not finish')),
+      ],
+      ['stopped', [], []],
+    );
+  });
+
   it('F-0201 AC-22: the setting is read at every call', async () => {
     const scene = sceneOf(
       {'--version': {kind: 'failed', detail: 'spawn x ENOENT'}},
