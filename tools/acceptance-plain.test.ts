@@ -2380,6 +2380,18 @@ describe('answerRelaunch (card tooling-88)', () => {
       [2, 0],
     );
   });
+
+  it('tooling-88: a window of a name over 200 bytes has its events file under its key, which a file name can hold', () => {
+    mkdirSync(workspace.root, {recursive: true});
+    writeFileSync(
+      path.join(
+        workspace.root,
+        `${'w'.repeat(180)}~67460a0f88beb83d.events.jsonl`,
+      ),
+      '{"event":"activated"}\n{"event":"activated"}\n',
+    );
+    deepStrictEqual(activationsIn(workspace.root, 'w'.repeat(300)), 2);
+  });
 });
 
 /** The user data folder of the workspace: where the relaunch's profile stands. */
