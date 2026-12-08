@@ -13,6 +13,9 @@
   It shows nothing and changes nothing.
 - **A clone's credential and host-key questions show again, and the installed CLI runs.** Their programs were left out of
   the package.
+- **An attached container's `postAttachCommand` runs in the remote user's home when the attach file's
+  `workspaceFolder` doesn't start with `/`.** The window already opened no folder for such a value; the command now runs
+  too, instead of failing on the folder, and the Dev Containers log names the ignored value.
 - **A window attached to a running container names the container in its title as soon as it connects.** It often
   showed `[vscode-remote]` instead, and kept it. The same goes for windows attached to a
   Kubernetes pod's container.

@@ -17,6 +17,7 @@
   "commands.Rebuildcontainer.title": "Rebuild Container",
   "commands.Rebuildcontainerwithoutcache.title": "Rebuild Container Without Cache",
   "commands.Showreopenincontainernotificationreset.title": "Reset Don't Show Reopen Notification",
+  "commands.showRecoveryContainerNotificationReset.title": "Reset Don't Show Recovery Container Notification",
   "commands.explorerTargetsRefresh.title": "Refresh",
   "commands.startContainer.title": "Start Container",
   "commands.stopContainer.title": "Stop Container",

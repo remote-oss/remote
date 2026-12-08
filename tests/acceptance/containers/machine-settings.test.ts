@@ -20,6 +20,7 @@ import {
 } from '../windows/harness.ts';
 import {
   dialogOf,
+  noticesOnceSettled,
   notificationCentre,
   statusItem,
   waitForDialog,
@@ -430,7 +431,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       const keptMcp = await mcpConfigurationOf(kept);
       const keptMarkedAt = await modifiedAt(kept, settingsMarker());
       const keptMcpMarkedAt = await modifiedAt(kept, mcpMarker());
-      const notices = await notificationCentre(name);
+      const notices = await noticesOnceSettled(name);
       edited(folder, {
         remoteUser: 'root',
         mounts: [...homeOnVolume.mounts, `target=${dataFolder()},type=volume`],
@@ -521,7 +522,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
           '{{.State.Running}}',
           containerId,
         ),
-        notices: await notificationCentre(name),
+        notices: await noticesOnceSettled(name),
         marker: await inContainer(
           containerId,
           `test -e '${settingsMarker()}' && echo made || echo none`,

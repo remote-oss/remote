@@ -13,13 +13,13 @@ import {
   type LabelFormatterHost,
   type LastResolve,
   enablePortsViewWhenConnected,
+  encodeAuthority,
   type PortsViewHost,
   type Registration,
   registerAuthorityLabel,
   registerResolver,
   type ResolverEditor,
   type ResolverEditorOptions,
-  encodeAuthority,
 } from 'lib-authority';
 import type {CommandHost} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
@@ -45,11 +45,18 @@ import type {ContainerConnector} from './connector.ts';
 import {attachWarningRefused, malformedAuthority} from './failures.ts';
 import {phaseTitleOf, startTitleOf} from './progress-titles.ts';
 import {windowKindOfPayload} from '../surfaces/window-kind.ts';
-import {volumeTargetOf} from '../volumes/volume-payload.ts';
+import {
+  type DevContainerVolume,
+  volumeTargetOf,
+} from '../volumes/volume-payload.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {knownName, recordKnownName} from './known-names.ts';
 import {type RecentLabelPorts, storeRecentLabel} from './recent-label.ts';
-import {workspaceSuffixOf} from './window-identity.ts';
+import {type WindowIdentity, workspaceSuffixOf} from './window-identity.ts';
+import {
+  type RecoveryWindowPorts,
+  recoveryWindowConnected,
+} from '../volumes/recovery-window.ts';
 
 /** How long a connect runs before its progress shows, so that a connect to a running container shows none. */
 const PROGRESS_DELAY_MILLISECONDS = 500;
@@ -78,6 +85,19 @@ export interface ConnectorRegistrationHost {
   translate: Translate;
   /** Opens the forwards the connection declares, once core has the connection. */
   forwarder: Forwarder;
+  /** What a connected Recovery Container window shows and opens. */
+  recovery: RecoveryWindowPorts;
+}
+
+/** The recovery container's volume the window `decoded` is, or none when it is another window. */
+function recoveryOf(
+  decoded: DecodedTarget | undefined,
+): DevContainerVolume | undefined {
+  const volume =
+    decoded === undefined || !('payload' in decoded.target)
+      ? undefined
+      : volumeTargetOf(decoded.target.payload);
+  return volume?.recovery === true ? volume : undefined;
 }
 
 /** The path of the configuration file a folder's target names. */
@@ -108,6 +128,16 @@ export async function registerContainerResolver(
   const {translate} = host;
   let handle:
     Extract<Registration, {kind: 'registered'}>['resolver'] | undefined;
+  /** What the connected window `decoded` shows after its folder: the connection's own identity, or the recovery label. */
+  function identityOf(decoded: DecodedTarget): WindowIdentity | undefined {
+    return recoveryOf(decoded) === undefined
+      ? connector.heldIdentity()
+      : {
+          name: undefined,
+          context: connector.heldIdentity()?.context,
+          recovery: true,
+        };
+  }
   function currentTarget(): DevContainerFolder | undefined {
     return decodedFolderOf(handle?.currentConnection()?.decodedTarget);
   }
@@ -179,7 +209,8 @@ export async function registerContainerResolver(
     ...connector,
     connect: input => {
       const {payload} = input.target as ContainerTarget;
-      if (volumeTargetOf(payload)?.inspectVolume === true) {
+      const volume = volumeTargetOf(payload);
+      if (volume?.inspectVolume === true) {
         label?.dispose();
         label = registerAuthorityLabel(
           host.labels,
@@ -189,7 +220,13 @@ export async function registerContainerResolver(
             target: input.target,
           },
           workspaceSuffixOf(
-            {name: undefined, context: undefined, explored: true},
+            {
+              name: undefined,
+              context: undefined,
+              ...(volume.recovery === true
+                ? {recovery: true}
+                : {explored: true}),
+            },
             translate,
           ),
         );
@@ -247,8 +284,16 @@ export async function registerContainerResolver(
         label = registerAuthorityLabel(
           host.labels,
           connection.decodedTarget,
-          workspaceSuffixOf(connector.heldIdentity(), translate),
+          workspaceSuffixOf(identityOf(connection.decodedTarget), translate),
         );
+        const recovery = recoveryOf(connection.decodedTarget);
+        if (recovery !== undefined) {
+          void recoveryWindowConnected(
+            host.recovery,
+            encodeAuthority(connection.decodedTarget),
+            recovery,
+          );
+        }
         const folder = decodedFolderOf(connection.decodedTarget);
         if (folder !== undefined) {
           void recordKnownName(
