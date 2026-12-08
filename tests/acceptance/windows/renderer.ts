@@ -4849,6 +4849,18 @@ export async function pressQuickPickRowButton(
   }
 }
 
+/** Waits until window `name` shows a quick pick, empty and busy or with items, and returns it. */
+export async function waitForOpenQuickPick(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<ShownQuickPick> {
+  return settled(
+    () => `an open quick pick in window ${name}`,
+    () => quickPickOf(name),
+    milliseconds,
+  );
+}
+
 /** Waits until window `name` shows a quick pick and returns it. */
 export async function waitForQuickPick(
   name: string,

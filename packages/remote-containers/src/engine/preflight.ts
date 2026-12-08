@@ -80,10 +80,14 @@ export interface PreflightDependencies {
   searchPath(): string;
   /** The boxes an SSH endpoint's questions open; a query's timer waits while one is open. */
   boxes?: BoxCounter;
-  /** The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as local. */
+  /**
+   * The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as
+   * local. `started` is called once a Docker run it makes has started.
+   */
   endpoint?(
     base: string | undefined,
     cancellation: AbortSignal,
+    started?: () => void,
   ): Promise<string | undefined>;
   /** Starts Docker Desktop when the second check finds the daemon down; a host without it has none. */
   desktop?: DesktopPorts;
@@ -93,6 +97,9 @@ export interface PreflightDependencies {
 
 /** How the first check ended for its caller: the window may go on, or it must not. */
 export type FirstCheckResult = 'proceed' | 'stopped';
+
+/** How the first check ended for a picker that opened while it ran: a pass, a dialog's "Ignore", or a stop. */
+export type FirstCheckEnd = 'passed' | 'ignored' | 'stopped';
 
 /** What a query printed, spelled the way the log names it: the exit status, or the code of a failed spawn. */
 function exitText(result: QueryResult): string {
@@ -108,6 +115,7 @@ async function query(
   executable: Extract<Executable, {kind: 'spawn'}>,
   argv: readonly string[],
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<QueryResult> {
   const timedOut = new AbortController();
   const cancelTimer = pausableTimer(
@@ -118,21 +126,22 @@ async function query(
     },
     dependencies.boxes,
   );
-  const started = dependencies.clock();
-  const outcome = await dependencies
-    .engineFor(executable.file)
-    .run(
-      argv,
-      {kind: 'none'},
-      {cancellation: AbortSignal.any([cancellation, timedOut.signal])},
-    );
+  const startedAt = dependencies.clock();
+  const outcome = await dependencies.engineFor(executable.file).run(
+    argv,
+    {kind: 'none'},
+    {
+      cancellation: AbortSignal.any([cancellation, timedOut.signal]),
+      ...(started === undefined ? {} : {started}),
+    },
+  );
   cancelTimer();
   const result: QueryResult =
     outcome.kind === 'failed'
       ? outcome
       : {...outcome, timedOut: timedOut.signal.aborted};
   dependencies.logger.debug(
-    `docker: ${argv.join(' ')} → ${exitText(result)} (${String(dependencies.clock() - started)} ms)`,
+    `docker: ${argv.join(' ')} → ${exitText(result)} (${String(dependencies.clock() - startedAt)} ms)`,
   );
   if (result.kind === 'failed' && /\bENOENT\b/.test(result.detail)) {
     dependencies.logger.warn(
@@ -201,6 +210,7 @@ async function firstQueries(
   dependencies: PreflightDependencies,
   executable: Executable,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<QueryResult[]> {
   if (executable.kind !== 'spawn') {
     return [];
@@ -210,6 +220,7 @@ async function firstQueries(
     executable,
     ['--version'],
     cancellation,
+    started,
   );
   return succeeded(first)
     ? [
@@ -232,6 +243,7 @@ async function endpointWithin(
   dependencies: PreflightDependencies,
   base: string | undefined,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<{endpoint: string | undefined; inTime: boolean}> {
   if (dependencies.endpoint === undefined) {
     return {endpoint: undefined, inTime: true};
@@ -248,6 +260,7 @@ async function endpointWithin(
   const endpoint = await dependencies.endpoint(
     base,
     AbortSignal.any([cancellation, deadline.signal]),
+    started,
   );
   cancelTimer();
   return {endpoint, inTime: !deadline.signal.aborted};
@@ -263,6 +276,25 @@ export async function firstCheck(
   base: string | undefined,
   cancellation: AbortSignal,
 ): Promise<FirstCheckResult> {
+  const end = await firstCheckEnd(dependencies, base, cancellation);
+  return end === 'stopped' ? 'stopped' : 'proceed';
+}
+
+/** What a dialog's outcome is for a picker that opened while the check ran: only "Ignore" goes on. */
+function afterDialog(result: FirstCheckResult): FirstCheckEnd {
+  return result === 'proceed' ? 'ignored' : 'stopped';
+}
+
+/**
+ * The first check for a picker that opens while it runs: `started` is called once the client-version query's process
+ * has started, never when the program could not start, and the end tells a pass from a dialog's "Ignore".
+ */
+export async function firstCheckEnd(
+  dependencies: PreflightDependencies,
+  base: string | undefined,
+  cancellation: AbortSignal,
+  started?: () => void,
+): Promise<FirstCheckEnd> {
   const executable = executableOf(
     dependencies.dockerPath(),
     base,
@@ -272,15 +304,18 @@ export async function firstCheck(
     dependencies,
     base,
     cancellation,
+    started,
   );
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
     dependencies.logger.warn(
       `the Docker host over ssh starts with a dash: ${dashHost}`,
     );
-    return shown(
-      dependencies,
-      dashHostDialogOf(dashHost, dependencies.translate),
+    return afterDialog(
+      await shown(
+        dependencies,
+        dashHostDialogOf(dashHost, dependencies.translate),
+      ),
     );
   }
   const viaSsh = endpoint !== undefined && sshHostOf(endpoint) !== undefined;
@@ -289,7 +324,12 @@ export async function firstCheck(
     outcome: 'passed',
   };
   async function check(signal: AbortSignal): Promise<CheckResult> {
-    seen.queries = await firstQueries(dependencies, executable, signal);
+    seen.queries = await firstQueries(
+      dependencies,
+      executable,
+      signal,
+      started,
+    );
     seen.outcome = firstCheckOutcomeOf(executable, seen.queries, viaSsh);
     const last = seen.queries.at(-1);
     return seen.outcome === 'passed'
@@ -316,10 +356,10 @@ export async function firstCheck(
     dependencies.logger.info(API_CHECK_SKIPPED);
   }
   if (seen.outcome === 'passed') {
-    return 'proceed';
+    return 'passed';
   }
   if (seen.outcome === 'engineError' && dependencies.remote?.hasRemote()) {
-    return remoteEngineErrorShown({
+    const remoteEnd = await remoteEngineErrorShown({
       ports: dependencies.remote,
       translate: dependencies.translate,
       openExternal: dependencies.dialogs.openExternal.bind(
@@ -327,13 +367,14 @@ export async function firstCheck(
       ),
       again: () => firstCheck(dependencies, base, cancellation),
     });
+    return afterDialog(remoteEnd);
   }
   const dialog = dialogOf(
     seen.outcome,
     executable.written,
     dependencies.translate,
   );
-  return shown(dependencies, dialog);
+  return afterDialog(await shown(dependencies, dialog));
 }
 
 /**
@@ -392,6 +433,7 @@ async function resultOf(
   base: string | undefined,
   argv: readonly string[],
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<QueryResult | undefined> {
   const executable = executableOf(
     dependencies.dockerPath(),
@@ -399,7 +441,7 @@ async function resultOf(
     dependencies.platform,
   );
   return executable.kind === 'spawn'
-    ? query(dependencies, executable, argv, cancellation)
+    ? query(dependencies, executable, argv, cancellation, started)
     : undefined;
 }
 
@@ -513,6 +555,7 @@ export async function contextState(
   dependencies: PreflightDependencies,
   base: string | undefined,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<ContextState> {
   const executable = executableOf(
     dependencies.dockerPath(),
@@ -525,6 +568,7 @@ export async function contextState(
       executable,
       ['context', 'show'],
       cancellation,
+      started,
     );
     if (succeeded(result) && result.kind === 'ran') {
       return {kind: 'context', name: result.stdout.trim()};
@@ -560,6 +604,7 @@ export async function contextEndpoint(
   base: string | undefined,
   name: string,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<string | undefined> {
   const result = await resultOf(
     dependencies,
@@ -572,6 +617,7 @@ export async function contextEndpoint(
       '{{json .Endpoints.docker.Host}}',
     ],
     cancellation,
+    started,
   );
   if (result === undefined) {
     return undefined;
