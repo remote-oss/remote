@@ -181,7 +181,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
     }
   });
 
-  it('F-0801 AC-13 (c145b-multi-root-write): the user data write in a saved workspace of two roots shows the Reopen workspace notification, and then with that configuration in the user data folder the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
+  it('F-0801 AC-13 (c145b-multi-root-write): the user data write in a saved workspace of two roots shows the Reopen workspace notification, and then with that configuration in the user data folder the two-row location pick reads as it does and the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
     const file = workspaceWith('c145b-multi-root-write', {
       first: {},
       second: {},
@@ -206,6 +206,10 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
       const afterStore = await notificationCentre(window);
       await inWindow(window, 'notifications.clearAll');
       await startCommand(window);
+      await waitForQuickPick(window, 180_000);
+      const location = (await rowsOf(window)).map(
+        ([label, description, detail]) => [label, description, detail],
+      );
       await chooseWorkspace(window);
       const next = await quickPickOf(window);
       const labels = (await rowsOf(window)).map(([label]) => label);
@@ -217,6 +221,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
       deepStrictEqual(
         [
           afterStore,
+          location,
           slotNames().length,
           next?.placeholder === TEMPLATE_PLACEHOLDER,
           labels[0],
@@ -227,6 +232,18 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
         ],
         [
           [REOPEN_WORKSPACE],
+          [
+            [
+              'Add configuration to workspace',
+              '',
+              'This allows you to share the configuration with others via source control',
+            ],
+            [
+              'Add configuration to user data folder',
+              EXISTS,
+              'This avoids having outgoing changes in your workspace folder',
+            ],
+          ],
           1,
           true,
           'Show All Templates...',
