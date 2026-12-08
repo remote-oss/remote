@@ -15,7 +15,7 @@ import {
   windowNames,
   windowState,
 } from '../windows/harness.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -139,8 +139,8 @@ describe('Attached containers that changed after the pick (card containers-163, 
           ),
         ],
         [
-          `Cannot attach to the container ${image} (c163-stopped), it is not running.`,
-          ['Close Remote', 'More Actions...', 'Start Container'],
+          `Cannot attach to the container ${image} (c163-stopped)${engineSuffix()}, it is not running.`,
+          coreButtons(['Close Remote', 'More Actions...', 'Start Container']),
           1,
           'true',
         ],
