@@ -6,7 +6,12 @@ import {
   throws,
 } from 'node:assert';
 import type {FixtureLicence} from './acceptance-cli-editor.ts';
-import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
+import {
+  changedKeyHostsFile,
+  PASSKEY_VARIANTS,
+  passkeyCopies,
+  WINDOWS_AGENT_PIPE,
+} from './acceptance-keys.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -22,6 +27,10 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {
+  BROWSER_NAME,
+  BROWSER_SETTING,
+} from '../tests/acceptance/windows/external-browser.ts';
 import {resolveCliPathFromVSCodeExecutablePath} from '@vscode/test-electron';
 import {
   acceptanceConfiguration,
@@ -818,9 +827,14 @@ describe('acceptance', () => {
 
   it('writes Host harness with the run key, its own known hosts and no agent', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[0],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[0],
       [
         'Host harness',
         '  HostName 127.0.0.1',
@@ -843,6 +857,8 @@ describe('acceptance', () => {
       '/run',
       '/run/agent.sock',
       ROUTED_ADDRESS,
+      '/run',
+      'linux',
     ).split('\n\n');
     strictEqual(
       blocks.find(block => block.startsWith('Host harness-second\n')),
@@ -902,9 +918,14 @@ describe('acceptance', () => {
 
   it('coverage-13: Host 127.0.0.1 reaches the harness host by the address as typed', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[1],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[1],
       [
         'Host 127.0.0.1',
         '  Port 49153',
@@ -922,9 +943,14 @@ describe('acceptance', () => {
 
   it('F-2601 AC-1: Host refused points at a closed port of the loopback', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[2],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[2],
       [
         'Host refused',
         '  HostName 127.0.0.1',
@@ -940,6 +966,8 @@ describe('acceptance', () => {
       '/run',
       '/run/agent.sock',
       ROUTED_ADDRESS,
+      '/run',
+      'linux',
     ).split('\n\n');
     strictEqual(
       blocks.find(block => block.startsWith('Host blackhole'))?.trimEnd(),
@@ -949,9 +977,14 @@ describe('acceptance', () => {
 
   it('F-2601 AC-3: Host nowhere names a host that never resolves', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[3],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[3],
       ['Host nowhere', '  HostName nowhere.invalid', '  BatchMode yes'].join(
         '\n',
       ),
@@ -960,9 +993,14 @@ describe('acceptance', () => {
 
   it('F-2601 AC-6: Host stranger is the harness host with its own empty known hosts, and asks', () => {
     strictEqual(
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS).split(
-        '\n\n',
-      )[4],
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      ).split('\n\n')[4],
       [
         'Host stranger',
         '  HostName 127.0.0.1',
@@ -980,7 +1018,14 @@ describe('acceptance', () => {
   /** The alias blocks of the host's other accounts, after the four failure aliases. */
   function accountBlock(name: string): string {
     return (
-      harnessSshConfig(49153, '/run', '/run/agent.sock', ROUTED_ADDRESS)
+      harnessSshConfig(
+        49153,
+        '/run',
+        '/run/agent.sock',
+        ROUTED_ADDRESS,
+        '/run',
+        'linux',
+      )
         .split('\n\n')
         .find(block => block.startsWith(`Host ${name}\n`))
         ?.trimEnd() ?? ''
@@ -1040,7 +1085,7 @@ describe('acceptance', () => {
         '  StrictHostKeyChecking no',
         '  BatchMode yes',
         '  ConnectTimeout 10',
-        '  UserKnownHostsFile /run/known_hosts_changedkey',
+        `  UserKnownHostsFile ${changedKeyHostsFile('/run')}`,
       ].join('\n'),
     );
   });
@@ -1525,6 +1570,7 @@ describe('acceptance', () => {
           '/run/agent.sock',
           ROUTED_ADDRESS,
           '/tmp/control-x',
+          'linux',
         )
           .split('\n\n')
           .find(block => block.startsWith(`Host ${alias}\n`))
@@ -2892,10 +2938,21 @@ describe('acceptance', () => {
   });
 
   describe('runLaunches', () => {
+    /** What the platform of the client adds to a launch's settings: the recording browser, and on Windows the silenced warning about its bundled ssh. */
+    const CLIENT_SETTINGS: Record<string, unknown> =
+      process.platform === 'linux'
+        ? {}
+        : {
+            [BROWSER_SETTING]: BROWSER_NAME,
+            ...(process.platform === 'win32'
+              ? {'remote.SSH.suppressWindowsSshWarning': true}
+              : {}),
+          };
     const BASE = {
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
       'terminal.integrated.gpuAcceleration': 'off',
+      ...CLIENT_SETTINGS,
     };
     const TERMINAL: Launch = {
       label: 'terminal',
@@ -4243,6 +4300,13 @@ describe('acceptance', () => {
       strictEqual(harness.calls.includes('downloads stopped'), true);
     });
 
+    /** Whether `socket` is where the client's run agent listens: the agent service's pipe on Windows, `agent.sock` elsewhere. */
+    function isAgentSocket(socket: string | undefined): boolean {
+      return process.platform === 'win32'
+        ? socket === WINDOWS_AGENT_PIPE
+        : path.basename(socket ?? '') === 'agent.sock';
+    }
+
     it("tooling-29: the VSCodium run gives the host the further keys and the authority, and starts the run's agent", async () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       const containerRun =
@@ -4253,7 +4317,8 @@ describe('acceptance', () => {
           containerRun.includes('CA_PUBLIC_KEY='),
           harness.calls.some(
             call =>
-              call.startsWith('agent started ') && call.endsWith('/agent.sock'),
+              call.startsWith('agent started ') &&
+              isAgentSocket(call.slice('agent started '.length)),
           ),
         ],
         [true, true, true],
@@ -4264,10 +4329,11 @@ describe('acceptance', () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
-          harness.variables?.SSH_AUTH_SOCK?.endsWith('/agent.sock'),
+          isAgentSocket(harness.variables?.SSH_AUTH_SOCK),
           harness.variables?.HARNESS_AGENT_SOCKET ===
             harness.variables?.SSH_AUTH_SOCK,
-          harness.variables?.HARNESS_PASSPHRASE_FILE?.endsWith('/passphrase'),
+          path.basename(harness.variables?.HARNESS_PASSPHRASE_FILE ?? '') ===
+            'passphrase',
         ],
         [true, true, true],
       );
@@ -4396,21 +4462,27 @@ describe('acceptance', () => {
         [
           windows.length > 0,
           windows.filter(launch => {
-            const settings = settingsOfLaunch(launch);
+            const settings = settingsOfLaunch(launch, 'linux');
             return settings['extensions.autoCheckUpdates'] !== false;
           }),
-          settingsOfLaunch({
-            kind: 'plain',
-            label: 'own',
-            suite: 'own',
-            settings: {'extensions.autoCheckUpdates': true},
-          })['extensions.autoCheckUpdates'],
-          settingsOfLaunch({
-            kind: 'plain',
-            label: 'genuine-own',
-            suite: 'own',
-            client: 'vscode',
-          }),
+          settingsOfLaunch(
+            {
+              kind: 'plain',
+              label: 'own',
+              suite: 'own',
+              settings: {'extensions.autoCheckUpdates': true},
+            },
+            'linux',
+          )['extensions.autoCheckUpdates'],
+          settingsOfLaunch(
+            {
+              kind: 'plain',
+              label: 'genuine-own',
+              suite: 'own',
+              client: 'vscode',
+            },
+            'linux',
+          ),
         ],
         [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
       );
