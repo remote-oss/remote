@@ -8,6 +8,10 @@
       "types": "./.tsc/src/index.d.ts",
       "default": "./src/index.ts"
     },
+    "./testing/wrapper-probe": {
+      "types": "./.tsc/src/testing/wrapper-probe.d.ts",
+      "default": "./src/testing/wrapper-probe.ts"
+    },
     "./testing/recording-terminal": {
       "types": "./.tsc/src/testing/recording-terminal.d.ts",
       "default": "./src/testing/recording-terminal.ts"

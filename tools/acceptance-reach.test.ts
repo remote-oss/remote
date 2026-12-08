@@ -794,7 +794,7 @@ describe('acceptance-reach: the tests of a folder its own job runs (card tooling
     );
   });
 
-  it("tooling-169: each folder's script is in package.json and a CI job runs it, the server and containers-cli scripts on their folders and the slice's run on the shared suite's bundle", () => {
+  it("tooling-169, #4706: each folder's script is in package.json and a CI job runs it, or its shards run the script's own folder through mocha-shard; the server and containers-cli scripts run on their folders and the slice's run on the shared suite's bundle", () => {
     const scripts = (
       JSON.parse(
         readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'),
@@ -808,7 +808,10 @@ describe('acceptance-reach: the tests of a folder its own job runs (card tooling
       [
         [...OWN_JOB_FOLDERS].map(([folder, script]) => [
           folder,
-          new RegExp(`pnpm ${script}(?![\\w:-])`).test(workflow),
+          new RegExp(`pnpm ${script}(?![\\w:-])`).test(workflow) ||
+            new RegExp(
+              String.raw`node tools/mocha-shard\.ts --shard \$\{\{ matrix\.shard \}\}/\d+ --files 'tests/acceptance/${folder}/\*\.test\.ts'`,
+            ).test(workflow),
         ]),
         ['server', 'containers-cli'].map(folder =>
           scripts[String(OWN_JOB_FOLDERS.get(folder))]?.includes(
@@ -1052,8 +1055,10 @@ describe('acceptance-reach: the image folders (card tooling-188)', () => {
         [builder],
         launches
           .filter(launch =>
-            importers.some(importer =>
-              importer.startsWith(`tests/acceptance/${launch.suite}/`),
+            importers.some(
+              importer =>
+                importer.startsWith(`tests/acceptance/${launch.suite}/`) &&
+                importer.endsWith('.test.ts'),
             ),
           )
           .map(launch => launch.label)
@@ -1222,12 +1227,18 @@ describe('acceptance-reach: what a change of the known-red list reaches (card #3
     {label: 'alpha-one', kind: 'plain', suite: 'alpha'},
     {label: 'beta-one', kind: 'plain', suite: 'beta'},
   ];
-  /** A known-red entry of launch `launch` for the row titled `title`, with `owner`. */
-  function entry(launch: string, title: string, owner = 'dike'): object {
+  /** A known-red entry of launch `launch` for the row titled `title`, with `owner`, on `platform`. */
+  function entry(
+    launch: string,
+    title: string,
+    owner = 'dike',
+    platform = 'linux',
+  ): object {
     return {
       launch,
       file: `${launch}/rows.test.ts`,
       title,
+      platform,
       card: 1,
       owner,
       evidence: 2,
@@ -1261,6 +1272,38 @@ describe('acceptance-reach: what a change of the known-red list reaches (card #3
         knownRedsEditReach(before, listOf(), LAUNCHES),
       ],
       [[], ['alpha-one'], ['beta-one'], ['alpha-one', 'beta-one']],
+    );
+  });
+
+  it('#4616: a windows or macos entry added, removed or changed reaches no launch, while a linux entry removed, or moved to another platform, reaches its own', () => {
+    const before = listOf(
+      entry('alpha-one', 'a1', 'dike', 'windows'),
+      entry('alpha-one', 'a2', 'dike', 'macos'),
+      entry('beta-one', 'b1'),
+    );
+    deepStrictEqual(
+      [
+        knownRedsEditReach(
+          before,
+          listOf(
+            entry('alpha-one', 'a1', 'triton', 'windows'),
+            entry('beta-one', 'b1'),
+            entry('beta-one', 'b2', 'dike', 'windows'),
+          ),
+          LAUNCHES,
+        ),
+        knownRedsEditReach(before, listOf(), LAUNCHES),
+        knownRedsEditReach(
+          before,
+          listOf(
+            entry('alpha-one', 'a1', 'dike', 'windows'),
+            entry('alpha-one', 'a2', 'dike', 'macos'),
+            entry('beta-one', 'b1', 'dike', 'windows'),
+          ),
+          LAUNCHES,
+        ),
+      ],
+      [[], ['beta-one'], ['beta-one']],
     );
   });
 

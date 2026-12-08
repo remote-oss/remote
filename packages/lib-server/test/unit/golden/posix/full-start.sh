@@ -98,6 +98,25 @@ lock_path() {
     echo "$DATA_DIR/bin/$1/$LOCK_PREFIX.$1"
   fi
 }
+lock_owned() {
+  [ -n "$(find -L "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]
+}
+lock_file_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ -L "$LOCK_CANDIDATE" ] || [ ! -f "$LOCK_CANDIDATE" ] || ! lock_owned "$LOCK_CANDIDATE"; then
+    LOCK_ERROR='not a file of the user alone'
+    return 1
+  fi
+}
+lock_opened_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ ! -L "$LOCK_CANDIDATE" ] && [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] && lock_owned /dev/fd/9; then
+    return 0
+  fi
+  exec 9>&-
+  LOCK_ERROR='not a file of the user alone'
+  return 1
+}
 lock_link() {
   if LOCK_ERROR=$(ln "$LOCK_CANDIDATE" "$LOCK_CANDIDATE.target" 2>&1); then
     LOCK_ERROR=''
@@ -112,7 +131,10 @@ lock_descriptor() {
     LOCK_TRIES=$((LOCK_TRIES + 1))
     if LOCK_ERROR=$(flock -n 9 2>&1); then
       LOCK_ERROR=''
-      [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && return 0
+      if [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ]; then
+        lock_opened_is_ours || return 2
+        return 0
+      fi
       LOCK_SESSION=
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
@@ -132,6 +154,10 @@ lock_take() {
       LOCK_ERROR='not a regular file'
       return 2
     fi
+    if [ -e "$LOCK_CANDIDATE" ] && ! lock_owned "$LOCK_CANDIDATE"; then
+      LOCK_ERROR='not a file of the user alone'
+      return 2
+    fi
   fi
   if [ "$(lock_method)" = flock ]; then
     LOCK_SESSION=
@@ -141,12 +167,14 @@ lock_take() {
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
       exec 9>>"$LOCK_CANDIDATE"
+      lock_opened_is_ours || return 2
     fi
     lock_descriptor || return $?
     [ -z "$LOCK_SESSION" ] || fact server.lockHeld yes
   else
     for LOCK_ATTEMPT in 1 2; do
       LOCK_ERROR=$( { true >>"$LOCK_CANDIDATE"; } 2>&1 ) || return 2
+      lock_file_is_ours || return 2
       lock_link
       LOCK_STATUS=$?
       [ "$LOCK_STATUS" = 2 ] || break
@@ -298,7 +326,7 @@ install_tree() {
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
   fill_tree_staging "$1" || {
-    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"
+    rm -rf "$TREE_STAGING"
     return 1
   }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then

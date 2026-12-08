@@ -48,7 +48,7 @@ import {rawHoldOf} from './cli-raw-lines.ts';
 import {referencedSecrets, scrubbed, type Secret} from './cli-secrets.ts';
 import {dropsImage, overrideText} from './override-pre-pass.ts';
 import type {OverrideStore} from './override-files.ts';
-import {movedCwdOf, movedCwdWarning} from '../programs/spawn-cwd.ts';
+import {movedCwdOf, movedCwdWarning} from './spawn-cwd.ts';
 
 /** How long the CLI may keep running after its result line before it is ended. */
 const GUARD_MILLISECONDS = 30_000;
