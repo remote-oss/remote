@@ -168,7 +168,7 @@ function offerFor(
  * Offers to reopen the window in its container, once: the folder of a window with one, or a saved or unsaved workspace
  * when any of its roots has a configuration. The user data variant is for a configuration newly written to the store,
  * which the folder's own files do not show, and is for a window with one folder or a saved workspace of two or more
- * roots (F-0801 AC-13).
+ * roots.
  */
 export async function offerReopen(
   ports: ReopenNotificationPorts,
