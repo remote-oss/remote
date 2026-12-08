@@ -25,6 +25,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {
+  activeEditorOf,
   callCommand,
   devContainerFolder,
   inWindow,
@@ -45,6 +46,7 @@ import {
   detailedQuickPickRows,
   chooseQuickPickRow,
   editorTabNames,
+  editorTabs,
   pressEscape,
   paletteRows,
   problemsOf,
@@ -269,6 +271,96 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       );
     } finally {
       clearInterval(watcher);
+      await closedWindowsBut(open);
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0602 AC-45 (c4496-open-file-save): with the image file open in a tab after Open Container Configuration File, saving the remote machine settings writes them into that file on disk, and its tab is left with no unsaved changes', async () => {
+    await started(NAME, 'files');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      listingOnly(NAME, 'files'),
+    );
+    const image = await docker(
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      NAME,
+    );
+    // A folder of the row's own, so its window gets a name no earlier row's window has had.
+    await docker('exec', NAME, 'mkdir', '-p', '/c4496-save');
+    const imageFile = path.join(storage('imageConfigs'), fileNameOf(image));
+    mkdirSync(storage('imageConfigs'), {recursive: true});
+    writeFileSync(
+      imageFile,
+      '{"workspaceFolder": "/c4496-save", "remoteUser": "root"}',
+    );
+    const before = windowNames();
+    const open = openWindowNames();
+    try {
+      const attached = await attachedWindow(NAME, before);
+      await waitFor(
+        'the title to name the folder /c4496-save',
+        async () => (await windowTitle(attached)).includes('[c4496-save '),
+        60_000,
+      );
+      await startInWindow(attached, 'remote-containers.openDevContainerFile');
+      await previewOf(attached, fileNameOf(image));
+      // Kept open, so the settings editor opens beside it rather than in its place.
+      await inWindow(attached, 'workbench.action.keepEditor');
+      await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
+      // The settings editor shows no tab of its own in the page; the window reports it as its active editor.
+      await waitFor(
+        'the remote machine settings to open',
+        async () =>
+          (await activeEditorOf(attached))?.endsWith('settings.json') ?? false,
+        60_000,
+      );
+      await inWindow(attached, 'editor.action.selectAll');
+      await inWindow(attached, 'editor.action.insertSnippet', {
+        snippet: '{"editor.fontSize": 17}',
+      });
+      await inWindow(attached, 'workbench.action.files.save');
+      function settingsOnDisk(): unknown {
+        return (
+          JSON.parse(readFileSync(imageFile, 'utf8')) as {settings?: unknown}
+        ).settings;
+      }
+      // The write-back follows the save; the file on disk is read until it holds the settings, or for 30 s.
+      await waitFor(
+        'the image file on disk to hold the settings',
+        () =>
+          Promise.resolve(
+            JSON.stringify(settingsOnDisk()) ===
+              JSON.stringify({'editor.fontSize': 17}),
+          ),
+        30_000,
+      ).catch(() => undefined);
+      // A tab's label shows the file's name without its extension.
+      const imageTabs = (await editorTabs(attached)).filter(
+        shown => shown.label === path.basename(fileNameOf(image), '.json'),
+      );
+      // An unsaved image tab is reverted once read, so the window can close without a save question.
+      if (imageTabs.some(shown => shown.dirty)) {
+        await startInWindow(attached, 'remote-containers.openDevContainerFile');
+        await inWindow(attached, 'workbench.action.files.revert');
+      }
+      deepStrictEqual(
+        [
+          JSON.parse(readFileSync(imageFile, 'utf8')),
+          imageTabs.map(shown => shown.dirty),
+        ],
+        [
+          {
+            workspaceFolder: '/c4496-save',
+            remoteUser: 'root',
+            settings: {'editor.fontSize': 17},
+          },
+          [false],
+        ],
+      );
+    } finally {
       await closedWindowsBut(open);
       await removeGroup('files');
     }
