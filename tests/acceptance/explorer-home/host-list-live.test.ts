@@ -24,14 +24,16 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {
-  answerInputBox,
+  acceptQuickPick,
   chooseQuickPickRow,
   editorTabs,
   notifications,
+  quickPickOf,
   quickPickRows,
   rowAction,
   titleAction,
   treeMessage,
+  typeInQuickPick,
   viewRows,
 } from '../windows/renderer.ts';
 
@@ -79,8 +81,21 @@ async function openByQuickOpen(window: string, file: string): Promise<void> {
   const label = path.basename(file);
   for (let attempt = 0; attempt < 4; attempt += 1) {
     await startInWindow(window, 'workbench.action.quickOpen');
-    await new Promise(resolve => setTimeout(resolve, 1_500));
-    await answerInputBox(window, file);
+    await typeInQuickPick(window, file);
+    const listed = await waitFor(
+      `window ${window} to list ${file} in Quick Open`,
+      async () =>
+        (await quickPickOf(window))?.items.some(item =>
+          item.includes(label),
+        ) === true,
+      15_000,
+    ).then(
+      () => true,
+      () => false,
+    );
+    if (listed) {
+      await acceptQuickPick(window);
+    }
     const opened = await waitFor(
       `window ${window} to open ${file}`,
       async () =>
