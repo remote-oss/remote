@@ -1814,7 +1814,7 @@ describe('the launches of the VSCodium run', () => {
   });
 
   it('#4356, #5004: the rows that assert a profile that never gave the clone warning each stand alone in a launch of their own, and no other launch lists their files', () => {
-    function filesOf(label: string): string[] | undefined {
+    function filesOf(label: string): readonly string[] | undefined {
       const launch = launches.find(each => each.label === label);
       return launch?.kind === 'plain' ? launch.files : undefined;
     }
