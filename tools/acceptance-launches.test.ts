@@ -1411,7 +1411,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('#4827: every launch whose suite has a file that reads the Dev Containers log runs that log at info, so no row that compares its lines sees debug lines', () => {
+  it('#4827: every launch whose suite has a file that reads the Dev Containers log runs that log at info, or names its own level, so no row that compares its lines sees debug lines it did not ask for', () => {
     const readsLog = /containersLog(?:Since)?\(/u;
     const suitesReading = readdirSync(
       path.join(REPOSITORY_ROOT, 'tests', 'acceptance'),
@@ -1431,15 +1431,43 @@ describe('the launches of the VSCodium run', () => {
             ),
           ),
       );
-    deepStrictEqual(
-      launchesOf(REPOSITORY_ROOT)
+    /** The launches of `table` that read the log and have neither the harness's info nor a level of their own. */
+    function unleveled(table: readonly Launch[]): string[] {
+      return table
         .filter(
           launch =>
             suitesReading.includes(launch.suite) &&
-            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info',
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info' &&
+            launch.settings?.['dev.containers.logLevel'] === undefined,
         )
-        .map(launch => launch.label),
-      [],
+        .map(launch => launch.label);
+    }
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const inheriting = launches.find(
+      launch =>
+        suitesReading.includes(launch.suite) &&
+        launch.settings?.['dev.containers.logLevel'] === undefined,
+    );
+    if (inheriting === undefined) {
+      throw new Error('the table has no launch that reads the log');
+    }
+    const bare: Launch = {
+      kind: 'plain',
+      label: 'bare',
+      suite: inheriting.suite,
+    };
+    deepStrictEqual(
+      [
+        unleveled(launches),
+        unleveled([
+          {
+            ...inheriting,
+            settings: {'dev.containers.logLevel': 'debug'},
+          },
+        ]),
+        unleveled([bare]),
+      ],
+      [[], [], ['bare']],
     );
   });
 
