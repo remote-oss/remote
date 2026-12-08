@@ -32,6 +32,18 @@
     "tools/apt-fetch.test.ts": 8
   },
   "posixClientPaths": {
+    "packages/remote-containers/test/unit/net-host-end.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "F-1008 AC-23: a TCP target connects to its host and port"
+      ]
+    },
+    "packages/remote-containers/test/unit/wayland.test.ts": {
+      "rows": 3,
+      "windowsBranch": [
+        "F-1008 AC-6, AC-14, AC-20: the setting off, or an engine that cannot see the path, gives no mount"
+      ]
+    },
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {
       "rows": 1,
       "windowsBranch": [

@@ -8,6 +8,7 @@ import {
 } from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {connectToDisplay} from '../../src/relays/net-host-end.ts';
 import type {HostEnd} from '../../src/relays/relay-session.ts';
 
@@ -79,19 +80,21 @@ function heardAfterSending(end: HostEnd, text: string): Promise<string> {
 }
 
 describe('the host end of a display connection (F-1008)', () => {
-  it('F-1008 AC-1: a Unix socket target connects, carries bytes both ways and ends with the stream', async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), 'x11-'));
-    const there = await serving(path.join(folder, 'X0'));
-    try {
-      const end = await connectToDisplay(
-        {kind: 'unix', path: path.join(folder, 'X0')},
-        NEVER,
-      );
-      deepStrictEqual(await heardAfterSending(end, 'hello'), 'HELLO');
-    } finally {
-      there.close();
-      rmSync(folder, {recursive: true, force: true});
-    }
+  describePosixClientPaths('a Unix socket target', () => {
+    it('F-1008 AC-1: a Unix socket target connects, carries bytes both ways and ends with the stream', async () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'x11-'));
+      const there = await serving(path.join(folder, 'X0'));
+      try {
+        const end = await connectToDisplay(
+          {kind: 'unix', path: path.join(folder, 'X0')},
+          NEVER,
+        );
+        deepStrictEqual(await heardAfterSending(end, 'hello'), 'HELLO');
+      } finally {
+        there.close();
+        rmSync(folder, {recursive: true, force: true});
+      }
+    });
   });
 
   it('F-1008 AC-23: a TCP target connects to its host and port', async () => {
@@ -113,6 +116,7 @@ describe('the host end of a display connection (F-1008)', () => {
           resolve('drained');
         });
       });
+      end.onData(() => undefined);
       const accepted = end.write(new Uint8Array(8 * 1024 * 1024));
       deepStrictEqual([accepted, await drained], [false, 'drained']);
       end.end();
