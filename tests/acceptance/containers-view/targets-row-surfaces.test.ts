@@ -172,13 +172,14 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
     }
   });
 
-  it('F-0903 AC-36 (c4987-after-rmi): after `docker rmi x:1` of the image a container runs, Details then Refresh still reads x:1 on the Image row, and Inspect on it opens within 10 s one untitled tab whose Id is the container’s image id, with the engine’s containers, volumes and images unchanged', async () => {
+  it('F-0903 AC-36 (c4987-after-rmi): with `docker rmi x:1` done before Details is shown, the Image row reads x:1 at the first showing and after a Refresh on the Image row, and Inspect on it opens within 10 s one untitled tab whose Id is the container’s image id, with the engine’s containers, volumes and images unchanged', async () => {
     const base = 'rs-image-rmi';
     const imageTag = `${runScopedName('c4987x').toLowerCase()}:1`;
     await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), imageTag);
     const container = await made(base, ['sleep', '600'], {image: imageTag});
     try {
       const imageId = await docker('inspect', '-f', '{{.Image}}', container);
+      await docker('rmi', imageTag);
       await viewed(base);
       await chosen(base, 'Show Details');
       await waitFor(
@@ -186,13 +187,17 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
         async () => (await sectionsTitled(base)) === 1,
         30_000,
       );
-      await docker('rmi', imageTag);
-      await titleAction('local', base, 'Refresh');
       async function description(): Promise<string | undefined> {
         return (await rowDetails('local', base))?.find(
           each => each.label === 'Image',
         )?.description;
       }
+      await waitFor(
+        'the Image row of the section',
+        async () => (await description()) === imageTag,
+        30_000,
+      );
+      await titleAction('local', base, 'Refresh');
       await waitFor(
         'the Image row after the Refresh',
         async () => (await description()) === imageTag,
