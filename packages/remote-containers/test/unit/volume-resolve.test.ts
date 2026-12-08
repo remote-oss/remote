@@ -10,6 +10,7 @@ import {
   type VolumeContainerRequest,
   type VolumeResolution,
 } from '../../src/volumes/volume-resolve.ts';
+import type {ExternalConfiguration} from '../../src/volumes/external-configuration.ts';
 import type {DevContainerVolume} from '../../src/volumes/volume-payload.ts';
 import {
   type EngineScript,
@@ -65,6 +66,11 @@ function plainPass(short: string): ReturnType<EngineScript> {
   return failing.includes(short) ? exited(1) : undefined;
 }
 
+/** The answers of a pass whose clone holds no configuration: every look for a file of it fails. */
+function noConfiguration(short: string): ReturnType<EngineScript> {
+  return short.startsWith('test') ? exited(1) : undefined;
+}
+
 /** What a scene did. */
 interface SceneRecord {
   calls: string[];
@@ -93,6 +99,8 @@ async function sceneOf(
     relay?: boolean;
     /** Collects each engine call's arguments, as given. */
     argvs?: string[][];
+    /** The external configuration the settings give for the clone's URL. */
+    derived?: ExternalConfiguration | undefined;
   } = {},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
@@ -174,6 +182,13 @@ async function sceneOf(
             },
           },
         );
+      },
+      externalConfiguration: () => Promise.resolve(options.derived),
+      standInFolder: '/standin',
+      prepareOnHost: (request, configText) => {
+        record.push(`prepare on the host with ${configText}`);
+        requests.push(request);
+        return Promise.resolve(options.outcome ?? READY);
       },
       prepare: (bootstrap, request, configText) => {
         record.push(
@@ -680,6 +695,102 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         'rm --force',
         true,
       ],
+    );
+  });
+
+  it('F-0102 AC-12, 7.E4: a clone with no configuration whose payload carries a file of the host builds on the host from it, with no picker and the bootstrap removed', async () => {
+    const mirrored =
+      '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
+    const found = await sceneOf({
+      script: noConfiguration,
+      target: {...TARGET, externalConfiguration: mirrored},
+      derived: {file: mirrored, text: '{"image": "external"}'},
+    });
+    const request = found.requests[0];
+    deepStrictEqual(
+      {
+        kind: found.resolution.kind,
+        bootstrap:
+          found.resolution.kind === 'prepared' && found.resolution.bootstrap,
+        configText:
+          found.resolution.kind === 'prepared' && found.resolution.configText,
+        record: found.record.filter(entry => /^(add|prepare)/.test(entry)),
+        removed: found.calls.filter(call => call === 'rm --force').length,
+        request: {
+          folder: request?.folder,
+          configFile: request?.configFile,
+          hostConfigFile: request?.hostConfigFile,
+          workspace: request?.workspace.workspaceFolder,
+          label: request?.idLabels.some(label => label.includes(mirrored)),
+        },
+      },
+      {
+        kind: 'prepared',
+        bootstrap: undefined,
+        configText: '{"image": "external"}',
+        record: ['prepare on the host with {"image": "external"}'],
+        removed: 1,
+        request: {
+          folder: '/standin',
+          configFile: mirrored,
+          hostConfigFile: true,
+          workspace: '/workspaces/r',
+          label: true,
+        },
+      },
+    );
+  });
+
+  it('F-0102 AC-12: a clone with its own configuration ignores the payload’s file, and one with none builds from it only when the settings give that same file', async () => {
+    const file = '/roots/one/github.com/o/r/.devcontainer/devcontainer.json';
+    const derived = {file, text: 'external'};
+    const [own, none] = await Promise.all([
+      sceneOf({target: {...TARGET, externalConfiguration: file}, derived}),
+      sceneOf({
+        script: noConfiguration,
+        target: {...TARGET, externalConfiguration: file},
+        derived,
+      }),
+    ]);
+    deepStrictEqual(
+      [own, none].map(scene =>
+        scene.record.filter(entry => /^(add|prepare)/.test(entry)),
+      ),
+      [
+        ['prepare in boot1 on node with {"image": "alpine"}'],
+        ['prepare on the host with external'],
+      ],
+    );
+  });
+
+  it('F-0102 AC-12: a payload whose file is not the one the settings give for the URL (another file, a file under no root, or none given) is never built from: the clone takes the picker’s path and the log says so', async () => {
+    const file = '/roots/one/github.com/o/r/.devcontainer/devcontainer.json';
+    const other = {
+      file: '/roots/two/github.com/o/r/.devcontainer/devcontainer.json',
+      text: 'other',
+    };
+    const scenes = await Promise.all(
+      [
+        {payload: '/etc/anywhere/devcontainer.json', derived: other},
+        {payload: file, derived: other},
+        {payload: file, derived: undefined},
+      ].map(given =>
+        sceneOf({
+          script: noConfiguration,
+          target: {...TARGET, externalConfiguration: given.payload},
+          derived: given.derived,
+        }),
+      ),
+    );
+    deepStrictEqual(
+      scenes.map(scene => [
+        scene.record.filter(entry => /^(add|prepare)/.test(entry)),
+        scene.logLines.includes(
+          'the clone holds no dev container configuration, and the settings give no matching external one: none is used',
+        ),
+        scene.requests.some(request => request.hostConfigFile === true),
+      ]),
+      scenes.map(() => [['add in boot1 /workspaces/r'], true, false]),
     );
   });
 
