@@ -80,4 +80,20 @@ describe('the suffix of a dev container window (card containers-08)', () => {
       ['Inspect Volume', 'Examiner Volume'],
     );
   });
+
+  it('F-0410 AC-16 (card #4403): a recovery window says Recovery Container, in the user’s language, whatever the name or the context, and before an exploring window’s label', () => {
+    deepStrictEqual(
+      [
+        workspaceSuffixOf(
+          {name: 'P', context: 'ctx', recovery: true},
+          template => template,
+        ),
+        workspaceSuffixOf(
+          {name: undefined, context: undefined, recovery: true, explored: true},
+          template => template.replace('Recovery', 'Récupération'),
+        ),
+      ],
+      ['Recovery Container', 'Récupération Container'],
+    );
+  });
 });

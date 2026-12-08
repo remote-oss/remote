@@ -24,6 +24,8 @@ export interface EngineListingHost {
   /** The program `dev.containers.dockerPath` names, as the user wrote it. */
   program(): string;
   cancellation: AbortSignal;
+  /** The text a failed run rejects with, from the run's detail; the detail itself when none is given. */
+  failureDetail?: (detail: string) => string;
 }
 
 /** The queries over `host`'s engine. */
@@ -49,7 +51,7 @@ export function engineListingOf(host: EngineListingHost): EngineListing {
   async function printed(argv: readonly string[]): Promise<string> {
     const outcome = await host.engine()?.run(argv, {kind: 'none'}, options);
     if (outcome?.kind === 'failed') {
-      throw new Error(outcome.detail);
+      throw new Error(host.failureDetail?.(outcome.detail) ?? outcome.detail);
     }
     if (outcome?.kind !== 'ran' || outcome.status !== 0) {
       throw new Error(`Command failed: ${[host.program(), ...argv].join(' ')}`);
