@@ -188,6 +188,29 @@ describe('check-layout', () => {
     );
   });
 
+  it('reports a .vscodeignore that leaves out the dist file of a program in src/programs, and accepts one that keeps it, and ignores a test file there', () => {
+    workspace.writeManifest('remote-ssh', {
+      publisher: 'remote-oss',
+      engines: {vscode: '^1.125.0'},
+    });
+    workspace.write('packages/remote-ssh/LICENSE', 'text\n');
+    workspace.write('packages/remote-ssh/src/programs/tool.ts', '');
+    workspace.write('packages/remote-ssh/src/programs/tool.test.ts', '');
+    const ignore = 'packages/remote-ssh/.vscodeignore';
+    workspace.write(ignore, '**\n!LICENSE\n');
+    const toolLeftOut = checkLayout(workspace.root);
+    workspace.write(ignore, '**\n!LICENSE\n!dist/tool.js\n');
+    deepStrictEqual(
+      [toolLeftOut, checkLayout(workspace.root)],
+      [
+        [
+          'packages/remote-ssh/.vscodeignore leaves dist/tool.js out of the package',
+        ],
+        [],
+      ],
+    );
+  });
+
   it('reports a repository without vsce or a lockfile', () => {
     workspace.write('package.json', {name: 'root', private: true});
     deepStrictEqual(checkLayout(workspace.root), [

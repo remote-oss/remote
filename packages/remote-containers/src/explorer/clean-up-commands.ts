@@ -5,6 +5,7 @@
  */
 
 import type {EngineHost} from '../engine/engine-host.ts';
+import {missingProgramDetail} from '../engine/missing-program.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {
   type CleanUpPorts,
@@ -39,6 +40,10 @@ export interface CleanUpHost {
   refresh(): Promise<void>;
   report(line: string): void;
   translate: Translate;
+  /** `process.platform`. */
+  platform: string;
+  /** The extension host's environment, whose PATH the engine is looked up on. */
+  environment: Readonly<Record<string, string | undefined>>;
   cancellation: AbortSignal;
 }
 
@@ -50,7 +55,16 @@ export interface CleanUpCommands {
 
 /** The commands over `host`. */
 export function cleanUpCommandsOf(host: CleanUpHost): CleanUpCommands {
-  const {printed, containers, volumes} = engineListingOf(host);
+  const {printed, containers, volumes} = engineListingOf({
+    ...host,
+    failureDetail: detail =>
+      missingProgramDetail(
+        detail,
+        host.program(),
+        host.platform,
+        host.environment,
+      ),
+  });
 
   const ports: CleanUpPorts = {
     scanContainers: async () => containerRowsOf(await containers()),

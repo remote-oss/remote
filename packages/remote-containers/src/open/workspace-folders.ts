@@ -1,6 +1,8 @@
 /**
  * @fileoverview The check of a saved workspace's folder list before Reopen in Container goes on: the first
- * problem of the list is shown in one modal, whose Continue goes on as if there were none and whose Cancel stops.
+ * problem of the list is shown in one modal, whose Continue goes on as if there were none and whose Cancel stops,
+ * and the one refusal modal the commands that run in an untitled workspace show when it has no single on-disk
+ * folder to save into.
  */
 
 import path from 'node:path';
@@ -23,6 +25,13 @@ const WORKSPACE_FOLDER_TEMPLATES = {
 /** What reading the workspace file gave: its text, or why it could not be read. */
 export type WorkspaceRead =
   {kind: 'text'; text: string} | {kind: 'unreadable'; message: string};
+
+/** What the untitled workspace's refusal shows. */
+export interface UntitledRefusalPorts {
+  /** A modal information dialog with the detail `text` and one OK button. */
+  informModal(text: string): PromiseLike<unknown>;
+  translate: Translate;
+}
 
 /** What the check reads and asks. */
 export interface WorkspaceFolderPorts {
@@ -130,14 +139,10 @@ export async function workspaceFoldersAccepted(
       );
 }
 
-/** What telling the user to save an unsaved workspace needs. */
-export interface UntitledRefusalPorts {
-  /** A modal information dialog with the detail `text` and one OK button. */
-  informModal(text: string): PromiseLike<unknown>;
-  translate: Translate;
-}
-
-/** Tells the user that an unsaved multi-root workspace has to be saved in a folder holding all its folders first. */
+/**
+ * The refusal of an untitled workspace that has no single on-disk folder holding all its roots: the one
+ * information modal, and nothing else.
+ */
 export async function untitledWorkspaceRefusal(
   ports: UntitledRefusalPorts,
 ): Promise<void> {

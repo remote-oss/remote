@@ -1,9 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFileSync} from 'node:child_process';
-import {existsSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
 import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
-import type {Invocation, TerminalEnd} from 'lib-ssh';
+import {type Invocation, type TerminalEnd, windowsWrapperScript} from 'lib-ssh';
 import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   LOGIN_WRAPPER,
@@ -271,6 +272,8 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
         taken.push(file);
         return written;
       },
+      wrap: (file, invocation) =>
+        nodeStatusFiles('linux').wrap(file, invocation),
     };
     return {files, taken};
   }
@@ -320,19 +323,35 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
     );
   });
 
-  it('runs ssh as the terminal’s own process where there is no status file, as on Windows', () => {
+  it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was', () => {
+    const fake = fakeEditor();
+    const files = nodeStatusFiles('win32');
+    const status = files.create() ?? '';
+    const command = files.wrap(status, INVOCATION);
+    const argvFile = join(dirname(status), 'argv.json');
     deepStrictEqual(
-      [nodeStatusFiles('win32').create(), opened().created[0]?.shellPath],
-      [undefined, 'ssh'],
+      [
+        command.shellPath,
+        command.shellArgs.slice(0, 3),
+        Buffer.from(command.shellArgs[3] ?? '', 'base64').toString('utf16le'),
+        JSON.parse(readFileSync(argvFile, 'utf8')) as unknown,
+        command.environment,
+        fake.created,
+      ],
+      [
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
+        windowsWrapperScript(argvFile, status),
+        ['ssh', '-T', 'host'],
+        {},
+        [],
+      ],
     );
+    files.take(status);
   });
 
-  it('gives no status file and reads no status where ssh is the terminal’s own process, as on Windows, whatever file it is asked for', () => {
-    const files = nodeStatusFiles('win32');
-    deepStrictEqual(
-      [files.create(), files.take('/no/such/status')],
-      [undefined, undefined],
-    );
+  it('runs ssh as the terminal’s own process where the editor gives no status files', () => {
+    deepStrictEqual(opened().created[0]?.shellPath, 'ssh');
   });
 
   it('keeps the status in a private file of the temporary folder: written by the wrapper, read once and gone', () => {

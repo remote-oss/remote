@@ -2,7 +2,7 @@
   "rows": {
     "packages/lib-host/test/unit/channel-rules.test.ts": 6,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
-    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 59,
+    "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 62,
     "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 24,
     "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 98,
     "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 63,
@@ -25,6 +25,7 @@
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
+    "packages/remote-ssh/test/unit/link-command.test.ts": 7,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
     "tools/acceptance-clients.test.ts": 27,
     "tools/apt-fetch.test.ts": 8
@@ -33,8 +34,8 @@
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {
       "rows": 1,
       "windowsBranch": [
-        "runs ssh as the terminal’s own process where there is no status file, as on Windows",
-        "gives no status file and reads no status where ssh is the terminal’s own process, as on Windows, whatever file it is asked for"
+        "runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was",
+        "runs ssh as the terminal’s own process where the editor gives no status files"
       ]
     },
     "tools/acceptance-keys.test.ts": {
