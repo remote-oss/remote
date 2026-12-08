@@ -211,12 +211,13 @@ describe('the Dev Volumes rows (card containers-167)', () => {
     );
   });
 
-  it('F-0904 AC-7, BR-4: another web source is its address without .git as a link, a git:// source or a non-URL is plain text ending in a parenthesis with .git kept, and a devVolume names its raw volume', () => {
+  it('F-0904 AC-7, BR-4: another web source is its address without .git as a link, a git:// source or a non-URL is plain text ending in a parenthesis with .git kept, a web address that does not parse is plain text, and a devVolume names its raw volume', () => {
     deepStrictEqual(
       [
         rows([unique('https://example.org/a/b.git')])[0]?.tooltip[0],
         rows([unique('git://host/name.git')])[0]?.tooltip[0],
         rows([unique('not a url')])[0]?.tooltip[0],
+        rows([unique('http://')])[0]?.tooltip[0],
         rows([volume('plain', {[REPOSITORY]: 'https://github.com/o/r'})])[0]
           ?.tooltip[0],
         rows([volume('some-volume', {[UNIQUE]: 'true'})])[0]?.tooltip[0],
@@ -229,6 +230,7 @@ describe('the Dev Volumes rows (card containers-167)', () => {
         },
         {icon: 'source-control', text: 'git://host/name.git)'},
         {icon: 'source-control', text: 'not a url)'},
+        {icon: 'source-control', text: 'http://'},
         {icon: 'file-symlink-directory', text: 'plain'},
         {icon: 'file-symlink-directory', text: 'some-volume'},
       ],
@@ -269,6 +271,7 @@ describe('the Dev Volumes rows (card containers-167)', () => {
         {[UNIQUE]: 'true', [REPOSITORY]: 'https://github.com/a/y'},
         second,
       ),
+      volume('timeless-b', {}, null),
       volume('timeless', {}, null),
       volume('tie-b', {}, second),
       volume('new', {}, CLOCK - MINUTE),
@@ -279,7 +282,7 @@ describe('the Dev Volumes rows (card containers-167)', () => {
         ordered.at(-1)?.tooltip.map(line => line.icon),
       ],
       [
-        ['new', 'tie-a', 'tie-b', 'tie-c', 'old', 'timeless'],
+        ['new', 'tie-a', 'tie-b', 'tie-c', 'old', 'timeless', 'timeless-b'],
         ['file-symlink-directory', 'vm'],
       ],
     );

@@ -83,11 +83,8 @@ export function containersMounting(
     .sort((left, right) => right.createdAt - left.createdAt);
 }
 
-/** An address for a link: the text as a web address with its spaces and control characters escaped, and no brackets or parentheses that would end a link early; none when the text is not a web address. */
+/** An address for a link: the web address `text` with its spaces and control characters escaped, and no brackets or parentheses that would end a link early; none when the text does not parse as an address. */
 function linkOf(text: string): string | undefined {
-  if (!WEB_ADDRESS.test(text)) {
-    return undefined;
-  }
   try {
     return new URL(text).href.replace(/[()[\]]/g, character =>
       encodeURIComponent(character).replace(
@@ -211,7 +208,7 @@ export function volumeRowsOf(input: VolumesInput): VolumeRow[] {
       if (newer !== 0) {
         return newer;
       }
-      return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+      return left.name < right.name ? -1 : 1;
     })
     .map(volume =>
       rowOf(volume, input, containersMounting(volume.name, input.containers)),

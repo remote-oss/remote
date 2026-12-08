@@ -41,7 +41,7 @@ const HELD: HeldConnection = {
 /** What the fakes steer and record. */
 interface Scene {
   commands: string[];
-  volumes: ListedVolume[] | Error;
+  volumes: ListedVolume[] | Error | string;
   containers: ListedContainer[];
   held: HeldConnection | undefined;
   contexts: boolean[];
@@ -51,6 +51,8 @@ interface Scene {
   reads: number;
   events: string[];
   rebuild: (() => Promise<unknown>) | undefined;
+  /** A read of the volumes waits for this before it answers, when a row sets it. */
+  holdRead: Promise<void> | undefined;
   engineListeners: Array<() => void>;
   pathListeners: Array<() => void>;
   trustListeners: Array<() => void>;
@@ -72,6 +74,7 @@ function sceneOf(): Scene {
     reads: 0,
     events: [],
     rebuild: undefined,
+    holdRead: undefined,
     engineListeners: [],
     pathListeners: [],
     trustListeners: [],
@@ -123,11 +126,13 @@ function portsOf(scene: Scene): VolumesViewPorts & {
       },
     },
     listing: () => ({
-      volumes: () => {
+      volumes: async () => {
         scene.reads += 1;
-        return scene.volumes instanceof Error
-          ? Promise.reject(scene.volumes)
-          : Promise.resolve(scene.volumes);
+        await scene.holdRead;
+        if (!Array.isArray(scene.volumes)) {
+          throw scene.volumes;
+        }
+        return scene.volumes;
       },
       containers: () => Promise.resolve(scene.containers),
     }),
@@ -163,8 +168,12 @@ describe('the Dev Volumes view (card containers-167)', () => {
     scene.volumes = [volume('plain')];
     await empty?.refresh();
     deepStrictEqual(
-      [scene.contexts, await namesOf(scene)],
-      [[true, false], ['plain']],
+      [
+        scene.contexts,
+        await namesOf(scene),
+        await scene.provider?.getChildren({id: 'plain'}),
+      ],
+      [[true, false], ['plain'], []],
     );
   });
 
@@ -195,6 +204,22 @@ describe('the Dev Volumes view (card containers-167)', () => {
         },
         undefined,
       ],
+    );
+  });
+
+  it('F-0904 AC-24: a failure that is not an Error is logged as its text and gives no tree view', async () => {
+    const scene = sceneOf();
+    scene.volumes = 'refused';
+    const view = await showVolumes(portsOf(scene));
+    view?.dispose();
+    deepStrictEqual(
+      [
+        scene.provider,
+        scene.sink.lines.some(line =>
+          line.message.includes('could not be listed: refused'),
+        ),
+      ],
+      [undefined, true],
     );
   });
 
@@ -270,6 +295,27 @@ describe('the Dev Volumes view (card containers-167)', () => {
       ],
     );
     view?.dispose();
+  });
+
+  it('F-0904 AC-26: a view disposed while a rebuild reads keeps the rows it had, and the finished read changes nothing', async () => {
+    const scene = sceneOf();
+    scene.volumes = [volume('plain')];
+    const view = await showVolumes(portsOf(scene));
+    const before = [await namesOf(scene), scene.changed, scene.contexts.length];
+    let release: () => void = () => undefined;
+    scene.holdRead = new Promise(resolve => {
+      release = resolve;
+    });
+    scene.volumes = [volume('plain'), volume('made-outside')];
+    const rebuilding = scene.rebuild?.();
+    await settled();
+    view?.dispose();
+    release();
+    await rebuilding;
+    deepStrictEqual(
+      [await namesOf(scene), scene.changed, scene.contexts.length],
+      before,
+    );
   });
 
   it('F-0201 AC-39, AC-40: a change of the engine, the Docker program or the trust reads the rows again unless the window holds a connection, and a change during a read waits for it', async () => {
