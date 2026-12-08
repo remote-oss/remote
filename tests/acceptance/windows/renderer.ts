@@ -1159,7 +1159,8 @@ async function ensureRowDrawn(
  * Clicks the inline action `actionTitle` of the one row labelled `rowLabel` in view `viewName` of window `name`. The
  * action is looked for where the row is drawn, and a virtualized list keeps only the rows of its viewport in the
  * DOM, so the row is wheeled into the list's viewport first; the row's actions stay out of sight until it is
- * hovered, so the row is hovered again before each re-read until they are drawn.
+ * hovered, so the row is hovered again before each re-read until they are drawn. A sticky (pinned) copy of a row is not
+ * the row.
  */
 export async function rowAction(
   name: string,
@@ -1171,7 +1172,7 @@ export async function rowAction(
   await clickAction(
     name,
     viewName,
-    `[...pane.querySelectorAll('[role="treeitem"]')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`,
+    `[...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`,
     actionTitle,
     () => hoverRowIfPresent(name, viewName, rowLabel),
   );
@@ -1262,7 +1263,8 @@ export async function rowActionTitles(
 
 /**
  * The point of the one row labelled `rowLabel` in view `viewName` of window `name`, the centre of its box, or to the
- * corner of the window when `rowLabel` is `undefined`, so that no row is hovered; none when the view has not one.
+ * corner of the window when `rowLabel` is `undefined`, so that no row is hovered; none when the view has not one. A
+ * sticky (pinned) copy of a row is not the row.
  */
 async function rowPoint(
   name: string,
@@ -1277,7 +1279,7 @@ async function rowPoint(
         return {x: 1, y: 1};
       }
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
+      const rows = [...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
       if (rows.length !== ${String(position.count)}) {
         return null;
       }
