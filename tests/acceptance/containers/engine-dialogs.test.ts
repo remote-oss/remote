@@ -728,7 +728,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and every call that is 60 s old is ended', async function () {
+  it('F-0201 AC-20 (e20-hang-first-part): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and every engine-check query that is 60 s old is ended; the listings of the containers view (ps, volume ls) are not read, card #4896', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-first');
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-calls');
@@ -765,7 +765,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and every call that is 60 s old is ended', async function () {
+  it('F-0201 AC-20 (e20-hang-second-part): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and every engine-check query that is 60 s old is ended; the listings of the containers view (ps, volume ls) are not read, card #4896', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
     const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-calls');
