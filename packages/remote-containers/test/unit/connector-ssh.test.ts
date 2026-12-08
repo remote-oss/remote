@@ -235,6 +235,33 @@ describe('the connector nested in an SSH window (card #3245)', () => {
     );
   });
 
+  it('F-0705 AC-26: a connect that throws is logged with its reason before the editor is told, where the log used to end at the phase’s duration', async () => {
+    const scene = sceneOf(
+      {},
+      {
+        sshHosts: () => ({
+          hostOf: () => Promise.reject(new Error('the exec server closed')),
+          engineSettings: () => ({}),
+        }),
+      },
+    );
+    const outcome = await scene.connector.connect(nestedInput({})).then(
+      () => 'resolved',
+      (caught: unknown) => String(caught),
+    );
+    deepStrictEqual(
+      [
+        outcome,
+        scene.sink.lines.some(line =>
+          line.message.endsWith(
+            'Resolving Remote failed: the exec server closed',
+          ),
+        ),
+      ],
+      ['Error: the exec server closed', true],
+    );
+  });
+
   it('F-1302: an outer hop that is a tunnel is still the remote-engine failure, with no host made', async () => {
     const {scene, seen} = sshScene();
     const result = await scene.connector.connect(

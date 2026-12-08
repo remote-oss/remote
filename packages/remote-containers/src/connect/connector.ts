@@ -3990,6 +3990,9 @@ export function containerConnectorOf(
           await failShutdown();
         }
         return result;
+      } catch (caught) {
+        logger.error(`${phase} failed: ${reasonOf(caught)}`);
+        throw caught;
       } finally {
         logger.info(`${phase}: ${String(dependencies.clock() - began)} ms`);
         if (running === controller) {

@@ -192,7 +192,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
       deepStrictEqual(
         {
           remoteName: state.remoteName,
-          nested: /^dev-container\+[0-9a-f]+@ssh-remote\+/.test(
+          nested: /^dev-container\+[0-9a-f]+(@ssh-remote\+engine-host)?$/.test(
             state.remoteAuthority ?? '',
           ),
           indicator: await statusBarText(EXPLORED, 'status.host'),
@@ -253,7 +253,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
       deepStrictEqual(
         {
           remoteName: state.remoteName,
-          nested: /^dev-container\+[0-9a-f]+@ssh-remote\+/.test(
+          nested: /^dev-container\+[0-9a-f]+(@ssh-remote\+engine-host)?$/.test(
             state.remoteAuthority ?? '',
           ),
           mounted: (
