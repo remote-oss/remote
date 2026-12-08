@@ -740,6 +740,48 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       await finish(name, folder);
     }
   });
+
+  it('F-0201 AC-20 (e20-slow-pull): a working docker whose image pull takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+    needsScripts(this);
+    const image = 'e20-pull-image:latest';
+    const {name, folder} = await windowOf('e20-slow-pull', {image});
+    const slowed = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-pull-slowed');
+    const finished = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'e20-pull-finished',
+    );
+    rmSync(slowed, {force: true});
+    rmSync(finished, {force: true});
+    const program = scriptOf('e20-pull', [
+      'if [ "$1" = pull ]; then',
+      `  if [ ! -f ${slowed} ]; then date +%s >${slowed}; sleep 70; docker tag ${variable('HARNESS_DEVCONTAINER_IMAGE')} ${image}; date +%s >${finished}; fi`,
+      '  exit 0',
+      'fi',
+      'exec docker "$@"',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      await connectedToContainer(name, 600_000);
+      // The pull ran on past 60 s: its program wrote both the time it was slowed from and the time it was let go.
+      deepStrictEqual(
+        {
+          slowedFor: secondsIn(finished) - secondsIn(slowed) >= 65,
+          remoteName: (await windowState(name)).remoteName,
+          dialog: await dialogOf(name),
+        },
+        {slowedFor: true, remoteName: 'dev-container', dialog: undefined},
+      );
+    } finally {
+      await finish(name, folder);
+      try {
+        execFileSync('docker', ['rmi', '--force', image], {stdio: 'ignore'});
+      } catch {
+        // the image is gone already
+      }
+    }
+  });
 });
 
 /** The links the buttons of the engine dialogs open: the vendor's own pages (F-0201 BR-16), never a Microsoft short link. */
@@ -748,6 +790,7 @@ const LINKS = {
   licence:
     'https://www.docker.com/legal/docker-subscription-service-agreement/',
   permission: 'https://docs.docker.com/engine/install/linux-postinstall/',
+  compose: 'https://docs.docker.com/compose/install/',
 };
 
 /**
@@ -924,6 +967,40 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
             JSON.stringify(before),
         },
         {shown: [expected, expected], remoteName: null, untouched: true},
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-6 (c143-dialogs-documentation): Documentation in the no-Compose dialog opens the vendor’s own Compose page, never a Microsoft short link, and leaves the window local with nothing created', async function () {
+    needsScripts(this);
+    installBrowser();
+    await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
+    await setUserSetting('dev.containers.dockerComposePath', '/nowhere/dc');
+    const folder = composeFolder({
+      name: 'c143-documentation',
+      place: 'devcontainer',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const before = await dockerHolds(folder);
+      const pages = await pressed(name, 'Documentation');
+      deepStrictEqual(
+        {
+          pages,
+          microsoft: pages.some(url => /go\.microsoft|aka\.ms/i.test(url)),
+          remoteName: (await windowState(name)).remoteName,
+          untouched:
+            JSON.stringify(await dockerHolds(folder)) ===
+            JSON.stringify(before),
+        },
+        {
+          pages: [LINKS.compose],
+          microsoft: false,
+          remoteName: null,
+          untouched: true,
+        },
       );
     } finally {
       await finish(name, folder);
