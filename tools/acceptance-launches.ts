@@ -1592,6 +1592,8 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'ssh-containers-engine',
       suite: 'ssh-containers-engine',
+      // Its windows have the exec server that Explore a Volume reaches the host's Docker by.
+      cliSource: true as const,
       withExtensions: ['remote-oss.remote-containers'],
       registry: true,
       templates: true,
