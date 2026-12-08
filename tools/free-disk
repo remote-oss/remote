@@ -11,9 +11,10 @@
 # remove anything.
 set -euo pipefail
 
-# The free space on / that a part with a containers launch needs, in GiB: the most a containers part used, from the
-# free space it started with and the free space it left (--left), and a margin.
-NEEDED_GIB=40
+# The free space on / that a part with a containers launch needs, in GiB: twice the most a containers part used, from
+# the free space it started with and the free space it left (--left). On run 48173490497 each of the 48 containers parts
+# started with 84 or 87 GiB free and used at most 7 (87 to 80), up to 8 with df's whole GiB, so 16.
+NEEDED_GIB=16
 # The image's toolchains that no launch uses, its largest folders on /.
 UNUSED=(/usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL)
 
