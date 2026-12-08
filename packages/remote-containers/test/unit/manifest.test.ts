@@ -2479,7 +2479,7 @@ describe('where Try a Dev Container Sample is offered (card containers-158)', ()
   };
   const COMMAND = 'remote-containers.trySample';
 
-  it('F-0808 AC-11 (the window kinds that are built): the palette offers it in a local, an SSH and a tunnel window, in no dev container window and for no window whose roots are all virtual, and the remote indicator does not list it', () => {
+  it('F-0808 AC-11 (try-sample-palette): the palette offers it in a local, a WSL, an SSH and a tunnel window, in no dev container window and for no window whose roots are all virtual, and the remote indicator does not list it', () => {
     const entry = contributes.menus.commandPalette.find(
       each => each.command === COMMAND,
     );
@@ -2502,7 +2502,7 @@ describe('where Try a Dev Container Sample is offered (card containers-158)', ()
         contributes.commands.find(each => each.command === COMMAND),
       ],
       [
-        ['', 'ssh-remote', 'tunnel'],
+        ['', 'wsl', 'ssh-remote', 'tunnel'],
         true,
         true,
         false,

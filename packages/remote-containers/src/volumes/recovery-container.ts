@@ -7,7 +7,7 @@
 import path from 'node:path';
 import {type ContainerFacts, type Decision} from '../lifecycle/labels.ts';
 import {decideByLabels} from '../lifecycle/labels.ts';
-import {type CloneOrigin, cloneSourceOf} from './clone-source.ts';
+import {type CloneOrigin, sourceOfTarget} from './clone-source.ts';
 import {VOLUME_ROOT} from './clone-steps.ts';
 import {mountFieldOf} from './bootstrap.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
@@ -30,7 +30,7 @@ export function recoveryTargetOf(
   volume: DevContainerVolume,
   origin: CloneOrigin,
 ): DevContainerVolume | undefined {
-  const source = cloneSourceOf(volume.repositoryPath, origin);
+  const source = sourceOfTarget(volume, origin);
   if ('refused' in source) {
     return undefined;
   }

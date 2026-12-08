@@ -210,7 +210,6 @@ import {
   resolveConsented,
   cloneTrustAnswerOf,
   type CloneTrustPorts,
-  volumeWindowUriOf,
 } from './volumes/clone-command.ts';
 import {
   clearTypedSource,
@@ -231,6 +230,7 @@ import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
+import {clientDisplayOf} from './relays/client-display.ts';
 import {displayKindsOf} from './relays/display-kinds.ts';
 import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
@@ -254,11 +254,9 @@ import {runHostProgram} from './volumes/host-program.ts';
 import {precheck} from './volumes/precheck.ts';
 import {sourceRowsOf} from './volumes/source-pick.ts';
 import {githubOfferOf, pickGithubRepository} from './volumes/github-source.ts';
+import {openRecoveryContainer} from './volumes/recovery-open.ts';
 import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
-import {
-  recoveryConfigFileOf,
-  recoveryTargetOf,
-} from './volumes/recovery-container.ts';
+import {recoveryConfigFileOf} from './volumes/recovery-container.ts';
 import {volumeTargetOf, windowExplores} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
@@ -3895,26 +3893,48 @@ export async function activate(
         });
         return mount === undefined ? [] : [mount];
       },
-      relayKinds: containerEnv => [
-        ...harnessRelayKindsOf(process.env),
-        ...displayKindsOf({
-          display: process.env.DISPLAY,
-          containerEnv,
-          ports: {
-            connect: connectToDisplay,
-            unreachable: display => {
-              void vscode.window.showInformationMessage(
-                displayText('S097', translate, [
-                  displayText('x11Display', translate),
-                  displayText('localHost', translate),
-                  display,
-                ]),
-                displayText('S122', translate),
-              );
+      relayKinds: async (containerEnv, cancellation) => {
+        const client = await clientDisplayOf(
+          {
+            platform: process.platform,
+            environment: process.env,
+            runner: createWslRunner({
+              spawner: localSpawner,
+              files: localFiles,
+              session: localSession(process.env),
+            }),
+            setTimer: nodeTimer,
+            log: message => {
+              served.logger.warn(message);
             },
+            connectLocal: connectToDisplay,
           },
-        }),
-      ],
+          cancellation,
+        );
+        return [
+          ...harnessRelayKindsOf(process.env),
+          ...displayKindsOf({
+            display: client.display,
+            containerEnv,
+            ports: {
+              connect: (target, signal) => client.connect(target, signal),
+              unreachable: display => {
+                void vscode.window.showInformationMessage(
+                  displayText('S097', translate, [
+                    displayText('x11Display', translate),
+                    displayText(
+                      client.hostKind === 'WSL' ? 'wslHost' : 'localHost',
+                      translate,
+                    ),
+                    display,
+                  ]),
+                  displayText('S122', translate),
+                );
+              },
+            },
+          }),
+        ];
+      },
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,
@@ -4069,26 +4089,21 @@ export async function activate(
           storePausedRetry(context.globalState, containerId, Date.now()),
         rebuildContainer: () =>
           vscode.commands.executeCommand(commands.rebuildContainer.id),
-        openRecoveryContainer: async () => {
-          const authority = vscode.env.remoteAuthority ?? '';
-          const volume = authority.startsWith('dev-container+')
-            ? volumeTargetOf(authority.slice('dev-container+'.length))
-            : undefined;
-          const recovery =
-            volume === undefined
-              ? undefined
-              : recoveryTargetOf(volume, 'typed');
-          if (recovery === undefined) {
-            logger.info('the window is no clone in a volume to recover');
-            return;
-          }
-          await recordRecoveryPick(context.globalState, recovery.volumeName);
-          await vscode.commands.executeCommand(
-            'vscode.openFolder',
-            vscode.Uri.parse(volumeWindowUriOf(recovery)),
-            {forceReuseWindow: true},
-          );
-        },
+        openRecoveryContainer: () =>
+          openRecoveryContainer({
+            logger,
+            remoteAuthority: vscode.env.remoteAuthority,
+            recordPick: volumeName =>
+              recordRecoveryPick(context.globalState, volumeName),
+            openFolder: uri =>
+              vscode.commands.executeCommand(
+                'vscode.openFolder',
+                vscode.Uri.parse(uri),
+                {forceReuseWindow: true},
+              ),
+            reloadWindow: () =>
+              vscode.commands.executeCommand('workbench.action.reloadWindow'),
+          }),
         logger,
       }),
       translate,
