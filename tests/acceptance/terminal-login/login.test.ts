@@ -22,6 +22,7 @@ import {
   answerToast,
   answerInputBox,
   chooseQuickPickItem,
+  pressControlC,
   pressEscape,
   clickToastLink,
   connectSurface,
@@ -508,6 +509,22 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await typeWrongPasswords(name);
     await waitForDialog(name, 120_000);
     await indicatorDisconnects(name);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    deepStrictEqual(
+      (await notifications(name)).filter(text =>
+        text.includes('terminated with exit code'),
+      ),
+      [],
+    );
+    await closeWindow(name);
+  });
+
+  it('F-2308 AC-12 (c82-no-alert-interrupt): Ctrl+C at the password prompt of the shown install terminal ends ssh with the failure dialog and without the editor\u2019s exit alert for the terminal process (#3820)', async () => {
+    await setUserSetting(SHOW_TERMINAL, true);
+    const name = await openPasswordWindow('c82-interrupt');
+    await untilPrompt(name, PASSWORD_PROMPT);
+    await pressControlC(name);
+    await waitForDialog(name, 60_000);
     await new Promise(resolve => setTimeout(resolve, 3000));
     deepStrictEqual(
       (await notifications(name)).filter(text =>

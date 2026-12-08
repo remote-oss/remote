@@ -8,6 +8,7 @@ import type {Logger} from 'lib-log';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {cloneText} from './clone-strings.ts';
+import {uniqueVolumeName} from './volume-name.ts';
 import {
   type CloneOrigin,
   cloneSourceOf,
@@ -64,6 +65,8 @@ export interface CloneCommandPorts {
    * `repositoryConfigurationPaths`; none when no root holds one.
    */
   externalConfiguration(url: string): Promise<string | undefined>;
+  /** Makes the recovery notice show again for the volume `volumeName`. */
+  clearRecoveryNotice(volumeName: string): Promise<void>;
   /** Records that the source of `payload` was typed, for the resolve after the reload. */
   recordTyped(payload: string): Promise<void>;
   /** Records that the exact address `address` was picked from the table of samples, for the resolve after the reload. */
@@ -108,11 +111,15 @@ export function uniqueVolumeTargetOf(
   };
 }
 
-/** The unique volume payload of the plain clone of `source`, with the external configuration it would build from. */
+/**
+ * The target of a new clone of `source`, with the external configuration it would build from: the clone makes the
+ * volume's recovery notice show again, so that the recovery window it may lead to is not quiet from an earlier choice.
+ */
 async function targetOfSource(
   ports: CloneCommandPorts,
   source: CloneSource,
 ): Promise<DevContainerVolume> {
+  await ports.clearRecoveryNotice(uniqueVolumeName(source));
   return uniqueVolumeTargetOf(
     source,
     ports.engine(),

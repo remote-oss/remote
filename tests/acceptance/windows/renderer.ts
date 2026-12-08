@@ -3072,6 +3072,22 @@ export async function notificationProgress(
   ).then(found => found ?? undefined);
 }
 
+/** The percentage a toast's progress bar shows, from the width of its bit, or nothing when the toast or the bar is not there or is indeterminate. */
+export async function notificationPercent(
+  name: string,
+  messageStart: string,
+): Promise<number | undefined> {
+  return evaluate<number | null>(
+    name,
+    `(() => {
+  const item = [...document.querySelectorAll('.notifications-toasts .notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
+  const bit = item?.parentElement?.querySelector('.monaco-progress-container:not(.infinite) .progress-bit') ?? null;
+  const width = bit === null ? '' : bit.style.width;
+  return width.endsWith('%') ? Number(width.slice(0, -1)) : null;
+})()`,
+  ).then(found => found ?? undefined);
+}
+
 /** Puts the keyboard focus on the toast list of window `name`, as "Notifications: Focus Notification Toast" does; false when no toast is shown. */
 export async function focusToasts(name: string): Promise<boolean> {
   return evaluate<boolean>(
@@ -3760,7 +3776,7 @@ export async function statusItemIcons(
 export type {DialogKind};
 
 /** The dialog open in window `name`, read at one instant with its primary button and its kind, or `undefined` when none is. */
-async function dialogReadingOf(
+export async function dialogReadingOf(
   name: string,
 ): Promise<DialogReading | undefined> {
   return readingOf(

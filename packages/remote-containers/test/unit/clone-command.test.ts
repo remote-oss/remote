@@ -13,6 +13,8 @@ import {
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
 import type {PickedRepository} from '../../src/volumes/source-pick.ts';
+import {cloneSourceOf} from '../../src/volumes/clone-source.ts';
+import {uniqueVolumeName} from '../../src/volumes/volume-name.ts';
 import {volumeTargetOf} from '../../src/volumes/volume-payload.ts';
 import {trustPortsOf} from './clone-trust.fixture.ts';
 
@@ -84,6 +86,10 @@ async function runWith(
     currentRepository: () => answers.currentRepository,
     engine: () => ({context: 'ctx1'}),
     externalConfiguration: () => Promise.resolve(answers.external),
+    clearRecoveryNotice: volumeName => {
+      calls.push(`clear ${volumeName}`);
+      return Promise.resolve();
+    },
     recordTyped: payload => {
       calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
       return Promise.resolve();
@@ -129,12 +135,22 @@ function carriedBy(calls: string[]): Array<string | undefined> {
     );
 }
 
+/** The name of the volume a clone of `repository` makes, which the notice of its recovery window is cleared for. */
+function volumeOf(repository: string): string {
+  const source = cloneSourceOf(repository, 'typed');
+  if ('refused' in source) {
+    throw new Error('the repository of the rows is accepted');
+  }
+  return uniqueVolumeName(source);
+}
+
 describe('Clone Repository in Container Volume, up to the reload (card containers-151)', () => {
   it('F-0701 5.0, BR-12: a reachable source is recorded as typed, then reloads the window into the unique volume’s payload, the engine pinned', async () => {
     deepStrictEqual(await runWith(), [
       'engine',
       'pick',
       'precheck https://github.com/o/r typed',
+      `clear ${volumeOf('https://github.com/o/r/tree/main')}`,
       `typed ${JSON.stringify({
         kind: 'volume',
         repositoryPath: 'https://github.com/o/r/tree/main',
@@ -171,6 +187,26 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         carriedBy(await runWith()),
       ],
       [[file], [file], [undefined]],
+    );
+  });
+
+  it('F-0410 AC-17 (card #4403): a new clone makes the recovery notice of its volume show again, before the window reloads, from the command and from a link; a clone that ends early clears nothing', async () => {
+    const command = await runWith();
+    const link = await runWith(
+      {accepted: true},
+      'https://github.com/o/r',
+      'linkHandler',
+    );
+    const unreachable = await runWith({precheck: 'unreachable'});
+    const name = volumeOf('https://github.com/o/r/tree/main');
+    deepStrictEqual(
+      [
+        command.indexOf(`clear ${name}`) <
+          command.findIndex(each => each.startsWith('reload')),
+        link.some(each => each.startsWith('clear ')),
+        unreachable.some(each => each.startsWith('clear ')),
+      ],
+      [true, true, false],
     );
   });
 
@@ -413,7 +449,7 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
           'remember',
         ],
         true,
-        5,
+        6,
       ],
     );
   });
