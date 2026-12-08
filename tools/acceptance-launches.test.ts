@@ -165,6 +165,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux-web',
     'wsl',
     'wsl-absent',
+    'wsl-nodistro',
     'windows-host',
     'ssh-win-bundled',
     'mac-host',
@@ -661,6 +662,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-nodistro', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
         ['ssh-win-bundled', undefined, true, undefined],
         ['mac-host', undefined, true, undefined],
@@ -1229,6 +1231,14 @@ describe('the launches of the VSCodium run', () => {
           },
         ],
         [
+          'wsl-nodistro',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
           'explorer-trust',
           true,
           {'window.title': '[${rootName}]${remoteName}'},
@@ -1460,6 +1470,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-licence',
         'wsl',
         'wsl-absent',
+        'wsl-nodistro',
         'windows-host',
         'ssh-win-bundled',
         'mac-host',
