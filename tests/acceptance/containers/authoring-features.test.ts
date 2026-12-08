@@ -35,10 +35,12 @@ import {
 } from '../windows/renderer.ts';
 import {
   chooseWorkspace,
+  clearWithin,
   configurationOf,
   CONFIGURATION,
   FEATURES_PLACEHOLDER as FEATURES,
   existing,
+  IMMEDIATE_MILLISECONDS,
   indexRequests,
   labId,
   startCommand,
@@ -251,7 +253,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once, before its first screen, the Select Features list comes from that download and the screen makes no further request', async () => {
+  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once, before its first screen, the Select Features list comes from that download within 2 s of the accept and the screen makes no further request', async () => {
     await withWindow('f88-fetch', {}, async window => {
       const before = indexRequests();
       await startCommand(window);
@@ -264,13 +266,21 @@ describe('Select Features in the wizard (card containers-88)', function () {
       await chooseWorkspace(window);
       await typeInQuickPick(window, labId('bare-lab'));
       await new Promise(resolve => setTimeout(resolve, 1500));
+      const accepted = Date.now();
       await acceptQuickPick(window);
+      let firstRead: Awaited<ReturnType<typeof detailedQuickPickRows>> = [];
       await waitFor(
-        'Select Features',
-        async () => (await quickPickOf(window))?.placeholder === FEATURES,
+        'Select Features listing the catalogue',
+        async () => {
+          if ((await quickPickOf(window))?.placeholder !== FEATURES) {
+            return false;
+          }
+          firstRead = await detailedQuickPickRows(window);
+          return firstRead.some(each => each.label === LAB_OPTIONS);
+        },
         60_000,
       );
-      const firstRead = await detailedQuickPickRows(window);
+      const listedWithin = Date.now() - accepted < IMMEDIATE_MILLISECONDS;
       await typeInQuickPick(window, 'Lab');
       await toggleQuickPickRow(window, LAB_OPTIONS);
       await new Promise(resolve => setTimeout(resolve, 3000));
@@ -279,8 +289,9 @@ describe('Select Features in the wizard (card containers-88)', function () {
           atFirstScreen,
           indexRequests() - before,
           firstRead.map(each => each.label).includes(LAB_OPTIONS),
+          listedWithin,
         ],
-        [1, 1, true],
+        [1, 1, true, true],
       );
     });
   });
@@ -312,7 +323,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-16 (escape): Escape on Select Features ends the wizard and writes nothing, creates no container, image or volume, and leaves no screen, dialog or notice behind', async () => {
+  it('F-0804 AC-16 (escape): Escape on Select Features shows no pick, screen or dialog within 2 s, ends the wizard and writes nothing, creates no container, image or volume, and leaves no screen, dialog or notice behind', async () => {
     await withWindow('f88-escape', {}, async (window, folder) => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
@@ -322,15 +333,13 @@ describe('Select Features in the wizard (card containers-88)', function () {
         await notificationCentre(window),
       ];
       await clearQuickPickInput(window);
+      const pressed = Date.now();
       await pressEscape(window);
-      await waitFor(
-        'the pick to close',
-        async () => (await quickPickOf(window)) === undefined,
-        30_000,
-      );
+      const clear = await clearWithin(window, pressed, IMMEDIATE_MILLISECONDS);
       await new Promise(resolve => setTimeout(resolve, 2000));
       deepStrictEqual(
         [
+          clear,
           existing(folder, '.devcontainer'),
           await devContainersOf(folder),
           [
@@ -341,7 +350,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
           await quickPickOf(window),
           await dialogOf(window),
         ],
-        [[], [], before, undefined, undefined],
+        [true, [], [], before, undefined, undefined],
       );
     });
   });

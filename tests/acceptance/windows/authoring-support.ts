@@ -28,6 +28,7 @@ import {
   chooseQuickPickRow,
   type DetailedQuickPickRow,
   detailedQuickPickRows,
+  dialogOf,
   dismissClosing,
   moveQuickPickFocus,
   notificationCentre,
@@ -449,6 +450,27 @@ export async function runFromPalette(window: string): Promise<void> {
     30_000,
   );
   await acceptQuickPick(window);
+}
+
+/** The bound on the hosted runners for the words "immediately" and "no perceptible delay" of F-0804 (AC-16, AC-24). */
+export const IMMEDIATE_MILLISECONDS = 2000;
+
+/** Whether the window shows no pick and no dialog within `milliseconds` of `since`, a time from `Date.now()`. */
+export async function clearWithin(
+  window: string,
+  since: number,
+  milliseconds: number,
+): Promise<boolean> {
+  while (Date.now() - since < milliseconds) {
+    if (
+      (await quickPickOf(window)) === undefined &&
+      (await dialogOf(window)) === undefined
+    ) {
+      return true;
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return false;
 }
 
 /** Runs the command in `window` from the palette and waits for the location pick. */

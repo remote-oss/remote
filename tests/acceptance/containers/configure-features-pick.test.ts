@@ -34,7 +34,9 @@ import {
   typeInQuickPick,
 } from '../windows/renderer.ts';
 import {
+  clearWithin,
   FEATURES_PLACEHOLDER,
+  IMMEDIATE_MILLISECONDS,
   indexRequests,
   screenWith,
 } from '../windows/authoring-support.ts';
@@ -281,22 +283,25 @@ describe('Configure Container Features: the pick and the write (card containers-
     });
   });
 
-  it('F-0807 AC-30, F-0804 AC-16 (c150-escape): Escape with items toggled closes the pick and leaves the file byte for byte, no editor open, and no container, image or volume made', async () => {
+  it('F-0807 AC-30, F-0804 AC-16 (c150-escape): Escape with items toggled shows no pick or dialog within 2 s and leaves the file byte for byte, no editor open, and no container, image or volume made', async () => {
     const text = '{\n    "image": "x"\n}\n';
     await withPick('c150-escape', text, async (window, folder) => {
       const tabsBefore = (await editorTabs(window)).length;
       const before = [await dockerObjects(), await dockerVolumes()];
       await toggleQuickPickRow(window, GIT_LABEL);
+      const pressed = Date.now();
       await pressEscape(window);
+      const clear = await clearWithin(window, pressed, IMMEDIATE_MILLISECONDS);
       await new Promise(resolve => setTimeout(resolve, 1500));
       deepStrictEqual(
         [
+          clear,
           configurationText(folder),
           await quickPickFacts(window),
           (await editorTabs(window)).length,
           [await dockerObjects(), await dockerVolumes()],
         ],
-        [text, undefined, tabsBefore, before],
+        [true, text, undefined, tabsBefore, before],
       );
     });
   });
@@ -351,10 +356,7 @@ describe('Configure Container Features: the pick and the write (card containers-
     });
     try {
       const named = await read('c150-defaults-named');
-      deepStrictEqual(
-        [named.checked, named.rows],
-        [[COMMON], plain.rows],
-      );
+      deepStrictEqual([named.checked, named.rows], [[COMMON], plain.rows]);
     } finally {
       await setUserSetting('dev.containers.defaultFeatures', undefined);
     }
