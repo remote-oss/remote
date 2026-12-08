@@ -61,7 +61,7 @@ const NOT_A_FILE = 3;
  * Reads the file as the lines of its base64, which survive the line-by-line output; a missing file gives none, and a
  * folder whose `marker` is there gives no text at all (with no marker given, the file is read whatever the folder holds).
  */
-export async function readSettingsFile(
+export async function readMarkedFile(
   channel: HostChannel,
   file: string,
   marker: string | undefined,
@@ -143,7 +143,7 @@ async function toolsOnPath(
  * Writes `text` to `file` beside it and moves it over, as the channel's user, with the editor's mode; `refusal` names
  * what failed when the script ends with a failing status.
  */
-async function writeFileOver(
+export async function writeFileOver(
   channel: HostChannel,
   file: string,
   text: string,
@@ -178,7 +178,7 @@ export async function writeMachineSettings(
 ): Promise<MachineSettingsWrite> {
   const file = settingsFileOf(dataFolder);
   const marker = markerOf(dataFolder);
-  const current = await readSettingsFile(channel, file, marker, cancellation);
+  const current = await readMarkedFile(channel, file, marker, cancellation);
   if (current.kind !== 'read') {
     return current.kind === 'marked' ? {kind: 'unchanged'} : current;
   }

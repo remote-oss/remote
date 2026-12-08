@@ -8,6 +8,8 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+import {startUidUpdateRepository} from '../windows/broken-repository.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
@@ -42,6 +44,9 @@ const BARE_FOLDER = 'Hello-World';
 
 /** The repository's configuration in its volume, as the container's `devcontainer.config_file` label names it. */
 const CONFIG_IN_VOLUME = `/workspaces/${FOLDER}/.devcontainer/devcontainer.json`;
+
+/** The folder of the clone of the repository whose configuration asks for the account id update, and its window. */
+const UID_FOLDER = 'uid-true';
 
 /** Lists the folder `folder` of volume `volume` in a throwaway container: its entries, or `missing`. */
 async function folderOfVolume(volume: string, folder: string): Promise<string> {
@@ -87,6 +92,52 @@ async function inspectedOf(
   return stdout.trim();
 }
 
+/**
+ * The four buttons of the clone failure's dialog in the order the platform lays them out: Windows puts the primary button
+ * first and the cancel button third (observed on the Windows job), so `coreButtons`, which keeps the other buttons in
+ * order, does not give it.
+ */
+const CLONE_FAILURE_BUTTONS = {
+  win32: [
+    'Retry',
+    'Edit devcontainer.json in Recovery Container',
+    'Close Remote',
+    'More Actions...',
+  ],
+  other: [
+    'Close Remote',
+    'Edit devcontainer.json in Recovery Container',
+    'More Actions...',
+    'Retry',
+  ],
+};
+
+/** Whether the dev container of the clone in `volume` runs a `-uid` image, and the ids of its `node` account. */
+async function accountOf(
+  volume: string,
+): Promise<{uidImage: boolean; accountIds: string}> {
+  const [devContainer = ''] = await containersWith(
+    `vsch.local.repository.volume=${volume}`,
+  );
+  const image = await execFileAsync('docker', [
+    'inspect',
+    '-f',
+    '{{.Config.Image}}',
+    devContainer,
+  ]);
+  const accountIds = await execFileAsync('docker', [
+    'exec',
+    devContainer,
+    'sh',
+    '-c',
+    'echo "$(id -u node):$(id -g node)"',
+  ]);
+  return {
+    uidImage: image.stdout.trim().endsWith('-uid'),
+    accountIds: accountIds.stdout.trim(),
+  };
+}
+
 describe('Clone Repository in Container Volume (card containers-151)', function () {
   this.timeout(1_200_000);
   before(async () => {
@@ -115,20 +166,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     const devContainers = await containersWith(
       `vsch.local.repository.volume=${volume}`,
     );
-    const [devContainer = ''] = devContainers;
-    const image = await execFileAsync('docker', [
-      'inspect',
-      '-f',
-      '{{.Config.Image}}',
-      devContainer,
-    ]);
-    const accountIds = await execFileAsync('docker', [
-      'exec',
-      devContainer,
-      'sh',
-      '-c',
-      'echo "$(id -u node):$(id -g node)"',
-    ]);
+    const account = await accountOf(volume);
     deepStrictEqual(
       {
         volumes: volumes.map(line =>
@@ -141,8 +179,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
         ),
         remoteName: (await windowState(FOLDER)).remoteName,
         withinTwentySeconds: Date.now() - connectedAt <= 20_000,
-        uidImage: image.stdout.trim().endsWith('-uid'),
-        accountIds: accountIds.stdout.trim(),
+        ...account,
       },
       {
         volumes: [`${FOLDER}-<digest> true`],
@@ -191,12 +228,10 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       {
         detail: true,
         branch: true,
-        buttons: [
-          'Close Remote',
-          'Edit devcontainer.json in Recovery Container',
-          'More Actions...',
-          'Retry',
-        ],
+        buttons:
+          CLONE_FAILURE_BUTTONS[
+            process.platform === 'win32' ? 'win32' : 'other'
+          ],
         volumes: [`${FOLDER}-no-such-branch-c151-<digest> true`],
         folder: '',
         bootstraps: 0,
@@ -334,7 +369,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       },
       {
         mustSelect: true,
-        buttons: ['Cancel', 'Select Configuration'],
+        buttons: coreButtons(['Cancel', 'Select Configuration']),
         readme: true,
         configuration: false,
         bootstraps: 0,
@@ -368,5 +403,28 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       {readme: true, configuration: true, remoteName: 'dev-container'},
     );
     await closeWindow(BARE_FOLDER);
+  });
+
+  it('F-0416 AC-41 (c4099-uid-true-clone): by the platform table, a clone whose configuration asks for the account id update connects, and its account keeps its own ids, from no -uid image', async () => {
+    const repository = await startUidUpdateRepository();
+    try {
+      await removeClone(repository.url);
+      await startClone(repository.url);
+      await connectedToContainer(UID_FOLDER, 900_000);
+      const volume = String(
+        (await clonedVolumes(repository.url))[0]?.split(' ')[0],
+      );
+      deepStrictEqual(
+        {
+          remoteName: (await windowState(UID_FOLDER)).remoteName,
+          ...(await accountOf(volume)),
+        },
+        {remoteName: 'dev-container', uidImage: false, accountIds: '1000:1000'},
+      );
+      await closeWindow(UID_FOLDER);
+    } finally {
+      await removeClone(repository.url);
+      await repository.stop();
+    }
   });
 });

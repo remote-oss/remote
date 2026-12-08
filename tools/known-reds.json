@@ -1,1 +1,11 @@
-[]
+[
+  {
+    "launch": "ssh-core",
+    "file": "ssh-core/host-validation.test.ts",
+    "title": "F-2205 AC-1, AC-2, AC-3 (c120-dash-host): typing -oProxyCommand=x into the connect pick accepts Enter, and the new window refuses it with the host-name dialog, no helper, disconnected",
+    "card": 4695,
+    "owner": "daedalus",
+    "evidence": 47864757050,
+    "added": "2026-12-07"
+  }
+]

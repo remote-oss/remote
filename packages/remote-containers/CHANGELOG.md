@@ -5,13 +5,14 @@
 - **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
   version gets them on its next connect. They are written once for each container, so an edit applies at the next
   Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
-
-### Known issues
-
-- **On Windows with Docker Desktop, Clone Repository in Container Volume fails when the repository's
-  `devcontainer.json` sets `updateRemoteUserUID` to `true`.** The clone completes, then the window shows "An error
-  occurred setting up the container." and doesn't connect, because the image that matches the account's ids can't be
-  built. Leave the property out (a volume clone leaves it off) or set it to `false`.
+- **Clone Repository in Container Volume connects when the repository's `devcontainer.json` sets
+  `updateRemoteUserUID` to `true`.** A volume clone keeps its container user's ids as the image has them, whatever the
+  property says, so the window no longer shows "An error occurred setting up the container."
+- **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
+  attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
+  It shows nothing and changes nothing.
+- **A clone's credential and host-key questions show again, and the installed CLI runs.** Their programs were left out of
+  the package.
 
 ## 0.1.2
 

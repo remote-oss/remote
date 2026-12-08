@@ -118,6 +118,16 @@ describe('the exec channel over a real container (card containers-02)', function
       : engine;
   }
 
+  /** The container path a scenario's copy goes to: a folder that exists, or one that does not. */
+  function remotePathOf(scenario: ContractScenario): string {
+    if (scenario.kind === 'copiesIntoMissingFolder') {
+      return '/tmp/exec-copy/absent/a.bin';
+    }
+    return scenario.kind === 'copyFails' && scenario.failure === 'copyFailed'
+      ? '/tmp/exec-copy/missing-directory/a.bin'
+      : '/tmp/exec-copy/contract.bin';
+  }
+
   const harness: ChannelHarness = {
     processes: {
       alive: processId => {
@@ -144,14 +154,25 @@ describe('the exec channel over a real container (card containers-02)', function
     scriptFailures: ['channelClosed', 'spawnFailed'] as ChannelFailureKind[],
     copyFailures: ['copyFailed', 'channelClosed'] as ChannelFailureKind[],
     reachesClientFiles: false,
+    missingFolder: {
+      kind: 'checked',
+      folderMade: () =>
+        Promise.resolve(
+          host
+            .onHost(
+              'sh',
+              '-c',
+              'test -d /tmp/exec-copy/absent && echo made || echo none',
+            )
+            .trim() === 'made',
+        ),
+    },
     stage: scenario => {
       const file = localFile(
         new Uint8Array(
           scenario.kind === 'copiesLarge' ? LARGE_COPY_LENGTH : 1024,
         ),
       );
-      const missingDirectory =
-        scenario.kind === 'copyFails' && scenario.failure === 'copyFailed';
       return Promise.resolve({
         channel: execChannelOf(engineFor(scenario), host.container, 'harness'),
         script: {
@@ -162,9 +183,7 @@ describe('the exec channel over a real container (card containers-02)', function
         },
         copy: {
           localFile: file,
-          remotePath: missingDirectory
-            ? '/tmp/exec-copy/missing-directory/a.bin'
-            : '/tmp/exec-copy/contract.bin',
+          remotePath: remotePathOf(scenario),
         },
       });
     },

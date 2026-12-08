@@ -4,8 +4,11 @@ import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
   type CloneCommandPorts,
   type CloneTrustAnswer,
+  type CloneTrustPorts,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneSample,
+  resolveConsented,
   cloneTrustAnswerOf,
 } from '../../src/volumes/clone-command.ts';
 import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
@@ -28,7 +31,9 @@ interface Answers {
 async function runWith(
   changes: Partial<Answers> = {},
   link?: string,
-  entry: 'command' | 'linkHandler' = 'command',
+  entry: 'command' | 'linkHandler' | 'sample' = 'command',
+  repeated = false,
+  logged: string[] = [],
 ): Promise<string[]> {
   const answers: Answers = {
     accepted: true,
@@ -40,6 +45,7 @@ async function runWith(
     ...changes,
   };
   const calls: string[] = [];
+  const sink = new MemorySink();
   const ports: CloneCommandPorts = {
     trust: trustPortsOf(answers, calls),
     engineReady: () => {
@@ -78,6 +84,10 @@ async function runWith(
       calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
       return Promise.resolve();
     },
+    recordSample: url => {
+      calls.push(`sample ${url}`);
+      return Promise.resolve();
+    },
     reload: uri => {
       const [authority, folder] = uri
         .slice('vscode-remote://dev-container+'.length)
@@ -87,14 +97,17 @@ async function runWith(
       );
       return Promise.resolve();
     },
-    logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+    logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
   const cancellation = new AbortController().signal;
   if (entry === 'linkHandler') {
-    await cloneFromLink(ports, String(link), cancellation);
+    await cloneFromLink(ports, String(link), repeated, cancellation);
+  } else if (entry === 'sample') {
+    await cloneSample(ports, String(link));
   } else {
     await cloneInUniqueVolume(ports, cancellation, link);
   }
+  logged.push(...sink.lines.map(line => line.message));
   return calls;
 }
 
@@ -306,9 +319,51 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
   function linked(
     link: string,
     changes: Partial<Answers> = {},
+    repeated = false,
+    logged: string[] = [],
   ): Promise<string[]> {
-    return runWith({accepted: false, ...changes}, link, 'linkHandler');
+    return runWith(
+      {accepted: false, ...changes},
+      link,
+      'linkHandler',
+      repeated,
+      logged,
+    );
   }
+
+  it('F-0706 AC-15: a repeated link that passes both checks asks the warning and then opens nothing, and logs one line', async () => {
+    const logged: string[] = [];
+    deepStrictEqual(
+      [
+        await linked('https://github.com/o/r.git', {}, true, logged),
+        logged.filter(line => line.includes('more than once')),
+      ],
+      [
+        [
+          'engine',
+          'precheck https://github.com/o/r.git link',
+          'trust',
+          'remember',
+        ],
+        ['the link names its repository more than once; nothing is opened'],
+      ],
+    );
+  });
+
+  it('F-0706 AC-15, 7.E1: a repeated link whose first value is unreachable shows S052 and asks no warning', async () => {
+    deepStrictEqual(
+      await linked(
+        'https://github.com/o/r.git',
+        {precheck: 'unreachable'},
+        true,
+      ),
+      [
+        'engine',
+        'precheck https://github.com/o/r.git link',
+        'cannotAccess https://github.com/o/r.git',
+      ],
+    );
+  });
 
   it('F-0706 AC-5, BR-10: a reachable link is checked before the warning, then reloads with no pick and no typed record', async () => {
     const calls = await linked('https://github.com/o/r.git');
@@ -372,6 +427,117 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
         ['engine'],
         ['engine', 'precheck https://github.com/o/r link'],
         ['engine', 'precheck https://github.com/o/r link', 'trust'],
+      ],
+    );
+  });
+});
+
+describe('Clone a sample, up to the reload (card containers-158)', () => {
+  const SAMPLE = 'https://github.com/remote-oss/vscode-remote-try-go';
+
+  it('F-0808 AC-2, BR-3: the sample’s address is recorded as picked from the table, then the window reloads into the unique volume’s payload with the engine pinned, and nothing is asked: no trust confirmation, no engine check, no access check', async () => {
+    deepStrictEqual(await runWith({accepted: false}, SAMPLE, 'sample'), [
+      `sample ${SAMPLE}`,
+      `reload vscode-remote-try-go ${JSON.stringify({
+        kind: 'volume',
+        repositoryPath: SAMPLE,
+        volumeName: '__UNIQUE__',
+        folder: 'vscode-remote-try-go',
+        cloneInfo: {urlToClone: SAMPLE},
+        inspectVolume: false,
+        context: 'ctx1',
+      })}`,
+    ]);
+  });
+
+  it('F-0808 AC-8: the sample the window is the clone of already does nothing', async () => {
+    deepStrictEqual(
+      await runWith({currentRepository: SAMPLE}, SAMPLE, 'sample'),
+      [],
+    );
+  });
+
+  it('F-0808 AC-8: an address the clone refuses reloads nothing', async () => {
+    deepStrictEqual(
+      await runWith({}, 'ext::sh -c touch% /tmp/x', 'sample'),
+      [],
+    );
+  });
+
+  /** The trust ports of a profile that never gave the confirmation, with the samples recorded as picked, and what they were asked. */
+  function resolveScene(recorded: string[]): {
+    trust: CloneTrustPorts;
+    asked: string[];
+  } {
+    const asked: string[] = [];
+    return {
+      asked,
+      trust: {
+        accepted: () => false,
+        confirm: () => {
+          asked.push('confirm');
+          return Promise.resolve('gotIt');
+        },
+        remember: () => {
+          asked.push('remember');
+          return Promise.resolve();
+        },
+        learnMore: () => {
+          asked.push('learnMore');
+        },
+        takeSample: url => {
+          const index = recorded.indexOf(url);
+          if (index >= 0) {
+            recorded.splice(index, 1);
+          }
+          return Promise.resolve(index >= 0);
+        },
+      },
+    };
+  }
+
+  it('F-0808 AC-2: the resolve of the address picked from the table asks no confirmation in a profile that never gave it, once', async () => {
+    const {trust, asked} = resolveScene([SAMPLE]);
+    const first = await resolveConsented(trust, SAMPLE);
+    const second = await resolveConsented(trust, SAMPLE);
+    deepStrictEqual(
+      [first, second, asked],
+      [true, true, ['confirm', 'remember']],
+    );
+  });
+
+  // The record is of the exact address the command recorded: another form of it, one that names a branch, a commit or a
+  // pull request, or that differs by `.git` or a trailing slash, asks the confirmation and leaves the record for the address itself.
+  for (const [name, form] of [
+    ['a branch', `${SAMPLE}/tree/main`],
+    ['a pull request', `${SAMPLE}/pull/7`],
+    ['a commit', `${SAMPLE}/commit/0123456789abcdef0123456789abcdef01234567`],
+    ['the .git form', `${SAMPLE}.git`],
+    ['a trailing slash', `${SAMPLE}/`],
+  ] as const) {
+    it(`F-0808 AC-2: ${name} of the recorded sample’s repository asks the confirmation and leaves the record, which the exact address then uses`, async () => {
+      const {trust, asked} = resolveScene([SAMPLE]);
+      await resolveConsented(trust, form);
+      const afterForm = [...asked];
+      await resolveConsented(trust, SAMPLE);
+      deepStrictEqual(
+        [afterForm, asked.slice(afterForm.length)],
+        [['confirm', 'remember'], []],
+      );
+    });
+  }
+
+  it('F-0808 AC-2: the resolve of any other address asks the confirmation as the profile’s record says, a recorded sample or not', async () => {
+    const {trust, asked} = resolveScene([SAMPLE]);
+    const answers = [
+      await resolveConsented(trust, `${SAMPLE}-other`),
+      await resolveConsented(trust, 'ext::sh -c touch% /tmp/x'),
+    ];
+    deepStrictEqual(
+      [answers, asked],
+      [
+        [true, true],
+        ['confirm', 'remember', 'confirm', 'remember'],
       ],
     );
   });
