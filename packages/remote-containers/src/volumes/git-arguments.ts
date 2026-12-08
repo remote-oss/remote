@@ -32,7 +32,10 @@ export function lsRemoteArguments(
 }
 
 /** What the clone in the bootstrap takes of a source. */
-export type CloneRequest = Pick<CloneSource, 'urlToClone' | 'ref' | 'commit'>;
+export type CloneRequest = Pick<
+  CloneSource,
+  'urlToClone' | 'ref' | 'commit' | 'pullRequestCheckout' | 'pullRequestId'
+>;
 
 /** The depth git reads as the whole history, for a fetch that works on shallow and complete repositories alike. */
 const WHOLE_HISTORY = 2147483647;
@@ -142,6 +145,69 @@ export function commitCheckoutArguments(
     '--detach',
     commitSha,
   ]);
+}
+
+/** The addition of the remote `login` at `cloneUrl` to the clone at `folder`. */
+export function remoteAddArguments(
+  container: string,
+  login: string,
+  cloneUrl: string,
+  folder: string,
+): string[] {
+  return gitInContainer(container, [
+    '-C',
+    folder,
+    'remote',
+    'add',
+    login,
+    cloneUrl,
+  ]);
+}
+
+/** The fetch of the branch `branch` of the remote `login` into its remote-tracking ref, in the clone at `folder`. */
+export function headFetchArguments(
+  container: string,
+  origin: CloneOrigin,
+  login: string,
+  branch: string,
+  folder: string,
+): string[] {
+  return gitInContainer(container, [
+    ...protocolOptions(origin),
+    '-C',
+    folder,
+    'fetch',
+    login,
+    `+refs/heads/${branch}:refs/remotes/${login}/${branch}`,
+  ]);
+}
+
+/** The local branch `branch`, made to track `remote`'s and checked out, in the clone at `folder`. */
+export function headCheckoutArguments(
+  container: string,
+  remote: string,
+  branch: string,
+  folder: string,
+): string[] {
+  return gitInContainer(container, [
+    '-C',
+    folder,
+    'checkout',
+    '-B',
+    branch,
+    '--track',
+    `${remote}/${branch}`,
+  ]);
+}
+
+/** The setting of the local git configuration `key` to `value` in the clone at `folder`. */
+export function configSetArguments(
+  container: string,
+  key: string,
+  value: string,
+  folder: string,
+): string[] {
+  return gitInContainer(container, ['-C', folder, 'config', key, value]);
 }
 
 /**

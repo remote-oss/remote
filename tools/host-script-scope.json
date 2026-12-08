@@ -17,13 +17,14 @@
     "packages/lib-ssh/test/unit/shared-channel-contract.test.ts": 1,
     "packages/remote-containers/test/unit/bootstrap-relay.test.ts": 1,
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
-    "packages/remote-containers/test/unit/git-config-copy.test.ts": 15,
+    "packages/remote-containers/test/unit/git-config-copy.test.ts": 16,
     "packages/remote-containers/test/unit/git-config-sources.test.ts": 4,
     "packages/remote-containers/test/unit/git-credentials.test.ts": 13,
     "packages/remote-containers/test/unit/git-global-helper.test.ts": 6,
     "packages/remote-containers/test/unit/gitconfig-text.test.ts": 1,
-    "packages/remote-containers/test/unit/relay-host-script.test.ts": 2,
+    "packages/remote-containers/test/unit/relay-host-script.test.ts": 8,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
+    "packages/remote-containers/test/unit/wayland.test.ts": 14,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
     "packages/remote-ssh/test/unit/link-command.test.ts": 7,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
@@ -31,6 +32,13 @@
     "tools/apt-fetch.test.ts": 8
   },
   "posixClientPaths": {
+    "packages/remote-ssh/test/unit/login-terminal.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was",
+        "runs ssh as the terminal’s own process where the editor gives no status files"
+      ]
+    },
     "tools/acceptance-keys.test.ts": {
       "rows": 7,
       "windowsBranch": [
