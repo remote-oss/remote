@@ -748,7 +748,7 @@
         {
           "command": "remote-containers.openInformationAboutMountPerformance",
           "group": "inline@1",
-          "when": "view == detailsContainers && viewItem == mountPerformance && !remote-containers:standingDown"
+          "when": "view == detailsContainers && viewItem == mountPerformanceInfo && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.attachToK8sContainerFromViewlet",
