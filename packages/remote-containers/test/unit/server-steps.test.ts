@@ -383,9 +383,10 @@ async function runSteps(
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
-    channelAs: () => rootChannelOf(),
+    ...(options.volume === true
+      ? {volumeMounted: true, channelAs: () => rootChannelOf()}
+      : {volumeMounted: false}),
     remoteUser: 'node',
-    volumeMounted: options.volume ?? false,
     defaultExtensions: options.defaultExtensions ?? [],
     devPort: options.devPort ?? '',
     created: options.created ?? false,
@@ -2198,6 +2199,28 @@ describe("the server steps with the volume's root step (card containers-25)", ()
         'unpack',
         'noResultBlock',
         'cancelled',
+      ],
+    );
+  });
+
+  it('F-0503 7.E2 (card #4322): each unpack failure logs what the script named', () => {
+    deepStrictEqual(
+      [
+        transferredDetail({kind: 'unpack', missing: 'tar'}),
+        transferredDetail({kind: 'unpack', step: 'extract'}),
+        transferredDetail({
+          kind: 'unpack',
+          step: 'extract',
+          status: 2,
+          freeKilobytes: 18432,
+        }),
+        transferredDetail({kind: 'unpack', step: 'move', error: 'mv: denied'}),
+      ],
+      [
+        'unpack (missing tar)',
+        'unpack (extract)',
+        'unpack (extract, exit 2, 18432 KiB free)',
+        'unpack (move): mv: denied',
       ],
     );
   });

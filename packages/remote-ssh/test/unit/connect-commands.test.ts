@@ -326,7 +326,7 @@ describe('Connect to Host... (card connect-21)', () => {
       );
     deepStrictEqual(
       [message, fakes.asked],
-      ['/home/alex/.ssh/config: Unexpected line break', ['listHosts']],
+      ['Unexpected line break', ['listHosts']],
     );
   });
 
@@ -346,7 +346,7 @@ describe('Connect to Host... (card connect-21)', () => {
       );
     deepStrictEqual(
       [message, fakes.asked, fakes.opened],
-      ['/home/alex/.ssh/config: Unexpected line break', ['listHosts'], []],
+      ['Unexpected line break', ['listHosts'], []],
     );
   });
 
@@ -609,7 +609,7 @@ describe('Kill Local Connection Server (card connect-21)', () => {
       );
     deepStrictEqual(
       [message, fakes.asked, fakes.killed],
-      ['/f: r', ['listHosts'], []],
+      ['r', ['listHosts'], []],
     );
   });
 });

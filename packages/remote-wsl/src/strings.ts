@@ -16,3 +16,17 @@ export const WEB_REJECTION =
 
 /** Why the browser cannot resolve a WSL window. */
 export const WEB_RESOLVE_REFUSAL = 'WSL on the web requires an exec server.';
+
+/** The error of a connect command on a Windows machine without WSL. */
+export const WSL_NOT_DETECTED =
+  'Windows Subsystem for Linux not detected. The WSL extension requires Windows 10 with the Windows Subsystem for Linux feature installed.';
+
+/** The button of that error that installs WSL. */
+export const INSTALL_NOW_BUTTON = 'Install Now';
+
+/** The button of that error that opens the page about installing WSL. */
+export const DOCUMENTATION_BUTTON = 'Documentation';
+
+/** The page that tells how to install WSL, which the Documentation button opens. */
+export const INSTALL_WSL_PAGE =
+  'https://github.com/remote-oss/remote/blob/main/docs/remote-wsl/installing-wsl.md';

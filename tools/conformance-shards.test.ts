@@ -17,6 +17,7 @@ import {
   mergeFolder,
   outcomeOf,
   readCases,
+  repeatedKeys,
   replayable,
   shard,
   type SuiteCase,
@@ -303,7 +304,7 @@ describe('the conformance replay workflow', () => {
       writeUnder(suite, 'suite/F-0201/F-0201-AC1-1.yaml', 'status: draft\n');
       writeUnder(suite, 'suite/F-0201/F-0201-AC1-3.yaml', '');
       writeUnder(suite, 'suite/F-0201/README.md', 'not a case\n');
-      return readCases(suite, 'F-0201');
+      return readCases(suite, 'F-0201', discard);
     });
     deepStrictEqual(cases, [
       {
@@ -324,6 +325,45 @@ describe('the conformance replay workflow', () => {
         platforms: [],
         vscodeVersion: undefined,
       },
+    ]);
+  });
+
+  it('tooling-49: a key that a case repeats keeps its last value, as the runner reads it, and list names the file and the key', () => {
+    const outcome = inFolder(root => {
+      writeUnder(
+        root,
+        'suite/F-0201/F-0201-AC1-1.yaml',
+        `status: draft\n${CONFIRMED}fixture:\n  files:\n    "a.txt": "first"\n    "a.txt": "last"\n`,
+      );
+      writeUnder(root, 'suite/F-0201/F-0201-AC1-2.yaml', CONFIRMED);
+      let listed = '';
+      let warned = '';
+      const listStatus = main(
+        ['list', root, '1', '1.139.1', 'F-0201'],
+        text => {
+          listed += text;
+        },
+        text => {
+          warned += text;
+        },
+      );
+      return [
+        listStatus,
+        JSON.parse(listed) as unknown,
+        warned,
+        repeatedKeys(
+          'name: one\nlist:\n  - {item: 1, item: 2, item: 3}\nname: two\n',
+        ),
+        repeatedKeys('name: one\nlist: [1, 1]\n'),
+      ];
+    });
+    deepStrictEqual(outcome, [
+      0,
+      {shards: [['F-0201-AC1-1', 'F-0201-AC1-2']], count: 2},
+      'suite/F-0201/F-0201-AC1-1.yaml repeats the key "status": its last value is read, as the runner reads it\n' +
+        'suite/F-0201/F-0201-AC1-1.yaml repeats the key "a.txt": its last value is read, as the runner reads it\n',
+      ['name', 'item'],
+      [],
     ]);
   });
 
@@ -503,9 +543,10 @@ describe('the conformance replay workflow', () => {
         text => {
           listed += text;
         },
+        discard,
       );
       const otherPin = thrown(() =>
-        main(['list', root, '2', '1.140.0', 'F-0201'], discard),
+        main(['list', root, '2', '1.140.0', 'F-0201'], discard, discard),
       );
       writeUnder(
         root,
@@ -513,15 +554,23 @@ describe('the conformance replay workflow', () => {
         JSON.stringify({cases: {'F-0201-AC1-1': {result: 'pass'}}}),
       );
       let table = '';
-      const passStatus = main(['merge', join(root, 'results')], text => {
-        table += text;
-      });
+      const passStatus = main(
+        ['merge', join(root, 'results')],
+        text => {
+          table += text;
+        },
+        discard,
+      );
       writeUnder(
         root,
         'results/two/summary.json',
         JSON.stringify({cases: {'F-0201-AC1-2': {result: 'fail'}}}),
       );
-      const failStatus = main(['merge', join(root, 'results')], discard);
+      const failStatus = main(
+        ['merge', join(root, 'results')],
+        discard,
+        discard,
+      );
       return [
         listStatus,
         JSON.parse(listed) as unknown,
@@ -544,9 +593,9 @@ describe('the conformance replay workflow', () => {
   it('tooling-49: a command line without its arguments throws its usage', () => {
     deepStrictEqual(
       [
-        thrown(() => main(['list', 'suite'], discard)),
-        thrown(() => main(['merge'], discard)),
-        thrown(() => main([], discard)),
+        thrown(() => main(['list', 'suite'], discard, discard)),
+        thrown(() => main(['merge'], discard, discard)),
+        thrown(() => main([], discard, discard)),
       ],
       [
         'usage: list <suite> <shards> <pinned VS Code version> <feature>...',

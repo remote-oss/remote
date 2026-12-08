@@ -69,6 +69,10 @@ describe('the host channel over real WSL meets the shared contract (card #3312)'
     scriptFailures: [],
     copyFailures: [],
     reachesClientFiles: false,
+    missingFolder: {
+      kind: 'notApplicable',
+      reason: 'this suite runs the rule cases only',
+    },
     stage: (scenario: ContractScenario): Promise<StagedChannel> => {
       readout(distro, `staging ${scenario.kind}`);
       largestWriteSeen = 0;

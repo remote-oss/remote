@@ -4,7 +4,6 @@
 
 import {deepStrictEqual, strictEqual, throws} from 'node:assert';
 import {spawnSync} from 'node:child_process';
-import path from 'node:path';
 import {readFileSync} from 'node:fs';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
@@ -16,13 +15,13 @@ import {
 } from './acceptance-parts.ts';
 import {
   FILE_PART_MINUTES,
-  FILE_PARTS,
   launchesInput,
   measuredChange,
   narrowedParts,
   planOfChange,
   selectedParts,
   selectLaunches,
+  selectRequestOf,
   SMOKE_PART,
 } from './acceptance-select.ts';
 import {measuredPaths} from './acceptance-reach.ts';
@@ -320,7 +319,7 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
     return {name: launches, launches, minutes: FILE_PART_MINUTES};
   }
 
-  it('tooling-159: each changed test file runs alone in the part that lists it, or in its whole-suite launch, then the smoke part', () => {
+  it('tooling-159: each changed test file runs in the part that lists it, or in its whole-suite launch, then the smoke part', () => {
     deepStrictEqual(
       partsFor(
         'tests/acceptance/big/c.test.ts',
@@ -390,38 +389,99 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
     );
   });
 
-  it('tooling-159: past the file-part limit, each launch runs its changed files as one part', () => {
-    const files = [...Array(FILE_PARTS + 1).keys()].map(
-      index => `tests/acceptance/whole/w${String(index)}.test.ts`,
+  it("#4706: a launch's changed files run together as one part, in the change's order, and a file runs in every launch that runs it", () => {
+    deepStrictEqual(
+      partsFor(
+        'tests/acceptance/whole/w.test.ts',
+        'tests/acceptance/big/b.test.ts',
+        'tests/acceptance/whole/v.test.ts',
+        'tests/acceptance/big/a.test.ts',
+      ),
+      [
+        filePart('whole:w.test.ts+v.test.ts'),
+        filePart('big-a:b.test.ts+a.test.ts'),
+        SMOKE_PART,
+      ],
     );
-    deepStrictEqual(partsFor(...files, 'tests/acceptance/big/c.test.ts'), [
-      filePart(`whole:${files.map(file => path.basename(file)).join('+')}`),
-      filePart('big-b:c.test.ts'),
-      SMOKE_PART,
-    ]);
   });
 
-  it('tooling-159: the plan of a test-only change is its narrowed parts; with the full label, or for any other change, every table part that makes a reached launch', () => {
-    const tableParts = [
-      {name: 'ssh 1/1', launches: 'local', minutes: 30},
-      {name: 'big 1/2', launches: 'big-a:a.test.ts', minutes: 30},
-      {name: 'big 2/2', launches: 'big-a:b.test.ts,big-b,whole', minutes: 40},
-    ];
+  /** A parts table over TABLE: the runner launch, then the big suite's files and the whole suite. */
+  const TABLE_PARTS = [
+    {name: 'ssh 1/1', launches: 'local', minutes: 30},
+    {name: 'big 1/2', launches: 'big-a:a.test.ts', minutes: 30},
+    {name: 'big 2/2', launches: 'big-a:b.test.ts,big-b,whole', minutes: 40},
+  ];
+
+  it("#4706: the plan of a change is its launch test files' narrowed parts, whatever else changed; with the full label, every table part that makes a reached launch", () => {
     const testOnly = ['tests/acceptance/whole/w.test.ts'];
     const product = [...testOnly, 'tools/acceptance-launches.ts'];
     deepStrictEqual(
       [
-        planOfChange(testOnly, TABLE, tableParts, false, () => true),
-        planOfChange(testOnly, TABLE, tableParts, true, () => true),
-        planOfChange(product, TABLE, tableParts, false, () => true),
-        planOfChange(['docs/a.md'], TABLE, tableParts, true, () => true),
+        planOfChange(testOnly, TABLE, TABLE_PARTS, false, () => true),
+        planOfChange(testOnly, TABLE, TABLE_PARTS, true, () => true),
+        planOfChange(product, TABLE, TABLE_PARTS, false, () => true),
+        planOfChange(product, TABLE, TABLE_PARTS, true, () => true),
+        planOfChange(['docs/a.md'], TABLE, TABLE_PARTS, true, () => true),
       ],
       [
         {parts: [filePart('whole:w.test.ts'), SMOKE_PART]},
-        {parts: [tableParts[2]]},
-        {parts: tableParts},
+        {parts: [TABLE_PARTS[2]]},
+        {parts: [filePart('whole:w.test.ts'), SMOKE_PART]},
+        {parts: TABLE_PARTS},
         {parts: []},
       ],
+    );
+  });
+
+  it('#4706: product code, harness files and tests of a folder no launch runs plan the smoke part alone; documentation and unit tests plan nothing', () => {
+    deepStrictEqual(
+      [
+        planOfChange(
+          [
+            'packages/remote-containers/src/extension.ts',
+            'tests/acceptance/windows/renderer.ts',
+            'tools/acceptance-launches.ts',
+            'tests/acceptance/server/start.test.ts',
+          ],
+          TABLE,
+          TABLE_PARTS,
+          false,
+          () => true,
+        ),
+        planOfChange(
+          ['docs/a.md', 'packages/remote-ssh/test/unit/hint-recorder.test.ts'],
+          TABLE,
+          TABLE_PARTS,
+          false,
+          () => true,
+        ),
+      ],
+      [{parts: [SMOKE_PART]}, {parts: []}],
+    );
+  });
+
+  it("#4706: a launch test file that doesn't narrow plans the table parts of its own launches, not the reach of the other paths", () => {
+    deepStrictEqual(
+      [
+        planOfChange(
+          [
+            'tests/acceptance/big/new.test.ts',
+            'packages/remote-containers/src/extension.ts',
+          ],
+          TABLE,
+          TABLE_PARTS,
+          false,
+          () => true,
+        ),
+        planOfChange(
+          ['tests/acceptance/suite-local/one.test.ts', 'tools/build.ts'],
+          TABLE,
+          TABLE_PARTS,
+          false,
+          () => true,
+        ),
+      ],
+      [{parts: TABLE_PARTS.slice(1)}, {parts: [TABLE_PARTS[0]]}],
     );
   });
 
@@ -532,6 +592,28 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
     });
   });
 
+  it('the arguments: each list that is not the usage asks for nothing, and the lists of the usage ask for the commits, the pull request and every part', () => {
+    deepStrictEqual(
+      [
+        [],
+        ['--full', '--base', 'HEAD', '--head', 'HEAD'],
+        ['--head', 'HEAD', 'x', 'y'],
+        ['--base', 'HEAD', 'x', 'y'],
+        ['x', '--head', 'HEAD', '--base'],
+        ['--base', 'HEAD', 'x', '--head'],
+        ['--base', 'one', '--head', 'two'],
+        ['--head', 'two', '--base', 'one', '--pull-request'],
+        ['--base', 'one', '--head', 'two', '--pull-request', '--full'],
+      ].map(selectRequestOf),
+      [
+        ...Array.from({length: 6}, () => undefined),
+        {base: 'one', head: 'two', forPullRequest: false, full: false},
+        {base: 'one', head: 'two', forPullRequest: true, full: false},
+        {base: 'one', head: 'two', forPullRequest: true, full: true},
+      ],
+    );
+  });
+
   it('the program: a wrong argument list prints its usage and exits 2, and a change of a pull request prints its plan', function () {
     // It runs the program twice: 5.7 s alone and 7.1 s under the coverage step's c8, against mocha's 10 s (#4392).
     this.timeout(30_000);
@@ -547,17 +629,11 @@ describe('acceptance-select: the measured reach (card tooling-169)', () => {
     const usage =
       'usage: node tools/acceptance-select.ts --base <sha> --head <sha> [--pull-request [--full]]';
     deepStrictEqual(
+      [[], ['--base', 'HEAD', '--head', 'HEAD', '--pull-request']].map(
+        outcomeOf,
+      ),
       [
-        [],
-        ['--full', '--base', 'HEAD', '--head', 'HEAD'],
-        ['--head', 'HEAD', 'x', 'y'],
-        ['--base', 'HEAD', 'x', 'y'],
-        ['x', '--head', 'HEAD', '--base'],
-        ['--base', 'HEAD', 'x', '--head'],
-        ['--base', 'HEAD', '--head', 'HEAD', '--pull-request'],
-      ].map(outcomeOf),
-      [
-        ...Array.from({length: 6}, () => [2, usage, '']),
+        [2, usage, ''],
         [0, '', '{"parts":[]}\n'],
       ],
     );

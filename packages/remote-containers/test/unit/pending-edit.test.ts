@@ -127,7 +127,13 @@ describe('the pending edit at activation (card containers-11)', () => {
   async function activated(
     options: {
       remoteName?: string;
-      folders?: Array<{scheme: string; fsPath: string}>;
+      folders?: Array<{
+        scheme: string;
+        fsPath: string;
+        authority?: string;
+        path?: string;
+      }>;
+      storedKey?: string;
       openFails?: unknown;
       logFile?: string;
       logExists?: boolean;
@@ -135,21 +141,29 @@ describe('the pending edit at activation (card containers-11)', () => {
   ) {
     const files = new MemoryFiles();
     const handoffs = pendingEditHandoffsOn(files);
-    await storePendingEdit(handoffs, '/w/proj', CONFIG, options.logFile);
-    const opened: string[] = [];
+    await storePendingEdit(
+      handoffs,
+      options.storedKey ?? '/w/proj',
+      CONFIG,
+      options.logFile,
+    );
+    const opened: Array<string | [string, string]> = [];
     const events: string[] = [];
     const sink = new MemorySink();
     await openPendingEdit({
       handoffs,
       remoteName: () => options.remoteName,
-      folders: () => options.folders ?? [{scheme: 'file', fsPath: '/w/proj'}],
+      folders: () =>
+        (options.folders ?? [{scheme: 'file', fsPath: '/w/proj'}]).map(
+          folder => ({authority: '', path: folder.fsPath, ...folder}),
+        ),
       openLog: file => {
         events.push(`openLog ${file}`);
         return Promise.resolve();
       },
       exists: () => Promise.resolve(options.logExists ?? true),
-      open: file => {
-        opened.push(file);
+      open: (file, authority) => {
+        opened.push(authority === undefined ? file : [authority, file]);
         events.push(`open ${file}`);
         return 'openFails' in options
           ? // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the row feeds a rejection that is not an Error
@@ -169,6 +183,51 @@ describe('the pending edit at activation (card containers-11)', () => {
   it('F-0410 AC-4: a local window with one file folder opens its pending edit', async () => {
     const seen = await activated();
     deepStrictEqual([seen.opened, seen.left], [[CONFIG], []]);
+  });
+
+  /** An SSH window of the host `ssh-remote+box` with one `vscode-remote` folder `/home/u/proj`. */
+  const SSH_FOLDER = {
+    scheme: 'vscode-remote',
+    fsPath: '/home/u/proj',
+    authority: 'ssh-remote+box',
+    path: '/home/u/proj',
+  };
+  const SSH_WINDOW = {
+    remoteName: 'ssh-remote',
+    storedKey: 'vscode-remote://ssh-remote+box/home/u/proj',
+    folders: [SSH_FOLDER],
+  };
+
+  it('F-0202 AC-27: an SSH window with one vscode-remote folder opens its pending edit through the host', async () => {
+    const seen = await activated(SSH_WINDOW);
+    deepStrictEqual(
+      [seen.opened, seen.left],
+      [[['ssh-remote+box', CONFIG]], []],
+    );
+  });
+
+  it('F-0202 AC-27: an SSH window takes no edit kept for a local folder, and a local window none kept for an SSH folder', async () => {
+    const sshTakesLocal = await activated({
+      ...SSH_WINDOW,
+      storedKey: '/home/u/proj',
+    });
+    const localTakesSsh = await activated({
+      storedKey: SSH_WINDOW.storedKey,
+      folders: [{scheme: 'file', fsPath: '/home/u/proj'}],
+    });
+    deepStrictEqual([sshTakesLocal.opened, localTakesSsh.opened], [[], []]);
+  });
+
+  it('F-0202 AC-27: an SSH window with two folders, or a folder that is not on the host, takes nothing', async () => {
+    const pair = await activated({
+      ...SSH_WINDOW,
+      folders: [SSH_FOLDER, SSH_FOLDER],
+    });
+    const local = await activated({
+      ...SSH_WINDOW,
+      folders: [{scheme: 'file', fsPath: '/home/u/proj'}],
+    });
+    deepStrictEqual([pair.opened, local.opened], [[], []]);
   });
 
   it('F-0410: a window with a remoteName takes nothing', async () => {
@@ -270,7 +329,9 @@ describe('the pending edit at activation (card containers-11)', () => {
     await openPendingEdit({
       handoffs: {...handoffs, store: {...handoffs.store, take: failure}},
       remoteName: () => undefined,
-      folders: () => [{scheme: 'file', fsPath: '/w/proj'}],
+      folders: () => [
+        {scheme: 'file', fsPath: '/w/proj', authority: '', path: '/w/proj'},
+      ],
       open: () => Promise.resolve(),
       openLog: () => Promise.resolve(),
       exists: () => Promise.resolve(true),
