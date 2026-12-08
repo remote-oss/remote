@@ -5,7 +5,12 @@
  */
 
 import {posix} from 'node:path';
-import {encodeAuthority, openRemote, type OpenerHost} from 'lib-authority';
+import {
+  type DecodedTarget,
+  encodeAuthority,
+  openRemote,
+  type OpenerHost,
+} from 'lib-authority';
 import type {Logger} from 'lib-log';
 import {
   devContainerPayloadOf,
@@ -49,6 +54,8 @@ export interface ReloadRequest {
   target: 'current' | 'new';
   /** The host folder the container is for: for a workspace, the folder that holds its `.code-workspace` file. */
   folder: string;
+  /** Set in a window reached through another remote: that remote's authority, which the container's carries as its outer hop. */
+  outer?: DecodedTarget;
   /** Set for a saved workspace: the path of its `.code-workspace` file relative to `folder`, with `/` separators. */
   workspaceFile?: string;
   /** The Docker executable the context is asked of. */
@@ -128,7 +135,10 @@ export async function reloadIntoContainer(
     ports.opener,
     encodeAuthority({
       family: 'dev-container',
-      target: {payload},
+      target: {
+        payload,
+        ...(request.outer === undefined ? {} : {outer: request.outer}),
+      },
       rawHostString: payload,
     }),
     request.workspaceFile === undefined

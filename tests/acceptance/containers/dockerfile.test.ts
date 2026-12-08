@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -18,13 +17,15 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  dialogOf,
   primaryButtonOf,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
+import {editorFolderOf, folderHashOf} from '../windows/editor-folder.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -57,7 +58,7 @@ function buildBase(): Promise<void> {
 
 /** The tag the CLI gives the image it builds for `folder`: `vsc-<name>-<sha256 of the folder's path as the editor names it>`. */
 function builtTag(folder: string): string {
-  return `vsc-${path.basename(folder).toLowerCase().replaceAll(' ', '')}-${createHash('sha256').update(editorFolderOf(folder)).digest('hex')}`;
+  return `vsc-${path.basename(folder).toLowerCase().replaceAll(' ', '')}-${folderHashOf(folder)}`;
 }
 
 /** Writes the Dockerfile of `folder`. */
@@ -133,7 +134,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
           option: labels['gate.option'],
           base: labels['gate.base'],
           built: await docker('exec', containerId, 'cat', '/built'),
-          title: await windowTitle(name),
+          title: withoutAdministratorMark(await windowTitle(name)),
         },
         {
           containerCount: 1,
@@ -141,7 +142,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
           option: 'two',
           base: 'one',
           built: 'built',
-          title: '[gate-dockerfile [Dev Container: Gate Two]]',
+          title: `[gate-dockerfile [Dev Container: Gate Two${engineSuffix()}]]`,
         },
       );
       await closeWindow(name);
@@ -201,7 +202,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
     }
   });
 
-  it('F-0412 AC-18, AC-32 (gate-row-2c): a Dockerfile that does not exist is refused before any build, with S004 and Cancel | Open devcontainer.json, Open devcontainer.json primary, opens the file with the window local, and no container or image is made', async () => {
+  it('F-0412 AC-18 (gate-row-2c): a Dockerfile that does not exist is refused before any build, with S004 and Cancel | Open devcontainer.json, Open devcontainer.json primary, opens the file with the window local, and no container or image is made', async () => {
     const folder = devContainerFolder('gate-nodf', {
       name: 'x',
       image: undefined,
@@ -233,11 +234,50 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
         imageMade,
       },
       {
-        detail: `"${path.join(folder, '.devcontainer', 'Missing')}" does not exist.`,
+        detail: `"${path.join(editorFolderOf(folder), '.devcontainer', 'Missing')}" does not exist.`,
         buttons: coreButtons(['Cancel', 'Open devcontainer.json']),
         primary: 'Open devcontainer.json',
         remoteName: null,
         opened: true,
+        containers: [],
+        imageMade: false,
+      },
+    );
+    await closeWindow(name);
+  });
+
+  it('F-0412 AC-32 (c3601-cancel): Cancel on the dialog of a Dockerfile that does not exist closes it, the window stays local, no editor opens, and no container or image is made', async () => {
+    const folder = devContainerFolder('c3601-cancel', {
+      name: 'x',
+      image: undefined,
+      build: {dockerfile: 'Missing'},
+    });
+    const name = await openFolderWindow(folder);
+    const running = inWindow(name, 'remote-containers.reopenInContainer');
+    const shown = await waitForDialog(name);
+    await answerDialog(name, 'Cancel');
+    await running;
+    let imageMade = true;
+    try {
+      await docker('image', 'inspect', builtTag(folder));
+    } catch {
+      imageMade = false;
+    }
+    const state = await windowState(name);
+    deepStrictEqual(
+      {
+        detail: shown.details,
+        dialogGone: (await dialogOf(name)) === undefined,
+        remoteName: state.remoteName,
+        activeTab: state.activeTab,
+        containers: await devContainersOf(folder),
+        imageMade,
+      },
+      {
+        detail: `"${path.join(folder, '.devcontainer', 'Missing')}" does not exist.`,
+        dialogGone: true,
+        remoteName: null,
+        activeTab: null,
         containers: [],
         imageMade: false,
       },

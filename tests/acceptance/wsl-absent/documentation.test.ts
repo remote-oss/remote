@@ -1,0 +1,58 @@
+import {deepStrictEqual} from 'node:assert';
+import {existsSync, rmSync} from 'node:fs';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {inWindow, variable, waitFor} from '../windows/harness.ts';
+import {answerToast, notificationCentre} from '../windows/renderer.ts';
+import {openedUrls} from '../windows/web-ui-support.ts';
+import {
+  ERROR,
+  INSTALL_PAGE,
+  NOT_DETECTED,
+  QUIET,
+  errorsOf,
+  guardAbsent,
+  observe,
+  watching,
+} from './absent-support.ts';
+
+describe('the Documentation button on a machine with no WSL (card #4290, F-6101, F-6208)', function () {
+  this.timeout(300_000);
+
+  it('F-6101 AC-11, F-6208 AC-13 (wsl-absent-documentation): the error offers Documentation after Install Now, and pressing it opens the page about installing WSL in the recording browser and changes nothing else', async () => {
+    guardAbsent();
+    const urls = path.join(variable('HARNESS_RUN_FOLDER'), 'browser-urls');
+    if (existsSync(urls)) {
+      rmSync(urls);
+    }
+    const offered = await observe('local', () =>
+      inWindow('local', 'remote-wsl.connect'),
+    );
+    const read = await watching('local');
+    await answerToast('local', NOT_DETECTED, 'Documentation');
+    await waitFor(
+      'the page in the recording browser',
+      () => openedUrls().length > 0,
+      30_000,
+    );
+    await delay(3000);
+    deepStrictEqual(
+      {
+        offered: offered.errors,
+        opened: openedUrls(),
+        quiet: await read(),
+        errorsLeft: (await errorsOf('local')).length,
+        otherNotifications: (await notificationCentre('local')).filter(
+          text => text !== NOT_DETECTED,
+        ),
+      },
+      {
+        offered: ERROR,
+        opened: [INSTALL_PAGE],
+        quiet: QUIET,
+        errorsLeft: 0,
+        otherNotifications: [],
+      },
+    );
+  });
+});
