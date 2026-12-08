@@ -9,6 +9,7 @@ import {
   nightlyProblems,
   poolJobProblems,
   SAME_REPOSITORY_GUARD,
+  shardProblems,
 } from './check-ci-gate.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
@@ -148,6 +149,7 @@ describe('check-ci-gate', () => {
           'changes',
           'vscodium-plan',
           'checks',
+          'lint',
           'unit',
           'quality',
           'acceptance-slice-1',
@@ -243,6 +245,58 @@ describe('check-ci-gate', () => {
       [[], [problem], [problem], []],
     );
   });
+  it("#4706: a sharded job's matrix holds exactly the shards 1 to the count its name and steps name, and they name one count", () => {
+    /** A workflow whose job `lint` is named `name`, has the matrix `matrix` (none when empty) and runs `run`. */
+    function shardedWorkflow(
+      name: string,
+      matrix: string,
+      run: string,
+    ): string {
+      const strategy =
+        matrix === ''
+          ? ''
+          : `    strategy:\n      matrix:\n        shard: ${matrix}\n`;
+      return `jobs:\n  lint:\n    name: ${name}\n${strategy}    steps:\n      - uses: actions/checkout@x\n      - run: ${run}\n  other:\n    steps:\n      - run: pnpm check\n  bare:\n    runs-on: x\n`;
+    }
+    const sharded = 'lint ${{ matrix.shard }}/3';
+    const command = 'pnpm lint:shard --shard ${{ matrix.shard }}/3';
+    deepStrictEqual(
+      [
+        shardProblems(shardedWorkflow(sharded, '[1, 2, 3]', command)),
+        shardProblems(shardedWorkflow('lint', '[1, 2, 3]', command)),
+        shardProblems(shardedWorkflow(sharded, '[1, 3]', command)),
+        shardProblems(shardedWorkflow(sharded, '', command)),
+        shardProblems(
+          shardedWorkflow(
+            sharded,
+            '[1, 2]',
+            'pnpm x --shard ${{ matrix.shard }}/2',
+          ),
+        ),
+        shardProblems('{}'),
+        shardProblems(
+          readFileSync(
+            path.join(REPOSITORY_ROOT, '.github', 'workflows', 'ci.yml'),
+            'utf8',
+          ),
+        ),
+      ],
+      [
+        [],
+        [],
+        [
+          ".github/workflows/ci.yml: lint runs 3 shards, and its matrix's shards are [1,3], not 1 to 3, so a shard's files can go unchecked",
+        ],
+        [
+          ".github/workflows/ci.yml: lint runs 3 shards, and its matrix's shards are null, not 1 to 3, so a shard's files can go unchecked",
+        ],
+        ['.github/workflows/ci.yml: lint names the shard counts 3 and 2'],
+        [],
+        [],
+      ],
+    );
+  });
+
   it("#4718: a merge queue's group runs the short set as a same-repository pull request does; each mutation is named", () => {
     const ciText = [
       'on:',

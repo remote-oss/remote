@@ -132,7 +132,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'typed',
           '/w/r',
         ),
-        deepenArguments('c1', 'typed', '/w/r'),
+        deepenArguments('c1', REPOSITORY_URL, 'typed', '/w/r'),
       ],
       [
         [
@@ -209,7 +209,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
     deepStrictEqual([carried, stray], [['clone', 'fetch', 'deepen'], []]);
   });
 
-  it('F-1002 6.4 step 5 (card containers-181): the arguments with a relay are the plain ones with the entry after the prompt variable and the helper after git; none is the plain arguments', () => {
+  it('F-1002 6.4 step 5 (card containers-181): the arguments with a relay are the plain ones with the entry after the prompt variable and the helper and the URL’s path option after git; none is the plain arguments', () => {
     const plain = cloneArguments(
       'c1',
       {urlToClone: REPOSITORY_URL},
@@ -248,6 +248,8 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'git',
           '-c',
           'credential.helper=!node /x/relay-ipc.js git-credential',
+          '-c',
+          `credential.${REPOSITORY_URL}.useHttpPath=true`,
           ...plain.slice(9),
         ],
         plain,
@@ -259,7 +261,7 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
     deepStrictEqual(
       [
         folderMakeArguments('c1', '/w/r').slice(2),
-        deepenArguments('c1', 'typed', '/w/r').slice(4, 8),
+        deepenArguments('c1', REPOSITORY_URL, 'typed', '/w/r').slice(4, 8),
       ],
       [
         ['/bin/sh', '-c', 'umask 022 && mkdir -p -- "$0"', '/w/r'],
@@ -277,7 +279,13 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           'typed',
           '/w/r',
         ).includes(`--branch=${COMMIT_SHA}`),
-        commitFetchArguments('c1', COMMIT_SHA, 'typed', '/w/r').slice(9),
+        commitFetchArguments(
+          'c1',
+          REPOSITORY_URL,
+          COMMIT_SHA,
+          'typed',
+          '/w/r',
+        ).slice(9),
         commitCheckoutArguments('c1', COMMIT_SHA, '/w/r').slice(9),
       ],
       [
@@ -294,8 +302,16 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
         pinnedOf(
           cloneArguments('c1', {urlToClone: REPOSITORY_URL}, 'link', '/w/r'),
         ),
-        pinnedOf(commitFetchArguments('c1', COMMIT_SHA, 'link', '/w/r')),
-        deepenArguments('c1', 'link', '/w/r').slice(11, 13),
+        pinnedOf(
+          commitFetchArguments(
+            'c1',
+            REPOSITORY_URL,
+            COMMIT_SHA,
+            'link',
+            '/w/r',
+          ),
+        ),
+        deepenArguments('c1', REPOSITORY_URL, 'link', '/w/r').slice(11, 13),
       ],
       Array.from({length: 3}, () => ['-c', 'protocol.allow=never']),
     );

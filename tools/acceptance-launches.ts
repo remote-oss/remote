@@ -1411,6 +1411,10 @@ export function launchesOf(root: string): Launch[] {
         'workbench.startupEditor': 'none',
         ...PALETTE_HISTORY_OFF,
       },
+      // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
+      // web-ui launch, so that a URL the product of a row opens is recorded there and never handed to a real browser
+      // on the runner (athena's ruling on #4603).
+      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
     },
     // The same with the pinned OpenSSH client as the user's `remote.SSH.path`, for the criteria about keywords newer than
     // the runners' client; the rows run plain `ssh` through the same path.
@@ -1863,6 +1867,10 @@ export function launchesOf(root: string): Launch[] {
         // Core's default is never; the rows answer core's startup prompt, so this launch turns it on.
         'security.workspace.trust.startupPrompt': 'once',
       },
+      // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
+      // ssh-core launch, so that a URL the product of a row opens is recorded there and never handed to a real
+      // browser on the runner (athena's ruling on #4603).
+      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
     },
     {
       ...TRUST_LAUNCH,
@@ -1990,6 +1998,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
+        'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',
