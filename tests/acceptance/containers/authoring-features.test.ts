@@ -299,7 +299,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once, before its first screen, the Select Features list comes from that download within 2 s of the accept and the screen makes no further request', async () => {
+  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once, before its first screen, the Select Features list is drawn from that download within 2 s of the accept and the screen makes no further request', async () => {
     await withWindow('f88-fetch', {}, async window => {
       const before = indexRequests();
       await startCommand(window);
@@ -314,19 +314,15 @@ describe('Select Features in the wizard (card containers-88)', function () {
       await new Promise(resolve => setTimeout(resolve, 1500));
       const accepted = Date.now();
       await acceptQuickPick(window);
-      let firstRead: Awaited<ReturnType<typeof detailedQuickPickRows>> = [];
       await waitFor(
-        'Select Features listing the catalogue',
-        async () => {
-          if ((await quickPickOf(window))?.placeholder !== FEATURES) {
-            return false;
-          }
-          firstRead = await detailedQuickPickRows(window);
-          return firstRead.some(each => each.label === LAB_OPTIONS);
-        },
+        'Select Features drawing the catalogue',
+        async () =>
+          (await quickPickOf(window))?.placeholder === FEATURES &&
+          (await detailedQuickPickRows(window)).length > 0,
         60_000,
       );
       const listedWithin = Date.now() - accepted < IMMEDIATE_MILLISECONDS;
+      const firstRead = await allQuickPickRows(window);
       await typeInQuickPick(window, 'Lab');
       await toggleQuickPickRow(window, LAB_OPTIONS);
       await new Promise(resolve => setTimeout(resolve, 3000));

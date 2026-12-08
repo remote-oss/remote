@@ -28,6 +28,7 @@ import {
   quickPickChecks,
   quickPickChrome,
   quickPickFacts,
+  allQuickPickRows,
   quickPickRows,
   statusItem,
   toggleQuickPickRow,
@@ -318,7 +319,7 @@ describe('Configure Container Features: the pick and the write (card containers-
       JSON.stringify({features: {[`${idOf(GIT_LABEL)}:1`]: {}}}),
       async window => {
         const atScreen = indexRequests() - before;
-        const listed = (await quickPickRows(window)).map(each => each.label);
+        const listed = (await allQuickPickRows(window)).map(each => each.label);
         await typeInQuickPick(window, 'Lab');
         await toggleQuickPickRow(window, LAB_LABEL);
         await new Promise(resolve => setTimeout(resolve, 3000));
