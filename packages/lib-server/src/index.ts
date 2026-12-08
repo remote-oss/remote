@@ -137,6 +137,7 @@ export type {
 export {
   addressForLog,
   type ArchiveCache,
+  type KeptArchiveHashes,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
   transfer,

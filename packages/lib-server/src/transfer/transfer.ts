@@ -66,7 +66,17 @@ export type ArchiveCache =
       /** The full path of the archive in the cache; the folder is the caller's. */
       kind: 'kept';
       archivePath: string;
+      /** Where the SHA-256 of each archive that was verified when it was kept is recorded, apart from the cache. */
+      hashes: KeptArchiveHashes;
     };
+
+/** The SHA-256 of each kept archive as it was when it passed the checks of its download. */
+export interface KeptArchiveHashes {
+  /** The recorded SHA-256 of the archive at `archivePath`, or none. */
+  read(archivePath: string): string | undefined;
+  /** Records `sha256` for `archivePath`, in place of an earlier one. */
+  record(archivePath: string, sha256: string): Promise<void>;
+}
 
 /** What one transfer is asked to do. */
 export interface TransferInput {
@@ -589,6 +599,18 @@ async function copyWatched(
     : outcome;
 }
 
+/** Whether the kept archive is the file whose SHA-256 was recorded when its download passed the checks. */
+async function keptArchiveIsAsVerified(
+  cache: Extract<ArchiveCache, {kind: 'kept'}>,
+  files: ClientFilePort,
+): Promise<boolean> {
+  const recorded = cache.hashes.read(cache.archivePath);
+  return (
+    recorded !== undefined &&
+    (await files.sha256(cache.archivePath)) === recorded
+  );
+}
+
 /** Why the downloaded archive was not kept, or nothing when the rename made it the cache entry. */
 async function keep(
   files: ClientFilePort,
@@ -825,9 +847,13 @@ async function viaClient(
     cache.kind === 'kept' &&
     (await dependencies.files.exists(cache.archivePath))
   ) {
-    const found = await deliver(input, dependencies, cache.archivePath);
-    if (!unpackFailed(found)) {
-      return found.kind === 'transferred' ? {...found, fromCache: true} : found;
+    if (await keptArchiveIsAsVerified(cache, dependencies.files)) {
+      const found = await deliver(input, dependencies, cache.archivePath);
+      if (!unpackFailed(found)) {
+        return found.kind === 'transferred'
+          ? {...found, fromCache: true}
+          : found;
+      }
     }
     await removeQuietly(dependencies.files, cache.archivePath);
   }
@@ -846,6 +872,10 @@ async function viaClient(
     if (cache.kind === 'none') {
       return await deliver(input, dependencies, temporary);
     }
+    await cache.hashes.record(
+      cache.archivePath,
+      await dependencies.files.sha256(temporary),
+    );
     const notKept = await keep(
       dependencies.files,
       temporary,
