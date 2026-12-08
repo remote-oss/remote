@@ -22,6 +22,7 @@
     "../tests/acceptance/windows/agent-events.ts",
     "../tests/acceptance/windows/agent-silence.ts",
     "../tests/acceptance/windows/settled-answer.ts",
+    "../tests/acceptance/windows/ssh-wrapper.ts",
     "../tests/acceptance/windows/dialog-reading.ts",
     "../tests/acceptance/windows/process-matches.ts",
     "../tests/acceptance/windows/failing-words.ts",

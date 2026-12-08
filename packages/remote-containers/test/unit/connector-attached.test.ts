@@ -1,13 +1,26 @@
 import {deepStrictEqual} from 'node:assert';
+import {
+  cliNotPlaced,
+  relayFailed,
+  requirementsNotMet,
+  serverFailed,
+} from '../../src/connect/failures.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
 import {exits, inspectedJson} from './attach.fixture.ts';
-import {inputOf, type Scene, sceneOf} from './connector.fixture.ts';
+import {attachedReadyTarget} from '../../src/connect/attached-bridge.ts';
+import {
+  ATTACH_RUN_COPY,
+  inputOf,
+  type Scene,
+  sceneOf,
+} from './connector.fixture.ts';
 
 const PAYLOAD = attachedPayloadOf({containerName: '/web'});
 const CONTAINER_ID = 'a'.repeat(64);
 const PICK_KEY = attachPickKeyOf({containerName: '/web'});
+const NAME_FILE = '/storage-of-the-fixture/nameConfigs/web.json';
 
 /** A scene whose engine knows the container `web` in `state` and answers the Alpine step by `alpine`. */
 function attachedScene(state: string | undefined, alpine = 1): Scene {
@@ -138,6 +151,27 @@ describe('the connector of an attached container (card containers-163, #2030)', 
         engineCalls: [],
       },
     );
+  });
+
+  it('F-0601 AC-63, AC-17: a server that cannot be installed ends an attach in the attach failure, and a requirements failure keeps its own', async () => {
+    const kinds: Array<string | undefined> = [];
+    for (const failed of [
+      serverFailed(),
+      relayFailed(),
+      cliNotPlaced(),
+      requirementsNotMet('too old'),
+    ]) {
+      const scene = attachedScene('running');
+      scene.server = () => Promise.resolve({kind: 'failed', failure: failed});
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      kinds.push('kind' in result ? result.kind : undefined);
+    }
+    deepStrictEqual(kinds, [
+      'attachFailed',
+      'attachFailed',
+      'attachFailed',
+      'requirementsNotMet',
+    ]);
   });
 
   it('F-0601 AC-12, F-0602 7.E5 (c163-connector-user): without a merged remote user the container’s own user is the one, and a user the container does not have ends in the set-up failure with nothing installed', async () => {
@@ -359,6 +393,73 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     deepStrictEqual(
       [none.adoptedStages, some.adoptedStages],
       [[false], [true]],
+    );
+  });
+});
+
+/** Connects `scene` and runs one lifecycle run through the bridge its lifecycle got; gives what the run read and logged. */
+async function attachedRunOf(scene: Scene): Promise<{
+  override: Array<string | undefined>;
+  copySteps: string[];
+  ignoredLines: string[];
+}> {
+  await scene.connector.connect(inputOf(PAYLOAD));
+  await scene.lifecycleBridges.at(-1)?.runUserCommands(
+    attachedReadyTarget({
+      containerId: CONTAINER_ID,
+      dockerPath: 'docker',
+      logLevel: 'info',
+    }),
+    CONTAINER_ID,
+    () => undefined,
+    new AbortController().signal,
+  );
+  return {
+    override: scene.attachedRuns.map(target => target.overrideConfigFile),
+    copySteps: scene.copySteps,
+    ignoredLines: scene.sink.lines
+      .map(line => `${line.level}: ${line.message}`)
+      .filter(line => line.includes('is ignored')),
+  };
+}
+
+describe('the lifecycle runs of an attached container whose file names a working folder the window ignores (card #4505)', () => {
+  it('F-0602 AC-40 (c4505-connector-copy): each run reads a copy of the file without its workspaceFolder, removed once the run ends, and the ignored value is logged once', async () => {
+    const scene = attachedScene('running');
+    scene.attachConfig = {
+      file: NAME_FILE,
+      text: '{"workspaceFolder": "tmp", "postAttachCommand": "pwd"}',
+    };
+    deepStrictEqual(await attachedRunOf(scene), {
+      override: [ATTACH_RUN_COPY],
+      copySteps: ['copy {"postAttachCommand":"pwd"}', 'removed'],
+      ignoredLines: [
+        `info: the workspaceFolder "tmp" of ${NAME_FILE} is ignored: it does not start with /`,
+      ],
+    });
+  });
+
+  it('F-0602 AC-40 (c4505-connector-no-copy): an absolute working folder, no file, or a file that can’t be read gives the runs no copy and logs nothing', async () => {
+    const absolute = attachedScene('running');
+    absolute.attachConfig = {
+      file: NAME_FILE,
+      text: '{"workspaceFolder": "/root"}',
+    };
+    const unread = attachedScene('running');
+    unread.attachConfig = {file: NAME_FILE, text: undefined};
+    const none = attachedScene('running');
+    const nothing = {
+      override: [undefined],
+      copySteps: [],
+      ignoredLines: [],
+    };
+    deepStrictEqual(
+      [
+        await attachedRunOf(absolute),
+        await attachedRunOf(unread),
+        await attachedRunOf(none),
+      ],
+      [nothing, nothing, nothing],
     );
   });
 });
