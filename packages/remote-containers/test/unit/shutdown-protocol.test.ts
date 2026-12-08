@@ -278,7 +278,7 @@ describe('the shutdown helper’s messages (card containers-68)', () => {
     );
   });
 
-  it('F-0417 AC-14 (c163-attached-identity): a register for an attached container names the container, and says it does not own with owning false', () => {
+  it('F-0417 AC-14 (c163-attached-identity-part): a register for an attached container names the container, and says it does not own with owning false', () => {
     const engine = {dockerPath: 'docker', environment: {}};
     function register(owning?: unknown): unknown {
       return readShutdownRequest({
@@ -325,7 +325,7 @@ describe('the shutdown helper’s messages (card containers-68)', () => {
     );
   });
 
-  it('F-0417 AC-14 (c163-attached-names): an attached container’s identity is told by its name, labelled and found by it', () => {
+  it('F-0417 AC-14 (c163-attached-names-part): an attached container’s identity is told by its name, labelled and found by it', () => {
     const left = {containerName: 'web'};
     deepStrictEqual(
       [

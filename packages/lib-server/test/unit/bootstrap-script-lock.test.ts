@@ -15,6 +15,8 @@ import {
   mkdtempSync,
   utimesSync,
   readdirSync,
+  rmSync,
+  statSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
@@ -588,6 +590,66 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       deepStrictEqual(statusOf(host, single('install'), parameters), 'Ok');
     });
 
+    /** Points the script's `lock_path` at a file of the row's own, once the lock functions are sourced. */
+    function lockPathAt(target: string): (script: string) => string {
+      return script => {
+        const anchor = 'leave_if_installed\ntake_lock_or_finish "$COMMIT"\n';
+        const anchorAt = script.indexOf(anchor);
+        if (anchorAt === -1) {
+          throw new Error('the install step holds no lock call to point at');
+        }
+        return `${script.slice(0, anchorAt)}lock_path() {\n  echo '${target}'\n}\n${script.slice(anchorAt)}`;
+      };
+    }
+
+    for (const method of ['flock', 'link'] as const) {
+      it(`F-2408 AC-41: a foreign /tmp lock file holds the install as LockBusy naming it under ${method}, and the file is left as it is`, () => {
+        useHost(['wget', 'flock']);
+        const parameters = parametersFor();
+        lockInTemporaryFolder(host, parameters);
+        parameters.lock.method = method;
+        const statBefore = statSync('/etc/passwd');
+        const block = blockOf(host, single('install'), parameters, {
+          rewriteScript: lockPathAt('/etc/passwd'),
+        });
+        const statAfter = statSync('/etc/passwd');
+        deepStrictEqual(
+          block === 'none'
+            ? block
+            : [
+                block.status,
+                block.serverFacts.lockPath,
+                statAfter.size === statBefore.size &&
+                  statAfter.mtimeMs === statBefore.mtimeMs,
+              ],
+          ['LockBusy', '/etc/passwd', true],
+        );
+      });
+    }
+
+    it('F-2408 AC-41: a temporary lock file the user owns but cannot write still ends as a write failure naming it', () => {
+      useHost(['wget', 'flock']);
+      const folder = mkdtempSync(path.join(tmpdir(), 'lock-'));
+      const lock = path.join(
+        folder,
+        'boot-lock.user.abc1230000000000000000000000000000000000',
+      );
+      writeFileSync(lock, '');
+      chmodSync(lock, 0o444);
+      const parameters = parametersFor();
+      lockInTemporaryFolder(host, parameters);
+      const block = blockOf(host, single('install'), parameters, {
+        rewriteScript: lockPathAt(lock),
+      });
+      rmSync(folder, {recursive: true, force: true});
+      deepStrictEqual(
+        block === 'none'
+          ? block
+          : [block.status, block.serverFacts.writeFailedPath],
+        ['CreateInstallDirFailed', lock],
+      );
+    });
+
     it('#668 R1: an install folder that cannot be made is a write failure naming it', () => {
       mkdirSync(path.join(host.home, '.server-data', 'bin'), {recursive: true});
       chmodSync(path.join(host.home, '.server-data', 'bin'), 0o555);
@@ -690,6 +752,80 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       const outcome = installOverSymlinkedLock();
       deepStrictEqual(readFileSync(outcome.victim, 'utf8'), 'keep me');
     });
+
+    /** Runs an install whose /tmp lock path `prepare` has set up first; the lock path is cleared afterwards. */
+    function installOverPlanted(
+      prepare: (lock: string) => void,
+      method: 'flock' | 'link' = 'flock',
+    ): {
+      status: string;
+      facts: Record<string, string>;
+      content: string | undefined;
+    } {
+      const parameters = parametersFor();
+      parameters.lock.method = method;
+      const lock = lockInTemporaryFolder(host, parameters);
+      try {
+        prepare(lock);
+        const block = blockOf(host, single('install'), parameters);
+        return {
+          status: block === 'none' ? block : block.status,
+          facts: block === 'none' ? {} : block.serverFacts,
+          content: statSync(lock).isFile()
+            ? readFileSync(lock, 'utf8')
+            : undefined,
+        };
+      } finally {
+        rmSync(lock, {recursive: true, force: true});
+        rmSync(`${lock}.target`, {force: true});
+      }
+    }
+
+    /** Puts a stand-in `id` first on the PATH that reports another user's number, so that the user's own file looks foreign. */
+    function actAsAnotherUser(): void {
+      const stand = path.join(host.tools, 'id');
+      rmSync(stand, {force: true});
+      writeFileSync(stand, '#!/bin/sh\necho 4242\n');
+      chmodSync(stand, 0o755);
+    }
+
+    it('#4140 (b9f3c08): a directory at the lock path of the temporary folder is refused as not a regular file, and is left as it is', () => {
+      const outcome = installOverPlanted(lock => {
+        mkdirSync(lock);
+        writeFileSync(path.join(lock, 'inside'), 'keep me');
+      });
+      deepStrictEqual(
+        [outcome.status, outcome.facts.writeFailedError],
+        ['CreateInstallDirFailed', 'not a regular file'],
+      );
+    });
+
+    for (const method of ['flock', 'link'] as const) {
+      it(`#4140 (b9f3c08): a file another user owns at the lock path of the temporary folder is refused under ${method}, and is left as it is`, () => {
+        useHost(method === 'flock' ? ['wget', 'flock'] : ['wget']);
+        const outcome = installOverPlanted(lock => {
+          writeFileSync(lock, 'keep me');
+          actAsAnotherUser();
+        }, method);
+        deepStrictEqual(
+          [outcome.status, outcome.facts.writeFailedError, outcome.content],
+          ['CreateInstallDirFailed', 'not a file of the user alone', 'keep me'],
+        );
+      });
+    }
+
+    for (const method of ['flock', 'link'] as const) {
+      it(`#4140 (b9f3c08): a lock file this install makes, which then reads as another user's, is refused under ${method}`, () => {
+        useHost(method === 'flock' ? ['wget', 'flock'] : ['wget']);
+        const outcome = installOverPlanted(() => {
+          actAsAnotherUser();
+        }, method);
+        deepStrictEqual(
+          [outcome.status, outcome.facts.writeFailedError],
+          ['CreateInstallDirFailed', 'not a file of the user alone'],
+        );
+      });
+    }
 
     it('F-2411.BR-3: kill leaves a process alone whose pid is only recorded', () => {
       runScript(host, single('install'), parametersFor());

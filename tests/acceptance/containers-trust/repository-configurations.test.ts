@@ -51,7 +51,7 @@ describe('configurations outside the repository in an untrusted folder (card con
     await setUserSetting(SETTING, undefined);
   });
 
-  it('F-0302 AC-17 (c161-trust): in an untrusted folder the reopen notification of a mirrored file does not show and nothing is looked up or logged; after the trust dialog’s Cancel still nothing, and after trust the pick lists the mirrored files', async () => {
+  it('F-0302 AC-17 (c161-trust-part): in an untrusted folder the reopen notification of a mirrored file does not show and nothing is looked up or logged; after the trust dialog’s Cancel still nothing, and after trust the pick lists the mirrored files', async () => {
     const name = 'c161-trust';
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
     rmSync(folder, {recursive: true, force: true});

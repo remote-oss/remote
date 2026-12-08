@@ -5,15 +5,33 @@
 - **An attached container forwards the `forwardPorts` of its attach configuration file** (and of the image's label)
   when the window connects, as a dev container does. Windows attached to a Kubernetes pod or an Apple container
   forward nothing on their own.
+- **In an attached container, saving the remote settings is no longer lost when the container's configuration file
+  is open in an editor.** The settings (and the window's folder) are written into the open file and saved. If that
+  editor has unsaved changes of your own, they are added there without saving, and the Dev Containers log says so.
 - **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
   version gets them on its next connect. They are written once for each container, so an edit applies at the next
   Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
+- **X11 and Wayland forwarding.** On a Linux client whose editor has a display, a container opened from it gets an
+  X11 socket in `/tmp/.X11-unix` and `DISPLAY` set for its sessions, and a Wayland socket of the host's is mounted into
+  a container the connect creates, with `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR` set to match. A configuration that sets
+  its own `DISPLAY` is left alone. The new setting `dev.containers.mountWaylandSocket` (on by default) stops the Wayland
+  mount in containers created after it is turned off.
 - **Clone Repository in Container Volume connects when the repository's `devcontainer.json` sets
   `updateRemoteUserUID` to `true`.** A volume clone keeps its container user's ids as the image has them, whatever the
   property says, so the window no longer shows "An error occurred setting up the container."
+- **Attaching to a running container shows "Configuring Dev Container (show log)" in the status bar while its
+  `postAttachCommand` runs.** The command's output still goes only to the Dev Containers log: no terminal opens.
 - **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
   attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
   It shows nothing and changes nothing.
+- **A clone's credential and host-key questions show again, and the installed CLI runs.** Their programs were left out of
+  the package.
+- **An attached container's `postAttachCommand` runs in the remote user's home when the attach file's
+  `workspaceFolder` doesn't start with `/`.** The window already opened no folder for such a value; the command now runs
+  too, instead of failing on the folder, and the Dev Containers log names the ignored value.
+- **A window attached to a running container names the container in its title as soon as it connects.** It often
+  showed `[vscode-remote]` instead, and kept it. The same goes for windows attached to a
+  Kubernetes pod's container.
 
 ## 0.1.2
 

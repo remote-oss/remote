@@ -49,6 +49,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {engineMountSourceOf} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
@@ -99,6 +100,38 @@ async function reopened(folder: string): Promise<string> {
   return name;
 }
 
+/**
+ * What the window of `folder` (`f412end.`) shows on Windows, where Docker cannot find a build context in a folder whose
+ * name ends in a dot (#4648): the generic dialog, and in the Dev Containers log the build with the tag the CLI made,
+ * the error Docker gave, and the extension's line that the folder cannot be a working directory.
+ */
+async function refusedBuildOf(folder: string): Promise<unknown> {
+  const mark = containersLog().length;
+  const name = await openFolderWindow(folder);
+  await reopenStarted(name);
+  const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+  const lines = containersLogSince(mark);
+  await closeWindow(name);
+  return {
+    dialog,
+    imageTag: lines.some(line =>
+      /^Error: Command failed: docker buildx build .* -t vsc-f412end\.[0-9a-f]{64} /.test(
+        line,
+      ),
+    ),
+    context: lines.some(line =>
+      /^ERROR: failed to build: unable to prepare context: path ".*f412end\.\\\\\.devcontainer" not found$/.test(
+        line,
+      ),
+    ),
+    warning: lines.some(
+      line =>
+        line.startsWith('the folder ') &&
+        line.includes("f412end. can't be a working directory on Windows;"),
+    ),
+  };
+}
+
 /** The entry file of the bundled CLI in the built package. */
 const CLI_ENTRY = path.join(
   import.meta.dirname,
@@ -115,7 +148,8 @@ const CLI_ENTRY = path.join(
 /**
  * Makes the container of `folder` with the bundled CLI, under the labels the extension looks for, and so with no window
  * of this profile: the profile holds no acknowledgment of the configuration (F-0303 AC-12b), where one that built the
- * container through a window holds it and is told an edit (AC-12c).
+ * container through a window holds it and is told an edit (AC-12c). The labels hold the folder as the editor names it,
+ * which on Windows has the drive letter in lower case, as the labels of the containers a window makes do.
  */
 async function containerMadeByCli(folder: string): Promise<string> {
   const configFile = path.join(folder, '.devcontainer', 'devcontainer.json');
@@ -127,9 +161,9 @@ async function containerMadeByCli(folder: string): Promise<string> {
     '--config',
     configFile,
     '--id-label',
-    `devcontainer.local_folder=${folder}`,
+    `devcontainer.local_folder=${editorFolderOf(folder)}`,
     '--id-label',
-    `devcontainer.config_file=${configFile}`,
+    `devcontainer.config_file=${editorFolderOf(configFile)}`,
     '--skip-non-blocking-commands',
   ]);
   const [containerId = ''] = await devContainersOf(folder);
@@ -269,6 +303,103 @@ async function nextDialogAfter(
     60_000,
   );
   return waitForDialogReading(name, DIALOG_MILLISECONDS);
+}
+
+/** What F-0409 AC-34 follows when the exited container of a folder depends on something that the host no longer has. */
+interface Refusal {
+  /** The folder, whose configuration holds the dependency. */
+  folder: string;
+  /** Removes the dependency of the exited container `containerId`. */
+  remove: (containerId: string) => Promise<void>;
+  /** What the user edits the configuration to: the same without the dependency. */
+  edited: Record<string, unknown>;
+  /** The detail of the dialog: S018 for a bind source, S034 for a network. */
+  detail: string;
+  /** What Docker's refusal says, as the Dev Containers log quotes it. */
+  refusal: RegExp;
+  /** A fact about the container the rebuild made, and the value it has when the edited configuration built it. */
+  rebuiltFact: (containerId: string) => Promise<unknown>;
+  expectedFact: unknown;
+}
+
+/**
+ * Stops the container of `refusal.folder`, removes what it depends on and reopens the folder in a container: the same
+ * container is started and Docker refuses (the log names the same container and quotes the refusal), the dialog of F-0410 shows with the error icon,
+ * its three buttons and Retry primary, no container is made, Developer: Reload Window after the offending entry is
+ * taken out of the configuration shows it again with the same container still exited, and Rebuild Container from More
+ * Actions... builds a new container from the edited configuration while the old one no longer exists.
+ */
+async function refusedStart(refusal: Refusal): Promise<void> {
+  const {folder} = refusal;
+  const containerId = await containerLeftBy(folder);
+  await execFileAsync('docker', ['stop', containerId]);
+  await refusal.remove(containerId);
+  const fullId = (await inspectOf(containerId)).id;
+  const mark = containersLog().length;
+  const {name, dialog} = await failedWindowOf(folder);
+  async function kept(): Promise<{containers: string[]; status: string}> {
+    return {
+      containers: await devContainersOf(folder),
+      status: (await inspectOf(containerId)).status,
+    };
+  }
+  const afterOpen = await kept();
+  const logged = containersLogSince(mark);
+  writeFileSync(
+    path.join(folder, '.devcontainer', 'devcontainer.json'),
+    JSON.stringify(refusal.edited),
+  );
+  await reloadWindow(name);
+  const reloaded = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+  const afterReload = await kept();
+  await answerDialog(name, 'More Actions...');
+  const pick = await waitForQuickPick(name, 30_000);
+  await chooseQuickPickItem(name, 'Rebuild Container');
+  await connectedToContainer(name, DIALOG_MILLISECONDS);
+  const rebuilt = await devContainersOf(folder);
+  const fact = await refusal.rebuiltFact(rebuilt[0] ?? '');
+  const {stdout: leftover} = await execFileAsync('docker', [
+    'ps',
+    '--all',
+    '--quiet',
+    '--filter',
+    `id=${containerId}`,
+  ]);
+  await closeWindow(name);
+  deepStrictEqual(
+    {
+      first: dialog,
+      startTried: logged.some(line =>
+        line.endsWith(`failed to start containers: ${fullId}`),
+      ),
+      refused: logged.some(line => refusal.refusal.test(line)),
+      afterOpen,
+      reloaded,
+      afterReload,
+      items: pick.items,
+      rebuiltAnew: rebuilt.length === 1 && rebuilt[0] !== containerId,
+      fact,
+      oldGone: leftover.trim(),
+    },
+    {
+      first: recoveryDialog(refusal.detail),
+      startTried: true,
+      refused: true,
+      afterOpen: {containers: [containerId], status: 'exited'},
+      reloaded: recoveryDialog(refusal.detail),
+      afterReload: {containers: [containerId], status: 'exited'},
+      items: [
+        'Reload Window',
+        'Rebuild Container',
+        'Edit devcontainer.json Locally',
+        'Open Recent...',
+        'Open Documentation',
+      ],
+      rebuiltAnew: true,
+      fact: refusal.expectedFact,
+      oldGone: '',
+    },
+  );
 }
 
 /** A dialog as the rows compare it: its message, its detail and its buttons in the order the dialog shows them. */
@@ -474,7 +605,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
-  it('F-0412 AC-41 (t41): the image tags of folders with odd names are the pinned CLI’s, and Docker accepts each', async () => {
+  it('F-0412 AC-41 (t41): the image tags of folders with odd names are the pinned CLI’s, and Docker accepts each; on Windows Docker cannot find the context of `f412end.` (#4648), which shows as the generic dialog with the build error in the log', async () => {
     const cases = [
       {
         folder: '.f412x-_a..b___c_.d',
@@ -483,6 +614,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       {folder: 'f412end.', image: /^vsc-f412end\.[0-9a-f]{64}$/},
       {folder: '-f412lead', image: /^vsc--f412lead-[0-9a-f]{64}$/},
     ];
+    const windows = process.platform === 'win32';
     const folders = cases.map(each => {
       const folder = devContainerFolder(each.folder, {
         image: undefined,
@@ -495,8 +627,13 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       return folder;
     });
     try {
-      for (const folder of folders) {
-        await closeWindow(await reopened(folder));
+      let refused: unknown;
+      for (const [index, folder] of folders.entries()) {
+        if (windows && cases[index]?.folder === 'f412end.') {
+          refused = await refusedBuildOf(folder);
+        } else {
+          await closeWindow(await reopened(folder));
+        }
       }
       const {stdout} = await execFileAsync('docker', [
         'images',
@@ -508,10 +645,23 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         `containers-19 T41: the vsc- images: ${JSON.stringify(repositories.filter(each => each.includes('f412')))}`,
       );
       deepStrictEqual(
-        cases.map(each =>
-          repositories.some(repository => each.image.test(repository)),
-        ),
-        [true, true, true],
+        {
+          built: cases.map(each =>
+            repositories.some(repository => each.image.test(repository)),
+          ),
+          refused,
+        },
+        windows
+          ? {
+              built: [true, false, true],
+              refused: {
+                dialog: recoveryDialog(S034),
+                imageTag: true,
+                context: true,
+                warning: true,
+              },
+            }
+          : {built: [true, true, true], refused: undefined},
       );
     } finally {
       for (const folder of folders) {
@@ -519,6 +669,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       }
     }
   });
+
   it('F-0405 AC-25 (b25): a rebuild whose Dockerfile fails shows F-0410’s dialog, leaves no container, and More Actions... offers its four items', async () => {
     const folder = devContainerFolder('rebuild-fails', {
       image: undefined,
@@ -827,9 +978,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await openFolderWindow(folder);
       try {
         await reopenStarted(name);
-        const first = await waitForDialog(name, DIALOG_MILLISECONDS);
-        await answerDialog(name, 'Retry');
-        const second = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const first = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+        const second = await nextDialogAfter(name, 'Retry');
         deepStrictEqual(
           {
             first: dialogText(first),
@@ -914,7 +1064,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
-  it("F-0409 AC-34 (p34): the dialog half, an exited container whose bind source is gone is started, Docker's refusal shows S018, and no container is made", async () => {
+  it('F-0409 AC-34 (p34): an exited container whose bind source is gone is started and Docker refuses, the dialog is the mount one with the same container and no new one, Developer: Reload Window after the mount is taken out of the configuration shows it again, and Rebuild Container builds a new container from the edited configuration', async () => {
     const source = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c46-bind-gone-src',
@@ -925,30 +1075,34 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       mounts: [`source=${source},target=/bind,type=bind`],
     });
     try {
-      const containerId = await containerLeftBy(folder);
-      await execFileAsync('docker', ['stop', containerId]);
-      rmSync(source, {recursive: true, force: true});
-      const name = await openFolderWindow(folder);
-      try {
-        await reopenStarted(name);
-        const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
-        deepStrictEqual(
-          {
-            dialog: dialogText(dialog),
-            containers: await devContainersOf(folder),
-          },
-          {dialog: ['', S018, RECOVERY_BUTTONS], containers: [containerId]},
-        );
-        await answerDialog(name, 'More Actions...');
-        const quickPick = await waitForQuickPick(name, 30_000);
-        console.log(
-          `containers-46 p34: the pick's items: ${JSON.stringify(quickPick.items)}`,
-        );
-        await closeWindow(name);
-      } finally {
-        await removeContainers(folder);
-      }
+      await refusedStart({
+        folder,
+        remove: () => {
+          rmSync(source, {recursive: true, force: true});
+          return Promise.resolve();
+        },
+        edited: {
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          runArgs: runLabelArguments(),
+          name: 'Bind',
+        },
+        detail: S018,
+        refusal: /bind source path does not exist|invalid mount config/i,
+        rebuiltFact: async rebuilt => {
+          const {stdout} = await execFileAsync('docker', [
+            'inspect',
+            '-f',
+            '{{json .Mounts}}',
+            rebuilt,
+          ]);
+          return (JSON.parse(stdout) as Array<{Destination: string}>).some(
+            mount => mount.Destination === '/bind',
+          );
+        },
+        expectedFact: false,
+      });
     } finally {
+      await removeContainers(folder);
       rmSync(source, {recursive: true, force: true});
     }
   });
@@ -1113,6 +1267,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         containers: await devContainersOf(folder),
         status: (await inspectOf(containerId)).status,
       };
+      await reloadWindow(name);
+      const reloaded = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const reloadedKept = {
+        containers: await devContainersOf(folder),
+        status: (await inspectOf(containerId)).status,
+      };
       await answerDialog(name, 'More Actions...');
       const pick = await waitForQuickPick(name, 30_000);
       await chooseQuickPickItem(name, 'Rebuild Container');
@@ -1134,6 +1294,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           ),
           again,
           kept,
+          reloaded: dialogText(reloaded),
+          reloadedKept,
           items: pick.items,
           rebuiltAnew: rebuilt.length === 1 && rebuilt[0] !== containerId,
           oldGone: leftover.trim(),
@@ -1143,6 +1305,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           title: true,
           again: recoveryDialog(S018),
           kept: {containers: [containerId], status: 'exited'},
+          reloaded: ['', S018, RECOVERY_BUTTONS],
+          reloadedKept: {containers: [containerId], status: 'exited'},
           items: [
             'Reload Window',
             'Rebuild Container',
@@ -1156,6 +1320,45 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       );
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-34 (p34-network): an exited container whose network is gone is started and Docker refuses, the dialog is the generic one with the same container and no new one, Developer: Reload Window after the network is taken out of the configuration shows it again, and Rebuild Container builds a new container from the edited configuration', async () => {
+    const network = `c47-network-${variable('HARNESS_RUN_ID')}`;
+    await execFileAsync('docker', ['network', 'create', network]);
+    const folder = devContainerFolder('c47-network', {
+      name: 'Networked',
+      runArgs: [...runLabelArguments(), '--network', network],
+    });
+    try {
+      await refusedStart({
+        folder,
+        remove: async () => {
+          await execFileAsync('docker', ['network', 'rm', network]);
+        },
+        edited: {
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          runArgs: runLabelArguments(),
+          name: 'Networked',
+        },
+        detail: S034,
+        refusal: /network \S+ not found/i,
+        rebuiltFact: async rebuilt => {
+          const {stdout} = await execFileAsync('docker', [
+            'inspect',
+            '-f',
+            '{{.HostConfig.NetworkMode}}',
+            rebuilt,
+          ]);
+          return stdout.trim() === network;
+        },
+        expectedFact: false,
+      });
+    } finally {
+      await removeContainers(folder);
+      await execFileAsync('docker', ['network', 'rm', network]).catch(
+        () => undefined,
+      );
     }
   });
 

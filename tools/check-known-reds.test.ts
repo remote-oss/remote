@@ -18,6 +18,7 @@ const ENTRY: KnownRed = {
   launch: 'ssh-core',
   file: 'ssh-core/terminal.test.ts',
   title: 'a row',
+  platform: 'linux',
   card: 2001,
   owner: 'someone',
   evidence: 42000,

@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Clone Repository in Container Volume",
   "epic": "E07",
-  "acCount": 78,
+  "acCount": 81,
   "surfaces": {
    "commands": [
     "remote-containers.openRepositoryInUniqueVolume"

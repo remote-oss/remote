@@ -10,12 +10,12 @@ import {
 import {recordingResolverEditor} from 'lib-authority/testing/recording-resolver-editor';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
-import {k8sPayloadOf} from '../../src/attach/k8s-payload.ts';
-import {k8sPickKeyOf} from '../../src/attach/k8s-pick-record.ts';
 import {
   applePayloadOf,
   applePickKeyOf,
 } from '../../src/attach/apple-payload.ts';
+import {k8sPayloadOf} from '../../src/attach/k8s-payload.ts';
+import {k8sPickKeyOf} from '../../src/attach/k8s-pick-record.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
 import type {ContainerConnector} from '../../src/connect/connector.ts';
@@ -72,7 +72,7 @@ const POD_FAMILY: AttachedFamily = {
   family: 'k8s-container',
   forwardsDeclaredPorts: false,
   pickKeyOf: payload => (payload === 'none' ? undefined : `pod ${payload}`),
-  disconnectedSuffixOf: decoded =>
+  labelSuffixOf: decoded =>
     decoded !== undefined &&
     'payload' in decoded.target &&
     decoded.target.payload !== 'none'
@@ -119,12 +119,15 @@ async function registeredWith(
     pickAnswers?: string[];
     family?: (connector: ContainerConnector) => AttachedFamily;
     container?: {image: string; name: string};
+    /** Runs while the connect is under way, before it answers. */
+    duringConnect?: () => void;
   } = {},
 ) {
   const events: string[] = [];
   const picks = new Set(options.picks ?? []);
   const pickAnswers = [...(options.pickAnswers ?? [])];
   const formatters: ResourceLabelFormatter[] = [];
+  const held = new Set<ResourceLabelFormatter>();
   const connects: string[] = [];
   const recording = recordingResolverEditor(events);
   const listeners: Array<(phase: ConnectPhase) => void> = [];
@@ -134,6 +137,7 @@ async function registeredWith(
         listener({name: 'installing'});
       }
       connects.push('connect');
+      options.duringConnect?.();
       recording.fireTimers();
       return Promise.resolve(options.answer ?? CONNECTED);
     },
@@ -156,7 +160,12 @@ async function registeredWith(
     labels: {
       registerResourceLabelFormatter: (formatter: ResourceLabelFormatter) => {
         formatters.push(formatter);
-        return {dispose: () => undefined};
+        held.add(formatter);
+        return {
+          dispose: () => {
+            held.delete(formatter);
+          },
+        };
       },
     },
     presenter: inertRecoveryPorts({
@@ -239,6 +248,8 @@ async function registeredWith(
     connects,
     questions,
     formatters,
+    /** The labels registered and not disposed. */
+    held: () => [...held],
     picks,
     recording,
     resolve,
@@ -253,7 +264,7 @@ async function registeredWith(
 }
 
 function authorityOf(
-  family: 'attached-container' | 'k8s-container' | 'apple-container',
+  family: AttachedFamily['family'],
   payload: string,
 ): string {
   return encodeAuthority({
@@ -459,17 +470,17 @@ describe('the registration of the attached families (card containers-163, ruling
       [
         family.pickKeyOf('zz'),
         family.pickKeyOf(PAYLOAD),
-        family.disconnectedSuffixOf({
+        family.labelSuffixOf({
           family: 'attached-container',
           target: {},
           rawHostString: 'x',
         } as unknown as DecodedTarget),
-        family.disconnectedSuffixOf({
+        family.labelSuffixOf({
           family: 'attached-container',
           target: {payload: 'zz'},
           rawHostString: 'zz',
         }),
-        family.disconnectedSuffixOf(undefined),
+        family.labelSuffixOf(undefined),
       ],
       [undefined, PICK_KEY, undefined, undefined, undefined],
     );
@@ -534,22 +545,22 @@ describe('the registration of the attached families (card containers-163, ruling
       [
         family.pickKeyOf(POD_PAYLOAD),
         family.pickKeyOf('zz'),
-        family.disconnectedSuffixOf({
+        family.labelSuffixOf({
           family: 'k8s-container',
           target: {payload: POD_PAYLOAD},
           rawHostString: POD_PAYLOAD,
         }),
-        family.disconnectedSuffixOf({
+        family.labelSuffixOf({
           family: 'k8s-container',
           target: {payload: 'zz'},
           rawHostString: 'zz',
         }),
-        family.disconnectedSuffixOf({
+        family.labelSuffixOf({
           family: 'k8s-container',
           target: {},
           rawHostString: 'x',
         } as unknown as DecodedTarget),
-        family.disconnectedSuffixOf(undefined),
+        family.labelSuffixOf(undefined),
       ],
       [
         POD_KEY,
@@ -559,6 +570,76 @@ describe('the registration of the attached families (card containers-163, ruling
         undefined,
         undefined,
       ],
+    );
+  });
+});
+
+/** The suffixes of the labels `seen` holds now. */
+function heldSuffixes(
+  seen: Awaited<ReturnType<typeof registeredWith>>,
+): Array<string | undefined> {
+  return seen.held().map(each => each.formatting.workspaceSuffix);
+}
+
+describe('the attached window labels itself once connected (card #4241)', () => {
+  it('F-0602 AC-3 (c4241-connected-label): a resolve that settles connected labels the window with the container the attempt found, and a second one replaces it, so one label is held', async () => {
+    const seen = await registeredWith({
+      picks: [PICK_KEY],
+      container: {image: 'nginx:1', name: 'web'},
+    });
+    await seen.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    await seen.resolve(authorityOf('attached-container', PAYLOAD), 2);
+    deepStrictEqual(
+      [seen.formatters.length, heldSuffixes(seen)],
+      [2, ['Container nginx:1 (web) @ remote']],
+    );
+  });
+
+  it('F-0602 AC-3, F-0601 AC-33 (c4241-failed-once): a resolve that fails registers the disconnected window’s label alone, once', async () => {
+    const seen = await registeredWith({
+      picks: [PICK_KEY],
+      answer: attachFailed(),
+      container: {image: 'nginx:1', name: 'web'},
+    });
+    await seen.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    deepStrictEqual(
+      [seen.formatters.length, heldSuffixes(seen)],
+      [1, ['Container nginx:1 (web) @ remote']],
+    );
+  });
+
+  it('F-0602 AC-3 (c4241-disposed-unlabelled): a registration disposed while its resolve runs registers no label when it settles connected', async () => {
+    const holder: {dispose(): void} = {dispose: () => undefined};
+    const seen = await registeredWith({
+      picks: [PICK_KEY],
+      container: {image: 'nginx:1', name: 'web'},
+      duringConnect: () => {
+        holder.dispose();
+      },
+    });
+    holder.dispose = seen.dispose;
+    await seen.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    deepStrictEqual(seen.formatters.length, 0);
+  });
+
+  it('F-0604 AC-35, F-0605 AC-14 (c4241-family-labels): a pod’s window and an Apple container’s window are labelled by their own family once connected, the Apple one with no Apple Container suffix', async () => {
+    const appleTarget = {name: 'web', image: 'nginx:1'};
+    const podWindow = await registeredWith({
+      picks: [POD_KEY],
+      family: () => k8sContainerFamilyOf(template => template),
+    });
+    await podWindow.resolve(authorityOf('k8s-container', POD_PAYLOAD), 1);
+    const appleWindow = await registeredWith({
+      picks: [applePickKeyOf(appleTarget)],
+      family: () => appleContainerFamilyOf(),
+    });
+    await appleWindow.resolve(
+      authorityOf('apple-container', applePayloadOf(appleTarget)),
+      1,
+    );
+    deepStrictEqual(
+      [heldSuffixes(podWindow), heldSuffixes(appleWindow)],
+      [['app in web-1 (nginx)'], ['web (nginx:1)']],
     );
   });
 });

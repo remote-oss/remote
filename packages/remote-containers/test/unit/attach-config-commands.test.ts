@@ -172,6 +172,21 @@ describe('the commands of the attach configuration files (card #3829, brief-atta
     );
   });
 
+  it('F-0602 AC-12 (c3829-named-k8s): in a window attached to a Kubernetes pod the by-name command shows the modal "Named configurations are only available for Docker containers." with the one button OK and creates no file', async () => {
+    const windowOfPod = worldOf({remote: 'k8s-container'});
+    const outcome = await windowOfPod.commands.openNamed();
+    deepStrictEqual(
+      [outcome, windowOfPod.seen, windowOfPod.files.size],
+      [
+        {kind: 'outOfContext'},
+        [
+          'modal Named configurations are only available for Docker containers. | OK',
+        ],
+        0,
+      ],
+    );
+  });
+
   it('F-0602 7.E1 (c3829-named-early): an attached window that has no container yet shows nothing and writes nothing', async () => {
     const early = worldOf({remote: 'attached-container', attached: false});
     deepStrictEqual(
