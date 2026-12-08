@@ -1945,7 +1945,7 @@ function recordedProcessesOf(
 }
 
 /** What a window's pid files say: no process recorded, one still running, or every recorded process ended. */
-export type RecordedProcessState = 'none' | 'live' | 'ended';
+type RecordedProcessState = 'none' | 'live' | 'ended';
 
 /** The state of the processes window `name` recorded, so that a window whose recorded hosts have all ended counts as closed. */
 export function recordedProcessState(name: string): RecordedProcessState {
