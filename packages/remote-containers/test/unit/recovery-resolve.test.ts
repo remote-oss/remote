@@ -33,6 +33,7 @@ interface SceneRecord {
   calls: string[];
   files: string[];
   logLines: string[];
+  levelLines: string[];
   requests: VolumeContainerRequest[];
   resolution: Awaited<ReturnType<typeof resolveRecovery>>;
 }
@@ -85,6 +86,7 @@ async function sceneOf(
     calls: scripted.calls,
     files,
     logLines: sink.lines.map(line => line.message),
+    levelLines: sink.lines.map(line => `${line.level} ${line.message}`),
     requests,
     resolution,
   };
@@ -186,6 +188,33 @@ describe('the resolve of a recovery container (card containers-160, #2017)', () 
         scene.logLines.some(line => line.includes('was never asked for')),
       ],
       ['failed', [], [], [], true],
+    );
+  });
+
+  it('#4664: each refusal of the recovery logs its reason as an error', async () => {
+    const scenes = await Promise.all([
+      sceneOf({target: {...TARGET, volumeName: '__UNIQUE__'}}),
+      sceneOf({picked: false}),
+      sceneOf({
+        script: short => (short === 'volume inspect' ? exited(1) : undefined),
+      }),
+      sceneOf({
+        script: short =>
+          short === 'build --tag' ? exited(1, '', 'no') : undefined,
+      }),
+    ]);
+    deepStrictEqual(
+      scenes.map(scene =>
+        scene.levelLines
+          .filter(line => line.startsWith('error '))
+          .map(line => line.split(': ')[0]),
+      ),
+      [
+        ['error the recovery container has no volume or folder'],
+        ['error the recovery of the volume r-volume was never asked for'],
+        ['error the volume r-volume is not there'],
+        ['error the recovery image is not ready'],
+      ],
     );
   });
 

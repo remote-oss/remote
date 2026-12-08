@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {drive} from './display.ts';
 import {promisify} from 'node:util';
 import {
@@ -332,11 +333,13 @@ export async function connectedWindow(
   return {name, containerId, folder};
 }
 
-/** Removes every container of the run made for `folder`. */
+/** Removes every container of the run made for `folder`, on the run's engine (#4476). */
 export async function removeContainers(folder: string): Promise<void> {
   const containerIds = await devContainersOf(folder);
   if (containerIds.length > 0) {
-    await execFileAsync('docker', ['rm', '-f', ...containerIds]);
+    await execFileAsync('docker', ['rm', '-f', ...containerIds], {
+      env: engineEnvironment(process.env),
+    });
   }
 }
 

@@ -81,6 +81,7 @@ import {
   modalAnswering,
   wiringServerPorts,
 } from './server-steps.fixture.ts';
+import {LINK_COMMAND} from '../../src/pipeline/forwarding-step.ts';
 
 /** The server settings with nothing set, and `changes` applied. */
 function serverSettings(
@@ -1617,7 +1618,7 @@ describe("the composition's channel and window environment", () => {
         command: [
           '/bin/sh',
           '-c',
-          'ln -sfn -- "$1" "$2" 2>/dev/null; exit 0',
+          LINK_COMMAND,
           'sh',
           '/tmp/ssh-x/agent.1',
           '/tmp/vscode-ssh-auth-sock-7',

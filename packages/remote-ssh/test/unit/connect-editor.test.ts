@@ -116,6 +116,34 @@ describe('the host pick of the connect commands (card connect-21)', () => {
     pick.hide();
   });
 
+  it('F-2301 AC-4: the pick is a single-select with no title and no buttons, the placeholder of the spec, the labels of the hosts in order and the two fixed rows after them with no separator, detail or item button, and the first row focused', () => {
+    const {pick} = started(fakeEditor());
+    deepStrictEqual(
+      [
+        pick.title,
+        pick.buttons,
+        pick.canSelectMany,
+        pick.placeholder,
+        pick.items,
+        pick.activeItems,
+      ],
+      [
+        undefined,
+        undefined,
+        false,
+        'Select configured SSH host or enter user@host',
+        [
+          {label: 'dev', alwaysShow: false},
+          {label: 'prod', alwaysShow: false},
+          {label: '$(plus) Add New SSH Host...', alwaysShow: true},
+          {label: 'Configure SSH Hosts...', alwaysShow: true},
+        ],
+        [{label: 'dev', alwaysShow: false}],
+      ],
+    );
+    pick.hide();
+  });
+
   it('F-2411 5.0, F-2301 AC-4: the first row is focused', () => {
     const {pick} = started(fakeEditor());
     deepStrictEqual(pick.activeItems, pick.items.slice(0, 1));
