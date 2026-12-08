@@ -7,7 +7,7 @@
 # merge queue's group runs the same short set on its own commit, for the change since its base (#4718), so two pull
 # requests that pass alone but break together fail in the queue. A push to main runs no VSCodium part; the nightly run
 # runs every part at its own commit, and slice 1, server lifecycle, containers-cli, host variants and real server: the
-# proof of main's launches and rows.
+# proof of main's launches and rows, and the server CLI rows (#4736).
 # Where the jobs run: with the repository variable CI_POOL_RUNS_ON set (the label of the organisation's pool), every
 # x86_64 Linux job runs on the pool, asking for [label, X64, ephemeral], a fresh machine per job; the parts with a
 # containers launch (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
@@ -71,11 +71,13 @@ on:
           coverage, slice 1 and server lifecycle, which a launch's proof does not need
         type: boolean
         default: false
-  # Once a night, at 04:43, main runs the genuine VS Code job, every part of the VSCodium suite, and the other
+  # Once a night, at 19:43, main runs the genuine VS Code job, every part of the VSCodium suite, and the other
   # acceptance jobs (slice 1, server lifecycle, containers-cli, host variants, real server) at that commit, in groups of
   # their own that no merge replaces: the full run that names the commits since a part's last green.
   schedule:
-    - cron: '43 4 * * *'
+    # GitHub starts this repository's scheduled runs 9 to 12 hours after their time (measured for three days, #4706),
+    # so the cron is in the evening and the run lands by the next morning
+    - cron: '43 19 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
   # request's run, and the nightly run meets them in the VSCodium suite. A push to a release branch,
@@ -195,8 +197,8 @@ jobs:
             fi
           elif [ -n "$LAUNCHES" ] && [ "$LAUNCHES" != all ]; then
             # the part's name goes into its job's name and its concurrency group, and a group too long for GitHub
-            # (somewhere past 335 characters: 479 launches characters made no job) leaves the job uncreated; a long
-            # list is named by its first 60 characters and how many entries follow
+            # (over 400 characters, measured on #3552: 479 launches characters made no job) leaves the job uncreated;
+            # a long list is named by its first 60 characters and how many entries follow
             parts=$(jq -cn --arg launches "$LAUNCHES" '[{
               name: (if ($launches | length) <= 100 then $launches
                 else ($launches | split(",")) as $entries
@@ -231,7 +233,9 @@ jobs:
     runs-on: >-
       ${{ (vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON)) || 'ubuntu-24.04' }}
-    timeout-minutes: 20 # 5 to 7.6 min on a free runner; 10 was cut twice under load (2026-10-14)
+    # 7 to 9.5 min with eslint in it, which the lint job now runs in three shards (#4706); 10 was cut twice under load
+    # (2026-10-14)
+    timeout-minutes: 20
     # read only: check-known-reds reads the issues and runs that tools/known-reds.json names
     permissions:
       contents: read
@@ -273,9 +277,6 @@ jobs:
       - run: pnpm check-host-script-scope # unit rows skip on Windows through tools/platform-scope.ts alone (#4120)
       - run: pnpm check-file-minutes # each test file of a launch measured by file has its minutes (#4406)
       - run: pnpm typecheck
-      # eslint's heap is 6 GiB (package.json); the runner's cgroup cap must stay above it (8 GiB since #692)
-      - run: echo "runner memory.max $(cat /sys/fs/cgroup/memory.max)"
-      - run: pnpm lint
       # the pinned shellcheck, first on the PATH, rather than the one an image may carry
       - run: tools/install-shellcheck && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: pnpm lint:shell
@@ -308,16 +309,47 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # eslint, out of checks so a pull request's run waits on its slowest shard rather than on the whole lint (#4706): each
+  # shard lints every third of the files `eslint .` lints (tools/lint-shard.ts), with the same configuration and its
+  # typed rules. The same guard and the same machines as checks.
+  lint:
+    name: lint ${{ matrix.shard }}/3
+    if: >-
+      !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: >-
+      ${{ (vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON)) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck # as pnpm lint runs it: the git-ignored tables and the build the typed rules read
+      # eslint's heap is 4 GiB (package.json); the runner's cgroup cap must stay above it (8 GiB since #692)
+      - run: echo "runner memory.max $(cat /sys/fs/cgroup/memory.max)"
+      - run: pnpm lint:shard --shard ${{ matrix.shard }}/3
+
   # dupes: jscpd; dead: knip; coverage: c8 with the gates and the ratchet.
   # The unit tests, in parallel on GitHub's runner (2026-10-20): in checks they ran one file at a time, 8.4 of its
-  # 11 minutes.
+  # 11 minutes. Two shards, each every second test file .mocharc.json lists, with its options (tools/mocha-shard.ts,
+  # #4706): 3.7 to 3.9 minutes as one job.
   unit:
+    name: unit ${{ matrix.shard }}/2
     if: >-
       !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: >-
       ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -327,7 +359,8 @@ jobs:
       - run: tools/install-pwsh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # the rendered PowerShell steps use no syntax newer than Windows PowerShell 5.1
       - run: pnpm check-powershell
-      - run: pnpm test:unit --parallel --jobs 4
+      - run: pnpm identifiers
+      - run: node tools/mocha-shard.ts --shard ${{ matrix.shard }}/2 -- --parallel --jobs 4
         env:
           TMPDIR: ${{ runner.temp }}
 
@@ -404,8 +437,10 @@ jobs:
 
   # The server lifecycle (probe, install, start, lock, kill, uninstall, clean-up) against a stand-in server on the same
   # SSH host container, with no editor and no download.
+  # The server lifecycle rows in three shards, each every third file of tests/acceptance/server (tools/mocha-shard.ts,
+  # #4706): 4.8 to 5.4 minutes as one job, its 21 files one after another.
   acceptance-server:
-    name: acceptance (server lifecycle)
+    name: acceptance (server lifecycle ${{ matrix.shard }}/3)
     needs: changes
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && !(github.event_name == 'push' &&
@@ -416,13 +451,43 @@ jobs:
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
       'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
-      - run: pnpm test:acceptance:server
+      - run: pnpm build
+      - run: node tools/mocha-shard.ts --shard ${{ matrix.shard }}/3 --files 'tests/acceptance/server/*.test.ts' -- --extension ts
+      - if: always()
+        run: pnpm acceptance:clean
+
+  # The server CLI rows (tests/acceptance/server/cli.test.ts, #4736). They run only with the SSH host's CLI archive
+  # named in REMOTE_OSS_CLI_ARCHIVE, and the server lifecycle job, which may take the pool, reads no secret (#2219), so
+  # they skip there. This job runs them on the schedule alone, on GitHub's runner: its fetch step alone holds the token
+  # that reads the CLI archives' repository, and writes the archive's name to the job's environment. Mocha fails on a
+  # pending row, so a night whose rows did not all run is red, as is a night whose fetch failed.
+  acceptance-server-cli:
+    name: acceptance (server CLI)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm acceptance:clean
+      - run: pnpm build
+      # the archive of the SSH host's platform into the run's download cache, and REMOTE_OSS_CLI_ARCHIVE naming it for
+      # the steps after; only this step holds the token
+      - run: node tools/fetch-cli-archives.ts --server-cli >> "$GITHUB_ENV"
+        env:
+          REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
+      - run: pnpm exec mocha --no-config --extension ts --forbid-pending tests/acceptance/server/cli.test.ts
       - if: always()
         run: pnpm acceptance:clean
 
@@ -601,6 +666,15 @@ jobs:
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
 
@@ -699,6 +773,15 @@ jobs:
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
 
@@ -722,7 +805,7 @@ jobs:
   # earlier in the same run.
   acceptance-genuine:
     name: acceptance (genuine ${{ matrix.version }})
-    if: inputs.genuine || github.event.schedule == '43 4 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    if: inputs.genuine || github.event.schedule == '43 19 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
     strategy:
       fail-fast: false
       matrix:
@@ -757,8 +840,57 @@ jobs:
         env:
           HARNESS_GENUINE_VERSION: ${{ matrix.version }}
           LAUNCHES: ${{ matrix.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
+
+  # The nightly judge (#4706, athena's rule of 2026-12-08), once the night's launches are done: each red row gets a
+  # sighting on its issue, or an issue of its own assigned to the author of the newest pull request merged since the
+  # row's last green nightly that touches it, otherwise to the environment's owner (tools/nightly-judge.ts). Only the
+  # scheduled run on main holds its token's issues:write: a pull request, a push or a dispatch never runs it, and its
+  # checkout is the run's own commit, main's. It reads the records the VSCodium and genuine jobs uploaded.
+  nightly-judge:
+    name: nightly judge
+    needs:
+      - acceptance-vscodium
+      - acceptance-vscodium-containers
+      - acceptance-vscodium-cli
+      - acceptance-genuine
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'remote-oss/remote'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # the checkout, with main's history since a row's last green nightly
+      actions: read # the records of tonight's run and of the earlier nightlies
+      issues: write # the sightings and the new issues
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: outcomes-*
+          path: ${{ runner.temp }}/outcomes
+      # a night whose launches left no record judges an empty folder. A dry run until its first nightly's actions are
+      # read on #4706 (athena): it prints each action it plans and takes none; --apply comes in a pull request of its own
+      - run: |
+          mkdir -p "$OUTCOMES"
+          node tools/nightly-judge.ts --run "$RUN_ID" --outcomes "$OUTCOMES"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOMES: ${{ runner.temp }}/outcomes
+          RUN_ID: ${{ github.run_id }}
 
   # The one check the main ruleset requires (athena, 2026-10-19): it needs every job and runs whatever they did. A job
   # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a dispatch's opt-in jobs). A draft
@@ -771,10 +903,12 @@ jobs:
       - changes
       - vscodium-plan
       - checks
+      - lint
       - unit
       - quality
       - acceptance-slice-1
       - acceptance-server
+      - acceptance-server-cli
       - acceptance-host-variants
       - acceptance-real-server
       - acceptance-containers-cli
@@ -783,6 +917,7 @@ jobs:
       - acceptance-vscodium-cli
       - acceptance-pr
       - acceptance-genuine
+      - nightly-judge
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -791,7 +926,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changes vscodium-plan checks unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
+          echo "changes vscodium-plan checks lint unit quality slice-1 server server-cli host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
       - name: A failed or cancelled job, or a fork's pull request, fails the gate
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||

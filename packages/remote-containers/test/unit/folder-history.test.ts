@@ -15,7 +15,7 @@ import {
 import {mementoOf} from './memento.fixture.ts';
 
 describe('the folder history of attached containers (card containers-165, F-0901 BR-10)', () => {
-  it('F-0901 AC-13 (c165-order): a folder opened is the most recent and the active one, and the others follow most recent first', () => {
+  it('F-0901 AC-13 (c165-order-part): a folder opened is the most recent and the active one, and the others follow most recent first', () => {
     const opened = ['/a', '/b', '/c'].reduce(
       (history, folder) => withFolderOpened(history, '/web', folder),
       {},
@@ -35,7 +35,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
-  it('F-0901 AC-13 (c165-active-listed): the active folder is listed first and the others keep their order, whichever place the active one has among them', () => {
+  it('F-0901 AC-13 (c165-active-listed-part): the active folder is listed first and the others keep their order, whichever place the active one has among them', () => {
     deepStrictEqual(
       listedFoldersOf(
         {'/web': {folders: ['/a', '/b', '/c'], active: '/c'}},
@@ -45,7 +45,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
-  it('F-0901 AC-59 (c3894-original-kept): the original folder is stored beside the folders, survives a window closing, a folder opening and a folder being removed, and is dropped with the last folder', () => {
+  it('F-0901 AC-59 (c3894-original-kept-part): the original folder is stored beside the folders, survives a window closing, a folder opening and a folder being removed, and is dropped with the last folder', () => {
     const opened = withWindowFolders({}, '/db', ['/work/sub'], '/work');
     const closed = withFolderClosed(opened, '/db');
     const more = withFolderOpened(closed, '/db', '/work/sub2');
@@ -64,7 +64,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
-  it('F-0901 AC-18 (c3894-single-folder): only a window of one folder and no workspace file records, without the original folder', () => {
+  it('F-0901 AC-18 (c3894-single-folder-part): only a window of one folder and no workspace file records, without the original folder', () => {
     deepStrictEqual(
       [
         recordableFoldersOf(['/work/sub'], false, '/work'),
@@ -77,7 +77,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
-  it('F-0901 AC-20 (c165-closed): a closed window leaves its folders in the order they had and none active, and the container with no record lists none', () => {
+  it('F-0901 AC-20 (c165-closed-part): a closed window leaves its folders in the order they had and none active, and the container with no record lists none', () => {
     const opened = withFolderOpened(
       withFolderOpened({}, '/web', '/a'),
       '/web',
@@ -95,7 +95,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
-  it('F-0902 AC-10 (c165-remove): removing a folder keeps the others and the active one, drops the active mark of the removed, and drops the container with no folder left', () => {
+  it('F-0902 AC-10 (c165-remove-part): removing a folder keeps the others and the active one, drops the active mark of the removed, and drops the container with no folder left', () => {
     const opened = withFolderOpened(
       withFolderOpened({}, '/web', '/a'),
       '/web',
@@ -119,7 +119,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
-  it('F-0902 AC-21 (c165-historyof): what is not well formed is dropped from a stored history', () => {
+  it('F-0902 AC-21 (c165-historyof-part): what is not well formed is dropped from a stored history', () => {
     deepStrictEqual(
       [
         historyOf(undefined),
@@ -135,7 +135,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
     );
   });
 
-  it('F-0901 AC-20, F-0902 AC-21 (c165-window): a window with folders records them with its first as the active one, a window that opens another keeps the first as recent, and one with none leaves them with none active', () => {
+  it('F-0901 AC-20, F-0902 AC-21 (c165-window-part): a window with folders records them with its first as the active one, a window that opens another keeps the first as recent, and one with none leaves them with none active', () => {
     const first = withWindowFolders({}, '/web', ['/work/a', '/work/b']);
     const second = withWindowFolders(first, '/web', ['/work/c']);
     const none = withWindowFolders(second, '/web', []);
@@ -156,7 +156,7 @@ describe('the folder history of attached containers (card containers-165, F-0901
       ],
     );
   });
-  it('F-0902 AC-21 (c165-stored): the history is kept in the profile under the extension’s key, read back, and a change that leaves it as it was writes nothing', async () => {
+  it('F-0902 AC-21 (c165-stored-part): the history is kept in the profile under the extension’s key, read back, and a change that leaves it as it was writes nothing', async () => {
     const memento = mementoOf();
     await updateStoredHistory(memento, history =>
       withFolderOpened(history, '/web', '/a'),

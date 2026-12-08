@@ -891,7 +891,7 @@ describe('a Docker Compose dev container in the view (card containers-146)', () 
 });
 
 describe('the attached containers in the view (card containers-165)', () => {
-  it('F-0901 AC-33, AC-28, F-0902 AC-9 (c165-group): a plain container with a recorded folder moves to Dev Containers with its label, tooltip and one container-shaped row unchanged, and one with none stays in Other Containers', () => {
+  it('F-0901 AC-33, AC-28, F-0902 AC-9 (c165-group-part): a plain container with a recorded folder moves to Dev Containers with its label, tooltip and one container-shaped row unchanged, and one with none stays in Other Containers', () => {
     const plain = container({name: 'webapp', image: 'node:20'});
     const withNone = targetsTreeOf(inputOf([plain]));
     const withOne = targetsTreeOf(
@@ -923,7 +923,7 @@ describe('the attached containers in the view (card containers-165)', () => {
     );
   });
 
-  it('F-0901 AC-12, AC-13, F-0902 AC-10, AC-19, AC-20 (c165-children): two recorded folders make a parent row with a child for each, the active one first with the active icon and only the open actions, and the recent ones with the actions to open and remove them', () => {
+  it('F-0901 AC-12, AC-13, F-0902 AC-10, AC-19, AC-20 (c165-children-part): two recorded folders make a parent row with a child for each, the active one first with the active icon and only the open actions, and the recent ones with the actions to open and remove them', () => {
     const plain = container({name: 'webapp', image: 'node:20'});
     const input = inputOf([plain], {
       window: {
@@ -958,7 +958,7 @@ describe('the attached containers in the view (card containers-165)', () => {
       ],
     );
   });
-  it('F-0901 AC-12 (c165-other-window): a record whose container another window is connected to shows no active folder, and a window that is not connected to any shows none either', () => {
+  it('F-0901 AC-12 (c165-other-window-part): a record whose container another window is connected to shows no active folder, and a window that is not connected to any shows none either', () => {
     const plain = container({name: 'webapp', image: 'node:20'});
     const history = {
       webapp: {folders: ['/work/b', '/work/a'], active: '/work/b'},
@@ -989,7 +989,7 @@ describe('the attached containers in the view (card containers-165)', () => {
     );
   });
 
-  it('F-0902 AC-10 (c165-no-state): a row whose container has no state names no recorded folder to a command', () => {
+  it('F-0902 AC-10 (c165-no-state-part): a row whose container has no state names no recorded folder to a command', () => {
     const plain = container({name: 'webapp', image: 'node:20'});
     const [first] =
       targetsTreeOf(
@@ -1011,7 +1011,7 @@ describe('the attached containers in the view (card containers-165)', () => {
     );
   });
 
-  it('F-0902 AC-10 (c165-recorded): a folder of the history names its container and folder to a command, and any other argument names none', () => {
+  it('F-0902 AC-10 (c165-recorded-part): a folder of the history names its container and folder to a command, and any other argument names none', () => {
     const plain = container({name: 'webapp', image: 'node:20'});
     const parent = targetsTreeOf(
       inputOf([plain], {
@@ -1074,11 +1074,11 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     ]);
   }
 
-  it('F-0901 AC-59, BR-2 (c3894-merged): with no sub-folder recorded the container stays the single merged row with no child', () => {
+  it('F-0901 AC-59, BR-2 (c3894-merged-part): with no sub-folder recorded the container stays the single merged row with no child', () => {
     deepStrictEqual(childrenOf({}), []);
   });
 
-  it('F-0901 AC-59, BR-2 (c3894-order): with sub-folders recorded the container has the original folder first and then the sub-folders most recent first, the original with no Remove Recent Folder', () => {
+  it('F-0901 AC-59, BR-2 (c3894-order-part): with sub-folders recorded the container has the original folder first and then the sub-folders most recent first, the original with no Remove Recent Folder', () => {
     deepStrictEqual(childrenOf({folderHistory: history}), [
       ['proj', '/workspaces/proj', 'folder', 'folder devFolder openFolder'],
       [
@@ -1096,7 +1096,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     ]);
   });
 
-  it('F-0901 AC-59 (c3894-active): in the window on a sub-folder that row is the active one with the active icon and no open or remove token, and in the window on the original folder the original is', () => {
+  it('F-0901 AC-59 (c3894-active-part): in the window on a sub-folder that row is the active one with the active icon and no open or remove token, and in the window on the original folder the original is', () => {
     const connection = {
       containerId: 'bound',
       hostPath: '/home/u/proj',
@@ -1133,7 +1133,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     );
   });
 
-  it('F-0901 AC-59 (c3894-parent-open): the container row that has folder rows offers no Open in Container, its folder rows do, and with none recorded it keeps it', () => {
+  it('F-0901 AC-59 (c3894-parent-open-part): the container row that has folder rows offers no Open in Container, its folder rows do, and with none recorded it keeps it', () => {
     deepStrictEqual(
       [
         rowOf(bound(), {
@@ -1148,7 +1148,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     );
   });
 
-  it('F-0901 AC-59 (c3894-parent-menu): the row of a connected container that has folder rows has no Close Workspace token of its own, which its active folder row holds, and with none recorded it keeps it', () => {
+  it('F-0901 AC-59 (c3894-parent-menu-part): the row of a connected container that has folder rows has no Close Workspace token of its own, which its active folder row holds, and with none recorded it keeps it', () => {
     const connection = {
       containerId: 'bound',
       hostPath: '/home/u/proj',
@@ -1168,7 +1168,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     );
   });
 
-  it('F-0901 AC-59 (c3894-one-original): the original folder is the one the record keeps, the connect’s own, even when the mount is above it, and no row repeats another’s id', () => {
+  it('F-0901 AC-59 (c3894-one-original-part): the original folder is the one the record keeps, the connect’s own, even when the mount is above it, and no row repeats another’s id', () => {
     const above = container({
       id: 'above',
       name: 'quirky_bell',
@@ -1193,7 +1193,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     );
   });
 
-  it('F-0901 AC-59 (c3894-merge-back): once the last sub-folder is removed the container is the single merged row again', () => {
+  it('F-0901 AC-59 (c3894-merge-back-part): once the last sub-folder is removed the container is the single merged row again', () => {
     deepStrictEqual(
       childrenOf({
         folderHistory: withFolderRemoved(
@@ -1210,7 +1210,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
     );
   });
 
-  it('F-0901 AC-59 (c3894-argument): the row of a sub-folder, as a command is given it, names its dev container, and the row of an attached container’s folder does not', () => {
+  it('F-0901 AC-59 (c3894-argument-part): the row of a sub-folder, as a command is given it, names its dev container, and the row of an attached container’s folder does not', () => {
     const [, nested] = rowOf(bound(), {
       folderHistory: history,
     }).children;

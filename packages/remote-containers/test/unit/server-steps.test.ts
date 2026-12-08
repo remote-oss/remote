@@ -842,7 +842,7 @@ describe('the server steps of a connect (card containers-08)', () => {
     ]);
   });
 
-  it('F-0502 AC-17 (c163-preview-always): an attached container logs the preview line whether or not this connect created it, and still none for a glibc one on x64', async () => {
+  it('F-0502 AC-17 (c163-preview-always-part): an attached container logs the preview line whether or not this connect created it, and still none for a glibc one on x64', async () => {
     const musl = await runSteps(channelOf({libc: 'musl'}), {
       previewNoteAlways: true,
     });

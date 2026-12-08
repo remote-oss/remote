@@ -18,11 +18,14 @@ import {launchesOf} from './acceptance-launches.ts';
 import {
   judgedExitCode,
   type KnownRed,
+  type KnownRedPlatform,
   knownRedsFileOf,
   knownRedsJudge,
   type LaunchOutcome,
   listProblems,
+  OUTCOMES_FOLDER_VARIABLE,
   outcomeFileOf,
+  platformOfHost,
   readKnownReds,
   readOutcome,
   rowTitlesOf,
@@ -35,6 +38,7 @@ const ENTRY: KnownRed = {
   launch: 'ssh-core',
   file: 'ssh-core/terminal.test.ts',
   title: 'F-1 AC-1 (row-a): a row',
+  platform: 'linux',
   card: 2001,
   owner: 'someone',
   evidence: 42000,
@@ -66,9 +70,12 @@ function withFolder(body: (folder: string) => void): void {
 
 describe('known-reds: the verdict of a launch against the list', () => {
   it('a launch whose only failures are listed rows of its own passes, each excused with its message', () => {
-    const verdict = verdictOf('ssh-core', ended([failedRow(ENTRY.title)]), [
-      ENTRY,
-    ]);
+    const verdict = verdictOf(
+      'ssh-core',
+      ended([failedRow(ENTRY.title)]),
+      [ENTRY],
+      'linux',
+    );
     deepStrictEqual(
       [verdict.passes, verdict.excused, verdict.unlisted, verdict.reason],
       [true, [{entry: ENTRY, message: `${ENTRY.title} failed`}], [], undefined],
@@ -80,6 +87,7 @@ describe('known-reds: the verdict of a launch against the list', () => {
       'ssh-core',
       ended([failedRow(ENTRY.title), failedRow('another row')]),
       [ENTRY],
+      'linux',
     );
     deepStrictEqual(
       [verdict.passes, verdict.unlisted.map(failure => failure.title)],
@@ -89,7 +97,8 @@ describe('known-reds: the verdict of a launch against the list', () => {
 
   it('an entry of another launch does not excuse the same file and title', () => {
     strictEqual(
-      verdictOf('trust', ended([failedRow(ENTRY.title)]), [ENTRY]).passes,
+      verdictOf('trust', ended([failedRow(ENTRY.title)]), [ENTRY], 'linux')
+        .passes,
       false,
     );
   });
@@ -103,11 +112,14 @@ describe('known-reds: the verdict of a launch against the list', () => {
     };
     deepStrictEqual(
       [
-        verdictOf('ssh-core', undefined, [ENTRY]),
-        verdictOf('ssh-core', {ended: false, failures: [], passes: []}, [
-          ENTRY,
-        ]),
-        verdictOf('ssh-core', ended([hook]), [ENTRY]),
+        verdictOf('ssh-core', undefined, [ENTRY], 'linux'),
+        verdictOf(
+          'ssh-core',
+          {ended: false, failures: [], passes: []},
+          [ENTRY],
+          'linux',
+        ),
+        verdictOf('ssh-core', ended([hook]), [ENTRY], 'linux'),
       ].map(verdict => [verdict.passes, verdict.reason]),
       [
         [false, 'the launch wrote no outcome'],
@@ -123,8 +135,40 @@ describe('known-reds: the verdict of a launch against the list', () => {
         'ssh-core',
         ended([], [{file: ENTRY.file, title: ENTRY.title}]),
         [ENTRY],
+        'linux',
       ).nowGreen,
       [ENTRY],
+    );
+  });
+
+  it('#4616: on a windows run, a failure listed for windows is excused, one listed only for linux is unlisted, and a pass listed for linux is not now green', () => {
+    const windowsEntry: KnownRed = {...ENTRY, platform: 'windows'};
+    const failed = ended([failedRow(ENTRY.title)]);
+    deepStrictEqual(
+      [
+        verdictOf('ssh-core', failed, [windowsEntry], 'windows').excused,
+        verdictOf('ssh-core', failed, [ENTRY], 'windows').unlisted,
+        verdictOf(
+          'ssh-core',
+          ended([], [{file: ENTRY.file, title: ENTRY.title}]),
+          [ENTRY],
+          'windows',
+        ).nowGreen,
+      ],
+      [
+        [{entry: windowsEntry, message: `${ENTRY.title} failed`}],
+        [failedRow(ENTRY.title)],
+        [],
+      ],
+    );
+  });
+
+  it('#4616: a host is windows on win32, macos on darwin, and linux otherwise', () => {
+    deepStrictEqual(
+      (['win32', 'darwin', 'linux', 'freebsd'] as const).map(host =>
+        platformOfHost(host),
+      ),
+      ['windows', 'macos', 'linux', 'linux'],
     );
   });
 
@@ -148,11 +192,13 @@ describe('known-reds: the verdict of a launch against the list', () => {
 });
 
 describe('known-reds: the exit code a launch counts with', () => {
-  /** The code and the lines of a judgement of `exitCode` with `outcome` on `event`. */
+  /** The code and the lines of a judgement of `exitCode` with `outcome` on `event`, on `platform`, against `knownReds`. */
   function judged(
     exitCode: number,
     outcome: LaunchOutcome | undefined,
     event: string,
+    platform: KnownRedPlatform = 'linux',
+    knownReds: readonly KnownRed[] = [ENTRY],
   ): [number, string[]] {
     const lines: string[] = [];
     let code = exitCode;
@@ -165,25 +211,76 @@ describe('known-reds: the exit code a launch counts with', () => {
         exitCode,
         'ssh-core',
         file,
-        [ENTRY],
+        knownReds,
         {GITHUB_EVENT_NAME: event},
         line => lines.push(line),
+        platform,
       );
     });
     return [code, lines];
   }
 
-  it('off a pull request the code stands and nothing is printed, a known red included', () => {
+  /** ENTRY, listed for windows. */
+  const WINDOWS_ENTRY: KnownRed = {...ENTRY, platform: 'windows'};
+
+  it("off a pull request the code stands and nothing is printed when the list has no entry for the run's platform, a known red of another included", () => {
     deepStrictEqual(
       [
-        judged(1, ended([failedRow(ENTRY.title)]), 'push'),
-        judged(1, ended([failedRow(ENTRY.title)]), 'schedule'),
-        judged(1, ended([failedRow(ENTRY.title)]), 'workflow_dispatch'),
+        judged(1, ended([failedRow(ENTRY.title)]), 'push', 'windows'),
+        judged(1, ended([failedRow(ENTRY.title)]), 'schedule', 'windows'),
+        judged(
+          1,
+          ended([failedRow(ENTRY.title)]),
+          'workflow_dispatch',
+          'windows',
+        ),
       ],
       [
         [1, []],
         [1, []],
         [1, []],
+      ],
+    );
+  });
+
+  it("#4616: off a pull request, a red listed for the run's platform keeps the code and is reported only, beside the new reds", () => {
+    deepStrictEqual(
+      judged(
+        2,
+        ended([failedRow(ENTRY.title), failedRow('another row')]),
+        'schedule',
+        'windows',
+        [WINDOWS_ENTRY],
+      ),
+      [
+        2,
+        [
+          `acceptance: known red (#2001, someone) in ssh-core: ${ENTRY.file}: ${ENTRY.title}: ${ENTRY.title} failed (reported only: this run is not a pull request's, so the red still fails it)`,
+          `acceptance: red and not a known red in ssh-core: ${ENTRY.file}: another row`,
+        ],
+      ],
+    );
+  });
+
+  it('#4616: off a pull request, a listed red that is the only failure still keeps the code', () => {
+    strictEqual(
+      judged(1, ended([failedRow(ENTRY.title)]), 'schedule', 'windows', [
+        WINDOWS_ENTRY,
+      ])[0],
+      1,
+    );
+  });
+
+  it('#4616: on a pull request on linux, a failure listed only for windows is not excused and keeps the code', () => {
+    deepStrictEqual(
+      judged(1, ended([failedRow(ENTRY.title)]), 'pull_request', 'linux', [
+        WINDOWS_ENTRY,
+      ]),
+      [
+        1,
+        [
+          `acceptance: red and not a known red in ssh-core: ${ENTRY.file}: ${ENTRY.title}`,
+        ],
       ],
     );
   });
@@ -245,6 +342,7 @@ describe('known-reds: the exit code a launch counts with', () => {
         [ENTRY, second],
         {GITHUB_EVENT_NAME: 'pull_request'},
         line => lines.push(line),
+        'linux',
       );
     });
     deepStrictEqual([code, lines.length], [0, 2]);
@@ -307,6 +405,40 @@ describe('known-reds: the outcome file and the judge of a run', () => {
           ),
         ],
         [1, 1, true],
+      );
+    });
+  });
+
+  it("#4706: with the outcomes folder set, the judge keeps each launch's record there with its code as it ran; an empty value keeps none", () => {
+    withFolder(folder => {
+      const kept = path.join(folder, 'kept', 'nested');
+      const outcome = ended([failedRow('another row')]);
+      writeFileSync(outcomeFileOf(folder, 'ssh-core'), JSON.stringify(outcome));
+      const judge = knownRedsJudge(REPOSITORY_ROOT, folder, {
+        [OUTCOMES_FOLDER_VARIABLE]: kept,
+      });
+      judge(1, {kind: 'plain', label: 'ssh-core'});
+      judge(3, {label: 'local'});
+      knownRedsJudge(REPOSITORY_ROOT, folder, {
+        [OUTCOMES_FOLDER_VARIABLE]: '',
+      })(1, {label: 'other'});
+      /** The record kept for `label`. */
+      function keptRecord(label: string): unknown {
+        return JSON.parse(
+          readFileSync(path.join(kept, `${label}.json`), 'utf8'),
+        );
+      }
+      deepStrictEqual(
+        [
+          keptRecord('ssh-core'),
+          keptRecord('local'),
+          existsSync(path.join(kept, 'other.json')),
+        ],
+        [
+          {label: 'ssh-core', kind: 'plain', exitCode: 1, outcome},
+          {label: 'local', exitCode: 3},
+          false,
+        ],
       );
     });
   });
@@ -438,6 +570,27 @@ describe("known-reds: the list's own checks", () => {
           // entry 3 names the same row as entries 8 and 9
           'entry 8: listed twice',
           'entry 9: listed twice',
+        ],
+      );
+    });
+  });
+
+  it('#4616: an entry without a platform or with one that is not linux, windows or macos is named; a row is listed once per platform', () => {
+    withFolder(folder => {
+      const root = rootWith(folder, ['a row']);
+      const windows: KnownRed = {...GOOD, platform: 'windows'};
+      deepStrictEqual(
+        [
+          listProblems(root, [{...GOOD, platform: undefined}], SUITES),
+          listProblems(root, [{...GOOD, platform: 'win32'}], SUITES),
+          listProblems(root, [GOOD, windows], SUITES),
+          listProblems(root, [windows, windows], SUITES),
+        ],
+        [
+          ['entry 1: missing or mistyped: platform'],
+          ['entry 1: platform is not linux, windows or macos'],
+          [],
+          ['entry 2: listed twice'],
         ],
       );
     });

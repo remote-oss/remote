@@ -56,7 +56,7 @@ async function userIdOf(containerId: string, option: string): Promise<string> {
 describe('F-0403 the container Open Folder in Container creates (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-11 (c71-inspect): the created container has a random name, the folder labels and the metadata with the remote user, the base image’s labels, the folder bind and the vscode volume; the derived -uid image adds only empty layers; the remote user has the host’s UID and GID and the server runs as it, while the container runs as root', async () => {
+  it('F-0403 AC-11 (c71-inspect-part): the created container has a random name, the folder labels and the metadata with the remote user, the base image’s labels, the folder bind and the vscode volume; the derived -uid image adds only empty layers; the remote user has the host’s UID and GID and the server runs as it, while the container runs as root', async () => {
     const image = await imageWithUser('c71-uid');
     const {name, containerId, folder} = await connectedWindow('c71-inspect', {
       image,

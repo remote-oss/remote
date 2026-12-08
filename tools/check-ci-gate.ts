@@ -16,6 +16,10 @@
  * The launch jobs give a dispatch concurrency groups of its own run (`github.run_id`): a group that names only the part
  * lets one dispatch replace another's pending part.
  *
+ * A job split into shards (`--shard ${{ matrix.shard }}/<count>` in its name or a step, #4706) has a matrix of exactly
+ * the shards 1 to count, and names one count: a shard left out of the matrix would leave its files unchecked while the
+ * gate still passes.
+ *
  * A merge queue's group runs the short set as a same-repository pull request does (#4718): ci.yml triggers on
  * `merge_group`, each job's `if:` decides the same for a group as for such a pull request (tools/workflow-expression.ts
  * reads it, with the needed jobs succeeded and either docs-only answer), so the group's ci-gate never passes on a job
@@ -79,6 +83,7 @@ export const NIGHTLY_JOBS = [
   'acceptance-vscodium',
   'acceptance-vscodium-containers',
   'acceptance-vscodium-cli',
+  'acceptance-server-cli',
   'acceptance-genuine',
   'acceptance-slice-1',
   'acceptance-server',
@@ -203,6 +208,50 @@ export function poolJobProblems(file: string, text: string): string[] {
     }
   }
   return problems;
+}
+
+/** A shard count a job's name or step names: `${{ matrix.shard }}/<count>`. */
+const SHARD_COUNT = /\$\{\{\s*matrix\.shard\s*\}\}\/(\d+)/g;
+
+/** What is wrong with the sharded jobs of the workflow text: a matrix that isn't the shards 1 to the count, or two counts. */
+export function shardProblems(text: string): string[] {
+  const workflow = parseYaml(text) as {
+    jobs?: Record<
+      string,
+      {
+        name?: unknown;
+        strategy?: {matrix?: {shard?: unknown}};
+        steps?: Array<{run?: unknown}>;
+      }
+    >;
+  };
+  return Object.entries(workflow.jobs ?? {}).flatMap(([name, definition]) => {
+    const texts = [
+      definition.name,
+      ...(definition.steps ?? []).map(step => step.run),
+    ].filter(each => typeof each === 'string');
+    const counts = new Set(
+      texts.flatMap(each =>
+        [...each.matchAll(SHARD_COUNT)].map(found => Number(found[1])),
+      ),
+    );
+    if (counts.size === 0) {
+      return [];
+    }
+    if (counts.size > 1) {
+      return [
+        `${WORKFLOW}: ${name} names the shard counts ${[...counts].join(' and ')}`,
+      ];
+    }
+    const count = Number([...counts][0]);
+    const shards = definition.strategy?.matrix?.shard;
+    return JSON.stringify(shards) ===
+      JSON.stringify([...Array(count).keys()].map(index => index + 1))
+      ? []
+      : [
+          `${WORKFLOW}: ${name} runs ${String(count)} shards, and its matrix's shards are ${JSON.stringify(shards ?? null)}, not 1 to ${String(count)}, so a shard's files can go unchecked`,
+        ];
+  });
 }
 
 /** What a job's condition reads on both events: the repository, and the needed jobs as either event leaves them. */
@@ -395,6 +444,7 @@ if (isMainModule(import.meta.url)) {
     ...ciGateProblems(workflowText),
     ...nightlyProblems(workflowText),
     ...dispatchGroupProblems(workflowText),
+    ...shardProblems(workflowText),
     ...mergeGroupProblems(
       Object.fromEntries(
         [...new Set(['ci.yml', ...CHANGE_COMMITS.map(([file]) => file)])].map(
