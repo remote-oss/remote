@@ -76,6 +76,11 @@ export interface VolumeResolvePorts extends CloneStepPorts {
     bootstrap: string,
     node: string,
   ): Promise<BootstrapRelay | undefined>;
+  /**
+   * Stages the host's Git configuration into the bootstrap container `bootstrap`, as `root`, before the clone, as
+   * `dev.containers.copyGitConfig` allows. It never rejects: a step that fails is logged, and the clone goes on.
+   */
+  stageGitConfig(bootstrap: string): Promise<void>;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   /** The text of the editor's file URI of the POSIX path `posixPath`. */
@@ -238,6 +243,7 @@ export async function resolveVolume(
     await removeBootstrap(ports, bootstrap);
     return {kind: 'failed', failure: placed.failure};
   }
+  await ports.stageGitConfig(bootstrap);
   const relay = await ports.startRelay(bootstrap, placed.placedCli.node);
   let cloned: Awaited<ReturnType<typeof cloneIntoVolume>>;
   try {

@@ -133,6 +133,7 @@ import {
   execChannelOf,
   execChannelOver,
 } from '../exec/exec-channel.ts';
+import {stagedGitConfig} from '../volumes/bootstrap-git-config.ts';
 import {startBootstrapRelay} from '../volumes/bootstrap-relay.ts';
 import {
   hasPostStartStage,
@@ -3231,6 +3232,17 @@ export function containerConnectorOf(
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              stageGitConfig: bootstrap =>
+                stagedGitConfig({
+                  enabled: personalizationSettingsOf(
+                    dependencies.settings().personalization,
+                    {},
+                  ).copyGitConfig,
+                  channel: execChannelOf(engine, bootstrap, 'root'),
+                  host: dependencies.hostGitConfig(),
+                  logger,
+                  cancellation,
+                }),
               startRelay: (bootstrap, node) =>
                 startBootstrapRelay(
                   {

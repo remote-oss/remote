@@ -136,6 +136,10 @@ async function sceneOf(
         return Promise.resolve();
       },
       onCloning: () => record.push('cloning'),
+      stageGitConfig: bootstrap => {
+        scripted.calls.push(`stage in ${bootstrap}`);
+        return Promise.resolve();
+      },
       startRelay: (bootstrap, node) => {
         scripted.calls.push(`relay in ${bootstrap} on ${node}`);
         return Promise.resolve(
@@ -236,6 +240,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           'tool node',
           'tool ssh',
           'tool git-lfs',
+          'stage in boot1',
           'relay in boot1 on node',
           'holds',
           'mkdir',
@@ -568,6 +573,51 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         relayed.map(call => call.includes('clone') || call.includes('--tags')),
       ],
       [true, true, 1, true, true, [true, true]],
+    );
+  });
+
+  it('F-1001, F-0704 5.0 step 6 (card #2088 part F): the host’s Git configuration is staged into the bootstrap once, after the tool checks and the placed CLI and before the clone, and a folder that holds files is staged too', async () => {
+    const [cloning, holding] = await Promise.all([
+      sceneOf({image: 'example/custom:1'}),
+      sceneOf({
+        script: short => (short === 'holds' ? exited(0) : undefined),
+      }),
+    ]);
+    function order(scene: SceneRecord): string[] {
+      return scene.calls.filter(call =>
+        ['tool git-lfs', 'stage in boot1', 'holds', 'clone'].includes(call),
+      );
+    }
+    deepStrictEqual(
+      {
+        cloning: [order(cloning), cloning.record.slice(1, 3)],
+        holding: order(holding),
+      },
+      {
+        cloning: [
+          ['tool git-lfs', 'stage in boot1', 'holds', 'clone'],
+          ['cloning', 'place in boot1, node found true'],
+        ],
+        holding: ['tool git-lfs', 'stage in boot1', 'holds'],
+      },
+    );
+  });
+
+  it('F-1001 (card #2088 part F): nothing is staged when a tool is missing or the CLI cannot be placed, because the clone never starts', async () => {
+    const [missing, unplaced] = await Promise.all([
+      sceneOf({
+        script: short => (short === 'tool git' ? exited(1) : undefined),
+      }),
+      sceneOf({
+        image: 'example/custom:1',
+        placed: {kind: 'failed', failure: containerSetupFailed()},
+      }),
+    ]);
+    deepStrictEqual(
+      [missing, unplaced].map(scene =>
+        scene.calls.filter(call => call.startsWith('stage in ')),
+      ),
+      [[], []],
     );
   });
 
