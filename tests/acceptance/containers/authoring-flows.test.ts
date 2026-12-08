@@ -88,7 +88,7 @@ async function configurationTab(
 describe('the authoring wizard from the commands that need a configuration (card containers-80)', function () {
   this.timeout(900_000);
 
-  it('F-0802 AC-1 (f1): the command opens the template screen: non-modal, one choice, S302, no Back button, titled for the command', async () => {
+  it('F-0802 AC-1 (f1-part): the command opens the template screen: non-modal, one choice, S302, no Back button, titled for the command', async () => {
     await withWindow('f1', {}, async window => {
       await startCommand(window, COMMAND);
       deepStrictEqual(await templateScreenOf(window), TEMPLATE_SCREEN);
@@ -96,7 +96,7 @@ describe('the authoring wizard from the commands that need a configuration (card
     });
   });
 
-  it('F-0301 AC-7, F-0802 AC-1 (f7): Reopen in Container on a folder with no configuration opens the template screen, not an error', async () => {
+  it('F-0301 AC-7 (f7): Reopen in Container on a folder with no configuration opens the template screen, not an error', async () => {
     await withWindow('f7', {}, async window => {
       await startCommand(window, REOPEN);
       const facts = await templateScreenOf(window);
@@ -131,7 +131,7 @@ describe('the authoring wizard from the commands that need a configuration (card
     );
   });
 
-  it('F-0301 AC-10, AC-54, AC-70, F-0802 AC-1 (f10): a configuration with no container source shows the warning with Cancel and Use Template and no editor behind it; Cancel and Escape open the file as a preview with the window local; Use Template opens the template screen in the same window and leaves the file as it was', async () => {
+  it('F-0301 AC-10, AC-54, AC-70 (f10): a configuration with no container source shows the warning with Cancel and Use Template and no editor behind it; Cancel and Escape open the file as a preview with the window local; Use Template opens the template screen in the same window and leaves the file as it was', async () => {
     const original = '{"name":"x"}';
     await withWindow(
       'f10',
@@ -209,7 +209,7 @@ describe('the authoring wizard from the commands that need a configuration (card
     );
   });
 
-  it('F-0802 AC-37 (index-twice): the command run twice in one window asks the download host for the index once per run, before its first screen and not when the template screen opens, and the catalogue screen lists the templates of the index', async () => {
+  it('F-0802 AC-37 (index-twice-part): the command run twice in one window asks the download host for the index once per run, before its first screen and not when the template screen opens, and the catalogue screen lists the templates of the index', async () => {
     await withWindow('index-twice', {}, async window => {
       const runs: unknown[] = [];
       for (let run = 0; run < 2; run += 1) {
@@ -235,7 +235,7 @@ describe('the authoring wizard from the commands that need a configuration (card
     });
   });
 
-  it('F-0801 AC-35, F-0802 AC-37 (index-offline): with the served index unreadable the command from the palette shows an error dialog with the cause and a single OK and no screen, the indicator’s run shows the same dialog and no screen, nothing is written, and once the index is back the next run shows the location pick with no reload', async () => {
+  it('F-0801 AC-35 (index-offline): with the served index unreadable the command from the palette shows an error dialog with the cause and a single OK and no screen, the indicator’s run shows the same dialog and no screen, nothing is written, and once the index is back the next run shows the location pick with no reload', async () => {
     const served = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'downloads',
@@ -295,7 +295,7 @@ describe('the authoring wizard from the commands that need a configuration (card
     });
   });
 
-  it('F-0802 AC-1 (fa): Open Folder in Container on an empty folder opens the template screen while the window still shows the start folder', async () => {
+  it('F-0802 AC-1 (fa-part): Open Folder in Container on an empty folder opens the template screen while the window still shows the start folder', async () => {
     const target = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'authoring',

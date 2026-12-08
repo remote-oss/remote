@@ -61,7 +61,8 @@ describe('askpass launcher', () => {
       [
         written.map(([, text]) => text),
         first === second,
-        /^\/run\/rh-askpass\/rh-askpass-[0-9a-f]{16}$/.test(first),
+        path.dirname(first) === path.join('/run', 'rh-askpass'),
+        /^rh-askpass-[0-9a-f]{16}$/.test(path.basename(first)),
       ],
       [
         [
@@ -69,6 +70,7 @@ describe('askpass launcher', () => {
           launcherText('/bin/node', '/b.js'),
         ],
         false,
+        true,
         true,
       ],
     );

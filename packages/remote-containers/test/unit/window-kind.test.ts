@@ -40,4 +40,13 @@ describe('the kind of window of a dev-container payload (card #3989)', () => {
       ['explore', 'clone', 'plain', 'plain'],
     );
   });
+
+  it("#4664 (c4664-recovery-kind): the payload of a volume's recovery window, which explores the volume, is a clone window, as the clone it recovers", () => {
+    deepStrictEqual(
+      windowKindOfPayload(
+        volumePayloadOf(volumeWith({inspectVolume: true, recovery: true})),
+      ),
+      'clone',
+    );
+  });
 });

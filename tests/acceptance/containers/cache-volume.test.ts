@@ -951,7 +951,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0419 AC-43 (c43-recover): after the colliding mounts entry is taken out of devcontainer.json, Reopen in Container connects with the vscode volume at /vscode and the container is still running 30 s later', async () => {
+  it('F-0419 AC-43 (c43-recover-part): after the colliding mounts entry is taken out of devcontainer.json, Reopen in Container connects with the vscode volume at /vscode and the container is still running 30 s later', async () => {
     await noCollisionVolumes('c53v-recover');
     const folder = devContainerFolder('c53v-recover', {
       name: 'Recover',
@@ -1131,7 +1131,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0419 AC-33, AC-43 (c43): after the collision dialog (7.E2), a mounts entry retargeted to /data connects with the vscode volume at /vscode', async () => {
+  it('F-0419 AC-33 (c43): after the collision dialog (7.E2), a mounts entry retargeted to /data connects with the vscode volume at /vscode', async () => {
     await noCollisionVolumes('c53v-retarget');
     const folder = devContainerFolder('c53v-retarget', {
       name: 'Volume Retarget',
@@ -1174,7 +1174,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     }
   });
 
-  it('F-0419 AC-44 (c44): with cacheVolume false a mounts entry at /vscode is no collision: the window connects with the mount as written and no vscode volume exists', async () => {
+  it('F-0419 AC-44 (c44-part): with cacheVolume false a mounts entry at /vscode is no collision: the window connects with the mount as written and no vscode volume exists', async () => {
     await noCollisionVolumes('c53v-off');
     await setUserSetting('dev.containers.cacheVolume', false);
     const folder = devContainerFolder('c53v-off', {

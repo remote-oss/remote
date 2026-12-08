@@ -22,6 +22,7 @@ import {
   dialogOf,
   extensionStatusShown,
   notificationCentre,
+  openNotificationCentre,
   toastFacts,
 } from '../windows/renderer.ts';
 
@@ -97,6 +98,7 @@ describe('the configuration’s extensions in the container (card containers-16)
     const installed = await installedIn(containerId);
     const notices = await settledCentre(name);
     if (notices.length > 0) {
+      await openNotificationCentre(name);
       console.log(
         `gate-row-12 notices with their sources: ${JSON.stringify(await toastFacts(name))}`,
       );

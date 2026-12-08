@@ -238,7 +238,7 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
     }
   });
 
-  it('F-0101 AC-20 (ruling-1808-no-docker-wait): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error', async () => {
+  it('F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error', async () => {
     const times: number[] = [];
     const errors: unknown[] = [];
     try {

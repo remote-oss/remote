@@ -143,7 +143,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
     });
   });
 
-  it('F-0801 AC-7, AC-13 (c145b-multi-root): 6.8 steps 1 and 2, a saved multi-root workspace whose roots hold a Dockerfile goes from the two-row location pick straight to the template list', async () => {
+  it('F-0801 AC-7 (c145b-multi-root): 6.8 steps 1 and 2, a saved multi-root workspace whose roots hold a Dockerfile goes from the two-row location pick straight to the template list', async () => {
     const file = workspaceWith('c145b-multi-root', {
       first: {Dockerfile: 'FROM alpine\n'},
       second: {Dockerfile: 'FROM alpine\n'},
@@ -177,7 +177,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
     }
   });
 
-  it('F-0801 AC-13 (c145b-multi-root-write): with a configuration in the user data folder the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
+  it('F-0801 AC-13 (c145b-multi-root-write-part): with a configuration in the user data folder the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
     const file = workspaceWith('c145b-multi-root-write', {
       first: {},
       second: {},
@@ -212,22 +212,14 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
           filesIn(path.join(folder, 'second')),
           await notificationCentre(window),
         ],
-        [
-          1,
-          true,
-          'Show All Templates...',
-          [CONFIGURATION],
-          [],
-          [],
-          [],
-        ],
+        [1, true, 'Show All Templates...', [CONFIGURATION], [], [], []],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
     }
   });
 
-  it('F-0801 AC-13 (c145b-multi-root-exists): 6.8 step 3, a configuration beside the workspace file marks the workspace row, and a root with its own configuration hides the mark', async () => {
+  it('F-0801 AC-13 (c145b-multi-root-exists-part): 6.8 step 3, a configuration beside the workspace file marks the workspace row, and a root with its own configuration hides the mark', async () => {
     const configuration = JSON.stringify({image: 'alpine'});
     const beside = workspaceWith(
       'c145b-beside',

@@ -1378,6 +1378,39 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('card #4819 follow-up: a launch that installs Dev Containers runs its log at info, which its own settings can change, and no other launch names the level', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const installing = launches.filter(
+      launch =>
+        launch.kind === 'plain' &&
+        (launch.withExtensions ?? []).includes('remote-oss.remote-containers'),
+    );
+    const first = installing[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch with Dev Containers');
+    }
+    deepStrictEqual(
+      [
+        installing.filter(
+          launch =>
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info' &&
+            launch.settings?.['dev.containers.logLevel'] === undefined,
+        ).length,
+        launches
+          .filter(launch => !installing.includes(launch))
+          .filter(
+            launch =>
+              settingsOfLaunch(launch)['dev.containers.logLevel'] !== undefined,
+          ).length,
+        settingsOfLaunch({
+          ...first,
+          settings: {'dev.containers.logLevel': 'debug'},
+        })['dev.containers.logLevel'],
+      ],
+      [0, 0, 'debug'],
+    );
+  });
+
   it('containers-101: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman while no other launch gets it', () => {
     const podman = launches.find(
       launch => launch.label === 'containers-podman',
@@ -1680,6 +1713,12 @@ describe('the launches of the VSCodium run', () => {
         },
       ],
     );
+  });
+
+  it('#4603: ssh-core puts the recording browser of the run’s folder first on the editor’s PATH, so that a URL the product of a row opens is recorded there and never handed to a real browser on the runner', () => {
+    deepStrictEqual(launchLabelled(launches, 'ssh-core').environment, {
+      PATH: '<run>/browser-bin:<path>',
+    });
   });
 
   it('#2940: every launch whose rows read the order of the palette’s list starts with the palette’s history switched off, so no earlier command leads the alphabetical list', () => {

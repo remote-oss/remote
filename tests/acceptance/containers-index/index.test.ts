@@ -53,7 +53,7 @@ describe('the wizard when the template catalogue cannot be had (card containers-
   this.timeout(600_000);
 
   if (CASE === 'down') {
-    it('F-0801 AC-35, F-0802 AC-37 (index-down): an index whose connection is dropped shows the error modal with the connection’s cause and a single OK, no screen, and writes nothing, through the palette', async () => {
+    it('F-0801 AC-35 (index-down): an index whose connection is dropped shows the error modal with the connection’s cause and a single OK, no screen, and writes nothing, through the palette', async () => {
       const failed = await failureOf('index-down');
       deepStrictEqual(
         [

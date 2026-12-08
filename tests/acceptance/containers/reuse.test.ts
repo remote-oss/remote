@@ -36,6 +36,7 @@ import {
   waitForDialog,
   waitForDialogReading,
   windowTitle,
+  withoutAdministratorMark,
   notificationCentre,
   notifications,
   waitForQuickPick,
@@ -50,7 +51,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
-import {engineMountSourceOf} from '../windows/platform-forms.ts';
+import {engineMountSourceOf, engineSuffix} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -98,6 +99,38 @@ async function reopened(folder: string): Promise<string> {
   const name = await openFolderWindow(folder);
   await reopenInContainer(name);
   return name;
+}
+
+/**
+ * What the window of `folder` (`f412end.`) shows on Windows, where Docker cannot find a build context in a folder whose
+ * name ends in a dot (#4648): the generic dialog, and in the Dev Containers log the build with the tag the CLI made,
+ * the error Docker gave, and the extension's line that the folder cannot be a working directory.
+ */
+async function refusedBuildOf(folder: string): Promise<unknown> {
+  const mark = containersLog().length;
+  const name = await openFolderWindow(folder);
+  await reopenStarted(name);
+  const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+  const lines = containersLogSince(mark);
+  await closeWindow(name);
+  return {
+    dialog,
+    imageTag: lines.some(line =>
+      /^Error: Command failed: docker buildx build .* -t vsc-f412end\.[0-9a-f]{64} /.test(
+        line,
+      ),
+    ),
+    context: lines.some(line =>
+      /^ERROR: failed to build: unable to prepare context: path ".*f412end\.\\\\\.devcontainer" not found$/.test(
+        line,
+      ),
+    ),
+    warning: lines.some(
+      line =>
+        line.startsWith('the folder ') &&
+        line.includes("f412end. can't be a working directory on Windows;"),
+    ),
+  };
 }
 
 /** The entry file of the bundled CLI in the built package. */
@@ -573,7 +606,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
-  it('F-0412 AC-41 (t41): the image tags of folders with odd names are the pinned CLI’s, and Docker accepts each', async () => {
+  it('F-0412 AC-41 (t41): the image tags of folders with odd names are the pinned CLI’s, and Docker accepts each; on Windows Docker cannot find the context of `f412end.` (#4648), which shows as the generic dialog with the build error in the log', async () => {
     const cases = [
       {
         folder: '.f412x-_a..b___c_.d',
@@ -582,6 +615,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       {folder: 'f412end.', image: /^vsc-f412end\.[0-9a-f]{64}$/},
       {folder: '-f412lead', image: /^vsc--f412lead-[0-9a-f]{64}$/},
     ];
+    const windows = process.platform === 'win32';
     const folders = cases.map(each => {
       const folder = devContainerFolder(each.folder, {
         image: undefined,
@@ -594,8 +628,13 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       return folder;
     });
     try {
-      for (const folder of folders) {
-        await closeWindow(await reopened(folder));
+      let refused: unknown;
+      for (const [index, folder] of folders.entries()) {
+        if (windows && cases[index]?.folder === 'f412end.') {
+          refused = await refusedBuildOf(folder);
+        } else {
+          await closeWindow(await reopened(folder));
+        }
       }
       const {stdout} = await execFileAsync('docker', [
         'images',
@@ -607,10 +646,23 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         `containers-19 T41: the vsc- images: ${JSON.stringify(repositories.filter(each => each.includes('f412')))}`,
       );
       deepStrictEqual(
-        cases.map(each =>
-          repositories.some(repository => each.image.test(repository)),
-        ),
-        [true, true, true],
+        {
+          built: cases.map(each =>
+            repositories.some(repository => each.image.test(repository)),
+          ),
+          refused,
+        },
+        windows
+          ? {
+              built: [true, false, true],
+              refused: {
+                dialog: recoveryDialog(S034),
+                imageTag: true,
+                context: true,
+                warning: true,
+              },
+            }
+          : {built: [true, true, true], refused: undefined},
       );
     } finally {
       for (const folder of folders) {
@@ -618,6 +670,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       }
     }
   });
+
   it('F-0405 AC-25 (b25): a rebuild whose Dockerfile fails shows F-0410’s dialog, leaves no container, and More Actions... offers its four items', async () => {
     const folder = devContainerFolder('rebuild-fails', {
       image: undefined,
@@ -1209,7 +1262,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         }),
       );
       const {name, dialog} = await failedWindowOf(folder);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const again = await nextDialogAfter(name, 'Retry');
       const kept = {
         containers: await devContainersOf(folder),
@@ -1237,9 +1290,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       deepStrictEqual(
         {
           first: dialog,
-          title: title.startsWith(
-            '[c47-rebuild-item [Dev Container: Rebuildable]]',
-          ),
+          title,
           again,
           kept,
           reloaded: dialogText(reloaded),
@@ -1250,7 +1301,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           first: recoveryDialog(S018),
-          title: true,
+          title: `[c47-rebuild-item [Dev Container: Rebuildable${engineSuffix()}]]`,
           again: recoveryDialog(S018),
           kept: {containers: [containerId], status: 'exited'},
           reloaded: ['', S018, RECOVERY_BUTTONS],
@@ -1713,7 +1764,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await reopened(folder);
       const containers = await devContainersOf(folder);
       const {status} = await inspectOf(containerId);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       await closeWindow(name);
       deepStrictEqual(
         {
@@ -1721,11 +1772,13 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
             containerId.startsWith(shortId),
           ),
           status,
-          title: title.startsWith(
-            '[c54-stopped-reopen [Dev Container: Stopped Reopen]]',
-          ),
+          title,
         },
-        {containers: [true], status: 'running', title: true},
+        {
+          containers: [true],
+          status: 'running',
+          title: `[c54-stopped-reopen [Dev Container: Stopped Reopen${engineSuffix()}]]`,
+        },
       );
     } finally {
       await removeContainers(folder);
