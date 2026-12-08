@@ -37,16 +37,24 @@ These facts bind the design:
 ## Decision
 
 1. **Version numbers.**
-   - **Releases use even minors.** The 0.1 line, already published (Dev Containers 0.1.0 to 0.1.4), is the only
-     odd-minor release line, so each package's next release is 0.2.0.
+   - **Releases use even minors.** The 0.1 line is the only odd-minor release line. It's already published: Dev
+     Containers 0.1.0 to 0.1.4, and Remote Explorer, Remote - SSH and Remote - SSH: Editing Configuration Files
+     0.1.1. So each package's next minor release is 0.2.0.
+   - **The 0.1 patch line.** Until a package's 0.2.0 ships, a fix to its published release is its next 0.1 patch
+     (0.1.5 for Dev Containers), through the stable gate of point 7. `publish.yml`'s mirror check (point 4) allows
+     minor 1 for that reason. Once 0.2.0 ships, a package's patches are 0.2.x, and no further 0.1 release follows.
    - **Pre-releases use odd minors,** with the UTC date and hour as the patch (`0.3.2026120306`).
    - **A pre-release's minor** is the smallest odd number above both the newest release tag's minor
      (`remote-<pkg>-v<x.y.z>`) and the minor of `package.json` on main.
    - **The number is stamped at build time** into the build's own copy of `package.json`. Nothing is committed for a
      pre-release.
 2. **Pre-releases are built by `.github/workflows/prerelease.yml`,** on a daily schedule and on `workflow_dispatch`:
-   - **What it builds:** only main's head commit, and only when that commit's own push run on main ended with
-     `ci-gate` success. The SHA is pinned for the rest of the job.
+   - **What it builds:** the commit of the newest finished nightly, the full scheduled run of `ci.yml` on main, keyed
+     on that run's `head_sha` (the schedules drift, so never "main's head"). The SHA is pinned for the rest of the
+     job. Since #4706, a push run on main is only the small set, so its `ci-gate` doesn't say what a full run would.
+   - **The nightly's condition:** every job finished, and every red row is one that `tools/known-reds.json` lists at
+     that commit, with its card and owner. A red the nightly judge (#4747) has to file on a new issue, a hook failure,
+     or a cancelled or missing job means no pre-release from that commit.
    - **How often:** at most one version per package per UTC day. It skips a package whose newest pre-release came from
      the same commit.
    - **No tags.** Release tags stay the user's.
@@ -58,7 +66,7 @@ These facts bind the design:
      - an even minor;
      - a patch that isn't a date-hour;
      - a version at or below the newest published one;
-     - a commit that isn't main's head with a green `ci-gate`;
+     - a commit that isn't the newest finished nightly's `head_sha`, or whose nightly fails point 2's condition;
      - a VSIX without the property.
    - **The mirror check:** `publish.yml` refuses a VSIX that carries the property, or an odd minor above 0.1.
    - **The off switch:** the workflow runs only when the repository variable `PRERELEASE_ENABLED` is `true`, and stops
@@ -76,7 +84,9 @@ These facts bind the design:
      run from a branch with an edited copy, protected only by the workflow's own text. (Whether Open VSX also checks
      the run's ref isn't known, so this ADR doesn't rely on it.)
    - **Approval, by default: none beyond the guards.** Every commit on main already has a design check, a peer review
-     and a green gate. The alternative the user may choose is bot-athena as the environment's required reviewer.
+     and a green small gate, and the commit a pre-release is built from has a full nightly with no red outside the
+     known-reds register (point 2). The alternative the user may choose is bot-athena as the environment's required
+     reviewer.
 7. **Stable releases** go through the tag run, then `publish.yml`'s approval by the user:
    - Linux green on the first attempt (ruling-3368-release-reds);
    - the Windows and macOS groups that cover the release's own fixes green at the tag commit;
