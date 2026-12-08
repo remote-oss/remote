@@ -5,6 +5,7 @@ import {dirname, join} from 'node:path';
 import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
 import {type Invocation, type TerminalEnd, windowsWrapperScript} from 'lib-ssh';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {
   LOGIN_WRAPPER,
   loginTerminalsOf,
@@ -373,28 +374,33 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
       [undefined, undefined],
     );
   });
-
-  it('runs the wrapper with the status of ssh: 255 for a failing command, 0 for a good one, the arguments unchanged', () => {
-    const files = nodeStatusFiles('linux');
-    function statusOf(program: string, programArguments: string[]) {
-      const file = files.create() ?? '';
-      execFileSync('/bin/sh', [
-        '-c',
-        LOGIN_WRAPPER,
-        'sh',
-        file,
-        program,
-        ...programArguments,
-      ]);
-      return files.take(file);
-    }
-    deepStrictEqual(
-      [
-        statusOf('/bin/sh', ['-c', 'exit 255']),
-        statusOf('/bin/sh', ['-c', 'exit "$0"', '7']),
-        statusOf('/bin/echo', ['a b', '$HOME']),
-      ],
-      [255, 7, 0],
-    );
-  });
 });
+
+describePosixClientPaths(
+  'the wrapper of a login terminal’s ssh (card #3820)',
+  () => {
+    it('runs the wrapper with the status of ssh: 255 for a failing command, 0 for a good one, the arguments unchanged', () => {
+      const files = nodeStatusFiles('linux');
+      function statusOf(program: string, programArguments: string[]) {
+        const file = files.create() ?? '';
+        execFileSync('/bin/sh', [
+          '-c',
+          LOGIN_WRAPPER,
+          'sh',
+          file,
+          program,
+          ...programArguments,
+        ]);
+        return files.take(file);
+      }
+      deepStrictEqual(
+        [
+          statusOf('/bin/sh', ['-c', 'exit 255']),
+          statusOf('/bin/sh', ['-c', 'exit "$0"', '7']),
+          statusOf('/bin/echo', ['a b', '$HOME']),
+        ],
+        [255, 7, 0],
+      );
+    });
+  },
+);
