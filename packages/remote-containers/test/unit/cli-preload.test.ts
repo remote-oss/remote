@@ -399,6 +399,17 @@ child.stdout.on('data', data => process.stdout.write(data));`;
     });
   });
 
+  it('card #4814: an empty cache folder name is no folder: the CLI process has no compile cache', () => {
+    withScene(scene => {
+      const seen = underPreload(
+        scene,
+        "console.log(String(require('node:module').getCompileCacheDir()))",
+        {REMOTE_OSS_COMPILE_CACHE: ''},
+      );
+      deepStrictEqual(seen.stdout, 'undefined');
+    });
+  });
+
   it('card #4814: without a cache folder the CLI process has no compile cache', () => {
     withScene(scene => {
       const seen = underPreload(
