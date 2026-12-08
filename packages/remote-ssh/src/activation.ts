@@ -215,3 +215,5 @@ export async function activateRemoteSsh(
     },
   };
 }
+
+// #4706 proof: a product-only change, not to merge
