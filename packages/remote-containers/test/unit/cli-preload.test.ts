@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {spawn, spawnSync} from 'node:child_process';
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -239,13 +240,15 @@ for (let count = 0; count < 2; count += 1) {
   it('#4651: on Windows a git spawn in a dotted folder runs from the temporary folder with the ceiling added to the environment it was given', () => {
     withScene(scene => {
       const {dotted, temporary, platform} = windowsScene(scene);
-      const gitScript = path.join(scene.folder, 'git');
-      writeFileSync(
-        gitScript,
-        '#!/bin/sh\necho "$GIT_CEILING_DIRECTORIES|$KEPT|$PWD"\n',
-        {mode: 0o755},
+      // A program that every host starts and the preload takes for git by its name: a copy of the Node executable.
+      const gitProgram = path.join(
+        scene.folder,
+        process.platform === 'win32' ? 'git.exe' : 'git',
       );
-      const script = `const child = require('node:child_process').spawn(${JSON.stringify(gitScript)}, ['status'], {cwd: ${JSON.stringify(dotted)}, env: {KEPT: 'kept'}});
+      copyFileSync(process.execPath, gitProgram);
+      const printed =
+        'console.log(process.env.GIT_CEILING_DIRECTORIES + "|" + process.env.KEPT + "|" + process.cwd())';
+      const script = `const child = require('node:child_process').spawn(${JSON.stringify(gitProgram)}, ['-e', ${JSON.stringify(printed)}], {cwd: ${JSON.stringify(dotted)}, env: {KEPT: 'kept'}});
 child.stdout.on('data', data => process.stdout.write(data));`;
       const finished = spawnSync(
         process.execPath,

@@ -29,3 +29,22 @@ export function stillOpenAfter(
 ): string[] {
   return left.filter(name => openNow.includes(name));
 }
+
+/** The settings of a user settings file's bytes: none when there is no file. */
+function settingsOf(bytes: string | undefined): Record<string, unknown> {
+  return bytes === undefined
+    ? {}
+    : (JSON.parse(bytes) as Record<string, unknown>);
+}
+
+/** The user settings keys whose value differs between the bytes of the file before a row and now, in the order they appear. */
+export function leakedSettingKeys(
+  bytesBefore: string | undefined,
+  bytesNow: string | undefined,
+): string[] {
+  const before = settingsOf(bytesBefore);
+  const now = settingsOf(bytesNow);
+  return [...new Set([...Object.keys(now), ...Object.keys(before)])].filter(
+    key => JSON.stringify(before[key]) !== JSON.stringify(now[key]),
+  );
+}

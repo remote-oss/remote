@@ -6,7 +6,6 @@ import {
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
   isOpen,
@@ -29,8 +28,6 @@ import {
   waitForDialog,
   waitForDialogElsewhere,
 } from '../windows/renderer.ts';
-
-const DOCKER_PATH = 'dev.containers.dockerPath';
 
 /** Picks the row `label` after `change` has altered the container behind it. */
 async function pickedAfter(
@@ -68,10 +65,13 @@ describe('Attached containers that changed after the pick (card containers-163, 
     stale = await attachedWindow('c163-stale', windowNames());
     // With no engine to ask, the window cannot tell that the container is gone, so the editor's reconnect dialog opens.
     const saved = readUserSettings();
-    await engineSettingsAre(saved, {'docker.host': DEAD});
-    await docker('rm', '-f', 'c163-stale');
-    await waitForDialog(stale, 240_000);
-    restoreUserSettings(saved);
+    try {
+      await engineSettingsAre(saved, {'docker.host': DEAD});
+      await docker('rm', '-f', 'c163-stale');
+      await waitForDialog(stale, 240_000);
+    } finally {
+      restoreUserSettings(saved);
+    }
   });
 
   after(async () => {
@@ -84,7 +84,6 @@ describe('Attached containers that changed after the pick (card containers-163, 
 
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
-    await setUserSetting(DOCKER_PATH, undefined);
   });
 
   it('F-0601 AC-11, AC-12 (c163-stopped): a container stopped after the pick gives the not-running dialog in the new window, and Start Container starts it and attaches in that window', async () => {

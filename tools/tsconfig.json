@@ -73,6 +73,7 @@
     "../tests/acceptance/windows/user-settings.ts",
     "../tests/acceptance/windows/stored-platform.ts",
     "../tests/acceptance/windows/write-access.ts",
+    "../tests/acceptance/windows/engine-publish.ts",
     "../tests/acceptance/extensionpack/obsolete-folders.ts",
     "../packages/lib-companion/src/payloads.ts"
   ],
