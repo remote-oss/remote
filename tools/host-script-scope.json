@@ -39,6 +39,12 @@
     "tools/sample-forks/sync.test.ts": 4
   },
   "posixClientPaths": {
+    "packages/remote-containers/test/unit/cli-preload.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "#4617: on Windows a spawn whose working directory ends in a dot runs from the temporary folder, and the preload says so once"
+      ]
+    },
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {
       "rows": 1,
       "windowsBranch": [
