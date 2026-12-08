@@ -12,6 +12,7 @@ const DISPLAY_TEMPLATES = {
   S122: 'Dismiss',
   x11Display: 'X11 display',
   localHost: 'local',
+  wslHost: 'WSL',
 } as const;
 
 /** The name of a text of display forwarding. */

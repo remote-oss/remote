@@ -231,6 +231,7 @@ import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
+import {clientDisplayOf} from './relays/client-display.ts';
 import {displayKindsOf} from './relays/display-kinds.ts';
 import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
@@ -3883,26 +3884,45 @@ export async function activate(
         });
         return mount === undefined ? [] : [mount];
       },
-      relayKinds: containerEnv => [
-        ...harnessRelayKindsOf(process.env),
-        ...displayKindsOf({
-          display: process.env.DISPLAY,
-          containerEnv,
-          ports: {
-            connect: connectToDisplay,
-            unreachable: display => {
-              void vscode.window.showInformationMessage(
-                displayText('S097', translate, [
-                  displayText('x11Display', translate),
-                  displayText('localHost', translate),
-                  display,
-                ]),
-                displayText('S122', translate),
-              );
-            },
+      relayKinds: async (containerEnv, cancellation) => {
+        const client = await clientDisplayOf(
+          {
+            platform: process.platform,
+            environment: process.env,
+            runner: createWslRunner({
+              spawner: localSpawner,
+              files: localFiles,
+              session: localSession(process.env),
+            }),
+            setTimer: nodeTimer,
+            connectLocal: connectToDisplay,
           },
-        }),
-      ],
+          cancellation,
+        );
+        return [
+          ...harnessRelayKindsOf(process.env),
+          ...displayKindsOf({
+            display: client.display,
+            containerEnv,
+            ports: {
+              connect: (target, signal) => client.connect(target, signal),
+              unreachable: display => {
+                void vscode.window.showInformationMessage(
+                  displayText('S097', translate, [
+                    displayText('x11Display', translate),
+                    displayText(
+                      client.hostKind === 'WSL' ? 'wslHost' : 'localHost',
+                      translate,
+                    ),
+                    display,
+                  ]),
+                  displayText('S122', translate),
+                );
+              },
+            },
+          }),
+        ];
+      },
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,
