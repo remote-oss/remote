@@ -13,7 +13,9 @@ import {
   reopenStarted,
   runLabelArguments,
   runScopedName,
+  readUserSettings,
   reloadWindow,
+  restoreUserSettings,
   terminalBuffer,
   terminalNames,
   waitFor,
@@ -24,7 +26,6 @@ import {
   activations,
   openFolderWindow,
   removeContainers,
-  setUserSetting,
 } from '../windows/folder-windows.ts';
 import {
   answerDialog,
@@ -59,7 +60,7 @@ import {
   openedCompose,
   removeComposeContainers,
 } from '../windows/compose-support.ts';
-import {DEAD} from '../windows/engine-fixture.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {connectedWindow, COUNTDOWN, eventually} from './resolve-support.ts';
 
 /** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */
@@ -656,7 +657,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     const folder = devContainerFolder('c70-no-docker', {name: 'No Docker'});
     try {
       const container = await labelled(folder, 'c70-no-docker', false);
-      await setUserSetting('docker.host', DEAD);
+      const saved = readUserSettings();
+      await engineSettingsAre(saved, {'docker.host': DEAD});
       try {
         const name = await openFolderWindow(folder);
         // The command waits on its dialog, so the dialog is answered before the command is awaited.
@@ -685,7 +687,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         );
         await closeWindow(name);
       } finally {
-        await setUserSetting('docker.host', undefined);
+        restoreUserSettings(saved);
       }
     } finally {
       await removeContainers(folder);

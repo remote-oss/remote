@@ -20,6 +20,8 @@ import {
   startInWindow,
   runLabelArguments,
   connectedToContainer,
+  readUserSettings,
+  restoreUserSettings,
   variable,
   waitFor,
   windowState,
@@ -42,7 +44,7 @@ import {
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
-import {DEAD} from '../windows/engine-fixture.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {
   activations,
   openFolderWindow,
@@ -388,7 +390,8 @@ async function rebuildCancelled(
   remoteName: string | null;
   containers: string[];
 }> {
-  await setUserSetting(setting.id, setting.value);
+  const saved = readUserSettings();
+  await engineSettingsAre(saved, {[setting.id]: setting.value});
   try {
     const name = await openFolderWindow(folder);
     // The command waits on its dialog, so it's answered before the command is awaited.
@@ -407,7 +410,7 @@ async function rebuildCancelled(
     await closeWindow(name);
     return outcome;
   } finally {
-    await setUserSetting(setting.id, undefined);
+    restoreUserSettings(saved);
   }
 }
 
