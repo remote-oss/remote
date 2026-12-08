@@ -22,6 +22,7 @@ import {
   connectedToContainer,
   runScopedName,
   startInWindow,
+  variable,
   waitFor,
   windowEvents,
   windowState,
@@ -44,6 +45,7 @@ const MORE = 'c3991-remote-more';
 const CLOSE = 'c3991-remote-close';
 const EXPLORE = 'c0705-ssh-explore';
 const DOCKER_PATH = 'dev.containers.dockerPath';
+const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
 const DETAIL =
   'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.';
@@ -56,9 +58,15 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
     putRunEnvironmentBack();
     writeSshOnlyFolder();
     host = await sshEngineHost();
+    // The host fetches the server itself on the exec-server path, from the download host's address a container reaches.
+    await setUserSetting(
+      SERVER_TEMPLATE,
+      `${variable('HARNESS_DOWNLOADS_BRIDGE')}/ok/` + '${os}-${arch}/${commit}',
+    );
   });
 
   after(async () => {
+    await setUserSetting(SERVER_TEMPLATE, undefined);
     await host?.stop();
   });
 
