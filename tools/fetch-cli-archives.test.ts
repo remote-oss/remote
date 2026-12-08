@@ -17,6 +17,7 @@ import {
   type FetchDependencies,
   cliArchivesMarked,
   fetchCliArchives,
+  serverCliArchive,
 } from './fetch-cli-archives.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
@@ -171,7 +172,7 @@ describe('fetch-cli-archives', () => {
       ),
       {
         message:
-          'usage: node tools/fetch-cli-archives.ts --launches <entries> | --mark-parts',
+          'usage: node tools/fetch-cli-archives.ts --launches <entries> | --mark-parts | --server-cli',
       },
     );
   });
@@ -363,6 +364,23 @@ describe('HARNESS_CLI_ARCHIVES_DIR (card #3900)', () => {
     });
   });
 
+  it('the server CLI archive is copied from the folder with no token and no download, and its line names the copy', function () {
+    const folder = readOnlyFolder(this, {'cli-alpine-x64.tar.gz': BYTES});
+    const {asked, dependencies} = fresh(() => Promise.resolve(BYTES));
+    return serverCliArchive(REPOSITORY_ROOT, {}, undefined, {
+      ...dependencies,
+      archivesFolder: folder,
+    }).then(line => {
+      deepStrictEqual(
+        [line, asked],
+        [
+          `REMOTE_OSS_CLI_ARCHIVE=${path.join(String(dependencies.cacheFolder), 'cli-alpine-x64.tar.gz')}`,
+          [],
+        ],
+      );
+    });
+  });
+
   it('the variable names the folder, and nothing when it is unset or empty', function () {
     const folder = readOnlyFolder(this, {});
     deepStrictEqual(
@@ -418,5 +436,105 @@ describe('HARNESS_CLI_ARCHIVES_DIR (card #3900)', () => {
       `HARNESS_CLI_ARCHIVES_DIR=${relative}: not the absolute path of a folder`,
       `HARNESS_CLI_ARCHIVES_DIR=${file}: not the absolute path of a folder`,
     ]);
+  });
+});
+
+describe('serverCliArchive (card #4736)', () => {
+  /** The pins of the platforms the rows ask for, all of the bytes `BYTES`. */
+  const PINS = {
+    'alpine-x64': {assetId: 7, sha256: DIGEST},
+    'linux-x64': {assetId: 8, sha256: DIGEST},
+    'linux-arm64': {assetId: 9, sha256: DIGEST},
+  };
+
+  it('with no host base on x64 it fetches the Alpine archive with the token, and the line names the cached file alone', async () => {
+    const {asked, dependencies} = fresh(() => Promise.resolve(BYTES));
+    deepStrictEqual(
+      [
+        await serverCliArchive(REPOSITORY_ROOT, {}, 'token', {
+          ...dependencies,
+          pins: PINS,
+        }),
+        asked,
+      ],
+      [
+        `REMOTE_OSS_CLI_ARCHIVE=${path.join(String(dependencies.cacheFolder), 'cli-alpine-x64.tar.gz')}`,
+        [
+          'https://api.github.com/repos/remote-oss/cli-archives/releases/assets/7',
+        ],
+      ],
+    );
+  });
+
+  it('on Ubuntu 26.04 and arm64 it takes the glibc archive of that architecture', async () => {
+    const {asked, dependencies} = fresh(() => Promise.resolve(BYTES));
+    deepStrictEqual(
+      [
+        await serverCliArchive(
+          REPOSITORY_ROOT,
+          {HARNESS_HOST_BASE: 'ubuntu-26.04'},
+          'token',
+          {...dependencies, architecture: 'arm64', pins: PINS},
+        ),
+        asked,
+      ],
+      [
+        `REMOTE_OSS_CLI_ARCHIVE=${path.join(String(dependencies.cacheFolder), 'cli-linux-arm64.tar.gz')}`,
+        [
+          'https://api.github.com/repos/remote-oss/cli-archives/releases/assets/9',
+        ],
+      ],
+    );
+  });
+
+  it('every glibc base takes the linux archive and the Alpine base the alpine one', async () => {
+    const lines: string[] = [];
+    for (const base of [
+      'alpine',
+      'ubuntu-26.04',
+      'ubuntu-18.04',
+      'debian-12',
+    ]) {
+      const {dependencies} = fresh(() => Promise.resolve(BYTES));
+      lines.push(
+        path.basename(
+          (
+            await serverCliArchive(
+              REPOSITORY_ROOT,
+              {HARNESS_HOST_BASE: base},
+              'token',
+              {...dependencies, pins: PINS},
+            )
+          ).replace('REMOTE_OSS_CLI_ARCHIVE=', ''),
+        ),
+      );
+    }
+    deepStrictEqual(lines, [
+      'cli-alpine-x64.tar.gz',
+      'cli-linux-x64.tar.gz',
+      'cli-linux-x64.tar.gz',
+      'cli-linux-x64.tar.gz',
+    ]);
+  });
+
+  it('fails naming the platform when no archive is pinned for it', async () => {
+    const {dependencies} = fresh(() => Promise.resolve(BYTES));
+    await rejects(
+      serverCliArchive(
+        REPOSITORY_ROOT,
+        {HARNESS_HOST_BASE: 'debian-12'},
+        'token',
+        dependencies,
+      ),
+      {message: 'no CLI archive is pinned for linux-x64'},
+    );
+  });
+
+  it('fails when the fetched archive does not match its pin', async () => {
+    const {dependencies} = fresh(() => Promise.resolve(Uint8Array.of(9)));
+    await rejects(
+      serverCliArchive(REPOSITORY_ROOT, {}, 'token', dependencies),
+      {message: 'the CLI archive download does not match its checksum'},
+    );
   });
 });

@@ -7,6 +7,9 @@
  *                                                           starts the CLI-source editor, else nothing
  *   node tools/fetch-cli-archives.ts --mark-parts           read the parts' JSON on stdin and print it with each part's
  *                                                           `cliArchives`
+ *   node tools/fetch-cli-archives.ts --server-cli           fetch the CLI archive of the SSH host's platform and print
+ *                                                           `REMOTE_OSS_CLI_ARCHIVE=<path>`, the variable the server
+ *                                                           acceptance rows take their archive from
  *
  * The entries are the acceptance run's (`all`, `none`, labels, `@<group>`, `<label>:<file>+…`). The archives are
  * fetched with REMOTE_OSS_CLI_ARCHIVES_TOKEN, checked against their pins and written where the run's download host
@@ -30,6 +33,7 @@ import {
   servedPlatforms,
 } from './acceptance-downloads.ts';
 import {launchesOf} from './acceptance-launches.ts';
+import {hostBaseOf} from './host-variants.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
 /** What the fetch reads and writes, which a test replaces. */
@@ -69,7 +73,7 @@ function needsCliArchives(
   const parsed = runArgumentsOf(['--editor', 'vscodium', ...commandArguments]);
   if (parsed === undefined) {
     throw new Error(
-      'usage: node tools/fetch-cli-archives.ts --launches <entries> | --mark-parts',
+      'usage: node tools/fetch-cli-archives.ts --launches <entries> | --mark-parts | --server-cli',
     );
   }
   const chosen = chosenLaunches(launchesOf(root), parsed.launches);
@@ -127,11 +131,50 @@ export async function fetchCliArchives(
   return lines;
 }
 
+/**
+ * The line `REMOTE_OSS_CLI_ARCHIVE=<absolute path>` for the CLI archive of the SSH host's platform, `<libc>-<arch>`:
+ * `alpine` on the Alpine base (the default) and `linux` on every glibc base, and the machine's architecture. The
+ * archive is fetched into the run's download cache as `fetchCliArchives` does, or copied from `archivesFolder`. Throws
+ * when no archive is pinned for the platform, or a fetch fails.
+ */
+export async function serverCliArchive(
+  root: string,
+  environment: Readonly<Record<string, string | undefined>>,
+  token: string | undefined,
+  dependencies: FetchDependencies = REAL_DEPENDENCIES,
+): Promise<string> {
+  const platform = `${hostBaseOf(environment) === 'alpine' ? 'alpine' : 'linux'}-${dependencies.architecture}`;
+  const file = await cliArchiveOf(
+    dependencies.cacheFolder ?? path.join(root, '.vscode-test', 'downloads'),
+    platform,
+    address => dependencies.download(address, token),
+    dependencies.writeFile,
+    dependencies.pins,
+    dependencies.archivesFolder,
+  );
+  if (file === undefined) {
+    throw new Error(`no CLI archive is pinned for ${platform}`);
+  }
+  return `REMOTE_OSS_CLI_ARCHIVE=${path.resolve(file)}`;
+}
+
 if (isMainModule(import.meta.url)) {
   try {
     if (process.argv[2] === '--mark-parts') {
       const parts = JSON.parse(readFileSync(0, 'utf8')) as MatrixPart[];
       console.log(JSON.stringify(cliArchivesMarked(REPOSITORY_ROOT, parts)));
+    } else if (process.argv[2] === '--server-cli') {
+      console.log(
+        await serverCliArchive(
+          REPOSITORY_ROOT,
+          process.env,
+          process.env.REMOTE_OSS_CLI_ARCHIVES_TOKEN,
+          {
+            ...REAL_DEPENDENCIES,
+            archivesFolder: cliArchivesFolderOf(process.env),
+          },
+        ),
+      );
     } else {
       const lines = await fetchCliArchives(
         REPOSITORY_ROOT,
