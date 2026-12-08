@@ -217,6 +217,9 @@ export function transportConnectedLine(line: string): boolean {
   );
 }
 
+/** The milliseconds `transportConnected` waits for a window's transport by default: two minutes, the bound one unit row pins, so a shorter bound cannot pass unnoticed (card #4999). */
+export const TRANSPORT_WAIT_MILLISECONDS = 120_000;
+
 /**
  * Waits until the window `window` has its transport connected: its extension host socket made it, as the window's
  * renderer log says. A container removed or stopped before this ends dies while the window has no connection to lose,
@@ -226,7 +229,7 @@ export function transportConnectedLine(line: string): boolean {
 export async function transportConnected(
   window: string,
   reads: () => string[] = () => rendererLines(window),
-  milliseconds = 120_000,
+  milliseconds = TRANSPORT_WAIT_MILLISECONDS,
 ): Promise<void> {
   await waitFor(
     `the window ${window} to connect its transport`,

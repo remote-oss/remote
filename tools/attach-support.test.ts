@@ -5,6 +5,7 @@
 
 import {equal, rejects} from 'node:assert';
 import {
+  TRANSPORT_WAIT_MILLISECONDS,
   transportConnected,
   transportConnectedLine,
 } from '../tests/acceptance/windows/attach-support.ts';
@@ -43,6 +44,10 @@ it('the wait does not end until the log line comes', async () => {
   }
   await transportConnected('empty-1', lines, 5_000);
   equal(reads, 3);
+});
+
+it('the default bound of the wait is two minutes', () => {
+  equal(TRANSPORT_WAIT_MILLISECONDS, 120_000);
 });
 
 it('the wait fails naming the window when the line never comes', async () => {
