@@ -667,6 +667,7 @@ const LAUNCH_ORDER = [
     'containers-config',
   ],
   'containers-explorer',
+  'containers-single',
   ...[
     'containers-ports',
     'containers-ports-ctx',
@@ -1844,6 +1845,19 @@ describe('acceptance', () => {
           client: 'vscodium',
         };
       }
+      /** The install of a launch that has the containers and the explorer extension beside the run's. */
+      function containersExplorer(label: string) {
+        return {
+          folder: path.join('/run', `extensions-${label}`),
+          files: [
+            '/dist/remote-ssh.vsix',
+            '/run/window-agent.vsix',
+            path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            path.join(workspace.root, 'dist', 'remote-explorer-0.0.0.vsix'),
+          ],
+          client: 'vscodium',
+        };
+      }
       deepStrictEqual(
         installsOf(
           workspace.root,
@@ -1907,16 +1921,9 @@ describe('acceptance', () => {
             'containers-volume-trust',
             'containers-config',
           ].map(containersOnly),
-          {
-            folder: path.join('/run', 'extensions-containers-explorer'),
-            files: [
-              '/dist/remote-ssh.vsix',
-              '/run/window-agent.vsix',
-              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
-              path.join(workspace.root, 'dist', 'remote-explorer-0.0.0.vsix'),
-            ],
-            client: 'vscodium',
-          },
+          ...['containers-explorer', 'containers-single'].map(
+            containersExplorer,
+          ),
           {
             folder: path.join('/run', 'extensions-containers-ports'),
             files: [

@@ -377,6 +377,9 @@
       "path": "tests/acceptance/containers-explorer"
     },
     {
+      "path": "tests/acceptance/containers-single"
+    },
+    {
       "path": "tests/acceptance/containers-ports"
     },
     {

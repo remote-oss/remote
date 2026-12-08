@@ -126,6 +126,7 @@
         "containers-volume/*.test.ts",
         "containers-config/*.test.ts",
         "containers-explorer/*.test.ts",
+        "containers-single/*.test.ts",
         "containers-ports/*.test.ts",
         "containers-features/*.test.ts",
         "containers-shutdown/*.test.ts",
