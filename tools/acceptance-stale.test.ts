@@ -128,7 +128,7 @@ describe('a run refuses packaged extensions older than their sources', () => {
       [before, after, staleRefusal(root, [vsix])],
       [
         undefined,
-        'dist/lib-0.1.0.vsix is older than packages/lib/src/one.ts: run `pnpm package` first ' +
+        `${path.join('dist', 'lib-0.1.0.vsix')} is older than ${path.join('packages', 'lib', 'src', 'one.ts')}: run \`pnpm package\` first ` +
           '(`pnpm test:acceptance:vscodium` packages before it runs)',
         undefined,
       ],

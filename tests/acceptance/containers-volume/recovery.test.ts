@@ -1,14 +1,21 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   type BrokenRepository,
   startBrokenRepository,
 } from '../windows/broken-repository.ts';
 import {
+  activeEditorOf,
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
+  inWindow,
+  startInWindow,
   openEmptyWindows,
+  reloadWindow,
   readUserSettings,
   restoreUserSettings,
   userSettings,
@@ -18,15 +25,28 @@ import {
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
 import {
   answerDialog,
+  answerToast,
+  connectedIndicator,
+  editorTabs,
   pressEscape,
   quickPickOf,
   quickPickRows,
+  toastFacts,
   waitForDialog,
+  windowTitle,
+  chooseQuickPickRow,
+  editorTabNames,
+  rowMenuAction,
+  type ShownDialog,
+  titleAction,
+  waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
   clonedVolumes,
   containersWith,
   dockerLines,
+  FOLDER as REPOSITORY_FOLDER,
+  REPOSITORY,
   removeClone,
   startClone,
 } from './volume-clones.ts';
@@ -53,13 +73,75 @@ const FOUR_BUTTONS =
         'Retry',
       ];
 
+/** The title of the Details section of a recovery window: a container made for no folder is titled with its image. */
+const DETAILS_SECTION = 'vsc-volume-bootstrap:latest';
+
+/** A branch URL of the public repository whose branch doesn't exist: the clone fails before it writes anything. */
+const NO_BRANCH = `${REPOSITORY}/tree/no-such-branch-c4664`;
+
+/** A bootstrap image on a registry that refuses every connection: the recovery's setup fails at once at its pull. */
+const UNREACHABLE_IMAGE = 'localhost:1/remote-oss-unreachable-c4664:latest';
+
+/** The generic failure (S034). */
+const SETUP_FAILED = 'An error occurred setting up the container.';
+
 /** The offer's button. */
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
+
+/** The start of the recovery notice's text (S372). */
+const NOTICE_START = 'This is a recovery container';
+
+/** The command that makes the notice show again for every volume. */
+const RESET = 'remote-containers.showRecoveryContainerNotificationReset';
+
+/** The recovery notices on screen in window `folder`: their buttons, each with whether it is the primary one. */
+async function noticesOf(
+  folder: string,
+): Promise<Array<Array<{label: string; primary: boolean}>>> {
+  return (await toastFacts(folder))
+    .filter(toast => toast.message.startsWith(NOTICE_START))
+    .map(toast => toast.buttons);
+}
+
+/** Waits until window `folder` shows the recovery notice, and gives its buttons. */
+async function shownNotice(
+  folder: string,
+): Promise<Array<{label: string; primary: boolean}>> {
+  let buttons: Array<{label: string; primary: boolean}> = [];
+  await waitFor(
+    `the recovery notice in window ${folder}`,
+    async () => {
+      buttons = (await noticesOf(folder))[0] ?? [];
+      return buttons.length > 0;
+    },
+    60_000,
+  );
+  return buttons;
+}
+
+/** Whether window `folder` shows no recovery notice, read after the window has been connected for a while. */
+async function showsNoNotice(folder: string): Promise<boolean> {
+  await new Promise(resolve => setTimeout(resolve, 10_000));
+  return (await noticesOf(folder)).length === 0;
+}
 
 /** Asks the failure dialog of the clone window `folder` for the recovery container and waits for the window. */
 async function recover(folder: string): Promise<void> {
   await answerDialog(folder, RECOVERY);
   await connectedToContainer(folder, 900_000);
+}
+
+/** Chooses the recovery button in window `FIRST`, and the failure dialog of the resolve that follows it. */
+async function recoveryFailure(): Promise<ShownDialog> {
+  const mark = containersLog().length;
+  await answerDialog(FIRST, RECOVERY);
+  await waitFor(
+    'the recovery to be resolved',
+    () =>
+      containersLogSince(mark).some(line => line.endsWith('Resolving Remote')),
+    300_000,
+  );
+  return waitForDialog(FIRST, 300_000);
 }
 
 /** Clones `source` until its build fails, then recovers its window `folder`. */
@@ -112,6 +194,12 @@ async function mountsOf(container: string): Promise<{
     cache: mounts.filter(each => each.endsWith('=/vscode')).join(' '),
   };
 }
+
+/**
+ * How the clone's own configuration file ends in the path the window agent reports for it: the agent is a UI extension,
+ * so on a Windows client the path has that platform's separators.
+ */
+const CONFIGURATION_END = `${path.sep}${path.join('.devcontainer', 'devcontainer.json')}`;
 
 describe('The recovery container (card containers-160, part A)', function () {
   this.timeout(2_400_000);
@@ -183,6 +271,63 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
     deepStrictEqual((await windowState(left)).remoteName, null);
     await closeWindow(left);
+  });
+
+  it('F-0812 AC-39, AC-40, AC-41 (c4295-recovery-config): in the recovery window the command, from the Palette, the remote indicator, the Details gear and the Configuration row, opens the clone’s own devcontainer.json as a preview tab, and never the synthetic file the connection was made from', async () => {
+    await reachRecovery(repository.url, FIRST);
+    await inWindow(FIRST, 'workbench.view.remote');
+    async function opened(): Promise<[string[], string | null]> {
+      await waitFor(
+        'the clone’s configuration to open as a preview tab',
+        async () =>
+          (await editorTabNames(FIRST))
+            .flat()
+            .some(label => label === 'devcontainer.json, preview'),
+        60_000,
+      );
+      const seen: [string[], string | null] = [
+        (await editorTabNames(FIRST)).flat().filter(label => label !== ''),
+        await activeEditorOf(FIRST),
+      ];
+      await inWindow(FIRST, 'workbench.action.closeAllEditors');
+      return seen;
+    }
+    await startInWindow(FIRST, 'remote-containers.openDevContainerFile');
+    const fromPalette = await opened();
+    void inWindow(FIRST, 'workbench.action.remote.showMenu').catch(
+      () => undefined,
+    );
+    await waitForQuickPick(FIRST, 30_000);
+    await chooseQuickPickRow(FIRST, 'Open Container Configuration File');
+    const fromIndicator = await opened();
+    await titleAction(
+      FIRST,
+      DETAILS_SECTION,
+      'Open Container Configuration File',
+    );
+    const fromGear = await opened();
+    await rowMenuAction(
+      FIRST,
+      DETAILS_SECTION,
+      'Configuration',
+      'Open Container Configuration File',
+    );
+    const fromRow = await opened();
+    await closeWindow(FIRST);
+    const tabs = [fromPalette, fromIndicator, fromGear, fromRow];
+    deepStrictEqual(
+      [
+        tabs.map(each => each[0]),
+        tabs.map(each => each[1]?.endsWith(CONFIGURATION_END)),
+        tabs.map(each => each[1]?.includes('recovery-volume')),
+      ],
+      [
+        tabs.map(() => ['devcontainer.json, preview']),
+        tabs.map(() => true),
+        tabs.map(() => false),
+      ],
+      `the active editors' paths of the four entry points: ${JSON.stringify(tabs.map(each => each[1]))}`,
+    );
   });
 
   it('F-0410 AC-16, AC-16a, AC-16b: the recovery button connects a container of the bootstrap image on the volume, with Git and a docker client but no daemon, and a second start restarts the same container', async () => {
@@ -307,7 +452,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     await closeWindow(FIRST);
   });
 
-  it('F-0410 AC-16 (concurrency): two windows recovering two volumes at once each get a container that mounts only its own volume', async () => {
+  it('F-0410 AC-16 (concurrency-part): two windows recovering two volumes at once each get a container that mounts only its own volume', async () => {
     await removeClone(repository.url);
     await removeClone(repository.otherUrl);
     // The editor reuses a window already open on the in-memory folder, so each clone runs up to its dialog, which leaves
@@ -340,5 +485,170 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
     await closeWindow(FIRST);
     await closeWindow(SECOND);
+  });
+
+  it('#4664 (c4664-empty-volume): after a clone that failed before it wrote anything, the recovery container opens on the volume and its empty folder', async () => {
+    await removeClone(NO_BRANCH);
+    await reachRecovery(NO_BRANCH, REPOSITORY_FOLDER);
+    const volume = await volumeOf(NO_BRANCH);
+    const containers = await recoveryContainers(volume);
+    const listing = await execFileAsync('docker', [
+      'exec',
+      String(containers[0]),
+      'ls',
+      '-A',
+      `/workspaces/${REPOSITORY_FOLDER}`,
+    ]);
+    const shown = {
+      remoteName: (await windowState(REPOSITORY_FOLDER)).remoteName,
+      containers: containers.length,
+      clones: (await mountsOf(String(containers[0]))).clones,
+      listing: listing.stdout,
+    };
+    await closeWindow(REPOSITORY_FOLDER);
+    await removeClone(NO_BRANCH);
+    deepStrictEqual(shown, {
+      remoteName: 'dev-container',
+      containers: 1,
+      clones: volume,
+      listing: '',
+    });
+  });
+
+  it('#4664 (c4664-second-choice): in a recovery window whose setup failed, the recovery button sets the recovery up again and ends in the same failure', async () => {
+    await removeClone(repository.url);
+    await startClone(repository.url);
+    await waitForDialog(FIRST, 900_000);
+    await userSettings({'dev.containers.bootstrapImage': UNREACHABLE_IMAGE});
+    const first = await recoveryFailure();
+    const mark = containersLog().length;
+    const second = await recoveryFailure();
+    const again = containersLogSince(mark);
+    await closeWindow(FIRST);
+    restoreUserSettings(settingsBefore);
+    await removeClone(repository.url);
+    deepStrictEqual(
+      {
+        first: first.details,
+        second: second.details,
+        buttons: second.buttons,
+        resolvedAgain: again.some(line => line.endsWith('Resolving Remote')),
+        pulledAgain: again.some(line => line.includes(UNREACHABLE_IMAGE)),
+      },
+      {
+        first: SETUP_FAILED,
+        second: SETUP_FAILED,
+        buttons: FOUR_BUTTONS,
+        resolvedAgain: true,
+        pulledAgain: true,
+      },
+    );
+  });
+
+  it('F-0410 AC-16, F-0704 AC-25 (c4403-identity-part): the recovery window is labelled Recovery Container, opens the configuration in a preview tab and shows the notice with Reopen in Container first', async () => {
+    await removeClone(repository.url);
+    await reachRecovery(repository.url, FIRST);
+    const buttons = await shownNotice(FIRST);
+    await waitFor(
+      'the configuration in a preview tab',
+      async () =>
+        (await editorTabs(FIRST)).some(opened =>
+          opened.label.startsWith('devcontainer'),
+        ),
+      60_000,
+    );
+    const configuration = (await editorTabs(FIRST)).find(each =>
+      each.label.startsWith('devcontainer'),
+    );
+    const facts = {
+      title: (await windowTitle(FIRST)).includes('[Recovery Container]'),
+      indicator: (await connectedIndicator(FIRST)).includes(
+        'Recovery Container',
+      ),
+      buttons,
+      preview: configuration?.preview,
+    };
+    await closeWindow(FIRST);
+    deepStrictEqual(facts, {
+      title: true,
+      indicator: true,
+      buttons: [
+        {label: 'Reopen in Container', primary: true},
+        {label: "Don't Show Again", primary: false},
+      ],
+      preview: true,
+    });
+  });
+
+  it('F-0410 AC-17, AC-31 (c4403-dont-show): Don’t Show Again stops the notice for a reload of the window, and a new clone of the same volume shows it again; the reload keeps the container', async () => {
+    await removeClone(repository.url);
+    await reachRecovery(repository.url, FIRST);
+    const volume = await volumeOf(repository.url);
+    const [container] = await recoveryContainers(volume);
+    const startedAt = await inspected(
+      String(container),
+      '{{.State.StartedAt}}',
+    );
+    await shownNotice(FIRST);
+    try {
+      await reloadWindow(FIRST);
+      await connectedToContainer(FIRST, 900_000);
+      const againAfterReload = (await shownNotice(FIRST)).length > 0;
+      const sameContainer = {
+        containers: await recoveryContainers(volume),
+        startedAt: await inspected(String(container), '{{.State.StartedAt}}'),
+      };
+      await answerToast(FIRST, NOTICE_START, "Don't Show Again");
+      await reloadWindow(FIRST);
+      await connectedToContainer(FIRST, 900_000);
+      const quietAfterReload = await showsNoNotice(FIRST);
+      await closeWindow(FIRST);
+      await startClone(repository.url);
+      await waitForDialog(FIRST, 900_000);
+      await recover(FIRST);
+      const againAfterClone = (await shownNotice(FIRST)).length > 0;
+      await closeWindow(FIRST);
+      deepStrictEqual(
+        {againAfterReload, sameContainer, quietAfterReload, againAfterClone},
+        {
+          againAfterReload: true,
+          sameContainer: {containers: [container], startedAt},
+          quietAfterReload: true,
+          againAfterClone: true,
+        },
+      );
+    } finally {
+      await closeWindow(FIRST).catch(() => undefined);
+    }
+  });
+
+  it('F-0410 AC-17, AC-18 (c4403-reset): a notice stopped for one volume leaves another volume’s recovery window showing it, and the reset from the other window shows it again in the first', async () => {
+    await removeClone(repository.url);
+    await removeClone(repository.otherUrl);
+    for (const [source, folder] of [
+      [repository.url, FIRST],
+      [repository.otherUrl, SECOND],
+    ] as const) {
+      await startClone(source);
+      await waitForDialog(folder, 900_000);
+    }
+    await Promise.all([FIRST, SECOND].map(recover));
+    try {
+      await shownNotice(FIRST);
+      await answerToast(FIRST, NOTICE_START, "Don't Show Again");
+      const otherShows = (await shownNotice(SECOND)).length > 0;
+      await inWindow(SECOND, RESET);
+      await reloadWindow(FIRST);
+      await connectedToContainer(FIRST, 900_000);
+      const firstAgain = (await shownNotice(FIRST)).length > 0;
+      deepStrictEqual(
+        {otherShows, firstAgain},
+        {otherShows: true, firstAgain: true},
+      );
+    } finally {
+      await inWindow(SECOND, RESET).catch(() => undefined);
+      await closeWindow(FIRST).catch(() => undefined);
+      await closeWindow(SECOND).catch(() => undefined);
+    }
   });
 });

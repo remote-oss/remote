@@ -25,7 +25,7 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 import {build, type Plugin} from 'esbuild';
 import {NODE_TARGET} from './editor-floor.ts';
-import {checkStringTables} from './string-tables.ts';
+import {checkStringTables, type TranslatedFiles} from './string-tables.ts';
 import {
   isMainModule,
   messageOf,
@@ -310,12 +310,13 @@ export async function buildPackages(
 ): Promise<string[]> {
   const selected = folders.length > 0 ? folders : packageFolders(root);
   const outcomes: string[] = [];
+  const parsed: TranslatedFiles = new Map();
   for (const folder of selected) {
     const directory = path.join(root, 'packages', folder);
     if (!existsSync(directory)) {
       throw new Error(`no package folder packages/${folder}`);
     }
-    const stringProblems = checkStringTables(root, folder);
+    const stringProblems = checkStringTables(root, folder, parsed);
     if (stringProblems.length > 0) {
       throw new Error(`${folder}: ${stringProblems.join('; ')}`);
     }
