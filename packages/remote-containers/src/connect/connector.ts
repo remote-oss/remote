@@ -351,6 +351,10 @@ export interface HeldConnection {
   engine: EngineHost;
   /** The `sh` of the host the engine runs on: the program the engine's `docker` is, started in its place. */
   shell: EngineHost;
+  /** The program the engine runs, as the connect resolved it: `dev.containers.dockerPath`, or the pod's or Apple container's own. */
+  dockerPath: string;
+  /** Where the engine runs: this machine, an SSH or Tunnels host, or a WSL distro. */
+  engineHost: 'local' | 'ssh' | 'distro';
   /** The user the connection works as. */
   remoteUser: string;
   /** The local path of the configuration file the connection was made for. */
@@ -773,6 +777,8 @@ interface Tools {
   engine: EngineHost;
   /** The `sh` of the host the engine runs on. */
   shell: EngineHost;
+  /** Where the engine runs. */
+  engineHost: HeldConnection['engineHost'];
   bridge: CliBridge;
   /** The paths the CLI is given in a distro, and the folder its label names; none on the local host. */
   distroPaths?: DistroPaths | undefined;
@@ -866,6 +872,8 @@ interface ChannelTargetBase {
     | 'containerId'
     | 'engine'
     | 'shell'
+    | 'dockerPath'
+    | 'engineHost'
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
@@ -907,6 +915,8 @@ interface Held {
   startedAt: string;
   engine: EngineHost;
   shell: EngineHost;
+  dockerPath: string;
+  engineHost: HeldConnection['engineHost'];
   remoteUser: string;
   /** Reads the state of the target the connection holds: a container's, or a pod's. */
   inspect: (cancellation: AbortSignal) => Promise<Inspected>;
@@ -1661,6 +1671,7 @@ export function containerConnectorOf(
       configFile,
       engine: withEnvironment(route.engineFor(dockerPath), () => environment),
       shell: route.engineFor('sh'),
+      engineHost: 'ssh',
       bridge: route.cliFor(environment),
     };
   }
@@ -1728,6 +1739,7 @@ export function containerConnectorOf(
           configFile,
           engine,
           shell: dependencies.engineFor('sh'),
+          engineHost: 'local',
           bridge: dependencies.cliFor(environment),
         }
       : {
@@ -1736,6 +1748,7 @@ export function containerConnectorOf(
           configFile,
           engine,
           shell: host.shell,
+          engineHost: 'distro',
           bridge: host.cliFor(host.environment),
           distroPaths: host.paths,
         };
@@ -2267,6 +2280,8 @@ export function containerConnectorOf(
         prepared,
         engine,
         shell: tools.shell,
+        dockerPath: tools.dockerPath,
+        engineHost: tools.engineHost,
         bridge,
         cliTarget: cliTargetOf(folder, tools),
         settings,
@@ -2295,6 +2310,8 @@ export function containerConnectorOf(
     engine: EngineHost;
     /** The `sh` of the host the engine runs on. */
     shell: EngineHost;
+    dockerPath: string;
+    engineHost: HeldConnection['engineHost'];
     /** The CLI and its target for the reads after `up`. */
     bridge: CliBridge;
     cliTarget: CliTarget;
@@ -2510,6 +2527,8 @@ export function containerConnectorOf(
           containerId: prepared.containerId,
           engine,
           shell: context.shell,
+          dockerPath: context.dockerPath,
+          engineHost: context.engineHost,
           configFile: context.configFile,
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
@@ -3087,6 +3106,8 @@ export function containerConnectorOf(
         prepared,
         engine,
         shell: dependencies.engineFor('sh'),
+        dockerPath: dockerFile,
+        engineHost: route === undefined ? 'local' : 'ssh',
         bridge,
         cliTarget: {
           workspaceFolder: definition.folder,
@@ -3463,6 +3484,8 @@ export function containerConnectorOf(
         prepared: resolution.outcome,
         engine,
         shell: dependencies.engineFor('sh'),
+        dockerPath: dockerFile,
+        engineHost: route === undefined ? 'local' : 'ssh',
         bridge: pass.bridge,
         cliTarget: pass.target,
         settings,
@@ -3657,6 +3680,8 @@ export function containerConnectorOf(
           containerId: container.id,
           engine,
           shell: dependencies.engineFor('sh'),
+          dockerPath: dockerFile,
+          engineHost: 'local',
           configFile: step.configFile ?? '',
           created: false,
           serviceDockerfile: undefined,
@@ -3745,6 +3770,8 @@ export function containerConnectorOf(
     gate: PickGate;
     /** The program that runs `exec`, as an engine. */
     engine: EngineHost;
+    /** The program's name, as the held connection says it. */
+    program: string;
     commands: ExecCommands;
     /** What the log calls the target. */
     described: string;
@@ -3811,6 +3838,8 @@ export function containerConnectorOf(
           containerId: identity,
           engine: exec.engine,
           shell: exec.engine,
+          dockerPath: exec.program,
+          engineHost: 'local',
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
@@ -3835,6 +3864,7 @@ export function containerConnectorOf(
         pickKey: k8sPickKeyOf(target),
         gate: pods,
         engine: pods.kubectl,
+        program: 'kubectl',
         commands: k8sExecCommands(target),
         described: target.podname,
         dialer: (nodePath, relayScriptPath) =>
@@ -3858,6 +3888,7 @@ export function containerConnectorOf(
         pickKey: applePickKeyOf(target),
         gate: apple,
         engine: apple.container,
+        program: 'container',
         commands: appleExecCommands(target),
         described: target.name,
         dialer: (nodePath, relayScriptPath) =>
@@ -4052,6 +4083,8 @@ export function containerConnectorOf(
             remoteWorkspaceFolder: held.remoteWorkspaceFolder,
             engine: held.engine,
             shell: held.shell,
+            dockerPath: held.dockerPath,
+            engineHost: held.engineHost,
             remoteUser: held.remoteUser,
             configFile: held.configFile,
             created: held.created,
