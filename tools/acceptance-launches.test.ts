@@ -1421,6 +1421,66 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#4827: every launch whose suite has a file that reads the Dev Containers log runs that log at info, or names its own level, so no row that compares its lines sees debug lines it did not ask for', () => {
+    const readsLog = /containersLog(?:Since)?\(/u;
+    const suitesReading = readdirSync(
+      path.join(REPOSITORY_ROOT, 'tests', 'acceptance'),
+      {withFileTypes: true},
+    )
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .filter(suite =>
+        readdirSync(path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite))
+          .filter(file => file.endsWith('.test.ts'))
+          .some(file =>
+            readsLog.test(
+              readFileSync(
+                path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite, file),
+                'utf8',
+              ),
+            ),
+          ),
+      );
+    /** The launches of `table` that read the log and have neither the harness's info nor a level of their own. */
+    function unleveled(table: readonly Launch[]): string[] {
+      return table
+        .filter(
+          launch =>
+            suitesReading.includes(launch.suite) &&
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info' &&
+            launch.settings?.['dev.containers.logLevel'] === undefined,
+        )
+        .map(launch => launch.label);
+    }
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const inheriting = launches.find(
+      launch =>
+        suitesReading.includes(launch.suite) &&
+        launch.settings?.['dev.containers.logLevel'] === undefined,
+    );
+    if (inheriting === undefined) {
+      throw new Error('the table has no launch that reads the log');
+    }
+    const bare: Launch = {
+      kind: 'plain',
+      label: 'bare',
+      suite: inheriting.suite,
+    };
+    deepStrictEqual(
+      [
+        unleveled(launches),
+        unleveled([
+          {
+            ...inheriting,
+            settings: {'dev.containers.logLevel': 'debug'},
+          },
+        ]),
+        unleveled([bare]),
+      ],
+      [[], [], ['bare']],
+    );
+  });
+
   it('containers-101: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman while no other launch gets it', () => {
     const podman = launches.find(
       launch => launch.label === 'containers-podman',
