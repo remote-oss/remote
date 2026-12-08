@@ -192,9 +192,6 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
       deepStrictEqual(
         {
           remoteName: state.remoteName,
-          nested: /^dev-container\+[0-9a-f]+(@ssh-remote\+engine-host)?$/.test(
-            state.remoteAuthority ?? '',
-          ),
           indicator: await statusBarText(EXPLORED, 'status.host'),
           mounted: (
             await engineHost().inHost(
@@ -213,7 +210,6 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
         },
         {
           remoteName: 'dev-container',
-          nested: true,
           indicator: 'Inspect Volume',
           mounted: 1,
           editor: {dockerHost: null, dockerPrograms: []},
@@ -232,7 +228,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
     }
   });
 
-  it('F-1302 AC-4 (c1302-ssh-reopen): Reopen in Container in a window on the SSH host opens the container window nested in that host, on the host’s engine, with the editor having no engine of its own', async () => {
+  it('F-1302 AC-1 (c1302-ssh-reopen): Reopen in Container in a window on the SSH host reloads that window in place into its container, made on the host’s engine and not on this machine, whose editor has no engine of its own', async () => {
     const host = engineHost();
     await host.holdsDevContainerImage();
     await host.inHost(
@@ -248,14 +244,13 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
     );
     await host.open(REOPEN);
     try {
+      const before = (await windowState(REOPEN)).remoteName;
       await reopenInContainer(REOPEN, 600_000);
       const state = await windowState(REOPEN);
       deepStrictEqual(
         {
+          before,
           remoteName: state.remoteName,
-          nested: /^dev-container\+[0-9a-f]+(@ssh-remote\+engine-host)?$/.test(
-            state.remoteAuthority ?? '',
-          ),
           mounted: (
             await host.inHost(
               'docker',
@@ -272,8 +267,8 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
           editor: await editorEngine(),
         },
         {
+          before: 'ssh-remote',
           remoteName: 'dev-container',
-          nested: true,
           mounted: 1,
           editor: {dockerHost: null, dockerPrograms: []},
         },
