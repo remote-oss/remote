@@ -31,6 +31,13 @@
     "tools/apt-fetch.test.ts": 8
   },
   "posixClientPaths": {
+    "packages/remote-ssh/test/unit/login-terminal.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was",
+        "runs ssh as the terminal’s own process where the editor gives no status files"
+      ]
+    },
     "tools/acceptance-keys.test.ts": {
       "rows": 7,
       "windowsBranch": [
