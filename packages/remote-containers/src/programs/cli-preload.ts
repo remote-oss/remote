@@ -26,7 +26,7 @@ import path from 'node:path';
 import {NODE_GROUP_SYSTEM} from 'lib-host';
 import {parentEnded, processRuns} from '../cli/parent-watch.ts';
 import {readHangupAsSuccess} from '../cli/pty-hangup.ts';
-import {movedCwdLine, movedSpawn} from './spawn-cwd.ts';
+import {movedCwdLine, movedSpawn} from '../cli/spawn-cwd.ts';
 
 /** The marker line's name (ADR-0010 rule 1: a new family starts with `remote-oss-`). */
 const MARKER = 'remote-oss-cli-preload';

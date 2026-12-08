@@ -11,7 +11,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildSync} from 'esbuild';
-import {movedCwdOf} from '../../src/programs/spawn-cwd.ts';
+import {movedCwdOf} from '../../src/cli/spawn-cwd.ts';
 
 /** A folder that holds the bundled preload, and the fake `node-pty` copies the rows ask for; removed after. */
 interface Scene {
