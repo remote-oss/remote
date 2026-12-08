@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {runInNewContext} from 'node:vm';
 import {
   DIALOG_READING_EXPRESSION,
+  missingDockerReading,
   readingOf,
   recoveryButtons,
   recoveryDialog,
@@ -214,6 +215,41 @@ describe('the dialog the window shows, read at one instant (card #3600)', () => 
           kind: undefined,
         },
         {message: 'm', details: '', buttons: [], primary: '', kind: 'warning'},
+      ],
+    );
+  });
+});
+
+describe('the missing-Docker dialog of a local window (card #4902)', () => {
+  it('F-0201 BR-11: on Windows the info offer of Docker in WSL, and elsewhere 7.E1 naming the value unless it is docker', () => {
+    deepStrictEqual(
+      [
+        missingDockerReading('dk', 'win32'),
+        missingDockerReading('dk', 'linux'),
+        missingDockerReading('docker', 'darwin'),
+      ],
+      [
+        {
+          message: 'Dev Containers require Docker to run.',
+          details: 'Do you want to install Docker in WSL?',
+          buttons: ['Install', 'Cancel'],
+          primary: 'Install',
+          kind: 'info',
+        },
+        {
+          message: 'Docker version 17.12.0 or later required.',
+          details: "Command not found: 'dk'. Check the license for details.",
+          buttons: ['License', 'Cancel', 'Install'],
+          primary: 'Install',
+          kind: 'error',
+        },
+        {
+          message: 'Docker version 17.12.0 or later required.',
+          details: 'Check the license for details.',
+          buttons: ['License', 'Cancel', 'Install'],
+          primary: 'Install',
+          kind: 'error',
+        },
       ],
     );
   });

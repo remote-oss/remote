@@ -46,6 +46,7 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
+  missingDockerReading,
   recoveryDialog,
   type DialogReading,
   recoveryButtons,
@@ -890,9 +891,9 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         }),
         {
           dialog: [
-            'Docker version 17.12.0 or later required.',
-            `Command not found: '${missing}'. Check the license for details.`,
-            ['License', 'Cancel', 'Install'],
+            missingDockerReading(missing).message,
+            missingDockerReading(missing).details,
+            missingDockerReading(missing).buttons,
           ],
           remoteName: null,
           containers: [kept],

@@ -1537,6 +1537,14 @@ export async function activate(
                 ...items,
               ),
             ),
+          showModal: async (icon, message, detail, buttons) =>
+            (
+              await (
+                icon === 'info'
+                  ? vscode.window.showInformationMessage
+                  : vscode.window.showErrorMessage
+              )(...modalArguments(message, detail), ...buttons)
+            )?.title,
           openExternal: address =>
             Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
           revealLog: () => {
@@ -1554,7 +1562,7 @@ export async function activate(
         logger,
         searchPath: () => process.env.PATH ?? '',
         remote: {
-          hasRemote: () => vscode.env.remoteName !== undefined,
+          remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>
             (
               await vscode.window.showErrorMessage(
@@ -2333,6 +2341,7 @@ export async function activate(
                 {
                   ...over.preflight,
                   dialogs: {
+                    ...over.preflight.dialogs,
                     ...dialogs,
                     openExternal: address =>
                       Promise.resolve(
@@ -4688,8 +4697,6 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
-      platform: process.platform,
-      environment: process.env,
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
