@@ -153,6 +153,29 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
     ]);
   });
 
+  it('F-0902 AC-33 (c165-started-part): started says whether the container is started: a Start that works is true, one that fails is false and is shown as S170, and no row is false and does nothing', async () => {
+    const works = sceneOf(quiet);
+    const fails = sceneOf(() => finished(125));
+    deepStrictEqual(
+      [
+        await works.actions.started(EXITED),
+        works.scene.events,
+        await fails.actions.started(EXITED),
+        fails.scene.errors,
+        await works.actions.started('target'),
+        works.scene.events,
+      ],
+      [
+        true,
+        ['start target'],
+        false,
+        ['Error starting container: Command failed: docker start target'],
+        false,
+        ['start target'],
+      ],
+    );
+  });
+
   it('F-0902 AC-3: Stop shows only a detail naming the row’s label, with the Stop Container button, and Cancel stops nothing', async () => {
     const {scene, actions} = sceneOf(quiet, {confirmed: false});
     await actions.stop(rowWith(RUNNING.viewItem, 'alpine:latest'));
@@ -230,6 +253,42 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
         each => each.startsWith('rm') || each.startsWith('stop'),
       ),
       ['stop target', 'rm target'],
+    );
+  });
+
+  it('F-0902 15 (c3763-paused-remove): a confirmed Remove of a paused container runs rm alone, without a stop, which would unpause it', async () => {
+    const {scene, actions} = sceneOf(quiet);
+    await actions.remove(
+      rowWith('container other paused stop remove details inspect log'),
+    );
+    deepStrictEqual(
+      scene.events.filter(
+        each => each.startsWith('rm') || each.startsWith('stop'),
+      ),
+      ['rm target'],
+    );
+  });
+
+  it('F-0902 15 (c3763-paused-refused): a Remove of a paused container that the engine refuses is the error S168 naming rm, with no stop, and the view is read again', async () => {
+    const {scene, actions} = sceneOf(argv =>
+      argv[0] === 'rm' ? finished(1) : finished(0),
+    );
+    await actions.remove(
+      rowWith('container other paused stop remove details inspect log'),
+    );
+    deepStrictEqual(
+      scene.events.filter(
+        each =>
+          each.startsWith('stop') ||
+          each.startsWith('rm') ||
+          each.startsWith('error') ||
+          each === 'refresh',
+      ),
+      [
+        'rm target',
+        'error: Error removing container: Command failed: docker rm target',
+        'refresh',
+      ],
     );
   });
 

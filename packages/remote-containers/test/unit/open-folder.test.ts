@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   devContainerPayloadOf,
   devContainerTargetOf,
@@ -298,7 +299,7 @@ describe('Open Folder in Container', () => {
     );
   });
 
-  it('F-0403 AC-23: a written configuration is read and the window reloads on it, with no notice shown, and no trust asked first (ruling 2)', async () => {
+  it('F-0403 AC-10, AC-17: a written configuration is read and the window reloads on it, with no notice shown, and no trust asked first (ruling 2)', async () => {
     const state = setup();
     state.existing = [];
     state.wizard = WRITTEN_IN_FOLDER;
@@ -316,7 +317,11 @@ describe('Open Folder in Container', () => {
   });
 
   it('F-0403 AC-4: a configuration written to the store of user data is the one the window reloads on: the container’s configuration is that file, and the folder stays the opened one', async () => {
-    const stored = '/store/configs/p/.devcontainer/devcontainer.json';
+    const stored = path.join(
+      '/store/configs/p',
+      '.devcontainer',
+      'devcontainer.json',
+    );
     const state = setup();
     state.existing = [];
     state.wizard = {

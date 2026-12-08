@@ -28,8 +28,18 @@ import {
   statusItem,
   type ShownDialog,
   waitForDialog,
+  waitForDialogReading,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import type {DialogReading} from '../windows/dialog-reading.ts';
+import {
+  containerLabel,
+  coreButtons,
+  engineSuffix,
+  labelNote,
+  recordedFolderOf,
+} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -112,10 +122,10 @@ async function disconnected(
   containerName: string,
 ): Promise<void> {
   await waitFor(
-    `window ${name} to read Disconnected from Dev Container: ${containerName}`,
+    `window ${name} to read Disconnected from Dev Container: ${containerName} (${labelNote(containerName)})`,
     async () =>
       (await statusItem(name, 'status.host')).text ===
-      `Disconnected from Dev Container: ${containerName}`,
+      `Disconnected from ${containerLabel(containerName)}`,
     60_000,
   );
 }
@@ -123,70 +133,53 @@ async function disconnected(
 describe('F-0409 the container of a folder: stops, removals, failures and workspaces (card containers-52)', function () {
   this.timeout(900_000);
 
-  it('F-0409 AC-9 (r9): a container stopped outside the editor leaves the window disconnected under its name, and reloading the window connects it to the same container, restarted', async () => {
-    const folder = devContainerFolder('c52-stopped', {name: 'Stopped One'});
-    try {
-      const name = await reopened(folder);
-      const containerId = await containerOf(folder);
-      await settled(name);
-      await docker('stop', containerId);
-      await disconnected(name, 'Stopped One');
-      const title = await windowTitle(name);
-      await reloadWindow(name);
-      await connectedToContainer(name, DIALOG_MILLISECONDS);
-      deepStrictEqual(
-        [
-          title,
-          await devContainersOf(folder),
-          await docker('inspect', '-f', '{{.State.Status}}', containerId),
-        ],
-        [
-          '[c52-stopped [Dev Container: Stopped One]]',
-          [containerId],
-          'running',
-        ],
-      );
-      await closeWindow(name);
-    } finally {
-      await removeContainers(folder);
-    }
-  });
-
-  /** Opens a window on a new folder, removes its container from outside, and gives the dialog that follows. */
-  async function removedFromOutside(label: string): Promise<{
+  /** Opens a window on a new folder, removes or stops its container from outside, and gives the dialog that follows. */
+  async function goneFromOutside(
+    label: string,
+    configuration: string,
+    removal: 'remove' | 'stop',
+  ): Promise<{
     folder: string;
     name: string;
     containerId: string;
-    saying: {message: string; details: string; buttons: string[]};
+    saying: DialogReading;
     withinFiveSeconds: boolean;
   }> {
-    const folder = devContainerFolder(label, {name: 'Removed One'});
+    const folder = devContainerFolder(label, {name: configuration});
     const name = await reopened(folder);
     const containerId = await containerOf(folder);
     await settled(name);
     // Core draws no dialog for a permanent failure in about the first seconds after the connect.
     await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
+    await (removal === 'remove'
+      ? docker('rm', '-f', containerId)
+      : docker('stop', containerId));
     const began = Date.now();
-    await docker('rm', '-f', containerId);
-    const dialog = await waitForDialog(name, 30_000);
+    const dialog = await waitForDialogReading(name, 30_000);
     return {
       folder,
       name,
       containerId,
-      saying: sayingOf(dialog),
+      saying: dialog,
       withinFiveSeconds: (Date.now() - began) / 1000 < 5,
     };
   }
 
-  /** What core's dialog for a connection that cannot be restored says, with its buttons in order. */
-  const CANNOT_RECONNECT = {
+  /** What core's dialog for a connection that cannot be restored shows: its error icon, its buttons in order, the primary one. */
+  const CANNOT_RECONNECT: DialogReading = {
     message: '',
     details: 'Cannot reconnect. Please reload the window.',
-    buttons: ['Cancel', 'Reload Window'],
+    buttons: coreButtons(['Cancel', 'Reload Window']),
+    primary: 'Reload Window',
+    kind: 'error',
   };
 
   it('F-0409 AC-12 (r12): a container removed outside the editor gives core’s Cannot reconnect dialog within a few seconds, and Reload Window creates a new container silently', async () => {
-    const removed = await removedFromOutside('c52-removed');
+    const removed = await goneFromOutside(
+      'c52-removed',
+      'Removed One',
+      'remove',
+    );
     try {
       await answerDialog(removed.name, 'Reload Window');
       await connectedToContainer(removed.name, DIALOG_MILLISECONDS);
@@ -208,25 +201,97 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
   });
 
   it('F-0409 AC-12 (r12-cancel): Cancel on that dialog leaves the window disconnected under its name and the container removed', async () => {
-    const removed = await removedFromOutside('c52-removed-cancel');
+    const removed = await goneFromOutside(
+      'c52-removed-cancel',
+      'Removed One',
+      'remove',
+    );
     try {
       await answerDialog(removed.name, 'Cancel');
       await disconnected(removed.name, 'Removed One');
       deepStrictEqual(
         [
           removed.saying,
-          await windowTitle(removed.name),
+          withoutAdministratorMark(await windowTitle(removed.name)),
           await devContainersOf(removed.folder),
         ],
         [
           CANNOT_RECONNECT,
-          '[c52-removed-cancel [Dev Container: Removed One]]',
+          `[c52-removed-cancel [Dev Container: Removed One${engineSuffix()}]]`,
           [],
         ],
       );
       await closeWindow(removed.name);
     } finally {
       await removeContainers(removed.folder);
+    }
+  });
+
+  it('F-0409 AC-9 (r9): a container stopped outside the editor gives core’s Cannot reconnect dialog, and Reload Window connects the window to the same container, restarted, with no message', async () => {
+    const stopped = await goneFromOutside('c52-stopped', 'Stopped One', 'stop');
+    try {
+      await answerDialog(stopped.name, 'Reload Window');
+      await connectedToContainer(stopped.name, DIALOG_MILLISECONDS);
+      deepStrictEqual(
+        [
+          stopped.saying,
+          stopped.withinFiveSeconds,
+          await devContainersOf(stopped.folder),
+          await docker(
+            'inspect',
+            '-f',
+            '{{.State.Status}}',
+            stopped.containerId,
+          ),
+          await dialogOf(stopped.name),
+          await notifications(stopped.name),
+        ],
+        [
+          CANNOT_RECONNECT,
+          true,
+          [stopped.containerId],
+          'running',
+          undefined,
+          [],
+        ],
+      );
+      await closeWindow(stopped.name);
+    } finally {
+      await removeContainers(stopped.folder);
+    }
+  });
+
+  it('F-0409 AC-9 (r9-cancel): Cancel on that dialog leaves the window disconnected under its name and the container stopped', async () => {
+    const stopped = await goneFromOutside(
+      'c52-stopped-cancel',
+      'Stopped One',
+      'stop',
+    );
+    try {
+      await answerDialog(stopped.name, 'Cancel');
+      await disconnected(stopped.name, 'Stopped One');
+      deepStrictEqual(
+        [
+          stopped.saying,
+          withoutAdministratorMark(await windowTitle(stopped.name)),
+          await devContainersOf(stopped.folder),
+          await docker(
+            'inspect',
+            '-f',
+            '{{.State.Status}}',
+            stopped.containerId,
+          ),
+        ],
+        [
+          CANNOT_RECONNECT,
+          `[c52-stopped-cancel [Dev Container: Stopped One${engineSuffix()}]]`,
+          [stopped.containerId],
+          'exited',
+        ],
+      );
+      await closeWindow(stopped.name);
+    } finally {
+      await removeContainers(stopped.folder);
     }
   });
 
@@ -284,7 +349,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
             saying: {message: '', details: S034, buttons: RECOVERY_BUTTONS},
             soon: true,
             indicator: 'Opening Remote...',
-            title: '[c52-config-gone [Dev Container: Config Gone]]',
+            title: `[c52-config-gone [Dev Container: Config Gone${engineSuffix()}]]`,
             started: true,
           },
           {message: '', details: S034, buttons: RECOVERY_BUTTONS},
@@ -302,6 +367,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
   it('F-0409 AC-43 (r43): Edit devcontainer.json Locally on that dialog reopens the folder locally with an editor for the missing file, creates no file and leaves the container running', async () => {
     const folder = devContainerFolder('c52-config-gone-edit', {
       name: 'Config Gone Edit',
+      shutdownAction: 'none',
     });
     const configuration = path.join(
       folder,
@@ -357,7 +423,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
   });
 
   it('F-0409 AC-40, AC-46 (r40): a matching container whose main process exits at once, exited or restarting, is the one chosen again, with the generic dialog and no replacement', async () => {
-    const seen: Array<[string, number, string[]]> = [];
+    const seen: Array<Record<string, unknown>> = [];
     for (const [folderName, extra, expectedState] of [
       ['c52-exits-at-once', {}, 'exited'],
       [
@@ -402,21 +468,37 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
           60_000,
         );
         const again = await waitForDialog(name, DIALOG_MILLISECONDS);
-        seen.push([
+        seen.push({
           folderName,
-          sayingOf(again).details === sayingOf(first).details ? 1 : 0,
-          await devContainersOf(folder).then(each =>
+          shown: [sayingOf(first), sayingOf(again)],
+          containers: await devContainersOf(folder).then(each =>
             each.map(each2 => (each2 === containerId ? 'same' : 'new')),
           ),
-        ]);
+          // A restarting container is exited and running by turns; one that exits at once stays exited.
+          stayed:
+            expectedState === 'exited'
+              ? await docker('inspect', '-f', '{{.State.Status}}', containerId)
+              : 'restarting-policy',
+        });
         await closeWindow(name);
       } finally {
         await removeContainers(folder);
       }
     }
+    const shown = {message: '', details: S034, buttons: RECOVERY_BUTTONS};
     deepStrictEqual(seen, [
-      ['c52-exits-at-once', 1, ['same']],
-      ['c52-restarting', 1, ['same']],
+      {
+        folderName: 'c52-exits-at-once',
+        shown: [shown, shown],
+        containers: ['same'],
+        stayed: 'exited',
+      },
+      {
+        folderName: 'c52-restarting',
+        shown: [shown, shown],
+        containers: ['same'],
+        stayed: 'restarting-policy',
+      },
     ]);
   });
 
@@ -446,7 +528,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
           await devContainersOf(folder),
           await docker('inspect', '-f', '{{.State.Status}}', containerId),
         ],
-        [folder, [containerId], 'running'],
+        [recordedFolderOf(folder), [containerId], 'running'],
       );
       await closeWindow(second);
     } finally {
@@ -460,7 +542,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
       const first = await openFolderWindow(folder);
       await reopenInContainer(first);
       const second = await openFolderWindow(folder);
-      const titleBefore = await windowTitle(second);
+      const titleBefore = withoutAdministratorMark(await windowTitle(second));
       const mark = containersLog().length;
       await startInWindow(second, 'remote-containers.reopenInContainer');
       await waitFor(
@@ -479,7 +561,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
           names: [first, second],
           secondRemote: (await windowState(second)).remoteName,
           titleBefore,
-          titleAfter: await windowTitle(second),
+          titleAfter: withoutAdministratorMark(await windowTitle(second)),
           dialog: await dialogOf(second),
           notifications: await notifications(second),
           firstRemote: (await windowState(first)).remoteName,

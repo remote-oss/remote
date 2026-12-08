@@ -46,7 +46,7 @@ export interface ConnectorDependencies {
   /** The options of one connect, except its cancellation and its phase listener, which the connector supplies. */
   options: Omit<
     ConnectOptions,
-    'cancellation' | 'onPhase' | 'onHostReported' | 'onPlanned'
+    'cancellation' | 'onPhase' | 'onHostReported' | 'onWindowPortOpen'
   >;
   /** Reveals the connection's log: what the progress's details link shows. */
   revealLog(): void;
@@ -84,8 +84,9 @@ class Listeners<Event> {
 }
 
 /**
- * The stage the window is shown for a pipeline phase. The details link goes with `initializing` and, in terminal
- * mode, with `settingUpTunnel`, whatever the order of the stages; no other stage carries it.
+ * The stage the window is shown for a pipeline phase. The details link goes with `initializing`, with
+ * `waitingForHostLock` and, in terminal mode, with `settingUpTunnel`, whatever the order of the stages; no other stage
+ * carries it.
  */
 function phaseOf(
   event: Exclude<PhaseEvent, {kind: 'promptShown'}>,
@@ -93,6 +94,9 @@ function phaseOf(
 ): ConnectPhase {
   if (event.kind === 'serverDownloadPercent') {
     return {name: event.kind, percent: event.percent};
+  }
+  if (event.kind === 'waitingForHostLock') {
+    return {name: event.kind, retry: event.retry, details: true};
   }
   const details =
     event.kind === 'initializing' ||
@@ -112,6 +116,7 @@ function promptedStage(stage: ConnectPhase): ConnectPhase {
   return {
     name: stage.name,
     ...(stage.percent === undefined ? {} : {percent: stage.percent}),
+    ...(stage.retry === undefined ? {} : {retry: stage.retry}),
     ...(stage.details === true ? {details: true as const} : {}),
   };
 }
@@ -166,6 +171,8 @@ export interface SshConnector extends Connector {
    * holds none or its transport was lost.
    */
   heldHost(): {target: SshTarget; terminalMode: boolean} | undefined;
+  /** Whether a connect is in progress: from its start until it ends, in any way. */
+  connecting(): boolean;
   /**
    * Calls `listener` with the connect's target each time a connect's host reported its platform; gives back what
    * removes it.
@@ -181,9 +188,14 @@ function isConnection(result: Connection | Failed): result is Connection {
 function progressLine(
   event: Exclude<PhaseEvent, {kind: 'promptShown'}>,
 ): string {
-  return event.kind === 'serverDownloadPercent'
-    ? `Downloading VS Code Server: ${String(event.percent)}%`
-    : `Progress: ${event.kind}`;
+  switch (event.kind) {
+    case 'serverDownloadPercent':
+      return `Downloading VS Code Server: ${String(event.percent)}%`;
+    case 'waitingForHostLock':
+      return `Progress: ${event.kind} retry ${String(event.retry)}`;
+    default:
+      return `Progress: ${event.kind}`;
+  }
 }
 
 /** How the log says what cancelled a connect. */
@@ -322,8 +334,9 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
         told = phaseOf(event, terminalMode);
         phases.tell(told);
       }
-      // The label is told once: with the CLI path when the plan says so, before the server is ready; in the other flows
-      // only when the resolve has ended, whichever way, never for a cancel, so that the title and the indicator change in order.
+      // The label is told once, when the resolve has completed: on the CLI path once the window's port to the host's
+      // program is open, before the server is served; in the other flows when the connect succeeds. A failed or
+      // cancelled resolve tells none, so the editor keeps no host label for it.
       let labelHeld = false;
       function tellLabel(): void {
         if (!labelHeld) {
@@ -345,11 +358,7 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
           onHostReported: () => {
             labelHeld = true;
           },
-          onPlanned: kind => {
-            if (kind === 'cli') {
-              tellLabel();
-            }
-          },
+          onWindowPortOpen: tellLabel,
         });
       } catch (caught) {
         dependencies.resolveEnded?.(
@@ -371,10 +380,7 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
         result.release();
         return refusal(input, {kind: 'cancelled'});
       }
-      if (
-        !controller.signal.aborted &&
-        !('kind' in result && result.kind === 'cancelled')
-      ) {
+      if ('release' in result) {
         tellLabel();
       }
       return result;
@@ -479,6 +485,9 @@ export function connectorOf(dependencies: ConnectorDependencies): SshConnector {
       return held === undefined || held.lost || held.connection.serverPort === 0
         ? 'none'
         : held.connection.serverPort;
+    },
+    connecting() {
+      return running !== undefined;
     },
     heldHost() {
       return held === undefined || held.lost

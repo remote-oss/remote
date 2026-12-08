@@ -1,6 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {
+  type Contributions,
+  type InventoryFixture,
+  inventoryFidelity,
+} from '../../../../tools/inventory-compare.ts';
 
 /** A contribution entry that may carry a `when` clause. */
 interface Gated {
@@ -49,6 +54,13 @@ function gatedEntries(): Gated[] {
     ...Object.values(views).flat(),
     ...keybindings,
   ];
+}
+
+/** The `when` clause of a command's entry in the remote indicator's menu. */
+function entry(command: string): string | undefined {
+  return MANIFEST.contributes.menus['statusBar/remoteIndicator']?.find(
+    each => each.command === command,
+  )?.when;
 }
 
 /** The text a `%key%` reference reads in English. */
@@ -159,7 +171,93 @@ describe('the WSL manifest (wsl.package)', () => {
     );
   });
 
+  it('F-6101 AC-13, F-6202 AC-18: on a machine without WSL the remote indicator offers Connect to WSL, which a Windows desktop shows, and not the commands that need a distro, which need the WSL feature', () => {
+    deepStrictEqual(
+      [
+        entry('remote-wsl.connect'),
+        entry('remote-wsl.connectUsingDistro'),
+        entry('remote-wsl.connectUsingDistroInNewWindow'),
+      ],
+      [
+        '(((isWindows && !isWeb) || wslFeatureInstalled) && !wsl.openInNewWindow) && !wsl.standingDown',
+        '((wslFeatureInstalled || wslFeatureInstalled) && !wsl.openInNewWindow) && !wsl.standingDown',
+        '(wslFeatureInstalled && wsl.openInNewWindow) && !wsl.standingDown',
+      ],
+    );
+  });
+
   it('declares no view-welcome content yet', () => {
     deepStrictEqual(MANIFEST.contributes.viewsWelcome, undefined);
+  });
+
+  it('inventory fidelity (F-7901 C-1): every setting, command, menu and remoteHelp matches the inventory, but for the palette clauses of the entries that are never shown', () => {
+    const inventory = JSON.parse(
+      readFileSync(
+        path.join(ROOT, 'test', 'fixtures', 'identity-inventory.json'),
+        'utf8',
+      ),
+    ) as InventoryFixture;
+    // The reference's clause `(false) && !<gated key>` of a hidden palette entry is `false` here: nothing it is joined
+    // with can make it true, so it carries no stand-down term. Every other clause is the inventory's, byte for byte.
+    function writtenHere(menu: {
+      menu: string;
+      command: string;
+      when: string;
+    }): string {
+      return menu.menu === 'commandPalette' &&
+        menu.when === '(false) && !wsl.standingDown'
+        ? 'false'
+        : menu.when;
+    }
+    const differing = inventory.menus.filter(
+      menu => writtenHere(menu) !== menu.when,
+    );
+    const {actual, expected} = inventoryFidelity({
+      contributes: MANIFEST.contributes as unknown as Contributions,
+      strings: ENGLISH_TEXTS,
+      inventory: {
+        ...inventory,
+        menus: inventory.menus.map(menu => ({
+          ...menu,
+          when: writtenHere(menu),
+        })),
+      },
+    });
+    // The reference gives the two deprecated connection-method settings an empty description. An empty text cannot be a
+    // string-table entry, so each is the literal empty string here and its description is not a key.
+    const emptyDescriptions = [
+      'remote.WSL1.connectionMethod',
+      'remote.WSL2.connectionMethod',
+    ];
+    const settingsExpected = (
+      expected as {
+        settings: Array<{key: string; formIsKey: boolean; nlsValue: unknown}>;
+      }
+    ).settings;
+    for (const setting of settingsExpected) {
+      if (emptyDescriptions.includes(setting.key)) {
+        setting.formIsKey = false;
+        setting.nlsValue = null;
+      }
+    }
+    deepStrictEqual(
+      [actual, differing.map(menu => menu.command).sort()],
+      [
+        expected,
+        [
+          'remote-wsl.explorer.addDistro',
+          'remote-wsl.explorer.connectInCurrentWindow',
+          'remote-wsl.explorer.connectInNewWindow',
+          'remote-wsl.explorer.deleteDistro',
+          'remote-wsl.explorer.openDistroInCurrentWindow',
+          'remote-wsl.explorer.openDistroInNewWindow',
+          'remote-wsl.explorer.refresh',
+          'remote-wsl.explorer.removeFolder',
+          'remote-wsl.explorer.setDefaultDistro',
+          'remote-wsl.getStarted',
+          'remote-wsl.reopenFromRecommendation',
+        ],
+      ],
+    );
   });
 });

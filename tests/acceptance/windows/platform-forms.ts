@@ -195,6 +195,21 @@ export function engineMountSourceOf(
 }
 
 /**
+ * The `-v` argument that mounts `folder` into a second engine's container at the path the engine reads it by (card
+ * #4509): the engine's form of the folder on both sides. The fixtures' docker goes through the engine stand-in, which
+ * rewrites a `C:\\…` source to its `/mnt/c/…` path but not the target, so the daemon refused the target
+ * (`invalid mode: \\Users\\…`); with the form on both sides the stand-in has nothing left to rewrite.
+ */
+export function sharedBindOf(
+  folder: string,
+  platform: string = process.platform,
+  longPathOf: (source: string) => string = longPath,
+): string {
+  const path = engineMountSourceOf(folder, platform, longPathOf);
+  return `${path}:${path}`;
+}
+
+/**
  * How many characters of a remote label the status bar shows before it cuts the label with an ellipsis. Observed, not
  * documented: 40 characters, read off the indicators of the Windows job (`Dev Container: c43-stop @ tcp://127.0.0.…` and
  * `Dev Container: c43-restart @ tcp://127.0…`), so a row that compares a label says the label before the cut on a mismatch
@@ -227,6 +242,20 @@ export function labelNote(
   platform: string = process.platform,
 ): string {
   return `the label of ${name} before the status bar's cut is "Dev Container: ${name}${engineSuffix(address ?? process.env.DOCKER_HOST, platform)}", which is shown cut to its first ${String(SHOWN_LABEL_LENGTH)} characters and an ellipsis`;
+}
+
+/**
+ * A local folder as the label `devcontainer.local_folder` of its container records it: on Windows the drive letter in
+ * lower case, the rest as written (observed on the Windows job, `c:\Users\RUNNER~1\…` for the folder `C:\Users\RUNNER~1\…`),
+ * and the folder as it is elsewhere.
+ */
+export function recordedFolderOf(
+  folder: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? folder.replace(/^[A-Za-z]:/u, drive => drive.toLowerCase())
+    : folder;
 }
 
 /**
@@ -268,5 +297,28 @@ export function recentPlaceholder(platform: string = process.platform): string {
  * so elsewhere the account keeps the ids the image gave it and no `-uid` image is made.
  */
 export function userIdSyncs(platform: string = process.platform): boolean {
+  return platform === 'linux';
+}
+
+/**
+ * Whether node can spawn a program that is a script with no extension and a `#!/bin/sh` first line, as a row's
+ * `dev.containers.dockerPath` names: on win32 `spawn` and `execFile` answer ENOENT for it, so a row that needs one
+ * skips there (a `.cmd` would fail with EINVAL in current node, so only an executable would do).
+ */
+export function extensionlessScriptSpawns(
+  platform: string = process.platform,
+): boolean {
+  return platform !== 'win32';
+}
+
+/**
+ * Whether the dev container CLI reads an image's details from the registry without pulling it: it looks for the
+ * manifest of the host's own platform, which a Linux image's index holds only on a Linux host. On a darwin or
+ * win32 host the lookup finds no manifest of the host's platform, so the CLI pulls the image during the
+ * configuration read (F-0206 AC-37 / F-0408 AC-15 platform notes).
+ */
+export function cliReadsImageWithoutPull(
+  platform: string = process.platform,
+): boolean {
   return platform === 'linux';
 }

@@ -2,10 +2,14 @@
  * @fileoverview acceptance-parts: the parts of a VSCodium run from the measured minutes.
  */
 
-import {deepStrictEqual} from 'node:assert';
-import {readFileSync} from 'node:fs';
+import {deepStrictEqual, throws} from 'node:assert';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
+  driftOf,
   heldTogether,
   limitOf,
   PARTS_TABLE,
@@ -17,10 +21,11 @@ import {
   platformTargetOf,
   refreshedTable,
   suiteFilesIn,
-  UNMEASURED_FILE_MINUTES,
+  tableProblemsOf,
   UNMEASURED_LAUNCH_MINUTES,
 } from './acceptance-parts.ts';
 import {chosenLaunches} from './acceptance.ts';
+import {drifted} from './acceptance-weights.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
 /** A table of each kind: runner launches, a plain launch with files, a containers launch, and a genuine one. */
@@ -47,7 +52,7 @@ function suiteFiles(suite: string): string[] {
 
 /**
  * The table's entries that no run can match: a label no launch has, or a file that its plain launch does not run. A
- * split or a rename leaves one behind, its minutes then count for nothing, and the new files count as unmeasured. It
+ * split or a rename leaves one behind, its minutes then count for nothing, and the new files have none (#4406). It
  * is a row's helper, not the tool's, so that a change to it reaches no launch.
  */
 function staleEntriesOf(
@@ -76,7 +81,7 @@ describe('acceptance-parts (card tooling-159)', () => {
     deepStrictEqual([0, 9, 10, 14.2, 49.2].map(limitOf), [30, 30, 30, 39, 109]);
   });
 
-  it('tooling-159: a launch over the target runs as its files in their order, cut at the target, an unmeasured file counted at its default; the entries are cut into parts in the table order, group by group, and genuine is left out', () => {
+  it('tooling-159: a launch over the target runs as its files in their order, cut at the target; the entries are cut into parts in the table order, group by group, and genuine is left out', () => {
     const table: PartsTable = {
       targetMinutes: 15,
       minutes: {
@@ -86,6 +91,7 @@ describe('acceptance-parts (card tooling-159)', () => {
           'l2.test.ts': 10,
           'l3.test.ts': 5,
           'l4.test.ts': 4,
+          'new.test.ts': 3,
         },
         boxes: 20,
         genuine: 3,
@@ -106,7 +112,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       {
         name: 'ssh 4/4',
         launches: 'long:l4.test.ts+new.test.ts',
-        minutes: limitOf(4 + UNMEASURED_FILE_MINUTES),
+        minutes: limitOf(4 + 3),
       },
       {name: 'containers 1/1', launches: 'boxes', minutes: limitOf(20)},
     ]);
@@ -117,7 +123,13 @@ describe('acceptance-parts (card tooling-159)', () => {
       targetMinutes: 15,
       minutes: {
         local: {'one.test.ts': 2, 'two.test.ts': 3},
-        long: {'l1.test.ts': 2},
+        long: {
+          'l1.test.ts': 2,
+          'l2.test.ts': 1,
+          'l3.test.ts': 1,
+          'l4.test.ts': 1,
+          'new.test.ts': 1,
+        },
         boxes: {'b1.test.ts': 1, 'b2.test.ts': 1},
       },
     };
@@ -130,7 +142,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       {
         name: 'ssh 2/2',
         launches: 'long',
-        minutes: limitOf(2 + 4 * UNMEASURED_FILE_MINUTES),
+        minutes: limitOf(6),
       },
       {name: 'containers 1/1', launches: 'boxes', minutes: 30},
     ]);
@@ -278,6 +290,166 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
+  it('#4406: the table lacks a test file of a launch measured by file with no minutes, a bound on a file with no minutes and a bound with no reason; a launch measured whole, a runner launch and a bounded file with minutes are whole', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        local: {'one.test.ts': 2},
+        long: {'l1.test.ts': 12, 'l2.test.ts': 10, 'l4.test.ts': 4},
+        boxes: 20,
+      },
+      bounds: {
+        long: {'l1.test.ts': 'a new file: no run has measured it yet'},
+        boxes: {'b1.test.ts': 'measured whole'},
+        local: {'one.test.ts': ' '},
+      },
+    };
+    deepStrictEqual(tableProblemsOf(LAUNCHES, table, suiteFiles), [
+      'tests/acceptance/long/l3.test.ts has no minutes under minutes.long in tools/acceptance-parts.json: give it its measured minutes, or an upper bound with its reason under bounds.long',
+      'tests/acceptance/long/new.test.ts has no minutes under minutes.long in tools/acceptance-parts.json: give it its measured minutes, or an upper bound with its reason under bounds.long',
+      'bounds.boxes names b1.test.ts, which has no minutes to bound',
+      'bounds.local gives one.test.ts no reason',
+    ]);
+  });
+
+  it('#4406: the parts refuse a launch measured by file one of whose files has no minutes, and name it', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {long: {'l1.test.ts': 12}},
+    };
+    throws(() => partsOfTable(LAUNCHES, table, suiteFiles), {
+      message:
+        'tests/acceptance/long/l2.test.ts has no minutes under minutes.long in tools/acceptance-parts.json: give it its measured minutes, or an upper bound with its reason under bounds.long',
+    });
+  });
+
+  it('#4406: a refresh drops the bound of a file a log measures, and a launch left with no bound, and keeps the other bounds', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        long: {'l1.test.ts': 20, 'l2.test.ts': 20},
+        boxes: {'b1.test.ts': 9},
+      },
+      bounds: {
+        long: {
+          'l1.test.ts': 'not measured yet',
+          'l2.test.ts': 'not measured yet',
+        },
+        boxes: {'b1.test.ts': 'not measured yet'},
+      },
+    };
+    const runLog = [
+      '2026-11-05T02:00:00.000Z acceptance: launch long',
+      '2026-11-05T02:10:00.000Z acceptance: file long/l1.test.ts 90.0',
+      '2026-11-05T02:10:01.000Z acceptance: launch boxes',
+      '2026-11-05T02:10:30.000Z acceptance: file boxes/b1.test.ts 30.0',
+    ].join('\n');
+    deepStrictEqual(refreshedTable(table, [runLog]).bounds, {
+      long: {'l2.test.ts': 'not measured yet'},
+    });
+  });
+
+  it('#4406: drift is more than twice an entry and at least a minute more', () => {
+    deepStrictEqual(
+      [
+        drifted(0.3, 4.3),
+        drifted(2, 4),
+        drifted(2, 4.1),
+        drifted(0.1, 0.9),
+        drifted(0, 1),
+      ],
+      [true, false, true, false, true],
+    );
+  });
+
+  it('#4406: job logs name each file they measure as drift against its own minutes and each launch timed whole against its minutes in all; a file the table lacks, a label it lacks and a weight within its drift are not named', () => {
+    const table: PartsTable = {
+      targetMinutes: 15,
+      minutes: {
+        kept: 2,
+        local: 3,
+        long: {'l1.test.ts': 9, 'l2.test.ts': 0.3},
+        boxes: 5,
+      },
+    };
+    const runLog = [
+      '2026-11-05T01:00:00.000Z acceptance: launch local',
+      '2026-11-05T01:10:00.000Z acceptance: launch long',
+      '2026-11-05T01:20:00.000Z acceptance: file long/l1.test.ts 600.0',
+      '2026-11-05T01:20:00.000Z acceptance: file long/l2.test.ts 258.7',
+      '2026-11-05T01:20:00.000Z acceptance: file long/l4.test.ts 600.0',
+      '2026-11-05T01:21:00.000Z acceptance: launch boxes',
+      '2026-11-05T01:44:00.000Z acceptance: file boxes/b1.test.ts 600.0',
+      '2026-11-05T01:44:00.000Z acceptance: file boxes/b2.test.ts 780.0',
+      '2026-11-05T01:44:00.000Z acceptance: launch unknown',
+      '2026-11-05T01:54:00.000Z [ELIFECYCLE] Command failed with exit code 1.',
+    ].join('\n');
+    function line(where: string, stated: number, measured: number): string {
+      return `${where} in tools/acceptance-parts.json is ${String(stated)} minutes, and the logs measure ${String(measured)}, more than twice its entry: refresh it from the same logs (--refresh)`;
+    }
+    deepStrictEqual(driftOf(table, [runLog]), [
+      line('minutes.local', 3, 10),
+      line('minutes.long["l2.test.ts"]', 0.3, 4.3),
+      line('minutes.boxes', 5, 23),
+    ]);
+  });
+
+  it('#4406: with no job logs, nothing is drift', () => {
+    const table: PartsTable = {targetMinutes: 15, minutes: {local: 3}};
+    deepStrictEqual(driftOf(table, []), []);
+  });
+
+  it("#4406: --check with a job log that measures one of the repository's file entries at drift fails and names it", () => {
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    const [label, files] = Object.entries(table.minutes).find(
+      (entry): entry is [string, Record<string, number>] =>
+        typeof entry[1] === 'object',
+    ) ?? ['', {}];
+    const [file, minutes] = Object.entries(files)[0] ?? ['', 0];
+    const folder = mkdtempSync(path.join(tmpdir(), 'parts-drift-'));
+    try {
+      const logFile = path.join(folder, 'job.log');
+      writeFileSync(
+        logFile,
+        [
+          `2026-11-05T01:00:00.000Z acceptance: launch ${label}`,
+          `2026-11-05T01:30:00.000Z acceptance: file ${label}/${file} ${String((minutes * 2 + 2) * 60)}`,
+          '2026-11-05T01:30:01.000Z [ELIFECYCLE] Command failed with exit code 1.',
+        ].join('\n'),
+      );
+      const checkRun = spawnSync(
+        process.execPath,
+        [
+          path.join(REPOSITORY_ROOT, 'tools', 'acceptance-parts.ts'),
+          '--check',
+          logFile,
+        ],
+        {encoding: 'utf8'},
+      );
+      deepStrictEqual(
+        {
+          status: checkRun.status,
+          named: checkRun.stderr.includes(`minutes.${label}["${file}"]`),
+        },
+        {status: 1, named: true},
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it("#4406: the repository's table has minutes for every test file of each launch it measures by file, and each bound has minutes and a reason", () => {
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    deepStrictEqual(
+      tableProblemsOf(
+        launchesOf(REPOSITORY_ROOT),
+        table,
+        suiteFilesIn(REPOSITORY_ROOT),
+      ),
+      [],
+    );
+  });
+
   it("#2643: the repository's table keeps remote with reconnect, whose suite reads the server remote kept, and its parts hold the two in one part", () => {
     const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
     const pair = ['remote', 'reconnect'];
@@ -301,7 +473,7 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
-  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, windows-host, containers-wsl and containers-desktop, cli-path among them, each test file of a split launch exactly once, the same parts each time", () => {
+  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, wsl-absent, windows-host, ssh-win-bundled, mac-host, containers-wsl and containers-desktop, cli-path and cli-licence among them, each test file of a split launch exactly once, the same parts each time", () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
     const parts = partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT));
@@ -326,8 +498,12 @@ describe('acceptance-parts (card tooling-159)', () => {
       '@explorer',
       '@containers',
       'cli-path',
+      'cli-licence',
       '!wsl',
+      '!wsl-absent',
       '!windows-host',
+      '!ssh-win-bundled',
+      '!mac-host',
       '!containers-wsl',
       '!containers-desktop',
     ]);
@@ -346,7 +522,7 @@ describe('acceptance-parts (card tooling-159)', () => {
 const PLATFORM_GROUP_CHARACTERS = 64;
 
 describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
-  it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target, an unmeasured file counted at its default; every other group is one job as written, blanks and empty groups dropped', () => {
+  it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target; every other group is one job as written, blanks and empty groups dropped', () => {
     const table: PartsTable = {
       targetMinutes: 15,
       minutes: {
@@ -356,6 +532,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
           'l2.test.ts': 15,
           'l3.test.ts': 20,
           'l4.test.ts': 4,
+          'new.test.ts': 3,
         },
         boxes: {'b1.test.ts': 5, 'b2.test.ts': 5},
       },
@@ -398,6 +575,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
           'l2.test.ts': 15,
           'l3.test.ts': 20,
           'l4.test.ts': 4,
+          'new.test.ts': 3,
         },
       },
     };
@@ -467,7 +645,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
                   total +
                   ((typeof measured === 'object'
                     ? measured[file]
-                    : undefined) ?? UNMEASURED_FILE_MINUTES),
+                    : undefined) ?? Number.NaN),
                 0,
               ) <= target,
           ),

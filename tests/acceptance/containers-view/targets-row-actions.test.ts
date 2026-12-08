@@ -17,6 +17,7 @@ import {
 import {
   answerDialog,
   dialogDetailLines,
+  dialogHasMessageLine,
   dialogOf,
   centreNotifications,
   notifications,
@@ -166,16 +167,18 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     await viewed(base);
     await chosen(base, 'Stop Container');
     const asked = await shown('local');
+    const messageLine = await dialogHasMessageLine('local');
     await answerDialog('local', 'Cancel');
     await new Promise(resolve => setTimeout(resolve, 2_000));
     deepStrictEqual(
-      [asked, await stateOf(container)],
+      [{...asked, messageLine}, await stateOf(container)],
       [
         {
           message: '',
           details: `Stop ${base}?`,
           buttons: ['Cancel', 'Stop Container'],
           kind: 'warning',
+          messageLine: false,
         },
         'running',
       ],

@@ -8,9 +8,16 @@ import {
   listedSettings,
   localDownloadModeOf,
   redirectHostsOf,
+  terminalModeOf,
   termsSettingsOf,
+  tunnelSettingsOf,
   x11ForwardingOf,
 } from '../../src/pipeline/connect-settings.ts';
+
+/** The terms settings of a Linux client, which is what these rows read. */
+function termsOnLinux(host: Parameters<typeof termsSettingsOf>[0]) {
+  return termsSettingsOf(host, 'linux');
+}
 
 /** A setting host with the user values of `values`, by full setting id, and no default for any other. */
 function hostWith(values: Readonly<Record<string, unknown>>): SettingHost {
@@ -194,14 +201,14 @@ describe('the RemoteCommand switch of a connect (F-2107 BR-10)', () => {
   it('F-2107 BR-10: true, "true", "false" and 1 leave the switch on, and false, 0, "" and an absent value leave it off', () => {
     deepStrictEqual(
       [
-        termsSettingsOf(hostWith({[SETTING]: true})).enableRemoteCommand,
-        termsSettingsOf(hostWith({[SETTING]: 'true'})).enableRemoteCommand,
-        termsSettingsOf(hostWith({[SETTING]: 'false'})).enableRemoteCommand,
-        termsSettingsOf(hostWith({[SETTING]: 1})).enableRemoteCommand,
-        termsSettingsOf(hostWith({[SETTING]: false})).enableRemoteCommand,
-        termsSettingsOf(hostWith({[SETTING]: 0})).enableRemoteCommand,
-        termsSettingsOf(hostWith({[SETTING]: ''})).enableRemoteCommand,
-        termsSettingsOf(hostWith({})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: true})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: 'true'})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: 'false'})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: 1})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: false})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: 0})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: ''})).enableRemoteCommand,
+        termsOnLinux(hostWith({})).enableRemoteCommand,
       ],
       [true, true, true, true, false, false, false, false],
     );
@@ -210,8 +217,8 @@ describe('the RemoteCommand switch of a connect (F-2107 BR-10)', () => {
   it('F-2107 BR-10: any other non-empty string and any other non-zero number follow the rule, as "no" and 2 show', () => {
     deepStrictEqual(
       [
-        termsSettingsOf(hostWith({[SETTING]: 'no'})).enableRemoteCommand,
-        termsSettingsOf(hostWith({[SETTING]: 2})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: 'no'})).enableRemoteCommand,
+        termsOnLinux(hostWith({[SETTING]: 2})).enableRemoteCommand,
       ],
       [true, true],
     );
@@ -219,7 +226,7 @@ describe('the RemoteCommand switch of a connect (F-2107 BR-10)', () => {
 
   it('F-2107 BR-10: the other switches stay strict: useLocalServer gives false for "true"', () => {
     deepStrictEqual(
-      termsSettingsOf(hostWith({[USE_LOCAL]: 'true'})).useLocalServerSetting,
+      termsOnLinux(hostWith({[USE_LOCAL]: 'true'})).useLocalServerSetting,
       false,
     );
   });
@@ -256,6 +263,26 @@ describe('the effective exec server switch of a connect (F-2406 BR-2, card #2971
         hostWith({[MODE]: 'manual-bootstrap', [ALLOW]: false, [EXEC]: true}),
       ),
       true,
+    );
+  });
+
+  it('F-2103 AC-18, AC-30 (BR-2): the setting is used for its truthiness, so "no" and "false" give exec mode and "", 0, false and null do not (card #3180)', () => {
+    deepStrictEqual(
+      [true, 'no', 'false', 'yes', 1, false, 0, '', null].map(configured =>
+        effectiveUseExecServer(hostWith({[EXEC]: configured})),
+      ),
+      [true, true, true, true, true, false, false, false, false],
+    );
+  });
+
+  it('F-2103 AC-18, AC-30 (BR-2): with the manual bootstrap on, every value of the setting is false (card #3180)', () => {
+    deepStrictEqual(
+      [true, 'no', 'false', 'yes', 1, false, 0, '', null].map(configured =>
+        effectiveUseExecServer(
+          hostWith({[MODE]: 'manual-bootstrap', [EXEC]: configured}),
+        ),
+      ),
+      [false, false, false, false, false, false, false, false, false],
     );
   });
 
@@ -297,5 +324,32 @@ describe('the redirect hosts the user adds (card #3738)', () => {
       }),
     };
     deepStrictEqual(redirectHostsOf(host), undefined);
+  });
+
+  it('#3938: on a Windows client the shared connection is never used, whatever remote.SSH.useLocalServer says, and on Linux and macOS it follows the setting', () => {
+    const enabled = hostWith({'remote.SSH.useLocalServer': true});
+    const disabled = hostWith({'remote.SSH.useLocalServer': false});
+    deepStrictEqual(
+      [
+        tunnelSettingsOf(enabled, 'windows').useLocalServer,
+        tunnelSettingsOf(enabled, 'linux').useLocalServer,
+        tunnelSettingsOf(enabled, 'macOS').useLocalServer,
+        tunnelSettingsOf(disabled, 'linux').useLocalServer,
+        terminalModeOf(enabled, 'windows'),
+        terminalModeOf(enabled, 'linux'),
+      ],
+      [false, true, true, false, true, false],
+    );
+  });
+
+  it("#3938: the terms of a Windows client use no shared connection while the raw setting stays what the user enabled, for the host's remote command and the diagnostics", () => {
+    const terms = termsSettingsOf(
+      hostWith({'remote.SSH.useLocalServer': true}),
+      'windows',
+    );
+    deepStrictEqual(
+      [terms.useLocalServer, terms.useLocalServerSetting],
+      [false, true],
+    );
   });
 });

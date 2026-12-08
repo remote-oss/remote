@@ -5,9 +5,24 @@
 
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {waitFor} from '../windows/harness.ts';
+import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {startInWindow, waitFor} from '../windows/harness.ts';
+import {
+  acceptQuickPick,
+  answerDialog,
+  dialogOf,
+  quickPickOf,
+  typeInQuickPick,
+  watchQuickInput,
+} from '../windows/renderer.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** The repository the rows clone: public, with a `.devcontainer/devcontainer.json`. */
+export const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
+
+/** The repository's own name: the folder under `/workspaces`, and the window's. */
+export const FOLDER = 'vscode-remote-try-node';
 
 /** The lines `docker` prints for `argv`, without empty ones. */
 export async function dockerLines(...argv: string[]): Promise<string[]> {
@@ -91,4 +106,59 @@ export async function removeClone(repository: string): Promise<void> {
   for (const volume of volumes) {
     await execFileAsync('docker', ['volume', 'rm', '-f', volume]);
   }
+}
+
+/** The text of the clone warning, which shows once in the profile. */
+export const CLONE_WARNING =
+  'Cloning a repository in a Dev Container may execute arbitrary code.';
+
+/** The window a clone was started in, and how many quick inputs it had shown when the pick was accepted. */
+export interface StartedClone {
+  /** The name of the window the command ran in. */
+  window: string;
+  /** The mark to give `quickInputsSince` for the quick inputs the accepted pick leads to. */
+  quickInputsMark: number;
+  /** The placeholder of the pick that was accepted, which stays on screen for a moment after the accept. */
+  pickPlaceholder: string;
+}
+
+/**
+ * Runs the command in a new memory-folder window with `source` typed into its pick, giving the warning its Got It when
+ * it shows (the first time in the profile). It gives the window, and the mark of its quick inputs taken with the pick open.
+ */
+export async function startClone(source: string): Promise<StartedClone> {
+  const local = await openMemoryWindow();
+  await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
+  await waitFor(
+    'the clone warning or the source pick',
+    async () =>
+      (await dialogOf(local)) !== undefined ||
+      (await quickPickOf(local)) !== undefined,
+    60_000,
+  );
+  if ((await dialogOf(local))?.message === CLONE_WARNING) {
+    await answerDialog(local, 'Got It');
+  }
+  await watchQuickInput(local);
+  await typeInQuickPick(local, source);
+  const quickInputsMark = await watchQuickInput(local);
+  const pickPlaceholder = (await quickPickOf(local))?.placeholder ?? '';
+  await acceptQuickPick(local);
+  return {window: local, quickInputsMark, pickPlaceholder};
+}
+
+/** The bootstrap containers, in any state, by the image they run. */
+export function bootstrapContainers(): Promise<string[]> {
+  return dockerLines(
+    'ps',
+    '-a',
+    '-q',
+    '--filter',
+    'ancestor=vsc-volume-bootstrap:latest',
+  );
+}
+
+/** The name of the one volume the clone of `repository` made. */
+export async function volumeOf(repository: string): Promise<string> {
+  return String((await clonedVolumes(repository))[0]?.split(' ')[0]);
 }
