@@ -455,22 +455,52 @@ export async function runFromPalette(window: string): Promise<void> {
 /** The bound on the hosted runners for the words "immediately" and "no perceptible delay" of F-0804 (AC-16, AC-24). */
 export const IMMEDIATE_MILLISECONDS = 2000;
 
-/** Whether the window shows no pick and no dialog within `milliseconds` of `since`, a time from `Date.now()`. */
-export async function clearWithin(
+/**
+ * Whether the window shows no pick and no dialog from some read after `since` (a time from `Date.now()`) to the
+ * mark `milliseconds` after it: it reads every 50 ms to the mark, a first clear read must come, and a screen shown
+ * again after it makes the answer false, however long it stays and whenever it is hidden.
+ */
+export async function clearThrough(
   window: string,
   since: number,
   milliseconds: number,
 ): Promise<boolean> {
+  let cleared = false;
   while (Date.now() - since < milliseconds) {
-    if (
-      (await quickPickOf(window)) === undefined &&
-      (await dialogOf(window)) === undefined
-    ) {
-      return true;
+    const shown =
+      (await quickPickOf(window)) !== undefined ||
+      (await dialogOf(window)) !== undefined;
+    if (!shown) {
+      cleared = true;
+    } else if (cleared) {
+      return false;
     }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  return false;
+  return cleared;
+}
+
+/**
+ * The milliseconds from the first read that shows the screen whose placeholder is `placeholder` to the first read
+ * whose rows include `label`: it reads every 50 ms.
+ */
+export async function listedAfterShown(
+  window: string,
+  placeholder: string,
+  label: string,
+): Promise<number> {
+  const deadline = Date.now() + 60_000;
+  let shownAt: number | undefined;
+  while (Date.now() < deadline) {
+    if ((await quickPickOf(window))?.placeholder === placeholder) {
+      shownAt ??= Date.now();
+      if ((await quickPickRows(window)).some(each => each.label === label)) {
+        return Date.now() - shownAt;
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error(`the screen ${placeholder} did not list ${label}`);
 }
 
 /** Runs the command in `window` from the palette and waits for the location pick. */

@@ -209,30 +209,63 @@ describe('the authoring wizard from the commands that need a configuration (card
     );
   });
 
-  it('F-0802 AC-37 (index-twice): the command run twice in one window asks the download host for the index once per run, before its first screen and not when the template screen opens, and the catalogue screen lists the templates of the index', async () => {
+  it('F-0802 AC-37 (index-twice): the command run twice in one window asks the download host for the index once per run, before its first screen and not when the template screen opens, and the catalogue screen lists the templates of that run’s own download: a template renamed in the served index between the runs is listed under its new name in the second run and under the old one in the first only', async () => {
+    const served = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'downloads',
+      'templates',
+      'devcontainer-index.json',
+    );
+    const index = readFileSync(served, 'utf8');
+    const renamed = (
+      JSON.parse(index) as {
+        collections: Array<{templates?: Array<{name?: string}>}>;
+      }
+    ).collections.map(collection => ({
+      ...collection,
+      templates: collection.templates?.map(template =>
+        template.name === 'Options Lab'
+          ? {...template, name: 'Options Lab Renamed'}
+          : template,
+      ),
+    }));
     await withWindow('index-twice', {}, async window => {
       const runs: unknown[] = [];
-      for (let run = 0; run < 2; run += 1) {
-        const before = indexRequests();
-        await startCommand(window);
-        await waitForQuickPick(window, 180_000);
-        const atLocation = indexRequests() - before;
-        await chooseWorkspace(window);
-        const atTemplates = indexRequests() - before;
-        const listed = (await allQuickPickRows(window)).map(
-          pickRow => pickRow.label,
-        );
-        runs.push([
-          atLocation,
-          atTemplates,
-          listed.includes('Options Lab'),
-          indexRequests() - before,
-        ]);
-        await closeScreen(window);
+      try {
+        for (const [run, name] of [
+          'Options Lab',
+          'Options Lab Renamed',
+        ].entries()) {
+          if (run === 1) {
+            writeFileSync(
+              served,
+              JSON.stringify({...JSON.parse(index), collections: renamed}),
+            );
+          }
+          const before = indexRequests();
+          await startCommand(window);
+          await waitForQuickPick(window, 180_000);
+          const atLocation = indexRequests() - before;
+          await chooseWorkspace(window);
+          const atTemplates = indexRequests() - before;
+          const listed = (await allQuickPickRows(window)).map(
+            pickRow => pickRow.label,
+          );
+          runs.push([
+            atLocation,
+            atTemplates,
+            listed.includes(name),
+            listed.includes('Options Lab') && name !== 'Options Lab',
+            indexRequests() - before,
+          ]);
+          await closeScreen(window);
+        }
+      } finally {
+        writeFileSync(served, index);
       }
       deepStrictEqual(runs, [
-        [1, 1, true, 1],
-        [1, 1, true, 1],
+        [1, 1, true, false, 1],
+        [1, 1, true, false, 1],
       ]);
     });
   });

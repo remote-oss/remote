@@ -34,10 +34,11 @@ import {
   typeInQuickPick,
 } from '../windows/renderer.ts';
 import {
-  clearWithin,
+  clearThrough,
   FEATURES_PLACEHOLDER,
   IMMEDIATE_MILLISECONDS,
   indexRequests,
+  listedAfterShown,
   screenWith,
 } from '../windows/authoring-support.ts';
 
@@ -68,11 +69,13 @@ function configurationText(folder: string): string {
 async function opened(
   label: string,
   text: string,
+  arrival: (window: string) => Promise<unknown> = window =>
+    screenWith(window, FEATURES_PLACEHOLDER),
 ): Promise<{window: string; folder: string}> {
   const folder = folderWith(label, text);
   const window = await openFolderWindow(folder);
   inWindow(window, COMMAND).catch(() => undefined);
-  await screenWith(window, FEATURES_PLACEHOLDER);
+  await arrival(window);
   return {window, folder};
 }
 
@@ -81,8 +84,9 @@ async function withPick(
   label: string,
   text: string,
   body: (window: string, folder: string) => Promise<void>,
+  arrival?: (window: string) => Promise<unknown>,
 ): Promise<void> {
-  const {window, folder} = await opened(label, text);
+  const {window, folder} = await opened(label, text, arrival);
   try {
     await body(window, folder);
   } finally {
@@ -283,7 +287,7 @@ describe('Configure Container Features: the pick and the write (card containers-
     });
   });
 
-  it('F-0807 AC-30, F-0804 AC-16 (c150-escape): Escape with items toggled shows no pick or dialog within 2 s and leaves the file byte for byte, no editor open, and no container, image or volume made', async () => {
+  it('F-0807 AC-30, F-0804 AC-16 (c150-escape): Escape with items toggled shows no pick or dialog from the first clear read to the 2 s mark and leaves the file byte for byte, no editor open, and no container, image or volume made', async () => {
     const text = '{\n    "image": "x"\n}\n';
     await withPick('c150-escape', text, async (window, folder) => {
       const tabsBefore = (await editorTabs(window)).length;
@@ -291,7 +295,7 @@ describe('Configure Container Features: the pick and the write (card containers-
       await toggleQuickPickRow(window, GIT_LABEL);
       const pressed = Date.now();
       await pressEscape(window);
-      const clear = await clearWithin(window, pressed, IMMEDIATE_MILLISECONDS);
+      const clear = await clearThrough(window, pressed, IMMEDIATE_MILLISECONDS);
       await new Promise(resolve => setTimeout(resolve, 1500));
       deepStrictEqual(
         [
@@ -306,8 +310,9 @@ describe('Configure Container Features: the pick and the write (card containers-
     });
   });
 
-  it('F-0804 AC-24 (c150-one-fetch): Select Features opened with the file’s Features checked is made from one download of the index, and the screen asks for no other while it is used', async () => {
+  it('F-0804 AC-24 (c150-one-fetch): Select Features opened with the file’s Features checked is made from one download of the index, lists the catalogue’s Features within 2 s of the first read that shows it, and the screen asks for no other download while it is used', async () => {
     const before = indexRequests();
+    let milliseconds = Number.POSITIVE_INFINITY;
     await withPick(
       'c150-one-fetch',
       JSON.stringify({features: {[`${idOf(GIT_LABEL)}:1`]: {}}}),
@@ -318,10 +323,22 @@ describe('Configure Container Features: the pick and the write (card containers-
         await toggleQuickPickRow(window, LAB_LABEL);
         await new Promise(resolve => setTimeout(resolve, 3000));
         deepStrictEqual(
-          [atScreen, indexRequests() - before, listed.includes(LAB_LABEL)],
-          [1, 1, true],
+          [
+            atScreen,
+            indexRequests() - before,
+            listed.includes(LAB_LABEL),
+            milliseconds < IMMEDIATE_MILLISECONDS,
+          ],
+          [1, 1, true, true],
         );
         await pressEscape(window);
+      },
+      async window => {
+        milliseconds = await listedAfterShown(
+          window,
+          FEATURES_PLACEHOLDER,
+          LAB_LABEL,
+        );
       },
     );
   });

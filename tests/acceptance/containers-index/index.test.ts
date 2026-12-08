@@ -20,6 +20,7 @@ import {
 } from '../windows/harness.ts';
 import {keepingSettings} from '../windows/tunnel-support.ts';
 import {
+  answerDialog,
   chooseQuickPickRow,
   dialogText,
   pressEscape,
@@ -28,7 +29,12 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {ADD_ITEM, runFromPalette} from '../windows/authoring-support.ts';
+import {
+  ADD_ITEM,
+  clearThrough,
+  IMMEDIATE_MILLISECONDS,
+  runFromPalette,
+} from '../windows/authoring-support.ts';
 
 const COMMAND = 'remote-containers.createDevContainerFile';
 
@@ -56,6 +62,7 @@ async function failureOf(
   said: string | undefined;
   shown: {details: string; buttons: string[]};
   pick: unknown;
+  clear: boolean;
   written: boolean;
 }> {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'authoring', name);
@@ -67,11 +74,17 @@ async function failureOf(
     const shown = await waitForDialog(window, 120_000);
     const said = await dialogText(window);
     const pick = await quickPickOf(window);
-    await pressEscape(window);
+    await answerDialog(window, 'OK');
+    const clear = await clearThrough(
+      window,
+      Date.now(),
+      IMMEDIATE_MILLISECONDS,
+    );
     return {
       said,
       shown: {details: shown.details, buttons: shown.buttons},
       pick,
+      clear,
       written: existsSync(path.join(folder, '.devcontainer')),
     };
   } finally {
@@ -145,7 +158,7 @@ describe('the wizard when the template catalogue cannot be had (card containers-
   this.timeout(600_000);
 
   if (CASE === 'down') {
-    it('F-0801 AC-35, F-0802 AC-37 (index-down): without network access, an index whose connection is dropped shows the extension’s own error modal with the connection’s cause and a single OK, no screen, and writes nothing, from the palette and from the remote indicator', async () => {
+    it('F-0801 AC-35, F-0802 AC-37 (index-down): without network access, an index whose connection is dropped shows the extension’s own error modal with the connection’s cause and a single OK, no screen, and, once it is answered, no pick or dialog left through 2 s, and writes nothing, from the palette and from the remote indicator', async () => {
       const readings: unknown[] = [];
       for (const [name, start] of [
         ['index-down-palette', runFromPalette],
@@ -158,12 +171,13 @@ describe('the wizard when the template catalogue cannot be had (card containers-
           ),
           failed.shown.buttons,
           failed.pick,
+          failed.clear,
           failed.written,
         ]);
       }
       deepStrictEqual(readings, [
-        [true, ['OK'], undefined, false],
-        [true, ['OK'], undefined, false],
+        [true, ['OK'], undefined, true, false],
+        [true, ['OK'], undefined, true, false],
       ]);
     });
   }

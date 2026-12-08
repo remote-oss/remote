@@ -35,7 +35,7 @@ import {
 } from '../windows/renderer.ts';
 import {
   chooseWorkspace,
-  clearWithin,
+  clearThrough,
   configurationOf,
   CONFIGURATION,
   FEATURES_PLACEHOLDER as FEATURES,
@@ -323,7 +323,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-16 (escape): Escape on Select Features shows no pick, screen or dialog within 2 s, ends the wizard and writes nothing, creates no container, image or volume, and leaves no screen, dialog or notice behind', async () => {
+  it('F-0804 AC-16 (escape): Escape on Select Features shows no pick, screen or dialog from the first clear read to the 2 s mark, ends the wizard and writes nothing, creates no container, image or volume, and leaves no screen, dialog or notice behind', async () => {
     await withWindow('f88-escape', {}, async (window, folder) => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
@@ -335,7 +335,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
       await clearQuickPickInput(window);
       const pressed = Date.now();
       await pressEscape(window);
-      const clear = await clearWithin(window, pressed, IMMEDIATE_MILLISECONDS);
+      const clear = await clearThrough(window, pressed, IMMEDIATE_MILLISECONDS);
       await new Promise(resolve => setTimeout(resolve, 2000));
       deepStrictEqual(
         [
