@@ -130,6 +130,17 @@ async function copyTreeToHost(
   }
 }
 
+/** The variables of `environment` that have a value, as the host's processes take them. */
+function definedOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
+}
+
 /**
  * The host of `server`, the exec server of this resolve's outer authority `outer`. Its user and platform are read from
  * the server's environment once.
@@ -212,7 +223,7 @@ export async function sshHostOf(
               onLine,
               cancellation,
               onStdin,
-              extra,
+              {...definedOf(environment), ...extra},
             );
       },
     };
