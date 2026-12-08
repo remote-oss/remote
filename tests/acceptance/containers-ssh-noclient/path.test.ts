@@ -18,7 +18,7 @@ describe('the launch with docker and no ssh (card tooling-123)', function () {
   this.timeout(120_000);
 
   it('tooling-123 (noclient-path): the folder that is the editor’s whole PATH holds docker alone, and that docker reaches the run’s daemon', async () => {
-    await writeDockerOnlyFolder();
+    writeDockerOnlyFolder();
     const {stdout} = await execFileAsync(
       'docker',
       ['version', '--format', '{{.Server.Os}}'],

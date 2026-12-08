@@ -13,6 +13,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   type DisplayStep,
+  displayStepFor,
   INERT_DISPLAY_STEP,
 } from '../tests/acceptance/windows/display.ts';
 
@@ -147,6 +148,16 @@ describe('the teardown that closes the windows a row left (card #2936)', () => {
         await INERT_DISPLAY_STEP.liveTitles(),
       ],
       [[], undefined, undefined, false, []],
+    );
+  });
+
+  it('#4512: only Linux has the X display step: Windows and macOS get the inert one, which asks no key driver, and any other platform too', () => {
+    const xserver = {...INERT_DISPLAY_STEP};
+    deepStrictEqual(
+      (['linux', 'darwin', 'win32', 'freebsd'] as const).map(
+        platform => displayStepFor(platform, () => xserver) === xserver,
+      ),
+      [true, false, false, false],
     );
   });
 

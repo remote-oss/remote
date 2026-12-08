@@ -20,32 +20,65 @@ const KILL_AFTER_MILLISECONDS = 5000;
 /** The name of the marker line the CLI preload writes on stderr (ADR-0010 rule 1). */
 const PRELOAD_MARKER = 'remote-oss-cli-preload';
 
-/**
- * The run's presentation that a stderr line says, when the whole line is the preload's marker: `echoed` when the
- * preload loaded `node-pty`, so the run's reader is a pty, `plain` when it didn't; undefined for any other line.
- */
-function presentationOfMarker(line: string): StdinPresentation | undefined {
+/** The preload's marker, when the whole line is one: its fields. */
+function markerFields(line: string): Record<string, unknown> | undefined {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch {
     return undefined;
   }
-  if (
-    typeof parsed !== 'object' ||
-    parsed === null ||
-    !('marker' in parsed) ||
-    parsed.marker !== PRELOAD_MARKER
-  ) {
+  return typeof parsed === 'object' &&
+    parsed !== null &&
+    'marker' in parsed &&
+    parsed.marker === PRELOAD_MARKER
+    ? parsed
+    : undefined;
+}
+
+/**
+ * The run's presentation that a stderr line says, when the whole line is the preload's `nodePty` marker: `echoed` when
+ * the preload loaded `node-pty`, so the run's reader is a pty, `plain` when it didn't; undefined for any other line,
+ * a marker of another kind included.
+ */
+function presentationOfMarker(line: string): StdinPresentation | undefined {
+  const fields = markerFields(line);
+  if (fields === undefined || !('nodePty' in fields)) {
     return undefined;
   }
-  const nodePty = 'nodePty' in parsed ? parsed.nodePty : undefined;
+  const {nodePty} = fields;
   return typeof nodePty === 'object' &&
     nodePty !== null &&
     'loaded' in nodePty &&
     nodePty.loaded === true
     ? 'echoed'
     : 'plain';
+}
+
+/** The CLI's level for a warning line. */
+const WARNING_LEVEL = 4;
+
+/**
+ * The CLI-shaped warning line that a stderr line says, when the whole line is the preload's `ptyHangup` marker: the
+ * terminal of `command` reported a hangup after it ran, and the preload read it as success; undefined for any other
+ * line. The bridge writes a level 4 text line to the Dev Containers log as a warning, and the terminal does not render it.
+ */
+function warningOfHangup(line: string): string | undefined {
+  const fields = markerFields(line);
+  const hangup = fields !== undefined ? fields.ptyHangup : undefined;
+  if (
+    typeof hangup !== 'object' ||
+    hangup === null ||
+    !('command' in hangup) ||
+    typeof hangup.command !== 'string'
+  ) {
+    return undefined;
+  }
+  return JSON.stringify({
+    type: 'text',
+    level: WARNING_LEVEL,
+    text: `the terminal reported a hangup (SIGHUP) for ${hangup.command} after it ran; it is read as success`,
+  });
 }
 
 /** The CLI host: `node` is the editor's own executable, run as plain Node. */
@@ -139,6 +172,11 @@ export function nodeCliHost(
             const presentation = presentationOfMarker(line);
             if (presentation !== undefined) {
               offerStdin(presentation);
+              return;
+            }
+            const warning = warningOfHangup(line);
+            if (warning !== undefined) {
+              onLine({stream, line: warning});
               return;
             }
           }

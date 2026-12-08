@@ -28,13 +28,14 @@ const PLACED_NODE = '/root/server data/node';
 
 const KIND: RelayKind = {
   kind: 'ipc',
-  variable: 'REMOTE_CONTAINERS_IPC',
+  variables: path => ({REMOTE_CONTAINERS_IPC: path}),
   connect: () => Promise.reject(new Error('not used')),
 };
 
 const AGENT_KIND: RelayKind = {
   kind: 'ssh-agent',
-  variable: 'SSH_AUTH_SOCK',
+  variables: path => ({SSH_AUTH_SOCK: path}),
+  listed: true,
   connect: () => Promise.reject(new Error('not used')),
 };
 

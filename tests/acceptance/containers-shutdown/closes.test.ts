@@ -38,7 +38,7 @@ function linesOf(folder: string, file: string): string[] {
 describe('what a window close and a reopen do to a dev container (card coverage-101)', function () {
   this.timeout(600_000);
 
-  it('F-0501 AC-12, F-0409 AC-5 (c101-close-reopen): closing the window stops its container with exit 0 and does not remove it, and reopening the folder starts the same container again with no rebuild and no message', async () => {
+  it('F-0409 AC-5 (c101-close-reopen): closing the window stops its container with exit 0 and does not remove it, and reopening the folder starts the same container again with no rebuild and no message', async () => {
     const connected = await connectedWindow('c101-close-reopen');
     try {
       const outcome = await closedAndWatched(connected, 18);

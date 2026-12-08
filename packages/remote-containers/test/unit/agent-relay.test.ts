@@ -6,7 +6,6 @@ import {
   agentRelayKind,
   agentVariablesOf,
   hostAgentPath,
-  SOCKETS_VARIABLE,
   WINDOWS_AGENT_PIPE,
 } from '../../src/relays/agent-relay.ts';
 
@@ -65,7 +64,10 @@ function hostOf(
 describe('the ssh-agent relay kind (F-1003)', () => {
   it('names the kind on the wire and the variable the socket goes in', () => {
     const {kind} = hostOf({});
-    deepStrictEqual([kind.kind, kind.variable], ['ssh-agent', 'SSH_AUTH_SOCK']);
+    deepStrictEqual(
+      [kind.kind, kind.variables('/p'), kind.listed],
+      ['ssh-agent', {SSH_AUTH_SOCK: '/p'}, true],
+    );
   });
 
   it('connects to the process’s SSH_AUTH_SOCK only when a stream opens (BR-5)', async () => {
@@ -157,19 +159,15 @@ describe('the variables of a connection for the container (F-1003 5.0 steps 3 an
     OTHER: '1',
   };
 
-  it('names the relay in both variables when the host has an agent, and leaves the others', () => {
+  it('names the relay when the host has an agent, and leaves the others', () => {
     deepStrictEqual(agentVariablesOf(variables, true), {
       SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
       OTHER: '1',
-      [SOCKETS_VARIABLE]: '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
     });
   });
 
-  it('leaves SSH_AUTH_SOCK out when the host has none, and still lists the socket', () => {
-    deepStrictEqual(agentVariablesOf(variables, false), {
-      OTHER: '1',
-      [SOCKETS_VARIABLE]: '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
-    });
+  it('leaves SSH_AUTH_SOCK out when the host has none', () => {
+    deepStrictEqual(agentVariablesOf(variables, false), {OTHER: '1'});
   });
 
   it('changes nothing for a relay host that set up no agent relay', () => {

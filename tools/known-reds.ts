@@ -2,14 +2,24 @@
  * @fileoverview known-reds: the pull request gate's list of rows that are red on main, each owned by an open issue, and the verdict of a
  * launch against it.
  *
- * On a pull request's run, a plain launch whose only failures are test rows named on tools/known-reds.json for that
- * launch passes, and every such row is printed with the message it failed with and its issue. A failed hook, a launch
- * whose run did not end, a launch with no outcome and a row not on the list fail it as before. On every other event
- * (the post-merge, nightly and dispatched runs) the list changes nothing, so those runs report every red.
+ * Each entry names the platform of the client its row is red on, and only an entry of the run's own platform names a
+ * row of the run. On a pull request's run, and a merge queue's group's (#4718), a plain launch whose only failures are
+ * test rows named on tools/known-reds.json for that launch passes, and every such row is printed with the message it
+ * failed with and its issue. A failed hook, a launch whose run did not end, a launch with no outcome and a row not on
+ * the list fail it as before. On every other event (the post-merge, nightly, platform and dispatched runs) the list
+ * excuses nothing, so the launch's exit code stands; when the list has an entry for the run's platform, the verdict's
+ * lines are still printed, each known red marked as reported only, so the job's summary tells a known red from a new
+ * one.
  */
 
 import {appendFileSync, existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+
+/** The events whose runs the list judges: a pull request's, and a merge queue's group's. */
+const JUDGED_EVENTS: ReadonlySet<string> = new Set([
+  'pull_request',
+  'merge_group',
+]);
 
 /** The variable that names the file a plain launch's mocha writes its outcome to. */
 export const OUTCOME_VARIABLE = 'REMOTE_OSS_ACCEPTANCE_OUTCOME';
@@ -33,9 +43,17 @@ export interface LaunchOutcome {
   passes: OutcomeRow[];
 }
 
+/** The platform of a run's client: the pull request gate runs on linux, the platform workflow on windows and macos. */
+export type KnownRedPlatform = 'linux' | 'windows' | 'macos';
+
+/** Every platform an entry may name. */
+const PLATFORMS: readonly KnownRedPlatform[] = ['linux', 'windows', 'macos'];
+
 /** One entry of the list: a row of a launch that is red on main, with the open issue that owns it. */
 export interface KnownRed extends OutcomeRow {
   launch: string;
+  /** The platform the row is red on; the same row is listed once per platform. */
+  platform: KnownRedPlatform;
   card: number;
   owner: string;
   /** A run on main (post-merge or nightly) where the row was red. */
@@ -91,30 +109,47 @@ export function readKnownReds(root: string): KnownRed[] {
     : [];
 }
 
-/** Whether `outcomeRow` is the row `entry` names, in launch `label`. */
+/** The platform of a run on `hostPlatform`: Windows and macOS by their names, any other host as linux. */
+export function platformOfHost(
+  hostPlatform: NodeJS.Platform = process.platform,
+): KnownRedPlatform {
+  switch (hostPlatform) {
+    case 'win32':
+      return 'windows';
+    case 'darwin':
+      return 'macos';
+    default:
+      return 'linux';
+  }
+}
+
+/** Whether `outcomeRow` is the row `entry` names, in launch `label` of a run on `platform`. */
 function names(
   entry: KnownRed,
   label: string,
   outcomeRow: OutcomeRow,
+  platform: KnownRedPlatform,
 ): boolean {
   return (
     entry.launch === label &&
     entry.file === outcomeRow.file &&
-    entry.title === outcomeRow.title
+    entry.title === outcomeRow.title &&
+    entry.platform === platform
   );
 }
 
-/** The verdict of launch `label`, whose run ended with `outcome`, against `knownReds`. */
+/** The verdict of launch `label`, whose run on `platform` ended with `outcome`, against `knownReds`. */
 export function verdictOf(
   label: string,
   outcome: LaunchOutcome | undefined,
   knownReds: readonly KnownRed[],
+  platform: KnownRedPlatform,
 ): Verdict {
   const nowGreen =
     outcome === undefined
       ? []
       : knownReds.filter(entry =>
-          outcome.passes.some(passed => names(entry, label, passed)),
+          outcome.passes.some(passed => names(entry, label, passed, platform)),
         );
   function failing(reason: string): Verdict {
     return {
@@ -138,7 +173,7 @@ export function verdictOf(
   const excused: Verdict['excused'] = [];
   const unlisted: OutcomeFailure[] = [];
   for (const failure of outcome.failures) {
-    const entry = knownReds.find(each => names(each, label, failure));
+    const entry = knownReds.find(each => names(each, label, failure, platform));
     if (entry === undefined) {
       unlisted.push(failure);
     } else {
@@ -148,12 +183,23 @@ export function verdictOf(
   return {passes: unlisted.length === 0, excused, unlisted, nowGreen};
 }
 
-/** The lines the verdict of launch `label` prints: each excused row with its issue and message, and each listed row now green. */
-export function verdictLines(label: string, verdict: Verdict): string[] {
+/** What a known red's line adds on a run that is not a pull request's, where the list excuses nothing. */
+const REPORTED_ONLY =
+  " (reported only: this run is not a pull request's, so the red still fails it)";
+
+/**
+ * The lines the verdict of launch `label` prints: each excused row with its issue and message, and each listed row now
+ * green. On a run whose list excuses nothing (`excusing` false), each excused row is marked as reported only.
+ */
+export function verdictLines(
+  label: string,
+  verdict: Verdict,
+  excusing = true,
+): string[] {
   return [
     ...verdict.excused.map(
       ({entry, message}) =>
-        `acceptance: known red (#${String(entry.card)}, ${entry.owner}) in ${label}: ${entry.file}: ${entry.title}: ${message}`,
+        `acceptance: known red (#${String(entry.card)}, ${entry.owner}) in ${label}: ${entry.file}: ${entry.title}: ${message}${excusing ? '' : REPORTED_ONLY}`,
     ),
     ...verdict.nowGreen.map(
       entry =>
@@ -172,8 +218,9 @@ export function verdictLines(label: string, verdict: Verdict): string[] {
 }
 
 /**
- * The exit code a launch's run counts with: on a pull request's run, a failed plain launch whose verdict passes counts
- * as passed; otherwise the code stands. The verdict's lines are reported whenever it is judged.
+ * The exit code a launch's run on `platform` counts with: on a pull request's run, a failed plain launch whose verdict
+ * passes counts as passed; otherwise the code stands. The verdict is judged on every pull request's run, and on any
+ * other run when the list has an entry for `platform`; its lines are reported whenever it is judged.
  */
 export function judgedExitCode(
   exitCode: number,
@@ -182,12 +229,14 @@ export function judgedExitCode(
   knownReds: readonly KnownRed[],
   environment: Readonly<Record<string, string | undefined>>,
   report: (line: string) => void,
+  platform: KnownRedPlatform,
 ): number {
-  if (environment.GITHUB_EVENT_NAME !== 'pull_request') {
+  const excusing = JUDGED_EVENTS.has(String(environment.GITHUB_EVENT_NAME));
+  if (!excusing && !knownReds.some(entry => entry.platform === platform)) {
     return exitCode;
   }
   const outcome = readOutcome(outcomeFile);
-  const verdict = verdictOf(label, outcome, knownReds);
+  const verdict = verdictOf(label, outcome, knownReds, platform);
   if (exitCode === 0) {
     for (const line of verdictLines(label, {
       passes: true,
@@ -199,11 +248,12 @@ export function judgedExitCode(
     }
     return 0;
   }
-  for (const line of verdictLines(label, verdict)) {
+  for (const line of verdictLines(label, verdict, excusing)) {
     report(line);
   }
   // mocha exits with the number of its failures, at most 255: any other code is a failure the outcome does not hold
-  return verdict.passes &&
+  return excusing &&
+    verdict.passes &&
     verdict.excused.length > 0 &&
     exitCode === Math.min(outcome?.failures.length ?? 0, MOCHA_EXIT_LIMIT)
     ? 0
@@ -214,13 +264,14 @@ export function judgedExitCode(
 const MOCHA_EXIT_LIMIT = 255;
 
 /**
- * The judge of a run's launches: each plain launch's exit code judged against the repository's list, with the verdict's
- * lines printed and, on a GitHub job, added to the job's summary. Other launches keep their code.
+ * The judge of a run's launches on `platform`: each plain launch's exit code judged against the repository's list,
+ * with the verdict's lines printed and, on a GitHub job, added to the job's summary. Other launches keep their code.
  */
 export function knownRedsJudge(
   root: string,
   runFolder: string,
   environment: Readonly<Record<string, string | undefined>>,
+  platform: KnownRedPlatform = platformOfHost(),
 ): (
   exitCode: number,
   launch: {kind?: string | undefined; label: string},
@@ -242,6 +293,7 @@ export function knownRedsJudge(
           knownReds,
           environment,
           report,
+          platform,
         )
       : exitCode;
 }
@@ -251,6 +303,7 @@ const FIELDS: ReadonlyArray<[keyof KnownRed, 'string' | 'number']> = [
   ['launch', 'string'],
   ['file', 'string'],
   ['title', 'string'],
+  ['platform', 'string'],
   ['card', 'number'],
   ['owner', 'string'],
   ['evidence', 'number'],
@@ -258,9 +311,10 @@ const FIELDS: ReadonlyArray<[keyof KnownRed, 'string' | 'number']> = [
 ];
 
 /**
- * What is wrong with the list: an entry without a field or with one of the wrong kind, a launch that is not a plain
- * launch, a file its launch's suite folder does not have, a title that is no row of that file, a date that is not one,
- * and an entry listed twice. `suites` maps each plain launch's label to its suite folder.
+ * What is wrong with the list: an entry without a field or with one of the wrong kind, a platform that is not one, a
+ * launch that is not a plain launch, a file its launch's suite folder does not have, a title that is no row of that
+ * file, a date that is not one, and an entry listed twice for one platform. `suites` maps each plain launch's label to
+ * its suite folder.
  */
 export function listProblems(
   root: string,
@@ -280,6 +334,9 @@ export function listProblems(
       return;
     }
     const known = entry as KnownRed;
+    if (!PLATFORMS.includes(known.platform)) {
+      problems.push(`${place}: platform is not linux, windows or macos`);
+    }
     if (!Number.isInteger(known.card) || known.card <= 0) {
       problems.push(`${place}: the card is not an issue number`);
     }
@@ -322,7 +379,7 @@ export function listProblems(
         }
       }
     }
-    const key = `${known.launch}\u0000${known.file}\u0000${known.title}`;
+    const key = `${known.launch}\u0000${known.file}\u0000${known.title}\u0000${known.platform}`;
     if (seen.has(key)) {
       problems.push(`${place}: listed twice`);
     }

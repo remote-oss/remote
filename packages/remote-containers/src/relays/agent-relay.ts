@@ -12,9 +12,6 @@ import type {HostEnd} from './relay-session.ts';
 /** The variable that carries the relay socket's path into the container, and the agent's own on this machine. */
 export const AGENT_VARIABLE = 'SSH_AUTH_SOCK';
 
-/** The variable that lists the container-side socket paths, a JSON array whose first entry is the agent relay's. */
-export const SOCKETS_VARIABLE = 'REMOTE_CONTAINERS_SOCKETS';
-
 /** The Windows ssh-agent service's named pipe. */
 export const WINDOWS_AGENT_PIPE = '\\\\.\\pipe\\openssh-ssh-agent';
 
@@ -78,7 +75,8 @@ export function agentRelayKind(
 ): RelayKind {
   return {
     kind: 'ssh-agent',
-    variable: AGENT_VARIABLE,
+    variables: path => ({[AGENT_VARIABLE]: path}),
+    listed: true,
     connect: async cancellation => {
       const path = hostAgentPath(
         dependencies.environment,
@@ -101,20 +99,14 @@ export function agentRelayKind(
 
 /**
  * The variables of a started relay host for the container: `SSH_AUTH_SOCK` only when the host has an agent to name
- * (where the container leaves it unset), and `REMOTE_CONTAINERS_SOCKETS` always, as a JSON array whose first entry is
- * the relay's path. The socket exists either way.
+ * (where the container leaves it unset). The agent's socket is listed in `REMOTE_CONTAINERS_SOCKETS` either way.
  */
 export function agentVariablesOf(
   variables: Readonly<Record<string, string>>,
   hostHasAgent: boolean,
 ): Record<string, string> {
   const {[AGENT_VARIABLE]: path, ...others} = variables;
-  if (path === undefined) {
-    return {...variables};
-  }
-  return {
-    ...others,
-    ...(hostHasAgent ? {[AGENT_VARIABLE]: path} : {}),
-    [SOCKETS_VARIABLE]: JSON.stringify([path]),
-  };
+  return path !== undefined && hostHasAgent
+    ? {...others, [AGENT_VARIABLE]: path}
+    : others;
 }
