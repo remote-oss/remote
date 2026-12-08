@@ -1,11 +1,14 @@
 /**
  * @fileoverview The harness's notification-centre read leaves the centre as it found it: once a row has read the
- * centre of a window, that window still raises its next notification and its Notification progress as toasts.
+ * centre of a window, that window still raises its next notification and its Notification progress as toasts. A
+ * notification raised while the centre is open with nothing in it is read once, after the centre has been closed.
  */
 import {deepStrictEqual} from 'node:assert';
 import {closeWindow, inWindow} from '../windows/harness.ts';
 import {
+  closeNotificationCentre,
   notificationCentre,
+  openNotificationCentre,
   type ToastDetails,
   toastDetails,
 } from '../windows/renderer.ts';
@@ -54,6 +57,27 @@ describe('the notification-centre read leaves the centre as it found it (card #4
           )?.progress,
         },
         {notice: true, progress: 'infinite'},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('#4830 (c4830-centre-reopen): a notification the window raises while its notification centre is open with nothing in it is read once after the centre is closed', async () => {
+    const name = await emptyLocalWindow();
+    try {
+      const before = await notificationCentre(name);
+      await openNotificationCentre(name);
+      await inWindow(name, 'acceptance.agent.probeNotices', TITLE, 0);
+      await closeNotificationCentre(name);
+      deepStrictEqual(
+        [
+          before,
+          (await notificationCentre(name)).filter(
+            each => each === `${TITLE} toast`,
+          ),
+        ],
+        [[], [`${TITLE} toast`]],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);

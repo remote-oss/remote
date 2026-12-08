@@ -3483,7 +3483,7 @@ export async function openNotificationCentre(name: string): Promise<boolean> {
 }
 
 /** Closes the notification centre of window `name`, which shows the window's new notifications as toasts again. */
-async function closeNotificationCentre(name: string): Promise<void> {
+export async function closeNotificationCentre(name: string): Promise<void> {
   await settled(
     () => `the notification centre of window ${name} to close`,
     async () =>
@@ -3491,22 +3491,43 @@ async function closeNotificationCentre(name: string): Promise<void> {
   );
 }
 
-/**
- * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
- * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
- * centre keeps core from raising new notifications as toasts.
- */
-export async function centreNotifications(
-  name: string,
-): Promise<CentreNotification[]> {
-  const opened = await openNotificationCentre(name);
-  const read = await evaluate<CentreNotification[]>(
+/** The notifications the open notification centre of window `name` lists, newest first. */
+async function centreList(name: string): Promise<CentreNotification[]> {
+  return evaluate<CentreNotification[]>(
     name,
     `[...document.querySelectorAll('${OPEN_CENTRE} .notification-list-item')].map(item => ({
   message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
   buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
 }))`,
   );
+}
+
+/** Whether two notifications of a list have the same message and the same buttons. */
+function listedTwice(list: readonly CentreNotification[]): boolean {
+  const keys = list.map(each => JSON.stringify([each.message, each.buttons]));
+  return new Set(keys).size !== keys.length;
+}
+
+/**
+ * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
+ * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
+ * centre keeps core from raising new notifications as toasts.
+ *
+ * Core never holds two equal notifications: it closes the older one. Its centre can still list one twice, after the
+ * centre was open with nothing in it, got a notification and was closed, since closing then leaves the list it hid on
+ * opening as it was, and the next opening adds every notification to that list again. A read that lists one twice is
+ * that list; closing the centre once it has shown clears the list, so the read closes it, opens it and reads again.
+ */
+export async function centreNotifications(
+  name: string,
+): Promise<CentreNotification[]> {
+  const opened = await openNotificationCentre(name);
+  let read = await centreList(name);
+  if (listedTwice(read)) {
+    await closeNotificationCentre(name);
+    await openNotificationCentre(name);
+    read = await centreList(name);
+  }
   if (opened) {
     await closeNotificationCentre(name);
   }
