@@ -6,6 +6,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {createServer, type Server, type Socket} from 'node:net';
 import {chmodSync, existsSync, mkdirSync, writeFileSync} from 'node:fs';
 import {promisify} from 'node:util';
 import path from 'node:path';
@@ -1301,6 +1302,39 @@ describe('the picker of Explore a Volume in a Dev Container (card containers-155
 /** A Feature at an address nothing answers (nothing listens on port 9 of the loopback address), so a build that adds it fails. */
 const ABSENT_FEATURE = '127.0.0.1:9/c4610-absent/feature:1';
 
+/**
+ * A Feature registry that takes a connection and ends it after `milliseconds`: a build that adds a Feature from it
+ * fails, as with {@link ABSENT_FEATURE}, but only after that long, so the Connecting notification is up long enough to
+ * be read (the refused address fails the whole resolution in under half a second).
+ */
+async function stallingFeature(
+  milliseconds: number,
+): Promise<{feature: string; stop(): Promise<void>}> {
+  const sockets = new Set<Socket>();
+  const server: Server = createServer(socket => {
+    sockets.add(socket);
+    socket.on('error', () => undefined);
+    setTimeout(() => socket.destroy(), milliseconds);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const port =
+    typeof address === 'object' && address !== null ? address.port : 0;
+  return {
+    feature: `127.0.0.1:${String(port)}/c4610-stalled/feature:1`,
+    stop: async () => {
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+      await new Promise<void>(resolve =>
+        server.close(() => {
+          resolve();
+        }),
+      );
+    },
+  };
+}
+
 /** The buttons of the dialog of a failed Explore window, in the editor's order: no recovery container is offered. */
 const EXPLORE_FAILED_BUTTONS = ['Close Remote', 'More Actions...', 'Retry'];
 
@@ -1318,12 +1352,15 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
   });
 
   /** Makes the volume `label` and opens its explore window with a build that fails, and gives the volume's name. */
-  async function explorationFailing(label: string): Promise<string> {
+  async function explorationFailing(
+    label: string,
+    feature = ABSENT_FEATURE,
+  ): Promise<string> {
     const name = runScopedName(label);
     volumes.push(name);
     await docker('volume', 'create', name);
     settingsBefore = await helperSettings({
-      'dev.containers.defaultFeatures': {[ABSENT_FEATURE]: {}},
+      'dev.containers.defaultFeatures': {[feature]: {}},
     });
     await exploreOpened(name);
     return name;
@@ -1372,9 +1409,7 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
     // A build that fails at once shows the toast for a moment and a poll of the page may come round after it is gone,
     // so the page records each toast as it is drawn; the poll stays for a page that reloads between two reads.
     while ((await dialogOf(WINDOW)) === undefined && Date.now() < limit) {
-      await watchToasts(WINDOW, 'Connecting to Dev Container').catch(
-        () => undefined,
-      );
+      await watchToasts(WINDOW, '').catch(() => undefined);
       const toast = await notificationProgress(
         WINDOW,
         'Connecting to Dev Container',
@@ -1395,38 +1430,45 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
   }
 
   it('F-0705 AC-30 (c4610-dialog): an Explore window whose container cannot be built shows Connecting to Dev Container, then the generic setup failure as an error dialog with Close Remote, More Actions... and Retry, Retry primary and no recovery button, and Retry connects again and shows the same dialog again', async () => {
-    const name = await explorationFailing('c4610-dialog');
-    const first = await connectingUntilDialog();
-    await answerDialog(WINDOW, 'Retry');
-    await waitFor(
-      'the dialog to close for the retry',
-      async () => (await dialogOf(WINDOW)) === undefined,
-      60_000,
-    );
-    const again = await connectingUntilDialog();
-    const expected = {
-      message: '',
-      details: SETUP_FAILED,
-      buttons: coreButtons(EXPLORE_FAILED_BUTTONS),
-      primary: 'Retry',
-      kind: 'error',
-    };
-    deepStrictEqual(
-      {
-        readings: [first.reading, again.reading],
-        connecting: [first, again].map(attempt =>
-          attempt.toasts.some(toast =>
-            toast.startsWith('Connecting to Dev Container (show log)'),
+    // The registry holds each attempt for four seconds, so the notification is up long enough to be read.
+    const registry = await stallingFeature(4_000);
+    try {
+      const name = await explorationFailing('c4610-dialog', registry.feature);
+      const first = await connectingUntilDialog();
+      await answerDialog(WINDOW, 'Retry');
+      await waitFor(
+        'the dialog to close for the retry',
+        async () => (await dialogOf(WINDOW)) === undefined,
+        60_000,
+      );
+      const again = await connectingUntilDialog();
+      const expected = {
+        message: '',
+        details: SETUP_FAILED,
+        buttons: coreButtons(EXPLORE_FAILED_BUTTONS),
+        primary: 'Retry',
+        kind: 'error',
+      };
+      deepStrictEqual(
+        {
+          readings: [first.reading, again.reading],
+          connecting: [first, again].map(attempt =>
+            attempt.toasts.some(toast =>
+              toast.startsWith('Connecting to Dev Container (show log)'),
+            ),
           ),
-        ),
-        explorers: await explorersOf(name),
-      },
-      {
-        readings: [expected, expected],
-        connecting: [true, true],
-        explorers: [],
-      },
-    );
+          explorers: await explorersOf(name),
+        },
+        {
+          readings: [expected, expected],
+          connecting: [true, true],
+          explorers: [],
+        },
+        `the toasts seen in each attempt: ${JSON.stringify([first.toasts, again.toasts])}`,
+      );
+    } finally {
+      await registry.stop();
+    }
   });
 
   /** The plain local window that Close Remote Connection leaves: what it is, its title, its host item and whether it carries the Restricted Mode banner. */
