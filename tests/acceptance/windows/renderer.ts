@@ -3166,6 +3166,23 @@ export async function welcomeText(
   );
 }
 
+/** The message the tree of view `viewName` in window `name` shows above its rows (`TreeView.message`); none when it shows none. */
+export async function treeMessage(
+  name: string,
+  viewName: string,
+): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `(() => {
+      const pane = ${paneExpression(viewName)};
+      const message = pane?.querySelector('.message');
+      return message !== null && message !== undefined && message.getClientRects().length > 0 ? message.innerText || null : null;
+    })()`,
+    )) ?? undefined
+  );
+}
+
 /** The words of the links in the welcome text of view `viewName` in window `name`, in order; none when it shows none. */
 export async function welcomeLinks(
   name: string,

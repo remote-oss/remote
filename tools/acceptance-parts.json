@@ -339,7 +339,8 @@
       "ssh-group-keys.test.ts": 1.1,
       "ssh-group.test.ts": 1.2,
       "ssh-config-picker.test.ts": 0.9,
-      "ssh-group-config-file.test.ts": 0.1
+      "ssh-group-config-file.test.ts": 0.1,
+      "host-list-live.test.ts": 1
     },
     "explorer-no-proposals": {"gate.test.ts": 0.1, "launch.test.ts": 0},
     "explorer-rows": {
@@ -693,6 +694,9 @@
     },
     "containers-explorer": {
       "help-panel.test.ts": "the rows of the Remote Explorer's Help and feedback section (card containers-218), with no hosted measurement yet"
+    },
+    "explorer-home": {
+      "host-list-live.test.ts": "three rows that wait out 10 s twice and read the group against a 3 s bound, measured locally at 1 minute, with no hosted measurement yet"
     },
     "extensionpack": {
       "help-picker.test.ts": "core's Help and feedback quick pick of the extensionpack launch (card containers-218, AC-24), with no hosted measurement yet"
