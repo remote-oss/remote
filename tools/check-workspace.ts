@@ -828,8 +828,7 @@ class WorkspaceChecker {
     const where = this.relative(config);
     // The config is relative to the root and run there: an absolute path would resolve the
     // referenced project and the node_modules link through different symlinks. It runs in the root's real spelling:
-    // from a short `RUNNER~1` one the compiler does not match a project's files to the reference that lists them,
-    // and compiles a referenced library's sources instead of its declaration output.
+    // from a short `RUNNER~1` one the compiler compiles a library's sources instead of its declaration output.
     const result = spawnSync(
       process.execPath,
       [this.tscPath, '-p', where, '--listFilesOnly'],
