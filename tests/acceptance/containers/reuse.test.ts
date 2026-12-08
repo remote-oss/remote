@@ -42,7 +42,11 @@ import {
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  recoveryDialog,
+  type DialogReading,
+  recoveryButtons,
+} from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {noDaemonDocker} from './resolve-support.ts';
 import {
@@ -246,12 +250,8 @@ const S034 = 'An error occurred setting up the container.';
 const S339 =
   "The 'docker' command was not found. Make sure Docker is installed.";
 
-/** F-0410's three buttons, sorted. */
-const RECOVERY_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
+/** F-0410's three buttons in the order the platform draws them. */
+const RECOVERY_BUTTONS = recoveryButtons();
 
 /** The dialog of a failed connect takes the build or the second check, after the reload. */
 const DIALOG_MILLISECONDS = 180_000;
@@ -722,7 +722,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S034,
-          buttons: RECOVERY_BUTTONS,
+          buttons: [...RECOVERY_BUTTONS].sort(),
           containers: [],
           items: [
             'Reload Window',
@@ -787,7 +787,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S339,
-          buttons: RECOVERY_BUTTONS,
+          buttons: [...RECOVERY_BUTTONS].sort(),
           indicator: 'Opening Remote...',
           containers: [kept],
         },

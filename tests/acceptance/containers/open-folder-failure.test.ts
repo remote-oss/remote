@@ -22,6 +22,7 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 describe('F-0403 Open Folder in Container with an image that cannot be pulled (card coverage-71)', function () {
   this.timeout(600_000);
@@ -75,11 +76,7 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
           seen: {
             message: '',
             details: 'An error occurred setting up the container.',
-            buttons: [
-              'Edit devcontainer.json Locally',
-              'More Actions...',
-              'Retry',
-            ],
+            buttons: [...recoveryButtons()].sort(),
             primary: 'Retry',
           },
           pick: {
