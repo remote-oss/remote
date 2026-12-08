@@ -2,6 +2,9 @@
 
 ## Next release
 
+- **An attached container forwards the `forwardPorts` of its attach configuration file** (and of the image's label)
+  when the window connects, as a dev container does. Windows attached to a Kubernetes pod or an Apple container
+  forward nothing on their own.
 - **In an attached container, saving the remote settings is no longer lost when the container's configuration file
   is open in an editor.** The settings (and the window's folder) are written into the open file and saved. If that
   editor has unsaved changes of your own, they are added there without saving, and the Dev Containers log says so.
