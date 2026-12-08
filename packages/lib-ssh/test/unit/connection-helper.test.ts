@@ -1,4 +1,5 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
+import path from 'node:path';
 import {scriptedProbe} from './scripted-probe.ts';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {FakeEndpointPort} from 'lib-helper/testing/fake-endpoint';
@@ -427,10 +428,11 @@ describe('connection helper', () => {
     it('puts a launcher in the folder of the runtime folder that is only the user', async () => {
       await sshEnvironment();
       deepStrictEqual(
-        [...launchers.keys()].map(file =>
-          /^\/run\/user\/rh-askpass\/rh-askpass-[0-9a-f]{16}$/.test(file),
-        ),
-        [true],
+        [...launchers.keys()].map(file => [
+          path.dirname(file),
+          /^rh-askpass-[0-9a-f]{16}$/.test(path.basename(file)),
+        ]),
+        [[path.join('/run/user', 'rh-askpass'), true]],
       );
     });
 
