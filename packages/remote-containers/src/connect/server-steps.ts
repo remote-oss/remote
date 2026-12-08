@@ -58,6 +58,7 @@ import {
   type MachineSettings,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
+import {writeMcpConfiguration} from '../settings/mcp-configuration.ts';
 import {
   cancelled,
   noServerSource,
@@ -147,6 +148,8 @@ interface ServerRequestBase {
   devPort: string;
   /** The settings to set in the container's machine settings before the server starts. */
   machineSettings: MachineSettings;
+  /** The merged MCP configuration to write to the container's User/mcp.json before the server starts. */
+  mcpConfiguration: Record<string, unknown>;
   onPhase(phase: 'installing' | 'startingServer'): void;
   /** The share of the server archive downloaded so far, from 0 to 100. */
   onDownloadPercent(percent: number): void;
@@ -456,16 +459,6 @@ function retryLine(
   cachePath: string,
 ): string {
   return `the server download failed (${address}, ${cachePath}): ${failure.detail}; retrying once`;
-}
-
-/**
- * The user's own value of `remote.serverDownloadRedirectHosts`: the global one only, so a value of the workspace, a
- * folder or the default is never read.
- */
-export function redirectHostsOf(configuration: {
-  inspect(key: string): {globalValue?: unknown} | undefined;
-}): unknown {
-  return configuration.inspect(REDIRECT_HOSTS_KEY)?.globalValue;
 }
 
 /**
@@ -846,6 +839,16 @@ export async function runServerSteps(
     logger.info(
       `the machine settings were not written: ${settingsWrite.detail}`,
     );
+    return failedWith(containerSetupFailed());
+  }
+  const mcpWrite = await writeMcpConfiguration(
+    channel,
+    dataFolder,
+    request.mcpConfiguration,
+    cancellation,
+  );
+  if (mcpWrite.kind === 'failed') {
+    logger.info(`the MCP configuration was not written: ${mcpWrite.detail}`);
     return failedWith(containerSetupFailed());
   }
   const files = await installServerFiles(dependencies, request, {
