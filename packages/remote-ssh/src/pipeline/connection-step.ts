@@ -19,7 +19,7 @@ import type {PhaseEvent} from './connect.ts';
 import {ofAcquire, ofConnection} from './failure.ts';
 import {sshTargetOf} from './host-settings.ts';
 import {platformOfRecord} from './platform.ts';
-import {logLocalCommandLines, logSshLines} from './ssh-log.ts';
+import {logLocalCommandLines, logProfileLines, logSshLines} from './ssh-log.ts';
 import type {
   ConnectInput,
   ConnectionTerms,
@@ -123,6 +123,8 @@ export function openConnectionStep(
         logSshLines(dependencies.logger, notice.lines, token);
       } else if (notice.type === 'localCommandLines') {
         logLocalCommandLines(dependencies.logger, notice.lines, token);
+      } else if (notice.type === 'profileLines') {
+        logProfileLines(dependencies.logger, notice.lines, token);
       }
     });
     function end(): void {

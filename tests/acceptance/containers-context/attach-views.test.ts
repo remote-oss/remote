@@ -35,7 +35,7 @@ import {
   rowInlineActions,
   remoteExplorerSections,
   rowMenuAction,
-  rowTooltip,
+  rowTooltipAfterRebuild,
   type RowDetails,
   type ViewRow,
   viewRows,
@@ -119,7 +119,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             rows.findIndex(each => each.label === 'Other Containers') <
               rows.findIndex(each => each.label === imageLabel()),
           own?.description,
-          await rowTooltip(attached, VIEW, imageLabel()),
+          await rowTooltipAfterRebuild(attached, VIEW, imageLabel()),
           await rowInlineActions(attached, VIEW, imageLabel()),
           await menuOf(imageLabel(), attached),
         ],
@@ -153,7 +153,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           shownRow?.label,
           shownRow?.description,
           shownRow?.icon,
-          await rowTooltip('local', VIEW, imageLabel()),
+          await rowTooltipAfterRebuild('local', VIEW, imageLabel()),
           await rowInlineActions('local', VIEW, imageLabel()),
           await menuOf(imageLabel()),
         ];
@@ -234,8 +234,8 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         inVar.find(each => each.label === 'tmp')?.icon,
         await menuOf('var', varWindow),
         await rowInlineActions(varWindow, VIEW, 'var'),
-        await rowTooltip(varWindow, VIEW, 'var'),
-        await rowTooltip('local', VIEW, 'tmp'),
+        await rowTooltipAfterRebuild(varWindow, VIEW, 'var'),
+        await rowTooltipAfterRebuild('local', VIEW, 'tmp'),
       ];
       const containerBefore = await docker(
         'inspect',

@@ -60,6 +60,11 @@ export interface CloneCommandPorts {
   currentRepository(): string | undefined;
   /** The engine the window is pinned to, which the payload carries. */
   engine(): PinnedEngine;
+  /**
+   * The file of the host that a clone of `url` with no configuration of its own builds from, under the user's
+   * `repositoryConfigurationPaths`; none when no root holds one.
+   */
+  externalConfiguration(url: string): Promise<string | undefined>;
   /** Makes the recovery notice show again for the volume `volumeName`. */
   clearRecoveryNotice(volumeName: string): Promise<void>;
   /** Records that the source of `payload` was typed, for the resolve after the reload. */
@@ -86,6 +91,7 @@ const AUTHORITY_PREFIX = 'vscode-remote://dev-container+';
 export function uniqueVolumeTargetOf(
   source: CloneSource,
   engine: PinnedEngine,
+  externalConfiguration?: string,
 ): DevContainerVolume {
   return {
     kind: 'volume',
@@ -102,9 +108,26 @@ export function uniqueVolumeTargetOf(
         ? {}
         : {pullRequest: source.pullRequestCheckout}),
     },
+    ...(externalConfiguration === undefined ? {} : {externalConfiguration}),
     inspectVolume: false,
     ...engine,
   };
+}
+
+/**
+ * The target of a new clone of `source`, with the external configuration it would build from: the clone makes the
+ * volume's recovery notice show again, so that the recovery window it may lead to is not quiet from an earlier choice.
+ */
+async function targetOfSource(
+  ports: CloneCommandPorts,
+  source: CloneSource,
+): Promise<DevContainerVolume> {
+  await ports.clearRecoveryNotice(uniqueVolumeName(source));
+  return uniqueVolumeTargetOf(
+    source,
+    ports.engine(),
+    await ports.externalConfiguration(source.urlToClone),
+  );
 }
 
 /** The URI of a volume target's window: its folder under `/workspaces`. */
@@ -222,18 +245,6 @@ async function reachableSource(
 }
 
 /**
- * The target of a new clone of `source`: the clone makes the volume's recovery notice show again, so that the recovery
- * window it may lead to is not quiet from an earlier choice.
- */
-async function targetOfClone(
-  ports: CloneCommandPorts,
-  source: CloneSource,
-): Promise<DevContainerVolume> {
-  await ports.clearRecoveryNotice(uniqueVolumeName(source));
-  return uniqueVolumeTargetOf(source, ports.engine());
-}
-
-/**
  * Runs the command once, up to the reload; every way it ends before then leaves the window as it was. A `link` is a
  * source the extension was handed, such as the remote of a repository: it is read as a link, not as the user's own
  * input, and nothing is asked for it.
@@ -255,7 +266,7 @@ export async function cloneInUniqueVolume(
   if (source === undefined) {
     return;
   }
-  const target = await targetOfClone(ports, source);
+  const target = await targetOfSource(ports, source);
   if (origin === 'typed') {
     await ports.recordTyped(volumePayloadOf(target));
   }
@@ -286,7 +297,7 @@ export async function cloneFromLink(
     );
     return;
   }
-  await ports.reload(volumeWindowUriOf(await targetOfClone(ports, source)));
+  await ports.reload(volumeWindowUriOf(await targetOfSource(ports, source)));
 }
 
 /**

@@ -3177,13 +3177,14 @@ const REDIRECTS: readonly number[] = [301, 302, 303, 307, 308];
 /**
  * Downloads a private release asset from its API `address` with `token`, with retries. The API answers with a
  * redirect to a signed address, which is fetched without the token. With no token, the download fails and names the
- * variable that holds it.
+ * variable that holds it. Each failed try is reported through `report`, which writes to the output by default.
  */
 export async function privateAssetDownload(
   address: string,
   token: string | undefined,
   fetcher: typeof fetch = fetch,
   pause: Sleeper = delay,
+  report: (line: string) => void = console.log.bind(console),
 ): Promise<Uint8Array> {
   if (token === undefined || token === '') {
     throw new Error(
@@ -3216,7 +3217,7 @@ export async function privateAssetDownload(
       return new Uint8Array(await response.arrayBuffer());
     },
     pause,
-    console.log.bind(console),
+    report,
   );
 }
 

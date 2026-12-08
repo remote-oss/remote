@@ -27,6 +27,8 @@ interface Answers {
   typed: string | {github: PickedRepository | undefined} | undefined;
   precheck: PrecheckOutcome;
   currentRepository: string | undefined;
+  /** The file of the host a clone of any URL would build from, when no configuration of its own. */
+  external: string | undefined;
 }
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
@@ -44,6 +46,7 @@ async function runWith(
     typed: 'https://github.com/o/r/tree/main',
     precheck: 'reachable',
     currentRepository: undefined,
+    external: undefined,
     ...changes,
   };
   const calls: string[] = [];
@@ -82,6 +85,7 @@ async function runWith(
     },
     currentRepository: () => answers.currentRepository,
     engine: () => ({context: 'ctx1'}),
+    externalConfiguration: () => Promise.resolve(answers.external),
     clearRecoveryNotice: volumeName => {
       calls.push(`clear ${volumeName}`);
       return Promise.resolve();
@@ -115,6 +119,20 @@ async function runWith(
   }
   logged.push(...sink.lines.map(line => line.message));
   return calls;
+}
+
+/** The `externalConfiguration` member of the target each reload of `calls` carries. */
+function carriedBy(calls: string[]): Array<string | undefined> {
+  return calls
+    .filter(call => call.startsWith('reload'))
+    .map(
+      call =>
+        (
+          JSON.parse(call.slice(call.indexOf('{'))) as {
+            externalConfiguration?: string;
+          }
+        ).externalConfiguration,
+    );
 }
 
 /** The name of the volume a clone of `repository` makes, which the notice of its recovery window is cleared for. */
@@ -152,6 +170,24 @@ describe('Clone Repository in Container Volume, up to the reload (card container
         context: 'ctx1',
       })}`,
     ]);
+  });
+
+  it('F-0102 AC-12: a clone whose URL has a configuration under a root carries its file in the payload, from the command and from a link, so a reload builds from the same file', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    deepStrictEqual(
+      [
+        carriedBy(await runWith({external: file})),
+        carriedBy(
+          await runWith(
+            {external: file},
+            'https://github.com/o/r',
+            'linkHandler',
+          ),
+        ),
+        carriedBy(await runWith()),
+      ],
+      [[file], [file], [undefined]],
+    );
   });
 
   it('F-0410 AC-17 (card #4403): a new clone makes the recovery notice of its volume show again, before the window reloads, from the command and from a link; a clone that ends early clears nothing', async () => {

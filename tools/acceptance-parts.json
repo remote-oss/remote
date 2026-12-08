@@ -47,6 +47,7 @@
       "attach-command.test.ts": 1.7,
       "attach-rows.test.ts": 0.2,
       "attach-container-apple.test.ts": 0.2,
+      "attach-rows.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
       "authoring-feature-options.test.ts": 2.8,
@@ -157,6 +158,7 @@
       "attach-files.test.ts": 5.4,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
+      "attach-views.test.ts": 19.4,
       "attach-window.test.ts": 20.3,
       "config-watch-reuse.test.ts": 1.3,
       "context-follow.test.ts": 0.3,
@@ -176,7 +178,8 @@
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
-      "git-copy.test.ts": 4.3
+      "git-copy.test.ts": 4.3,
+      "git-ssh-server.test.ts": 2
     },
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
@@ -510,6 +513,7 @@
       "configure-features.test.ts": 0.5,
       "engine-down.test.ts": 0.5,
       "install-docker.test.ts": 0.3,
+      "offered.test.ts": 0.5,
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
@@ -676,6 +680,9 @@
   "bounds": {
     "containers-context": {
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
+    },
+    "ssh-containers": {
+      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet"
     }
   }
 }

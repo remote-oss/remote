@@ -81,13 +81,13 @@ const OPEN_FOLDER_WHEN =
 const OPEN_FOLDER_INDICATOR_WHEN =
   '!hideConnectCommands && workspaceFolderCount == 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
 
-/** The `when` clause of the rebuild commands of a local window. */
+/** The `when` clause of the rebuild commands of a local window, or an SSH or tunnel window, with a folder. */
 const REBUILD_REOPEN_WHEN =
-  '!hideRebuildCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 /** The `when` clause of the command's palette entry and menu entry. */
 const REOPEN_WHEN =
-  '!hideConnectCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 const STANDING_DOWN = '!remote-containers:standingDown';
 
@@ -1906,7 +1906,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local window with a folder, and in no other menu', () => {
+  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local, SSH or tunnel window with a folder, and in no other menu', () => {
     deepStrictEqual(
       menusOf([
         'remote-containers.rebuildAndReopenInContainer',
