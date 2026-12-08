@@ -905,12 +905,20 @@ export interface HostCaseSuite {
 }
 
 /**
- * The two ways the template catalogue fails on the download host (tooling-57): an index that does not parse and an
- * address whose connection is dropped. Each is a launch of `containers-index`, whose index address is that path.
+ * The cases of the template catalogue (tooling-57): an index on the download host that does not parse, an address on it
+ * whose connection is dropped, and an address no resolver knows, which only the `http.proxy` setting can reach. Each is a
+ * launch of `containers-index`, whose index address is that case's.
  */
 const INDEX_CASES = [
-  {label: 'broken', path: 'broken-index.json'},
-  {label: 'down', path: 'unreachable'},
+  {
+    label: 'broken',
+    address: '${HARNESS_DOWNLOADS_LOCAL}/templates/broken-index.json',
+  },
+  {label: 'down', address: '${HARNESS_DOWNLOADS_LOCAL}/templates/unreachable'},
+  {
+    label: 'proxy',
+    address: 'http://catalogue.invalid/templates/devcontainer-index.json',
+  },
 ] as const;
 
 /** The host-case suites, in the order the run makes their launches. */
@@ -2015,6 +2023,28 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
       },
     },
+    // What a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
+    // the second starts with no SSH_AUTH_SOCK at all, the third with one that names a socket where no agent listens.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent',
+      suite: 'containers-agent',
+      files: ['agent-reachable.test.ts'],
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-none',
+      suite: 'containers-agent',
+      files: ['agent-none.test.ts'],
+      withoutVariables: ['SSH_AUTH_SOCK'],
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-dead',
+      suite: 'containers-agent',
+      files: ['agent-dead.test.ts'],
+      environment: {SSH_AUTH_SOCK: `${RUN_FOLDER_TOKEN}/dead-agent.sock`},
+    },
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
@@ -2082,6 +2112,25 @@ export function launchesOf(root: string): Launch[] {
     },
     {
       ...CONTAINERS_LAUNCH,
+      label: 'containers-single',
+      suite: 'containers-single',
+      withExtensions: [
+        'remote-oss.remote-containers',
+        'remote-oss.remote-explorer',
+      ],
+      // The SSH companion is a stand-in carrying Remote - SSH's id but contributing no remoteHelp, so this extension is
+      // the only contributor: the section's rows open its own links directly, as in a dev-container window (AC-15).
+      codeStandIns: ['remote-oss.remote-ssh'],
+      // The criterion's folder window is in Restricted Mode: workspace trust on and core's startup prompt off, as the
+      // other trust launches do, so the folder opens untrusted and silent.
+      workspaceTrust: true,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
       label: 'containers-ports',
       suite: 'containers-ports',
       registry: true,
@@ -2133,7 +2182,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-index',
       templates: true,
       environment: {
-        REMOTE_OSS_TEMPLATE_INDEX: `\${HARNESS_DOWNLOADS_LOCAL}/templates/${indexCase.path}`,
+        REMOTE_OSS_TEMPLATE_INDEX: indexCase.address,
         HARNESS_INDEX_CASE: indexCase.label,
       },
     })),

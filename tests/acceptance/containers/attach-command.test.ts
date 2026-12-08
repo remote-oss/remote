@@ -24,6 +24,7 @@ import {
   rememberPage,
   typeInQuickPick,
   waitForDialog,
+  waitForOpenQuickPick,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
@@ -31,6 +32,8 @@ import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 /** The command, and the setting that names the Docker program. */
 const COMMAND = 'remote-containers.attachToRunningContainer';
 const DOCKER_PATH = 'dev.containers.dockerPath';
+/** Core's setting that closes a quick pick when a dialog takes the focus. */
+const FOCUS_LOSS = 'workbench.quickOpen.closeOnFocusLost';
 
 /** The placeholder of the picker. */
 const PLACEHOLDER = 'Select the container to attach VS Code';
@@ -232,5 +235,78 @@ describe('Attach to Running Container (card containers-162)', function () {
         undefined,
       ],
     );
+  });
+
+  it('F-0101 AC-20 (c4756-slow-picker-part): with a Docker program that answers after 12 s, the picker opens empty within 5 s of Got It, as F-0601 PRE-1 orders it, and the running container fills it once the checks and the listing end', async () => {
+    await started('c4756-slow', 'slow');
+    await setUserSetting(DOCKER_PATH, listingOnly('c4756-slow', 'slow', 12));
+    try {
+      await startInWindow('local', COMMAND);
+      await waitFor(
+        'the warning or the picker',
+        async () =>
+          (await dialogOf('local')) !== undefined ||
+          (await quickPickOf('local')) !== undefined,
+        60_000,
+      );
+      if ((await dialogOf('local')) !== undefined) {
+        await answerDialog('local', 'Got It');
+      }
+      const began = Date.now();
+      const empty = await waitForOpenQuickPick('local', 60_000);
+      const opening = Date.now() - began;
+      await waitFor(
+        'the picker filled',
+        async () => (await quickPickRows('local')).length > 0,
+        120_000,
+      );
+      const filled = await quickPickOf('local');
+      deepStrictEqual(
+        [opening < 5000, empty.placeholder, empty.items, filled?.items],
+        [true, PLACEHOLDER, [], ['/c4756-slow']],
+      );
+    } finally {
+      await removeGroup('slow');
+    }
+  });
+
+  it('F-0601 AC-1 (c4756-slow-empty): with the picker kept on focus loss, a Docker program that answers after 12 s and no running container, the empty picker shows while the check runs, none shows with the S365 dialog, and none is open after OK', async () => {
+    await setUserSetting(FOCUS_LOSS, false);
+    await setUserSetting(
+      DOCKER_PATH,
+      listingOnly('c4756-empty', 'nothing', 12),
+    );
+    try {
+      await startInWindow('local', COMMAND);
+      await waitFor(
+        'the warning or the picker',
+        async () =>
+          (await dialogOf('local')) !== undefined ||
+          (await quickPickOf('local')) !== undefined,
+        60_000,
+      );
+      if ((await dialogOf('local')) !== undefined) {
+        await answerDialog('local', 'Got It');
+      }
+      const during = await waitForOpenQuickPick('local', 60_000);
+      const shown = await waitForDialog('local', 120_000);
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const atDialog = await quickPickOf('local');
+      await answerDialog('local', 'OK');
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const afterOk = await quickPickOf('local');
+      deepStrictEqual(
+        [during.placeholder, during.items, shown.details, atDialog, afterOk],
+        [
+          PLACEHOLDER,
+          [],
+          'There are no running containers to attach to.',
+          undefined,
+          undefined,
+        ],
+      );
+    } finally {
+      await setUserSetting(FOCUS_LOSS, undefined);
+    }
   });
 });

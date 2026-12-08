@@ -16,6 +16,7 @@ import {
   dockerResolves,
   type EngineDialogPort,
   firstCheck,
+  firstCheckEnd,
   type PreflightDependencies,
   secondCheck,
 } from '../../src/engine/preflight.ts';
@@ -67,6 +68,8 @@ function sceneOf(
     environmentSecret?: string;
     /** The endpoint in effect, when the scene has one. */
     endpoint?: string;
+    /** Whether the endpoint lookup never ends until its cancellation aborts. */
+    endpointHangs?: boolean;
   } = {},
 ): Scene {
   const sink = new MemorySink();
@@ -88,6 +91,9 @@ function sceneOf(
     run: (argv: readonly string[], input, runOptions: EngineOptions) => {
       scene.argvs.push([...argv]);
       const answer = answers[argv.join(' ')] ?? finished(1, '', 'unscripted');
+      if (answer === 'never' || answer.kind === 'ran') {
+        runOptions.started?.();
+      }
       if (answer !== 'never') {
         return Promise.resolve(answer);
       }
@@ -132,9 +138,19 @@ function sceneOf(
     clock: () => 0,
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
     searchPath: () => '/usr/bin:/bin',
-    ...(options.endpoint === undefined
-      ? {}
-      : {endpoint: () => Promise.resolve(options.endpoint)}),
+    ...(options.endpointHangs === true
+      ? {
+          endpoint: (base: string | undefined, cancellation: AbortSignal) =>
+            new Promise<string | undefined>(resolve => {
+              cancellation.addEventListener('abort', () => {
+                scene.aborted.push(true);
+                resolve(undefined);
+              });
+            }),
+        }
+      : options.endpoint === undefined
+        ? {}
+        : {endpoint: () => Promise.resolve(options.endpoint)}),
   };
   Object.defineProperty(scene, 'lines', {
     get: () => sink.lines.map(line => `${line.level}: ${line.message}`),
@@ -366,6 +382,66 @@ describe('the first check', () => {
     );
   });
 
+  it('F-0201 AC-20, BR-14: a context lookup that never ends is cut at 60 000 ms and the check shows the engine error with no query run', async () => {
+    const scene = sceneOf({}, {endpointHangs: true});
+    const checking = firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await Promise.resolve();
+    scene.timers[0]?.callback();
+    deepStrictEqual(
+      [
+        await checking,
+        scene.timers[0]?.milliseconds,
+        scene.argvs,
+        scene.aborted,
+        scene.dialogs,
+      ],
+      ['stopped', 60_000, [], [true], [ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0201 BR-14: a lookup that ends in time stops its deadline, and the queries run with their own timers', async () => {
+    const scene = sceneOf(PASSING, {endpoint: 'unix:///var/run/docker.sock'});
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.timers.map(timer => timer.stopped),
+        scene.argvs,
+      ],
+      ['proceed', [true, true, true], [VERSION, STRUCTURED]],
+    );
+  });
+
+  /** What a check cancelled while its lookup hangs gives: the result, the dialogs and the lookup-cut-off lines; the deadline fires too when `deadlineFires`. */
+  async function cancelledInLookup(
+    deadlineFires: boolean,
+  ): Promise<[string, unknown[], string[]]> {
+    const scene = sceneOf({}, {endpointHangs: true});
+    const cancelled = new AbortController();
+    const checking = firstCheck(
+      scene.dependencies,
+      undefined,
+      cancelled.signal,
+    );
+    await Promise.resolve();
+    cancelled.abort();
+    if (deadlineFires) {
+      scene.timers[0]?.callback();
+    }
+    return [
+      await checking,
+      scene.dialogs,
+      scene.lines.filter(line => line.includes('did not finish')),
+    ];
+  }
+
+  it('F-0201 AC-20: a check cancelled during the lookup is stopped with no dialog', async () => {
+    deepStrictEqual(await cancelledInLookup(false), ['stopped', [], []]);
+  });
+
+  it('F-0201 AC-20: a check cancelled as the lookup deadline fires is stopped with no dialog and no warning of a lookup cut off', async () => {
+    deepStrictEqual(await cancelledInLookup(true), ['stopped', [], []]);
+  });
+
   it('F-0201 AC-22: the setting is read at every call', async () => {
     const scene = sceneOf(
       {'--version': {kind: 'failed', detail: 'spawn x ENOENT'}},
@@ -446,6 +522,78 @@ describe('the first check', () => {
     deepStrictEqual(
       [scene.lines, scene.dialogs],
       [['debug: docker: --version → failed (0 ms)'], [ERROR_DIALOG]],
+    );
+  });
+});
+
+describe('the first check for a picker that opens while it runs (card #4756)', () => {
+  it('F-0601 PRE-1, F-0101 AC-20: a pass is reported started once, at the first query only, and ends passed', async () => {
+    const scene = sceneOf(PASSING);
+    const starts: string[] = [];
+    deepStrictEqual(
+      [
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED, () =>
+          starts.push(String(scene.argvs.length)),
+        ),
+        starts,
+      ],
+      ['passed', ['1']],
+    );
+  });
+
+  it('F-0601 PRE-1, F-0101 AC-20: a start of a Docker run of the endpoint lookup, before any query of the check, is reported too', async () => {
+    const scene = sceneOf(PASSING);
+    const starts: string[] = [];
+    const looked: PreflightDependencies = {
+      ...scene.dependencies,
+      endpoint: (base, cancellation, started) => {
+        started?.();
+        return Promise.resolve(undefined);
+      },
+    };
+    deepStrictEqual(
+      [
+        await firstCheckEnd(looked, undefined, NEVER_ABORTED, () =>
+          starts.push(String(scene.argvs.length)),
+        ),
+        starts,
+      ],
+      ['passed', ['0', '1']],
+    );
+  });
+
+  it('F-0601 PRE-1 (a): a program that cannot start is never reported started, and its dialog stops', async () => {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
+      {choices: [undefined]},
+    );
+    const starts: string[] = [];
+    deepStrictEqual(
+      [
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED, () =>
+          starts.push('started'),
+        ),
+        starts,
+        scene.dialogs.length,
+      ],
+      ['stopped', [], 1],
+    );
+  });
+
+  it('F-0601 PRE-1 (c): an old engine’s Ignore ends ignored, and its other buttons stopped', async () => {
+    const scene = sceneOf(
+      {
+        '--version': finished(0),
+        [STRUCTURED.join(' ')]: finished(0, OLD_REPLY),
+      },
+      {choices: ['Ignore', 'Install']},
+    );
+    deepStrictEqual(
+      [
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED),
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED),
+      ],
+      ['ignored', 'stopped'],
     );
   });
 });
@@ -1259,6 +1407,41 @@ describe('the key of the effective engine (card containers-142)', () => {
           ),
         ],
         ['ssh://h', 'tcp://far:2376', 'ssh://user@box'],
+      );
+    });
+
+    it('F-0601 PRE-1 (card #4756): each Docker run the lookup makes is reported started, and a host setting makes none', async () => {
+      const scene = sceneOf({
+        'context show': finished(0, 'box\n'),
+        'context inspect box --format {{json .Endpoints.docker.Host}}':
+          finished(0, '"ssh://user@box"'),
+      });
+      const starts: string[] = [];
+      function counted(): void {
+        starts.push(scene.argvs.at(-1)?.slice(0, 2).join(' ') ?? '');
+      }
+      const fromHost = await endpointInEffect(
+        {...NO_SETTINGS, dockerHost: 'ssh://h'},
+        scene.dependencies,
+        undefined,
+        NEVER_ABORTED,
+        counted,
+      );
+      const hostStarts = [...starts];
+      deepStrictEqual(
+        [
+          fromHost,
+          hostStarts,
+          await endpointInEffect(
+            NO_SETTINGS,
+            scene.dependencies,
+            undefined,
+            NEVER_ABORTED,
+            counted,
+          ),
+          starts,
+        ],
+        ['ssh://h', [], 'ssh://user@box', ['context show', 'context inspect']],
       );
     });
 

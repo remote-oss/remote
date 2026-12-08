@@ -123,7 +123,7 @@ F-0201.AC-45	acceptance
 F-0201.AC-46	unit	
 F-0201.AC-47	unit	
 F-0201.AC-48	unit	
-F-0201.AC-49	todo	
+F-0201.AC-49	acceptance	
 F-0201.AC-50	acceptance	
 F-0201.AC-51	acceptance	
 F-0201.AC-52	todo	
@@ -462,7 +462,7 @@ F-0409.AC-13	acceptance
 F-0409.AC-14	todo	
 F-0409.AC-15	unit	
 F-0409.AC-16	todo	
-F-0409.AC-17	todo	
+F-0409.AC-17	acceptance	
 F-0409.AC-18	todo	
 F-0409.AC-19	todo	
 F-0409.AC-20	acceptance	
@@ -1107,7 +1107,7 @@ F-0801.AC-31	todo
 F-0801.AC-32	acceptance	
 F-0801.AC-33	acceptance	
 F-0801.AC-34	todo	
-F-0801.AC-35	todo	
+F-0801.AC-35	acceptance	
 F-0801.AC-36	acceptance	
 F-0801.AC-37	acceptance	
 F-0801.AC-38	acceptance	
@@ -1115,7 +1115,7 @@ F-0801.AC-39	acceptance
 F-0801.AC-40	acceptance	
 F-0801.AC-41	acceptance	
 F-0801.AC-42	acceptance	
-F-0802.AC-1	todo	
+F-0802.AC-1	acceptance	
 F-0802.AC-2	acceptance	
 F-0802.AC-3	acceptance	
 F-0802.AC-4	acceptance	
@@ -1151,7 +1151,7 @@ F-0802.AC-33	acceptance
 F-0802.AC-34	acceptance	
 F-0802.AC-35	acceptance	
 F-0802.AC-36	unit	
-F-0802.AC-37	todo	
+F-0802.AC-37	acceptance	
 F-0802.AC-38	acceptance	
 F-0803.AC-1	acceptance	
 F-0803.AC-2	acceptance	
@@ -1200,15 +1200,15 @@ F-0804.AC-12	todo
 F-0804.AC-13	todo	
 F-0804.AC-14	acceptance	
 F-0804.AC-15	acceptance	
-F-0804.AC-16	todo	
-F-0804.AC-17	todo	
+F-0804.AC-16	acceptance	
+F-0804.AC-17	acceptance	
 F-0804.AC-18	todo	
 F-0804.AC-19	acceptance	
 F-0804.AC-20	todo	
 F-0804.AC-21	acceptance	
 F-0804.AC-22	todo	
 F-0804.AC-23	acceptance	
-F-0804.AC-24	todo	
+F-0804.AC-24	acceptance	
 F-0804.AC-25	acceptance	
 F-0804.AC-26	acceptance	
 F-0804.AC-27	todo	
@@ -1293,8 +1293,8 @@ F-0901.AC-54	unit
 F-0901.AC-55	unit	
 F-0901.AC-56	todo	
 F-0901.AC-57	acceptance	
-F-0901.AC-58	todo	
-F-0901.AC-59	todo	
+F-0901.AC-58	acceptance	
+F-0901.AC-59	acceptance	
 F-0902.AC-1	acceptance	
 F-0902.AC-2	acceptance	
 F-0902.AC-3	acceptance	
@@ -1303,7 +1303,7 @@ F-0902.AC-5	acceptance
 F-0902.AC-6	acceptance	
 F-0902.AC-7	todo	
 F-0902.AC-8	todo	
-F-0902.AC-9	todo	
+F-0902.AC-9	acceptance	
 F-0902.AC-10	todo	
 F-0902.AC-11	acceptance	
 F-0902.AC-12	acceptance	

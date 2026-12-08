@@ -460,6 +460,24 @@ export function activate(context: vscode.ExtensionContext): void {
         });
       },
     ),
+    vscode.commands.registerCommand('acceptance.agent.remoteHelp', () => {
+      report(agentFolder, name, {
+        event: 'remoteHelp',
+        contributors: vscode.extensions.all
+          .filter(extension => {
+            const manifest = extension.packageJSON as {
+              contributes?: {remoteHelp?: unknown};
+              enabledApiProposals?: string[];
+            };
+            return (
+              manifest.contributes?.remoteHelp !== undefined &&
+              (manifest.enabledApiProposals ?? []).includes('contribRemoteHelp')
+            );
+          })
+          .map(extension => extension.id)
+          .sort(),
+      });
+    }),
     vscode.commands.registerCommand(
       'acceptance.agent.extensionPresent',
       (extensionId: string) => {

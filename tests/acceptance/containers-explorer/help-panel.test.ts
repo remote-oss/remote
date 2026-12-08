@@ -7,9 +7,9 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync} from 'node:fs';
+import {mkdirSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
+import {closeWindow, variable, waitFor} from '../windows/harness.ts';
 import {
   connectedWindow,
   openFolderWindow,
@@ -27,84 +27,25 @@ import {
   helpPanelRows,
   issueReporterForm,
   issueReporterWindows,
-  paneExpanded,
   paletteRows,
   quickPickRows,
-  remoteExplorerSections,
-  togglePane,
   waitForQuickPick,
   type IssueReporterForm,
 } from '../windows/renderer.ts';
+import {
+  helpLinksOf,
+  isExpanded,
+  PANEL_ROWS,
+  panelRowsDrawn,
+  rowOpened,
+  sameUrl,
+  sectionExpanded,
+  sectionOf,
+} from '../windows/help-section.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
-
-/** The section's title and its rows, in the order the section holds them. */
-const SECTION = 'Help and feedback';
-const PANEL_ROWS = [
-  'Get Started',
-  'Read Documentation',
-  'Review Issues',
-  'Report Issue',
-];
 
 /** The title the get-started command holds in the palette, category first. */
 const GET_STARTED = 'Dev Containers: Get Started with Dev Containers';
-
-/** The `remoteHelp` field `key` of `links`, or an error naming the package that has none. */
-function requiredLink(
-  links: Record<string, string>,
-  key: string,
-  packageName: string,
-): string {
-  const value = links[key];
-  if (value === undefined) {
-    throw new Error(`${packageName} names no ${key} link`);
-  }
-  return value;
-}
-
-/** The display name a package contributes, and its `remoteHelp` links, read from its manifest under `packages`. */
-function helpLinksOf(packageName: string): {
-  displayName: string;
-  getStarted: string;
-  documentation: string;
-  issues: string;
-} {
-  const manifest = JSON.parse(
-    readFileSync(
-      path.join(
-        import.meta.dirname,
-        '..',
-        '..',
-        '..',
-        'packages',
-        packageName,
-        'package.json',
-      ),
-      'utf8',
-    ),
-  ) as {
-    displayName: string;
-    contributes: {remoteHelp: Record<string, string>};
-  };
-  return {
-    displayName: manifest.displayName,
-    getStarted: requiredLink(
-      manifest.contributes.remoteHelp,
-      'getStarted',
-      packageName,
-    ),
-    documentation: requiredLink(
-      manifest.contributes.remoteHelp,
-      'documentation',
-      packageName,
-    ),
-    issues: requiredLink(
-      manifest.contributes.remoteHelp,
-      'issues',
-      packageName,
-    ),
-  };
-}
 
 /** The reimplementation's own links (the reference's `aka.ms` values are reference data, not asserted). */
 const LINKS = helpLinksOf('remote-containers');
@@ -114,93 +55,6 @@ function plainFolder(label: string): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
   mkdirSync(folder, {recursive: true});
   return folder;
-}
-
-/** Waits for the section of the Remote Explorer of `name`, opening the explorer first. */
-async function sectionOf(name: string): Promise<void> {
-  await inWindow(name, 'workbench.view.remote');
-  await waitFor(
-    `the ${SECTION} section of window ${name}`,
-    async () => {
-      const sections = await remoteExplorerSections(name).catch(
-        (): string[] => [],
-      );
-      return sections.includes(SECTION);
-    },
-    60_000,
-  );
-}
-
-/** Whether the section of the Remote Explorer of `name` is expanded. */
-function isExpanded(name: string): Promise<boolean | undefined> {
-  return paneExpanded(name, SECTION);
-}
-
-/** Expands the section of `name` when it is folded, with no wait for the rows: a row's settle belongs to the click. */
-async function sectionExpanded(name: string): Promise<void> {
-  if ((await isExpanded(name)) === false) {
-    await togglePane(name, SECTION);
-  }
-}
-
-/** Waits for the section's rows of `name` drawn as `PANEL_ROWS`, in order. */
-async function panelRowsDrawn(name: string): Promise<void> {
-  await waitFor(
-    `the rows of the ${SECTION} section of window ${name}`,
-    async () => {
-      const labels = await helpPanelRows(name).catch(
-        (): string[] | undefined => [],
-      );
-      return (
-        (labels ?? []).length === PANEL_ROWS.length &&
-        (labels ?? []).every((label, index) => label === PANEL_ROWS[index])
-      );
-    },
-    30_000,
-  );
-}
-
-/**
- * Activates the row labelled `row` of the section of `name` and waits for its link to reach the recording browser,
- * answering core's link-protection prompt when it shows; the address the row opens, once.
- */
-async function rowOpened(name: string, rowLabel: string): Promise<string> {
-  await activateHelpPanelRow(name, rowLabel);
-  await waitFor(
-    `the ${rowLabel} row of window ${name} to open its link`,
-    async () => {
-      const prompt = await dialogOf(name);
-      if (prompt !== undefined) {
-        await answerDialog(name, 'Open');
-      }
-      return openedUrls().length > 0;
-    },
-    30_000,
-  );
-  const urls = openedUrls();
-  if (urls.length !== 1) {
-    throw new Error(
-      `the ${rowLabel} row of window ${name} opened ${String(urls.length)} links`,
-    );
-  }
-  const opened = urls[0];
-  if (opened === undefined) {
-    throw new Error(
-      `the ${rowLabel} row of window ${name} opened an unnamed link`,
-    );
-  }
-  return opened;
-}
-
-/** Whether two addresses name the same link: core re-encodes a URL's query when it opens one, so the query is compared decoded. */
-function sameUrl(first: string, second: string): boolean {
-  const left = new URL(first);
-  const right = new URL(second);
-  return (
-    left.origin === right.origin &&
-    left.pathname === right.pathname &&
-    decodeURIComponent(left.search) === decodeURIComponent(right.search)
-  );
 }
 
 describe('the Help and feedback section (card containers-218)', function () {
