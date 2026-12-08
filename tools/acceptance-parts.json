@@ -171,7 +171,8 @@
       "open-config-details.test.ts": 0.2,
       "open-config-file.test.ts": 0.1,
       "open-config-sources.test.ts": 1.5,
-      "open-config-workspaces.test.ts": 9.3
+      "open-config-workspaces.test.ts": 9.3,
+      "subfolders.test.ts": 3
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
@@ -694,6 +695,9 @@
   "bounds": {
     "containers-a": {
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet"
+    },
+    "containers-context": {
+      "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
     },
     "containers-explorer": {
       "help-panel.test.ts": "the rows of the Remote Explorer's Help and feedback section (card containers-218), with no hosted measurement yet"

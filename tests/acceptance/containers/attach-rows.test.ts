@@ -142,6 +142,31 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
     deepStrictEqual(await menuOf(plainLabel()), PLAIN_MENU);
   });
 
+  it('F-0902 AC-9 (c3848-configured): the single row of a configured dev container offers Open in Container in Current and New Window and no Attach', async () => {
+    const folder = devContainerFolder('c3848-configured');
+    made.push('c3848-configured-box');
+    await labelledContainer(
+      'c3848-configured-box',
+      {'devcontainer.local_folder': folder},
+      'exited',
+    );
+    await shownRows(['c3848-configured']);
+    const menu = await menuOf('c3848-configured');
+    deepStrictEqual(
+      [
+        menu.filter(item => item.startsWith('Open in Container')),
+        menu.filter(item => item.startsWith('Attach')),
+      ],
+      [
+        [
+          'Open in Container in Current Window',
+          'Open in Container in New Window',
+        ],
+        [],
+      ],
+    );
+  });
+
   it('F-0901 AC-41 (c165-paused-folder): a paused container labelled with a folder offers Stop Container and Remove Container and no Start Container', async () => {
     const folder = devContainerFolder('c165-ac41-folder');
     made.push('c165-ac41-folder-box');
