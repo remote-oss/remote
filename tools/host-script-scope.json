@@ -1,6 +1,6 @@
 {
   "rows": {
-    "packages/lib-host/test/unit/channel-rules.test.ts": 6,
+    "packages/lib-host/test/unit/channel-rules.test.ts": 8,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
     "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 62,
     "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 25,
