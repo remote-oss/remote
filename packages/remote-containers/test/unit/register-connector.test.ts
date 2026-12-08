@@ -86,6 +86,8 @@ async function registered(
   const suffixesAtConnect: string[][] = [];
   const disposed: string[] = [];
   const recentAdded: string[] = [];
+  /** What the recovery window was asked to do, in order. */
+  const recoveryCalls: string[] = [];
   const commands = new Map<string, () => unknown>();
   const recording = recordingResolverEditor(events);
   const listeners: Array<(phase: ConnectPhase) => void> = [];
@@ -195,6 +197,22 @@ async function registered(
           return Promise.resolve();
         },
       },
+      recovery: {
+        global: {get: () => undefined, update: () => Promise.resolve()},
+        show: (message, buttons) => {
+          recoveryCalls.push(`show ${message} | ${buttons.join(' | ')}`);
+          return Promise.resolve(undefined);
+        },
+        reopen: () => Promise.resolve(),
+        exists: address => {
+          recoveryCalls.push(`exists ${address}`);
+          return Promise.resolve(false);
+        },
+        wait: () => Promise.resolve(),
+        openPreview: () => Promise.resolve(),
+        translate: template => template,
+        logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+      },
       presenter: inertRecoveryPorts({
         storePausedRetry: containerId => {
           stored.push(containerId);
@@ -268,6 +286,7 @@ async function registered(
     memento,
     stored,
     recentAdded,
+    recoveryCalls,
     identify: (next: typeof identity) => {
       identity = next;
     },
@@ -553,6 +572,59 @@ describe('the registration of the container connector (card containers-08)', () 
         seen.disposed.filter(each => each === 'label').length,
       ],
       [2, 1],
+    );
+  });
+
+  /** The authority of the recovery window of the volume `data`, or of an exploring one. */
+  function recoveryAuthorityOf(recovery: boolean): string {
+    const payload = volumePayloadOf({
+      kind: 'volume',
+      repositoryPath: 'https://github.com/o/r',
+      volumeName: 'data',
+      folder: 'r',
+      inspectVolume: true,
+      ...(recovery ? {recovery: true as const} : {}),
+    });
+    return encodeAuthority({
+      family: 'dev-container',
+      target: {payload},
+      rawHostString: payload,
+    });
+  }
+
+  it('F-0410 AC-16 (card #4403): a recovery window is labelled Recovery Container when its resolve begins and again when it connects, and an exploring window keeps Inspect Volume', async () => {
+    const recovery = await registered({
+      identity: {name: 'Proj', context: undefined},
+    });
+    await settledResolve(recovery, 1, recoveryAuthorityOf(true));
+    const exploring = await registered({
+      identity: {name: 'Proj', context: undefined},
+    });
+    await settledResolve(exploring, 1, recoveryAuthorityOf(false));
+    deepStrictEqual(
+      [
+        recovery.suffixesAtConnect,
+        suffixesOf(recovery),
+        exploring.suffixesAtConnect,
+        suffixesOf(exploring),
+      ],
+      [
+        [['Recovery Container']],
+        ['Recovery Container', 'Recovery Container'],
+        [['Inspect Volume']],
+        ['Inspect Volume', 'Dev Container: Proj'],
+      ],
+    );
+  });
+
+  it('F-0410 AC-16 (card #4403): a recovery window that connects opens its configuration and shows the notice; any other window does neither', async () => {
+    const recovery = await registered();
+    await settledResolve(recovery, 1, recoveryAuthorityOf(true));
+    const folder = await registered();
+    await settledResolve(folder, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(
+      [recovery.recoveryCalls.length > 0, folder.recoveryCalls],
+      [true, []],
     );
   });
 

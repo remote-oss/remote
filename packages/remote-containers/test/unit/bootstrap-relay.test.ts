@@ -28,7 +28,7 @@ const PLACED_NODE = '/root/server data/node';
 
 const KIND: RelayKind = {
   kind: 'ipc',
-  variable: 'REMOTE_CONTAINERS_IPC',
+  variables: path => ({REMOTE_CONTAINERS_IPC: path}),
   connect: () => Promise.reject(new Error('not used')),
 };
 

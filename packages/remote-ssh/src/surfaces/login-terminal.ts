@@ -4,12 +4,18 @@
  * touches `vscode`, and only for its types: the editor is a value it is given.
  */
 
-import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import type * as vscode from 'vscode';
 import {reapProcessGroup} from 'lib-host';
-import {type LoginTerminals, type TerminalEnd, TerminalStream} from 'lib-ssh';
+import {
+  type Invocation,
+  type LoginTerminals,
+  type TerminalEnd,
+  TerminalStream,
+  windowsWrapperCommand,
+} from 'lib-ssh';
 
 /** The reason names the port tells, by the editor's exit reason. */
 function reasonOf(
@@ -34,25 +40,40 @@ function reasonOf(
 export const LOGIN_WRAPPER =
   'file="$1"; shift; "$@"; code=$?; printf "%s" "$code" > "$file"; exit 0';
 
-/** Where the status of a login terminal's ssh is left, where a shell can run `LOGIN_WRAPPER`. */
+/** The process a login terminal runs, in place of ssh itself. */
+interface TerminalCommand {
+  shellPath: string;
+  shellArgs: string[];
+  /** The variables the wrapper adds to the invocation's. */
+  environment: Readonly<Record<string, string>>;
+}
+
+/** The files that carry the status of a login terminal's ssh, and the wrapper that writes it. */
 export interface StatusFiles {
-  /** A new file's path in a folder that only this user can reach; none where ssh runs as the terminal's own process. */
+  /** A new file's path in a folder that only this user can reach. */
   create(): string | undefined;
   /** The status written to `file`, none when nothing was; the file is gone after. */
   take(file: string): number | undefined;
+  /** The process that runs `invocation` and writes its exit status to `file`, then exits 0. */
+  wrap(file: string, invocation: Invocation): TerminalCommand;
 }
 
-/** No status files: ssh is the terminal's own process, as on Windows, whose shell has no such wrapper. */
+/** No status files: ssh is the terminal's own process. */
 const NO_STATUS_FILES: StatusFiles = {
   create: () => undefined,
   take: () => undefined,
+  wrap: (file, invocation) => ({
+    shellPath: invocation.program,
+    shellArgs: invocation.arguments,
+    environment: {},
+  }),
 };
 
-/** Status files in private folders of the machine's temporary folder, on a platform with a POSIX shell. */
+/**
+ * Status files in private folders of the machine's temporary folder. The wrapper is a POSIX shell, and on Windows,
+ * which has none that ssh's arguments could pass through unparsed, PowerShell on a script that reads them from a file.
+ */
 export function nodeStatusFiles(platform: string): StatusFiles {
-  if (platform === 'win32') {
-    return NO_STATUS_FILES;
-  }
   return {
     create: () =>
       join(mkdtempSync(join(tmpdir(), 'remote-oss-login-')), 'status'),
@@ -66,6 +87,29 @@ export function nodeStatusFiles(platform: string): StatusFiles {
       }
       rmSync(dirname(file), {recursive: true, force: true});
       return status;
+    },
+    wrap: (file, invocation) => {
+      if (platform === 'win32') {
+        const argvFile = join(dirname(file), 'argv.json');
+        writeFileSync(
+          argvFile,
+          JSON.stringify([invocation.program, ...invocation.arguments]),
+          'utf8',
+        );
+        return {...windowsWrapperCommand(argvFile, file), environment: {}};
+      }
+      return {
+        shellPath: '/bin/sh',
+        shellArgs: [
+          '-c',
+          LOGIN_WRAPPER,
+          'sh',
+          file,
+          invocation.program,
+          ...invocation.arguments,
+        ],
+        environment: {},
+      };
     },
   };
 }
@@ -102,24 +146,17 @@ export function loginTerminalsOf(
         dataSubscription.dispose();
         closeSubscription.dispose();
       });
+      const command =
+        statusFile === undefined
+          ? NO_STATUS_FILES.wrap('', invocation)
+          : statusFiles.wrap(statusFile, invocation);
       const created = editor.window.createTerminal({
         name,
-        ...(statusFile === undefined
-          ? {shellPath: invocation.program, shellArgs: invocation.arguments}
-          : {
-              shellPath: '/bin/sh',
-              shellArgs: [
-                '-c',
-                LOGIN_WRAPPER,
-                'sh',
-                statusFile,
-                invocation.program,
-                ...invocation.arguments,
-              ],
-            }),
+        shellPath: command.shellPath,
+        shellArgs: command.shellArgs,
         // A folder URI of the file scheme makes the terminal a local one, also in a window that is still connecting.
         cwd: editor.Uri.file(homeFolder),
-        env: invocation.environment,
+        env: {...invocation.environment, ...command.environment},
         hideFromUser: !reveal,
       });
       target.terminal = created;

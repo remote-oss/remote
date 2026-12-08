@@ -136,6 +136,50 @@ export function overrideText(
 export interface VolumeWorkspace {
   workspaceMount: string;
   workspaceFolder: string;
+  /** Extensions the dev container has whatever the configuration declares, added to its `customizations.vscode.extensions`. */
+  forcedExtensions?: readonly string[];
+}
+
+/** The entries of a parsed configuration's `customizations.vscode.extensions`, or none when it holds none. */
+function declaredExtensions(configuration: Record<string, unknown>): unknown[] {
+  const customizations = configuration.customizations;
+  const vscodeBlock =
+    typeof customizations === 'object' && customizations !== null
+      ? (customizations as Record<string, unknown>).vscode
+      : undefined;
+  const extensions =
+    typeof vscodeBlock === 'object' && vscodeBlock !== null
+      ? (vscodeBlock as Record<string, unknown>).extensions
+      : undefined;
+  return Array.isArray(extensions) ? (extensions as unknown[]) : [];
+}
+
+/** The text with the `forced` extensions among its `customizations.vscode.extensions`, each once. */
+function withForcedExtensions(
+  text: string,
+  configuration: Record<string, unknown>,
+  forced: readonly string[],
+): string {
+  const declared = declaredExtensions(configuration);
+  const missing = forced.filter(
+    extension =>
+      !declared.some(
+        have =>
+          typeof have === 'string' &&
+          have.toLowerCase() === extension.toLowerCase(),
+      ),
+  );
+  return missing.length === 0
+    ? text
+    : applyEdits(
+        text,
+        modify(
+          text,
+          ['customizations', 'vscode', 'extensions'],
+          [...declared, ...missing],
+          {},
+        ),
+      );
 }
 
 /**
@@ -166,9 +210,18 @@ export function volumeOverrideText(
       .replaceAll('${localWorkspaceFolderBasename}', basename)
       .replaceAll('${localWorkspaceFolder}', workspace.workspaceFolder),
   );
-  for (const [key, value] of Object.entries(workspace)) {
+  const {workspaceMount, workspaceFolder, forcedExtensions} = workspace;
+  for (const [key, value] of Object.entries({
+    workspaceMount,
+    workspaceFolder,
+  })) {
     text = applyEdits(text, modify(text, [key], value, {}));
   }
+  text = withForcedExtensions(
+    text,
+    configuration as Record<string, unknown>,
+    forcedExtensions ?? [],
+  );
   return {
     text,
     ownWorkspace:

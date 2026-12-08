@@ -511,6 +511,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
   'authoring-feature-options.test.ts',
@@ -613,11 +614,12 @@ const CONTAINERS_B_FILES: readonly string[] = [
 export const LABEL_FORM = /^[a-z][a-z0-9-]*$/;
 
 /**
- * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
+ * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents`, `connect-pickers` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
  * ssh_config, which the harness hosts reach.
  */
 export const CONFIG_FILE_LAUNCHES: readonly string[] = [
   'ssh-agents',
+  'connect-pickers',
   'ssh-askpass',
   'ssh-askpass-env',
   'ssh-askpass-space',
@@ -736,6 +738,7 @@ export function withRunTokens<Value>(
  * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
   'HARNESS_DOWNLOADS_LICENSED',
@@ -1109,7 +1112,7 @@ export function withoutVariablesOf(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git`, `containers-display` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -1455,6 +1458,23 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
       },
     },
+    // The host pick of Connect to Host... as the editor draws it, and the picks and the error of the rows that lead from it.
+    // The empty script makes Remote - SSH show its real pickers, in the run's own home, and core's dialogs are drawn in the
+    // window. The rows write the configuration file they name themselves.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'connect-pickers',
+      suite: 'connect-pickers',
+      settings: {
+        'window.title': '[${rootName}]${remoteName}',
+        ...PALETTE_HISTORY_OFF,
+        'window.dialogStyle': 'custom',
+      },
+      environment: {
+        HOME: '<run>/home-pickers',
+        REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+      },
+    },
     // The user's own SSH_ASKPASS program: the editor's environment names the run's stand-in askpass and puts the
     // run's ssh recorder first on the PATH, and the extension's own inputs are real, so a row sees which of the two
     // answered. The stand-ins are written into `<run>/askpass-bin` by the suite's `before` hook.
@@ -1589,6 +1609,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'cli-path',
       suite: 'cli-path',
       cliSource: true as const,
+      earlierServerArchive: true,
       namedOnly: true,
       settings: {
         ...RENDERER_LAUNCH.settings,
@@ -1644,6 +1665,22 @@ export function launchesOf(root: string): Launch[] {
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       wslDistros: true,
+    },
+    // A Windows machine with WSL uninstalled: the platform workflow's Windows job of this launch runs `wsl --uninstall`
+    // first, and its rows read what the WSL commands do when the feature is not there. A folder opens in Restricted Mode.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-absent',
+      suite: 'wsl-absent',
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+        // Core's dialogs are drawn in the window, where the rows read that none opens.
+        'window.dialogStyle': 'custom',
+      },
     },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
     // launch's windows open it as `winhost`, its platform known so no pick is asked, or as `winhost-unknown`, with none.
@@ -1949,10 +1986,13 @@ export function launchesOf(root: string): Launch[] {
       // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
       environment: {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+        // The base repository of a pull request is cloned from the download host's git stand-in, by the address a container reaches.
+        REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
+        'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'history.test.ts',
         'ownership.test.ts',
@@ -2135,6 +2175,14 @@ export function launchesOf(root: string): Launch[] {
         GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
       },
+    },
+    // The editor starts with the harness's own X display and an absolute WAYLAND_DISPLAY naming a socket the rows make before
+    // they open a folder, which is what a container made from this editor binds.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-display',
+      suite: 'containers-display',
+      environment: {WAYLAND_DISPLAY: `${RUN_FOLDER_TOKEN}/wayland-c184.sock`},
     },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the
