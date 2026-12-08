@@ -169,7 +169,10 @@
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
-    "containers-git": {"git-copy.test.ts": 4.3},
+    "containers-git": {
+      "clone-credential.test.ts": 0.5,
+      "git-copy.test.ts": 4.3
+    },
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
       "gate.test.ts": 0.3,
@@ -583,6 +586,7 @@
       "newer-keywords.test.ts": 1.6
     },
     "ssh-newclient-pickers": {
+      "details-pick.test.ts": 0.2,
       "jump-hosts-focus.test.ts": 0.4,
       "maintenance-host-key.test.ts": 1.1
     },

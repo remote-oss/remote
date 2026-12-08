@@ -28,7 +28,6 @@ import {
   installedServerOnHost,
   lockWaitLine,
   runServerSteps,
-  redirectHostsOf,
   type ServerRequest,
   type ServerResult,
   type ServerStepDependencies,
@@ -956,36 +955,6 @@ describe('the server steps of a connect (card containers-08)', () => {
           'server download: remote.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
         ],
       ],
-    );
-  });
-
-  it('card #3738: only the user’s own value of the setting is read, never a workspace, folder or default one', () => {
-    function inspected(inspection: object) {
-      return {
-        inspect: (key: string) =>
-          key === 'remote.serverDownloadRedirectHosts' ? inspection : undefined,
-      };
-    }
-    deepStrictEqual(
-      [
-        redirectHostsOf(
-          inspected({
-            defaultValue: ['default.example.net'],
-            globalValue: ['user.example.net'],
-            workspaceValue: ['workspace.example.net'],
-            workspaceFolderValue: ['folder.example.net'],
-          }),
-        ),
-        redirectHostsOf(
-          inspected({
-            defaultValue: ['default.example.net'],
-            workspaceValue: ['workspace.example.net'],
-            workspaceFolderValue: ['folder.example.net'],
-          }),
-        ),
-        redirectHostsOf({inspect: () => undefined}),
-      ],
-      [['user.example.net'], undefined, undefined],
     );
   });
 

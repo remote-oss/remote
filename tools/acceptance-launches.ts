@@ -669,6 +669,9 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
+const PATH_SEPARATOR_TOKEN = '<pathsep>';
+
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
 
@@ -701,7 +704,7 @@ function withStrings<Value>(
 
 /**
  * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
- * run's `PATH` in place of `<path>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
+ * run's `PATH` in place of `<path>`, the separator of a `PATH` (a colon, a semicolon on Windows) in place of `<pathsep>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
  * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker), and, on Windows, that `PATH`
  * without the entries under Git for Windows' folder in `programFiles` in place of `<path-without-git>`.
  */
@@ -723,6 +726,7 @@ export function withRunTokens<Value>(
         withoutGit(searchPath, platform, programFiles),
       )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
+      .replaceAll(PATH_SEPARATOR_TOKEN, platform === 'win32' ? ';' : ':')
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }
@@ -1465,7 +1469,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '<run>/askpass-bin/answer',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // The same stand-ins with the askpass variables the editor's own environment can hold otherwise: an empty
@@ -1482,7 +1486,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '',
         SSH_ASKPASS_REQUIRE: 'never',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // The same again with an `SSH_ASKPASS` of a single space, which names no program.
@@ -1497,7 +1501,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: ' ',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // A window on the SSH host whose editor is killed, one case per launch like `containers-killed-*`: the harness kills the
@@ -2118,7 +2122,9 @@ export function launchesOf(root: string): Launch[] {
       environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
     },
     // The editor starts with a home of its own, so that the host's Git configuration a connection copies is the files its
-    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`.
+    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`. The editor's own `git` trusts the
+    // certificate authority a row of the HTTPS clones writes to `git-ca.pem` of the run; no row writes
+    // it before it serves one, and no other row of the launch reaches an HTTPS address.
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-git',
@@ -2126,6 +2132,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         HOME: `${RUN_FOLDER_TOKEN}/git-home`,
         XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/git-home/.config`,
+        GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
       },
     },
@@ -2138,7 +2145,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-ssh-engine',
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the SSH Docker host's address as the editor's DOCKER_HOST, which its row publishes there.
@@ -2149,7 +2156,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         DOCKER_HOST: SSH_ENGINE_HOST_ADDRESS,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the editor's PATH holding `docker` alone and no `ssh`: the engine settings' PATH is ignored, so only

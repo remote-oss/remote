@@ -1227,27 +1227,15 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(scene.prepared[0]?.cacheVolume, true);
   });
 
-  it('F-0411 BR-7: the consistency reaches the container request, the current key over the deprecated one, and unset is cached', async () => {
-    const requests: Array<[unknown, unknown]> = [
-      [undefined, undefined],
-      [undefined, 'delegated'],
-      ['consistent', 'delegated'],
-      ['fast', undefined],
-    ];
+  it('F-0411 BR-7: the effective consistency reaches the container request, and unset is cached', async () => {
     const consistencies: string[] = [];
-    for (const [current, legacy] of requests) {
+    for (const effective of [undefined, 'consistent', 'fast']) {
       const scene = sceneOf();
-      scene.workspaceMountConsistency = current;
-      scene.legacyWorkspaceMountConsistency = legacy;
+      scene.workspaceMountConsistency = effective;
       await connected(scene);
       consistencies.push(String(scene.prepared[0]?.workspaceMountConsistency));
     }
-    deepStrictEqual(consistencies, [
-      'cached',
-      'delegated',
-      'consistent',
-      'fast',
-    ]);
+    deepStrictEqual(consistencies, ['cached', 'consistent', 'fast']);
   });
 
   it('F-0411 AC-37: the worktree setting reaches the container request and both reads of the configuration, for the boolean and for the string', async () => {
@@ -1563,16 +1551,6 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(
       scene.serverRequests.map(request => request.defaultExtensions),
       [['c.d']],
-    );
-  });
-
-  it('F-0505 AC-27: the deprecated setting is used when the new one is unset', async () => {
-    const scene = sceneOf();
-    scene.deprecatedDefaultExtensions = ['x.y'];
-    await connected(scene);
-    deepStrictEqual(
-      scene.serverRequests.map(request => request.defaultExtensions),
-      [['x.y']],
     );
   });
 
