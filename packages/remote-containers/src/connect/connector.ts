@@ -27,7 +27,11 @@ import {
   folderTargetOf,
 } from '../authority/payload.ts';
 import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
-import {attachedReadyTarget, attachedRunsBridge} from './attached-bridge.ts';
+import {
+  attachedReadyTarget,
+  attachedRunsBridge,
+  type RunWithCopy,
+} from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
@@ -36,6 +40,10 @@ import {
   type BootstrapSettings,
 } from '../volumes/bootstrap.ts';
 import {type BuildContext, readyImage} from '../volumes/bootstrap-start.ts';
+import {
+  ignoredWorkspaceFolderOf,
+  withoutWorkspaceFolderOf,
+} from '../attach/config-files.ts';
 import {attachedContainerStep} from '../attach/connect-step.ts';
 import {attachPickKeyOf} from '../attach/pick-record.ts';
 import {type IdRecord, startAttachedContainer} from '../attach/find.ts';
@@ -453,6 +461,10 @@ interface AttachedConnectDependencies extends PickGate {
   record: IdRecord;
   /** The attach configuration file that applies to the container; none when there is none. */
   configFileOf: (container: ListedContainer) => Promise<string | undefined>;
+  /** The text of an attach configuration file; none when it can't be read. */
+  readConfig: (file: string) => Promise<string | undefined>;
+  /** Runs each lifecycle run with a copy of `text` in a file of its own, removed once the run settles. */
+  withCopyOf: (text: string) => RunWithCopy;
 }
 
 /** The settings the CLI's `up` takes: the workspace mount's consistency and the GPU availability, as the settings have them. */
@@ -3341,6 +3353,7 @@ export function containerConnectorOf(
     const runsBridge = attachedRunsBridge(
       dependencies.cliFor({...dependencies.editorEnvironment, ...environment}),
       runsOn,
+      await ignoredFolderCopy(attached, step.configFile),
     );
     lifecycle = dependencies.lifecycleFor(
       engine,
@@ -3419,6 +3432,31 @@ export function containerConnectorOf(
     return SERVER_SIDE_FAILURES.has(connected.kind)
       ? attachFailed()
       : connected;
+  }
+
+  /**
+   * The copy the lifecycle runs read when the attach file names a `workspaceFolder` the window ignores, so that they run
+   * in the remote user's home as the window does; none when the file names none or an absolute one, or can't be read.
+   */
+  async function ignoredFolderCopy(
+    attached: AttachedConnectDependencies,
+    configFile: string | undefined,
+  ): Promise<RunWithCopy | undefined> {
+    if (configFile === undefined) {
+      return undefined;
+    }
+    const text = await attached.readConfig(configFile);
+    if (text === undefined) {
+      return undefined;
+    }
+    const ignored = ignoredWorkspaceFolderOf(text);
+    if (ignored === undefined) {
+      return undefined;
+    }
+    logger.info(
+      `the workspaceFolder ${ignored} of ${configFile} is ignored: it does not start with /`,
+    );
+    return attached.withCopyOf(withoutWorkspaceFolderOf(text));
   }
 
   /**

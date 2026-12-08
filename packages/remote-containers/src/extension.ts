@@ -256,6 +256,7 @@ import {
   applicableConfigOf,
   attachConfigFilesOf,
 } from './attach/config-files.ts';
+import {withRunCopy} from './attach/run-copy.ts';
 import {
   type AttachWarningPorts,
   attachWarningAccepted,
@@ -3225,6 +3226,23 @@ export async function activate(
                 () => true,
                 () => false,
               ),
+          ),
+        readConfig: file => readFile(file, 'utf8').catch(() => undefined),
+        withCopyOf: text => lifecycleRun =>
+          withRunCopy(
+            {
+              folder: path.join(context.globalStorageUri.fsPath, 'attach-runs'),
+              makeFolder: async folder => {
+                await mkdir(folder, {recursive: true});
+              },
+              createFile: (file, content) =>
+                writeFile(file, content, {flag: 'wx'}),
+              removeFile: file => rm(file),
+              unique: randomUUID,
+              logger,
+            },
+            text,
+            lifecycleRun,
           ),
       },
       shutdown: createWindowLease({
