@@ -58,6 +58,10 @@ const TEMPLATE_PLACEHOLDER =
 /** The mark of the location pick's workspace row when a configuration is already there. */
 const EXISTS = 'Configuration already exists';
 
+/** What the notification centre reads for the reopen notification of a configuration written to the user data folder. */
+const REOPEN_WORKSPACE =
+  'There is a Dev Container configuration available for this repository. Reopen workspace to develop in a container (learn more).';
+
 /** Makes `<run>/<label>/` with the roots `roots`, each holding the files given, and the workspace file listing them. */
 function workspaceWith(
   label: string,
@@ -177,7 +181,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
     }
   });
 
-  it('F-0801 AC-13 (c145b-multi-root-write-part): with a configuration in the user data folder the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
+  it('F-0801 AC-13 (c145b-multi-root-write): the user data write in a saved workspace of two roots shows the Reopen workspace notification, and then with that configuration in the user data folder the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
     const file = workspaceWith('c145b-multi-root-write', {
       first: {},
       second: {},
@@ -194,6 +198,12 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
           ),
         60_000,
       );
+      await waitFor(
+        'the reopen notification',
+        async () => (await notificationCentre(window)).length > 0,
+        60_000,
+      );
+      const afterStore = await notificationCentre(window);
       await inWindow(window, 'notifications.clearAll');
       await startCommand(window);
       await chooseWorkspace(window);
@@ -206,6 +216,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
       await new Promise(resolve => setTimeout(resolve, 5000));
       deepStrictEqual(
         [
+          afterStore,
           slotNames().length,
           next?.placeholder === TEMPLATE_PLACEHOLDER,
           labels[0],
@@ -214,7 +225,16 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
           filesIn(path.join(folder, 'second')),
           await notificationCentre(window),
         ],
-        [1, true, 'Show All Templates...', [CONFIGURATION], [], [], []],
+        [
+          [REOPEN_WORKSPACE],
+          1,
+          true,
+          'Show All Templates...',
+          [CONFIGURATION],
+          [],
+          [],
+          [],
+        ],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
