@@ -1,6 +1,7 @@
 /**
  * @fileoverview The clone warning's rows, in a launch of their own: its profile is fresh, so the warning has never been
- * given in it, and the first row asserts that it shows.
+ * given in it, and the first row asserts that it shows. The row that asserts the profile never gave it stands here: in the
+ * launch of the other volume rows an earlier row has given the warning (card #4356).
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -10,15 +11,18 @@ import {
   hexOf,
   inWindow,
   openEmptyWindows,
+  startInWindow,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {answerDialog, waitForDialog} from '../windows/renderer.ts';
+import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {answerDialog, quickPickOf, waitForDialog} from '../windows/renderer.ts';
 import {
   CLONE_WARNING,
   FOLDER,
   REPOSITORY,
   bootstrapContainers,
+  cloneWarningGiven,
   clonedVolumes,
   removeClone,
 } from './volume-clones.ts';
@@ -40,6 +44,42 @@ describe('The clone warning in a profile that never gave it (card containers-171
 
   after(async () => {
     await removeClone(REPOSITORY);
+  });
+
+  it('F-0106 AC-11 (c171-warning-part): in a fresh profile the clone warning modal asks before any source picker, with its message, detail and the buttons Learn More, Cancel and Got It', async () => {
+    // The row asserts a profile that never gave the warning: a launch whose earlier row gave it fails here, with the
+    // reason, rather than in the dialog wait below.
+    if (await cloneWarningGiven()) {
+      throw new Error(
+        'precondition: the clone warning was already given in this profile',
+      );
+    }
+    const local = await openMemoryWindow();
+    try {
+      await startInWindow(
+        local,
+        'remote-containers.openRepositoryInUniqueVolume',
+      );
+      const dialog = await waitForDialog(local, 120_000);
+      deepStrictEqual(
+        {
+          message: dialog.message,
+          detail: dialog.details,
+          buttons: dialog.buttons,
+          sourcePick: (await quickPickOf(local)) !== undefined,
+        },
+        {
+          message: CLONE_WARNING,
+          detail:
+            'Only clone a repository in a Dev Container if you trust its authors.',
+          buttons: ['Learn More', 'Cancel', 'Got It'],
+          sourcePick: false,
+        },
+      );
+      await answerDialog(local, 'Cancel');
+    } finally {
+      await closeWindow(local);
+    }
   });
 
   it('F-0106 AC-17 (c171-crafted-part): a clone window opened from a link, in a profile that never gave the warning, asks it before any Docker object; Cancel leaves an empty local window with nothing cloned', async () => {
