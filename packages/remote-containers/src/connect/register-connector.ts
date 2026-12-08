@@ -142,6 +142,10 @@ export async function registerContainerResolver(
     return decodedFolderOf(handle?.currentConnection()?.decodedTarget);
   }
   let label: {dispose(): void} | undefined;
+  /** Whether the held `label` is the one an exploring window registers when its resolve begins. */
+  let exploredLabel = false;
+  /** Whether a resolve of this extension host has connected: set once, never cleared. */
+  let connectedBefore = false;
   let disposed = false;
   let recentLabelStored = false;
   let dialogs = 0;
@@ -150,9 +154,19 @@ export async function registerContainerResolver(
    * configuration, kept once its container was ready, or the name this profile last connected the folder with; never
    * while a dialog is open. With neither a name nor a context the manifest's formatter labels the window, since the
    * editor keeps every formatter it is given and would show a registered one in the next window while its resolve
-   * runs.
+   * runs. An exploring window's own label is dropped for the same reason, and nothing takes its place, but only when
+   * no resolve of the window has connected: a connected Explore window that is stopped from outside keeps Inspect
+   * Volume through core's reconnect.
    */
   function registerDisconnectedLabel(): void {
+    if (exploredLabel) {
+      if (!connectedBefore) {
+        label?.dispose();
+        label = undefined;
+        exploredLabel = false;
+      }
+      return;
+    }
     const target = handle?.currentConnection()?.decodedTarget;
     if (target === undefined || label !== undefined || disposed) {
       return;
@@ -230,6 +244,7 @@ export async function registerContainerResolver(
             translate,
           ),
         );
+        exploredLabel = true;
       }
       return 'malformed' in attachedTargetOf(payload) && !podShaped(payload)
         ? connector.connect(input)
@@ -279,6 +294,7 @@ export async function registerContainerResolver(
         return;
       }
       if (connection.state === 'connected') {
+        connectedBefore = true;
         void host.forwarder.forward(connector.heldPorts());
         label?.dispose();
         label = registerAuthorityLabel(
@@ -286,6 +302,7 @@ export async function registerContainerResolver(
           connection.decodedTarget,
           workspaceSuffixOf(identityOf(connection.decodedTarget), translate),
         );
+        exploredLabel = false;
         const recovery = recoveryOf(connection.decodedTarget);
         if (recovery !== undefined) {
           void recoveryWindowConnected(
@@ -332,6 +349,7 @@ export async function registerContainerResolver(
     dispose: () => {
       disposed = true;
       label?.dispose();
+      exploredLabel = false;
       logCommand.dispose();
       if (registration.kind === 'registered') {
         registration.resolver.dispose();

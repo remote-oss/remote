@@ -1,14 +1,9 @@
 import {deepStrictEqual, throws} from 'node:assert';
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {scanStored} from '../tests/acceptance/ssh-agents/stored-scan.ts';
+import {makeUnreadable} from '../tests/acceptance/windows/unreadable.ts';
 
 /** A scratch folder, removed when `body` ends. */
 function inScratch(body: (folder: string) => void): void {
@@ -69,11 +64,15 @@ describe('the scan of the files an extension stores (card #3109)', () => {
     inScratch(folder => {
       const file = path.join(folder, 'locked');
       writeFileSync(file, 'host-a');
-      chmodSync(file, 0o000);
-      throws(
-        () => scanStored(folder, ['host-a']),
-        (caught: Error) => caught.message.includes(file),
-      );
+      const restore = makeUnreadable(file);
+      try {
+        throws(
+          () => scanStored(folder, ['host-a']),
+          (caught: Error) => caught.message.includes(file),
+        );
+      } finally {
+        restore();
+      }
     });
   });
 
@@ -82,14 +81,14 @@ describe('the scan of the files an extension stores (card #3109)', () => {
     inScratch(folder => {
       const locked = path.join(folder, 'locked');
       mkdirSync(locked);
-      chmodSync(locked, 0o000);
+      const restore = makeUnreadable(locked);
       try {
         throws(
           () => scanStored(locked, ['host-a']),
           (caught: Error) => caught.message.includes(locked),
         );
       } finally {
-        chmodSync(locked, 0o700);
+        restore();
       }
     });
   });

@@ -2,8 +2,9 @@
  * @fileoverview mocha-shard: one shard of a mocha run's test files, for the CI jobs that run them side by side (#4706).
  *
  * MOCHA_SHARD_USAGE names its arguments. The test files are those the command's globs match, or those of
- * `.mocharc.json`'s own list when the command names none, sorted, and every count-th of them from the index-th
- * (coverage.ts's shardOf), so the shards together run each file once. Mocha runs with `--no-config`: with the other
+ * `.mocharc.json`'s own list when the command names none, written with `/` on every platform as the globs are, sorted,
+ * and every count-th of them from the index-th (coverage.ts's shardOf), so the shards together run each file once and
+ * a shard holds the same files on Windows as on Linux (#4778). Mocha runs with `--no-config`: with the other
  * options of `.mocharc.json` when the files are the configuration's, as `pnpm test:unit` runs, and with none when they
  * are the command's own, as a `mocha --no-config` script with its own globs runs; the arguments after `--` follow.
  */
@@ -72,10 +73,14 @@ export function configurationOptions(
     });
 }
 
-/** The test files the `globs` match under `root`, each once, sorted. */
+/** The test files the `globs` match under `root`, relative to it and written with `/`, each once, sorted. */
 export function testFiles(root: string, globs: readonly string[]): string[] {
   return [
-    ...new Set(globs.flatMap(glob => globSync(glob, {cwd: root}))),
+    ...new Set(
+      globs.flatMap(glob =>
+        globSync(glob, {cwd: root}).map(file => file.split(path.sep).join('/')),
+      ),
+    ),
   ].sort();
 }
 

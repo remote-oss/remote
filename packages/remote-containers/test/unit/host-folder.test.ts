@@ -7,11 +7,12 @@ import {
   hostFolderMade,
   hostStorageFolder,
 } from '../../src/connect/host-folder.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {localHostChannel} from './local-host-channel.fixture.ts';
 
 const NEVER = new AbortController().signal;
 
-describe('a folder made on the SSH host (card #4391)', () => {
+describeHostScriptRuns('a folder made on the SSH host (card #4391)', () => {
   let temporary = '';
 
   beforeEach(() => {

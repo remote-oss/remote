@@ -46,6 +46,8 @@ import {
 import {
   killCommandOf,
   processIsGone,
+  type RecordedProcessState,
+  recordedStateOf,
   processTableCommand,
 } from './process-control.ts';
 import {
@@ -1781,7 +1783,8 @@ async function closeOnce(
         `window ${name} to deactivate${extensionHost === undefined ? '' : `: its extension host ${String(extensionHost)} is still running`}`,
       () =>
         countOf(name, 'deactivated') > before ||
-        (extensionHost !== undefined && processIsGone(extensionHost)),
+        (extensionHost !== undefined && processIsGone(extensionHost)) ||
+        (extensionHost === undefined && recordedProcessState(name) === 'ended'),
       milliseconds,
     );
   } catch (caught) {
@@ -1941,6 +1944,11 @@ function recordedProcessesOf(
     return undefined;
   }
   return recorded.sort((first, second) => first.processId - second.processId);
+}
+
+/** The state of the processes window `name` recorded, so that a window whose recorded hosts have all ended counts as closed. */
+function recordedProcessState(name: string): RecordedProcessState {
+  return recordedStateOf(recordedProcessesOf(name));
 }
 
 /** The newest main-process log below the launch's state folder: one session folder per start of the editor. */
