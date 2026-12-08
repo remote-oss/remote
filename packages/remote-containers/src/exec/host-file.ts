@@ -29,6 +29,7 @@ export async function writeHostFile(
         'set -e',
         ...(mode === undefined ? [] : ['umask 022']),
         `mkdir -p ${posixQuote(file.slice(0, file.lastIndexOf('/')))}`,
+        `if [ -e ${posixQuote(file)} ] && [ ! -f ${posixQuote(file)} ]; then exit 3; fi`,
         `cat > ${part}`,
         ...(mode === undefined ? [] : [`chmod ${mode} ${part}`]),
         `mv -f ${part} ${posixQuote(file)}`,
