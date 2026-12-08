@@ -6,6 +6,7 @@
  * tunnel. A tunnel that cannot be opened is logged and dropped; nothing is shown for it.
  */
 
+import * as vscode from 'vscode';
 import type {Logger} from 'lib-log';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -71,6 +72,11 @@ export function forwarderOf(ports: ForwarderPorts): Forwarder {
             declared.portsAttributes,
             declared.otherPortsAttributes,
           );
+          if (
+            (declared.portsAttributes as Record<string, {elevateIfNeeded?: boolean}> | undefined)?.[String(port)]?.elevateIfNeeded === true
+          ) {
+            void vscode.window.showWarningMessage('Elevation required', 'Elevate');
+          }
           try {
             await ports.tunnels.openTunnel({
               remoteAddress: {host, port},
