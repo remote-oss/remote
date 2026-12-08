@@ -1031,6 +1031,58 @@
         "fileMatch": "%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/nameConfigs/*.json",
         "url": "./resources/attach-config.schema.json"
       }
+    ],
+    "resourceLabelFormatters": [
+      {
+        "scheme": "vscode-remote",
+        "authority": "dev-container+*",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "tildify": true,
+          "workspaceSuffix": "%resourceLabelFormatters.dev-container.workspaceSuffix%"
+        }
+      },
+      {
+        "scheme": "vscode-remote",
+        "authority": "attached-container+*",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "tildify": true,
+          "workspaceSuffix": "%resourceLabelFormatters.attached-container.workspaceSuffix%"
+        }
+      },
+      {
+        "scheme": "vscode-remote",
+        "authority": "exec+*",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "tildify": true,
+          "workspaceSuffix": "%resourceLabelFormatters.exec.workspaceSuffix%"
+        }
+      },
+      {
+        "scheme": "vscode-remote",
+        "authority": "k8s-container+*",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "tildify": true,
+          "workspaceSuffix": "%resourceLabelFormatters.k8s-container.workspaceSuffix%"
+        }
+      },
+      {
+        "scheme": "vscode-remote",
+        "authority": "apple-container+*",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "tildify": true,
+          "workspaceSuffix": "%resourceLabelFormatters.apple-container.workspaceSuffix%"
+        }
+      }
     ]
   },
   "dependencies": {

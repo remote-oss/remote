@@ -296,6 +296,11 @@ const ENGLISH = {
     'Configures the list of features to always install while creating a container.',
   'setting.Lockfile.description':
     'Controls whether a devcontainer-lock.json should be written.',
+  'resourceLabelFormatters.dev-container.workspaceSuffix': 'Dev Container',
+  'resourceLabelFormatters.attached-container.workspaceSuffix': 'Container',
+  'resourceLabelFormatters.exec.workspaceSuffix': 'Exec',
+  'resourceLabelFormatters.k8s-container.workspaceSuffix': 'Kubernetes',
+  'resourceLabelFormatters.apple-container.workspaceSuffix': 'Apple Container',
 };
 
 const FEATURE_SETTINGS = {
@@ -811,6 +816,31 @@ describe('the manifest', () => {
     deepStrictEqual(MANIFEST.extensionKind, ['ui']);
   });
 
+  it('F-0501 3.3, BR-5 (card #4397): the five label formatters of the vscode-remote scheme, one per authority family, with the one shape and their suffixes from the string table', () => {
+    const contributes = MANIFEST.contributes as {
+      resourceLabelFormatters: unknown;
+    };
+    deepStrictEqual(
+      contributes.resourceLabelFormatters,
+      [
+        'dev-container',
+        'attached-container',
+        'exec',
+        'k8s-container',
+        'apple-container',
+      ].map(family => ({
+        scheme: 'vscode-remote',
+        authority: `${family}+*`,
+        formatting: {
+          label: '${path}',
+          separator: '/',
+          tildify: true,
+          workspaceSuffix: `%resourceLabelFormatters.${family}.workspaceSuffix%`,
+        },
+      })),
+    );
+  });
+
   it('F-0101.AC-14 (the proposals), BR-9, F-0707 BR-8: the six proposals of our route are declared, as a set, and contribEditSessions, which the reference’s seven include, is not', () => {
     deepStrictEqual([...(MANIFEST.enabledApiProposals as string[])].sort(), [
       'contribRemoteHelp',
@@ -985,7 +1015,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
+  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries, the schema bindings and the label formatters', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
@@ -1003,6 +1033,7 @@ describe('the manifest', () => {
           'configuration',
           'continueEditSession',
           'jsonValidation',
+          'resourceLabelFormatters',
         ],
       ],
     );
