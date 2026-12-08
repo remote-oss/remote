@@ -1,5 +1,10 @@
 import {deepStrictEqual, strictEqual, throws} from 'node:assert';
-import {runCommand, spawnedCommandOf} from './command-runner.ts';
+import {
+  type CommandRunner,
+  linuxDaemonAnswers,
+  runCommand,
+  spawnedCommandOf,
+} from './command-runner.ts';
 
 /** The editor's command-line wrapper on a Windows runner, and the arguments of one install. */
 const WINDOWS_CLI = 'D:\\a\\remote\\.vscode-test\\bin\\codium-insiders.cmd';
@@ -114,4 +119,18 @@ describe('the command runner', () => {
       );
     },
   );
+
+  it('linuxDaemonAnswers: a daemon of Linux containers does, and one of Windows containers or none does not', () => {
+    function daemon(status: number, stdout: string): CommandRunner {
+      return () => ({status, stdout, stderr: ''});
+    }
+    deepStrictEqual(
+      [
+        linuxDaemonAnswers(daemon(0, 'linux\n')),
+        linuxDaemonAnswers(daemon(0, 'windows\n')),
+        linuxDaemonAnswers(daemon(1, 'linux\n')),
+      ],
+      [true, false, false],
+    );
+  });
 });

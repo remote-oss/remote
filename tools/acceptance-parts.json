@@ -210,7 +210,8 @@
       "read.test.ts": 0.3,
       "default-missing.test.ts": 0.1,
       "explore-missing.test.ts": 0.1,
-      "setup-wrapped.test.ts": 0.1
+      "setup-wrapped.test.ts": 0.1,
+      "clone-missing.test.ts": 0.3
     },
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -275,6 +276,7 @@
       "targets-view.test.ts": 0.3
     },
     "containers-volume": {
+      "bootstrap-clone.test.ts": 8,
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
       "clone-pull-request-head.test.ts": 15,
@@ -512,6 +514,7 @@
       "configure-features.test.ts": 0.5,
       "engine-down.test.ts": 0.5,
       "install-docker.test.ts": 0.3,
+      "offered.test.ts": 0.5,
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
@@ -528,6 +531,7 @@
       "agent-setting.test.ts": 0,
       "agent-terminals.test.ts": 0.9,
       "bootstrap-mode.test.ts": 1.4,
+      "centre-read.test.ts": 0.2,
       "code-cli.test.ts": 0.5,
       "code-files.test.ts": 0.6,
       "connection-logs.test.ts": 0.4,
@@ -674,5 +678,10 @@
     },
     "x11": 0.3,
     "x11-noxauth": 0.3
+  },
+  "bounds": {
+    "ssh-containers": {
+      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet"
+    }
   }
 }

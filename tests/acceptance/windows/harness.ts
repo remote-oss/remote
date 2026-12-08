@@ -46,6 +46,8 @@ import {
 import {
   killCommandOf,
   processIsGone,
+  type RecordedProcessState,
+  recordedStateOf,
   processTableCommand,
 } from './process-control.ts';
 import {
@@ -1104,19 +1106,21 @@ export async function reopenStarted(name: string): Promise<void> {
 }
 
 /**
- * Does `action` in window `name`, something that reloads the window, and resolves on the window's next `activated`.
- * The window can be read from then on, and not while it reloads.
+ * Does `action` in window `name`, something that reloads the window, and resolves on the window's next `activated`,
+ * waiting up to `milliseconds` for it. The window can be read from then on, and not while it reloads.
  */
 export async function reloadingAction(
   name: string,
   what: string,
   action: () => Promise<void>,
+  milliseconds = WAIT_MILLISECONDS,
 ): Promise<void> {
   const before = countOf(name, 'activated');
   await action();
   await waitUntil(
     `window ${name} to activate again after ${what}`,
     () => countOf(name, 'activated') > before,
+    milliseconds,
   );
 }
 
@@ -1269,14 +1273,23 @@ export async function relaunch(
 /**
  * Runs the command in window `name`, Reopen in Container unless `command` says another, and resolves once the window
  * is connected to its container: the window reads its workspace folder through the container's file system, which it
- * can't before the connect is done.
+ * can't before the connect is done. The reload gets the same bound as the connect, since the checks before it read the
+ * configuration, and off Linux that read pulls an image that is not local.
  */
 export async function reopenInContainer(
   name: string,
   milliseconds = 300_000,
   command = 'remote-containers.reopenInContainer',
 ): Promise<void> {
-  await reloadingCommand(name, command);
+  await reloadingAction(
+    name,
+    command,
+    () => {
+      send(name, command, []);
+      return Promise.resolve();
+    },
+    milliseconds,
+  );
   await connectedToContainer(name, milliseconds);
 }
 
@@ -1353,9 +1366,10 @@ export async function connectedToContainer(
       milliseconds,
     );
   } catch (caught) {
+    const message = caught instanceof Error ? caught.message : String(caught);
     throw new Error(
       withLogTail(
-        caught instanceof Error ? caught.message : String(caught),
+        `${message}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
         containersLogSince(mark),
       ),
       {cause: caught},
@@ -1769,7 +1783,8 @@ async function closeOnce(
         `window ${name} to deactivate${extensionHost === undefined ? '' : `: its extension host ${String(extensionHost)} is still running`}`,
       () =>
         countOf(name, 'deactivated') > before ||
-        (extensionHost !== undefined && processIsGone(extensionHost)),
+        (extensionHost !== undefined && processIsGone(extensionHost)) ||
+        (extensionHost === undefined && recordedProcessState(name) === 'ended'),
       milliseconds,
     );
   } catch (caught) {
@@ -1929,6 +1944,11 @@ function recordedProcessesOf(
     return undefined;
   }
   return recorded.sort((first, second) => first.processId - second.processId);
+}
+
+/** The state of the processes window `name` recorded, so that a window whose recorded hosts have all ended counts as closed. */
+function recordedProcessState(name: string): RecordedProcessState {
+  return recordedStateOf(recordedProcessesOf(name));
 }
 
 /** The newest main-process log below the launch's state folder: one session folder per start of the editor. */

@@ -299,7 +299,8 @@ describe('the home of a launch on macOS (card #4280)', () => {
             .replace(/ -p .*/, '')
             .replace(/ -d user -s .*/, ' set')
             .replace(/ -d user$/, ' read')
-            .replace(/ \/.*/, ''),
+            // the keychain's path follows the verb: `/…` on a POSIX client, `C:\…` on a Windows one
+            .replace(/ (?:\/|[A-Za-z]:[\\/]).*/, ''),
         ),
         [
           'real: list-keychains read',

@@ -953,7 +953,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       await removeContainers(folder);
     }
   });
-  it('F-0409 AC-17 (c70-subfolder): a sub-folder opened from a window connected to its parent folder uses the parent’s container and opens at the sub-folder’s path inside it', async () => {
+  it('F-0409 AC-17 (c70-subfolder-part): a sub-folder opened from a window connected to its parent folder uses the parent’s container and opens at the sub-folder’s path inside it', async () => {
     const {name, containerId, folder} = await connectedWindow('c70-parent');
     mkdirSync(path.join(folder, 'inner'), {recursive: true});
     try {
@@ -1360,19 +1360,19 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     );
   }
 
-  it('F-0409 AC-14 (c70-no-state-text-exited): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against an exited container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-exited-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against an exited container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('exited');
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-paused): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-paused-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('paused');
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-removed): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a removed container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-removed-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a removed container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('removed');
   });
 
-  it('F-0409 AC-16 (c70-stale-start): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, and the row’s icon then matches Docker’s state', async () => {
+  it('F-0409 AC-16 (c70-stale-start-part): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, and the row’s icon then matches Docker’s state', async () => {
     const base = 'c70-stale-start';
     const {name, folder} = await connectedWindow(base, {
       shutdownAction: 'none',
@@ -1417,7 +1417,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-compose-paused): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and the label of its row names the state', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and the label of its row names the state', async () => {
     await everyTriggerShowsNoStateText('paused', true);
   });
 });

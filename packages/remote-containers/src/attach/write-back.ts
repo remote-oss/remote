@@ -2,7 +2,9 @@
  * @fileoverview What an attached window writes back into the attach file of its container: the folder it has open
  * (`workspaceFolder`) and the machine settings the user saved in it (`settings`). The file is the one that applies at
  * the time of the write, the container name's when there is one, else the image's, made when there is none. Only that
- * property changes: the file's comments and other keys stay. Nothing here stops a window; a write that fails is logged.
+ * property changes: the file's comments and other keys stay. A file an editor tab holds is written through the tab and
+ * saved, unless the tab holds unsaved changes of the user's: then the write waits in the tab, unsaved, and is logged.
+ * Nothing here stops a window; a write that fails is logged.
  */
 
 import type {Logger} from 'lib-log';
@@ -35,8 +37,9 @@ interface Container {
   name: string;
 }
 
-/** How a write ended. */
-export type WriteBackOutcome = 'written' | 'unchanged' | 'refused' | 'failed';
+/** How a write ended: `pending` is a write left unsaved in a tab that held the user's unsaved changes. */
+export type WriteBackOutcome =
+  'written' | 'pending' | 'unchanged' | 'refused' | 'failed';
 
 /** The writes of an attached window, in the order they were asked for. */
 export function writeBackOf(ports: WriteBackPorts): {
@@ -74,12 +77,19 @@ export function writeBackOf(ports: WriteBackPorts): {
             target,
             change,
             ports.edit,
+            'diskOrSaveUnlessDirty',
           );
         if (result.kind === 'refused') {
           logger.warn(
             `the ${property} of ${attachFileOf(ports.storage, target)} was not written: the file was refused`,
           );
           return 'refused';
+        }
+        if (result.kind === 'inBuffer') {
+          logger.warn(
+            `the ${property} of ${attachFileOf(ports.storage, target)} is in its open editor, unsaved`,
+          );
+          return 'pending';
         }
         return result.kind === 'unchanged' ? 'unchanged' : 'written';
       } catch (caught) {

@@ -44,7 +44,7 @@ async function folderPickIn(name: string): Promise<void> {
 describe('F-0403 Open Folder in Container in virtual workspaces (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-4, AC-18 (c71-virtual-window): in a window of the virtual folder memfs:/ the indicator menu has no Open Folder in Container, the command opens the ordinary folder dialog at the local home directory, and a folder with no configuration gives the where-to pick with its two rows and no Back button', async () => {
+  it('F-0403 AC-4, AC-18 (c71-virtual-window-part): in a window of the virtual folder memfs:/ the indicator menu has no Open Folder in Container, the command opens the ordinary folder dialog at the local home directory, and a folder with no configuration gives the where-to pick with its two rows and no Back button', async () => {
     const name = await openMemoryWindow();
     const target = path.join(variable('HARNESS_RUN_FOLDER'), 'c71-bare');
     mkdirSync(target, {recursive: true});
