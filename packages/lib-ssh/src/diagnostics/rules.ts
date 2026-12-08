@@ -1,9 +1,9 @@
 /**
  * @fileoverview The forms `ssh` writes on its error output that the classifier recognises, and what each one means.
  * A form is a regular expression anchored at the start of a line: a text in the middle of a line, such as remote text a
- * startup file prints, is not ssh's message. The two timeout forms are the exception in the shared server's stream,
- * where the exact, case-sensitive timeout text counts wherever it stands in a line; in a terminal's stream only the
- * anchored forms count, because that stream also carries what a question or a proxy command wrote.
+ * startup file prints, is not ssh's message. The network texts are the exception in the shared server's stream, where
+ * the exact, case-sensitive text counts wherever it stands in a line; in a terminal's stream only the anchored forms
+ * count, because that stream also carries what a question or a proxy command wrote.
  */
 
 /** A failure kind, closed: every failure maps to exactly one. */
@@ -95,53 +95,78 @@ function connectError(text: string): RegExp {
   return new RegExp(`^${OWN_PREFIX}connect to host \\S+ port \\d+: ${text}$`);
 }
 
+/** A text ssh writes inside its own diagnostics: contained in any line of the shared server's stream, else `form`. */
+function offlineForm(mode: ConnectionMode, text: string, form: RegExp): RegExp {
+  return mode === 'shared' ? new RegExp(text) : form;
+}
+
 /**
- * The network forms, highest priority first, whatever the order of the lines. The two timeout forms match the
- * contained text only in the shared server's stream, where ssh appends them to more than one diagnostic; in a
- * terminal's stream a question or a proxy command can write the same text in its own line, so only the anchored
- * `connect to host` form gives the reason there.
+ * The network forms, highest priority first, whatever the order of the lines. In the shared server's stream each text
+ * counts wherever it stands in a line, exact case, as ssh writes it inside more than one diagnostic; in a terminal's
+ * stream a question or a proxy command can write the same text in its own line, so only ssh's anchored forms count there.
  */
 export function networkRules(mode: ConnectionMode): readonly NetworkRule[] {
   return [
     {
-      pattern: connectError('Network is unreachable'),
+      pattern: offlineForm(
+        mode,
+        'Network is unreachable',
+        connectError('Network is unreachable'),
+      ),
       kind: 'unreachable',
       reason: 'S094',
     },
     {
-      pattern: new RegExp(`^${OWN_PREFIX}Could not resolve hostname \\S+: `),
+      pattern: offlineForm(
+        mode,
+        'Could not resolve hostname',
+        new RegExp(`^${OWN_PREFIX}Could not resolve hostname \\S+: `),
+      ),
       kind: 'unreachable',
       reason: 'S032',
     },
     {
-      pattern:
+      pattern: offlineForm(
+        mode,
+        'The process tried to write to a nonexistent pipe',
         /^(?:scp: )?(?:ssh: connect to host \S+ port \d+: )?The process tried to write to a nonexistent pipe/,
+      ),
       kind: 'unreachable',
       reason: 'S142',
     },
     {
-      pattern:
-        mode === 'terminal'
-          ? connectError('Connection timed out')
-          : /Connection timed out/,
+      pattern: offlineForm(
+        mode,
+        'Connection timed out',
+        connectError('Connection timed out'),
+      ),
       kind: 'timeout',
       reason: 'S137',
     },
     {
-      pattern:
-        mode === 'terminal'
-          ? connectError('Operation timed out')
-          : /Operation timed out/,
+      pattern: offlineForm(
+        mode,
+        'Operation timed out',
+        connectError('Operation timed out'),
+      ),
       kind: 'timeout',
       reason: 'S140',
     },
     {
-      pattern: connectError('No route to host'),
+      pattern: offlineForm(
+        mode,
+        'No route to host',
+        connectError('No route to host'),
+      ),
       kind: 'unreachable',
       reason: 'S097',
     },
     {
-      pattern: connectError("Can't assign requested address"),
+      pattern: offlineForm(
+        mode,
+        "Can't assign requested address",
+        connectError("Can't assign requested address"),
+      ),
       kind: 'unreachable',
       reason: 'S014',
     },
