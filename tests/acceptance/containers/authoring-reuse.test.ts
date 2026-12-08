@@ -189,7 +189,9 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
       await waitFor(
         'the stored configuration to open',
         async () =>
-          (await editorTabs(window)).some(tab => tab.label === 'devcontainer'),
+          (await editorTabs(window)).some(
+            editorTab => editorTab.label === 'devcontainer',
+          ),
         60_000,
       );
       await inWindow(window, 'notifications.clearAll');

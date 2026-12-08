@@ -219,7 +219,9 @@ describe('the authoring wizard from the commands that need a configuration (card
         const atLocation = indexRequests() - before;
         await chooseWorkspace(window);
         const atTemplates = indexRequests() - before;
-        const listed = (await allQuickPickRows(window)).map(row => row.label);
+        const listed = (await allQuickPickRows(window)).map(
+          pickRow => pickRow.label,
+        );
         runs.push([
           atLocation,
           atTemplates,
