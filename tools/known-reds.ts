@@ -12,7 +12,13 @@
  * one.
  */
 
-import {appendFileSync, existsSync, readFileSync} from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 /** The events whose runs the list judges: a pull request's, and a merge queue's group's. */
@@ -23,6 +29,12 @@ const JUDGED_EVENTS: ReadonlySet<string> = new Set([
 
 /** The variable that names the file a plain launch's mocha writes its outcome to. */
 export const OUTCOME_VARIABLE = 'REMOTE_OSS_ACCEPTANCE_OUTCOME';
+
+/**
+ * The variable that names a folder outside the run's own, where each launch's record is kept for the nightly judge
+ * (tools/nightly-judge.ts): its label, kind, exit code and outcome. The run folder holds keys and goes at the end.
+ */
+export const OUTCOMES_FOLDER_VARIABLE = 'REMOTE_OSS_OUTCOMES_FOLDER';
 
 /** One row of a launch's run: its file (suite folder and name) and its title, as `it` gives it. */
 export interface OutcomeRow {
@@ -266,6 +278,7 @@ const MOCHA_EXIT_LIMIT = 255;
 /**
  * The judge of a run's launches on `platform`: each plain launch's exit code judged against the repository's list,
  * with the verdict's lines printed and, on a GitHub job, added to the job's summary. Other launches keep their code.
+ * With OUTCOMES_FOLDER_VARIABLE set, every launch's record goes to that folder as `<label>.json`, its code as it ran.
  */
 export function knownRedsJudge(
   root: string,
@@ -284,18 +297,33 @@ export function knownRedsJudge(
       appendFileSync(summary, `${line}\n`);
     }
   }
-  return (exitCode, launch) =>
-    launch.kind === 'plain'
+  const kept = environment[OUTCOMES_FOLDER_VARIABLE];
+  return (exitCode, launch) => {
+    const outcomeFile = outcomeFileOf(runFolder, launch.label);
+    if (kept !== undefined && kept !== '') {
+      mkdirSync(kept, {recursive: true});
+      writeFileSync(
+        path.join(kept, `${launch.label}.json`),
+        JSON.stringify({
+          label: launch.label,
+          kind: launch.kind,
+          exitCode,
+          outcome: readOutcome(outcomeFile),
+        }),
+      );
+    }
+    return launch.kind === 'plain'
       ? judgedExitCode(
           exitCode,
           launch.label,
-          outcomeFileOf(runFolder, launch.label),
+          outcomeFile,
           knownReds,
           environment,
           report,
           platform,
         )
       : exitCode;
+  };
 }
 
 /** The fields an entry must have, with the kind of each. */
