@@ -717,6 +717,16 @@ function chosenLabels(
     ? [chosen]
     : chosen.map(launch => launch.label);
 }
+/**
+ * Where a run's editor writes its logs: under its state folder on Linux, and under `logs` of the run's user-data folder
+ * on the other platforms, which ignore `XDG_STATE_HOME`.
+ */
+function editorLogsOf(stateFolder: string): string {
+  return process.platform === 'linux'
+    ? stateFolder
+    : path.join('/run', 'user-data', 'logs');
+}
+
 describe('acceptance', () => {
   let workspace: TemporaryWorkspace;
   let harness: FakeHarness;
@@ -3844,9 +3854,9 @@ describe('acceptance', () => {
         [
           '1.139.1',
           [
-            '--user-data-dir=/run/user-data',
-            '--shared-data-dir=/run/shared-data',
-            '--extensions-dir=/run/extensions',
+            `--user-data-dir=${path.join('/run', 'user-data')}`,
+            `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+            `--extensions-dir=${path.join('/run', 'extensions')}`,
             '--enable-proposed-api=remote-oss.remote-ssh',
             '--enable-proposed-api=remote-oss.acceptance-window-agent',
             '--disable-workspace-trust',
@@ -3871,7 +3881,10 @@ describe('acceptance', () => {
       ).env;
       deepStrictEqual(
         [XDG_STATE_HOME, HARNESS_EDITOR_LOGS],
-        ['/run/runner/state', '/run/runner/state'],
+        [
+          path.join('/run', 'runner', 'state'),
+          editorLogsOf(path.join('/run', 'runner', 'state')),
+        ],
       );
     });
 
@@ -3879,7 +3892,7 @@ describe('acceptance', () => {
       strictEqual(
         acceptanceConfiguration('/repo', {HARNESS_RUN_FOLDER: '/run'}).env
           .HARNESS_USER_DATA,
-        '/run/user-data',
+        path.join('/run', 'user-data'),
       );
     });
   });
@@ -4414,7 +4427,14 @@ describe('acceptance', () => {
               .map(call => call.split(' ')[0]),
           ),
         ],
-        [path.join('bin', 'codium-insiders')],
+        [
+          path.join(
+            'bin',
+            process.platform === 'win32'
+              ? 'codium-insiders.cmd'
+              : 'codium-insiders',
+          ),
+        ],
       );
     });
 
@@ -4752,9 +4772,9 @@ describe('acceptance', () => {
         [
           [
             path.join('/run', LAUNCH.label, 'state'),
-            path.join('/run', LAUNCH.label, 'state'),
+            editorLogsOf(path.join('/run', LAUNCH.label, 'state')),
           ],
-          ['/run/xdg/state', '/run/xdg/state'],
+          ['/run/xdg/state', editorLogsOf('/run/xdg/state')],
         ],
       );
     });
@@ -4807,7 +4827,9 @@ describe('acceptance', () => {
           ),
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
-          HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          HARNESS_EDITOR_LOGS: editorLogsOf(
+            path.join('/run', 'extra', 'state'),
+          ),
           PATH: path.join('/run', 'browser-bin'),
         },
       );
@@ -4902,7 +4924,10 @@ describe('acceptance', () => {
     it("tooling-70: the run's own ssh_config is ssh_config, and another base's sits beside it", () => {
       deepStrictEqual(
         [sshConfigOf('/run'), sshConfigOf('/run', 'ubuntu-26.04')],
-        ['/run/ssh_config', '/run/ssh_config-ubuntu-26.04'],
+        [
+          path.join('/run', 'ssh_config'),
+          path.join('/run', 'ssh_config-ubuntu-26.04'),
+        ],
       );
     });
 

@@ -10,12 +10,7 @@ import {
   started,
 } from '../windows/attach-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {
-  openWindowNames,
-  variable,
-  waitFor,
-  windowNames,
-} from '../windows/harness.ts';
+import {openWindowNames, variable, waitFor} from '../windows/harness.ts';
 import {
   notificationCentre,
   pressEscape,
@@ -150,7 +145,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     label: readonly unknown[],
     file: Readonly<Record<string, unknown>>,
   ): Promise<{window: string; containerId: string; imageFile: string}> {
-    const before = windowNames();
+    const open = openWindowNames();
     const containerId = await started(
       NAME,
       'ports',
@@ -169,7 +164,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     );
     mkdirSync(imageFolder(), {recursive: true});
     writeFileSync(imageFile, JSON.stringify(file));
-    const window = await attachedWindow(NAME, before);
+    const window = await attachedWindow(NAME, open);
     return {window, containerId, imageFile};
   }
 

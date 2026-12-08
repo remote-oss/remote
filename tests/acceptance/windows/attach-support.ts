@@ -139,6 +139,34 @@ export function attachedWindow(
   return attachedAfter(() => pickedContainerAmong(`/${name}`), known);
 }
 
+/**
+ * Waits until the attached window `attached` is connected. The window's remote name is known when it opens; its
+ * connection is made when the log says how long it took, after `mark` lines of the containers log. A row that reads or
+ * closes the window before then reads a window that has not applied the attach files, or closes it mid-attach. A window
+ * that reloads has its reconnect after the reload: take `mark` before the reload.
+ */
+export async function connectedWindow(
+  attached: string,
+  mark: number,
+): Promise<void> {
+  try {
+    await waitFor(
+      'the new window to connect as an attached container',
+      async () =>
+        (await windowState(attached)).remoteName === 'attached-container' &&
+        containersLogSince(mark).some(line =>
+          /^Resolving Remote: \d+ ms$/.test(line),
+        ),
+      240_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
+      {cause: caught},
+    );
+  }
+}
+
 /** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
 export async function attachedAfter(
   attach: () => Promise<void>,
@@ -156,23 +184,7 @@ export async function attachedAfter(
   const [attached = ''] = openWindowNames().filter(
     each => !before.includes(each),
   );
-  // The window's remote name is known when it opens; its connection is made when the log says how long it took.
-  try {
-    await waitFor(
-      'the new window to connect as an attached container',
-      async () =>
-        (await windowState(attached)).remoteName === 'attached-container' &&
-        containersLogSince(mark).some(line =>
-          /^Resolving Remote: \d+ ms$/.test(line),
-        ),
-      240_000,
-    );
-  } catch (caught) {
-    throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
-      {cause: caught},
-    );
-  }
+  await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is
   // the one the list did not hold before, and the row remembers it by its address.

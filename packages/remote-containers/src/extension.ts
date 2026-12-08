@@ -280,6 +280,7 @@ import {
   applicableConfigOf,
   attachConfigFilesOf,
 } from './attach/config-files.ts';
+import {nodeRunCopyPorts} from './attach/node-run-copy.ts';
 import {withRunCopy} from './attach/run-copy.ts';
 import {
   type AttachWarningPorts,
@@ -3551,17 +3552,10 @@ export async function activate(
         readConfig: file => readFile(file, 'utf8').catch(() => undefined),
         withCopyOf: text => lifecycleRun =>
           withRunCopy(
-            {
-              folder: path.join(context.globalStorageUri.fsPath, 'attach-runs'),
-              makeFolder: async folder => {
-                await mkdir(folder, {recursive: true});
-              },
-              createFile: (file, content) =>
-                writeFile(file, content, {flag: 'wx'}),
-              removeFile: file => rm(file),
-              unique: randomUUID,
+            nodeRunCopyPorts(
+              path.join(context.globalStorageUri.fsPath, 'attach-runs'),
               logger,
-            },
+            ),
             text,
             lifecycleRun,
           ),

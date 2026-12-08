@@ -299,7 +299,9 @@ for (const variant of fetchVariantsToRun(process.env)) {
     if (variant !== 'none') {
       describe('against the download host that fails', () => {
         let failingHost: RunningHost;
+        let failingHostStarted = false;
         let downloads: DownloadHost;
+        let downloadsStarted = false;
         let folder = '';
 
         before(async () => {
@@ -319,13 +321,22 @@ for (const variant of fetchVariantsToRun(process.env)) {
             logFile: path.join(folder, 'requests.log'),
             tlsLogFile: path.join(folder, 'tls.log'),
           });
+          downloadsStarted = true;
           failingHost = await startHost({fetch: variant, downloads: true});
+          failingHostStarted = true;
         });
 
         after(async () => {
-          failingHost.stop();
-          await downloads.stop();
-          rmSync(folder, {recursive: true, force: true});
+          try {
+            if (failingHostStarted) {
+              failingHost.stop();
+            }
+          } finally {
+            if (downloadsStarted) {
+              await downloads.stop();
+            }
+            rmSync(folder, {recursive: true, force: true});
+          }
         });
 
         const configurations =
