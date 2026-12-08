@@ -4,7 +4,7 @@
 
 import {deepStrictEqual, rejects} from 'node:assert';
 import {spawn} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {
   createServer,
   type IncomingMessage,
@@ -159,9 +159,14 @@ describe('the engine stand-in in front of a WSL engine (card #2511)', () => {
   it('#2511: a path that exists is read in its long form here, and one that does not stays as given', () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'stand-in-'));
     try {
+      const long = longPath(folder);
       deepStrictEqual(
-        [longPath(folder), longPath(path.join(folder, 'missing'))],
-        [folder, path.join(folder, 'missing')],
+        [
+          statSync(long).ino === statSync(folder).ino,
+          /~\d/.test(long),
+          longPath(path.join(folder, 'missing')),
+        ],
+        [true, false, path.join(folder, 'missing')],
       );
     } finally {
       rmSync(folder, {recursive: true});

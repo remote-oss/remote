@@ -99,10 +99,15 @@ export function recordedWindowNames(pidsFolder: string): Map<number, string> {
   return holders;
 }
 
-/** Whether the process with id `processId` still runs. */
-export function processRuns(processId: number): boolean {
+/** Whether the process with id `processId` still runs, as `signal` finds it: by default a signal that only asks. */
+export function processRuns(
+  processId: number,
+  signal: (processId: number) => void = askedProcess => {
+    process.kill(askedProcess, 0);
+  },
+): boolean {
   try {
-    process.kill(processId, 0);
+    signal(processId);
     return true;
   } catch (error) {
     // A process of another user exists but cannot be signalled.
