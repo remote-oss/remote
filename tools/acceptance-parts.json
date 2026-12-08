@@ -272,6 +272,7 @@
     "containers-volume": {
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
+      "clone-pull-request-head.test.ts": 15,
       "clone.test.ts": 0.9,
       "history.test.ts": 8,
       "ownership.test.ts": 8,
@@ -533,7 +534,7 @@
       "install-retry.test.ts": 0.6,
       "activation-remote.test.ts": 2.4,
       "exec-server.test.ts": 0.2,
-      "forwarding-disabled.test.ts": 3.6,
+      "forwarding-disabled.test.ts": 3.9,
       "kill-unsaved.test.ts": 0.6,
       "lock-settings-log.test.ts": 1,
       "open-entry-points.test.ts": 10.6,
@@ -548,7 +549,7 @@
       "terminal.test.ts": 0.3,
       "install-hints.test.ts": 1,
       "troubleshooting-mitigations.test.ts": 1,
-      "troubleshooting.test.ts": 0.9,
+      "troubleshooting.test.ts": 1.2,
       "tunnel-ranges.test.ts": 2.4,
       "tunnel-reconnect.test.ts": 2.5,
       "tunnel-refusals.test.ts": 6.8,
@@ -620,6 +621,7 @@
       "preconnect-restricted.test.ts": 0.3,
       "restricted-activation.test.ts": 0.3,
       "restricted.test.ts": 0.2,
+      "troubleshooting.test.ts": 0.3,
       "trust.test.ts": 0.4
     },
     "trust-terminal": 4.6,

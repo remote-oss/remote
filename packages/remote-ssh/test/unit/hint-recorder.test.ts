@@ -380,6 +380,20 @@ describe('the hint recorder (card connect-119)', () => {
     );
   });
 
+  it('F-2605.AC-27: every file the recorder and the clear write is in the hint folder of the editor’s profile', async () => {
+    const {recorder, files, events} = recording(['2026-11-02T00:00:00Z']);
+    attempt(recorder, [HINT]);
+    await settled();
+    await events.clear('2026-11-02T00:00:30.000Z');
+    await settled();
+    deepStrictEqual(
+      [...files.files.keys()].filter(
+        file => !file.startsWith(`${HINT_FOLDER}/`),
+      ),
+      [],
+    );
+  });
+
   it('F-2605.AC-17: the log hint is added once per record, and not for a resolve that never began', async () => {
     const {recorder, stored} = recording(['2026-11-02T00:00:00Z']);
     recorder.end();
