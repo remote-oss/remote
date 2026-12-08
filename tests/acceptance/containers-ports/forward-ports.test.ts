@@ -22,7 +22,6 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
-  browserOpens,
   echoes,
   editConfiguration,
   folderOf,
@@ -32,10 +31,10 @@ import {
   portsOf,
   portsWindows,
   reloaded,
-  recordBrowserOpens,
   rowsWhen,
   showPorts,
 } from './ports-support.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
 
 const execFileAsync = promisify(execFile);
@@ -126,24 +125,20 @@ describe('the declared forwardPorts (card containers-72)', function () {
     const window = await connectedWith('c72-ac18', {
       forwardPorts: [443, 8443, other],
     });
-    const logFile = recordBrowserOpens();
+    installBrowser();
     await showPorts(window);
     await rowsWhen(window, shown => shown.length > 2);
     for (const port of ['443', '8443', String(other)]) {
       await portRowAction(window, port, 'Open in Browser');
       await waitFor(
         `the browser to be asked for ${port}`,
-        () =>
-          readFileSync(logFile, 'utf8').split('\n').filter(Boolean).length > 0,
+        () => Promise.resolve(openedUrls().length > 0),
         15_000,
       ).catch(() => undefined);
     }
     await new Promise(resolve => setTimeout(resolve, 2000));
     deepStrictEqual(
-      readFileSync(logFile, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(url => url.slice(0, url.indexOf(':'))),
+      openedUrls().map(url => url.slice(0, url.indexOf(':'))),
       ['https', 'https', 'http'],
     );
   });
@@ -423,7 +418,7 @@ describe('the declared forwardPorts (card containers-72)', function () {
 
   it('F-1101 AC-15 (protocol-https): Open in Browser on a port with protocol https opens the https scheme', async () => {
     const port = await freePort();
-    const logFile = recordBrowserOpens();
+    installBrowser();
     const window = await connectedWith('c73b-ac15', {
       forwardPorts: [port],
       portsAttributes: {[String(port)]: {protocol: 'https'}},
@@ -434,7 +429,7 @@ describe('the declared forwardPorts (card containers-72)', function () {
     await new Promise(resolve => setTimeout(resolve, 15_000));
     deepStrictEqual(
       {
-        opens: browserOpens(logFile),
+        opens: openedUrls(),
         tabs: (await editorTabs(window))
           .map(entry => entry.label)
           .filter(label => label.startsWith('localhost:')),

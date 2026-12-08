@@ -6,10 +6,14 @@
 
 import type {IntentMemento} from '../state/timed-store.ts';
 
-/** What is recorded of one container: its folders, most recent first, and the active one, if a window holds one. */
+/**
+ * What is recorded of one container: its folders, most recent first, and the active one, if a window holds one. A dev
+ * container's `original` is the folder its connect opens, which is never in `folders`.
+ */
 interface FolderRecord {
   folders: readonly string[];
   active: string | undefined;
+  original?: string;
 }
 
 /** The records by container name. */
@@ -33,13 +37,14 @@ function recordOf(stored: unknown): FolderRecord | undefined {
       ),
     ),
   ];
-  const {active} = stored;
+  const {active, original} = stored;
   return {
     folders,
     active:
       typeof active === 'string' && folders.includes(active)
         ? active
         : undefined,
+    ...(typeof original === 'string' && original !== '' ? {original} : {}),
   };
 }
 
@@ -81,10 +86,12 @@ export function withFolderOpened(
   name: string,
   folder: string,
 ): FolderHistory {
-  const folders = history[name]?.folders ?? [];
+  const record = history[name];
+  const folders = record?.folders ?? [];
   return {
     ...history,
     [name]: {
+      ...(record?.original === undefined ? {} : {original: record.original}),
       folders: [folder, ...folders.filter(other => other !== folder)],
       active: folder,
     },
@@ -99,7 +106,7 @@ export function withFolderClosed(
   const record = history[name];
   return record === undefined
     ? history
-    : {...history, [name]: {folders: record.folders, active: undefined}};
+    : {...history, [name]: {...record, active: undefined}};
 }
 
 /** `history` without `folder` of container `name`; the container with no folder left is dropped. */
@@ -121,6 +128,7 @@ export function withFolderRemoved(
     : {
         ...others,
         [name]: {
+          ...record,
           folders,
           active: record.active === folder ? undefined : record.active,
         },
@@ -129,21 +137,42 @@ export function withFolderRemoved(
 
 /**
  * `history` with the folders a window of container `name` has open: they are opened last to first, so that the first
- * is the most recent and the active one; a window with no folder leaves the folders it had and none active.
+ * is the most recent and the active one; a window with no folder leaves the folders it had and none active. A dev
+ * container's window gives its `original` folder too, which the record keeps beside the folders it has.
  */
 export function withWindowFolders(
   history: FolderHistory,
   name: string,
   folders: readonly string[],
+  original?: string,
 ): FolderHistory {
-  return folders.length === 0
-    ? withFolderClosed(history, name)
-    : folders
-        .toReversed()
-        .reduce(
-          (changed, folder) => withFolderOpened(changed, name, folder),
-          history,
-        );
+  const opened =
+    folders.length === 0
+      ? withFolderClosed(history, name)
+      : folders
+          .toReversed()
+          .reduce(
+            (changed, folder) => withFolderOpened(changed, name, folder),
+            history,
+          );
+  const record = opened[name];
+  return original === undefined || record === undefined
+    ? opened
+    : {...opened, [name]: {...record, original}};
+}
+
+/**
+ * The folders a dev container's window records: those of a window of one folder, without its `original` folder, which the
+ * record keeps beside them; none for a window of a workspace file or of several folders, whose container stays one row.
+ */
+export function recordableFoldersOf(
+  windowFolders: readonly string[],
+  hasWorkspaceFile: boolean,
+  original: string,
+): string[] | undefined {
+  return hasWorkspaceFile || windowFolders.length !== 1
+    ? undefined
+    : windowFolders.filter(folder => folder !== original);
 }
 
 /** The key under which the profile keeps the folder history. */

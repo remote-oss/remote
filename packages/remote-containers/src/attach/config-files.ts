@@ -74,3 +74,24 @@ export function workspaceFolderOf(text: string): string | undefined {
     ? folder
     : undefined;
 }
+
+/**
+ * The `workspaceFolder` a file names that `workspaceFolderOf` ignores, as JSON text for the log; none when the file
+ * names none, names an absolute path, or holds no object that can be read.
+ */
+export function ignoredWorkspaceFolderOf(text: string): string | undefined {
+  const parsed = parseConfiguration(text);
+  if (parsed === undefined || !('workspaceFolder' in parsed)) {
+    return undefined;
+  }
+  return workspaceFolderOf(text) === undefined
+    ? JSON.stringify(parsed.workspaceFolder)
+    : undefined;
+}
+
+/** The file's object as JSON without its `workspaceFolder`, every other property kept; `{}` when none can be read. */
+export function withoutWorkspaceFolderOf(text: string): string {
+  const kept = {...parseConfiguration(text)};
+  delete kept.workspaceFolder;
+  return JSON.stringify(kept);
+}
