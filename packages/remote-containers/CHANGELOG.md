@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- **Cloning a repository that asks for a credential or a host-key answer works.** The program that shows the question
+  was missing from the package.
+- **The installed `devcontainer` command works.** The program it runs was missing from the package.
+
 ## 0.1.2
 
 - **Security: the VS Code Server on the shared `vscode` volume comes only from a copy no other account can change.**
