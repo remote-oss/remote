@@ -10,6 +10,7 @@ import {localExecServer} from 'lib-server/testing/local-exec-server';
 import {CONTEXT_NAMES} from '../../src/cli/cli-paths.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {PlaceRequest, PlaceResult} from '../../src/cli/placed-cli.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {sshHostOf} from '../../src/connect/ssh-connect.ts';
 
 const NEVER = new AbortController().signal;
@@ -343,7 +344,7 @@ describe('the SSH side of the connector (card #3245)', () => {
     );
   });
 
-  describe('a folder made on the host', () => {
+  describeHostScriptRuns('a folder made on the host', () => {
     let temporary = '';
     let root = '';
     let sources: {dockerfile: string; cliFolder: string; preload: string};
