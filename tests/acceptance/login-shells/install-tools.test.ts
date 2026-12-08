@@ -35,6 +35,9 @@ const DOWNLOAD_FAILED =
 /** The buttons of that dialog, in the order the product passes them. */
 const DOWNLOAD_FAILED_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
 
+/** How long after a connect's progress ended its failure dialog is waited for before the window is taken as connected. */
+const DIALOG_AFTER_PROGRESS_MILLISECONDS = 10_000;
+
 /** The requests of the download host so far, one text each: its time, the path and the user agent. */
 function requests(): string[] {
   return readFileSync(variable('HARNESS_DOWNLOADS_LOG'), 'utf8')
@@ -76,6 +79,13 @@ async function connectedFrom(
         recordLines('progressEnd', name).length > 0,
       180_000,
     );
+    // The connect's progress ends when the connect fails, and the dialog of the failure is shown after it: a window that
+    // has no dialog yet is not connected until the dialog's time has passed.
+    await waitFor(
+      `${name} to show its dialog after its progress ended, or to stay without one`,
+      () => recordLines('failureDialog', name).length > 0,
+      DIALOG_AFTER_PROGRESS_MILLISECONDS,
+    ).catch(() => undefined);
     const dialog = recordLines('failureDialog', name)[0]?.question;
     return {
       outcome: dialog ?? 'connected',
