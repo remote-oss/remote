@@ -194,7 +194,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       const state = {
         ports: [...new Set([...firstPorts, ...serverPortsOf(lines)])].length,
         reused: lines.includes('reusing the running server'),
-        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        underTwoSeconds: reportedResolve('c180-reload-none', lines) < 2000,
       };
       await closeWindow(name);
       deepStrictEqual(state, {ports: 1, reused: true, underTwoSeconds: true});
