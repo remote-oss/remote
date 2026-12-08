@@ -2431,6 +2431,53 @@ describe('where Configure Container Features is offered (F-0807 AC-1 to AC-5)', 
   });
 });
 
+describe('where Try a Dev Container Sample is offered (card containers-158)', () => {
+  const contributes = MANIFEST.contributes as {
+    menus: {
+      'statusBar/remoteIndicator': Array<{command: string}>;
+      commandPalette: Array<{when: string; command: string}>;
+    };
+    commands: Array<{category: string; command: string; title: string}>;
+  };
+  const COMMAND = 'remote-containers.trySample';
+
+  it('F-0808 AC-11 (the window kinds that are built): the palette offers it in a local, an SSH and a tunnel window, in no dev container window and for no window whose roots are all virtual, and the remote indicator does not list it', () => {
+    const entry = contributes.menus.commandPalette.find(
+      each => each.command === COMMAND,
+    );
+    const pattern = /remoteName =~ \/(.*?)\//.exec(entry?.when ?? '')?.[1];
+    deepStrictEqual(
+      [
+        [
+          '',
+          'dev-container',
+          'attached-container',
+          'wsl',
+          'ssh-remote',
+          'tunnel',
+        ].filter(name => new RegExp(pattern ?? '').test(name)),
+        (entry?.when ?? '').includes('!virtualWorkspace'),
+        (entry?.when ?? '').includes('!remote-containers:standingDown'),
+        contributes.menus['statusBar/remoteIndicator'].some(
+          each => each.command === COMMAND,
+        ),
+        contributes.commands.find(each => each.command === COMMAND),
+      ],
+      [
+        ['', 'ssh-remote', 'tunnel'],
+        true,
+        true,
+        false,
+        {
+          command: COMMAND,
+          title: '%commands.trySample.title%',
+          category: 'Dev Containers',
+        },
+      ],
+    );
+  });
+});
+
 describe('where Switch Container is offered (F-0407 AC-1)', () => {
   const contributes = MANIFEST.contributes as {
     commands: Array<{command: string; title: string; category: string}>;

@@ -187,9 +187,10 @@ import {
   CLONE_TRUST_KEY,
   CLONE_TRUST_PAGE,
   type CloneCommandPorts,
-  cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneSample,
+  resolveConsented,
   cloneTrustAnswerOf,
   type CloneTrustPorts,
   volumeWindowUriOf,
@@ -199,6 +200,7 @@ import {
   storeTypedSource,
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
+import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
 import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
@@ -350,6 +352,7 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
+import {trySample} from './volumes/try-sample.ts';
 import {exploreRowOf} from './volumes/explore-row.ts';
 import {
   engineListingOf,
@@ -1159,6 +1162,7 @@ export async function activate(
       learnMore: () => {
         void vscode.env.openExternal(vscode.Uri.parse(CLONE_TRUST_PAGE));
       },
+      takeSample: url => takeSampleSource(context.globalState, url, Date.now()),
     };
   }
   /** The wizard's ports over `authoringFiles`, with its log lines to `logger`. */
@@ -1519,6 +1523,8 @@ export async function activate(
           engine,
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
+          recordSample: url =>
+            storeSampleSource(context.globalState, url, Date.now()),
           reload: async uri => {
             await vscode.commands.executeCommand(
               'vscode.openFolder',
@@ -1701,6 +1707,32 @@ export async function activate(
             );
           },
         };
+      }
+      /** Try a Dev Container Sample: the picker of the table's repositories, and the clone of the one picked. */
+      async function trySampleCommand(): Promise<void> {
+        const engine = await windowPinnedEngine();
+        const ports = clonePortsOf(() => engine);
+        await trySample({
+          engineReady: () => ports.engineReady(),
+          trusted: () => vscode.workspace.isTrusted,
+          pick: async (rows, placeholder) =>
+            vscode.window.showQuickPick(
+              rows.map(each => ({...each})),
+              {placeHolder: placeholder},
+            ),
+          confirm: async (message, buttons) =>
+            (
+              await vscode.window.showWarningMessage(
+                ...modalArguments(message, undefined),
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
+          clone: address => cloneSample(ports, address),
+          translate,
+        });
       }
       /** Opens the repository an "Open in Dev Containers" link names, or shows why the link can't be used. */
       async function openCloneLink(uri: vscode.Uri): Promise<void> {
@@ -2878,6 +2910,7 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        trySample: {execute: () => trySampleCommand()},
         inspectInBasicDevContainer: {
           execute: argument => exploreRow(argument),
         },
@@ -3289,8 +3322,11 @@ export async function activate(
             dispose: () => rm(folder, {recursive: true, force: true}),
           };
         },
-        consent: async () => {
-          const given = await cloneConsented(cloneTrustPorts());
+        consent: async repositoryPath => {
+          const given = await resolveConsented(
+            cloneTrustPorts(),
+            repositoryPath,
+          );
           if (!given) {
             closeRemoteAfterResolve();
           }

@@ -255,6 +255,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.trySample",
+        "title": "%commands.trySample.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.pruneVolumes",
         "title": "%commands.pruneVolumes.title%",
         "category": "Dev Containers",
@@ -454,6 +459,10 @@
         {
           "command": "remote-containers.inspectVolume",
           "when": "!remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.trySample",
+          "when": "remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.inspectInBasicDevContainer",
