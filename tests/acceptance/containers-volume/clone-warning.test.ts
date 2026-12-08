@@ -16,6 +16,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {answerDialog, quickPickOf, waitForDialog} from '../windows/renderer.ts';
 import {
   CLONE_WARNING,
@@ -72,7 +73,7 @@ describe('The clone warning in a profile that never gave it (card containers-171
           message: CLONE_WARNING,
           detail:
             'Only clone a repository in a Dev Container if you trust its authors.',
-          buttons: ['Learn More', 'Cancel', 'Got It'],
+          buttons: coreButtons(['Learn More', 'Cancel', 'Got It']),
           sourcePick: false,
         },
       );
