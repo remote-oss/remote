@@ -5,6 +5,7 @@
  */
 
 import type {EngineHost} from '../engine/engine-host.ts';
+import type {FirstCheckResult} from '../engine/preflight.ts';
 import {missingProgramDetail} from '../engine/missing-program.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {
@@ -29,6 +30,8 @@ export interface CleanUpHost {
   engine(): EngineHost | undefined;
   /** The program `dev.containers.dockerPath` names, as the user wrote it. */
   program(): string;
+  /** Runs the first check against the setting's program, showing its dialog; `stopped` when the dialog ended the command. */
+  check(cancellation: AbortSignal): Promise<FirstCheckResult>;
   /** Shows the multi-select picker, none checked, and gives the indexes the user checked, or none when it was dismissed. */
   pickMany(
     placeholder: string,
@@ -67,6 +70,7 @@ export function cleanUpCommandsOf(host: CleanUpHost): CleanUpCommands {
   });
 
   const ports: CleanUpPorts = {
+    check: () => host.check(host.cancellation),
     scanContainers: async () => containerRowsOf(await containers()),
     scanVolumes: async () => volumeRowsOf(await volumes(), await containers()),
     pick: async (placeholder, rows) => {
