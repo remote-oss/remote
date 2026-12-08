@@ -38,8 +38,8 @@ These facts bind the design:
 
 1. **Version numbers.**
    - **Releases use even minors.** The 0.1 line is the only odd-minor release line. It's already published: Dev
-     Containers 0.1.0 to 0.1.4, and Remote Explorer, Remote - SSH and Remote - SSH: Editing Configuration Files
-     0.1.1. So each package's next minor release is 0.2.0.
+     Containers 0.1.0, 0.1.1, 0.1.2 and 0.1.4 (no 0.1.3 was published), Remote Explorer, Remote - SSH and Remote - SSH:
+     Editing Configuration Files 0.1.1, and the extension pack 0.1.0. So each package's next minor release is 0.2.0.
    - **The 0.1 patch line.** Until a package's 0.2.0 ships, a fix to its published release is its next 0.1 patch
      (0.1.5 for Dev Containers), through the stable gate of point 7. `publish.yml`'s mirror check (point 4) allows
      minor 1 for that reason. Once 0.2.0 ships, a package's patches are 0.2.x, and no further 0.1 release follows.
@@ -101,9 +101,10 @@ These facts bind the design:
      says `Next release`.
    - `release-tag.ts`'s semver-suffix support (`TAG_SHAPE` and its test) goes, since no gallery takes suffixes.
 9. **Protection** (the user, 2026-12-02: "Option A", then "Go with A").
-   - `.github/CODEOWNERS` names @bot-athena and @bot-proteus, and only them, as owners of seven paths:
+   - `.github/CODEOWNERS` names @bot-athena and @bot-proteus, and only them, as owners of eight paths:
      `.github/workflows/**`, `tools/publish/**`, `.github/CODEOWNERS`, `tools/prerelease*.ts`,
-     `tools/package-extensions.ts`, `tools/check-workflow-tokens.ts` and `tools/repository.ts`.
+     `tools/package-extensions.ts`, `tools/check-workflow-tokens.ts`, `tools/repository.ts` and, since #3971,
+     `tools/sample-forks/**`.
    - **The closure rule:** every file a publishing job runs must be code-owned. `codeOwnerProblems` in
      `tools/check-workflow-tokens.ts` follows the publishing jobs' scripts and their imports, and fails CI on any file
      that no owner line covers, so the list can't go stale.
@@ -137,7 +138,8 @@ These facts bind the design:
    required);
 3. the variable `PRERELEASE_ENABLED=true`: **not yet**, and only after `prerelease.yml` checks point 2's nightly
    condition;
-4. the code-owner ruleset of point 9 (seven paths, the two architects as owners): **in place** (2026-12-02).
+4. the code-owner ruleset of point 9 (the paths `.github/CODEOWNERS` gives the two architects): **in place**, live
+   since 2026-12-03.
 
 ## Options considered
 
