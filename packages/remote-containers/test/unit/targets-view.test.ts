@@ -406,6 +406,42 @@ describe('the engine the views of a window read with', () => {
   });
 });
 
+/** The view over one container whose first listing hangs until it is cancelled and whose later listings wait for `hold`. */
+async function supersededScene() {
+  const scene = sceneOf();
+  scene.containers = [containerOf(OTHER)];
+  const {view, provider} = await shown(scene);
+  await provider.getChildren(undefined);
+  const hold = pendingOf<EngineRunOutcome>();
+  let listings = 0;
+  scene.listing = () => {
+    listings += 1;
+    if (listings > 1) {
+      return hold.promise;
+    }
+    return new Promise(resolve => {
+      scene.signals.at(-1)?.addEventListener('abort', () => {
+        resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
+      });
+    });
+  };
+  scene.runs.length = 0;
+  return {
+    view,
+    hold,
+    listed: () => scene.runs.filter(run => run.endsWith(' ps')).length,
+    changePath: () => {
+      scene.dockerPath = 'other-docker';
+      scene.pathListeners.forEach(listener => {
+        listener();
+      });
+    },
+    release: () => {
+      hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
+    },
+  };
+}
+
 describe('the Dev Containers view (card containers-30)', () => {
   it('F-0201 AC-20 (c4896-view-deadline): a docker ps that never exits is cancelled when the 60 s deadline of the engine check is up, and the view says the containers could not be listed', async () => {
     const scene = sceneOf();
@@ -471,6 +507,49 @@ describe('the Dev Containers view (card containers-30)', () => {
       ],
       [true, 2, before],
     );
+  });
+
+  it('F-0201 AC-20 (c4962-joins-new): the end of the superseded listing leaves the new listing running, and a refresh joins it instead of starting a second one', async () => {
+    const scene = await supersededScene();
+    const superseded = scene.view.refresh();
+    await settled();
+    scene.changePath();
+    await superseded;
+    await settled();
+    const joined = scene.view.refresh();
+    await settled();
+    scene.release();
+    await joined;
+    await settled();
+    deepStrictEqual(scene.listed(), 2);
+  });
+
+  it('F-0201 AC-20 (c4962-no-reread): a change that comes after the supersession makes the new listing read once more, and the superseded one does not read again', async () => {
+    const scene = await supersededScene();
+    const superseded = scene.view.refresh();
+    await settled();
+    scene.changePath();
+    const changed = scene.view.changed();
+    await superseded;
+    await settled();
+    const afterSuperseded = scene.listed();
+    scene.release();
+    await changed;
+    await settled();
+    deepStrictEqual([afterSuperseded, scene.listed()], [2, 3]);
+  });
+
+  it('F-0201 AC-20 (c4962-flag-reset): a change that was flagged while the superseded listing ran does not make the new listing read twice', async () => {
+    const scene = await supersededScene();
+    const superseded = scene.view.refresh();
+    await settled();
+    const changed = scene.view.changed();
+    scene.changePath();
+    await settled();
+    scene.release();
+    await Promise.all([superseded, changed]);
+    await settled();
+    deepStrictEqual(scene.listed(), 2);
   });
 
   it('F-0906 7.E1: a view that core registers after the package activated is shown on the next look, once, and then no look is made', async () => {

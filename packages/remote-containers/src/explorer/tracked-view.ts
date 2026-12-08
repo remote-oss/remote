@@ -136,9 +136,6 @@ export function trackedOf<Result>(
     events.stop();
     run.abort();
     run = new AbortController();
-    if (stopping.signal.aborted) {
-      run.abort();
-    }
     sequence += 1;
     reading = undefined;
     changedWhileReading = false;
