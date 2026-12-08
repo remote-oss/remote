@@ -13,7 +13,10 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {type HostChannel, localChannel} from 'lib-host';
-import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
+import {
+  describeHostScriptRuns,
+  describePosixClientPaths,
+} from '../../../../tools/platform-scope.ts';
 import {
   mountWaylandSocketOf,
   waylandMountOf,
@@ -41,31 +44,6 @@ const SOURCE = '/run/user/1000/wayland-0';
 const TARGET = 'target=/tmp/vscode-wayland-r4nd0m.sock';
 
 describe('the Wayland mount of a container (F-1008)', () => {
-  it('F-1008 AC-2, AC-25: a host with a socket under XDG_RUNTIME_DIR binds it at a fresh path in /tmp', () => {
-    deepStrictEqual(
-      mountOf(
-        {WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000'},
-        [SOURCE],
-      ),
-      `type=bind,source=${SOURCE},${TARGET}`,
-    );
-  });
-
-  it('F-1008 AC-3: an empty or unset WAYLAND_DISPLAY falls back to wayland-0 under XDG_RUNTIME_DIR', () => {
-    deepStrictEqual(
-      [
-        mountOf({WAYLAND_DISPLAY: '', XDG_RUNTIME_DIR: '/run/user/1000'}, [
-          SOURCE,
-        ]),
-        mountOf({XDG_RUNTIME_DIR: '/run/user/1000'}, [SOURCE]),
-      ],
-      [
-        `type=bind,source=${SOURCE},${TARGET}`,
-        `type=bind,source=${SOURCE},${TARGET}`,
-      ],
-    );
-  });
-
   it('F-1008 AC-38: an absolute WAYLAND_DISPLAY is the source, wherever it is', () => {
     deepStrictEqual(
       mountOf({WAYLAND_DISPLAY: '/tmp/elsewhere/sock'}, [
@@ -75,23 +53,50 @@ describe('the Wayland mount of a container (F-1008)', () => {
     );
   });
 
-  it('F-1008 AC-2: a comma or a quote in the host path is CSV-quoted, so that it adds no mount field', () => {
-    deepStrictEqual(
-      [
-        mountOf({XDG_RUNTIME_DIR: '/run/user/1000'}, [
-          '/run/user/1000/wayland-0',
-        ]),
-        mountOf({WAYLAND_DISPLAY: '/tmp/a,readonly/sock'}, [
-          '/tmp/a,readonly/sock',
-        ]),
-        mountOf({WAYLAND_DISPLAY: '/tmp/a"b/sock'}, ['/tmp/a"b/sock']),
-      ],
-      [
-        `type=bind,source=/run/user/1000/wayland-0,${TARGET}`,
-        `type=bind,"source=/tmp/a,readonly/sock",${TARGET}`,
-        `type=bind,"source=/tmp/a""b/sock",${TARGET}`,
-      ],
-    );
+  describePosixClientPaths('the socket under XDG_RUNTIME_DIR', () => {
+    it('F-1008 AC-2, AC-25: a host with a socket under XDG_RUNTIME_DIR binds it at a fresh path in /tmp', () => {
+      deepStrictEqual(
+        mountOf(
+          {WAYLAND_DISPLAY: 'wayland-0', XDG_RUNTIME_DIR: '/run/user/1000'},
+          [SOURCE],
+        ),
+        `type=bind,source=${SOURCE},${TARGET}`,
+      );
+    });
+
+    it('F-1008 AC-3: an empty or unset WAYLAND_DISPLAY falls back to wayland-0 under XDG_RUNTIME_DIR', () => {
+      deepStrictEqual(
+        [
+          mountOf({WAYLAND_DISPLAY: '', XDG_RUNTIME_DIR: '/run/user/1000'}, [
+            SOURCE,
+          ]),
+          mountOf({XDG_RUNTIME_DIR: '/run/user/1000'}, [SOURCE]),
+        ],
+        [
+          `type=bind,source=${SOURCE},${TARGET}`,
+          `type=bind,source=${SOURCE},${TARGET}`,
+        ],
+      );
+    });
+
+    it('F-1008 AC-2: a comma or a quote in the host path is CSV-quoted, so that it adds no mount field', () => {
+      deepStrictEqual(
+        [
+          mountOf({XDG_RUNTIME_DIR: '/run/user/1000'}, [
+            '/run/user/1000/wayland-0',
+          ]),
+          mountOf({WAYLAND_DISPLAY: '/tmp/a,readonly/sock'}, [
+            '/tmp/a,readonly/sock',
+          ]),
+          mountOf({WAYLAND_DISPLAY: '/tmp/a"b/sock'}, ['/tmp/a"b/sock']),
+        ],
+        [
+          `type=bind,source=/run/user/1000/wayland-0,${TARGET}`,
+          `type=bind,"source=/tmp/a,readonly/sock",${TARGET}`,
+          `type=bind,"source=/tmp/a""b/sock",${TARGET}`,
+        ],
+      );
+    });
   });
 
   it('F-1008 AC-13, AC-4: a name that is no socket, or a relative name with no XDG_RUNTIME_DIR, gives no mount', () => {

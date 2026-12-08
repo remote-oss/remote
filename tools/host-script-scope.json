@@ -48,6 +48,19 @@
         "#4617: on Windows a spawn whose working directory ends in a dot runs from the temporary folder, and the preload says so once"
       ]
     },
+    "packages/remote-containers/test/unit/net-host-end.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "F-1008 AC-17 (c184a-windows-own-display): on Windows the distro’s DISPLAY is the display and Windows’ own DISPLAY=:0 is not used, and S097 names WSL",
+        "F-1008 AC-17 (c184a-windows-none): on Windows a distro with no display gives none, whatever Windows’ own DISPLAY is"
+      ]
+    },
+    "packages/remote-containers/test/unit/wayland.test.ts": {
+      "rows": 3,
+      "windowsBranch": [
+        "F-1008 AC-6, AC-14, AC-20: the setting off, or an engine that cannot see the path, gives no mount"
+      ]
+    },
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {
       "rows": 1,
       "windowsBranch": [
@@ -56,11 +69,12 @@
       ]
     },
     "tools/acceptance-keys.test.ts": {
-      "rows": 7,
+      "rows": 8,
       "windowsBranch": [
         "tooling-118: on Windows the agent is the service's pipe, and no short folder is made",
         "tooling-118: on Windows the control folder is the run's folder, however deep",
-        "tooling-118: on Windows loosening a key grants Everyone's read with icacls, and ssh-keygen refuses it"
+        "tooling-118: on Windows loosening a key grants Everyone's read with icacls, and ssh-keygen refuses it",
+        "tooling-118: on Windows in CI the run empties the service's agent at its start and at its end, and starts no agent"
       ]
     },
     "tools/install-podman.test.ts": {

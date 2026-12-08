@@ -1902,9 +1902,11 @@ function closeStateOf(name: string, commandId: string): string {
         })();
         const state = /^State:\s*(.*)$/mu.exec(status)?.[1];
         const parent = /^PPid:\s*(\d+)$/mu.exec(status)?.[1];
-        return state === undefined
-          ? `${file} gone`
-          : `${file} ${state} parent ${parent ?? 'unknown'}`;
+        if (state !== undefined) {
+          return `${file} ${state} parent ${parent ?? 'unknown'}`;
+        }
+        // Without a /proc state (Windows, macOS) a process that has not ended is told as running, not as gone.
+        return processIsGone(Number(file)) ? `${file} gone` : `${file} running`;
       });
     return `the close was ${events.some(each => each.id === commandId && each.event === 'accepted') ? 'accepted' : 'not accepted'} by the window's agent; running commands: ${JSON.stringify(running)}; its last events: ${JSON.stringify(last)}; its recorded processes: ${JSON.stringify(processes)}`;
   } catch (caught) {

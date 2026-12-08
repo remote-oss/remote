@@ -549,6 +549,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'created-container.test.ts',
   'details.test.ts',
   'dev-port.test.ts',
+  'dev-volumes.test.ts',
   'docker-availability.test.ts',
   'docker-context.test.ts',
   'dockerfile.test.ts',
@@ -1411,6 +1412,10 @@ export function launchesOf(root: string): Launch[] {
         'workbench.startupEditor': 'none',
         ...PALETTE_HISTORY_OFF,
       },
+      // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
+      // web-ui launch, so that a URL the product of a row opens is recorded there and never handed to a real browser
+      // on the runner (athena's ruling on #4603).
+      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
     },
     // The same with the pinned OpenSSH client as the user's `remote.SSH.path`, for the criteria about keywords newer than
     // the runners' client; the rows run plain `ssh` through the same path.
@@ -1661,6 +1666,7 @@ export function launchesOf(root: string): Launch[] {
         'channel-contract.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
+        'quiet-start.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
@@ -1680,6 +1686,19 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
         // Core's dialogs are drawn in the window, where the rows read that none opens.
         'window.dialogStyle': 'custom',
+      },
+    },
+    // A Windows machine with WSL installed and no distro: the hosted image as it comes, with no step that installs one.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-nodistro',
+      suite: 'wsl-nodistro',
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
       },
     },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
@@ -1863,6 +1882,10 @@ export function launchesOf(root: string): Launch[] {
         // Core's default is never; the rows answer core's startup prompt, so this launch turns it on.
         'security.workspace.trust.startupPrompt': 'once',
       },
+      // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
+      // ssh-core launch, so that a URL the product of a row opens is recorded there and never handed to a real
+      // browser on the runner (athena's ruling on #4603).
+      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
     },
     {
       ...TRUST_LAUNCH,
@@ -2403,7 +2426,14 @@ const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
  */
 const WINDOWS_WARNING_SETTING = 'remote.SSH.suppressWindowsSshWarning';
 
-/** The user settings a launch gets: the terminal's renderer, on a Windows client the silenced warning about the bundled ssh, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
+/**
+ * The level of Dev Containers' log. Its default is `debug`, whose extra lines break the rows that compare
+ * the log's lines exactly, so a launch of Dev Containers runs at `info` and a row about the debug lines names `debug` in
+ * its launch's own settings.
+ */
+const LOG_LEVEL_SETTING = 'dev.containers.logLevel';
+
+/** The user settings a launch gets: the terminal's renderer, on a Windows client the silenced warning about the bundled ssh, the info level of Dev Containers' log for a launch that installs it, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
   platform: NodeJS.Platform = process.platform,
@@ -2416,6 +2446,7 @@ export function settingsOfLaunch(
       ? {[BROWSER_SETTING]: BROWSER_NAME}
       : {}),
     ...(platform === 'win32' ? {[WINDOWS_WARNING_SETTING]: true} : {}),
+    ...(installsContainers(launch) ? {[LOG_LEVEL_SETTING]: 'info'} : {}),
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),
@@ -2432,12 +2463,19 @@ export function settingsOfLaunch(
     : {...ranged, 'dev.containers.dockerPath': launch.engine};
 }
 
+/** Whether a launch installs Dev Containers. */
+function installsContainers(launch: Launch): boolean {
+  return (
+    launch.kind === 'plain' &&
+    (launch.withExtensions ?? []).includes('remote-oss.remote-containers')
+  );
+}
+
 /** Whether a launch installs Dev Containers, whose rows need the run's dev container image; a launch that publishes its templates builds it too, because the run's `mini` template names it. */
 export function needsDevContainerImage(launch: Launch): boolean {
   return (
-    launch.kind === 'plain' &&
-    ((launch.withExtensions ?? []).includes('remote-oss.remote-containers') ||
-      launch.templates === true)
+    installsContainers(launch) ||
+    (launch.kind === 'plain' && launch.templates === true)
   );
 }
 
