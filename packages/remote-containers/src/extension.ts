@@ -4022,6 +4022,8 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
+      platform: process.platform,
+      environment: process.env,
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
