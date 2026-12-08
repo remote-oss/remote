@@ -13,7 +13,6 @@ import {
   variable,
   waitFor,
   windowNames,
-  windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
@@ -26,7 +25,6 @@ import {
   quickPickOf,
   rowContextMenu,
   rowMenuAction,
-  statusItem,
   statusItemText,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -51,12 +49,6 @@ import {
   VIEW,
   viewed,
 } from '../windows/dev-containers-view.ts';
-import {
-  listingOnly,
-  pickedContainer,
-  removeGroup,
-  started,
-} from '../windows/attach-support.ts';
 
 /** The words of the Remove Container confirmation (F-0902 AC-1). */
 const REMOVE_MESSAGE = 'Remove this container?';
