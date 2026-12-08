@@ -24,7 +24,9 @@
     "packages/remote-containers/test/unit/gitconfig-text.test.ts": 1,
     "packages/remote-containers/test/unit/host-files.test.ts": 2,
     "packages/remote-containers/test/unit/host-folder.test.ts": 5,
+    "packages/remote-containers/test/unit/host-override-store.test.ts": 2,
     "packages/remote-containers/test/unit/known-hosts-copy.test.ts": 5,
+    "packages/remote-containers/test/unit/placed-cli.test.ts": 5,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 8,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
     "packages/remote-containers/test/unit/ssh-connect.test.ts": 4,
@@ -56,6 +58,12 @@
     "tools/install-podman.test.ts": {
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
+    },
+    "tools/remote-target.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "cancels on the console's Ctrl+C and Ctrl+Break (SIGINT, SIGBREAK): the run phase's session ends, the target's cancel phase ends the run, and the code is 130"
+      ]
     },
     "tools/start-display.test.ts": {
       "rows": 5,
