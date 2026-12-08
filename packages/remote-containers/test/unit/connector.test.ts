@@ -2353,6 +2353,16 @@ describe('the container connector: cancelling (card containers-08)', () => {
     );
   });
 
+  it('F-1302 AC-4, card #4979: a plain connect holds the program the settings name, resolved as the tools had it, and the engine on this machine', async () => {
+    const scene = sceneOf({dockerPath: '/opt/docker'});
+    await connected(scene);
+    const held = scene.connector.heldConnection();
+    deepStrictEqual(
+      [held?.dockerPath, held?.engineHost],
+      ['/opt/docker', 'local'],
+    );
+  });
+
   it('F-0901 6.21 step 4: the held connection of a compose service built from a Dockerfile names that Dockerfile', async () => {
     const scene = sceneOf();
     scene.outcome = {...READY, serviceDockerfile: '/work/proj/Dockerfile'};

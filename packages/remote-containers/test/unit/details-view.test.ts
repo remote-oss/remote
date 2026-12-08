@@ -105,6 +105,8 @@ function connectionOf(scene: Scene): HeldConnection {
     remoteWorkspaceFolder: '/workspaces/c33w',
     engine: engineOf(scene),
     shell: engineOf(scene),
+    dockerPath: 'docker',
+    engineHost: 'local',
     remoteUser: 'vscode',
     configFile: '/tmp/c33w/.devcontainer/devcontainer.json',
     created: false,
