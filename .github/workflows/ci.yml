@@ -215,6 +215,25 @@ jobs:
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+      # the night's parts, kept for the pre-release plan (tools/prerelease-night.ts): each planned part must have its
+      # job in the run, and each launch of a part its record in that part's outcomes
+      - if: github.event_name == 'schedule'
+        env:
+          PARTS: ${{ steps.plan.outputs.parts }}
+          CONTAINERS_PARTS: ${{ steps.plan.outputs.containers-parts }}
+          CLI_PARTS: ${{ steps.plan.outputs.cli-parts }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/night-plan"
+          jq -n --argjson vscodium "$PARTS" --argjson containers "$CONTAINERS_PARTS" --argjson cli "$CLI_PARTS" \
+            '{"acceptance-vscodium": $vscodium, "acceptance-vscodium-containers": $containers, "acceptance-vscodium-cli": $cli}' \
+            > "$RUNNER_TEMP/night-plan/night-plan.json"
+      - if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: night-plan
+          path: ${{ runner.temp }}/night-plan
+          retention-days: 30
+          if-no-files-found: error
       - id: tag-jobs
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: node tools/tag-scope.ts --jobs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
@@ -633,8 +652,10 @@ jobs:
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
       - run: tools/start-display
-      # the part's launches: whole launches and some files of launches, or the launches a dispatch names
-      - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # the part's launches: whole launches and some files of launches, or the launches a dispatch names. The pre-release
+      # plan reads a part that failed in this step alone by its name (tools/prerelease-night.ts)
+      - name: The part's launches
+        run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
@@ -740,8 +761,10 @@ jobs:
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
-      # the part's launches: whole launches and some files of launches, or the launches a dispatch names
-      - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # the part's launches: whole launches and some files of launches, or the launches a dispatch names. The pre-release
+      # plan reads a part that failed in this step alone by its name (tools/prerelease-night.ts)
+      - name: The part's launches
+        run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
