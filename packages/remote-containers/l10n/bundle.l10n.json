@@ -345,5 +345,7 @@
   "Default user in WSL is root, requiring a regular user.": "Default user in WSL is root, requiring a regular user.",
   "Unsupported WSL distribution: {0}": "Unsupported WSL distribution: {0}",
   "Docker is already installed in WSL.": "Docker is already installed in WSL.",
-  "Path: {0}": "Path: {0}"
+  "Path: {0}": "Path: {0}",
+  "Unsupported WSL distribution.": "Unsupported WSL distribution.",
+  "WSL 2 distro required.": "WSL 2 distro required."
 }

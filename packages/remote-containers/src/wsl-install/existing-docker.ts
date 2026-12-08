@@ -9,7 +9,10 @@ import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {filled} from '../surfaces/filled.ts';
 import {distroArgumentOf, recheckAfterDistroInstall} from './after-install.ts';
 
-/** The English templates of the distro steps, by their string ids. */
+/**
+ * The English templates of the distro steps, by their string ids. S383 and S399 are carried in the table with no surface:
+ * S384 names the distro, and S105 and S341 say the distro is under WSL 1.
+ */
 const EXISTING_DOCKER_TEMPLATES = {
   S207: 'Installing WSL distribution.',
   S222: 'Listing installed WSL distributions.',
@@ -17,7 +20,9 @@ const EXISTING_DOCKER_TEMPLATES = {
   S105: 'Default distro is not using WSL version 2.',
   S341: 'The WSL distro is running with WSL 1.',
   S106: 'Default user in WSL is root, requiring a regular user.',
+  S383: 'Unsupported WSL distribution.',
   S384: 'Unsupported WSL distribution: {0}',
+  S399: 'WSL 2 distro required.',
   S142: 'Docker is already installed in WSL.',
   S269: 'Path: {0}',
   S288: 'Reinstall',
