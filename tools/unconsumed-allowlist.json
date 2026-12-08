@@ -403,7 +403,7 @@
       "package": "remote-containers",
       "kind": "module",
       "key": "src/wsl-install/existing-docker.ts",
-      "card": "#4908",
+      "card": "#4912",
       "slice": "Install Docker in WSL (F-0204)"
     }
   ]
