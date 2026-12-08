@@ -164,6 +164,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux',
     'wsl-linux-web',
     'wsl',
+    'wsl-absent',
     'windows-host',
     'ssh-win-bundled',
     'mac-host',
@@ -231,6 +232,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -501,6 +503,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-newclient',
         'ssh-newclient-pickers',
         'ssh-agents',
+        'connect-pickers',
         'ssh-askpass',
         'ssh-askpass-env',
         'ssh-askpass-space',
@@ -635,6 +638,7 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-newclient', undefined, true, undefined],
         ['ssh-newclient-pickers', undefined, true, undefined],
         ['ssh-agents', undefined, true, undefined],
+        ['connect-pickers', undefined, true, undefined],
         ['ssh-askpass', undefined, true, undefined],
         ['ssh-askpass-env', undefined, true, undefined],
         ['ssh-askpass-space', undefined, true, undefined],
@@ -656,6 +660,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
         ['ssh-win-bundled', undefined, true, undefined],
         ['mac-host', undefined, true, undefined],
@@ -838,6 +843,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-display',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1082,6 +1093,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', 'containers-git', shared, undefined, undefined],
+        [
+          'containers-display',
+          'containers-display',
+          shared,
+          undefined,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1201,6 +1219,15 @@ describe('the launches of the VSCodium run', () => {
           : [],
       ),
       [
+        [
+          'wsl-absent',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'security.workspace.trust.startupPrompt': 'never',
+            'window.dialogStyle': 'custom',
+          },
+        ],
         [
           'explorer-trust',
           true,
@@ -1399,6 +1426,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-path',
         'cli-licence',
         'wsl',
+        'wsl-absent',
         'windows-host',
         'ssh-win-bundled',
         'mac-host',
@@ -1663,6 +1691,7 @@ describe('the launches of the VSCodium run', () => {
         [
           'ssh-core',
           'ssh-agents',
+          'connect-pickers',
           'terminal-login',
           'wsl-linux',
           'trust',
@@ -1678,7 +1707,7 @@ describe('the launches of the VSCodium run', () => {
           .filter(value => value !== 0),
         history(launchLabelled(launches, 'windows')),
       ],
-      [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [], undefined],
+      [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [], undefined],
     );
   });
 
@@ -1768,6 +1797,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-newclient',
         'ssh-newclient-pickers',
         'ssh-agents',
+        'connect-pickers',
         'ssh-askpass',
         'ssh-askpass-env',
         'ssh-askpass-space',
@@ -2513,6 +2543,26 @@ describe('the environment of a run (card #3172)', () => {
 });
 
 describe('the run tokens (card coverage-11)', () => {
+  it('#3976: <pathsep> is a colon, and a semicolon on Windows, where a drive letter holds a colon', () => {
+    deepStrictEqual(
+      [
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          '/run',
+          '/bin',
+          'linux',
+        ),
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          'C:\\run',
+          'C:\\bin',
+          'win32',
+        ),
+      ],
+      ['/run/askpass-bin:/bin', 'C:\\run/askpass-bin;C:\\bin'],
+    );
+  });
+
   it('coverage-11: <run> and <path> are replaced at any depth', () => {
     deepStrictEqual(
       withRunTokens(
@@ -2529,6 +2579,26 @@ describe('the run tokens (card coverage-11)', () => {
         second: ['/bin', 3, {third: '/run:/bin'}],
         fourth: true,
       },
+    );
+  });
+
+  it('#4590: the ssh-engine launches name <pathsep> before <path>, and a colon written before <path> is left as it is', () => {
+    const environment = {
+      PATH: '<run>/ssh-engine-bin<pathsep><path>',
+      other: '<run>/xdg-bin:<path>',
+    };
+    deepStrictEqual(
+      [
+        withRunTokens(environment, 'C:\\run', 'C:\\Windows', 'win32'),
+        withRunTokens(environment, '/run', '/bin', 'linux', NO_DOCKER),
+      ],
+      [
+        {
+          PATH: 'C:\\run/ssh-engine-bin;C:\\Windows',
+          other: 'C:\\run/xdg-bin:C:\\Windows',
+        },
+        {PATH: '/run/ssh-engine-bin:/bin', other: '/run/xdg-bin:/bin'},
+      ],
     );
   });
 
@@ -2897,7 +2967,10 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         [
           'containers-volume',
-          {REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github'},
+          {
+            REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+            REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+          },
         ],
         [
           'containers-config',
@@ -2955,14 +3028,16 @@ describe('the platform cases (card coverage-12)', () => {
           {
             HOME: '<run>/git-home',
             XDG_CONFIG_HOME: '<run>/git-home/.config',
+            GIT_SSL_CAINFO: '<run>/git-ca.pem',
             DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
+        ['containers-display', {WAYLAND_DISPLAY: '<run>/wayland-c184.sock'}],
         [
           'containers-ssh-engine',
           {
             DOCKER_CONFIG: '<run>/docker-config',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [
@@ -2970,7 +3045,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             DOCKER_HOST: 'ssh://engine@127.0.0.1:23722',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [
@@ -2978,6 +3053,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             PATH: '<run>/docker-only-bin',
+            HARNESS_RUN_PATH: '<path>',
           },
         ],
         [

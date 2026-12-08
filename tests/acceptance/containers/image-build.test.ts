@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -16,6 +15,7 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {folderHashOf} from '../windows/editor-folder.ts';
 import {
   acceptQuickPick,
   dialogOf,
@@ -32,6 +32,7 @@ import {
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -70,9 +71,9 @@ function nameOf(folder: string): string {
     .replaceAll(/[^a-z0-9_.-]/g, '');
 }
 
-/** The tag the CLI gives the image it builds for `folder`, without `-uid`. */
+/** The tag the CLI gives the image it builds for `folder`, without `-uid`: its hash is of the folder as the editor names it (on Windows with a lower-case drive letter). */
 function tagOf(folder: string): string {
-  return `vsc-${nameOf(folder)}-${createHash('sha256').update(folder).digest('hex')}`;
+  return `vsc-${nameOf(folder)}-${folderHashOf(folder)}`;
 }
 
 /** Removes the containers of `folder` and the images the CLI made for it, and `extra` ones. */
@@ -257,11 +258,13 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       await closeWindow(second);
       deepStrictEqual(
         [imageRun, builtRun, builtImages],
-        [
-          `${tagOf(imageFolder)}-uid`,
-          `${tagOf(builtFolder)}-uid`,
-          [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
-        ],
+        userIdSyncs()
+          ? [
+              `${tagOf(imageFolder)}-uid`,
+              `${tagOf(builtFolder)}-uid`,
+              [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
+            ]
+          : [nonRoot, tagOf(builtFolder), [tagOf(builtFolder)]],
       );
     } finally {
       await cleanUp(imageFolder);
@@ -736,6 +739,25 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
   }
 
   /**
+   * The cache-import steps BuildKit wrote, one entry for each step in the order first seen. A step spanning a progress
+   * tick is written twice, in progress and then with its `done`, and a loaded machine writes the whole import again: the
+   * entry has `done` when the step's done form was written, whatever else was.
+   */
+  function importSteps(lines: readonly string[]): string[] {
+    const steps = new Map<string, boolean>();
+    for (const line of lines.filter(each =>
+      /importing cache manifest from|inferred cache manifest type/.test(each),
+    )) {
+      const step = line
+        .replace(/^#\d+ /, '')
+        .replace(/:\d+\//, ':<port>/')
+        .replace(/ done$/, '');
+      steps.set(step, (steps.get(step) ?? false) || line.endsWith(' done'));
+    }
+    return [...steps].map(([step, done]) => (done ? `${step} done` : step));
+  }
+
+  /**
    * Connects a dev container whose build names `imageTag` in `cacheFrom`, and gives what the log held while it built:
    * the cache-import lines BuildKit wrote, the lines about the cache that say it failed, and the folder's containers.
    */
@@ -758,20 +780,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const containers = (await devContainersOf(folder)).length;
       await closeWindow(name);
       return {
-        // The log can hold the import more than once when the machine is loaded: each distinct line counts.
-        imported: [
-          ...new Set(
-            lines
-              .filter(line =>
-                /importing cache manifest from|inferred cache manifest type/.test(
-                  line,
-                ),
-              )
-              .map(line =>
-                line.replace(/^#\d+ /, '').replace(/:\d+\//, ':<port>/'),
-              ),
-          ),
-        ],
+        imported: importSteps(lines),
         failed: lines.filter(
           line => /cache/i.test(line) && /fail|error/i.test(line),
         ),
@@ -997,9 +1006,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
             ),
           ),
           fullHash: lines.some(line =>
-            line.includes(
-              `-${createHash('sha256').update(folder).digest('hex')}`,
-            ),
+            line.includes(`-${folderHashOf(folder)}`),
           ),
           containers: await devContainersOf(folder),
           images: await repositoriesStarting(`vsc-${nameOf(folder)}-`),

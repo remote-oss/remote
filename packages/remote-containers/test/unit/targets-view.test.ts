@@ -24,6 +24,7 @@ import {
 } from '../../src/explorer/when-registered.ts';
 import type {TargetRow} from '../../src/explorer/targets-model.ts';
 import {fakeEngine, type FakeEngine} from './fake-engine.ts';
+import {fakeTreeView} from './fake-tree-view.ts';
 import {pendingOf, settled} from './pending.ts';
 
 const CLOCK = Date.parse('2026-10-14T12:00:00Z');
@@ -204,20 +205,9 @@ function portsOf(scene: Scene): TargetsViewPorts {
         const subscription = provider.onDidChangeTreeData(() => {
           scene.changes += 1;
         });
-        return {
-          onDidChangeVisibility: listener => {
-            scene.visibility.push(listener);
-            return {
-              dispose: () => {
-                scene.disposed.push('visibility');
-              },
-            };
-          },
-          dispose: () => {
-            scene.disposed.push('view');
-            subscription.dispose();
-          },
-        };
+        return fakeTreeView(scene, 'view', () => {
+          subscription.dispose();
+        });
       },
     },
     held: () => scene.held,
@@ -554,6 +544,24 @@ describe('the Dev Containers view (card containers-30)', () => {
         scene.docker.setting?.processes.map(each => each.killed),
       ],
       [0, ['events'], [true], [true, true]],
+    );
+  });
+
+  it('F-0901 §16, 6.7: a view disposed while a rebuild runs does not start the events process when the rebuild ends', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OTHER)];
+    const {view} = await populatedAndVisible(scene);
+    const hold = pendingOf<EngineRunOutcome>();
+    scene.listing = () => hold.promise;
+    const refreshing = view.refresh();
+    await settled();
+    view.dispose();
+    hold.resolve({kind: 'ran', status: 0, stdout: '', stderr: ''});
+    await refreshing;
+    await settled();
+    deepStrictEqual(
+      scene.docker.setting?.processes.map(each => each.killed),
+      [true],
     );
   });
 
