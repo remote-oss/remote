@@ -109,9 +109,14 @@ describe('closeWindow (card tooling-84, #1505)', () => {
   });
 
   it('tooling-84, #2482: a window that neither deactivates nor exits fails after the wait, naming its extension host and what its agent shows', async () => {
+    // Linux reads the process's state and parent from /proc; elsewhere it is told as running.
+    const processState =
+      process.platform === 'linux'
+        ? '[A-Z] \\([a-z ]+\\) parent \\d+'
+        : 'running';
     await rejects(harness.closeWindow(NAME, 1_000), {
       message: new RegExp(
-        `^timed out waiting for window ${NAME} to deactivate: its extension host ${String(extensionHost.pid)} is still running; the close was not accepted by the window's agent; running commands: \\[\\]; its last events: \\[\\]; its recorded processes: \\["${String(extensionHost.pid)} [A-Z] \\([a-z ]+\\) parent \\d+"\\]$`,
+        `^timed out waiting for window ${NAME} to deactivate: its extension host ${String(extensionHost.pid)} is still running; the close was not accepted by the window's agent; running commands: \\[\\]; its last events: \\[\\]; its recorded processes: \\["${String(extensionHost.pid)} ${processState}"\\]$`,
         'u',
       ),
     });
