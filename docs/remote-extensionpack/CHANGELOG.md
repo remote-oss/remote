@@ -1,5 +1,7 @@
 # Changelog
 
+## Next release
+
 ## 0.1.0
 
 ### What's in this release

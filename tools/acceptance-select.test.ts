@@ -196,7 +196,7 @@ describe('acceptance-select', () => {
     );
   });
 
-  it("documentation, unit tests and the selection's own modules reach no launch", () => {
+  it("documentation, unit tests, the selection's own modules and the nightly judge reach no launch", () => {
     deepStrictEqual(
       labelsFor(
         'docs/architecture/x.md',
@@ -206,6 +206,7 @@ describe('acceptance-select', () => {
         'tools/acceptance-select.ts',
         'tools/acceptance-reach.ts',
         'tools/acceptance-plan.ts',
+        'tools/nightly-judge.ts',
       ),
       [],
     );

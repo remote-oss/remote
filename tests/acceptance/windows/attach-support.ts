@@ -7,7 +7,8 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
-import {chosenUntilClosed} from './pick-retry.ts';
+import {newlyOpenWindows} from './new-windows.ts';
+import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
 import {
   containersLog,
   containersLogSince,
@@ -43,11 +44,18 @@ const execFileAsync = promisify(execFile);
 /** The label every container of these rows carries, so that a listing sees these alone. */
 const GROUP = 'remote-oss.c162';
 
-/** A program for the Docker setting that lists the running containers of the group `group` and nothing else. */
-export function listingOnly(name: string, group: string): string {
+/**
+ * A program for the Docker setting that lists the running containers of the group `group` and nothing else, and waits
+ * `delaySeconds` before each answer.
+ */
+export function listingOnly(
+  name: string,
+  group: string,
+  delaySeconds = 0,
+): string {
   return dockerWrapper(
     name,
-    `if [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
+    `sleep ${String(delaySeconds)}\nif [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
   );
 }
 
@@ -99,11 +107,19 @@ export async function removeGroup(group: string): Promise<void> {
 /** The command that opens the picker of the running containers. */
 const ATTACH_COMMAND = 'remote-containers.attachToRunningContainer';
 
-/** Chooses the row `label` of the picker of the window `local`, again while the picker still lists it (#4802). */
+/**
+ * Chooses the row `label` of the picker of the window `local`, again while the picker still lists it and no attach has
+ * begun (#4802). Local's picker can go on listing the row after a choice that took effect, once the window it opened has
+ * the focus, so a pick that lists the row does not by itself say the Enter was lost: the choice took effect when the
+ * Dev Containers log says a window began to resolve its remote, and choosing again then opens a second window.
+ */
 async function chosenRow(label: string): Promise<void> {
+  const mark = containersLog().length;
   await chosenUntilClosed(
     () => chooseQuickPickRow('local', label),
-    async () => (await quickPickOf('local'))?.items.includes(label) ?? false,
+    async () =>
+      !resolveBegan(containersLogSince(mark)) &&
+      ((await quickPickOf('local'))?.items.includes(label) ?? false),
   );
 }
 
@@ -192,8 +208,14 @@ export async function connectedWindow(
       240_000,
     );
   } catch (caught) {
+    const remotes = await Promise.all(
+      openWindowNames().map(async each => [
+        each,
+        (await windowState(each).catch(() => undefined))?.remoteName,
+      ]),
+    );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
       {cause: caught},
     );
   }
@@ -231,12 +253,15 @@ export async function attachedAfter(
   const mark = containersLog().length;
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
+  const openAtStart = openWindowNames();
+  function opened(): string[] {
+    return newlyOpenWindows(openWindowNames(), before, openAtStart);
+  }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () =>
-        Promise.resolve(openWindowNames().some(each => !before.includes(each))),
+      () => Promise.resolve(opened().length > 0),
       120_000,
     );
   } catch (caught) {
@@ -245,9 +270,7 @@ export async function attachedAfter(
       {cause: caught},
     );
   }
-  const [attached = ''] = openWindowNames().filter(
-    each => !before.includes(each),
-  );
+  const [attached = ''] = opened();
   await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is

@@ -23,6 +23,7 @@ import {
   knownRedsJudge,
   type LaunchOutcome,
   listProblems,
+  OUTCOMES_FOLDER_VARIABLE,
   outcomeFileOf,
   platformOfHost,
   readKnownReds,
@@ -404,6 +405,40 @@ describe('known-reds: the outcome file and the judge of a run', () => {
           ),
         ],
         [1, 1, true],
+      );
+    });
+  });
+
+  it("#4706: with the outcomes folder set, the judge keeps each launch's record there with its code as it ran; an empty value keeps none", () => {
+    withFolder(folder => {
+      const kept = path.join(folder, 'kept', 'nested');
+      const outcome = ended([failedRow('another row')]);
+      writeFileSync(outcomeFileOf(folder, 'ssh-core'), JSON.stringify(outcome));
+      const judge = knownRedsJudge(REPOSITORY_ROOT, folder, {
+        [OUTCOMES_FOLDER_VARIABLE]: kept,
+      });
+      judge(1, {kind: 'plain', label: 'ssh-core'});
+      judge(3, {label: 'local'});
+      knownRedsJudge(REPOSITORY_ROOT, folder, {
+        [OUTCOMES_FOLDER_VARIABLE]: '',
+      })(1, {label: 'other'});
+      /** The record kept for `label`. */
+      function keptRecord(label: string): unknown {
+        return JSON.parse(
+          readFileSync(path.join(kept, `${label}.json`), 'utf8'),
+        );
+      }
+      deepStrictEqual(
+        [
+          keptRecord('ssh-core'),
+          keptRecord('local'),
+          existsSync(path.join(kept, 'other.json')),
+        ],
+        [
+          {label: 'ssh-core', kind: 'plain', exitCode: 1, outcome},
+          {label: 'local', exitCode: 3},
+          false,
+        ],
       );
     });
   });

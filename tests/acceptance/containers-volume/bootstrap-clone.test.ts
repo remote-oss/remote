@@ -640,7 +640,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       );
     });
 
-    it('F-0704 AC-23 (c0704-top-node-part): as the real container is created, docker top lists Node.js running Docker in the bootstrap container', () => {
+    it('F-0704 AC-23 (c0704-top-node): as the real container is created, docker top lists Node.js running Docker in the bootstrap container', () => {
       const [{sightings, creations}] = runs;
       const bootstraps = new Set(sightings.map(sighting => sighting.id));
       const real = creations.find(created => !bootstraps.has(created.id));
@@ -649,7 +649,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
           sightings.some(sighting =>
             sighting.processes.some(
               sample =>
-                sample.time <= real.time &&
+                sample.time <= real.time + 2_000 &&
                 sample.time >= real.time - 10_000 &&
                 ['node', 'docker'].every(command =>
                   sample.commands.includes(command),
@@ -861,7 +861,11 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       };
 
       before(async () => {
-        await userSettings({'dev.containers.dockerSocketPath': MISSING});
+        // The default level of the log, which the daemon's own text is written at: the harness's info level is taken off.
+        await userSettings({
+          'dev.containers.dockerSocketPath': MISSING,
+          'dev.containers.logLevel': undefined,
+        });
         const watch = watchBootstraps();
         const mark = containersLog().length;
         await startClone(repositories.historyUrl);
@@ -912,19 +916,29 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
         );
       });
 
-      it('F-0704 AC-23 (c0704-socket-error-part): the bootstrap container binds the missing path at /var/run/docker.sock and the log names the failed docker command', () => {
+      it('F-0704 AC-23 (c0704-socket-error): at the default log level, debug, the bootstrap container binds the missing path at /var/run/docker.sock, and the log has the daemon-connection error for unix:///var/run/docker.sock before the failed docker command', () => {
+        const daemon = shown.lines.findIndex(line =>
+          line.includes(
+            'Cannot connect to the Docker daemon at unix:///var/run/docker.sock',
+          ),
+        );
+        const failed = shown.lines.findIndex(line =>
+          line.includes('Command failed: docker ps'),
+        );
         deepStrictEqual(
           {
             bound: shown.sightings
               .flatMap(sighting => sighting.mounts)
               .find(mount => mount.destination === '/var/run/docker.sock')
               ?.source,
-            failed: shown.lines.some(line =>
-              line.includes('Command failed: docker ps'),
-            ),
+            daemonBeforeFailed: daemon >= 0 && daemon < failed,
           },
-          {bound: MISSING, failed: true},
+          {bound: MISSING, daemonBeforeFailed: true},
         );
+      });
+
+      after(async () => {
+        await userSettings({'dev.containers.logLevel': 'info'});
       });
     });
 

@@ -5,6 +5,7 @@ import {parse as parseYaml} from 'yaml';
 import {
   codeOwnerProblems,
   actionPublicationProblems,
+  decidingJobProblems,
   cliArchivesCacheProblems,
   confinedSecretProblems,
   publicationProblems,
@@ -17,6 +18,9 @@ import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 const GUARD =
   'github.event.pull_request.head.repo.full_name == github.repository';
+
+const RUN_GUARD =
+  'github.event.workflow_run.head_repository.full_name == github.repository';
 
 /** A workflow on `events` whose one job, `strip`, has `permissions` at the top and the job's own `jobPermissions` and `guard`. */
 function workflow(
@@ -34,16 +38,46 @@ function workflow(
 const WRITE = '{contents: read, pull-requests: write}';
 
 describe('check-workflow-tokens', () => {
-  it('a write token on pull_request_target, workflow_run, issue_comment or issues fails', () => {
+  it('a write token on pull_request_target, issue_comment or issues fails, and on workflow_run without its guard', () => {
     deepStrictEqual(
-      ['pull_request_target', 'workflow_run', 'issue_comment', 'issues'].map(
+      ['pull_request_target', 'issue_comment', 'issues', 'workflow_run'].map(
         event => workflowTokenProblems('w.yml', workflow(event, WRITE)),
       ),
-      ['pull_request_target', 'workflow_run', 'issue_comment', 'issues'].map(
-        event => [
+      [
+        ...['pull_request_target', 'issue_comment', 'issues'].map(event => [
           `w.yml: job strip holds a write permission and runs on ${event}, which someone without write access can start`,
+        ]),
+        [
+          "w.yml: job strip holds a write permission on workflow_run without the guard that skips a run of another repository's code",
         ],
+      ],
+    );
+  });
+
+  it("#4883: the guard on workflow_run counts as the whole if, an operand of its top-level &&, or the other side of a test that the event isn't workflow_run, never negated, OR-ed with anything else or beside a top-level ||", () => {
+    const other = "github.event_name != 'workflow_run'";
+    deepStrictEqual(
+      [
+        RUN_GUARD,
+        `\${{ ${RUN_GUARD} }}`,
+        `always() && ((${RUN_GUARD}))`,
+        `needs.build.result == 'success' && (${other} || (github.event.workflow_run.event == 'schedule' && ${RUN_GUARD}))`,
+        `(${other} || ${RUN_GUARD})`,
+        `!(${RUN_GUARD})`,
+        `${RUN_GUARD} || always()`,
+        `(${other} || always() || ${RUN_GUARD})`,
+        `(github.event_name == 'workflow_run' || ${RUN_GUARD})`,
+        `(${other} || (always() || ${RUN_GUARD}))`,
+        `(${other} || !(${RUN_GUARD}))`,
+        `${other} || ${RUN_GUARD}`,
+      ].map(
+        condition =>
+          workflowTokenProblems(
+            'w.yml',
+            workflow('workflow_run', WRITE, '', JSON.stringify(condition)),
+          ).length,
       ),
+      [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1],
     );
   });
 
@@ -88,6 +122,47 @@ describe('check-workflow-tokens', () => {
           ).length,
       ),
       [0, 0, 1, 1, 1, 1, 0],
+    );
+  });
+
+  it('#4706: a job pinned to one event is checked on that event alone: a pin to the schedule passes beside pull_request_target and pull_request, a pin to pull_request still needs the fork guard, and a negated or OR-ed pin pins nothing', () => {
+    const target =
+      'w.yml: job strip holds a write permission and runs on pull_request_target, which someone without write access can start';
+    const unguarded =
+      "w.yml: job strip holds a write permission on pull_request without the guard that skips a fork's pull request";
+    deepStrictEqual(
+      [
+        "always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'",
+        "(github.event_name == 'schedule')",
+        "github.event_name == 'push'",
+        "github.event_name == 'pull_request'",
+        `github.event_name == 'pull_request' && ${GUARD}`,
+        "github.event_name == 'pull_request_target'",
+        "github.event_name != 'schedule'",
+        "!(github.event_name == 'schedule')",
+        "github.event_name == 'schedule' || always()",
+      ].map(condition =>
+        workflowTokenProblems(
+          'w.yml',
+          workflow(
+            '[pull_request, pull_request_target, schedule]',
+            WRITE,
+            '',
+            JSON.stringify(condition),
+          ),
+        ),
+      ),
+      [
+        [],
+        [],
+        [],
+        [unguarded],
+        [],
+        [target],
+        [target, unguarded],
+        [target, unguarded],
+        [target, unguarded],
+      ],
     );
   });
 
@@ -337,7 +412,17 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
             JSON.stringify(jobs[poolJob]?.steps),
         ];
       }),
-      pairs.map(([file]) => [file, FETCH, SECRET, true, ['LAUNCHES'], true]),
+      pairs.map(([file]) => [
+        file,
+        FETCH,
+        SECRET,
+        true,
+        // ci.yml's nightly keeps each launch's record (#4706); neither variable holds a secret
+        file === 'ci.yml'
+          ? ['LAUNCHES', 'REMOTE_OSS_OUTCOMES_FOLDER']
+          : ['LAUNCHES'],
+        true,
+      ]),
     );
   });
 });
@@ -1072,6 +1157,52 @@ describe('check-workflow-tokens: the two doors that publish (ADR-0017, option A)
         file =>
           `${PRERELEASE}: job publish loads ${file}, which no line of .github/CODEOWNERS gives an owner`,
       ),
+    );
+  });
+
+  it("#4883: prerelease.yml's plan, which decides what is published, may check out the whole repository, each script it starts and each module they import has a code owner, and another workflow's plan is not read", () => {
+    writeAll({
+      '.github/CODEOWNERS':
+        '.github/workflows/** @owner\ntools/prerelease.ts @owner\n',
+      'tools/prerelease.ts': "import {night} from './night.ts';\n",
+      'tools/night.ts': "import type {Red} from './lib/red.ts';\n",
+      'tools/lib/red.ts': 'export interface Red {}\n',
+    });
+    const plan = [
+      'steps:',
+      `  - uses: actions/checkout@${'c'.repeat(40)}`,
+      '  - run: node tools/prerelease.ts plan >> "$GITHUB_OUTPUT"',
+    ];
+    deepStrictEqual(
+      [
+        codeOwnerProblems(workspace.root, PRERELEASE, jobsWorkflow({plan})),
+        codeOwnerProblems(workspace.root, RELEASE, jobsWorkflow({plan})),
+      ],
+      [
+        ['tools/lib/red.ts', 'tools/night.ts'].map(
+          file =>
+            `${PRERELEASE}: job plan loads ${file}, which no line of .github/CODEOWNERS gives an owner`,
+        ),
+        [],
+      ],
+    );
+  });
+
+  it('#4883: prerelease.yml without its plan job is a problem, and another workflow needs no such job', () => {
+    const decide = runs('node tools/prerelease.ts plan');
+    deepStrictEqual(
+      [
+        decidingJobProblems(PRERELEASE, jobsWorkflow({decide})),
+        decidingJobProblems(PRERELEASE, jobsWorkflow({plan: decide})),
+        decidingJobProblems(RELEASE, jobsWorkflow({decide})),
+      ],
+      [
+        [
+          `${PRERELEASE}: has no job plan, which decides what its publishing jobs publish, so no check reads what that job loads`,
+        ],
+        [],
+        [],
+      ],
     );
   });
 

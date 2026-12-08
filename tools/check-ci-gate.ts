@@ -9,8 +9,9 @@
  * request takes GitHub's runner), asks for X64 and ephemeral (a fresh machine per job), and reads no secret (athena on
  * #2219).
  *
- * The VSCodium job and its plan run every night whatever the repository's variables say: their `if:` reads none, so no
- * variable can turn off the nightly run, the proof of every launch a pull request's short run leaves out (#4706).
+ * The nightly run is the proof of every launch and row a pull request's short run leaves out (#4706): each of its jobs
+ * (NIGHTLY_JOBS) runs on the schedule, which tools/workflow-expression.ts reads from its `if:` in a scheduled run's
+ * context on main, and runs whatever the repository's variables say, since its `if:` reads none.
  *
  * The launch jobs give a dispatch concurrency groups of its own run (`github.run_id`): a group that names only the part
  * lets one dispatch replace another's pending part.
@@ -29,6 +30,7 @@
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
+import {NIGHTLY_JOBS} from './nightly-jobs.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 import {
   type ExpressionContext,
@@ -76,29 +78,37 @@ export function ciGateProblems(text: string): string[] {
   return problems;
 }
 
-/** The jobs of the nightly run, whose conditions read no repository variable. */
-export const NIGHTLY_JOBS = [
-  'vscodium-plan',
-  'acceptance-vscodium',
-  'acceptance-vscodium-containers',
-  'acceptance-vscodium-cli',
-];
-
-/** What is wrong with the nightly run of the workflow text: a job missing, or a condition that reads a variable. */
+/**
+ * What is wrong with the nightly run of the workflow text: a job missing, a condition that reads a variable, or a job
+ * that no cron of the workflow's schedule runs.
+ */
 export function nightlyProblems(text: string): string[] {
   const workflow = parseYaml(text) as {
+    on?: {schedule?: Array<{cron: string}>};
     jobs?: Record<string, {if?: unknown}>;
   };
+  const crons = (workflow.on?.schedule ?? []).map(entry => entry.cron);
   return NIGHTLY_JOBS.flatMap(name => {
     const definition = workflow.jobs?.[name];
     if (definition === undefined) {
       return [`${WORKFLOW}: no ${name} job, which the nightly run needs`];
     }
-    return JSON.stringify(definition.if ?? '').includes('vars.')
-      ? [
-          `${WORKFLOW}: ${name}'s if: reads a repository variable, which could turn the nightly run off`,
-        ]
-      : [];
+    return [
+      ...(JSON.stringify(definition.if ?? '').includes('vars.')
+        ? [
+            `${WORKFLOW}: ${name}'s if: reads a repository variable, which could turn the nightly run off`,
+          ]
+        : []),
+      ...(crons.some(cron =>
+        truthy(
+          expressionValue(conditionText(definition.if), scheduleContext(cron)),
+        ),
+      )
+        ? []
+        : [
+            `${WORKFLOW}: ${name} doesn't run on the schedule, so the nightly run leaves its rows out`,
+          ]),
+    ];
   });
 }
 
@@ -258,6 +268,25 @@ const GROUP_CONTEXT: ExpressionContext = {
   'github.event.merge_group.head_sha': 'group-head',
 };
 
+/** A scheduled run's context on main, for the schedule's cron `cron`: the plan ran, and no change was diffed. */
+function scheduleContext(cron: string): ExpressionContext {
+  return {
+    ...SHARED_CONTEXT,
+    'github.event_name': 'schedule',
+    'github.event.schedule': cron,
+    'github.ref': 'refs/heads/main',
+    'needs.changes.result': 'skipped',
+    'needs.vscodium-plan.result': 'success',
+  };
+}
+
+/** A job's condition as an expression: a job without one runs once its needed jobs succeeded; a YAML boolean is its own value. */
+function conditionText(condition: unknown): string {
+  return typeof condition === 'string'
+    ? condition
+    : JSON.stringify(condition ?? true);
+}
+
 /** The steps that diff the change: workflow file, job, step id, variable, and its value on a pull request and on a group. */
 const CHANGE_COMMITS: ReadonlyArray<
   readonly [string, string, string, string, string | null, string]
@@ -312,16 +341,10 @@ function runsIn(
   docsOnly: string,
 ): boolean {
   return truthy(
-    // a job without a condition runs once its needed jobs succeeded; a YAML boolean is its own value
-    expressionValue(
-      typeof condition === 'string'
-        ? condition
-        : JSON.stringify(condition ?? true),
-      {
-        ...context,
-        'needs.changes.outputs.docs-only': docsOnly,
-      },
-    ),
+    expressionValue(conditionText(condition), {
+      ...context,
+      'needs.changes.outputs.docs-only': docsOnly,
+    }),
   );
 }
 
