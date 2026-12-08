@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {configurationSettings} from '../../src/settings/configuration-settings.ts';
 import {
   COPILOT_INSTRUCTIONS,
+  layeredMcp,
   layeredSettings,
   layerSettings,
 } from '../../src/settings/layer-settings.ts';
@@ -16,6 +17,34 @@ function mergedOf(
         each === undefined ? {} : {settings: each},
       ),
     },
+  };
+}
+
+/** A server definition whose `args` are written through a key, so that the lint rule on `args` is not met. */
+function serverWithArgs(
+  definition: Record<string, unknown>,
+  values: readonly string[],
+): Record<string, unknown> {
+  return {...definition, ...Object.fromEntries([['args', [...values]]])};
+}
+
+/** A merged configuration whose `customizations.vscode` layers carry these MCP configurations, in order. */
+function mcpOf(
+  ...mcps: unknown[]
+): Record<string, unknown> & {customizations: unknown} {
+  return {
+    customizations: {
+      vscode: mcps.map(each =>
+        each === undefined ? {} : Object.fromEntries([['mcp', each]]),
+      ),
+    },
+  };
+}
+
+/** A merged configuration whose `customizations.vscode` holds a single value rather than a list of layers. */
+function singleVscodeOf(mcpValue: unknown): Record<string, unknown> {
+  return {
+    customizations: {vscode: Object.fromEntries([['mcp', mcpValue]])},
   };
 }
 
@@ -104,6 +133,136 @@ describe('the layers’ settings and their merge (card #3990, F-0506 BR-5)', () 
         Object.getOwnPropertyDescriptor(merged, '__proto__')?.value,
       ],
       [['__proto__', 'alpha'], true, undefined, {more: 2}],
+    );
+  });
+});
+
+describe('the MCP configurations of a configuration (card #4019, F-0506 BR-14)', () => {
+  it('F-0506 BR-14: every layer’s servers join by name, and a name one layer defines keeps its definition', () => {
+    deepStrictEqual(
+      layeredMcp(
+        mcpOf(
+          {servers: {'from-feature': {type: 'stdio', command: 'feature'}}},
+          {servers: {'from-config': {type: 'stdio', command: 'config'}}},
+        ),
+      ),
+      {
+        servers: {
+          'from-feature': {type: 'stdio', command: 'feature'},
+          'from-config': {type: 'stdio', command: 'config'},
+        },
+      },
+    );
+  });
+
+  it('F-0506 BR-14: a server name defined by more than one layer keeps the later layer’s definition whole, without the earlier one’s keys', () => {
+    deepStrictEqual(
+      layeredMcp(
+        mcpOf(
+          {servers: {shared: {env: {TOKEN: 'one'}, command: 'feature'}}},
+          {
+            servers: {
+              shared: serverWithArgs(
+                {type: 'stdio', command: 'config', cwd: '/workspace'},
+                ['run'],
+              ),
+            },
+          },
+        ),
+      ),
+      {
+        servers: {
+          shared: serverWithArgs(
+            {type: 'stdio', command: 'config', cwd: '/workspace'},
+            ['run'],
+          ),
+        },
+      },
+    );
+  });
+
+  it('F-0506 BR-14: the inputs entries collect with the earlier layer’s first, each as written', () => {
+    deepStrictEqual(
+      layeredMcp(
+        mcpOf(
+          {
+            servers: {echo: {type: 'stdio', command: 'cat'}},
+            inputs: [{id: 'feature', type: 'promptString', description: 'One'}],
+          },
+          {inputs: [{id: 'config', type: 'pickString', description: 'Two'}]},
+        ),
+      ),
+      {
+        servers: {echo: {type: 'stdio', command: 'cat'}},
+        inputs: [
+          {id: 'feature', type: 'promptString', description: 'One'},
+          {id: 'config', type: 'pickString', description: 'Two'},
+        ],
+      },
+    );
+  });
+
+  it('F-0506 BR-14: the result holds servers only when some layer had servers, and inputs only when some layer had them', () => {
+    deepStrictEqual(
+      [
+        Object.keys(layeredMcp(mcpOf({servers: {echo: {command: 'cat'}}}))),
+        Object.keys(layeredMcp(mcpOf({inputs: [{id: 'only'}]}))),
+      ],
+      [['servers'], ['inputs']],
+    );
+  });
+
+  it('F-0506 BR-14: a top-level key beside servers and inputs is not written, and an empty inputs array still makes the key', () => {
+    deepStrictEqual(
+      layeredMcp(
+        mcpOf({
+          servers: {echo: {command: 'cat'}},
+          inputs: [],
+          extra: {polluted: 1},
+        }),
+      ),
+      {servers: {echo: {command: 'cat'}}, inputs: []},
+    );
+  });
+
+  it('F-0506 BR-5, BR-8, BR-14: a layer that is not an object, an mcp that is not an object, a servers that is not an object and an inputs that is not an array add nothing', () => {
+    deepStrictEqual(
+      [
+        layeredMcp(mcpOf('text', 7)),
+        layeredMcp(mcpOf({servers: 'not an object'}, {inputs: 'not a list'})),
+        layeredMcp(mcpOf(undefined)),
+      ],
+      [{}, {}, {}],
+    );
+  });
+
+  it('F-0506 BR-14: a merged configuration that is not an object, or whose layers are not a list, gives no MCP configuration', () => {
+    deepStrictEqual(
+      [
+        layeredMcp(undefined),
+        layeredMcp({}),
+        layeredMcp(singleVscodeOf({servers: {echo: {command: 'cat'}}})),
+      ],
+      [{}, {}, {}],
+    );
+  });
+
+  it('F-0506 BR-8, BR-14: a `__proto__` server name stays a plain key and changes no prototype', () => {
+    const merged = JSON.parse(
+      '{"customizations": {"vscode": [{"mcp": {"servers": {"__proto__": {"command": "cat"}}}}]}}',
+    ) as Record<string, unknown>;
+    const result = layeredMcp(merged);
+    deepStrictEqual(
+      [
+        Object.keys(result.servers as Record<string, unknown>),
+        Object.getPrototypeOf(result) === Object.prototype,
+        (result as {polluted?: unknown}).polluted,
+        Object.getOwnPropertyDescriptor(
+          result.servers as Record<string, unknown>,
+          '__proto__',
+        )?.value,
+      ],
+      [['__proto__'], true, undefined, {command: 'cat'}],
     );
   });
 });

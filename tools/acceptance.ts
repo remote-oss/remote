@@ -145,6 +145,7 @@ import {
   runEnvironmentOf,
   UNREACHABLE_GALLERY,
   withRunTokens,
+  withoutVariablesOf,
 } from './acceptance-launches.ts';
 import {
   browsersStartedIn,
@@ -2357,6 +2358,7 @@ export function vscodiumConfiguration(
       : {}),
     ...launchEnvironment,
   };
+  withoutVariablesOf(env, launch.withoutVariables);
   return {
     label: launch.label,
     // A launch of a case with a stand-in CLI starts the run's CLI-source copy; the run makes the copy only when it chose

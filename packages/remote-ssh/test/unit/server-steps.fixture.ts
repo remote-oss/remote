@@ -13,6 +13,7 @@ import {
   type AcceptanceStore,
   type HostLockLoop,
   type LicenceModal,
+  type LockWait,
   type ModalAnswer,
   type ProbedHost,
   RESULT_BEGIN,
@@ -297,4 +298,15 @@ export function surfacesOf(
     tunnels: {openTunnel: () => Promise.resolve({})},
     defaultReadEvents: QUIET_READ_EVENTS,
   };
+}
+
+/** The server ports of the wiring, over `dependencies(changes)`: the loop `lockLoopFor` makes, or `dependencies`' own. */
+export function wiringServerPorts(
+  changes: Partial<ServerStepDependencies> = {},
+  lockLoopFor?: (onWait: (wait: LockWait) => void) => HostLockLoop,
+): Omit<ServerStepDependencies, 'lockLoop'> & {
+  lockLoopFor: (onWait: (wait: LockWait) => void) => HostLockLoop;
+} {
+  const {lockLoop, ...rest} = dependencies(changes);
+  return {...rest, lockLoopFor: lockLoopFor ?? (() => lockLoop)};
 }

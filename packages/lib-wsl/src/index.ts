@@ -58,11 +58,17 @@ export {
   type ManageVerb,
   type RunFailed,
   type StartRequest,
+  systemProgramPath,
   type WslFailure,
   type WslFailureKind,
   type WslRunner,
   type WslRunnerPorts,
 } from './runner.ts';
+export {
+  installWslElevated,
+  type InstallWslOutcome,
+  type InstallWslPorts,
+} from './install-wsl.ts';
 export {
   createPathMapper,
   type DistroPath,

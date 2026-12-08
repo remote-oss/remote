@@ -2,10 +2,13 @@ import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {
   recoveryConfigFileOf,
+  recoveryCloneConfigOf,
+  recoveryConfigFileHeld,
   recoveryConfigurationOf,
   recoveryDecisionOf,
   recoveryIdLabels,
   recoveryTargetOf,
+  recoveryWorkspaceFolderOf,
 } from '../../src/volumes/recovery-container.ts';
 import {
   type DevContainerVolume,
@@ -64,6 +67,26 @@ describe('the recovery container of a volume (card containers-160, brief-recover
         recoveryTargetOf({...CLONE, repositoryPath: ' '}, 'typed'),
       ],
       ['named', undefined],
+    );
+  });
+
+  it('F-0812 AC-39 (c4295-recovery-paths-part): the workspace folder of a recovery window is the clone’s folder in the volume, the clone’s own configuration lies in it, and only a file in the storage’s recovery folder is a synthetic one', () => {
+    const synthetic = recoveryConfigFileOf('/storage', '0.1.0', 'vol-a');
+    deepStrictEqual(
+      [
+        recoveryWorkspaceFolderOf('repo'),
+        recoveryCloneConfigOf(recoveryWorkspaceFolderOf('repo')),
+        recoveryConfigFileHeld('/storage', synthetic),
+        recoveryConfigFileHeld('/storage', '/w/repo/.devcontainer.json'),
+        recoveryConfigFileHeld('/other', synthetic),
+      ],
+      [
+        '/workspaces/repo',
+        '/workspaces/repo/.devcontainer/devcontainer.json',
+        true,
+        false,
+        false,
+      ],
     );
   });
 

@@ -177,10 +177,25 @@ describe('the status a server on this machine answers (card #2995, ruling-2995-s
 });
 
 describe('the machine a connect runs on', () => {
-  it('F-2101: the client search reads PATH and ProgramFiles', () => {
+  it('F-2101: the client search reads PATH, ProgramFiles and SystemRoot', () => {
     deepStrictEqual(
-      clientSearchOf({PATH: '/usr/bin', ProgramFiles: 'C:\\Program Files'}),
-      {searchPath: '/usr/bin', programFilesFolder: 'C:\\Program Files'},
+      clientSearchOf({
+        PATH: '/usr/bin',
+        ProgramFiles: 'C:\\Program Files',
+        SystemRoot: 'C:\\Windows',
+      }),
+      {
+        searchPath: '/usr/bin',
+        programFilesFolder: 'C:\\Program Files',
+        systemRootFolder: 'C:\\Windows',
+      },
+    );
+  });
+
+  it('F-2101.AC-22: SystemRoot is read in the upper case an environment copy may spell it', () => {
+    deepStrictEqual(
+      clientSearchOf({SYSTEMROOT: 'C:\\Windows'}).systemRootFolder,
+      'C:\\Windows',
     );
   });
 
@@ -195,6 +210,7 @@ describe('the machine a connect runs on', () => {
     deepStrictEqual(clientSearchOf({}), {
       searchPath: '',
       programFilesFolder: '',
+      systemRootFolder: '',
     });
   });
 

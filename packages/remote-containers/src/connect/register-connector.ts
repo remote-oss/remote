@@ -19,6 +19,7 @@ import {
   registerResolver,
   type ResolverEditor,
   type ResolverEditorOptions,
+  encodeAuthority,
 } from 'lib-authority';
 import type {CommandHost} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
@@ -43,6 +44,7 @@ import {
 import type {ContainerConnector} from './connector.ts';
 import {attachWarningRefused, malformedAuthority} from './failures.ts';
 import {phaseTitleOf, startTitleOf} from './progress-titles.ts';
+import {windowKindOfPayload} from '../surfaces/window-kind.ts';
 import {volumeTargetOf} from '../volumes/volume-payload.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {knownName, recordKnownName} from './known-names.ts';
@@ -115,8 +117,10 @@ export async function registerContainerResolver(
   let dialogs = 0;
   /**
    * The label of a window that is disconnected and has none yet: the name the latest attempt read from the
-   * configuration, kept once its container was ready, or the name this profile last connected the folder with, else
-   * none; never while a dialog is open.
+   * configuration, kept once its container was ready, or the name this profile last connected the folder with; never
+   * while a dialog is open. With neither a name nor a context the manifest's formatter labels the window, since the
+   * editor keeps every formatter it is given and would show a registered one in the next window while its resolve
+   * runs.
    */
   function registerDisconnectedLabel(): void {
     const target = handle?.currentConnection()?.decodedTarget;
@@ -124,20 +128,21 @@ export async function registerContainerResolver(
       return;
     }
     const folder = decodedFolderOf(target);
+    const identity =
+      connector.attemptIdentity() ??
+      (folder === undefined
+        ? undefined
+        : knownName(host.knownNames, folder.hostPath, configFileOf(folder)));
+    if (
+      (identity?.name === undefined || identity.name === '') &&
+      identity?.context === undefined
+    ) {
+      return;
+    }
     label = registerAuthorityLabel(
       host.labels,
       target,
-      workspaceSuffixOf(
-        connector.attemptIdentity() ??
-          (folder === undefined
-            ? undefined
-            : knownName(
-                host.knownNames,
-                folder.hostPath,
-                configFileOf(folder),
-              )),
-        translate,
-      ),
+      workspaceSuffixOf(identity, translate),
     );
   }
   // First, before anything that can fail: the command only shows the log, so it works without the proposals.
@@ -154,11 +159,19 @@ export async function registerContainerResolver(
     translate,
     () => {
       const decoded = handle?.currentConnection()?.decodedTarget;
-      return (
-        decoded !== undefined &&
-        'payload' in decoded.target &&
-        volumeTargetOf(decoded.target.payload) !== undefined
-      );
+      return decoded !== undefined && 'payload' in decoded.target
+        ? windowKindOfPayload(decoded.target.payload)
+        : 'plain';
+    },
+    () => {
+      const decoded = handle?.currentConnection()?.decodedTarget;
+      const outer =
+        decoded !== undefined && 'payload' in decoded.target
+          ? decoded.target.outer
+          : undefined;
+      return outer?.family === 'ssh-remote'
+        ? encodeAuthority(outer)
+        : undefined;
     },
   );
   /** The connector for the `dev-container` authority, which decodes only its own payloads: one that reads as an attached container or a pod is malformed here. */
