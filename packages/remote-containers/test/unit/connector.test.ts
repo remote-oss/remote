@@ -3530,7 +3530,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
     const scene = sceneOf();
     const echo: RelayKind = {
       kind: 'echo',
-      variable: 'ECHO_SOCK',
+      variables: path => ({ECHO_SOCK: path}),
       connect: () => Promise.reject(new Error('unused')),
     };
     scene.relayKinds = [echo];
@@ -3955,6 +3955,122 @@ describe('the container connector: the extensions cache after the start (#1810)'
     deepStrictEqual(
       [failing.relayHostsEnded, whileHeld, held.relayHostsEnded],
       [1, 0, 1],
+    );
+  });
+});
+
+describe('the connector and display forwarding (card containers-184)', () => {
+  /** The configuration of a window whose `devcontainer.json` holds `own`. */
+  function configurationWith(
+    own: Record<string, unknown>,
+  ): Scene['configuration'] {
+    return {
+      kind: 'configuration',
+      configuration: {name: 'Proj', ...own},
+      workspaceFolder: '/workspaces/proj',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+  }
+
+  it('F-1008 AC-7, AC-28: the relay kinds are asked for with the containerEnv of the window’s configuration', async () => {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({
+      containerEnv: {DISPLAY: ':5', OTHER: 'x'},
+    });
+    await connected(scene);
+    deepStrictEqual(scene.relayKindsAsked, [{DISPLAY: ':5', OTHER: 'x'}]);
+  });
+
+  it('F-1008 AC-1: a configuration that sets no containerEnv asks for the kinds with none', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    deepStrictEqual(scene.relayKindsAsked, [{}]);
+  });
+
+  it('F-1008 AC-2, AC-14: a container the connect creates gets the display mounts, asked for with whether the engine is the machine’s own', async () => {
+    const own = sceneOf();
+    own.displayMounts = [
+      'type=bind,source=/run/w,target=/tmp/vscode-wayland-a.sock',
+    ];
+    await connected(own);
+    const remote = sceneOf();
+    await remote.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, host: 'tcp://10.0.0.5:2375'})),
+    );
+    deepStrictEqual(
+      [
+        own.prepared.map(request => request.extraMounts),
+        own.displayMountsAsked,
+        remote.displayMountsAsked,
+      ],
+      [[own.displayMounts], [true], [false]],
+    );
+  });
+
+  it('F-1008 AC-2, AC-18: a container that carries the Wayland mount gets the wiring: the lifecycle commands and the extension host see WAYLAND_DISPLAY and XDG_RUNTIME_DIR', async () => {
+    const scene = sceneOf();
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.lifecycleRuns.find(entry => entry.startsWith('blocking ')),
+        result.extensionHostEnv.WAYLAND_DISPLAY,
+        result.extensionHostEnv.XDG_RUNTIME_DIR,
+        scene.waylandScripts.length,
+      ],
+      [
+        'blocking {"WAYLAND_DISPLAY":"vscode-wayland-ab.sock","XDG_RUNTIME_DIR":"/tmp/user/1000"}',
+        'vscode-wayland-ab.sock',
+        '/tmp/user/1000',
+        1,
+      ],
+    );
+  });
+
+  it('F-1008 AC-8: a configuration that names its own WAYLAND_DISPLAY gets no wiring, though the container carries the mount', async () => {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({
+      containerEnv: {WAYLAND_DISPLAY: 'mine'},
+    });
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+        'XDG_RUNTIME_DIR' in result.extensionHostEnv,
+      ],
+      [0, false, false],
+    );
+  });
+
+  it('F-1008 AC-20, AC-4: a container without the Wayland mount gets no wiring', async () => {
+    const scene = sceneOf();
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+      ],
+      [0, false],
+    );
+  });
+
+  it('F-1008 AC-33: a wiring script that fails leaves the session with no Wayland variables, and the connect goes on', async () => {
+    const scene = sceneOf();
+    scene.waylandStatus = 5;
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+      ],
+      [1, false],
     );
   });
 });
