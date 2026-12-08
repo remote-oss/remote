@@ -19,6 +19,8 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  reopenInContainer,
+  runLabelArguments,
   connectedToContainer,
   openWindowNames,
   runScopedName,
@@ -45,6 +47,7 @@ const NAME = 'c3991-remote-down';
 const MORE = 'c3991-remote-more';
 const CLOSE = 'c3991-remote-close';
 const EXPLORE = 'c0705-ssh-explore';
+const REOPEN = 'c1302-ssh-reopen';
 /** The name the harness gives the window of an explored volume: its title's folder, `volume`. */
 const EXPLORED = 'volume';
 const DOCKER_PATH = 'dev.containers.dockerPath';
@@ -224,6 +227,64 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
           'sh',
           '-c',
           `docker rm -f $(docker ps -aq --filter volume=${volume}); docker volume rm -f ${volume}`,
+        )
+        .catch(() => undefined);
+    }
+  });
+
+  it('F-1302 AC-4 (c1302-ssh-reopen): Reopen in Container in a window on the SSH host opens the container window nested in that host, on the host’s engine, with the editor having no engine of its own', async () => {
+    const host = engineHost();
+    await host.holdsDevContainerImage();
+    await host.inHost(
+      'sh',
+      '-c',
+      `mkdir -p /home/engine/${REOPEN}/.devcontainer && printf '%s' '${JSON.stringify(
+        {
+          name: 'Ssh Reopen',
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          runArgs: runLabelArguments(),
+        },
+      )}' > /home/engine/${REOPEN}/.devcontainer/devcontainer.json`,
+    );
+    await host.open(REOPEN);
+    try {
+      await reopenInContainer(REOPEN, 600_000);
+      const state = await windowState(REOPEN);
+      deepStrictEqual(
+        {
+          remoteName: state.remoteName,
+          nested: /^dev-container\+[0-9a-f]+@ssh-remote\+/.test(
+            state.remoteAuthority ?? '',
+          ),
+          mounted: (
+            await host.inHost(
+              'docker',
+              'ps',
+              '--filter',
+              `label=devcontainer.local_folder=/home/engine/${REOPEN}`,
+              '--format',
+              '{{.ID}}',
+            )
+          )
+            .trim()
+            .split('\n')
+            .filter(line => line !== '').length,
+          editor: await editorEngine(),
+        },
+        {
+          remoteName: 'dev-container',
+          nested: true,
+          mounted: 1,
+          editor: {dockerHost: null, dockerPrograms: []},
+        },
+      );
+    } finally {
+      await closeWindow(REOPEN).catch(() => undefined);
+      await host
+        .inHost(
+          'sh',
+          '-c',
+          `docker rm -f $(docker ps -aq --filter label=devcontainer.local_folder=/home/engine/${REOPEN})`,
         )
         .catch(() => undefined);
     }

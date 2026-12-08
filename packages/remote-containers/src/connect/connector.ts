@@ -3881,7 +3881,11 @@ export function containerConnectorOf(
           await leaveShutdown();
         }
         let route: SshHost | undefined;
-        if (target.outer !== undefined || input.execServer !== undefined) {
+        if (
+          target.outer === undefined
+            ? input.execServer !== undefined
+            : target.outer.family !== 'wsl'
+        ) {
           const outcome = await sshRouteOf(input, target.outer);
           if ('failed' in outcome) {
             // A refused route has taken the rebuild's intent, as a failed check does: a Retry reconnects without it.
