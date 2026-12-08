@@ -24,7 +24,8 @@ import type {PlacedCli} from '../cli/cli-paths.ts';
 import {CONTEXT_NAMES} from '../cli/cli-paths.ts';
 import type {BuildContext} from '../volumes/bootstrap-start.ts';
 import type {ContextSources} from '../volumes/build-context.ts';
-import {hostFolderMade} from './host-folder.ts';
+import {hostFolderMade, hostStorageFolder} from './host-folder.ts';
+import type {ExploreDefinitionPorts} from '../volumes/explore-definition.ts';
 import {execServerEngineHost} from '../engine/exec-server-engine-host.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 
@@ -62,6 +63,8 @@ export interface SshHost {
   ): CliBridge;
   /** A fresh, empty folder on the host, removed by `dispose`. */
   standIn(): Promise<BuildContext>;
+  /** Where the definition that explores a volume lives on the host: the user's own storage folder there. */
+  exploreStorage(): Promise<ExploreDefinitionPorts>;
   /** A build context for our bootstrap image written on the host from this machine's `sources`, removed by `dispose`. */
   buildContext(sources: ContextSources): Promise<BuildContext>;
 }
@@ -245,6 +248,19 @@ export async function sshHostOf(
     cliFor: environment => bridgeOf(environment, undefined),
     volumeBridgeFor: (environment, volume) => bridgeOf(environment, volume),
     standIn: () => hostFolderOf('remote-containers-stand-in-'),
+    exploreStorage: async () => ({
+      storageFolder: await hostStorageFolder(channel, NEVER),
+      join: (...parts) => path.posix.join(...parts),
+      exists: file =>
+        server.fs.stat(file).then(
+          () => true,
+          () => false,
+        ),
+      write: async (file, text) => {
+        await server.fs.mkdirp(path.posix.dirname(file));
+        await writeHostFile(server, file, Buffer.from(text, 'utf8'));
+      },
+    }),
     buildContext: async sources => {
       const context = await hostFolderOf('vsc-volume-bootstrap-');
       try {
