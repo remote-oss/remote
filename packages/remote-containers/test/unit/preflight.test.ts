@@ -16,6 +16,7 @@ import {
   dockerResolves,
   type EngineDialogPort,
   firstCheck,
+  firstCheckEnd,
   type PreflightDependencies,
   secondCheck,
 } from '../../src/engine/preflight.ts';
@@ -88,6 +89,9 @@ function sceneOf(
     run: (argv: readonly string[], input, runOptions: EngineOptions) => {
       scene.argvs.push([...argv]);
       const answer = answers[argv.join(' ')] ?? finished(1, '', 'unscripted');
+      if (answer === 'never' || answer.kind === 'ran') {
+        runOptions.started?.();
+      }
       if (answer !== 'never') {
         return Promise.resolve(answer);
       }
@@ -446,6 +450,57 @@ describe('the first check', () => {
     deepStrictEqual(
       [scene.lines, scene.dialogs],
       [['debug: docker: --version → failed (0 ms)'], [ERROR_DIALOG]],
+    );
+  });
+});
+
+describe('the first check for a picker that opens while it runs (card #4756)', () => {
+  it('F-0601 PRE-1, F-0101 AC-20: a pass is reported started once, at the first query only, and ends passed', async () => {
+    const scene = sceneOf(PASSING);
+    const starts: string[] = [];
+    deepStrictEqual(
+      [
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED, () =>
+          starts.push(String(scene.argvs.length)),
+        ),
+        starts,
+      ],
+      ['passed', ['1']],
+    );
+  });
+
+  it('F-0601 PRE-1 (a): a program that cannot start is never reported started, and its dialog stops', async () => {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
+      {choices: [undefined]},
+    );
+    const starts: string[] = [];
+    deepStrictEqual(
+      [
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED, () =>
+          starts.push('started'),
+        ),
+        starts,
+        scene.dialogs.length,
+      ],
+      ['stopped', [], 1],
+    );
+  });
+
+  it('F-0601 PRE-1 (c): an old engine’s Ignore ends ignored, and its other buttons stopped', async () => {
+    const scene = sceneOf(
+      {
+        '--version': finished(0),
+        [STRUCTURED.join(' ')]: finished(0, OLD_REPLY),
+      },
+      {choices: ['Ignore', 'Install']},
+    );
+    deepStrictEqual(
+      [
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED),
+        await firstCheckEnd(scene.dependencies, undefined, NEVER_ABORTED),
+      ],
+      ['ignored', 'stopped'],
     );
   });
 });

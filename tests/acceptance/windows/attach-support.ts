@@ -35,11 +35,18 @@ const execFileAsync = promisify(execFile);
 /** The label every container of these rows carries, so that a listing sees these alone. */
 const GROUP = 'remote-oss.c162';
 
-/** A program for the Docker setting that lists the running containers of the group `group` and nothing else. */
-export function listingOnly(name: string, group: string): string {
+/**
+ * A program for the Docker setting that lists the running containers of the group `group` and nothing else, and waits
+ * `delaySeconds` before each answer.
+ */
+export function listingOnly(
+  name: string,
+  group: string,
+  delaySeconds = 0,
+): string {
   return dockerWrapper(
     name,
-    `if [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
+    `sleep ${String(delaySeconds)}\nif [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
   );
 }
 

@@ -38,6 +38,8 @@ export interface AttachPicker {
   fill: (items: readonly AttachItem[]) => void;
   /** The item the user picked; none when the picker was dismissed. */
   chosen: Promise<AttachItem | undefined>;
+  /** Whether the picker is still shown: neither picked from, dismissed, nor closed by the editor. */
+  isOpen: () => boolean;
   close: () => void;
 }
 
@@ -45,8 +47,14 @@ export interface AttachPicker {
 export interface AttachPorts {
   /** The warning before the first attach of the profile; whether the command goes on. */
   warning(): Promise<boolean>;
-  /** The checks of the Docker command, which show their own dialog for any outcome but a pass. */
-  checks(cancellation: AbortSignal): Promise<'proceed' | 'stopped'>;
+  /**
+   * The checks of the Docker command, which show their own dialog for any outcome but a pass; `started` is called once
+   * the Docker program has started, never when it could not.
+   */
+  checks(
+    cancellation: AbortSignal,
+    started?: () => void,
+  ): Promise<'passed' | 'ignored' | 'stopped'>;
   /** The engine of the window; none when the settings name no Docker program. */
   engine(): EngineHost | undefined;
   /** Opens the picker, empty and busy. */
@@ -110,11 +118,19 @@ export async function attachToRunningContainer(
     return;
   }
   const engine = ports.engine();
-  const checked = await ports.checks(ports.cancellation);
+  const opened: {picker?: AttachPicker} = {};
+  const checked = await ports.checks(ports.cancellation, () => {
+    opened.picker ??= ports.openPicker();
+  });
   if (engine === undefined || checked === 'stopped') {
+    opened.picker?.close();
     return;
   }
-  const picker = ports.openPicker();
+  const early = opened.picker;
+  if (checked === 'passed' && early !== undefined && !early.isOpen()) {
+    return;
+  }
+  const picker = early?.isOpen() ? early : ports.openPicker();
   const items = await runningItemsOf(engine, ports.cancellation);
   if ('failed' in items) {
     logger.warn(`the running containers could not be listed: ${items.failed}`);

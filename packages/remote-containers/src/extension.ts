@@ -184,6 +184,7 @@ import {
   daemonFigures,
   dockerResolves,
   firstCheck,
+  firstCheckEnd,
   imageMissingReason,
   type PreflightDependencies,
 } from './engine/preflight.ts';
@@ -969,6 +970,7 @@ function quickPickerOf<Item extends vscode.QuickPickItem>(
 ): {
   fill: (items: readonly Item[]) => void;
   chosen: Promise<Item | undefined>;
+  isOpen: () => boolean;
   reveal: () => void;
   close: () => void;
 } {
@@ -976,18 +978,21 @@ function quickPickerOf<Item extends vscode.QuickPickItem>(
   picker.placeholder = placeholder;
   picker.matchOnDescription = false;
   picker.busy = true;
+  const state = {open: true};
   const chosen = new Promise<Item | undefined>(resolve => {
     picker.onDidAccept(() => {
       resolve(picker.selectedItems[0]);
       picker.hide();
     });
     picker.onDidHide(() => {
+      state.open = false;
       resolve(undefined);
       picker.dispose();
     });
   });
   picker.show();
   return {
+    isOpen: () => state.open,
     fill: items => {
       picker.items = [...items];
       picker.busy = false;
@@ -2878,14 +2883,15 @@ export async function activate(
           recordPick: key => recordPickForNewWindow(key),
           engine: () =>
             engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
-          checks: cancellation =>
-            firstCheck(
+          checks: (cancellation, started) =>
+            firstCheckEnd(
               served.preflight,
               engineBaseOf({
                 folder: firstFolder(),
                 trusted: vscode.workspace.isTrusted,
               }),
               cancellation,
+              started,
             ),
           openPicker: () => attachPickerOf(translate),
           showModal: (message, detail, button) =>
