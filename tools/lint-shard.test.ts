@@ -8,7 +8,12 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {ESLint} from 'eslint';
-import {LINT_SHARD_USAGE, lintedFiles, lintShard} from './lint-shard.ts';
+import {
+  LINT_SHARD_USAGE,
+  lintedFiles,
+  lintShard,
+  lintShardProgram,
+} from './lint-shard.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
 /** A folder of its own with a configuration that lints JavaScript, ignores `ignored/` and bans `var`. */
@@ -81,7 +86,7 @@ describe('lint-shard (#4706)', () => {
     );
   });
 
-  it('#4706: the program lints its shard of the repository; a wrong argument list prints the usage and exits 2', () => {
+  it("#4706: the program lints its shard of a folder; a wrong argument list prints the usage and exits 2, run as a program too, which never lints the repository's own files in a row", async () => {
     /** The exit status of the program with `commandArguments`, and the first line of its output. */
     function outcomeOf(commandArguments: readonly string[]) {
       const result = spawnSync(
@@ -93,16 +98,37 @@ describe('lint-shard (#4706)', () => {
     }
     deepStrictEqual(
       [
-        [],
-        ['--shard', '3/2'],
-        ['--shard', '1/2', 'more'],
-        ['--shard', '1/100000'],
-      ].map(outcomeOf),
+        [[], ['--shard', '3/2'], ['--shard', '1/2', 'more']].map(outcomeOf),
+        await withFixture(async folder => {
+          const printed: string[] = [];
+          /** Keeps the first line of a printed text. */
+          function keep(text: string): void {
+            printed.push(text.split('\n')[0] ?? '');
+          }
+          return [
+            await lintShardProgram(['--shard', '2/2'], folder, keep, keep),
+            await lintShardProgram(['--shard'], folder, keep, keep),
+            await lintShardProgram(['--shard', '3/2'], folder, keep, keep),
+            printed,
+          ];
+        }),
+      ],
       [
-        [2, LINT_SHARD_USAGE],
-        [2, LINT_SHARD_USAGE],
-        [2, LINT_SHARD_USAGE],
-        [0, 'lint-shard: 1 files of shard 1/100000'],
+        [
+          [2, LINT_SHARD_USAGE],
+          [2, LINT_SHARD_USAGE],
+          [2, LINT_SHARD_USAGE],
+        ],
+        [
+          0,
+          2,
+          2,
+          [
+            'lint-shard: 2 files of shard 2/2',
+            LINT_SHARD_USAGE,
+            LINT_SHARD_USAGE,
+          ],
+        ],
       ],
     );
   });

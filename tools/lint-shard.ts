@@ -70,19 +70,37 @@ export async function lintShard(
 export const LINT_SHARD_USAGE =
   'usage: node tools/lint-shard.ts --shard <index>/<count>';
 
-if (isMainModule(import.meta.url)) {
+/**
+ * The program with `commandArguments` in `root`: the shard's exit code, or 2 when the arguments are not the usage's,
+ * whose line goes to `report`.
+ */
+export async function lintShardProgram(
+  commandArguments: readonly string[],
+  root: string,
+  print: (text: string) => void,
+  report: (text: string) => void,
+): Promise<number> {
   let shard: Shard | undefined;
   try {
-    shard = process.argv.length === 4 ? shardArgument(process.argv) : undefined;
+    shard =
+      commandArguments.length === 2
+        ? shardArgument(commandArguments)
+        : undefined;
   } catch {
     shard = undefined;
   }
   if (shard === undefined) {
-    console.error(LINT_SHARD_USAGE);
-    process.exitCode = 2;
-  } else {
-    process.exitCode = await lintShard(REPOSITORY_ROOT, shard, text => {
-      console.log(text);
-    });
+    report(LINT_SHARD_USAGE);
+    return 2;
   }
+  return lintShard(root, shard, print);
+}
+
+if (isMainModule(import.meta.url)) {
+  process.exitCode = await lintShardProgram(
+    process.argv.slice(2),
+    REPOSITORY_ROOT,
+    console.log,
+    console.error,
+  );
 }
