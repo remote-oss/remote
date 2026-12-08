@@ -82,9 +82,10 @@ export const BUTTON_LINKS: Readonly<
 export type MissingCliPlace = 'local' | 'windows' | 'wsl' | 'remote';
 
 /**
- * The place of a window whose remote is `remoteName`, in an editor on `platform`: a Remote - WSL window, a window of
- * another remote whose Docker program runs on that remote, or a window whose program runs on this machine (a local
- * window, or a dev container's, whose engine is this machine's), on Windows or elsewhere.
+ * The place of the Docker program a first check ran, for a window whose remote is `remoteName`, in an editor on
+ * `platform`: a Remote - WSL window; an SSH or Tunnels window, whose checks run on its host; or this machine, on
+ * Windows or elsewhere, for every other window. A container window of any kind, whatever host its engine is on, runs
+ * its first checks with this machine's program.
  */
 export function missingCliPlaceOf(
   remoteName: string | undefined,
@@ -93,7 +94,7 @@ export function missingCliPlaceOf(
   if (remoteName === 'wsl') {
     return 'wsl';
   }
-  if (remoteName !== undefined && remoteName !== 'dev-container') {
+  if (remoteName === 'ssh-remote' || remoteName === 'tunnel') {
     return 'remote';
   }
   return platform === 'win32' ? 'windows' : 'local';

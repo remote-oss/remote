@@ -177,18 +177,30 @@ describe('the dialogs of an ssh Docker host (card containers-173)', () => {
 });
 
 describe('the dialog of a Docker program that is not there, by where the window is (card #4902)', () => {
-  it('F-0201 BR-11, AC-56: a local or dev container window on Windows is windows, a Remote - WSL window wsl, an SSH or Tunnels window remote, and a local or dev container window elsewhere local', () => {
+  it('F-0201 BR-11, AC-56: a local or container window on Windows is windows, a Remote - WSL window wsl, an SSH or Tunnels window remote, and a local or container window elsewhere local', () => {
     deepStrictEqual(
       [
         missingCliPlaceOf(undefined, 'win32'),
         missingCliPlaceOf('dev-container', 'win32'),
+        missingCliPlaceOf('attached-container', 'win32'),
         missingCliPlaceOf('wsl', 'win32'),
         missingCliPlaceOf('ssh-remote', 'win32'),
         missingCliPlaceOf('tunnel', 'linux'),
         missingCliPlaceOf('dev-container', 'darwin'),
+        missingCliPlaceOf('k8s-container', 'linux'),
         missingCliPlaceOf(undefined, 'linux'),
       ],
-      ['windows', 'windows', 'wsl', 'remote', 'remote', 'local', 'local'],
+      [
+        'windows',
+        'windows',
+        'windows',
+        'wsl',
+        'remote',
+        'remote',
+        'local',
+        'local',
+        'local',
+      ],
     );
   });
 
