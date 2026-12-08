@@ -19,6 +19,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
+import {enginePublication} from './engine-publish.ts';
 import {dockerExeOf} from './folder-wrapper.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
 import {sharedBindOf} from './platform-forms.ts';
@@ -236,6 +237,12 @@ async function holdMarker(
   );
 }
 
+/** The WSL distro's own address on a Windows runner, whose engine runs the second engines; none elsewhere. */
+function distroAddress(): string | undefined {
+  const address = process.env.HARNESS_ENGINE_DISTRO_ADDRESS;
+  return address === undefined || address === '' ? undefined : address;
+}
+
 /** How many daemons this process has started, so that each one's names are its own. */
 let started = 0;
 
@@ -243,7 +250,9 @@ let started = 0;
  * Starts a Docker daemon in a container of the run (the daemon of the `docker:dind` image, TLS or not), waits for it to
  * answer, and creates the container that only it holds from a copy of the run's dev container image under a repository
  * of its own. A `hostPort` fixes the port the daemon is published on. A `shared` folder is mounted into the daemon's container at the same path, so that a dev container the daemon
- * makes can bind a folder opened from there (the daemon's own /tmp is hidden by the image).
+ * makes can bind a folder opened from there (the daemon's own /tmp is hidden by the image). On a Windows runner the
+ * daemon is published on the WSL distro's own address and reached there: WSL2's localhost forwarding loses what a client
+ * writes into an exec's stream, as it lost a `docker run`'s attached output.
  */
 export async function secondEngine(
   options: {secured?: boolean; shared?: string; hostPort?: number} = {},
@@ -255,6 +264,8 @@ export async function secondEngine(
   const name = runScopedName(`c133-${kind}`);
   const marker = runScopedName(`c133${kind}only`);
   const port = withTls ? '2376' : '2375';
+  const distro = distroAddress();
+  const publication = enginePublication(distro, options.hostPort, port);
   await engineImageHeld();
   await ownEngineDocker(
     'run',
@@ -266,9 +277,12 @@ export async function secondEngine(
     ...runLabelArguments(),
     '-e',
     `DOCKER_TLS_CERTDIR=${withTls ? '/certs' : ''}`,
+    ...(withTls && distro !== undefined
+      ? ['-e', `DOCKER_TLS_SAN=IP:${distro}`]
+      : []),
     ...(shared === undefined ? [] : ['-v', sharedBindOf(shared)]),
     '-p',
-    `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:${port}`,
+    publication.publish,
     SECOND_ENGINE_IMAGE,
   );
   const hostPort =
@@ -278,7 +292,10 @@ export async function secondEngine(
   const certificates = withTls
     ? path.join(variable('HARNESS_RUN_FOLDER'), `${name}-certs`)
     : undefined;
-  const engine = {address: `tcp://127.0.0.1:${hostPort}`, certificates};
+  const engine = {
+    address: `tcp://${publication.address}:${hostPort}`,
+    certificates,
+  };
   async function stop(): Promise<void> {
     await ownEngineDocker('rm', '-f', name).catch(() => undefined);
     if (certificates !== undefined) {

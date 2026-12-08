@@ -571,7 +571,9 @@ function listenOnFreePort(
 /**
  * Serves the downloads the progress rows need, at one address: `parts.zip` answers HEAD with the archive's length and
  * writes the archive in eight parts a second apart, `plain.zip` answers without a length and writes the archive at
- * once, and every other address answers 404.
+ * once, and every other address answers 404. `hold.zip` answers HEAD with the archive's length and writes the archive
+ * in four steps a second apart — a quarter, a half, three quarters, then 98 percent — holding three seconds at that
+ * percent before the rest, so the monitor's one-second sample sits inside the hold.
  */
 function servingProgress(
   archive: Buffer,
@@ -584,7 +586,7 @@ function servingProgress(
       return;
     }
     if (incoming.method === 'HEAD') {
-      if (address.includes('parts')) {
+      if (address.includes('parts') || address.includes('hold')) {
         response.writeHead(200, {'Content-Length': String(archive.length)});
       } else {
         response.writeHead(200);
@@ -611,6 +613,30 @@ function servingProgress(
         }
       }
       writeNext();
+      return;
+    }
+    if (address.includes('hold')) {
+      response.writeHead(200, {'Content-Length': String(archive.length)});
+      const shares = [0.25, 0.5, 0.75, 0.98];
+      let written = 0;
+      let step = 0;
+      function writeShare() {
+        const end = Math.floor(archive.length * (shares[step] ?? 1));
+        if (end > written) {
+          response.write(archive.subarray(written, end));
+          written = end;
+        }
+        step += 1;
+        if (step < shares.length) {
+          setTimeout(writeShare, 1000);
+        } else {
+          setTimeout(() => {
+            response.write(archive.subarray(written));
+            response.end();
+          }, 3000);
+        }
+      }
+      writeShare();
       return;
     }
     incoming.resume();
@@ -936,6 +962,32 @@ describe('the PowerShell install, run under pwsh', function () {
       deepStrictEqual(
         [...downloadShape(percents), downloadsBeforeUnpack(lines)],
         [0, 100, true, true, true, true],
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a download that holds at 98 percent reports every step five points or more, the closing 100 included', async () => {
+    const host = powershellHost();
+    const archive = readFileSync(
+      serverArchive(host, 'codium', undefined, 500000),
+    );
+    const {server, address} = await servingProgress(archive);
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}hold.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      const percents = downloadPercents(lines);
+      deepStrictEqual(
+        downloadShape(percents),
+        [0, 100, true, true, true],
+        `percents: ${percents.join(' ')}`,
       );
     } finally {
       server.close();

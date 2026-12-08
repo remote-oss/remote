@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {spawn, spawnSync} from 'node:child_process';
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -72,6 +73,24 @@ function withScene(test: (scene: Scene) => void): void {
   } finally {
     rmSync(folder, {recursive: true, force: true});
   }
+}
+
+/** A dotted folder, a temporary folder and a module that makes a process read as Windows, all in `scene`. */
+function windowsScene(scene: Scene): {
+  dotted: string;
+  temporary: string;
+  platform: string;
+} {
+  const dotted = path.join(scene.folder, 'f412end.');
+  mkdirSync(dotted);
+  const temporary = path.join(scene.folder, 'temporary');
+  mkdirSync(temporary);
+  const platform = path.join(scene.folder, 'platform.js');
+  writeFileSync(
+    platform,
+    "Object.defineProperty(process, 'platform', {value: 'win32'});",
+  );
+  return {dotted, temporary, platform};
 }
 
 /** Runs `script` under the preload with `environment` (NODE_PATH removed unless given), and gives its output. */
@@ -190,15 +209,7 @@ describe('the CLI preload (card containers-04)', () => {
 
   it('#4617: on Windows a spawn whose working directory ends in a dot runs from the temporary folder, and the preload says so once', () => {
     withScene(scene => {
-      const dotted = path.join(scene.folder, 'f412end.');
-      mkdirSync(dotted);
-      const temporary = path.join(scene.folder, 'temporary');
-      mkdirSync(temporary);
-      const platform = path.join(scene.folder, 'platform.js');
-      writeFileSync(
-        platform,
-        "Object.defineProperty(process, 'platform', {value: 'win32'});",
-      );
+      const {dotted, temporary, platform} = windowsScene(scene);
       const script = `const {spawn} = require('node:child_process');
 let seen = '';
 let closed = 0;
@@ -222,6 +233,31 @@ for (let count = 0; count < 2; count += 1) {
           `${realpathSync(temporary)};${realpathSync(temporary)};`,
           [{folder: dotted, temporary}],
         ],
+      );
+    });
+  });
+
+  it('#4651: on Windows a git spawn in a dotted folder runs from the temporary folder with the ceiling added to the environment it was given', () => {
+    withScene(scene => {
+      const {dotted, temporary, platform} = windowsScene(scene);
+      // A program that every host starts and the preload takes for git by its name: a copy of the Node executable.
+      const gitProgram = path.join(
+        scene.folder,
+        process.platform === 'win32' ? 'git.exe' : 'git',
+      );
+      copyFileSync(process.execPath, gitProgram);
+      const printed =
+        'console.log(process.env.GIT_CEILING_DIRECTORIES + "|" + process.env.KEPT + "|" + process.cwd())';
+      const script = `const child = require('node:child_process').spawn(${JSON.stringify(gitProgram)}, ['-e', ${JSON.stringify(printed)}], {cwd: ${JSON.stringify(dotted)}, env: {KEPT: 'kept'}});
+child.stdout.on('data', data => process.stdout.write(data));`;
+      const finished = spawnSync(
+        process.execPath,
+        ['--require', platform, '--require', scene.preload, '-e', script],
+        {encoding: 'utf8', env: {...process.env, TEMP: temporary}},
+      );
+      deepStrictEqual(
+        finished.stdout.trim(),
+        `${path.win32.dirname(temporary)}|kept|${realpathSync(temporary)}`,
       );
     });
   });

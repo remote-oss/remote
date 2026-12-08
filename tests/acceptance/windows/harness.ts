@@ -27,6 +27,7 @@ import {
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
 import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
+import {hostlessReadProblem} from '../../../tools/acceptance-hostless.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
@@ -262,6 +263,11 @@ export interface WindowScriptEntry {
 
 /** A harness variable of the run; throws when the tests run outside the harness. */
 export function variable(name: string): string {
+  // A host variable in a hostless run names the run's launches, never reads empty (#4465).
+  const hostless = hostlessReadProblem(name, process.env);
+  if (hostless !== undefined) {
+    throw new Error(hostless);
+  }
   const value = process.env[name];
   if (value === undefined || value === '') {
     throw new Error(
@@ -1902,9 +1908,11 @@ function closeStateOf(name: string, commandId: string): string {
         })();
         const state = /^State:\s*(.*)$/mu.exec(status)?.[1];
         const parent = /^PPid:\s*(\d+)$/mu.exec(status)?.[1];
-        return state === undefined
-          ? `${file} gone`
-          : `${file} ${state} parent ${parent ?? 'unknown'}`;
+        if (state !== undefined) {
+          return `${file} ${state} parent ${parent ?? 'unknown'}`;
+        }
+        // Without a /proc state (Windows, macOS) a process that has not ended is told as running, not as gone.
+        return processIsGone(Number(file)) ? `${file} gone` : `${file} running`;
       });
     return `the close was ${events.some(each => each.id === commandId && each.event === 'accepted') ? 'accepted' : 'not accepted'} by the window's agent; running commands: ${JSON.stringify(running)}; its last events: ${JSON.stringify(last)}; its recorded processes: ${JSON.stringify(processes)}`;
   } catch (caught) {
