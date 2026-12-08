@@ -41,7 +41,11 @@ import {
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  missingDockerReading,
+  recoveryDialog,
+  type DialogReading,
+} from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {noDaemonDocker} from './resolve-support.ts';
 import {
@@ -855,9 +859,9 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const missing = '/nonexistent/docker';
       deepStrictEqual(await rebuildCancelled(folder, missing), {
         dialog: [
-          'Docker version 17.12.0 or later required.',
-          `Command not found: '${missing}'. Check the license for details.`,
-          ['License', 'Cancel', 'Install'],
+          missingDockerReading(missing).message,
+          missingDockerReading(missing).details,
+          missingDockerReading(missing).buttons,
         ],
         remoteName: null,
         containers: [kept],

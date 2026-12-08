@@ -8,6 +8,7 @@ import {
   dialogOf,
   ENGINE_LINKS,
   ENGINE_TEMPLATES,
+  missingCliPlaceOf,
 } from '../../src/surfaces/engine-dialogs.ts';
 
 const BUNDLE = JSON.parse(
@@ -70,7 +71,7 @@ describe('the dialogs of the first check', () => {
     ],
   ] as const) {
     it(`F-0201 3.4: ${outcome} for ${written} shows its texts and buttons`, () => {
-      const dialog = dialogOf(outcome, written, identity);
+      const dialog = dialogOf(outcome, written, identity, 'local');
       deepStrictEqual(
         {
           message: dialog.message,
@@ -146,8 +147,8 @@ describe('the dialogs of an ssh Docker host (card containers-173)', () => {
   it('F-0205 AC-7, AC-44, AC-12a: each has its message, its detail and Show Log', () => {
     deepStrictEqual(
       [
-        dialogOf('sshDenied', 'docker', identity),
-        dialogOf('sshTooMany', 'docker', identity),
+        dialogOf('sshDenied', 'docker', identity, 'local'),
+        dialogOf('sshTooMany', 'docker', identity, 'local'),
         dashHostDialogOf('-badhost', identity),
       ].map(dialog => [
         dialog.message,
@@ -171,6 +172,87 @@ describe('the dialogs of an ssh Docker host (card containers-173)', () => {
           [['Show Log', 'showLog']],
         ],
       ],
+    );
+  });
+});
+
+describe('the dialog of a Docker program that is not there, by where the window is (card #4902)', () => {
+  it('F-0201 BR-11, AC-56: a local or dev container window on Windows is windows, a Remote - WSL window wsl, an SSH or Tunnels window remote, and a local or dev container window elsewhere local', () => {
+    deepStrictEqual(
+      [
+        missingCliPlaceOf(undefined, 'win32'),
+        missingCliPlaceOf('dev-container', 'win32'),
+        missingCliPlaceOf('wsl', 'win32'),
+        missingCliPlaceOf('ssh-remote', 'win32'),
+        missingCliPlaceOf('tunnel', 'linux'),
+        missingCliPlaceOf('dev-container', 'darwin'),
+        missingCliPlaceOf(undefined, 'linux'),
+      ],
+      ['windows', 'windows', 'wsl', 'remote', 'remote', 'local', 'local'],
+    );
+  });
+
+  it('F-0201 BR-11, 7.E9, 7.E10, 7.E13: a remote window shows S145 with the value unless it is docker and OK alone; a Windows or WSL window the info dialog S116, S132 with Install; a local window elsewhere 7.E1', () => {
+    deepStrictEqual(
+      (
+        [
+          ['remote', 'dk'],
+          ['remote', 'docker'],
+          ['windows', 'dk'],
+          ['wsl', '/nonexistent/docker'],
+          ['local', 'dk'],
+        ] as const
+      ).map(([place, written]) => {
+        const dialog = dialogOf('notFound', written, identity, place);
+        return [
+          dialog.icon,
+          dialog.message,
+          dialog.detail,
+          dialog.buttons.map(button => [button.label, button.action]),
+        ];
+      }),
+      [
+        [
+          'error',
+          'Docker version 17.12.0 or later required on remote host.',
+          "Command not found: 'dk'.",
+          [['OK', 'close']],
+        ],
+        [
+          'error',
+          'Docker version 17.12.0 or later required on remote host.',
+          '',
+          [['OK', 'close']],
+        ],
+        [
+          'info',
+          'Dev Containers require Docker to run.',
+          'Do you want to install Docker in WSL?',
+          [['Install', 'openInstall']],
+        ],
+        [
+          'info',
+          'Dev Containers require Docker to run.',
+          'Do you want to install Docker in WSL?',
+          [['Install', 'openInstall']],
+        ],
+        [
+          'error',
+          'Docker version 17.12.0 or later required.',
+          "Command not found: 'dk'. Check the license for details.",
+          [
+            ['Install', 'openInstall'],
+            ['License', 'openLicence'],
+          ],
+        ],
+      ],
+    );
+  });
+
+  it('F-0201 BR-11: a remote window shows the dialog of any other outcome as a local one does', () => {
+    deepStrictEqual(
+      dialogOf('tooOld', 'docker', identity, 'remote'),
+      dialogOf('tooOld', 'docker', identity, 'local'),
     );
   });
 });

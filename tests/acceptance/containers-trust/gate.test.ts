@@ -69,6 +69,7 @@ import {answerNativeFolderDialog} from './native-folder-dialog.ts';
 import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
 import {closeLeftoverWindows} from '../windows/maintenance.ts';
 import {registryRequests} from '../windows/registry-log.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -368,7 +369,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         {
           untrustedAtOpen: true,
           first: TRUST_QUESTION,
-          second: 'Docker version 17.12.0 or later required.',
+          second: missingDockerReading(bogus).message,
           trusted: true,
           remoteName: null,
           containers: [],
@@ -1381,8 +1382,8 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         },
         {
           dialog: [
-            'Docker version 17.12.0 or later required.',
-            `Command not found: '${bogus}'. Check the license for details.`,
+            missingDockerReading(bogus).message,
+            missingDockerReading(bogus).details,
           ],
           pick: undefined,
         },

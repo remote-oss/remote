@@ -109,6 +109,10 @@ function portsOf(scene: Scene): PreReloadPorts {
         later(scene, `check dialog ${message}`);
         return Promise.resolve(undefined);
       },
+      showModal: (icon, message) => {
+        later(scene, `check ${icon} dialog ${message}`);
+        return Promise.resolve(undefined);
+      },
       openExternal: () => Promise.resolve(undefined),
       revealLog: () => undefined,
     },
@@ -389,6 +393,26 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
     );
   });
 
+  it('F-0201 AC-34 (card #4902): a check dialog with its own icon closes S332 before it shows too', async () => {
+    const scene = sceneOf();
+    scene.check = async dialogs => {
+      await dialogs.showModal('info', 'Docker is missing', '', []);
+      return 'stopped';
+    };
+    const running = beforeReload(portsOf(scene), REQUEST);
+    await settled();
+    scene.timers[0]?.();
+    scene.hold.resolve(undefined);
+    await running;
+    await settled();
+    deepStrictEqual(scene.order, [
+      `firstCheck ${FOLDER}`,
+      `progress shown ${STARTING}`,
+      'progress closed',
+      'check info dialog Docker is missing',
+    ]);
+  });
+
   it('F-0202 AC-32: Cancel on S332 ends the command cancelled, aborts the check, and reads nothing, though the check had not failed', async () => {
     const scene = sceneOf();
     const running = beforeReload(portsOf(scene), REQUEST);
@@ -621,6 +645,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
           },
           dialogs: {
             showError: noOperation,
+            showModal: noOperation,
             openExternal: noOperation,
             revealLog: () => undefined,
           },

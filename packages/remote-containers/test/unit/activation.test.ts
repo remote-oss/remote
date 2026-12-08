@@ -30,6 +30,7 @@ function preflightOf(label: string): PreflightDependencies {
     dockerPath: () => label,
     dialogs: {
       showError: () => Promise.resolve(undefined),
+      showModal: () => Promise.resolve(undefined),
       openExternal: () => Promise.resolve(undefined),
       revealLog: () => undefined,
     },

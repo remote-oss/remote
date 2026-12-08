@@ -31,6 +31,36 @@ export interface DialogReading {
   kind: DialogKind | undefined;
 }
 
+/**
+ * The dialog a local window shows when the Docker program `written` names isn't there (F-0201 BR-11): on Windows the
+ * offer of Docker in WSL (7.E10), elsewhere 7.E1, whose detail names the value unless it is `docker`.
+ */
+export function missingDockerReading(
+  written: string,
+  platform: string = process.platform,
+): DialogReading {
+  if (platform === 'win32') {
+    return {
+      message: 'Dev Containers require Docker to run.',
+      details: 'Do you want to install Docker in WSL?',
+      buttons: coreButtons(['Cancel', 'Install'], platform),
+      primary: 'Install',
+      kind: 'info',
+    };
+  }
+  const licence = 'Check the license for details.';
+  return {
+    message: 'Docker version 17.12.0 or later required.',
+    details:
+      written === 'docker'
+        ? licence
+        : `Command not found: '${written}'. ${licence}`,
+    buttons: coreButtons(['License', 'Cancel', 'Install'], platform),
+    primary: 'Install',
+    kind: 'error',
+  };
+}
+
 /** The page-side reading of the open dialog: `null` when none is open. */
 export const DIALOG_READING_EXPRESSION = `(() => {
   const box = document.querySelector('${DIALOG_BOX}');

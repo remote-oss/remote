@@ -27,6 +27,7 @@ import {
   waitForOpenQuickPick,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 
 /** The command, and the setting that names the Docker program. */
 const COMMAND = 'remote-containers.attachToRunningContainer';
@@ -213,6 +214,7 @@ describe('Attach to Running Container (card containers-162)', function () {
   });
 
   it('F-0601 AC-42 (c162-missing): a Docker program that does not exist gives the version dialog with the program in its detail, and no picker', async () => {
+    const missing = missingDockerReading('/nonexistent/docker');
     await setUserSetting(DOCKER_PATH, '/nonexistent/docker');
     await startInWindow('local', COMMAND);
     const first = await waitForDialog('local', 60_000);
@@ -221,18 +223,15 @@ describe('Attach to Running Container (card containers-162)', function () {
     ) {
       await answerDialog('local', 'Got It');
     }
-    const shown = first.message.startsWith('Docker')
-      ? first
-      : await waitForDialog('local', 60_000);
+    const shown =
+      first.message === missing.message
+        ? first
+        : await waitForDialog('local', 60_000);
     const picker = await quickPickOf('local');
     await answerDialog('local', 'Cancel');
     deepStrictEqual(
       [shown.message, shown.details, picker],
-      [
-        'Docker version 17.12.0 or later required.',
-        "Command not found: '/nonexistent/docker'. Check the license for details.",
-        undefined,
-      ],
+      [missing.message, missing.details, undefined],
     );
   });
 

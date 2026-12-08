@@ -17,6 +17,7 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -129,8 +130,8 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
           ),
         },
         {
-          message: 'Docker version 17.12.0 or later required.',
-          details: `Command not found: '${bogus}'. Check the license for details.`,
+          message: missingDockerReading(bogus).message,
+          details: missingDockerReading(bogus).details,
           containers: '',
         },
       );

@@ -48,6 +48,7 @@ import {
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
@@ -92,17 +93,6 @@ async function dialogFacts(
     buttons: [...dialog.buttons],
     primary: await primaryButtonOf(name),
     kind: await dialogKindOf(name),
-  };
-}
-
-/** F-0201's missing-Docker dialog (S146, S061) for a program written as `value`: 7.E1. */
-function missingDocker(value: string): DialogFacts {
-  return {
-    message: 'Docker version 17.12.0 or later required.',
-    details: `Command not found: '${value}'. Check the license for details.`,
-    buttons: coreButtons(['License', 'Cancel', 'Install']),
-    primary: 'Install',
-    kind: 'error',
   };
 }
 
@@ -348,7 +338,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       }
       deepStrictEqual(
         shown,
-        programs.map(program => stayedLocal(missingDocker(program))),
+        programs.map(program => stayedLocal(missingDockerReading(program))),
       );
     } finally {
       await finish(name, folder);
@@ -393,7 +383,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
           started: existsSync(marker) ? readFileSync(marker, 'utf8') : '',
         },
         {
-          shown: values.map(value => stayedLocal(missingDocker(value))),
+          shown: values.map(value => stayedLocal(missingDockerReading(value))),
           started: '',
         },
       );
@@ -430,7 +420,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
         },
         {
           shown: [first, second].map(value =>
-            stayedLocal(missingDocker(value)),
+            stayedLocal(missingDockerReading(value)),
           ),
           remoteName: 'dev-container',
           dialog: undefined,
