@@ -3,7 +3,13 @@ import type {Connected, DecodedTarget, Failed} from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
-import {inputOf, PAYLOAD, sceneOf} from './connector.fixture.ts';
+import {
+  inputOf,
+  leaveRebuildIntent,
+  PAYLOAD,
+  sceneOf,
+} from './connector.fixture.ts';
+import {handoffFolderOf} from './handoff-kinds.fixture.ts';
 
 /** What a connect's failure is, or `connected`. */
 function failedKind(result: Connected | Failed): string {
@@ -131,6 +137,44 @@ describe('the connector nested in an SSH window (card #3245)', () => {
           .length,
       ],
       [[], true, 1],
+    );
+  });
+
+  it('F-1302 AC-4: a resolve of the nested window takes the rebuild intent left under its whole payload, and runs it over the SSH host’s engine, never this machine’s', async () => {
+    const key = `${PAYLOAD}@ssh-remote+devbox`;
+    const {scene, seen} = sshScene();
+    await leaveRebuildIntent(scene, key);
+    const result = await scene.connector.connect({
+      ...nestedInput({}),
+      rawHostString: key,
+    });
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        scene.prepared.map(request => request.rebuild),
+        scene.files.names(handoffFolderOf('rebuild-intent')),
+        seen.dockerPaths,
+        scene.engineFiles,
+      ],
+      [true, [{buildNoCache: true}], [], ['docker', 'sh'], []],
+    );
+  });
+
+  it('F-1302 AC-4: a host that refuses the route at the resolve of a rebuild is the one setup dialog, nothing is built and the intent is not left behind', async () => {
+    const key = `${PAYLOAD}@ssh-remote+devbox`;
+    const {scene} = sshScene('the host refused the spawn');
+    await leaveRebuildIntent(scene, key);
+    const result = await scene.connector.connect({
+      ...nestedInput({}),
+      rawHostString: key,
+    });
+    deepStrictEqual(
+      [
+        failedKind(result),
+        scene.prepared.length,
+        scene.files.names(handoffFolderOf('rebuild-intent')),
+      ],
+      ['containerSetupFailed', 0, []],
     );
   });
 

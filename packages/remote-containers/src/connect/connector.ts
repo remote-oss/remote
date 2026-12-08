@@ -3787,6 +3787,8 @@ export function containerConnectorOf(
         if (target.outer !== undefined) {
           const outcome = await sshRouteOf(input, target.outer);
           if ('failed' in outcome) {
+            // A refused route has taken the rebuild's intent, as a failed check does: a Retry reconnects without it.
+            takenRebuild(input);
             return outcome.failed;
           }
           ({route} = outcome);
