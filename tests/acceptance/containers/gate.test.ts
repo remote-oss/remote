@@ -32,6 +32,7 @@ import {
   waitForQuickPick,
   welcomeText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
@@ -209,7 +210,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     const name = await openFolderWindow(folder);
     await reopenInContainer(name);
     const state = await windowState(name);
-    const title = await windowTitle(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
     const indicator = await statusItem(name, 'status.host');
     await new Promise(resolve => setTimeout(resolve, 10_000));
     const centre = await notificationCentre(name);
@@ -286,7 +287,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     try {
       await reopenStarted(name);
       const dialog = await waitForDialogReading(name, 300_000);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const indicator = (await statusItem(name, 'status.host')).text;
       const containers = await devContainersOf(folder);
       await answerDialog(name, 'More Actions...');
