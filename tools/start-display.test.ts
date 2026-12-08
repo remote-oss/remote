@@ -24,7 +24,7 @@ import {
   type ScriptRun,
 } from './script-machine.ts';
 
-/** The options every apt call carries: no retry on the same mirror, and a stall ends a fetch there after 15 s (#3970). */
+/** The options every apt call carries: none of apt’s own retries, and a fetch ends on its mirror after 15 s without bytes (#3970). */
 const STALL_OPTIONS =
   '-o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15';
 
@@ -476,7 +476,7 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
     return {status: outcome.status, orders: orders(outcome)};
   }
 
-  it('#3970: every apt call gives a file up on a mirror that sends nothing for 15 s, with no retry on the same mirror', async () => {
+  it('#3970: every apt call gives a file up on a mirror after 15 s without bytes, with none of apt’s own retries there', async () => {
     machine = mirrorMachine(MIRRORS);
     const outcome = await displayRun(machine, 1, {
       STAND_IN_FAILED_INSTALLS: '1',

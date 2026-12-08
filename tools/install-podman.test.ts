@@ -135,7 +135,7 @@ describePosixClientPaths(
       }
     });
 
-    it('installs the build packages from the runner’s Ubuntu source alone, each file given up on a mirror that sends nothing for 15 s and not tried there again, before it fetches the source', () => {
+    it('installs the build packages from the runner’s Ubuntu source alone, each file given up on a mirror after 15 s without bytes, with none of apt’s own retries there, before it fetches the source', () => {
       machine = ubuntuMachine();
       const outcome = podmanRun(machine);
       deepStrictEqual(
