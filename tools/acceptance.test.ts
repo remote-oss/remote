@@ -1790,7 +1790,7 @@ describe('acceptance', () => {
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
             client: 'vscodium',
           },
-          ...['wsl-linux', 'wsl-linux-web', 'wsl'].map(wslOnly),
+          ...['wsl-linux', 'wsl-linux-web', 'wsl', 'wsl-absent'].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),
