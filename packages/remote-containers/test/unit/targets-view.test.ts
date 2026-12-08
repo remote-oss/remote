@@ -1,3 +1,4 @@
+import {QUERY_TIMEOUT_MILLISECONDS} from '../../src/engine/query-deadline.ts';
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -83,6 +84,8 @@ interface Scene {
   /** What the view asked the clock for, and how many of those waits were stopped. */
   timers: Array<{milliseconds: number; callback: () => void}>;
   stopped: number;
+  /** The deadlines of the view's docker calls, which are not the view's own waits. */
+  deadlines: Array<{milliseconds: number; callback: () => void}>;
   commandFailure: Error | undefined;
   containers: FakeContainer[];
   /** What `docker ps` and `docker inspect` answer; a function when a row holds or changes the answer. */
@@ -122,6 +125,7 @@ function sceneOf(): Scene {
     commands: [`${views.targetsContainers}.focus`],
     timers: [],
     stopped: 0,
+    deadlines: [],
     commandFailure: undefined,
     containers: [],
     listing: undefined,
@@ -249,6 +253,10 @@ function portsOf(scene: Scene): TargetsViewPorts {
       };
     },
     setTimer: (milliseconds, callback) => {
+      if (milliseconds === QUERY_TIMEOUT_MILLISECONDS) {
+        scene.deadlines.push({milliseconds, callback});
+        return () => undefined;
+      }
       scene.timers.push({milliseconds, callback});
       return () => {
         scene.stopped += 1;
@@ -400,6 +408,33 @@ describe('the engine the views of a window read with', () => {
 });
 
 describe('the Dev Containers view (card containers-30)', () => {
+  it('F-0201 AC-20 (c4896-view-deadline): a docker ps that never exits is cancelled when the 60 s deadline of the engine check is up, and the view says the containers could not be listed', async () => {
+    const scene = sceneOf();
+    scene.listing = () =>
+      new Promise(resolve => {
+        scene.signals.at(-1)?.addEventListener('abort', () => {
+          resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
+        });
+      });
+    const {provider} = await shown(scene);
+    const listing = provider.getChildren(undefined);
+    await settled();
+    scene.deadlines[0]?.callback();
+    await listing;
+    deepStrictEqual(
+      [
+        scene.deadlines.length,
+        scene.signals.some(each => each.aborted),
+        lines(scene),
+      ],
+      [
+        1,
+        true,
+        ['info: the containers could not be listed: exit status undefined'],
+      ],
+    );
+  });
+
   it('F-0906 7.E1: a view that core registers after the package activated is shown on the next look, once, and then no look is made', async () => {
     const scene = sceneOf();
     scene.commands = [];

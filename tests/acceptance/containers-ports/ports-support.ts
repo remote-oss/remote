@@ -16,9 +16,50 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
-import {portsRows, type PortsRow} from '../windows/renderer.ts';
+import {
+  dialogOf,
+  notificationCentre,
+  portsRows,
+  type PortsRow,
+  quickInputsSince,
+  watchQuickInput,
+} from '../windows/renderer.ts';
 
 export {freePort} from './free-ports.ts';
+
+/** The prompts a window showed: a modal dialog open now, the placeholder of each quick input shown since the watch began, and every notification the centre holds. */
+export interface Prompts {
+  dialog: unknown;
+  quickInputs: string[];
+  notifications: string[];
+}
+
+/** Starts the history of the quick inputs of `window` and gives the mark that {@link promptsSince} reads from. */
+export function watchPrompts(window: string): Promise<number> {
+  return watchQuickInput(window);
+}
+
+/**
+ * Every prompt of any kind that `window` has shown since `mark`, each read as a history: the dialog open, the quick
+ * inputs that became visible and the notifications of the centre, which keeps those a toast let go of.
+ */
+export async function promptsSince(
+  window: string,
+  mark: number,
+): Promise<Prompts> {
+  return {
+    dialog: await dialogOf(window),
+    quickInputs: await quickInputsSince(window, mark),
+    notifications: await notificationCentre(window),
+  };
+}
+
+/** What a window that showed no prompt of any kind holds. */
+export const NO_PROMPTS: Prompts = {
+  dialog: undefined,
+  quickInputs: [],
+  notifications: [],
+};
 
 /** The command that focuses core's Ports view. */
 const FOCUS_PORTS = '~remote.forwardedPorts.focus';

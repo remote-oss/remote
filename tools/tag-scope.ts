@@ -4,11 +4,13 @@
  * package can exercise them; the pack, and a package the map doesn't name, run every part and both jobs. The genuine
  * job runs for every tag, as before. Before the go, the tag's commit was proved in full, every part on its first
  * attempt (the train's gate, or the release branch's push run), so the tag's run proves its package's own launches
- * again in the release's run.
+ * again in the release's run. A tag's parts don't depend on its CHANGELOG: a main whose CHANGELOGs still hold a
+ * `## Next release` section has its parts too, and the checks job's release-tag step refuses such a tag's run.
  *
  *   node tools/tag-scope.ts --matrix <tag>   prints the tag's parts as the VSCodium job's matrix takes them, and on
- *                                            stderr its package, groups and parts; fails for a tag the release
- *                                            refuses, and for a scoped package whose groups make no part
+ *                                            stderr its package, groups and parts; fails for a tag that names no
+ *                                            releasable package at its manifest's version, and for a scoped package
+ *                                            whose groups make no part
  *   node tools/tag-scope.ts --jobs <tag>     prints `host-variants=` and `real-server=` for the step's outputs
  */
 
@@ -26,7 +28,7 @@ import {
   partsOfTable,
   suiteFilesIn,
 } from './acceptance-parts.ts';
-import {releaseOf} from './release-tag.ts';
+import {taggedPackageOf} from './release-tag.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
 /** What a tag of one package runs: the launch groups of its parts (or every part), and the two tag-only jobs. */
@@ -105,16 +107,16 @@ export function partsOfScope(
     : kept;
 }
 
-/** A tag's parts and the lines that say why, or why the tag can't run: the release refuses it, or its scope is empty. */
+/** A tag's parts and the lines that say why, or why the tag can't run: it names no releasable package at its version, or its scope is empty. */
 export function matrixOfTag(
   root: string,
   releaseTag: string,
 ): {parts: Part[]; lines: string[]} | string {
-  const release = releaseOf(root, releaseTag);
-  if (typeof release === 'string') {
-    return release;
+  const tagged = taggedPackageOf(root, releaseTag);
+  if (typeof tagged === 'string') {
+    return tagged;
   }
-  const scope = tagScopeOf(release.folder);
+  const scope = tagScopeOf(tagged.folder);
   const launches = launchesOf(root);
   const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
   const parts = partsOfScope(
@@ -130,7 +132,7 @@ export function matrixOfTag(
   return {
     parts,
     lines: [
-      `${releaseTag}: packages/${release.folder} runs ${groups}: ${String(parts.length)} parts (#3442)`,
+      `${releaseTag}: packages/${tagged.folder} runs ${groups}: ${String(parts.length)} parts (#3442)`,
       ...parts.map(part => `- ${part.name}`),
     ],
   };
@@ -138,11 +140,11 @@ export function matrixOfTag(
 
 /** The step's outputs for a tag's two tag-only jobs, or why the tag can't run. */
 export function jobsOfTag(root: string, releaseTag: string): string[] | string {
-  const release = releaseOf(root, releaseTag);
-  if (typeof release === 'string') {
-    return release;
+  const tagged = taggedPackageOf(root, releaseTag);
+  if (typeof tagged === 'string') {
+    return tagged;
   }
-  const scope = tagScopeOf(release.folder);
+  const scope = tagScopeOf(tagged.folder);
   return [
     `host-variants=${String(scope.hostVariants)}`,
     `real-server=${String(scope.realServer)}`,

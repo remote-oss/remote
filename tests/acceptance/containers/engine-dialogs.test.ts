@@ -257,6 +257,60 @@ function processRuns(processId: number): boolean {
   }
 }
 
+/** The calls a script recorded in `file`, one to a line: the process id and the time in milliseconds it was made. */
+function callsIn(
+  file: string,
+): Array<{processId: number; madeAt: number; text: string}> {
+  if (!existsSync(file)) {
+    return [];
+  }
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(line => /^\d+ \d+/u.test(line))
+    .map(line => {
+      const [processId = '', madeAt = '', ...words] = line.split(' ');
+      return {
+        processId: Number(processId),
+        madeAt: Number(madeAt),
+        text: `${processId}: ${words.join(' ')}`,
+      };
+    });
+}
+
+/** The script line that records a call, its process id, the clock in milliseconds and its arguments, in `file`. */
+function recordCall(file: string): string {
+  return `echo "$$ $('${process.execPath}' -e 'console.log(Date.now())') $*" >>${file}`;
+}
+
+/** The recorded calls of `file` that were made 60 s or more before `now` and whose process still runs: F-0201 AC-20's bound is past for each. */
+function overdueCalls(file: string, now: number): string[] {
+  return callsIn(file)
+    .filter(call => now - call.madeAt >= 60_000 && processRuns(call.processId))
+    .map(call => call.text);
+}
+
+/**
+ * What a hanging docker's dialog does against F-0201 AC-20's bound: the dialog that stands 29.5 s after the first
+ * hung call (none is allowed before 30 s), the dialog once it shows, and the seconds from that call to the reading.
+ */
+async function dialogAgainstBound(
+  name: string,
+  calls: string,
+): Promise<{standing: unknown; dialog: DialogFacts; took: number}> {
+  await waitFor(
+    'the first hung call',
+    () => Promise.resolve(callsIn(calls).length > 0),
+    120_000,
+  );
+  const start = callsIn(calls)[0]?.madeAt ?? 0;
+  await new Promise(resolve => {
+    setTimeout(resolve, Math.max(0, start + 29_500 - Date.now()));
+  });
+  const standing = await dialogOf(name);
+  const dialog = await dialogFacts(name, 240_000);
+  return {standing, dialog, took: (Date.now() - start) / 1000};
+}
+
 /** What the reloaded window of a failed second check shows: F-0202's three-button dialog with `details`, and its place. */
 function secondCheckFailed(
   details: string,
@@ -666,58 +720,67 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-first-part): a docker whose every call never exits gives the engine-error dialog within 30 s to 66 s of its first call, and its first call is left no process running', async function () {
+  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and every call of the docker that is 60 s old is ended', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-first');
-    const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-pid');
-    const started = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-at');
-    rmSync(started, {force: true});
+    const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-calls');
+    rmSync(calls, {force: true});
     const program = scriptOf('e20-first', [
-      `[ -f ${started} ] || { echo $$ >${pids}; date +%s >${started}; }`,
+      recordCall(calls),
       'exec sleep 3600',
     ]);
     try {
       await setUserSetting(DOCKER_PATH, program);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
-      const dialog = await dialogFacts(name, 240_000);
-      const took = Date.now() / 1000 - Number(readFileSync(started, 'utf8'));
+      const {standing, dialog, took} = await dialogAgainstBound(name, calls);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const overdue = overdueCalls(calls, Date.now());
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);
       deepStrictEqual(
         {
+          standing,
           dialog,
-          withinBound: took >= 29 && took <= 66,
-          left: processRuns(Number(readFileSync(pids, 'utf8'))),
+          withinBound: took >= 29.5 && took <= 65,
+          overdue,
         },
-        {dialog: ENGINE_ERROR, withinBound: true, left: false},
+        {
+          standing: undefined,
+          dialog: ENGINE_ERROR,
+          withinBound: true,
+          overdue: [],
+        },
       );
     } finally {
       await finish(name, folder);
     }
   });
 
-  it('F-0201 AC-20 (e20-hang-second-part): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
+  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and every call of the docker that is 60 s old is ended', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
-    const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-pid');
-    const started = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-at');
+    const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-calls');
+    rmSync(calls, {force: true});
     const program = scriptOf('e20-second', [
-      `if [ $# -eq 1 ] && [ "$1" = version ]; then echo $$ >${pids}; date +%s >${started}; exec sleep 3600; fi`,
+      `if [ $# -eq 1 ] && [ "$1" = version ]; then ${recordCall(calls)}; exec sleep 3600; fi`,
       'exec docker "$@"',
     ]);
     try {
       await setUserSetting(DOCKER_PATH, program);
       await reopenStarted(name);
-      const dialog = await dialogFacts(name, 240_000);
-      const took = Date.now() / 1000 - Number(readFileSync(started, 'utf8'));
+      const {standing, dialog, took} = await dialogAgainstBound(name, calls);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const overdue = overdueCalls(calls, Date.now());
       deepStrictEqual(
         {
+          standing,
           dialog,
-          withinBound: took >= 29 && took <= 66,
-          left: processRuns(Number(readFileSync(pids, 'utf8'))),
+          withinBound: took >= 29.5 && took <= 65,
+          overdue,
         },
         {
+          standing: undefined,
           dialog: {
             message: '',
             details:
@@ -727,7 +790,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
             kind: 'error',
           },
           withinBound: true,
-          left: false,
+          overdue: [],
         },
       );
     } finally {
@@ -735,7 +798,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-slow-build-part): a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+  it('F-0201 AC-20 (e20-slow-build): the slow build clause: a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-slow-build', {
       image: undefined,
@@ -771,6 +834,48 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       await finish(name, folder);
     }
   });
+
+  it('F-0201 AC-20 (e20-slow-pull): the slow pull clause: a working docker whose image pull takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+    needsScripts(this);
+    const image = 'e20-pull-image:latest';
+    const {name, folder} = await windowOf('e20-slow-pull', {image});
+    const slowed = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-pull-slowed');
+    const finished = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'e20-pull-finished',
+    );
+    rmSync(slowed, {force: true});
+    rmSync(finished, {force: true});
+    const program = scriptOf('e20-pull', [
+      'if [ "$1" = pull ]; then',
+      `  if [ ! -f ${slowed} ]; then date +%s >${slowed}; sleep 70; docker tag ${variable('HARNESS_DEVCONTAINER_IMAGE')} ${image}; date +%s >${finished}; fi`,
+      '  exit 0',
+      'fi',
+      'exec docker "$@"',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      await connectedToContainer(name, 600_000);
+      // The pull ran on past 60 s: its program wrote both the time it was slowed from and the time it was let go.
+      deepStrictEqual(
+        {
+          slowedFor: secondsIn(finished) - secondsIn(slowed) >= 65,
+          remoteName: (await windowState(name)).remoteName,
+          dialog: await dialogOf(name),
+        },
+        {slowedFor: true, remoteName: 'dev-container', dialog: undefined},
+      );
+    } finally {
+      await finish(name, folder);
+      try {
+        execFileSync('docker', ['rmi', '--force', image], {stdio: 'ignore'});
+      } catch {
+        // the image is gone already
+      }
+    }
+  });
 });
 
 /** The links the buttons of the engine dialogs open: the vendor's own pages (F-0201 BR-16), never a Microsoft short link. */
@@ -779,18 +884,37 @@ const LINKS = {
   licence:
     'https://www.docker.com/legal/docker-subscription-service-agreement/',
   permission: 'https://docs.docker.com/engine/install/linux-postinstall/',
+  compose: 'https://docs.docker.com/compose/install/',
 };
+
+/** What window `name` shows after a dialog was answered: a dialog still up, the remote it is on, and whether `folder` holds what `before` says. */
+async function standing(
+  name: string,
+  folder: string,
+  before: unknown,
+): Promise<{dialog: unknown; remoteName: unknown; untouched: boolean}> {
+  return {
+    dialog: await dialogOf(name),
+    remoteName: (await windowState(name)).remoteName,
+    untouched:
+      JSON.stringify(await dockerHolds(folder)) === JSON.stringify(before),
+  };
+}
 
 /**
  * Triggers Reopen in Container in window `name`, answers the dialog it shows with `button`, and answers core's question
  * about opening another site with Open when the button opens a page; gives the addresses the recording browser was
- * given since.
+ * given since, and puts the dialog it read in `read`.
  */
-async function pressed(name: string, button: string): Promise<string[]> {
+async function pressed(
+  name: string,
+  button: string,
+  read: DialogFacts[] = [],
+): Promise<string[]> {
   const before = openedUrls().length;
   const running = inWindow(name, 'remote-containers.reopenInContainer');
   running.catch(() => undefined);
-  await dialogFacts(name);
+  read.push(await dialogFacts(name));
   await answerDialog(name, button);
   if (button !== 'Cancel') {
     await waitForDialog(name, 30_000);
@@ -955,6 +1079,55 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
             JSON.stringify(before),
         },
         {shown: [expected, expected], remoteName: null, untouched: true},
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-6 (c143-dialogs-documentation): the no-Compose dialog is the modal S134 with S079 naming /nowhere/dc, buttons Cancel and Documentation with Documentation primary; Documentation opens the vendor’s own Compose page, never a Microsoft short link, and Cancel closes the dialog; the window stays local and nothing is created', async function () {
+    needsScripts(this);
+    installBrowser();
+    await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
+    await setUserSetting('dev.containers.dockerComposePath', '/nowhere/dc');
+    const folder = composeFolder({
+      name: 'c143-documentation',
+      place: 'devcontainer',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const before = await dockerHolds(folder);
+      const read: DialogFacts[] = [];
+      const pages = await pressed(name, 'Documentation', read);
+      const afterDocumentation = await standing(name, folder, before);
+      read.push(await triggered(name, 'Cancel'));
+      const afterCancel = await standing(name, folder, before);
+      const expected: DialogFacts = {
+        message: 'Docker Compose required',
+        details: "Command not found: '/nowhere/dc'.",
+        buttons: coreButtons(['Cancel', 'Documentation']),
+        primary: 'Documentation',
+        kind: 'error',
+      };
+      deepStrictEqual(
+        {
+          read,
+          pages,
+          microsoft: pages.some(url => /go\.microsoft|aka\.ms/i.test(url)),
+          afterDocumentation,
+          afterCancel,
+        },
+        {
+          read: [expected, expected],
+          pages: [LINKS.compose],
+          microsoft: false,
+          afterDocumentation: {
+            dialog: undefined,
+            remoteName: null,
+            untouched: true,
+          },
+          afterCancel: {dialog: undefined, remoteName: null, untouched: true},
+        },
       );
     } finally {
       await finish(name, folder);

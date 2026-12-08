@@ -32,9 +32,15 @@ import {
   waitForQuickPick,
   welcomeText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  containerLabel,
+  coreButtons,
+  engineSuffix,
+  recordedFolderOf,
+} from '../windows/platform-forms.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
 import {
@@ -209,7 +215,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     const name = await openFolderWindow(folder);
     await reopenInContainer(name);
     const state = await windowState(name);
-    const title = await windowTitle(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
     const indicator = await statusItem(name, 'status.host');
     await new Promise(resolve => setTimeout(resolve, 10_000));
     const centre = await notificationCentre(name);
@@ -256,16 +262,16 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         otherEnabled: false,
         remoteName: 'dev-container',
         folders: [true],
-        title: '[gate-image [Dev Container: Gate One]]',
+        title: `[gate-image [Dev Container: Gate One${engineSuffix()}]]`,
         indicator: {
-          text: 'Dev Container: Gate One',
-          ariaLabel: 'remote  Dev Container: Gate One',
-          hover: 'Editing on Dev Container: Gate One',
+          text: containerLabel('Gate One'),
+          ariaLabel: `remote  ${containerLabel('Gate One')}`,
+          hover: `Editing on Dev Container: Gate One${engineSuffix()}`,
         },
         centre: [],
         containerCount: 1,
         probe: 'x',
-        labels: `${folder}|${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+        labels: `${recordedFolderOf(folder)}|${path.join(recordedFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
         reopenRegistered: true,
       },
     );
@@ -286,7 +292,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     try {
       await reopenStarted(name);
       const dialog = await waitForDialogReading(name, 300_000);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const indicator = (await statusItem(name, 'status.host')).text;
       const containers = await devContainersOf(folder);
       await answerDialog(name, 'More Actions...');

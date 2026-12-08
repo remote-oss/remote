@@ -457,6 +457,31 @@ describe('the template catalogue (card containers-77)', () => {
     });
   });
 
+  it('F-0801 AC-35 (recovery): a download that rejects and then one that resolves, through the same ports, give a failure and then the catalogue, from two downloads, each with its own timer started and stopped', async () => {
+    const answers = [
+      () => Promise.reject(new Error('fetch failed')),
+      () => Promise.resolve(INDEX),
+    ];
+    let downloads = 0;
+    const {ports, timers, stopped} = portsOf(() => {
+      const answer = answers[downloads] ?? answers[1];
+      downloads += 1;
+      return (answer ?? (() => Promise.resolve(INDEX)))();
+    });
+    const first = await fetchCatalogue(ports, NEVER);
+    const second = await fetchCatalogue(ports, NEVER);
+    deepStrictEqual(
+      [first, second.kind, downloads, timers, stopped],
+      [
+        {kind: 'failed', cause: 'fetch failed'},
+        'catalogue',
+        2,
+        [DOWNLOAD_MILLISECONDS, DOWNLOAD_MILLISECONDS],
+        [DOWNLOAD_MILLISECONDS, DOWNLOAD_MILLISECONDS],
+      ],
+    );
+  });
+
   it('F-0801 7.E10: a download that takes 30 s is ended and fails as timed out', async () => {
     const harness = portsOf(
       (url, cancellation) =>

@@ -20,12 +20,13 @@ async function ambientContextOf(
   dependencies: PreflightDependencies,
   base: string | undefined,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<
   | {kind: 'unreadable'}
   | {kind: 'noContexts'}
   | {kind: 'context'; name: string; endpoint: string | undefined}
 > {
-  const state = await contextState(dependencies, base, cancellation);
+  const state = await contextState(dependencies, base, cancellation, started);
   if (state.kind !== 'context') {
     return state;
   }
@@ -37,6 +38,7 @@ async function ambientContextOf(
       base,
       state.name,
       cancellation,
+      started,
     ),
   };
 }
@@ -80,13 +82,14 @@ export async function effectiveEngineKey(
 /**
  * The address the Docker CLI talks to: the `DOCKER_HOST` of the engine environment, else the endpoint of the
  * `DOCKER_CONTEXT`, else that of the current context; undefined when none can be read. `docker context inspect` reads the
- * local context store and reaches no engine.
+ * local context store and reaches no engine. `started` is called once a Docker run it makes has started.
  */
 export async function endpointInEffect(
   sources: EngineSources,
   dependencies: PreflightDependencies,
   base: string | undefined,
   cancellation: AbortSignal,
+  started?: () => void,
 ): Promise<string | undefined> {
   const environment = engineEnvironment(sources);
   if (environment.DOCKER_HOST !== undefined) {
@@ -98,8 +101,14 @@ export async function endpointInEffect(
       base,
       environment.DOCKER_CONTEXT,
       cancellation,
+      started,
     );
   }
-  const ambient = await ambientContextOf(dependencies, base, cancellation);
+  const ambient = await ambientContextOf(
+    dependencies,
+    base,
+    cancellation,
+    started,
+  );
   return ambient.kind === 'context' ? ambient.endpoint : undefined;
 }

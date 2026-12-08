@@ -30,6 +30,7 @@
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
+import {NIGHTLY_JOBS} from './nightly-jobs.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 import {
   type ExpressionContext,
@@ -76,21 +77,6 @@ export function ciGateProblems(text: string): string[] {
   }
   return problems;
 }
-
-/** The jobs of the nightly run: each runs on the schedule, and no condition of theirs reads a repository variable. */
-export const NIGHTLY_JOBS = [
-  'vscodium-plan',
-  'acceptance-vscodium',
-  'acceptance-vscodium-containers',
-  'acceptance-vscodium-cli',
-  'acceptance-server-cli',
-  'acceptance-genuine',
-  'acceptance-slice-1',
-  'acceptance-server',
-  'acceptance-containers-cli',
-  'acceptance-host-variants',
-  'acceptance-real-server',
-];
 
 /**
  * What is wrong with the nightly run of the workflow text: a job missing, a condition that reads a variable, or a job
