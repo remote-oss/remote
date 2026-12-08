@@ -14,6 +14,7 @@ import {
   processRuns,
   recordedWindowNames,
   recordWindowName,
+  releaseWindowName,
   windowNameOf,
 } from './window-name.ts';
 import {readSelection} from './terminal-selection.ts';
@@ -858,7 +859,11 @@ export function activate(context: vscode.ExtensionContext): void {
   });
 }
 
-/** Reports the window's deactivation once, from whatever path of the host's end reaches it first. */
+/**
+ * Reports the window's deactivation once, from whatever path of the host's end reaches it first, and releases the name
+ * its pid file holds, so that the window that reloads into the same folder gets the name back while this process is
+ * still ending (card #4624).
+ */
 function reportDeactivated(): void {
   const agentFolder = agentFolderOf();
   if (
@@ -870,6 +875,11 @@ function reportDeactivated(): void {
   }
   deactivatedReported = true;
   report(agentFolder, windowName, {event: 'deactivated'});
+  if (!releaseWindowName(path.join(agentFolder, 'pids'), process.pid)) {
+    process.stderr.write(
+      `window ${windowName}: its pid file could not be removed; its name stays held while the process runs\n`,
+    );
+  }
 }
 
 /** Reports the window's deactivation when the extension host asks the extension to. */
