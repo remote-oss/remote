@@ -17,7 +17,6 @@ import {forwardByHand} from '../windows/forward-support.ts';
 import {openWindowNames} from '../windows/harness.ts';
 import {
   answerDialog,
-  dialogOf,
   editorTabs,
   portRowAction,
   portsRows,
@@ -29,10 +28,13 @@ import {
   freePort,
   listenInTerminal,
   localPortOf,
+  NO_PROMPTS,
   occupy,
   portsOf,
+  promptsSince,
   rowsWhen,
   showPorts,
+  watchPrompts,
 } from './ports-support.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
@@ -67,10 +69,11 @@ describe('the port attributes of an attach file act as the configuration’s (ca
       window: string;
       containerId: string;
     }) => Promise<Result>,
+    opened?: (window: string) => Promise<void>,
   ): Promise<Result> {
     const open = openWindowNames();
     try {
-      return await body(await attachedWithFile(NAME, GROUP, [], file));
+      return await body(await attachedWithFile(NAME, GROUP, [], file, opened));
     } finally {
       await closedWindowsBut(open);
       await removeGroup(GROUP);
@@ -100,7 +103,8 @@ describe('the port attributes of an attach file act as the configuration’s (ca
           shown.some(each => each.runningProcess !== ''),
         );
         await new Promise(resolve => setTimeout(resolve, 3000));
-        const rows = await rowsWhen(window, () => true);
+        await showPorts(window);
+        const rows = await rowsWhen(window, shown => shown.length > 0);
         deepStrictEqual(
           [
             attributes,
@@ -216,6 +220,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
       // The host binds every port here, so the condition cannot be made.
       this.skip();
     }
+    let mark = 0;
     await attached(
       {
         forwardPorts: [81],
@@ -236,17 +241,21 @@ describe('the port attributes of an attach file act as the configuration’s (ca
             attributes,
             (await localPortOf(window, 81)) >= unprivileged,
             (await localPortOf(window, 82)) >= unprivileged,
-            await dialogOf(window),
+            await promptsSince(window, mark),
             (await portsRows(window)).map(shown => shown.origin).sort(),
           ],
           [
             [{'81': {elevateIfNeeded: true}}, {elevateIfNeeded: true}],
             true,
             true,
-            undefined,
+            // The one quick input is the Forward a Port box that the manual forward itself opens.
+            {...NO_PROMPTS, quickInputs: ['']},
             ['Dev Containers', 'User Forwarded'],
           ],
         );
+      },
+      async window => {
+        mark = await watchPrompts(window);
       },
     );
   });

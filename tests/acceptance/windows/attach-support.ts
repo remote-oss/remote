@@ -179,8 +179,9 @@ export function attachFileOf(name: string): string {
 export function attachedWindow(
   name: string,
   known: readonly string[] = openWindowNames(),
+  opened?: (window: string) => Promise<void>,
 ): Promise<string> {
-  return attachedAfter(() => pickedContainer(`/${name}`), known);
+  return attachedAfter(() => pickedContainer(`/${name}`), known, opened);
 }
 
 /**
@@ -241,23 +242,27 @@ async function missingWindowFacts(
   ].join('; ');
 }
 
-/** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
+/**
+ * Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. `opened`
+ * runs as the window appears, before its connect ends, for a record that has to cover the connect.
+ */
 export async function attachedAfter(
   attach: () => Promise<void>,
   before: readonly string[] = openWindowNames(),
+  opened?: (window: string) => Promise<void>,
 ): Promise<string> {
   const mark = containersLog().length;
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
   const openAtStart = openWindowNames();
-  function opened(): string[] {
+  function newWindows(): string[] {
     return newlyOpenWindows(openWindowNames(), before, openAtStart);
   }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () => Promise.resolve(opened().length > 0),
+      () => Promise.resolve(newWindows().length > 0),
       120_000,
     );
   } catch (caught) {
@@ -266,7 +271,8 @@ export async function attachedAfter(
       {cause: caught},
     );
   }
-  const [attached = ''] = opened();
+  const [attached = ''] = newWindows();
+  await opened?.(attached);
   await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is
@@ -347,6 +353,7 @@ export async function attachedWithFile(
   group: string,
   label: readonly unknown[],
   file: Readonly<Record<string, unknown>>,
+  opened?: (window: string) => Promise<void>,
 ): Promise<{window: string; containerId: string; imageFile: string}> {
   const containerId = await started(
     name,
@@ -362,7 +369,7 @@ export async function attachedWithFile(
   );
   mkdirSync(imageFolder(), {recursive: true});
   writeFileSync(imageFile, JSON.stringify(file));
-  const window = await attachedWindow(name);
+  const window = await attachedWindow(name, openWindowNames(), opened);
   return {window, containerId, imageFile};
 }
 
