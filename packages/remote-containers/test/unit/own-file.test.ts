@@ -10,7 +10,9 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {isOwnPlainFile, nodeOwnFile} from '../../src/connect/own-file.ts';
-import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
+
+/** Whether the client's file system keeps POSIX modes; Windows expresses access as access lists instead. */
+const KEEPS_MODES = process.platform !== 'win32';
 
 describe('a client file that is the user’s own to use (card #4140)', () => {
   let folder = '';

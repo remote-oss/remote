@@ -10,7 +10,9 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NODE_CACHE_FOLDER_FILES} from '../../src/connect/client-cache-folder.ts';
-import {KEEPS_MODES} from '../../../../tools/platform-scope.ts';
+
+/** Whether the client's file system keeps POSIX modes; Windows expresses access as access lists instead. */
+const KEEPS_MODES = process.platform !== 'win32';
 
 describe('the cache folder on files of this machine (card #4140)', () => {
   let folder = '';

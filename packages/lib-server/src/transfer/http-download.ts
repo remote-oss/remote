@@ -116,7 +116,10 @@ async function writeBody(
     }
   });
   try {
-    await pipeline(stream, createWriteStream(request.destination, {flags: 'wx', mode: 0o600}));
+    await pipeline(
+      stream,
+      createWriteStream(request.destination, {flags: 'wx', mode: 0o600}),
+    );
   } catch (caught) {
     if (state.ending === 'done') {
       throw caught;

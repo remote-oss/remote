@@ -15,6 +15,8 @@ import {
   mkdtempSync,
   utimesSync,
   readdirSync,
+  rmSync,
+  statSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
