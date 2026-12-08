@@ -4,6 +4,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -60,6 +61,26 @@ export function recordWindowName(
   writeFileSync(path.join(pidsFolder, String(processId)), name);
 }
 
+/**
+ * Releases the name a window's process recorded, when the window ends: the pid file is removed, so the window that
+ * reloads into the folder gets the name back whether or not the old process is gone yet. A file that is not there is
+ * no error, and a file that cannot be removed (Windows refuses one a reader holds open) is kept, which the caller
+ * hears as `false`: the window's end must not fail for it. A process that ends without releasing, a crash or a kill,
+ * leaves its file too, and `folderWindowName`'s check that the process runs stays the fallback.
+ */
+export function releaseWindowName(
+  pidsFolder: string,
+  processId: number,
+): boolean {
+  try {
+    rmSync(path.join(pidsFolder, String(processId)), {force: true});
+    return true;
+  } catch {
+    // The file stays, and the name is held for as long as the process runs.
+    return false;
+  }
+}
+
 /** The name each process of the launch's windows recorded, by process id, read from the pid files. */
 export function recordedWindowNames(pidsFolder: string): Map<number, string> {
   const holders = new Map<number, string>();
@@ -92,7 +113,8 @@ export function processRuns(processId: number): boolean {
 /**
  * The name of a window with a folder: `base` when no live window holds it, else the first of `base-2`, `base-3`, …
  * that none holds. A window holds a name while the process that recorded it runs, so a reload, which ends the old
- * process, gives the name back to the window that reloads. The record of `ownProcess` does not count.
+ * process, gives the name back to the window that reloads; a window releases its record when it ends, so the name is back
+ * before its process is gone. The record of `ownProcess` does not count.
  */
 export function folderWindowName(
   base: string,

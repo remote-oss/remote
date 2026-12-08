@@ -3,7 +3,13 @@ import type {Connected, DecodedTarget, Failed} from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
-import {inputOf, PAYLOAD, sceneOf} from './connector.fixture.ts';
+import {
+  inputOf,
+  leaveRebuildIntent,
+  PAYLOAD,
+  sceneOf,
+} from './connector.fixture.ts';
+import {handoffFolderOf} from './handoff-kinds.fixture.ts';
 
 /** What a connect's failure is, or `connected`. */
 function failedKind(result: Connected | Failed): string {
@@ -45,7 +51,12 @@ function sshScene(failure?: string, volumes = false) {
               return engine;
             },
             pathExists: () => Promise.resolve(hostFolders.exists),
-            cliFor: () => bridge,
+            cliFor: environment => {
+              routeCalls.push(
+                `cliFor ${String(environment.REMOTE_OSS_INSPECT_VOLUME)}`,
+              );
+              return bridge;
+            },
             volumeBridgeFor: (environment, volume) => {
               routeCalls.push(
                 `volumeBridgeFor ${volume.configText} ${JSON.stringify(environment)}`,
@@ -62,6 +73,15 @@ function sshScene(failure?: string, volumes = false) {
                     ? Promise.reject(new Error('the exec server is closed'))
                     : Promise.resolve();
                 },
+              });
+            },
+            exploreStorage: () => {
+              routeCalls.push('exploreStorage');
+              return Promise.resolve({
+                storageFolder: '/home/dev/.local/state/remote-oss',
+                join: (...parts: string[]) => parts.join('/'),
+                exists: () => Promise.resolve(true),
+                write: () => Promise.resolve(),
               });
             },
             buildContext: sources => {
@@ -134,6 +154,44 @@ describe('the connector nested in an SSH window (card #3245)', () => {
     );
   });
 
+  it('F-1302 AC-4: a resolve of the nested window takes the rebuild intent left under its whole payload, and runs it over the SSH host’s engine, never this machine’s', async () => {
+    const key = `${PAYLOAD}@ssh-remote+devbox`;
+    const {scene, seen} = sshScene();
+    await leaveRebuildIntent(scene, key);
+    const result = await scene.connector.connect({
+      ...nestedInput({}),
+      rawHostString: key,
+    });
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        scene.prepared.map(request => request.rebuild),
+        scene.files.names(handoffFolderOf('rebuild-intent')),
+        seen.dockerPaths,
+        scene.engineFiles,
+      ],
+      [true, [{buildNoCache: true}], [], ['docker', 'sh'], []],
+    );
+  });
+
+  it('F-1302 AC-4: a host that refuses the route at the resolve of a rebuild is the one setup dialog, nothing is built and the intent is not left behind', async () => {
+    const key = `${PAYLOAD}@ssh-remote+devbox`;
+    const {scene} = sshScene('the host refused the spawn');
+    await leaveRebuildIntent(scene, key);
+    const result = await scene.connector.connect({
+      ...nestedInput({}),
+      rawHostString: key,
+    });
+    deepStrictEqual(
+      [
+        failedKind(result),
+        scene.prepared.length,
+        scene.files.names(handoffFolderOf('rebuild-intent')),
+      ],
+      ['containerSetupFailed', 0, []],
+    );
+  });
+
   it('F-1302 AC-23: a connect over the SSH host names the host in the window’s identity, and the same connect on this machine names none', async () => {
     const {scene, local} = await connectedOverSshAndLocally();
     deepStrictEqual(
@@ -187,6 +245,14 @@ const VOLUME_PAYLOAD = volumePayloadOf({
   folder: 'r',
   cloneInfo: {urlToClone: 'https://github.com/o/r'},
   inspectVolume: false,
+});
+
+const EXPLORED = volumePayloadOf({
+  kind: 'volume',
+  repositoryPath: '',
+  volumeName: 'data',
+  folder: 'volume',
+  inspectVolume: true,
 });
 
 /** A connect of the clone nested in `outer`, handed `execServer`. */
@@ -263,25 +329,37 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
     );
   });
 
-  it('F-1302 AC-12: a clone that has no exec server, and an explored volume, are still the remote-engine failure', async () => {
+  it('F-1302 AC-12: a clone that has no exec server is still the remote-engine failure', async () => {
     const {scene} = sshScene(undefined, true);
-    const explored = volumePayloadOf({
-      kind: 'volume',
-      repositoryPath: '',
-      volumeName: 'data',
-      folder: 'volume',
-      inspectVolume: true,
+    const result = await scene.connector.connect({
+      ...inputOf(VOLUME_PAYLOAD),
+      target: {payload: VOLUME_PAYLOAD, outer: OUTER},
     });
-    const results = [
-      await scene.connector.connect({
-        ...inputOf(VOLUME_PAYLOAD),
-        target: {payload: VOLUME_PAYLOAD, outer: OUTER},
-      }),
-      await scene.connector.connect(volumeInput(explored)),
-    ];
+    deepStrictEqual(failedKind(result), 'remoteEngine');
+  });
+
+  it('F-0705 AC-26: an explored volume over the SSH host runs its definition from the host’s storage, on the host’s engine and CLI, and registers nothing with the local shutdown helper', async () => {
+    const {scene, seen, routeCalls} = sshScene(undefined, true);
+    const result = await scene.connector.connect(volumeInput(EXPLORED));
     deepStrictEqual(
-      results.map(result => failedKind(result)),
-      ['remoteEngine', 'remoteEngine'],
+      {
+        connected: 'connectionToken' in result,
+        dockerPaths: seen.dockerPaths,
+        routed: routeCalls,
+        local: [scene.volumeCalls, scene.cliEnvironments.length],
+        localEngine: scene.engineFiles,
+        shutdown: scene.shutdownSent.map(request => request.type),
+        prepared: scene.prepared.length,
+      },
+      {
+        connected: true,
+        dockerPaths: ['docker'],
+        routed: ['exploreStorage', 'cliFor data'],
+        local: [[], 0],
+        localEngine: [],
+        shutdown: [],
+        prepared: 1,
+      },
     );
   });
 

@@ -529,6 +529,7 @@
       "agent-setting.test.ts": 0,
       "agent-terminals.test.ts": 0.9,
       "bootstrap-mode.test.ts": 1.4,
+      "centre-read.test.ts": 0.2,
       "code-cli.test.ts": 0.5,
       "code-files.test.ts": 0.6,
       "connection-logs.test.ts": 0.4,

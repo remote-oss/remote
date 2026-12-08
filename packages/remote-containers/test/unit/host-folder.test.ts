@@ -1,9 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdtempSync, rmSync, statSync} from 'node:fs';
+import {chmodSync, mkdirSync, mkdtempSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {HostChannel} from 'lib-host';
-import {hostFolderMade} from '../../src/connect/host-folder.ts';
+import {
+  hostFolderMade,
+  hostStorageFolder,
+} from '../../src/connect/host-folder.ts';
 import {localHostChannel} from './local-host-channel.fixture.ts';
 
 const NEVER = new AbortController().signal;
@@ -72,6 +75,55 @@ describe('a folder made on the SSH host (card #4391)', () => {
     deepStrictEqual(
       message,
       'a folder was not made on the host: the script gave no path',
+    );
+  });
+
+  /** The channel of this machine whose home is `temporary` and which has no state folder set, or `state` as it. */
+  function homeChannel(state?: string): HostChannel {
+    return localHostChannel({
+      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      HOME: temporary,
+      ...(state === undefined ? {} : {XDG_STATE_HOME: state}),
+    });
+  }
+
+  it('F-0705 AC-26: the storage folder is the user’s own under the state folder, made once and for the user alone, under the home when no state folder is set', async () => {
+    const underHome = await hostStorageFolder(homeChannel(), NEVER);
+    const again = await hostStorageFolder(homeChannel(), NEVER);
+    const state = path.join(temporary, 'state');
+    const underState = await hostStorageFolder(homeChannel(state), NEVER);
+    deepStrictEqual(
+      [
+        underHome,
+        again,
+        underState,
+        statSync(underHome).mode & 0o777,
+        statSync(underState).mode & 0o777,
+      ],
+      [
+        path.join(temporary, '.local/state/remote-oss/remote-containers'),
+        path.join(temporary, '.local/state/remote-oss/remote-containers'),
+        path.join(state, 'remote-oss/remote-containers'),
+        0o700,
+        0o700,
+      ],
+    );
+  });
+
+  it('F-0705 AC-26: a storage folder that is not the user’s alone is refused', async () => {
+    const folder = path.join(
+      temporary,
+      '.local/state/remote-oss/remote-containers',
+    );
+    mkdirSync(folder, {recursive: true});
+    chmodSync(folder, 0o755);
+    const message = await hostStorageFolder(homeChannel(), NEVER).then(
+      () => 'made',
+      (error: unknown) => (error instanceof Error ? error.message : ''),
+    );
+    deepStrictEqual(
+      message,
+      'a folder was not made on the host: the script on the host ended with status 1',
     );
   });
 });

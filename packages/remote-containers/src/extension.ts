@@ -22,6 +22,7 @@ import * as vscode from 'vscode';
 import {
   decodeAuthority,
   familySetupPortsOf,
+  type DecodedTarget,
   type LastResolve,
   openRemote,
   PORTS_VIEW_KEY,
@@ -152,7 +153,11 @@ import {
   placeCliFiles,
   type PlaceRequest,
 } from './cli/placed-cli.ts';
-import {type SshConnectPorts, sshHostOf} from './connect/ssh-connect.ts';
+import {
+  type SshConnectPorts,
+  type SshHost,
+  sshHostOf,
+} from './connect/ssh-connect.ts';
 import {openHostRelay} from './connect/host-relay.ts';
 import {recentLabelPortsOf} from './connect/recent-editor.ts';
 import {
@@ -272,6 +277,7 @@ import {
   applicableConfigOf,
   attachConfigFilesOf,
 } from './attach/config-files.ts';
+import {nodeRunCopyPorts} from './attach/node-run-copy.ts';
 import {withRunCopy} from './attach/run-copy.ts';
 import {
   type AttachWarningPorts,
@@ -377,7 +383,7 @@ import {handOverChosen} from './open/reload.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
-import {reopenHandlersOf} from './open/reopen.ts';
+import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
 import type {HostRouteOutcome, ReopenPorts} from './open/reopen-ports.ts';
 import {
   type DetailsView,
@@ -1166,6 +1172,9 @@ export async function activate(
   let rowActions: RowActions | undefined;
   let cleanUp: CleanUpCommands | undefined;
   let volumeListing: EngineListing | undefined;
+  /** The volume listing over the engine a program names, for the engine of an SSH host. */
+  let volumeListingOver:
+    ((engineFor: (program: string) => EngineHost) => EngineListing) | undefined;
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
   let testConnection: (() => Promise<void>) | undefined;
@@ -1815,11 +1824,38 @@ export async function activate(
       });
       /** Explore a Volume in a Dev Container: the picker of the daemon's volumes, and the window of the one picked. */
       async function exploreVolume(): Promise<void> {
-        const engine = await windowPinnedEngine();
+        const remoteName = vscode.env.remoteName;
+        const routed =
+          remoteName === 'ssh-remote' || remoteName === 'tunnel'
+            ? await routedHost()
+            : undefined;
+        if (routed?.kind === 'refused') {
+          await vscode.window.showErrorMessage(
+            ...modalArguments(translate(HOST_TEMPLATES.refused), routed.reason),
+          );
+          return;
+        }
+        // The engine of a routed window is the host's: what this machine pins does not reach it.
+        const engine = routed === undefined ? await windowPinnedEngine() : {};
+        const preflight =
+          routed === undefined
+            ? served.preflight
+            : {
+                ...served.preflight,
+                engineFor: (file: string) =>
+                  withEnvironment(
+                    routed.host.engineFor(file),
+                    () => routed.environment,
+                  ),
+              };
+        const listing =
+          routed === undefined
+            ? volumeListing
+            : volumeListingOver?.(file => preflight.engineFor(file));
         await inspectVolume({
           engineReady: async () =>
             (await firstCheck(
-              served.preflight,
+              preflight,
               engineBaseOf({
                 folder: firstFolder(),
                 trusted: vscode.workspace.isTrusted,
@@ -1827,7 +1863,7 @@ export async function activate(
               new AbortController().signal,
             )) === 'proceed',
           volumes: () =>
-            volumeListing?.volumes() ??
+            listing?.volumes() ??
             Promise.reject(new Error('the engine is not ready')),
           pick: async rows => {
             const picked = await vscode.window.showQuickPick(
@@ -1838,6 +1874,7 @@ export async function activate(
           },
           createdAt: date => filled(translate, INSPECT_TEMPLATES.S419, [date]),
           engine: () => engine,
+          ...(routed === undefined ? {} : {outer: routed.authority}),
           reload: async address => {
             await vscode.commands.executeCommand(
               'vscode.openFolder',
@@ -2373,8 +2410,17 @@ export async function activate(
         readWorkspaceFile: workspaceFileReader(localFileSystem.readFile),
         serializedFile: file => serializedUriOf(vscode.Uri.file(file)),
       });
-      /** The ports of the host of this window, made from the editor's exec server for its remote authority. */
-      async function hostRoute(): Promise<HostRouteOutcome> {
+      /** The host of this window, made from the editor's exec server for its remote authority, or why it could not be. */
+      async function routedHost(): Promise<
+        | {kind: 'refused'; reason: string}
+        | {
+            kind: 'host';
+            host: SshHost;
+            outer: DecodedTarget;
+            authority: string;
+            environment: Record<string, string>;
+          }
+      > {
         const authority = vscode.env.remoteAuthority;
         const outer =
           authority === undefined ? undefined : decodeAuthority(authority);
@@ -2403,11 +2449,23 @@ export async function activate(
           return {kind: 'refused', reason: 'the extension is not ready'};
         }
         const host = await sshHosts.hostOf(server, outer);
-        if ('detail' in host) {
-          return {kind: 'refused', reason: host.detail};
+        return 'detail' in host
+          ? {kind: 'refused', reason: host.detail}
+          : {
+              kind: 'host',
+              host,
+              outer,
+              authority,
+              environment: sshHosts.engineSettings(),
+            };
+      }
+      /** The ports of the host of this window, made from the editor's exec server for its remote authority. */
+      async function hostRoute(): Promise<HostRouteOutcome> {
+        const found = await routedHost();
+        if (found.kind === 'refused') {
+          return found;
         }
-        const environment = sshHosts.engineSettings();
-        const remoteAuthority: string = authority;
+        const {host, outer, authority: remoteAuthority, environment} = found;
         function remoteUri(file: string): vscode.Uri {
           return vscode.Uri.from({
             scheme: 'vscode-remote',
@@ -3491,17 +3549,10 @@ export async function activate(
         readConfig: file => readFile(file, 'utf8').catch(() => undefined),
         withCopyOf: text => lifecycleRun =>
           withRunCopy(
-            {
-              folder: path.join(context.globalStorageUri.fsPath, 'attach-runs'),
-              makeFolder: async folder => {
-                await mkdir(folder, {recursive: true});
-              },
-              createFile: (file, content) =>
-                writeFile(file, content, {flag: 'wx'}),
-              removeFile: file => rm(file),
-              unique: randomUUID,
+            nodeRunCopyPorts(
+              path.join(context.globalStorageUri.fsPath, 'attach-runs'),
               logger,
-            },
+            ),
             text,
             lifecycleRun,
           ),
@@ -4427,6 +4478,18 @@ export async function activate(
           .written,
       cancellation: rowActionsStop.signal,
     });
+    volumeListingOver = engineFor =>
+      engineListingOf({
+        engine: () =>
+          engineFor(
+            executableOf(windowEngine.dockerPath(), undefined, process.platform)
+              .written,
+          ),
+        program: () =>
+          executableOf(windowEngine.dockerPath(), undefined, process.platform)
+            .written,
+        cancellation: rowActionsStop.signal,
+      });
     cleanUp = cleanUpCommandsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>

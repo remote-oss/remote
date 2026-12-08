@@ -774,7 +774,7 @@ describe('F-0503 server install (card containers-41)', function () {
     });
   });
 
-  it('F-0503 AC-43 (ruling-server-layout): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
+  it('F-0503 AC-43 (ruling-server-layout-part): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
     await removeTree();
     const downloads = path.join(variable('HARNESS_RUN_FOLDER'), 'c41-names');
     mkdirSync(downloads, {recursive: true});
@@ -937,7 +937,7 @@ describe('F-0503 server install (card containers-41)', function () {
     );
   });
 
-  it('F-0503 AC-10, AC-29 (s14): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
+  it('F-0503 AC-29 (s14): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
     const connected = await connect(folderOf('c41-alpine'));
     await new Promise(resolve => setTimeout(resolve, 3000));
     const platform = await platformName();
