@@ -15,6 +15,7 @@ import {
   windowNames,
   windowState,
 } from '../windows/harness.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -171,7 +172,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
         [dialog.details, dialog.buttons],
         [
           'Cannot attach to the container with name/id /c163-removed, it no longer exists.',
-          ['Close Remote', 'More Actions...', 'Choose Container'],
+          coreButtons(['Close Remote', 'More Actions...', 'Choose Container']),
         ],
       );
     } finally {
@@ -210,7 +211,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
         [dialog.details, dialog.buttons],
         [
           'An error occurred attaching to the container.',
-          ['Close Remote', 'More Actions...', 'Retry'],
+          coreButtons(['Close Remote', 'More Actions...', 'Retry']),
         ],
       );
     } finally {
