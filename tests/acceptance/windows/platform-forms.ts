@@ -296,6 +296,22 @@ export function folderUriOf(
     : `file://${folder}`;
 }
 
+/**
+ * A file's URI as the label `devcontainer.config_file` of a container records it: on Windows the editor's `Uri.toString()`,
+ * with a third slash, the drive letter in lower case and its colon written `%3A` (observed on the Windows job,
+ * `file:///c%3A/Users/…`), and on Linux and macOS the path after `file://`.
+ */
+export function configFileUriOf(
+  file: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `file:///${editorFolderOf(file)
+        .replaceAll('\\', '/')
+        .replace(/^([a-z]):/u, '$1%3A')}`
+    : `file://${file}`;
+}
+
 /** The rows the Details view adds under a bind mount on `platform`: the I/O performance hint where the Windows-side CLI runs the engine (F-0708), none elsewhere. */
 export function ioPerformanceRows(
   platform: string = process.platform,
