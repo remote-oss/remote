@@ -251,6 +251,9 @@
       "path": "tests/acceptance/containers-wsl"
     },
     {
+      "path": "tests/acceptance/containers-wsl-distro-only"
+    },
+    {
       "path": "tests/acceptance/containers-desktop"
     },
     {

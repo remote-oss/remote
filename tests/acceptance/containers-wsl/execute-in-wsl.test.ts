@@ -1,8 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {promisify} from 'node:util';
 import {
   closeWindow,
   devContainerFolder,
@@ -18,41 +16,19 @@ import {
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {missingDockerReading} from '../windows/dialog-reading.ts';
-
-const execFileAsync = promisify(execFile);
-
-/** The WSL distro that holds the engine: the one the platform workflow's Windows job runs Docker Engine in (`Ubuntu-24.04`). */
-const DISTRO = 'Ubuntu-24.04';
+import {
+  DISTRO,
+  distroContainersOf,
+  inDistro,
+  labelOf,
+} from '../windows/distro-engine.ts';
 
 /** The words of the notification that a workspace folder's drive is not shared with the engine (S356). */
 const S356 = 'The drive of the workspace folder is not shared';
 
-/**
- * The value of `devcontainer.local_folder` for a Windows folder: its path with a lower-case drive letter and the rest as
- * it is (F-0405).
- */
-function labelOf(folder: string): string {
-  return `${folder.slice(0, 1).toLowerCase()}${folder.slice(1)}`;
-}
-
 /** The distro's path of a Windows folder: `/mnt/` and its drive letter in lower case, then the rest with forward slashes. */
 function distroPathOf(windowsPath: string): string {
   return `/mnt/${windowsPath.slice(0, 1).toLowerCase()}/${windowsPath.slice(3).replaceAll('\\', '/')}`;
-}
-
-/**
- * Runs `docker` with the arguments inside the distro and gives what it printed, without its final newline. The program
- * is started directly, not through the distro's shell, which would take the backslashes of a Windows path for escapes.
- */
-async function inDistro(...dockerArguments: string[]): Promise<string> {
-  const {stdout} = await execFileAsync('wsl', [
-    '-d',
-    DISTRO,
-    '--exec',
-    'docker',
-    ...dockerArguments,
-  ]);
-  return stdout.trim();
 }
 
 /**
@@ -121,13 +97,7 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
         {
           message: dialog.message,
           details: dialog.details,
-          containers: await inDistro(
-            'ps',
-            '-a',
-            '-q',
-            '--filter',
-            `label=devcontainer.local_folder=${labelOf(folder)}`,
-          ),
+          containers: await distroContainersOf(folder),
         },
         {
           message: missingDockerReading(bogus).message,
