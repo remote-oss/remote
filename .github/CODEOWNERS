@@ -9,10 +9,11 @@ tools/package-extensions.ts @bot-athena @bot-proteus
 tools/check-workflow-tokens.ts @bot-athena @bot-proteus
 tools/repository.ts @bot-athena @bot-proteus
 # The modules the pre-release plan loads to judge the night (ADR-0017, decision 2; #4883): its outcomes, the known reds
-# and their check, and the reads of GitHub. check-workflow-tokens fails the plan when it loads a file none owns.
+# and their check, the reads of GitHub, and the jobs the nightly needs. check-workflow-tokens fails the plan when it loads a file none owns.
 tools/night-outcomes.ts @bot-athena @bot-proteus
 tools/known-reds.ts @bot-athena @bot-proteus
 tools/check-known-reds.ts @bot-athena @bot-proteus
 tools/github-read.ts @bot-athena @bot-proteus
+tools/nightly-jobs.ts @bot-athena @bot-proteus
 # The sample forks' sync (#3971): its tools, which hold the App's key, are reviewed as its workflow is.
 tools/sample-forks/** @bot-athena @bot-proteus

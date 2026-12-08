@@ -313,6 +313,35 @@ describe('prerelease-night: the night a pre-release is built from (ADR-0017, dec
       );
     });
 
+    it('refuses a skipped part the plan gave and a skipped job the nightly runs, and passes a job skipped by design', () => {
+      writeRecords(0, [recordOf('ssh-core'), recordOf('ssh-forward')]);
+      const planned = `${WORKFLOW}  vscodium-plan:\n    name: vscodium-plan\n`;
+      deepStrictEqual(
+        [
+          jobProblems(
+            nightJobs(jobOf(partJobName(PART), 'skipped')),
+            WORKFLOW,
+            readNightPlan(downloads),
+            downloads,
+          ),
+          jobProblems(
+            nightJobs(jobOf(partJobName(PART), 'success'), [
+              jobOf('vscodium-plan', 'skipped'),
+            ]),
+            planned,
+            readNightPlan(downloads),
+            downloads,
+          ),
+        ],
+        [
+          [
+            'acceptance (vscodium, ssh 1/1) was skipped, though the night needs it',
+          ],
+          ['vscodium-plan was skipped, though the night needs it'],
+        ],
+      );
+    });
+
     it('refuses a red, cancelled, timed-out or unfinished job beyond the parts, and a part that failed in another step or with no red row', () => {
       writeRecords(0, [recordOf('ssh-core'), recordOf('ssh-forward')]);
       deepStrictEqual(

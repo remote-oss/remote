@@ -6,8 +6,10 @@
  * this repository's own scheduled run of ci.yml on main, finished, in its first attempt (a rerun's green doesn't count),
  * and the newest such run. Its jobs are judged one by one, never by `ci-gate`, which fails on any red, a known one too:
  *
- * - A job that succeeded passes, and so does a job its own condition skipped; a job it needs that failed or was
- *   cancelled refuses on its own. Any other end refuses: a failure, a cancellation, a timeout.
+ * - A job that succeeded passes, and so does a skipped job the night doesn't need: its own condition skips it on the
+ *   schedule, or a job it needs failed and refuses on its own. The night needs each job the nightly runs
+ *   (tools/nightly-jobs.ts) and each part its plan gave, so a skip of one refuses; a part job whose plan gave it no part
+ *   is skipped by design. Any job refuses at any other end: a failure, a cancellation, a timeout.
  * - A job of ci.yml that isn't in the run refuses (a job GitHub didn't create, as on #3552).
  * - A part of the VSCodium parts (`acceptance (vscodium, <part>)`) may fail in its launches step alone, and only with a
  *   red row in its own records. Its reds are then judged by the list.
@@ -31,6 +33,7 @@ import {
   type Red,
   redsOf,
 } from './night-outcomes.ts';
+import {NIGHTLY_JOBS} from './nightly-jobs.ts';
 
 /** The nightly's workflow, as a run names it. */
 const NIGHT_WORKFLOW = '.github/workflows/ci.yml';
@@ -261,8 +264,20 @@ export function jobProblems(
       );
     });
   }
+  const keyed = jobNamesOf(workflow);
   for (const eachJob of jobs) {
     const outcomes = parts.get(eachJob.name);
+    const jobKey = String(
+      keyed.find(({names}) => names.test(eachJob.name))?.jobKey,
+    );
+    const needed =
+      outcomes !== undefined ||
+      (NIGHTLY_JOBS.includes(jobKey) &&
+        !PART_JOBS.some(partJob => partJob === jobKey));
+    if (eachJob.conclusion === 'skipped' && needed) {
+      problems.push(`${eachJob.name} was skipped, though the night needs it`);
+      continue;
+    }
     if (
       eachJob.name === SUM_JOB ||
       eachJob.conclusion === 'success' ||
@@ -290,7 +305,7 @@ export function jobProblems(
     }
   }
   const names = jobs.map(eachJob => eachJob.name);
-  for (const {jobKey, names: pattern} of jobNamesOf(workflow)) {
+  for (const {jobKey, names: pattern} of keyed) {
     if (!names.some(name => pattern.test(name))) {
       problems.push(`ci.yml's job ${jobKey} isn't in the run`);
     }
