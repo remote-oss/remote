@@ -104,7 +104,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
     }
   });
 
-  it('F-0101 AC-4 (extension-card-part): in an empty window, a plain folder and a configuration folder the Extensions card of Dev Containers shows its own name, publisher and description, no Microsoft icon, and an activation time', async () => {
+  it('F-0101 AC-4 (extension-card): in an empty window, a plain folder and a configuration folder the Extensions card of Dev Containers shows its own name, publisher and description, its own icon and not the Microsoft one, and an activation time', async () => {
     const windows = [
       'local',
       await openFolderWindow(plainFolder()),
@@ -130,6 +130,9 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
           publisher: card.publisher,
           description: card.description,
           microsoftIcon: /microsoft|ms-vscode/i.test(card.iconSource),
+          ownIcon: /\/remote-oss\.remote-containers-[^/]+\/icon\.png$/.test(
+            card.iconSource,
+          ),
           badge: /^\d+\s*ms$/.test(card.badge ?? ''),
         });
       }
@@ -145,6 +148,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
         publisher: 'remote-oss',
         description: defaultString('description'),
         microsoftIcon: false,
+        ownIcon: true,
         badge: true,
       })),
     );
