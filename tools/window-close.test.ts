@@ -1,5 +1,6 @@
 import {deepStrictEqual, strictEqual, rejects} from 'node:assert';
 import {spawn, type ChildProcess} from 'node:child_process';
+import {once} from 'node:events';
 import {createRequire} from 'node:module';
 import {
   mkdirSync,
@@ -220,9 +221,10 @@ describe('closeWindow (card tooling-84, #1505)', () => {
   it('a window that closes once its dialog is dismissed is closed by the second close', async () => {
     const outcome = await harness.closeContained(
       NAME,
-      () => {
+      async () => {
+        const ended = once(extensionHost, 'exit');
         extensionHost.kill('SIGKILL');
-        return Promise.resolve();
+        await ended;
       },
       1_000,
     );

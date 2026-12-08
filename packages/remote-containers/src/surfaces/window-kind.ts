@@ -6,11 +6,14 @@
 import {volumeTargetOf} from '../volumes/volume-payload.ts';
 import type {WindowKind} from './failure-dialog.ts';
 
-/** The kind of the window whose authority has `payload`: a plain one unless the payload names a volume. */
+/**
+ * The kind of the window whose authority has `payload`: a plain one unless the payload names a volume, and a volume's
+ * recovery window is the kind of the clone it recovers.
+ */
 export function windowKindOfPayload(payload: string): WindowKind {
   const volume = volumeTargetOf(payload);
   if (volume === undefined) {
     return 'plain';
   }
-  return volume.inspectVolume ? 'explore' : 'clone';
+  return volume.inspectVolume && volume.recovery !== true ? 'explore' : 'clone';
 }

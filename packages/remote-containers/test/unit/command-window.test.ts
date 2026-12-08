@@ -167,4 +167,13 @@ describe('the windows the shipped manifest offers each command in', () => {
       ],
     );
   });
+
+  it("F-0808 AC-11 (try-sample-windows): the shipped manifest's clause for Try a Dev Container Sample admits a local, an SSH, a tunnel and a WSL window, and no dev container or attached-container window", () => {
+    deepStrictEqual(
+      WINDOWS.map(name =>
+        admitsWindow(SHIPPED_MANIFEST, 'remote-containers.trySample', name),
+      ),
+      [true, true, true, true, false, false],
+    );
+  });
 });
