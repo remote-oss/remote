@@ -1030,7 +1030,7 @@ function outcomeIn(
       .replace(/\d{8}T\d{6}Z-aaaaaaaa/gu, '<run>')
       .replace(/aaaaaaaa-\d{8}T\d{6}Z/gu, 'aaaaaaaa-<time>')
       .replace(
-        /(<(?:repository|runs|home)>)([\w./\\-]*)/gu,
+        /(<(?:repository|runs|home)>)([\w./\\<>-]*)/gu,
         (whole: string, placeholder: string, rest: string) =>
           `${placeholder}${rest.replaceAll('\\', '/')}`,
       );
