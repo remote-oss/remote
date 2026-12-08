@@ -218,6 +218,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-agent-dead',
   'containers-volume',
   'containers-first-clone',
+  'containers-first-pr',
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
@@ -768,6 +769,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-first-pr',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-volume-trust',
           ['remote-oss.remote-containers'],
           true,
@@ -1022,6 +1029,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-first-clone',
+          'containers-volume',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-first-pr',
           'containers-volume',
           shared,
           undefined,
@@ -1796,6 +1810,34 @@ describe('the launches of the VSCodium run', () => {
         ),
       ],
       [['containers-a', 'containers-b'], [], true],
+    );
+  });
+
+  it('#4356, #5004: the rows that assert a profile that never gave the clone warning each stand alone in a launch of their own, and no other launch lists their files', () => {
+    function filesOf(label: string): readonly string[] | undefined {
+      const launch = launches.find(each => each.label === label);
+      return launch?.kind === 'plain' ? launch.files : undefined;
+    }
+    function listing(file: string): string[] {
+      return launches
+        .filter(
+          launch => launch.kind === 'plain' && launch.files?.includes(file),
+        )
+        .map(launch => launch.label);
+    }
+    deepStrictEqual(
+      [
+        filesOf('containers-first-clone'),
+        filesOf('containers-first-pr'),
+        listing('clone-warning.test.ts'),
+        listing('clone-pull-request-warning.test.ts'),
+      ],
+      [
+        ['clone-warning.test.ts'],
+        ['clone-pull-request-warning.test.ts'],
+        ['containers-first-clone'],
+        ['containers-first-pr'],
+      ],
     );
   });
 

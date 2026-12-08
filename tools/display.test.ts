@@ -15,6 +15,7 @@ import {
 import {
   chooseQuickPickRow,
   focusWindow,
+  harnessFocusReads,
   type FocusReads,
 } from '../tests/acceptance/windows/renderer.ts';
 
@@ -263,5 +264,26 @@ describe('the display and renderer driver rows (card #3010)', () => {
       ],
       [true, true, true],
     );
+  });
+});
+
+describe('the harness focus reads of the renderer (card #4915)', () => {
+  it("card #4915: the focus wait's activation reads the display through the key driver on Linux only, and on Windows and macOS is inert with no driver call", async () => {
+    const calls: string[][] = [];
+    function driver(...words: string[]): Promise<string> {
+      calls.push(words);
+      return Promise.resolve('');
+    }
+    const inert = {windowId: undefined, confirmed: false, candidates: []};
+    const seen: unknown[] = [];
+    for (const platform of ['win32', 'darwin']) {
+      seen.push([
+        await harnessFocusReads(platform, driver).activate('a window'),
+        calls.length,
+      ]);
+    }
+    await harnessFocusReads('linux', driver).activate('a window');
+    seen.push(calls.map(words => words[0]));
+    deepStrictEqual(seen, [[inert, 0], [inert, 0], ['search']]);
   });
 });

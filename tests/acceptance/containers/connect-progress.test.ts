@@ -51,6 +51,7 @@ import {
   preReloadNoticeSampled,
   checksMillisecondsOf,
 } from '../windows/platform-forms.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
 
@@ -486,7 +487,7 @@ describe('F-0408 the connect progress (card containers-53)', function () {
             ),
         },
         {
-          dialog: 'Docker version 17.12.0 or later required.',
+          dialog: missingDockerReading(bogus).message,
           strings: [],
         },
       );

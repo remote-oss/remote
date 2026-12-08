@@ -8,6 +8,7 @@ import {
   machineSettingOf,
   removeGroup,
 } from '../windows/attach-support.ts';
+import {forwardByHand} from '../windows/forward-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {openWindowNames, waitFor} from '../windows/harness.ts';
 import {
@@ -213,6 +214,36 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
           [false, false, true],
           false,
         ],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+    }
+  });
+  it('F-0602 AC-14 (c3829-no-forward-write-back): a port forwarded by hand and one forwarded automatically leave the image file as it was, with no forwardPorts', async () => {
+    const manual = await lowPort();
+    const automatic = await lowPort([manual]);
+    const open = openWindowNames();
+    try {
+      const {window, containerId, imageFile} = await attachedWithFile(
+        NAME,
+        'ports',
+        [],
+        {
+          remoteUser: 'root',
+        },
+      );
+      const before = readFileSync(imageFile, 'utf8');
+      await forwardByHand(window, manual);
+      await listenInTerminal(window, containerId, automatic);
+      const forwarded = await forwardedWhen(window, ports =>
+        [manual, automatic].every(port => ports.includes(String(port))),
+      );
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      const after = readFileSync(imageFile, 'utf8');
+      deepStrictEqual(
+        [forwarded.sort(), after.includes('forwardPorts'), after === before],
+        [[String(manual), String(automatic)].sort(), false, true],
       );
     } finally {
       await closedWindowsBut(open);
