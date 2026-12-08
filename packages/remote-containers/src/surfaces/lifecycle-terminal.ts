@@ -1,12 +1,16 @@
 /**
  * @fileoverview The "Configuring..." terminal and the progress entry of the lifecycle commands: what C7 hands the
  * presenter becomes terminal text, which opens on the first output and waits for a key once the run has ended, and
- * the progress entry shows from the background's first output. Each run has its own terminal and state.
+ * the progress entry shows from the background's first output. A `logOnly` run (an attached container's) shows the
+ * progress entry alone: its output opens no terminal and reveals nothing. Each run has its own terminal and state.
  */
 
 import type {StdinPresentation} from '../cli/cli-host.ts';
 import type {CliEvent} from '../cli/cli-lines.ts';
-import type {LifecyclePresenter} from '../lifecycle/container-lifecycle.ts';
+import type {
+  BackgroundDisplay,
+  LifecyclePresenter,
+} from '../lifecycle/container-lifecycle.ts';
 import {lifecycleTextOf} from '../lifecycle/lifecycle-text.ts';
 import type {Translate} from './engine-dialogs.ts';
 
@@ -63,6 +67,8 @@ interface Run {
   waiting: string[];
   closedByUser: boolean;
   background: boolean;
+  /** Where the background run's output shows; a `logOnly` run opens no terminal. */
+  display: BackgroundDisplay;
   hideProgress: (() => void) | undefined;
   finished: boolean;
   /** The writer for the run's CLI stdin, when the run has one; a key typed in the run's terminal goes to it. */
@@ -83,6 +89,7 @@ function newRun(): Run {
     waiting: [],
     closedByUser: false,
     background: false,
+    display: 'terminal',
     hideProgress: undefined,
     finished: false,
     stdin: undefined,
@@ -200,10 +207,10 @@ export function lifecyclePresenterOf(
     if (own.background && own.hideProgress === undefined) {
       own.hideProgress = progress.show(translate(LIFECYCLE_TEMPLATES.S085));
     }
-    const text = lifecycleTextOf(event, runStart);
-    if (own.closedByUser) {
+    if (own.closedByUser || own.display === 'logOnly') {
       return;
     }
+    const text = lifecycleTextOf(event, runStart);
     if (
       own.open === undefined &&
       event.type !== 'raw' &&
@@ -217,8 +224,10 @@ export function lifecyclePresenterOf(
 
   return {
     output,
-    backgroundStarted: () => {
-      current().background = true;
+    backgroundStarted: display => {
+      const own = current();
+      own.background = true;
+      own.display = display;
     },
     ended: () => {
       const own = current();

@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {describeHostScriptRuns} from '../platform-scope.ts';
 import {forkReadme} from './readme.ts';
 import {type Call, recordingFetch, STAND_IN_API} from './recording-fetch.ts';
 import {
@@ -464,21 +465,6 @@ describe('sample-forks sync: a fork (#3971)', () => {
     });
   }
 
-  it("calls no push when the fork is up to date and its README is the one made from upstream's", async () => {
-    goSample();
-    const before = server.head(server.repository('remote-oss', 'go'));
-    const outcome = await withStandInGit(refusing('push'), () =>
-      syncFork(contextFor([200, {merge_type: 'none'}]), 'go'),
-    );
-    deepStrictEqual(
-      {outcome, head: server.head(server.repository('remote-oss', 'go'))},
-      {
-        outcome: {fork: 'vscode-remote-try-go', upstream: 'none', pushed: []},
-        head: before,
-      },
-    );
-  });
-
   it("after a clean merge that brought an editor line and a documentation link, sets the README made from upstream's in that run, CRLF kept", async () => {
     goSample();
     const changed = `${UPSTREAM_README}[Open](vscode://ms-vscode-remote.remote-ssh/x)\r\nSee https://aka.ms/vscode-remote/ssh\r\n`;
@@ -678,90 +664,113 @@ describe('sample-forks sync: a fork (#3971)', () => {
     );
   });
 
-  it('pushes plainly: a push that would drop a commit the fork gained during the sync is a failure, and the commit stays', async () => {
-    goSample();
-    const fork = server.repository('remote-oss', 'go');
-    const before = server.head(fork);
-    const gained = server.commit(fork, {'hello.go': 'package gained\n'});
-    fixtureGit(server.folder, [
-      '--git-dir',
-      fork,
-      'update-ref',
-      'refs/heads/gained',
-      gained,
-    ]);
-    fixtureGit(server.folder, [
-      '--git-dir',
-      fork,
-      'update-ref',
-      'refs/heads/main',
-      before,
-    ]);
-    server.commit(server.repository('microsoft', 'go'), {
-      'README.md': `${UPSTREAM_README}More.\r\n`,
-    });
-    const outcome = await withStandInGit(
-      `if [ "$1" = push ]; then '${MACHINE_GIT}' --git-dir '${fork}' update-ref refs/heads/main refs/heads/gained; fi`,
-      () => syncFork(contextFor([409, {}]), 'go'),
-    );
-    deepStrictEqual(
-      {
-        step: outcome.failure?.step,
-        rejected: outcome.failure?.detail.includes('[rejected]'),
-        pushed: outcome.pushed,
-        head: server.head(fork),
-      },
-      {step: 'push', rejected: true, pushed: [], head: gained},
-    );
-  });
-
-  it('reports a commit git refuses, of the merge or of the README, as a failure', async () => {
-    goSample();
-    server.commit(server.repository('microsoft', 'go'), {
-      'README.md': UPSTREAM_README.replace(
-        '# Try Out Development Containers: Go',
-        '# Go',
-      ),
-    });
-    server.sample('rust', {'README.md': UPSTREAM_README});
-    server.commit(server.repository('microsoft', 'rust'), {
-      'README.md': `${UPSTREAM_README}See https://aka.ms/vscode-remote/ssh\r\n`,
-    });
-    server.mergeUpstream('rust');
-    const failures = await withStandInGit(refusing('commit'), async () => [
-      (await syncFork(contextFor([409, {}]), 'go')).failure,
-      (await syncFork(contextFor([200, {merge_type: 'merge'}]), 'rust'))
-        .failure,
-    ]);
-    deepStrictEqual(failures, [
-      {step: 'commit the merge', detail: 'fatal: the stand-in refuses commit'},
-      {step: 'commit the README', detail: 'fatal: the stand-in refuses commit'},
-    ]);
-  });
-
-  it("runs git in the environment it builds, so that the App's id and key in the step's own environment never reach it", async () => {
-    goSample();
-    const record = path.join(server.folder, 'git-environment');
-    process.env.SAMPLE_SYNC_APP_ID = APP_ID;
-    process.env.SAMPLE_SYNC_PRIVATE_KEY = PRIVATE_KEY;
-    try {
-      await withStandInGit(`env >>'${record}'`, () =>
+  describeHostScriptRuns('with a stand-in git first on the path', () => {
+    it("calls no push when the fork is up to date and its README is the one made from upstream's", async () => {
+      goSample();
+      const before = server.head(server.repository('remote-oss', 'go'));
+      const outcome = await withStandInGit(refusing('push'), () =>
         syncFork(contextFor([200, {merge_type: 'none'}]), 'go'),
       );
-    } finally {
-      delete process.env.SAMPLE_SYNC_APP_ID;
-      delete process.env.SAMPLE_SYNC_PRIVATE_KEY;
-    }
-    const recorded = readFileSync(record, 'utf8');
-    deepStrictEqual(
-      {
-        built: recorded.includes('GIT_CONFIG_NOSYSTEM=1\n'),
-        appId: recorded.includes('SAMPLE_SYNC_APP_ID'),
-        privateKey: recorded.includes('SAMPLE_SYNC_PRIVATE_KEY'),
-        keyLine: recorded.includes(PRIVATE_KEY.split('\n')[3] ?? ''),
-      },
-      {built: true, appId: false, privateKey: false, keyLine: false},
-    );
+      deepStrictEqual(
+        {outcome, head: server.head(server.repository('remote-oss', 'go'))},
+        {
+          outcome: {fork: 'vscode-remote-try-go', upstream: 'none', pushed: []},
+          head: before,
+        },
+      );
+    });
+
+    it('pushes plainly: a push that would drop a commit the fork gained during the sync is a failure, and the commit stays', async () => {
+      goSample();
+      const fork = server.repository('remote-oss', 'go');
+      const before = server.head(fork);
+      const gained = server.commit(fork, {'hello.go': 'package gained\n'});
+      fixtureGit(server.folder, [
+        '--git-dir',
+        fork,
+        'update-ref',
+        'refs/heads/gained',
+        gained,
+      ]);
+      fixtureGit(server.folder, [
+        '--git-dir',
+        fork,
+        'update-ref',
+        'refs/heads/main',
+        before,
+      ]);
+      server.commit(server.repository('microsoft', 'go'), {
+        'README.md': `${UPSTREAM_README}More.\r\n`,
+      });
+      const outcome = await withStandInGit(
+        `if [ "$1" = push ]; then '${MACHINE_GIT}' --git-dir '${fork}' update-ref refs/heads/main refs/heads/gained; fi`,
+        () => syncFork(contextFor([409, {}]), 'go'),
+      );
+      deepStrictEqual(
+        {
+          step: outcome.failure?.step,
+          rejected: outcome.failure?.detail.includes('[rejected]'),
+          pushed: outcome.pushed,
+          head: server.head(fork),
+        },
+        {step: 'push', rejected: true, pushed: [], head: gained},
+      );
+    });
+
+    it('reports a commit git refuses, of the merge or of the README, as a failure', async () => {
+      goSample();
+      server.commit(server.repository('microsoft', 'go'), {
+        'README.md': UPSTREAM_README.replace(
+          '# Try Out Development Containers: Go',
+          '# Go',
+        ),
+      });
+      server.sample('rust', {'README.md': UPSTREAM_README});
+      server.commit(server.repository('microsoft', 'rust'), {
+        'README.md': `${UPSTREAM_README}See https://aka.ms/vscode-remote/ssh\r\n`,
+      });
+      server.mergeUpstream('rust');
+      const failures = await withStandInGit(refusing('commit'), async () => [
+        (await syncFork(contextFor([409, {}]), 'go')).failure,
+        (await syncFork(contextFor([200, {merge_type: 'merge'}]), 'rust'))
+          .failure,
+      ]);
+      deepStrictEqual(failures, [
+        {
+          step: 'commit the merge',
+          detail: 'fatal: the stand-in refuses commit',
+        },
+        {
+          step: 'commit the README',
+          detail: 'fatal: the stand-in refuses commit',
+        },
+      ]);
+    });
+
+    it("runs git in the environment it builds, so that the App's id and key in the step's own environment never reach it", async () => {
+      goSample();
+      const record = path.join(server.folder, 'git-environment');
+      process.env.SAMPLE_SYNC_APP_ID = APP_ID;
+      process.env.SAMPLE_SYNC_PRIVATE_KEY = PRIVATE_KEY;
+      try {
+        await withStandInGit(`env >>'${record}'`, () =>
+          syncFork(contextFor([200, {merge_type: 'none'}]), 'go'),
+        );
+      } finally {
+        delete process.env.SAMPLE_SYNC_APP_ID;
+        delete process.env.SAMPLE_SYNC_PRIVATE_KEY;
+      }
+      const recorded = readFileSync(record, 'utf8');
+      deepStrictEqual(
+        {
+          built: recorded.includes('GIT_CONFIG_NOSYSTEM=1\n'),
+          appId: recorded.includes('SAMPLE_SYNC_APP_ID'),
+          privateKey: recorded.includes('SAMPLE_SYNC_PRIVATE_KEY'),
+          keyLine: recorded.includes(PRIVATE_KEY.split('\n')[3] ?? ''),
+        },
+        {built: true, appId: false, privateKey: false, keyLine: false},
+      );
+    });
   });
 });
 

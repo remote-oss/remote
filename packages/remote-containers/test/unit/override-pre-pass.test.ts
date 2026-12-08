@@ -232,6 +232,51 @@ describe('the override pre-pass (card containers-04)', () => {
       );
     });
 
+    it('F-0703 BR-6: a forced extension is added to the customizations, merged into the configuration’s own entry once, and its other entries stay', () => {
+      const forced = {
+        ...workspace,
+        forcedExtensions: ['GitHub.vscode-pull-request-github'],
+      };
+      const texts = [
+        '{"image": "i"}',
+        '{"customizations": {"vscode": {"extensions": ["a.b", 7], "settings": {"x": 1}}, "other": true}}',
+        '{"customizations": {"vscode": {"extensions": ["github.VSCODE-pull-request-github"]}}}',
+      ];
+      deepStrictEqual(
+        texts.map(
+          text =>
+            (
+              JSON.parse(
+                String(volumeOverrideText(text, {}, forced)?.text),
+              ) as {
+                customizations: unknown;
+              }
+            ).customizations,
+        ),
+        [
+          {vscode: {extensions: ['GitHub.vscode-pull-request-github']}},
+          {
+            vscode: {
+              extensions: ['a.b', 7, 'GitHub.vscode-pull-request-github'],
+              settings: {x: 1},
+            },
+            other: true,
+          },
+          {vscode: {extensions: ['github.VSCODE-pull-request-github']}},
+        ],
+      );
+    });
+
+    it('F-0703 BR-6: a configuration with no forced extension gets no customizations of its own', () => {
+      deepStrictEqual(
+        'customizations' in
+          JSON.parse(
+            String(volumeOverrideText('{"image": "i"}', {}, workspace)?.text),
+          ),
+        false,
+      );
+    });
+
     it('an image beside a Dockerfile build is taken out here too', () => {
       deepStrictEqual(
         JSON.parse(

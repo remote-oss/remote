@@ -107,6 +107,25 @@ const LOCK_FUNCTIONS: readonly string[] = [
   '    echo "$DATA_DIR/bin/$1/$LOCK_PREFIX.$1"',
   '  fi',
   '}',
+  'lock_owned() {',
+  '  [ -n "$(find -L "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]',
+  '}',
+  'lock_file_is_ours() {',
+  '  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0',
+  '  if [ -L "$LOCK_CANDIDATE" ] || [ ! -f "$LOCK_CANDIDATE" ] || ! lock_owned "$LOCK_CANDIDATE"; then',
+  "    LOCK_ERROR='not a file of the user alone'",
+  '    return 1',
+  '  fi',
+  '}',
+  'lock_opened_is_ours() {',
+  '  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0',
+  '  if [ ! -L "$LOCK_CANDIDATE" ] && [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] && lock_owned /dev/fd/9; then',
+  '    return 0',
+  '  fi',
+  '  exec 9>&-',
+  "  LOCK_ERROR='not a file of the user alone'",
+  '  return 1',
+  '}',
   'lock_link() {',
   '  if LOCK_ERROR=$(ln "$LOCK_CANDIDATE" "$LOCK_CANDIDATE.target" 2>&1); then',
   "    LOCK_ERROR=''",
@@ -121,7 +140,10 @@ const LOCK_FUNCTIONS: readonly string[] = [
   '    LOCK_TRIES=$((LOCK_TRIES + 1))',
   '    if LOCK_ERROR=$(flock -n 9 2>&1); then',
   "      LOCK_ERROR=''",
-  '      [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && return 0',
+  '      if [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ]; then',
+  '        lock_opened_is_ours || return 2',
+  '        return 0',
+  '      fi',
   '      LOCK_SESSION=',
   '      [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null',
   '      LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2',
@@ -141,6 +163,10 @@ const LOCK_FUNCTIONS: readonly string[] = [
   "      LOCK_ERROR='not a regular file'",
   '      return 2',
   '    fi',
+  '    if [ -e "$LOCK_CANDIDATE" ] && ! lock_owned "$LOCK_CANDIDATE"; then',
+  "      LOCK_ERROR='not a file of the user alone'",
+  '      return 2',
+  '    fi',
   '  fi',
   '  if [ "$(lock_method)" = flock ]; then',
   '    LOCK_SESSION=',
@@ -150,12 +176,14 @@ const LOCK_FUNCTIONS: readonly string[] = [
   '      [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null',
   '      LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2',
   '      exec 9>>"$LOCK_CANDIDATE"',
+  '      lock_opened_is_ours || return 2',
   '    fi',
   '    lock_descriptor || return $?',
   '    [ -z "$LOCK_SESSION" ] || fact server.lockHeld yes',
   '  else',
   '    for LOCK_ATTEMPT in 1 2; do',
   '      LOCK_ERROR=$( { true >>"$LOCK_CANDIDATE"; } 2>&1 ) || return 2',
+  '      lock_file_is_ours || return 2',
   '      lock_link',
   '      LOCK_STATUS=$?',
   '      [ "$LOCK_STATUS" = 2 ] || break',
@@ -181,9 +209,13 @@ const LOCK_FUNCTIONS: readonly string[] = [
   '    0) ;;',
   '    1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;',
   '    *)',
-  '      fact server.lockPath "$LOCK_CANDIDATE"',
-  '      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"',
-  '      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"',
+  '      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then',
+  '        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy',
+  '      else',
+  '        fact server.lockPath "$LOCK_CANDIDATE"',
+  '        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"',
+  '        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"',
+  '      fi',
   '      ;;',
   '  esac',
   '}',
@@ -296,10 +328,15 @@ const FETCH_FUNCTIONS: readonly string[] = [
   '}',
 ];
 
+/** How many names an install tries for a sibling or a stage that no other install holds. */
+const SIBLING_TRIES = 100;
+
 /**
- * Unpack an archive into a folder, then move the archive's one top folder up into the target. A tar archive is listed
- * first so that the unpack can report whole percents, at most once per 5 points and once at 100. The failure text keeps
- * the tool's own last three messages, so a listing the tool prints after its reason does not bury it.
+ * Unpack an archive into a folder, then move the archive's one top folder up into the target. The stage beside the
+ * target is made with mkdir, so it is the run's own: a name that exists is left as it is and the next is tried, and
+ * the stage is removed when the unpack fails. A tar archive is listed first so that the unpack can report whole
+ * percents, at most once per 5 points and once at 100. The failure text keeps the tool's own last three messages, so
+ * a listing the tool prints after its reason does not bury it.
  */
 const UNPACK_FUNCTIONS: readonly string[] = [
   'progress() {',
@@ -410,9 +447,20 @@ const UNPACK_FUNCTIONS: readonly string[] = [
   '  finish UnpackFailed',
   '}',
   'unpack_into() {',
+  '  mkdir -p "$2" || { unpack_step stage; return 1; }',
+  '  UNPACK_TRIES=1',
   '  UNPACK_STAGE=$2.stage.$$',
-  '  rm -rf "$UNPACK_STAGE"',
-  '  mkdir -p "$UNPACK_STAGE" "$2" || { unpack_step stage; return 1; }',
+  '  until mkdir "$UNPACK_STAGE" 2>/dev/null; do',
+  `    [ "$UNPACK_TRIES" -lt ${String(SIBLING_TRIES)} ] || { unpack_step stage; return 1; }`,
+  '    UNPACK_TRIES=$((UNPACK_TRIES + 1))',
+  '    UNPACK_STAGE=$2.stage.$$.$UNPACK_TRIES',
+  '  done',
+  '  unpack_staged "$1" "$2" || {',
+  '    rm -rf "$UNPACK_STAGE"',
+  '    return 1',
+  '  }',
+  '}',
+  'unpack_staged() {',
   '  case $ARCHIVE_FORMAT in',
   '    zip) extract_zip "$1" "$UNPACK_STAGE" || return 1 ;;',
   '    *) unpack_commands_present && extract_tar "$1" "$UNPACK_STAGE" || return 1 ;;',
@@ -442,9 +490,6 @@ const UNPACK_FUNCTIONS: readonly string[] = [
   '}',
 ];
 
-/** How many milliseconds an install tries for a sibling name no other install holds. */
-const SIBLING_TRIES = 100;
-
 /**
  * The install into a shared tree: the unpack goes into a sibling of the tree that is renamed once it is whole, and
  * `bin/<commit>` is a link to the tree. A tree is complete exactly when its launcher is executable. The sibling is made
@@ -452,7 +497,7 @@ const SIBLING_TRIES = 100;
  * interrupted one, is never reused, and the next millisecond is tried, a bounded number of times. A rename that fails
  * because another container's complete tree landed first, between the check and the rename, ends as the check would
  * have: the own sibling is removed and the tree is used. An install that fails after making its sibling removes the
- * sibling and the unpack's stage beside it, and leaves alone every sibling it did not make.
+ * sibling (the unpack removes its own stage), and leaves alone every sibling it did not make.
  */
 const TREE_FUNCTIONS: readonly string[] = [
   // A tree-only install unpacks only the archive whose hash the client gave, read right before the unpack.
@@ -522,7 +567,7 @@ const TREE_FUNCTIONS: readonly string[] = [
   '  done',
   '  TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX',
   '  fill_tree_staging "$1" || {',
-  '    rm -rf "$TREE_STAGING" "$TREE_STAGING.stage.$$"',
+  '    rm -rf "$TREE_STAGING"',
   '    return 1',
   '  }',
   '  if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then',

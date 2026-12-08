@@ -1,5 +1,6 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import type {Stats} from 'node:fs';
+import {performance} from 'node:perf_hooks';
 import {Writable} from 'node:stream';
 import {FIXTURE} from './package-view.fixture.ts';
 import {
@@ -100,8 +101,8 @@ function withoutTiming(text: string): string {
     .join('\n');
 }
 
-/** The run the fake phases of a size produce: the fixture's outcomes, the size on every package. */
-function runOf(size: number) {
+/** The run the fake phases of a size produce: the fixture's outcomes, the size on every package, each phase taking `phaseMilliseconds`. */
+function runOf(size: number, phaseMilliseconds = 1) {
   return {
     identifiers: [...FIXTURE.identifiers],
     build: [...FIXTURE.build],
@@ -109,8 +110,40 @@ function runOf(size: number) {
       line: item.line,
       bytes: size,
     })),
-    milliseconds: {identifiers: 1, build: 1, package: 1},
+    milliseconds: {
+      identifiers: phaseMilliseconds,
+      build: phaseMilliseconds,
+      package: phaseMilliseconds,
+    },
   };
+}
+
+/** The writes of a terminal run of the fake phases, whose clock moves `phaseMilliseconds` over each phase. */
+async function styledRunOf(
+  phaseMilliseconds: number,
+  environment: Record<string, string> = {},
+): Promise<string[]> {
+  const {phases} = fakePhases({size: 4096});
+  const {output, writes} = outOf({isTerminal: true, environment});
+  const clock = performance.now.bind(performance);
+  let now = 0;
+  performance.now = () => {
+    const reading = now;
+    now += phaseMilliseconds;
+    return reading;
+  };
+  try {
+    await runPackage('/root', phases, output);
+  } finally {
+    performance.now = clock;
+  }
+  return writes;
+}
+
+/** `text` without its ANSI SGR codes. */
+function withoutCodes(text: string): string {
+  // eslint-disable-next-line no-control-regex -- the escape is U+001B, the SGR introducer
+  return text.replace(/\x1b\[[0-9;]*m/g, '');
 }
 
 /** The stderr a run writes and its exit code, the real ones restored when it ends. */
@@ -199,14 +232,9 @@ describe('the plain lines of a run (tooling-46 §1)', () => {
 
 describe('the styled modes of a run (tooling-46 §3)', () => {
   it('tooling-46 §3: styled-mono writes once, the render of the run with the fake sizes and non-negative timings', async () => {
-    const {phases} = fakePhases({size: 4096});
-    const {output, writes} = outOf({
-      isTerminal: true,
-      environment: {NO_COLOR: '1'},
-    });
-    await runPackage('/root', phases, output);
+    const writes = await styledRunOf(5, {NO_COLOR: '1'});
     const written = writes[0] ?? '';
-    const expected = renderPackageRun(runOf(4096), 'styled-mono');
+    const expected = renderPackageRun(runOf(4096, 5), 'styled-mono');
     const timed = written
       .split('\n')
       .filter(line => line.includes('minted') || line.includes('forged'))
@@ -223,23 +251,47 @@ describe('the styled modes of a run (tooling-46 §3)', () => {
   });
 
   it('the styled mode is the same layout with its codes', async () => {
-    const {phases} = fakePhases({size: 4096});
-    const {output, writes} = outOf({isTerminal: true});
-    await runPackage('/root', phases, output);
+    const writes = await styledRunOf(5);
     const written = writes[0] ?? '';
-    // eslint-disable-next-line no-control-regex -- the escape is U+001B, the SGR introducer
-    const stripped = written.replace(/\x1b\[[0-9;]*m/g, '');
-    const expected = renderPackageRun(runOf(4096), 'styled-mono');
     deepStrictEqual(
       [
         writes.length,
-        withoutTiming(stripped),
+        withoutTiming(withoutCodes(written)),
         written.includes('\x1b[1;35m'),
         written.includes('\x1b[32m'),
         written.includes('\x1b[31m'),
       ],
-      [1, withoutTiming(expected), true, true, false],
+      [
+        1,
+        withoutTiming(renderPackageRun(runOf(4096, 5), 'styled-mono')),
+        true,
+        true,
+        false,
+      ],
     );
+  });
+
+  it('the styled banner is the render of the run whatever its elapsed time, whether the total is 999ms or 1.0s long', async () => {
+    const compared = [];
+    for (const phaseMilliseconds of [333, 334]) {
+      const stripped = withoutCodes(
+        (await styledRunOf(phaseMilliseconds))[0] ?? '',
+      );
+      compared.push([
+        withoutTiming(stripped),
+        / (\S+) total/.exec(stripped)?.[1],
+      ]);
+    }
+    deepStrictEqual(compared, [
+      [
+        withoutTiming(renderPackageRun(runOf(4096, 333), 'styled-mono')),
+        '999ms',
+      ],
+      [
+        withoutTiming(renderPackageRun(runOf(4096, 334), 'styled-mono')),
+        '1.0s',
+      ],
+    ]);
   });
 });
 

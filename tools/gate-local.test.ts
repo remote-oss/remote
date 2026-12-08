@@ -78,17 +78,21 @@ describe('gate-local', () => {
     );
   });
 
-  it('reads the real ci.yml: lint, build and package are among its steps, and the install is not', () => {
+  it('#4706: reads the real ci.yml: build and package are among its steps, and the install is not; the gate runs lint and the unit suite once each, whole, as their jobs run them in shards', () => {
     const scripts = checksScripts(
       readFileSync(
         path.join(REPOSITORY_ROOT, '.github/workflows/ci.yml'),
         'utf8',
       ),
     );
+    const labels = gateSteps(scripts, '').map(step => step.label);
     ok(
-      ['lint', 'build', 'package'].every(script => scripts.includes(script)) &&
-        !scripts.includes('install'),
-      JSON.stringify(scripts),
+      ['build', 'package'].every(script => scripts.includes(script)) &&
+        !scripts.includes('install') &&
+        ['pnpm lint', 'pnpm test:unit'].every(
+          whole => labels.filter(label => label === whole).length === 1,
+        ),
+      JSON.stringify(labels),
     );
   });
 
@@ -99,14 +103,14 @@ describe('gate-local', () => {
     ]);
   });
 
-  it('runs the checks steps, the unit suite and coverage, then the launches only when the change reaches some', () => {
+  it('runs the checks steps, lint, the unit suite and coverage, then the launches only when the change reaches some', () => {
     deepStrictEqual(
       [
-        gateSteps(['lint'], '').map(step => step.label),
+        gateSteps(['build'], '').map(step => step.label),
         gateSteps([], 'a,b').at(-1)?.arguments,
       ],
       [
-        ['pnpm lint', 'pnpm test:unit', 'node tools/coverage.ts'],
+        ['pnpm build', 'pnpm lint', 'pnpm test:unit', 'node tools/coverage.ts'],
         ['tools/acceptance.ts', '--editor', 'vscodium', '--launches', 'a,b'],
       ],
     );
@@ -127,6 +131,7 @@ describe('gate-local', () => {
         [
           'pnpm identifiers',
           'pnpm check-layout',
+          'pnpm lint',
           'pnpm test:unit',
           'node tools/coverage.ts',
           'acceptance remote',
@@ -150,9 +155,9 @@ describe('gate-local', () => {
       ],
       [
         false,
-        4,
+        5,
         [
-          '**pnpm gate:local: 1 of 4 steps failed** (a local run, not evidence for a merge)',
+          '**pnpm gate:local: 1 of 5 steps failed** (a local run, not evidence for a merge)',
           '- FAIL (exit 1) `pnpm check-layout` (2 s)',
         ],
       ],

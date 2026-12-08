@@ -1,9 +1,142 @@
 {
   "name": "remote-server",
+  "displayName": "Remote - Tunnels",
+  "description": "%description%",
   "version": "0.0.0",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#4A5868",
+    "theme": "dark"
+  },
+  "publisher": "remote-oss",
   "private": true,
+  "license": "MIT",
+  "repository": "https://github.com/remote-oss/remote-server",
+  "bugs": "https://github.com/remote-oss/remote-server/issues",
+  "engines": {
+    "vscode": "^1.125.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "l10n": "./l10n",
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "enabledApiProposals": [
+    "resolvers"
+  ],
+  "extensionPack": [
+    "remote-oss.remote-explorer"
+  ],
+  "activationEvents": [
+    "onResolveRemoteAuthority:tunnel",
+    "onCommand:remote-tunnels.isConnectedToRemote",
+    "onCommand:remote-tunnels.connectNewWindowToTunnel",
+    "onCommand:remote-tunnels.internal.isAuthenticated",
+    "onCommand:remote-tunnels.internal.getTunnelsList",
+    "onCommand:remote-tunnels.internal.getActiveRemote",
+    "onCommand:remote-tunnels.internal.getFoldersHistory",
+    "onCommand:remote-tunnels.internal.connectToRemote",
+    "onCommand:remote-tunnels.internal.deleteFolderFromHistory",
+    "onCommand:remote-tunnels.internal.unregisterTunnel"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "remote-tunnels.connectCurrentWindowToTunnel",
+        "title": "%commands.connectCurrentWindowToTunnel.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "remote-tunnels.getStarted",
+        "title": "%commands.getStarted.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "remote-tunnels.reportIssue",
+        "title": "%commands.reportIssue.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "remote-tunnels.settings",
+        "title": "%commands.settings.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "remote-tunnels.openOnDesktop",
+        "title": "%commands.openOnDesktop.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "remote-tunnels.showUsageLimits",
+        "title": "%commands.showUsageLimits.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "remote-tunnels.signIntoTunnelWithDifferentAccount",
+        "title": "%commands.signIntoTunnelWithDifferentAccount.title%",
+        "category": "%category%"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "remote-tunnels.connectCurrentWindowToTunnel",
+          "when": "!remote-tunnels.standingDown"
+        },
+        {
+          "command": "remote-tunnels.openOnDesktop",
+          "when": "remoteName == tunnel && isWeb && workspaceFolderCount != 0 && !remote-tunnels.standingDown"
+        }
+      ],
+      "statusBar/remoteIndicator": [
+        {
+          "command": "remote-tunnels.connectCurrentWindowToTunnel",
+          "group": "remote_10_tunnel_0_local@1",
+          "when": "!remote-tunnels.standingDown"
+        },
+        {
+          "command": "remote-tunnels.openOnDesktop",
+          "group": "remote_10_tunnel_0_remote@1",
+          "when": "remoteName == tunnel && isWeb && workspaceFolderCount != 0 && !remote-tunnels.standingDown"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "%configuration.title%",
+      "properties": {
+        "remote.tunnels.defaultExtensions": {
+          "description": "%settings.defaultExtensions.description%",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine"
+        },
+        "remote.tunnels.alwaysUpdateCLI": {
+          "description": "%settings.alwaysUpdateCLI.description%",
+          "enum": [
+            true,
+            false,
+            "never"
+          ],
+          "scope": "application"
+        },
+        "remote.tunnels.tunnelCredentialCommand": {}
+      }
+    }
+  },
   "dependencies": {
     "lib-helper": "workspace:*",
+    "lib-standdown": "workspace:*",
     "lib-tunnels": "workspace:*"
   }
 }

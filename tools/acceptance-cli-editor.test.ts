@@ -79,9 +79,9 @@ describe('the CLI-source editor', () => {
         productFileOf('/App.app/Contents/MacOS/Codium', 'darwin'),
       ],
       [
-        '/editor/resources/app/product.json',
-        '/editor/resources/app/product.json',
-        '/App.app/Contents/Resources/app/product.json',
+        path.join('/editor', 'resources', 'app', 'product.json'),
+        path.join('/editor', 'resources', 'app', 'product.json'),
+        path.join('/App.app', 'Contents', 'Resources', 'app', 'product.json'),
       ],
     );
   });
@@ -101,9 +101,23 @@ describe('the CLI-source editor', () => {
       }
     }
     deepStrictEqual(found, [
-      '/App.app/Contents/Resources/app/product.json',
-      '/App.app/Contents/MacOS/resources/app/product.json',
-      '/App.app/Contents/MacOS/resources/app/product.json',
+      path.join('/App.app', 'Contents', 'Resources', 'app', 'product.json'),
+      path.join(
+        '/App.app',
+        'Contents',
+        'MacOS',
+        'resources',
+        'app',
+        'product.json',
+      ),
+      path.join(
+        '/App.app',
+        'Contents',
+        'MacOS',
+        'resources',
+        'app',
+        'product.json',
+      ),
     ]);
   });
 
