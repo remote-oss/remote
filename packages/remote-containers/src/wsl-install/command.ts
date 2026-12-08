@@ -4,24 +4,31 @@
  * a word.
  */
 
-import type {Logger} from 'lib-log';
 import {checkWsl, type WslChecksPorts} from './after-install.ts';
+import {
+  installPlatform,
+  type PlatformInstallPorts,
+} from './platform-install.ts';
 
 /** What the command reads, runs and shows. */
-export interface InstallDockerInWslPorts extends WslChecksPorts {
-  logger: Logger;
+export interface InstallDockerInWslPorts
+  extends WslChecksPorts, PlatformInstallPorts {
   /** Shows `message` as an error notification. */
   showError(message: string): void;
 }
 
-/** Runs the command: reads what WSL has now, and shows what stops it. */
+/** Runs the command: reads what WSL has now, does what the reading calls for, and shows what stops it. */
 export async function installDockerInWSL(
   ports: InstallDockerInWslPorts,
   cancellation: AbortSignal,
 ): Promise<void> {
   const checked = await checkWsl(ports, cancellation);
   ports.logger.info(`install Docker in WSL: the checks found ${checked.kind}`);
-  if (checked.kind === 'stopped') {
-    ports.showError(checked.message);
+  const ended =
+    checked.kind === 'installPlatform'
+      ? await installPlatform(ports, cancellation)
+      : checked;
+  if (ended.kind === 'stopped') {
+    ports.showError(ended.message);
   }
 }
