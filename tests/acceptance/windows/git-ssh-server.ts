@@ -19,7 +19,9 @@ import {
   scpUrlOf,
   sshUrlOf,
 } from './git-ssh-text.ts';
+import {passphrase} from './key-windows.ts';
 import {
+  agentAdd,
   runLabelArguments,
   runScopedName,
   variable,
@@ -102,9 +104,7 @@ export async function withClientKey<Result>(
   server: GitSshServer,
   body: () => Promise<Result>,
 ): Promise<Result> {
-  await execFileAsync('ssh-add', [server.clientKeyFile], {
-    env: agentEnvironment(),
-  });
+  await agentAdd(server.clientKeyFile, {confirm: false});
   try {
     return await body();
   } finally {
@@ -175,7 +175,9 @@ async function addressOf(name: string): Promise<string> {
  * Starts a Git-over-SSH repository server of the run and waits until its sshd answers. The server makes its host key
  * at start; the fixture makes the client key in the run folder and gives the server its public half.
  */
-export async function gitSshServer(): Promise<GitSshServer> {
+export async function gitSshServer(
+  options: {passphrase?: boolean} = {},
+): Promise<GitSshServer> {
   imageBuilt ??= imageBuild();
   await logged('the Git server image build', () => imageBuilt);
   serversStarted += 1;
@@ -188,7 +190,7 @@ export async function gitSshServer(): Promise<GitSshServer> {
     '-t',
     'ed25519',
     '-N',
-    '',
+    options.passphrase === true ? passphrase() : '',
     '-C',
     name,
     '-f',
