@@ -59,6 +59,13 @@ interface LaunchCommon {
   /** Whether the launch needs a Windows client: left out of the Linux parts, named by platform.yml's Windows job. */
   windowsClient?: true;
   /**
+   * Whether the launch's rows reach no SSH host; only a plain launch's counts, since a runner launch's suite bundle
+   * reads the host. A run made only of hostless plain launches starts no host, no download host and no dev container
+   * image, and the window agent's helpers throw on a host variable in it (tools/acceptance-hostless.ts); a run that
+   * mixes one with any other launch makes them all as before.
+   */
+  hostless?: true;
+  /**
    * Whether the launch's windows open the run's Windows SSH host, the alias `winhost`: Windows' OpenSSH Server on
    * 127.0.0.1, which the platform workflow's Windows job starts and passes as HARNESS_WINHOST_*. Only a Windows client
    * has it, and another refuses the launch.
@@ -558,6 +565,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'extensions.test.ts',
   'gate.test.ts',
   'glibc-server.test.ts',
+  'help.test.ts',
   'host-requirements.test.ts',
   'image-build.test.ts',
   'initialize-input.test.ts',
@@ -897,12 +905,20 @@ export interface HostCaseSuite {
 }
 
 /**
- * The two ways the template catalogue fails on the download host (tooling-57): an index that does not parse and an
- * address whose connection is dropped. Each is a launch of `containers-index`, whose index address is that path.
+ * The cases of the template catalogue (tooling-57): an index on the download host that does not parse, an address on it
+ * whose connection is dropped, and an address no resolver knows, which only the `http.proxy` setting can reach. Each is a
+ * launch of `containers-index`, whose index address is that case's.
  */
 const INDEX_CASES = [
-  {label: 'broken', path: 'broken-index.json'},
-  {label: 'down', path: 'unreachable'},
+  {
+    label: 'broken',
+    address: '${HARNESS_DOWNLOADS_LOCAL}/templates/broken-index.json',
+  },
+  {label: 'down', address: '${HARNESS_DOWNLOADS_LOCAL}/templates/unreachable'},
+  {
+    label: 'proxy',
+    address: 'http://catalogue.invalid/templates/devcontainer-index.json',
+  },
 ] as const;
 
 /** The host-case suites, in the order the run makes their launches. */
@@ -1121,7 +1137,8 @@ export function withoutVariablesOf(
  * `containers-killed-43` run the same `containers-killed` suite, each naming its killed case in
  * `HARNESS_KILLED_CASE`, so that a launch runs one row and kills the launch's editor last;
  * `extensionpack` installs Dev Containers and Remote - SSH from their VSIX files and then the extension pack from its own,
- * with the editor's gallery variables pointed at a closed port, so that no gallery data is the state it starts from;
+ * with the editor's gallery variables pointed at a closed port, so that no gallery data is the state it starts from, and
+ * core's dialogs drawn in the window, so the row on the pick answers core's external-link prompt there;
  * and each case of the host-case suites (suite-ports, then suite-install) runs after every other launch,
  * with its host setup and its own script.
  */
@@ -1666,6 +1683,7 @@ export function launchesOf(root: string): Launch[] {
         'channel-contract.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
+        'quiet-start.test.ts',
       ],
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
@@ -1680,11 +1698,28 @@ export function launchesOf(root: string): Launch[] {
       withExtensions: ['remote-oss.remote-wsl'],
       namedOnly: true,
       windowsClient: true,
+      // its job has no WSL distro, so the run has no SSH host to start (#4465)
+      hostless: true,
       settings: {
         ...TRUST_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',
         // Core's dialogs are drawn in the window, where the rows read that none opens.
         'window.dialogStyle': 'custom',
+      },
+    },
+    // A Windows machine with WSL installed and no distro: the hosted image as it comes, with no step that installs one.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-nodistro',
+      suite: 'wsl-nodistro',
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      windowsClient: true,
+      // its job has no WSL distro, so the run has no SSH host to start (#4465)
+      hostless: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
       },
     },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
@@ -2055,6 +2090,25 @@ export function launchesOf(root: string): Launch[] {
     },
     {
       ...CONTAINERS_LAUNCH,
+      label: 'containers-single',
+      suite: 'containers-single',
+      withExtensions: [
+        'remote-oss.remote-containers',
+        'remote-oss.remote-explorer',
+      ],
+      // The SSH companion is a stand-in carrying Remote - SSH's id but contributing no remoteHelp, so this extension is
+      // the only contributor: the section's rows open its own links directly, as in a dev-container window (AC-15).
+      codeStandIns: ['remote-oss.remote-ssh'],
+      // The criterion's folder window is in Restricted Mode: workspace trust on and core's startup prompt off, as the
+      // other trust launches do, so the folder opens untrusted and silent.
+      workspaceTrust: true,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
       label: 'containers-ports',
       suite: 'containers-ports',
       registry: true,
@@ -2106,7 +2160,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-index',
       templates: true,
       environment: {
-        REMOTE_OSS_TEMPLATE_INDEX: `\${HARNESS_DOWNLOADS_LOCAL}/templates/${indexCase.path}`,
+        REMOTE_OSS_TEMPLATE_INDEX: indexCase.address,
         HARNESS_INDEX_CASE: indexCase.label,
       },
     })),
@@ -2251,6 +2305,11 @@ export function launchesOf(root: string): Launch[] {
         'remote-oss.remote-ssh',
         'remote-oss.vscode-remote-extensionpack',
       ],
+      // Its row answers core's external-link prompt in the window, which the renderer helpers read.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+      },
       environment: UNREACHABLE_GALLERY,
     },
     // The same, in German, with no language pack: the display language the pack's strings are read for.
