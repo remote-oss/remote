@@ -386,7 +386,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     }
   });
 
-  it('F-0408 AC-21 (c68-entry-points): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
+  it('F-0408 AC-21 (c68-entry-points-part): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
     const seen: Record<string, unknown> = {};
     const first = devContainerFolder('c68-entry-a', {name: 'Entry A'});
     const second = devContainerFolder('c68-entry-b', {name: 'Entry B'});

@@ -592,7 +592,7 @@ describe('the registration of the container connector (card containers-08)', () 
     });
   }
 
-  it('F-0410 AC-16 (card #4403): a recovery window is labelled Recovery Container when its resolve begins and again when it connects, and an exploring window keeps Inspect Volume', async () => {
+  it('F-0410 AC-16 (c4403-part): a recovery window is labelled Recovery Container when its resolve begins and again when it connects, and an exploring window keeps Inspect Volume', async () => {
     const recovery = await registered({
       identity: {name: 'Proj', context: undefined},
     });
@@ -617,7 +617,7 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
-  it('F-0410 AC-16 (card #4403): a recovery window that connects opens its configuration and shows the notice; any other window does neither', async () => {
+  it('F-0410 AC-16 (c4403-part): a recovery window that connects opens its configuration and shows the notice; any other window does neither', async () => {
     const recovery = await registered();
     await settledResolve(recovery, 1, recoveryAuthorityOf(true));
     const folder = await registered();
