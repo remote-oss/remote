@@ -169,6 +169,7 @@
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
+    "containers-display": {"display.test.ts": 7},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
@@ -247,6 +248,7 @@
       "diagnostics.test.ts": 0.1,
       "engine-folder-settings.test.ts": 5.5,
       "gate.test.ts": 3,
+      "install-docker.test.ts": 0.2,
       "log-terminal.test.ts": 0.1,
       "optional-paths.test.ts": 0.3,
       "rebuild.test.ts": 0.2,
@@ -258,6 +260,7 @@
     },
     "containers-view": {
       "clean-up.test.ts": 0.8,
+      "install-docker.test.ts": 0.7,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 1.9,
       "targets-events.test.ts": 0.9,
@@ -269,6 +272,7 @@
     "containers-volume": {
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
+      "clone-pull-request-head.test.ts": 15,
       "clone.test.ts": 0.9,
       "history.test.ts": 8,
       "ownership.test.ts": 8,
@@ -502,6 +506,7 @@
     "ssh-containers": {
       "configure-features.test.ts": 0.5,
       "engine-down.test.ts": 0.5,
+      "install-docker.test.ts": 0.3,
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},

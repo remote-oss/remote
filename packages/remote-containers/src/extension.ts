@@ -3,7 +3,7 @@
  * proposed-API setup and the strings of the notices.
  */
 
-import {appendFileSync, readFileSync, watch} from 'node:fs';
+import {appendFileSync, readFileSync, statSync, watch} from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -182,6 +182,7 @@ import {
   containerRequirements,
   currentContext,
   daemonFigures,
+  dockerResolves,
   firstCheck,
   imageMissingReason,
   type PreflightDependencies,
@@ -215,8 +216,12 @@ import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
+import {displayKindsOf} from './relays/display-kinds.ts';
+import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {connectToDisplay} from './relays/net-host-end.ts';
+import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
@@ -224,7 +229,7 @@ import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
 import {clonePullRequestInUniqueVolume} from './volumes/clone-pull-request.ts';
-import {githubApiOf} from './volumes/pull-request-lookup.ts';
+import {githubApiOf, githubCloneBaseOf} from './volumes/pull-request-lookup.ts';
 import {passesLiveShape} from './volumes/pull-request-url.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
@@ -373,6 +378,9 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
+import {installDocker} from './engine/install-docker.ts';
+import {downloadInstaller} from './engine/installer-download.ts';
+import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
 import {trySample} from './volumes/try-sample.ts';
 import {exploreRowOf} from './volumes/explore-row.ts';
 import {
@@ -1580,6 +1588,81 @@ export async function activate(
           logger: served.logger,
         };
       }
+      /** Install Docker: Docker's page on Linux, the installer of Docker Desktop on Windows and macOS. */
+      async function installDockerCommand(): Promise<void> {
+        await installDocker({
+          platform: process.platform,
+          architecture: process.arch,
+          storageFolder: context.globalStorageUri.fsPath,
+          dockerResolves: () =>
+            dockerResolves(served.preflight, new AbortController().signal),
+          openExternal: address =>
+            Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
+          withProgress: (title, work) =>
+            Promise.resolve(
+              vscode.window.withProgress(
+                {
+                  location: vscode.ProgressLocation.Notification,
+                  title,
+                  cancellable: false,
+                },
+                work,
+              ),
+            ),
+          inform: message => {
+            void vscode.window.showInformationMessage(message);
+          },
+          fail: async (message, buttons) =>
+            vscode.window.showErrorMessage(message, ...buttons),
+          // The last button is the close affordance, so that core adds no Cancel of its own beside ours.
+          question: async (message, buttons) =>
+            (
+              await vscode.window.showWarningMessage(
+                message,
+                {modal: true},
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
+          download: async (address, destination) => {
+            await mkdir(path.dirname(destination), {recursive: true});
+            await downloadInstaller(nodeDownloadHost(), address, destination);
+          },
+          startInstaller: file => spawnInstaller(file),
+          uniqueName: () => randomUUID(),
+          openDiskImage: async (file, taskName) => {
+            // The end is watched before the task starts, so that a task that ends at once is not missed.
+            const ended = new Promise<void>(resolve => {
+              const watching = vscode.tasks.onDidEndTaskProcess(event => {
+                if (
+                  event.execution.task.name === taskName &&
+                  event.execution.task.source === 'Dev Containers'
+                ) {
+                  watching.dispose();
+                  resolve();
+                }
+              });
+            });
+            await vscode.tasks.executeTask(
+              new vscode.Task(
+                {type: 'process'},
+                vscode.TaskScope.Global,
+                taskName,
+                'Dev Containers',
+                new vscode.ProcessExecution('open', [file]),
+              ),
+            );
+            await ended;
+          },
+          report: line => {
+            served.logger.info(line);
+          },
+          translate,
+          join: (folder, file) => path.join(folder, file),
+        });
+      }
       /**
        * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder and S164 for its
        * message, which S213 replaces while the text fails the live check, with Enter a no-op meanwhile; the text
@@ -1621,6 +1704,7 @@ export async function activate(
             await clonePullRequestInUniqueVolume(
               {
                 trust: ports.trust,
+                cloneBase: githubCloneBaseOf(process.env),
                 engineReady: () => ports.engineReady(),
                 askUrl: askPullRequestUrl,
                 invalidUrl: async text => {
@@ -2955,6 +3039,7 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        installDocker: {execute: () => installDockerCommand()},
         trySample: {execute: () => trySampleCommand()},
         inspectInBasicDevContainer: {
           execute: argument => exploreRow(argument),
@@ -3589,7 +3674,46 @@ export async function activate(
         }
       },
       preflight: served.preflight,
-      relayKinds: () => harnessRelayKindsOf(process.env),
+      displayMounts: engineLocal => {
+        const mount = waylandMountOf({
+          environment: process.env,
+          enabled: mountWaylandSocketOf(
+            vscode.workspace
+              .getConfiguration()
+              .inspect(settings.mountWaylandSocket.id)?.globalValue,
+          ),
+          engineSeesHostPaths: engineLocal && process.platform !== 'win32',
+          isSocket: file => {
+            try {
+              return statSync(file).isSocket();
+            } catch {
+              return false;
+            }
+          },
+          randomName: () => randomUUID(),
+        });
+        return mount === undefined ? [] : [mount];
+      },
+      relayKinds: containerEnv => [
+        ...harnessRelayKindsOf(process.env),
+        ...displayKindsOf({
+          display: process.env.DISPLAY,
+          containerEnv,
+          ports: {
+            connect: connectToDisplay,
+            unreachable: display => {
+              void vscode.window.showInformationMessage(
+                displayText('S097', translate, [
+                  displayText('x11Display', translate),
+                  displayText('localHost', translate),
+                  display,
+                ]),
+                displayText('S122', translate),
+              );
+            },
+          },
+        }),
+      ],
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,

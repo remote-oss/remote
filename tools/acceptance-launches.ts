@@ -737,6 +737,7 @@ export function withRunTokens<Value>(
  * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
   'HARNESS_DOWNLOADS_LICENSED',
@@ -1110,7 +1111,7 @@ export function withoutVariablesOf(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git`, `containers-display` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -1968,10 +1969,13 @@ export function launchesOf(root: string): Launch[] {
       // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
       environment: {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+        // The base repository of a pull request is cloned from the download host's git stand-in, by the address a container reaches.
+        REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
+        'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'history.test.ts',
         'ownership.test.ts',
@@ -2154,6 +2158,14 @@ export function launchesOf(root: string): Launch[] {
         GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
       },
+    },
+    // The editor starts with the harness's own X display and an absolute WAYLAND_DISPLAY naming a socket the rows make before
+    // they open a folder, which is what a container made from this editor binds.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-display',
+      suite: 'containers-display',
+      environment: {WAYLAND_DISPLAY: `${RUN_FOLDER_TOKEN}/wayland-c184.sock`},
     },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the

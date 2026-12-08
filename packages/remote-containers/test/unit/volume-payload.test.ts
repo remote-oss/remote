@@ -119,6 +119,39 @@ describe('the volume payload (card containers-151)', () => {
     );
   });
 
+  it('F-0703 BR-4: a pull request’s checkout reads back, and one that is wrong or has no segment beside it makes the payload unreadable', () => {
+    const checkout = {
+      number: 7,
+      baseOwner: 'o',
+      baseName: 'r',
+      head: {kind: 'same', branch: 'topic'},
+    } as const;
+    const pull: DevContainerVolume = {
+      ...CLONE,
+      repositoryPath: 'github.com/o/r/pull/7',
+      cloneInfo: {
+        urlToClone: 'https://github.com/o/r',
+        pullRequestId: '7',
+        pullRequest: checkout,
+      },
+    };
+    function withInfo(cloneInfo: object): DevContainerVolume | undefined {
+      return volumeTargetOf(hexOf({...pull, cloneInfo}));
+    }
+    deepStrictEqual(
+      [
+        volumeTargetOf(volumePayloadOf(pull)),
+        withInfo({urlToClone: 'https://github.com/o/r', pullRequest: checkout}),
+        withInfo({
+          urlToClone: 'https://github.com/o/r',
+          pullRequestId: '7',
+          pullRequest: {...checkout, head: {kind: 'same', branch: '-x'}},
+        }),
+      ],
+      [pull, undefined, undefined],
+    );
+  });
+
   it('an explored volume carries no clone request', () => {
     const explored: DevContainerVolume = {
       kind: 'volume',

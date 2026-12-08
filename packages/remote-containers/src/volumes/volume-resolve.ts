@@ -41,6 +41,7 @@ import {
 import type {ExternalConfiguration} from './external-configuration.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
 import {stepOf} from './engine-step.ts';
+import {PULL_REQUESTS_EXTENSION} from './pull-request-head.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
 
@@ -166,7 +167,14 @@ function sourceOfTarget(
   const base = cloneSourceOf(target.cloneInfo.urlToClone, 'link');
   return 'refused' in base
     ? base
-    : {...base, repositoryPath: target.repositoryPath, pullRequestId};
+    : {
+        ...base,
+        repositoryPath: target.repositoryPath,
+        pullRequestId,
+        ...(target.cloneInfo.pullRequest === undefined
+          ? {}
+          : {pullRequestCheckout: target.cloneInfo.pullRequest}),
+      };
 }
 
 /** Removes the bootstrap container; the outcome is only logged. */
@@ -367,6 +375,9 @@ export async function resolveVolume(
     workspace: {
       workspaceMount: `type=volume,${mountFieldOf('source', volumeName)},target=${VOLUME_ROOT}`,
       workspaceFolder: folder,
+      ...(source.pullRequestId === undefined
+        ? {}
+        : {forcedExtensions: [PULL_REQUESTS_EXTENSION]}),
     },
   };
   const configText = await bootstrapFilesOf(ports, bootstrap)
