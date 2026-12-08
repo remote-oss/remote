@@ -132,7 +132,7 @@ describe('the windows the shipped manifest offers each command in', () => {
     return WINDOWS.map(name => admitsWindow(SHIPPED_MANIFEST, commandId, name));
   }
 
-  it('offers the commands that start a dev container in a local window, an SSH window and a tunnel window, and no other of the windows tried', () => {
+  it('F-0107 (reopen-family-windows): offers the commands that start a dev container in a local, an SSH, a tunnel and a WSL window, and no other of the windows tried', () => {
     deepStrictEqual(
       [
         'remote-containers.reopenInContainer',
@@ -140,9 +140,9 @@ describe('the windows the shipped manifest offers each command in', () => {
         'remote-containers.rebuildNoCacheAndReopenInContainer',
       ].map(offeredIn),
       [
-        [true, true, true, false, false, false],
-        [true, true, true, false, false, false],
-        [true, true, true, false, false, false],
+        [true, true, true, true, false, false],
+        [true, true, true, true, false, false],
+        [true, true, true, true, false, false],
       ],
     );
   });

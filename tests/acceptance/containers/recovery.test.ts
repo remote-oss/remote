@@ -43,6 +43,7 @@ import {
   missingDockerReading,
   recoveryDialog,
   type DialogReading,
+  recoveryButtons,
 } from '../windows/dialog-reading.ts';
 import {dockerObjects, dockerVolumes} from './resolve-support.ts';
 import {paletteItems} from '../windows/palette.ts';
@@ -193,7 +194,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     deepStrictEqual(
       {buttons: dialog.buttons, primary, whileOpen, pick: pick.placeholder},
       {
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: recoveryButtons(),
         primary: 'Retry',
         whileOpen: {title: '[recover-buttons]', indicator: 'Opening Remote...'},
         pick: S272,

@@ -331,5 +331,13 @@
   "Dismiss": "Dismiss",
   "X11 display": "X11 display",
   "local": "local",
-  "WSL": "WSL"
+  "WSL": "WSL",
+  "Checking if WSL is installed.": "Checking if WSL is installed.",
+  "Checking WSL version.": "Checking WSL version.",
+  "A required feature is missing. Please reboot your machine to finalize the WSL setup if you haven't done so yet.": "A required feature is missing. Please reboot your machine to finalize the WSL setup if you haven't done so yet.",
+  "WSL is not installed. Please install WSL manually and retry.": "WSL is not installed. Please install WSL manually and retry.",
+  "WSL not found after install.": "WSL not found after install.",
+  "No WSL distro found after install.": "No WSL distro found after install.",
+  "WSL version 2 is required to run Docker and that is only available since Windows build {0}.": "WSL version 2 is required to run Docker and that is only available since Windows build {0}.",
+  "Distro must not start with a dash: {0}": "Distro must not start with a dash: {0}"
 }

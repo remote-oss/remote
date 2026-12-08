@@ -561,12 +561,16 @@ export async function prepareRunTemplates(
               ),
             ),
         },
-        JSON.parse(
-          readFileSync(
-            path.join(fixtures, 'custom-community-features.json'),
-            'utf8',
-          ),
-        ) as CustomFeatureCollection,
+        ...[
+          'custom-community-features.json',
+          'custom-elsewhere-features.json',
+          'custom-extra-features.json',
+        ].map(
+          file =>
+            JSON.parse(
+              readFileSync(path.join(fixtures, file), 'utf8'),
+            ) as CustomFeatureCollection,
+        ),
       ],
       registry,
     ),

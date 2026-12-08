@@ -107,9 +107,9 @@ export async function showVolumes(
   );
 
   /** Reads the engine again and swaps the rows in: Docker lost since the start gives no rows and no welcome. */
-  async function build(): Promise<void> {
+  async function build(cancellation: AbortSignal): Promise<void> {
     const rows = await read();
-    if (tracked.signal.aborted) {
+    if (cancellation.aborted) {
       return;
     }
     current = rows ?? [];

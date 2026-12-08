@@ -518,6 +518,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-downloaders',
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'no-proposals',
         'ssh-standdown',
         'cli-path',
@@ -656,6 +657,12 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-containers', ['remote-oss.remote-containers'], true, undefined],
         [
           'ssh-containers-engine',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'ssh-containers-exec',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1248,6 +1255,7 @@ describe('the launches of the VSCodium run', () => {
       [
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'containers-wsl',
         'containers-desktop',
         ...CONTAINERS_LAUNCHES,
@@ -1586,7 +1594,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, cli-path, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
+  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, ssh-containers-exec, cli-path, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
     deepStrictEqual(
       launches
         .filter(
@@ -1597,6 +1605,7 @@ describe('the launches of the VSCodium run', () => {
         .map(launch => launch.label),
       [
         'socket-prime',
+        'ssh-containers-exec',
         'cli-path',
         'cli-licence',
         'wsl',
@@ -1992,6 +2001,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-downloaders',
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'ssh-standdown',
         'cli-path',
         'cli-licence',
@@ -3300,6 +3310,7 @@ describe('the platform cases (card coverage-12)', () => {
       [
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'containers-a',
         'containers-b',
         'containers-trust',
@@ -3319,6 +3330,7 @@ describe('the platform cases (card coverage-12)', () => {
       [
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'containers-a',
         'containers-b',
         'containers-trust',

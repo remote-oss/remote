@@ -177,22 +177,6 @@ function compiled(folder: string, name: string, text: string): string {
   return program;
 }
 
-/** The source of a docker that says the daemon is not there, as the Linux one of the rows does. */
-const DAEMON_DOWN_SOURCE = `using System;
-
-static class DaemonDown {
-  static int Main() {
-    Console.Error.WriteLine("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?");
-    return 1;
-  }
-}
-`;
-
-/** A `docker.exe` in `folder` whose every call fails as a stopped engine's does; it needs no real docker. */
-export function daemonDownExe(folder: string): string {
-  return compiled(folder, 'daemon-down', DAEMON_DOWN_SOURCE);
-}
-
 /**
  * Compiles the stand-in into `folder` (made when missing) with the real docker.exe at `real`, and steers it with no
  * file: every call goes through at once to the real docker.
