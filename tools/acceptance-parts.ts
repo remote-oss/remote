@@ -15,6 +15,7 @@
  * stamps of the `acceptance: launch <label>` lines for each launch.
  */
 
+import {createHash} from 'node:crypto';
 import {readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {format, resolveConfig} from 'prettier';
@@ -287,9 +288,29 @@ export interface PlatformGroup {
 }
 
 /**
+ * The longest name a platform group keeps as written. The workflow puts the name into its job's concurrency group, and
+ * GitHub creates no job of the matrix at all when one entry's group passes 400 characters (#3552).
+ */
+export const PLATFORM_GROUP_NAME_CHARACTERS = 100;
+
+/**
+ * The name of a platform group written as `group`: the text itself when it is short enough, else its first 60
+ * characters, how many launches and files it names, and a hash of the whole text, so that no two groups of a run share
+ * a name, and so a concurrency group.
+ */
+export function platformGroupNameOf(group: string): string {
+  if (group.length <= PLATFORM_GROUP_NAME_CHARACTERS) {
+    return group;
+  }
+  const entries = group.split(/[,+]/u).length;
+  const hash = createHash('sha256').update(group).digest('hex').slice(0, 8);
+  return `${group.slice(0, 60)}… (${String(entries)} entries, ${hash})`;
+}
+
+/**
  * The platform workflow's jobs for `text`, its groups separated by `;`, blanks dropped: a group that is one plain
  * launch the table measures by file, over `target` measured minutes, is a job per run of its files, each named by the
- * launch and its place; every other group is one job, named as written.
+ * launch and its place; every other group is one job, named by platformGroupNameOf.
  */
 export function platformGroupsOf(
   text: string,
@@ -309,7 +330,7 @@ export function platformGroupsOf(
           ? undefined
           : fileRunsOf(launch, table, suiteFiles, target);
       if (runs === undefined || runs.length === 1) {
-        return [{name: group, launches: group}];
+        return [{name: platformGroupNameOf(group), launches: group}];
       }
       return runs.map((stretch, index) => ({
         name: `${group} ${String(index + 1)}/${String(runs.length)}`,
