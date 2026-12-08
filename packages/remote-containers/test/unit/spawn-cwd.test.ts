@@ -18,6 +18,11 @@ function spawnOf(
   return {command, programArguments, cwd};
 }
 
+/** A folder path of exactly `length` characters, with no segment Win32 trims. */
+function folderOfLength(length: number): string {
+  return `C:\\${'a'.repeat(length - 3)}`;
+}
+
 describe('the spawns of the CLI on Windows (card #4617)', () => {
   it('#4617: a trailing dot moves the working directory to the temporary folder', () => {
     deepStrictEqual(
@@ -93,6 +98,52 @@ describe('the spawns of the CLI on Windows (card #4617)', () => {
     deepStrictEqual(
       movedSpawn(spawnOf('docker', ['ps']), 'win32', 'T').environment,
       undefined,
+    );
+  });
+
+  it('#4652: a git call in a folder of 259 characters gets -C of the folder', () => {
+    const folder = folderOfLength(259);
+    deepStrictEqual(
+      movedSpawn(spawnOf('git', ['status'], folder), 'win32', 'T')
+        .programArguments,
+      ['-C', folder, 'status'],
+    );
+  });
+
+  it('#4652: a git call in a folder of 259 characters runs from the temporary folder', () => {
+    deepStrictEqual(
+      movedSpawn(spawnOf('git', ['status'], folderOfLength(259)), 'win32', 'T')
+        .cwd,
+      'T',
+    );
+  });
+
+  it('#4652: a git call in a folder of 259 characters has no environment of its own', () => {
+    deepStrictEqual(
+      movedSpawn(spawnOf('git', ['status'], folderOfLength(259)), 'win32', 'T')
+        .environment,
+      undefined,
+    );
+  });
+
+  it('#4652: a git call in a folder of 258 characters keeps its spawn as it is', () => {
+    const spawned = spawnOf('git', ['status'], folderOfLength(258));
+    deepStrictEqual(movedSpawn(spawned, 'win32', 'T'), spawned);
+  });
+
+  it('#4652: a git call in a dotted folder of over 258 characters gets the form of a dotted folder, so trimming wins', () => {
+    deepStrictEqual(
+      movedSpawn(
+        spawnOf('git', ['status'], `${folderOfLength(300)}.`),
+        'win32',
+        'C:\\Users\\r\\Temp',
+      ),
+      {
+        command: 'git',
+        programArguments: ['status'],
+        cwd: 'C:\\Users\\r\\Temp',
+        environment: {GIT_CEILING_DIRECTORIES: 'C:\\Users\\r'},
+      },
     );
   });
 
