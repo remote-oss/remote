@@ -118,7 +118,10 @@ describe('Edit devcontainer.json in Recovery Container from a failing volume win
         throw new Error(`${text} is no pull request address`);
       }
       return {
-        ...sourceOf(named.urlToClone, 'link'),
+        ...sourceOf(
+          `https://github.com/${named.owner}/${named.repository}`,
+          'link',
+        ),
         repositoryPath: named.typed,
         pullRequestId: named.segment,
       };
