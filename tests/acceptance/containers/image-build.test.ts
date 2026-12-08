@@ -22,6 +22,7 @@ import {
   editorTabs,
   notifications,
   INDICATOR_MILLISECONDS,
+  problemsOf,
   quickPickOf,
   statusItem,
   statusItemText,
@@ -382,6 +383,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       ['c58-schema-both', {image: base(), build: {dockerfile: 'Dockerfile'}}],
     ] as const;
     const problems: string[] = [];
+    const messages: string[] = [];
     for (const [folderName, configuration] of folders) {
       const folder = devContainerFolder(folderName, {
         name: folderName,
@@ -412,11 +414,17 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         // The language service validates a moment after the editor opens the file.
         await new Promise(resolve => setTimeout(resolve, 8000));
         problems.push((await statusItem(name, 'status.problems')).text);
+        messages.push(
+          ...(await problemsOf(name)).map(
+            problem =>
+              `${folderName}: ${problem.severity} ${problem.file} ${problem.message}`,
+          ),
+        );
       } finally {
         await closeWindow(name);
       }
     }
-    deepStrictEqual(problems, ['0  0', '0  2']);
+    deepStrictEqual(problems, ['0  0', '0  2'], messages.join('\n'));
   });
 
   it('F-0412 AC-5 (i5): a target stage is built with its dependencies only, and a stage it does not depend on never runs, in the nested form and in the top-level dockerFile form', async () => {
