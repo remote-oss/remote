@@ -2552,6 +2552,26 @@ describe('the run tokens (card coverage-11)', () => {
     );
   });
 
+  it('#4590: the ssh-engine launches name <pathsep> before <path>, and a colon written before <path> is left as it is', () => {
+    const environment = {
+      PATH: '<run>/ssh-engine-bin<pathsep><path>',
+      other: '<run>/xdg-bin:<path>',
+    };
+    deepStrictEqual(
+      [
+        withRunTokens(environment, 'C:\\run', 'C:\\Windows', 'win32'),
+        withRunTokens(environment, '/run', '/bin', 'linux', NO_DOCKER),
+      ],
+      [
+        {
+          PATH: 'C:\\run/ssh-engine-bin;C:\\Windows',
+          other: 'C:\\run/xdg-bin:C:\\Windows',
+        },
+        {PATH: '/run/ssh-engine-bin:/bin', other: '/run/xdg-bin:/bin'},
+      ],
+    );
+  });
+
   it('#4300: <path-without-git> is the run’s PATH without the entries under Git for Windows’ folder on Windows, and the PATH as it is elsewhere', () => {
     const search = 'C:\\Windows\\System32;C:\\Program Files\\Git\\cmd';
     deepStrictEqual(
@@ -2983,7 +3003,7 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-ssh-engine',
           {
             DOCKER_CONFIG: '<run>/docker-config',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [
@@ -2991,7 +3011,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             DOCKER_HOST: 'ssh://engine@127.0.0.1:23722',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [

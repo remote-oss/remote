@@ -2145,7 +2145,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-ssh-engine',
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the SSH Docker host's address as the editor's DOCKER_HOST, which its row publishes there.
@@ -2156,7 +2156,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         DOCKER_HOST: SSH_ENGINE_HOST_ADDRESS,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the editor's PATH holding `docker` alone and no `ssh`: the engine settings' PATH is ignored, so only
