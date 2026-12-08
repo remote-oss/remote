@@ -1,21 +1,21 @@
 # ADR-0017: Releases take even minors and are the user's to publish; pre-releases take odd minors and publish themselves from a green main
 
-- Status: proposed (athena, with proteus; 2026-12-02). It's accepted when the user answers #3368 §1 (comment
-  7352009554): who approves a pre-release, and how a stable release ships. The defaults below are athena's
-  recommendations.
+- Status: accepted (the user, 2026-12-08, on #3368 §1, comment 7352009554: athena's defaults below, as proposed
+  with proteus on 2026-12-02). Pre-releases have no reviewer beyond the workflow's guards (point 6), a stable release
+  is a tag run plus `publish.yml`'s approval (point 7), and the version numbers are point 1's.
 - Date: 2026-12-02
 - Deciders: the user (approval, the one-time settings, the stable gate); athena as release owner (version numbers)
 - Scope: every published package (`tools/release-packages.json`): remote-containers, remote-ssh, remote-explorer,
   remote-ssh-edit and remote-extensionpack
 - Requirements: ADR-0002 decisions 5 and 8; F-3904 rules C-1 to C-6 (remote-oss/remote-ssh#81, Remote - SSH's
   channel decision, which this ADR extends to every package); constraints.md A9 and item 71; ruling-3368-release-reds;
-  the user's 2026-12-02 requirement that pre-releases need no input from him
+  the user's 2026-12-02 requirement that pre-releases need no input from the user
 
 ## Context
 
 ADR-0002 decision 5 left "where and how the VSIX files are published" to a later ADR. Open VSX and the stable gate in
 `publish.yml` are in place. Every release so far was published by the user, either through `publish.yml`'s `publish`
-environment or by hand (Dev Containers 0.1.0). He now wants pre-releases that reach users with no input from him,
+environment or by hand (Dev Containers 0.1.0). The user now wants pre-releases that reach users with no input from them,
 behind the editor's "Switch to Pre-Release Version".
 
 These facts bind the design:
@@ -37,8 +37,8 @@ These facts bind the design:
 ## Decision
 
 1. **Version numbers.**
-   - **Releases use even minors.** 0.1.0, already published, is the only odd-minor release, so each package's next
-     release is 0.2.0.
+   - **Releases use even minors.** The 0.1 line, already published (Dev Containers 0.1.0 to 0.1.4), is the only
+     odd-minor release line, so each package's next release is 0.2.0.
    - **Pre-releases use odd minors,** with the UTC date and hour as the patch (`0.3.2026120306`).
    - **A pre-release's minor** is the smallest odd number above both the newest release tag's minor
      (`remote-<pkg>-v<x.y.z>`) and the minor of `package.json` on main.
