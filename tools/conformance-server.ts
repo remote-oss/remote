@@ -3,7 +3,8 @@
  * server on the recorded editor, so the replay job serves the recorded commit's own server archives from a stand-in
  * host on its runner, and the package's identity file points its server download setting at it. Each archive is
  * fetched once from the editor's update service and checked against its pinned sha256. The host answers those
- * archives' paths only: any other commit, platform or path gets 404, and it never fetches anything itself.
+ * archives' paths only, and the paths our build asks for the same archives by: any other commit, platform or path
+ * gets 404, and it never fetches anything itself.
  *
  * usage: node tools/conformance-server.ts fetch <folder>
  *          the pinned archives into <folder>, each checked against its sha256; a file already there that matches is kept,
@@ -37,6 +38,15 @@ export const PINNED_SERVER = {
       'bdf83068227f80fdb40466784a280625c5692e89e37e6e250138f72045602e83',
   },
 } as const;
+
+/**
+ * The platforms our build asks for a pinned archive by, where the update service names it otherwise, with the pinned
+ * platform each one is. For a musl host our build's `${os}` is `alpine` (lib-server's probe), so an Alpine x64 host
+ * asks for `server-alpine-x64`, which the update service names `server-linux-alpine` (#4502).
+ */
+export const ASKED_AS: Readonly<Record<string, string>> = {
+  'alpine-x64': 'linux-alpine',
+};
 
 /** The path of the base URL the package's identity file names, below the host. */
 export const BASE_PATH = '/server';
@@ -89,12 +99,13 @@ export const FETCH_TRIES: FetchTries = {tries: 3, pauseMilliseconds: 5000};
 
 /**
  * `download`, tried again after a failure until `retry.tries` tries have failed: each failure but the last is written
- * with `write`, and the last is thrown.
+ * with `write`, and the last is thrown. Between tries it waits with `pause`, the timer unless a row records the waits.
  */
 export function retriedDownload(
   download: Download,
   retry: FetchTries,
   write: (text: string) => void,
+  pause: (milliseconds: number) => Promise<unknown> = delay,
 ): Download {
   return async address => {
     for (let attempt = 1; ; attempt += 1) {
@@ -107,7 +118,7 @@ export function retriedDownload(
         write(
           `try ${String(attempt)} of ${String(retry.tries)} failed for ${address}: ${messageOf(caught)}\n`,
         );
-        await delay(attempt * retry.pauseMilliseconds);
+        await pause(attempt * retry.pauseMilliseconds);
       }
     }
   };
@@ -152,7 +163,7 @@ function notFetched(address: string): Promise<Uint8Array> {
 
 /**
  * Starts the stand-in host on `port` for the archives in `folder`, once each matches its pin: each archive at its
- * path below the base path, and nothing else.
+ * path below the base path, and at the path our build asks for it by (ASKED_AS), and nothing else.
  */
 export async function serveArchives(
   folder: string,
@@ -165,12 +176,18 @@ export async function serveArchives(
   return startPinnedHost({
     addresses,
     port,
-    archives: Object.fromEntries(
-      Object.keys(pins).map(platform => [
+    archives: Object.fromEntries([
+      ...Object.keys(pins).map((platform): [string, string] => [
         `${BASE_PATH}${archivePath(platform)}`,
         archiveFile(folder, platform),
       ]),
-    ),
+      ...Object.entries(ASKED_AS)
+        .filter(([, platform]) => platform in pins)
+        .map(([asked, platform]): [string, string] => [
+          `${BASE_PATH}${archivePath(asked)}`,
+          archiveFile(folder, platform),
+        ]),
+    ]),
     logFile,
   });
 }
