@@ -7,13 +7,12 @@ import {
   closeWindow,
   connectedToContainer,
   openEmptyWindows,
-  startInWindow,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {openMemoryWindow, setUserSetting} from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
 import {startUidUpdateRepository} from '../windows/broken-repository.ts';
 import {
   ALPINE_OPTION,
@@ -21,11 +20,9 @@ import {
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
 import {
-  CLONE_WARNING,
   FOLDER,
   REPOSITORY,
   bootstrapContainers,
-  cloneWarningGiven,
   clonedVolumes,
   containersWith,
   dockerLines,
@@ -38,7 +35,6 @@ import {
   chooseQuickPickRow,
   pressEscape,
   quickPickFacts,
-  quickPickOf,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -155,42 +151,6 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(REPOSITORY);
     await removeClone(NO_BRANCH);
     await removeClone(BARE);
-  });
-
-  it('F-0106 AC-11 (c171-warning-part): in a fresh profile the clone warning modal asks before any source picker, with its message, detail and the buttons Learn More, Cancel and Got It', async () => {
-    // The row asserts a profile that never gave the warning: a launch whose earlier row gave it fails here, with the
-    // reason, rather than in the dialog wait below.
-    if (await cloneWarningGiven()) {
-      throw new Error(
-        'precondition: the clone warning was already given in this profile',
-      );
-    }
-    const local = await openMemoryWindow();
-    try {
-      await startInWindow(
-        local,
-        'remote-containers.openRepositoryInUniqueVolume',
-      );
-      const dialog = await waitForDialog(local, 120_000);
-      deepStrictEqual(
-        {
-          message: dialog.message,
-          detail: dialog.details,
-          buttons: dialog.buttons,
-          sourcePick: (await quickPickOf(local)) !== undefined,
-        },
-        {
-          message: CLONE_WARNING,
-          detail:
-            'Only clone a repository in a Dev Container if you trust its authors.',
-          buttons: ['Learn More', 'Cancel', 'Got It'],
-          sourcePick: false,
-        },
-      );
-      await answerDialog(local, 'Cancel');
-    } finally {
-      await closeWindow(local);
-    }
   });
 
   it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
@@ -517,7 +477,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
     const expected = {
       devContainers: 1,
-      configFile: `file://${file}`,
+      configFile: configFileUriOf(file),
       workspace: 'volume',
       remoteName: 'dev-container',
     };

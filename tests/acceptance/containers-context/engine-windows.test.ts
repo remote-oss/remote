@@ -42,6 +42,7 @@ import {
   type SocketProxy,
   socketProxy,
 } from '../windows/engine-fixture.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The containers on the engine at `address` that were made for `folder`. */
 async function containersOn(
@@ -244,11 +245,7 @@ describe('the windows of a dev container opened through the engine settings (car
           listsSecond: false,
           rebuiltOnA: true,
           nothingOnSecondYet: 0,
-          dialog: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          dialog: [...recoveryButtons()].sort(),
           last: true,
           onSecond: 1,
         },

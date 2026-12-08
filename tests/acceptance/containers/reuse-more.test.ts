@@ -46,16 +46,13 @@ import {
   openWorkspaceWindow,
   removeContainers,
 } from '../windows/folder-windows.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
 /** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */
 const S034 = 'An error occurred setting up the container.';
-const RECOVERY_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
+const RECOVERY_BUTTONS = [...recoveryButtons()].sort();
 
 /** How long a connected window is left before its container is removed from outside. */
 const SETTLE_MILLISECONDS = 8000;

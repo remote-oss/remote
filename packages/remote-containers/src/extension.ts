@@ -1256,6 +1256,10 @@ export async function activate(
         {
           ...cliPathsOf(context.extensionPath, vscode.env.appRoot),
           node: process.execPath,
+          compileCache: path.join(
+            context.globalStorageUri.fsPath,
+            'cli-compile-cache',
+          ),
         },
         environment,
         systemCliPorts,
@@ -4583,6 +4587,7 @@ export async function activate(
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
       cancellation: rowActionsStop.signal,
+      setTimer: nodeTimer,
     });
     volumeListing = listing;
     volumeEngine = () =>
@@ -4593,6 +4598,7 @@ export async function activate(
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
       confirm: confirmation => confirmedIn(vscode.window, confirmation),
+      setTimer: nodeTimer,
       listed: () => listing,
       showError: text => {
         void vscode.window.showErrorMessage(text);
@@ -4647,8 +4653,10 @@ export async function activate(
           executableOf(windowEngine.dockerPath(), undefined, process.platform)
             .written,
         cancellation: rowActionsStop.signal,
+        setTimer: nodeTimer,
       });
     cleanUp = cleanUpCommandsOf({
+      setTimer: nodeTimer,
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)

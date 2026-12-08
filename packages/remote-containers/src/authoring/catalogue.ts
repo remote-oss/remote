@@ -48,6 +48,8 @@ export interface CatalogueFeature {
   version: string;
   /** The label. */
   name: string;
+  /** What the index says the Feature does; none when it says nothing. */
+  description?: string;
   /** The GitHub owner its collection's repository names; none when the repository is not on `github.com`. */
   owner?: string;
   options: Readonly<Record<string, unknown>>;
@@ -176,10 +178,12 @@ function featureOf(
   }
   const {fields, reference, name, version} = identity;
   const owner = repositoryOwnerOf(repository);
+  const description = textOf(fields.description);
   return {
     id: reference,
     version,
     name,
+    ...(description === undefined ? {} : {description}),
     ...(owner === undefined ? {} : {owner}),
     options: isRecord(fields.options) ? fields.options : {},
   };

@@ -25,12 +25,14 @@ function featureOf(
   name: string,
   owner: string | undefined,
   version = '1.0.0',
+  description?: string,
 ): CatalogueFeature {
   return {
     id: `ghcr.io/x/features/${name.toLowerCase().replaceAll(' ', '-')}`,
     version,
     name,
     ...(owner === undefined ? {} : {owner}),
+    ...(description === undefined ? {} : {description}),
     options: {},
   };
 }
@@ -106,6 +108,24 @@ describe('Select Features (card containers-88)', () => {
         'ghcr.io/x/features/git:1',
         'ghcr.io/x/features/unowned:10',
         'ghcr.io/x/features/odd:',
+      ],
+    );
+  });
+
+  it('F-0804 AC-2: a Feature’s description is the second line of its row, and a Feature with none has no second line', async () => {
+    const {screen} = await asked(
+      pressEscape,
+      [],
+      [
+        featureOf('Described', 'someone', '1.0.0', 'Installs the thing.'),
+        featureOf('Bare', 'someone'),
+      ],
+    );
+    deepStrictEqual(
+      screen?.items.map(each => [each.label, each.detail]),
+      [
+        ['Bare', undefined],
+        ['Described', 'Installs the thing.'],
       ],
     );
   });

@@ -467,9 +467,6 @@ describe('Reopen in Container', () => {
         state.remoteName = 'dev-container';
       },
       state => {
-        state.remoteName = 'wsl';
-      },
-      state => {
         state.remoteName = 'attached-container';
       },
       state => {
@@ -1372,7 +1369,7 @@ describe('Reopen in Container in an SSH window', () => {
     );
   });
 
-  it('F-1302 AC-6: a WSL window is not offered the command, so the route is not asked for; nor is a local window routed', async () => {
+  it('F-0107, F-1302 AC-6: a WSL window is offered the command and asks for its route, as an SSH window does; a local window is not routed', async () => {
     const wslWindow = sshWindow();
     wslWindow.remoteName = 'wsl';
     const plainFile = setup();
@@ -1383,7 +1380,7 @@ describe('Reopen in Container in an SSH window', () => {
         wslWindow.calls.includes('hostRoute'),
         plainFile.calls.includes('hostRoute'),
       ],
-      [false, false],
+      [true, false],
     );
   });
 });

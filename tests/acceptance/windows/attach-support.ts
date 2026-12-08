@@ -9,7 +9,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {setUserSetting} from './folder-windows.ts';
-import {newlyOpenWindows} from './new-windows.ts';
+import {activationLines, newlyOpenWindows} from './new-windows.ts';
 import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
 import {
   containersLog,
@@ -219,7 +219,7 @@ export async function connectedWindow(
       ]),
     );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}, the activations and deactivations of every window seen, with their times ${JSON.stringify(windowNames().flatMap(each => activationLines(each, windowEvents(each))))}, the pages now ${JSON.stringify(await pageTitles().catch((reading: unknown) => [`unreadable: ${String(reading)}`]))}`,
       {cause: caught},
     );
   }
