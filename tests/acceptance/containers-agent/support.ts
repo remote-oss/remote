@@ -24,11 +24,15 @@ const execFileAsync = promisify(execFile);
 /** The path a relay socket has in a container: `/tmp/remote-oss-<random>/ssh-agent.sock`. */
 export const RELAY_PATH = /^\/tmp\/remote-oss-[A-Za-z0-9]+\/ssh-agent\.sock$/u;
 
-/** The folder `<run>/<name>` whose container is the run's image with the OpenSSH client, for `ssh-add`. */
-export function agentFolder(name: string): string {
+/** The folder `<run>/<name>` whose container is the run's image with the OpenSSH client, for `ssh-add`; `configuration` is merged over its own. */
+export function agentFolder(
+  name: string,
+  configuration: Readonly<Record<string, unknown>> = {},
+): string {
   const folder = devContainerFolder(name, {
     image: undefined,
     build: {dockerfile: 'Dockerfile'},
+    ...configuration,
   });
   writeFileSync(
     path.join(folder, '.devcontainer', 'Dockerfile'),

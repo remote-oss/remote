@@ -23,7 +23,7 @@ describe('a dev container whose agent path has nothing listening (card #4796, F-
   let relayPath = '';
 
   before(async () => {
-    folder = agentFolder('c180-dead');
+    folder = agentFolder('c180-dead', {remoteUser: 'node'});
     name = await reopened(folder);
     const [shown] = await terminalOutput(
       name,
@@ -38,15 +38,23 @@ describe('a dev container whose agent path has nothing listening (card #4796, F-
     await removeContainers(folder).catch(() => undefined);
   });
 
-  it('F-1003 AC-8 (c180-agent-dead-file): the terminal’s SSH_AUTH_SOCK is a relay socket file under /tmp in the container, owned by the remote user', async () => {
+  it('F-1003 AC-8 (c180-agent-dead-file): with nothing listening at the agent path, the relay socket (BR-8’s path) in the relay host’s folder is a socket owned by the remote user, and it is SSH_AUTH_SOCK in two terminals', async () => {
     const container = await containerOf(folder);
+    const [second] = await terminalOutput(
+      name,
+      'c180-dead-second',
+      `printf '%s\\n' "$SSH_AUTH_SOCK"`,
+    );
     const owner = await inContainer(
       container,
       'root',
-      `stat -c '%U' ${relayPath}`,
+      `stat -c '%F %U' ${relayPath}`,
     );
-    const remoteUser = await inContainer(container, 'root', 'id -un');
-    deepStrictEqual([RELAY_PATH.test(relayPath), owner], [true, remoteUser]);
+    const [remoteUser] = await terminalOutput(name, 'c180-dead-user', 'id -un');
+    deepStrictEqual(
+      [RELAY_PATH.test(relayPath), second === relayPath, owner],
+      [true, true, `socket ${remoteUser ?? ''}`],
+    );
   });
 
   it('F-1003 AC-19 (c180-agent-dead-list-part): ssh-add -l in the terminal fails with the communication error, not the missing-connection one', async () => {

@@ -3,7 +3,7 @@
  * process, the terminals of a dev container have a relay socket that shows the live state of that agent.
  */
 
-import {deepStrictEqual, match} from 'node:assert';
+import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {
   agentAdd,
@@ -44,14 +44,19 @@ describe('a dev container with the run’s agent reachable (card #4796, F-1003)'
     await removeContainers(folder).catch(() => undefined);
   });
 
-  it('F-1003 AC-1 (c180-agent-path): a terminal of the container has SSH_AUTH_SOCK set to a container-local relay socket path', async () => {
+  it('F-1003 AC-1 (c180-agent-path-part): two terminals of the container reached by reopening the folder have the same container-local relay socket path as SSH_AUTH_SOCK', async () => {
     const [shown] = await terminalOutput(
       name,
       'c180-path',
       `printf '%s\\n' "$SSH_AUTH_SOCK"`,
     );
-    match(shown ?? '', RELAY_PATH);
+    const [again] = await terminalOutput(
+      name,
+      'c180-path-again',
+      `printf '%s\\n' "$SSH_AUTH_SOCK"`,
+    );
     relayPath = shown ?? '';
+    deepStrictEqual([RELAY_PATH.test(relayPath), again], [true, relayPath]);
   });
 
   it('F-1003 AC-5 (c180-agent-empty): ssh-add -l in the terminal of an agent that holds no identity says so, rather than failing to connect', async () => {
@@ -61,7 +66,7 @@ describe('a dev container with the run’s agent reachable (card #4796, F-1003)'
     ]);
   });
 
-  it('F-1003 AC-2 (c180-agent-live): ssh-add -l in a terminal opened before the key was added reports the key an agent got after the container was created', async () => {
+  it('F-1003 AC-2 (c180-agent-live): ssh-add -l in a terminal reports a key the agent got after the container was created', async () => {
     const key = path.join(variable('HARNESS_RUN_FOLDER'), 'c180-agent-key');
     await newKeyPair(key);
     await agentAdd(key, {confirm: false});
@@ -76,10 +81,12 @@ describe('a dev container with the run’s agent reachable (card #4796, F-1003)'
 
   it('F-1003 AC-20 (c180-agent-log): the Dev Containers log says the container’s socket is forwarded to the run’s agent, naming both paths', () => {
     deepStrictEqual(
-      containersLog().includes(
-        `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${variable('HARNESS_AGENT_SOCKET')}).`,
+      containersLog().filter(line =>
+        line.startsWith('ssh-agent: SSH_AUTH_SOCK in container'),
       ),
-      true,
+      [
+        `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${variable('HARNESS_AGENT_SOCKET')}).`,
+      ],
     );
   });
 

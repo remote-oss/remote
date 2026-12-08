@@ -736,8 +736,18 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
-        ['containers-agent-none', ['remote-oss.remote-containers'], true, undefined],
-        ['containers-agent-dead', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-agent-none',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         [
           'containers-volume',
           ['remote-oss.remote-containers'],
@@ -982,8 +992,20 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-agent', 'containers-agent', shared, undefined, undefined],
-        ['containers-agent-none', 'containers-agent', shared, undefined, undefined],
-        ['containers-agent-dead', 'containers-agent', shared, undefined, undefined],
+        [
+          'containers-agent-none',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
         [
           'containers-volume',
           'containers-volume',
