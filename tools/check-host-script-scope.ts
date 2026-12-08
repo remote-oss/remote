@@ -62,6 +62,11 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
   },
   {module: 'lib-server/testing/local-exec-server', name: 'localExecServer'},
   {module: 'packages/lib-ssh/src/index.ts', name: 'nodeProcessSpawner'},
+  {
+    module:
+      'packages/remote-containers/test/unit/local-host-channel.fixture.ts',
+    name: 'localHostChannel',
+  },
   {module: 'tools/acceptance-clients.ts'},
   {module: 'tools/script-machine.ts'},
 ];
