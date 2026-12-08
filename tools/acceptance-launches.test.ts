@@ -2955,7 +2955,10 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         [
           'containers-volume',
-          {REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github'},
+          {
+            REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+            REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+          },
         ],
         [
           'containers-config',

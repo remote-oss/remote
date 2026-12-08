@@ -71,6 +71,7 @@ import {
   exploredVolumeNameValid,
   exploreIdLabels,
 } from '../volumes/explore-definition.ts';
+import {githubCloneBaseOf} from '../volumes/pull-request-lookup.ts';
 import {resolveRecovery} from '../volumes/recovery-resolve.ts';
 import {
   type BootstrapPass,
@@ -3226,6 +3227,7 @@ export function containerConnectorOf(
         : await resolveVolume(
             {
               ...stepPorts,
+              cloneBase: githubCloneBaseOf(process.env),
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
