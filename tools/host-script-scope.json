@@ -35,7 +35,7 @@
     "packages/remote-containers/test/unit/net-host-end.test.ts": {
       "rows": 1,
       "windowsBranch": [
-        "F-1008 AC-23: a TCP target connects to its host and port"
+        "F-1008 AC-12, #4211: a target that nothing listens on rejects, whichever form it is, a Unix path on a Windows client included"
       ]
     },
     "packages/remote-containers/test/unit/wayland.test.ts": {

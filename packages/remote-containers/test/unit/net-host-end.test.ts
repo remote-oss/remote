@@ -108,41 +108,41 @@ describe('the host end of a display connection (F-1008)', () => {
   });
 
   it('F-1008 AC-23: a write that fills the socket’s buffer answers that it wants no more, and the host end says when the socket drained', async () => {
-    const there = await serving({port: 0, host: '127.0.0.1'});
+    const held: Socket[] = [];
+    const server = createServer(socket => {
+      socket.pause();
+      held.push(socket);
+    });
+    await new Promise<void>(resolve => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
     try {
-      const end = await connectToDisplay(tcpTargetOf(there.server), NEVER);
-      const began = Date.now();
-      const seen = {drainedAfter: -1, closedAfter: -1, echoed: 0};
+      const end = await connectToDisplay(tcpTargetOf(server), NEVER);
       const drained = new Promise<string>(resolve => {
         end.onDrain(() => {
-          seen.drainedAfter = Date.now() - began;
           resolve('drained');
         });
       });
-      end.onClose(() => {
-        seen.closedAfter = Date.now() - began;
-      });
-      end.onData(bytes => {
-        seen.echoed += bytes.length;
-      });
-      const accepted = end.write(new Uint8Array(8 * 1024 * 1024));
-      const outcome = await Promise.race([
-        drained,
-        new Promise<string>(resolve =>
-          setTimeout(() => {
-            resolve('not drained after 6 s');
-          }, 6000),
-        ),
-      ]);
-      console.log('F1008-DIAG', JSON.stringify({accepted, outcome, seen}));
-      deepStrictEqual([accepted, outcome], [false, 'drained']);
+      const chunk = new Uint8Array(1024 * 1024);
+      for (let written = 0; end.write(chunk); written += 1) {
+        if (written > 256) {
+          throw new Error('256 MiB were taken without a request to wait');
+        }
+      }
+      for (const socket of held) {
+        socket.resume();
+      }
+      deepStrictEqual(await drained, 'drained');
       end.end();
     } finally {
-      there.close();
+      for (const socket of held) {
+        socket.destroy();
+      }
+      server.close();
     }
   });
 
-  it('F-1008 AC-12: a target that nothing listens on rejects, whichever form it is', async () => {
+  it('F-1008 AC-12, #4211: a target that nothing listens on rejects, whichever form it is, a Unix path on a Windows client included', async () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'x11-'));
     try {
       const refused = await Promise.all([
