@@ -2824,9 +2824,10 @@ describe('the container connector: the canonical path (card containers-22)', () 
     const scene = sceneOf();
     scene.mountGitWorktreeCommonDir = true;
     scene.hostFiles.set(
-      '/work/proj/.git',
+      path.join('/work/proj', '.git'),
       'gitdir: /work/main/.git/worktrees/proj\n',
     );
+    const mainGit = path.join(path.resolve('/work/main'), '.git');
     await connected(scene);
     deepStrictEqual(
       await pathsOf(scene, [
@@ -2841,8 +2842,8 @@ describe('the container connector: the canonical path (card containers-22)', () 
       ]),
       [
         undefined,
-        '/work/main/.git',
-        '/work/main/.git/worktrees/proj/HEAD',
+        mainGit,
+        `${mainGit}/worktrees/proj/HEAD`,
         undefined,
         undefined,
         '/work/proj/src/a.ts',
@@ -2857,7 +2858,7 @@ describe('the container connector: the canonical path (card containers-22)', () 
     scene.mountGitWorktreeCommonDir = true;
     scene.outcome = {...READY, remoteWorkspaceFolder: '/workspaces/work/proj'};
     scene.hostFiles.set(
-      '/work/proj/.git',
+      path.join('/work/proj', '.git'),
       'gitdir: ../../other/main/.git/worktrees/proj\n',
     );
     await connected(scene);
@@ -2867,7 +2868,11 @@ describe('the container connector: the canonical path (card containers-22)', () 
         '/workspaces/other/main/.git',
         '/workspaces/work/proj/a.ts',
       ]),
-      [undefined, '/other/main/.git', '/work/proj/a.ts'],
+      [
+        undefined,
+        path.join(path.resolve('/other/main'), '.git'),
+        '/work/proj/a.ts',
+      ],
     );
   });
 
@@ -2881,7 +2886,7 @@ describe('the container connector: the canonical path (card containers-22)', () 
       const scene = sceneOf();
       scene.mountGitWorktreeCommonDir = setting;
       if (text !== undefined) {
-        scene.hostFiles.set('/work/proj/.git', text);
+        scene.hostFiles.set(path.join('/work/proj', '.git'), text);
       }
       await connected(scene);
       answers.push(
