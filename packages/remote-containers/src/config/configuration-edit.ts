@@ -56,8 +56,12 @@ export interface ConfigurationEditPorts {
   unique(): string;
 }
 
-/** Which way the edit goes: the buffer, the disk unless a tab holds the file, or the editor's save when it is safe. */
-export type EditPolicy = 'buffer' | 'diskUnlessOpen' | 'diskOrSaveIfClean';
+/**
+ * Which way the edit goes: the buffer, the disk unless a tab holds the file, the editor's save when it is safe, or the
+ * disk unless a tab holds the file and the editor's save of a tab that holds no unsaved changes.
+ */
+export type EditPolicy =
+  'buffer' | 'diskUnlessOpen' | 'diskOrSaveIfClean' | 'diskOrSaveUnlessDirty';
 
 /** The new text from the current one, or none for no change. */
 export type TextChange = (current: string) => string | undefined;
@@ -89,18 +93,23 @@ function openDocumentOf(
     .find(document => document.uri.toString() === file.toString());
 }
 
-/** Edits the document's text through the editor, and does not save it. */
+/** Edits the document's text through the editor, and saves it when `save` is set. */
 async function inBuffer(
   document: ConfigDocument,
   change: TextChange,
   ports: ConfigurationEditPorts,
+  save: boolean,
 ): Promise<EditResult> {
   const next = change(document.getText());
   if (next === undefined) {
     return {kind: 'unchanged'};
   }
   await ports.applyEdit(document, next);
-  return {kind: 'inBuffer', durable: false};
+  if (!save) {
+    return {kind: 'inBuffer', durable: false};
+  }
+  await ports.save(document);
+  return {kind: 'saved', durable: true};
 }
 
 /** The text the disk holds for `file`, or none when the file isn't there. */
@@ -189,7 +198,10 @@ async function savedEdit(
  * - `diskUnlessOpen`: through the document when a tab holds the file, else the file replaced on disk, so that a link
  *   is replaced, not written through;
  * - `diskOrSaveIfClean`: through the document, saved unless a tab holds unsaved changes, and only for a file that lies
- *   inside the workspace and holds a JSON object. A temporary file and a rename are never used for it.
+ *   inside the workspace and holds a JSON object. A temporary file and a rename are never used for it;
+ * - `diskOrSaveUnlessDirty`: for a file the extension owns: replaced on disk as `diskUnlessOpen` does when no tab holds
+ *   it, through the document and saved when a tab holds it unchanged, and through the document unsaved when the tab
+ *   holds unsaved changes, so that the user's own edits are never saved for them.
  * A `change` that throws `NotAnObjectError` is a refusal with the reason `notAnObject`.
  */
 export async function applyConfigurationEdit(
@@ -205,12 +217,16 @@ export async function applyConfigurationEdit(
         open ?? (await ports.openTextDocument(file)),
         change,
         ports,
+        false,
       );
     }
     if (open !== undefined && (policy === 'diskUnlessOpen' || open.isDirty)) {
-      return await inBuffer(open, change, ports);
+      return await inBuffer(open, change, ports, false);
     }
-    if (policy === 'diskUnlessOpen') {
+    if (open !== undefined && policy === 'diskOrSaveUnlessDirty') {
+      return await inBuffer(open, change, ports, true);
+    }
+    if (policy === 'diskUnlessOpen' || policy === 'diskOrSaveUnlessDirty') {
       const next = change(await diskTextOf(file, ports));
       if (next === undefined) {
         return {kind: 'unchanged'};

@@ -125,3 +125,11 @@ export function checked(
   return checkedResult(command, program, programArguments, timeoutMilliseconds)
     .stdout;
 }
+
+/** Whether the Docker daemon answers and runs Linux containers: a Windows daemon on a hosted runner answers, and runs Windows ones. */
+export function linuxDaemonAnswers(
+  command: CommandRunner = runCommand,
+): boolean {
+  const asked = command('docker', ['info', '--format', '{{.OSType}}']);
+  return asked.status === 0 && asked.stdout.trim() === 'linux';
+}

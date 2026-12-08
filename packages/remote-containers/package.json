@@ -472,7 +472,7 @@
         },
         {
           "command": "remote-containers.trySample",
-          "when": "remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "remoteName =~ /^(ssh-remote|tunnel|wsl)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.inspectInBasicDevContainer",

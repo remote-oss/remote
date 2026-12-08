@@ -626,7 +626,10 @@ export interface ContainerConnectorDependencies {
    * The relay kinds a connect sets up for a container whose configuration names `containerEnv`: the harness's own when
    * it's on, and the personalizations that apply.
    */
-  relayKinds(containerEnv: ContainerEnvironment): readonly RelayKind[];
+  relayKinds(
+    containerEnv: ContainerEnvironment,
+    cancellation: AbortSignal,
+  ): readonly RelayKind[] | Promise<readonly RelayKind[]>;
   /**
    * The `--mount` values of the display sockets a container this connect creates gets: the host's Wayland socket, when
    * there is one, the setting allows it, and the engine `engineLocal` says is the machine's own can bind its path.
@@ -2554,7 +2557,7 @@ export function containerConnectorOf(
       nodePath: files.nodePath,
       dataFolder: files.dataFolder,
       kinds: [
-        ...dependencies.relayKinds(containerEnv),
+        ...(await dependencies.relayKinds(containerEnv, cancellation)),
         ...(credentials ? [dependencies.credentialRelayKind()] : []),
       ],
       cancellation,

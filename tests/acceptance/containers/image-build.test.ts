@@ -235,7 +235,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     }
   });
 
-  it('F-0412 AC-3, AC-7 (i3): a non-root image runs a -uid image built on it, and a built image keeps its unsuffixed tag beside the -uid one', async () => {
+  it('F-0412 AC-3, AC-7 (i3): where the CLI syncs the account to the host’s ids a non-root image runs a -uid image built on it and a built image keeps its unsuffixed tag beside the -uid one, and where it does not the image and the built image run as they are', async () => {
     const nonRoot = 'c52-nonroot:1';
     await buildTag(nonRoot, `FROM ${base()}\nUSER node\n`);
     const imageFolder = devContainerFolder('c52-nonroot-image', {
