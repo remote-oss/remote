@@ -168,6 +168,7 @@ describe('the login terminal questions: shown to the user', () => {
             {label: '<Continue>', answer: 'yes'},
             {label: '<Cancel>', answer: 'no'},
           ],
+          staysOpen: true,
         },
         ['yes\r'],
       ],
