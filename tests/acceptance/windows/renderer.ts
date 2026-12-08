@@ -4116,6 +4116,11 @@ export interface DialogElsewhere {
   address: string;
 }
 
+/** The titles of the editor's pages now, for a failure to name what is open. */
+export async function pageTitles(): Promise<string[]> {
+  return (await pages()).map(page => page.title);
+}
+
 /** The addresses of the renderer's pages now, for a later wait that only takes a page opened after them. */
 export async function pageAddresses(): Promise<string[]> {
   return (await pages()).flatMap(page =>
