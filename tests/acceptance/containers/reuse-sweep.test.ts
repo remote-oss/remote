@@ -282,8 +282,8 @@ interface TriggerOutcome {
   rowTriggers: Array<[string, 'ran' | 'row gone']>;
   /** Whether the hover of the container's row held the state's own word at the first read of it. */
   hoverNamedState: boolean | undefined;
-  /** Whether the row's accessible label, which reads the same tooltip text, named the state at the first read of it. */
-  labelNamedState: boolean | undefined;
+  /** Whether the row's accessible label, which is its label and its description and not its tooltip (#3769), left the state's word out at the first read of it. */
+  labelWithoutState: boolean | undefined;
   /** Which branch the stale Stop took: whether the confirmation of F-0902 was asked; none where no stale Stop runs. */
   staleStopConfirmation: 'asked' | 'not asked' | undefined;
   attachDialogRead: boolean;
@@ -314,7 +314,7 @@ async function triggersIn(
     unread: [],
     rowTriggers: [],
     hoverNamedState: undefined,
-    labelNamedState: undefined,
+    labelWithoutState: undefined,
     staleStopConfirmation: undefined,
     attachDialogRead: false,
   };
@@ -383,11 +383,11 @@ async function triggersIn(
       entry => entry.label === base,
     )?.ariaLabel;
     if (
-      outcome.labelNamedState === undefined &&
+      outcome.labelWithoutState === undefined &&
       label !== undefined &&
       HOVER_WORD[state] !== undefined
     ) {
-      outcome.labelNamedState = label.includes(HOVER_WORD[state]);
+      outcome.labelWithoutState = !label.includes(HOVER_WORD[state]);
     }
     if (
       outcome.hoverNamedState === undefined &&
@@ -1327,13 +1327,16 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     deepStrictEqual(
       {
         ...outcome,
-        // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
+        // A window opened or reloaded onto a paused container has no extension host to ask for its terminals while it fails.
         unread: outcome.unread.filter(
           source =>
             state !== 'paused' ||
-            !['reload: terminal names', 'reload: terminal buffer'].includes(
-              source,
-            ),
+            ![
+              'reload: terminal names',
+              'reload: terminal buffer',
+              'row Open in Container in Current Window: terminal names',
+              'row Open in Container in Current Window: terminal buffer',
+            ].includes(source),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
@@ -1350,10 +1353,10 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           state === 'removed' ? 'ran or row gone' : 'ran',
         ]),
         // Where the row is drawn, its hover names the state: the first hover read says Exited or Paused.
-        // The hover of the single container's rows is the positive control; the Compose row's label names the state too.
+        // The hover of the single container's rows is the positive control; the row's accessible label is its label and description, so it leaves the state out, and the Compose row's label read shows the row was drawn.
         hoverNamedState:
           state === 'removed' ? undefined : compose ? undefined : true,
-        labelNamedState: state === 'removed' ? undefined : true,
+        labelWithoutState: state === 'removed' ? undefined : true,
         staleStopConfirmation: state === 'exited' ? 'asked' : undefined,
         attachDialogRead: true,
       },
