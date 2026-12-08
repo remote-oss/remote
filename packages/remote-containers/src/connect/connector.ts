@@ -63,6 +63,7 @@ import {
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
+import type {ExternalConfiguration} from '../volumes/external-configuration.ts';
 import {
   EXPLORE_WORKSPACE_MOUNT,
   type ExploreDefinition,
@@ -71,6 +72,7 @@ import {
   exploredVolumeNameValid,
   exploreIdLabels,
 } from '../volumes/explore-definition.ts';
+import {githubCloneBaseOf} from '../volumes/pull-request-lookup.ts';
 import {resolveRecovery} from '../volumes/recovery-resolve.ts';
 import {
   type BootstrapPass,
@@ -132,6 +134,7 @@ import {
   execChannelOf,
   execChannelOver,
 } from '../exec/exec-channel.ts';
+import {stagedGitConfig} from '../volumes/bootstrap-git-config.ts';
 import {startBootstrapRelay} from '../volumes/bootstrap-relay.ts';
 import {
   hasPostStartStage,
@@ -448,6 +451,10 @@ export interface VolumeConnectDependencies {
   recoveryConfigFile(volumeName: string): string;
   /** Writes `text` to `file`, replacing it and making its folder. */
   writeRecoveryFile(file: string, text: string): Promise<void>;
+  /** The external configuration the current settings give for the clone of `url`, none when they give none. */
+  externalConfiguration(
+    url: string,
+  ): Promise<ExternalConfiguration | undefined>;
   /** Shows that only the latest commits of `repository` were cloned. */
   showShallow(repository: string): void;
   /** How long the deepening of a clone may print nothing before it is given up. */
@@ -3099,7 +3106,8 @@ export function containerConnectorOf(
       request: VolumeContainerRequest,
       configText: string,
     ): {bridge: CliBridge; target: CliTarget} {
-      const recovery = target.recovery === true;
+      const recovery =
+        target.recovery === true || request.hostConfigFile === true;
       return {
         bridge: volumes.hostBridge(
           configText,
@@ -3226,9 +3234,21 @@ export function containerConnectorOf(
         : await resolveVolume(
             {
               ...stepPorts,
+              cloneBase: githubCloneBaseOf(process.env),
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              stageGitConfig: bootstrap =>
+                stagedGitConfig({
+                  enabled: personalizationSettingsOf(
+                    dependencies.settings().personalization,
+                    {},
+                  ).copyGitConfig,
+                  channel: execChannelOf(engine, bootstrap, 'root'),
+                  host: dependencies.hostGitConfig(),
+                  logger,
+                  cancellation,
+                }),
               startRelay: (bootstrap, node) =>
                 startBootstrapRelay(
                   {
@@ -3259,6 +3279,10 @@ export function containerConnectorOf(
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});
               },
+              externalConfiguration: url => volumes.externalConfiguration(url),
+              standInFolder: standIn.folder,
+              prepareOnHost: (request, configText) =>
+                prepareContainer(undefined, request, configText),
               prepare: prepareContainer,
             },
             payload,

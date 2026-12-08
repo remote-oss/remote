@@ -511,6 +511,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
   'authoring-feature-options.test.ts',
@@ -737,6 +738,7 @@ export function withRunTokens<Value>(
  * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
   'HARNESS_DOWNLOADS_LICENSED',
@@ -1664,6 +1666,22 @@ export function launchesOf(root: string): Launch[] {
       namedOnly: true,
       wslDistros: true,
     },
+    // A Windows machine with WSL uninstalled: the platform workflow's Windows job of this launch runs `wsl --uninstall`
+    // first, and its rows read what the WSL commands do when the feature is not there. A folder opens in Restricted Mode.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-absent',
+      suite: 'wsl-absent',
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+        // Core's dialogs are drawn in the window, where the rows read that none opens.
+        'window.dialogStyle': 'custom',
+      },
+    },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
     // launch's windows open it as `winhost`, its platform known so no pick is asked, or as `winhost-unknown`, with none.
     // Pseudo-terminals are permitted for the launch, so no row writes a setting the editor may read late.
@@ -1968,10 +1986,13 @@ export function launchesOf(root: string): Launch[] {
       // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
       environment: {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+        // The base repository of a pull request is cloned from the download host's git stand-in, by the address a container reaches.
+        REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
+        'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'history.test.ts',
         'ownership.test.ts',
