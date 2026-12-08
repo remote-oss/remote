@@ -485,6 +485,81 @@ describe('acceptance-select: the parts of a test-only change (card tooling-159)'
     );
   });
 
+  it("#4706: a test file that only launches outside the table run plans nothing, and a file of a suite the table also runs plans the table's launches alone", () => {
+    const withPlatform: Launch[] = [
+      ...TABLE,
+      {
+        label: 'desktop',
+        kind: 'plain',
+        suite: 'desktop',
+        namedOnly: true,
+        windowsClient: true,
+      },
+      {label: 'whole-win', kind: 'plain', suite: 'whole', windowsClient: true},
+    ];
+    deepStrictEqual(
+      [
+        ['tests/acceptance/desktop/missing.test.ts'],
+        ['tests/acceptance/whole/w.test.ts'],
+        [
+          'tests/acceptance/desktop/missing.test.ts',
+          'tests/acceptance/whole/w.test.ts',
+        ],
+        [
+          'tests/acceptance/desktop/missing.test.ts',
+          'packages/remote-containers/src/extension.ts',
+        ],
+      ].map(changed =>
+        planOfChange(changed, withPlatform, TABLE_PARTS, false, () => true),
+      ),
+      [
+        {parts: []},
+        {parts: [filePart('whole:w.test.ts'), SMOKE_PART]},
+        {parts: [filePart('whole:w.test.ts'), SMOKE_PART]},
+        {parts: [SMOKE_PART]},
+      ],
+    );
+  });
+
+  it("#4706: in the repository's table a changed containers-desktop, Windows host, macOS host or genuine test file plans nothing, and a WSL file a Linux launch runs plans that launch", () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
+    const tableParts = partsOfTable(
+      launches,
+      table,
+      suiteFilesIn(REPOSITORY_ROOT),
+    );
+    deepStrictEqual(
+      [
+        'tests/acceptance/containers-desktop/docker-desktop.test.ts',
+        'tests/acceptance/windows-host/connect.test.ts',
+        'tests/acceptance/mac-host/server-grace.test.ts',
+        'tests/acceptance/genuine/editor.test.ts',
+        'tests/acceptance/wsl/distros.test.ts',
+        'tests/acceptance/wsl/activation.test.ts',
+      ].map(
+        file =>
+          planOfChange(
+            [file],
+            launches,
+            tableParts,
+            false,
+            () => true,
+            new Map(),
+            heldTogether(table),
+          ).parts,
+      ),
+      [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [filePart('wsl-linux:activation.test.ts'), SMOKE_PART],
+      ],
+    );
+  });
+
   it('tooling-159: a narrowed file of a launch that runs only with others runs in the table part of that launch, and the smoke part beside it', () => {
     const tableParts = [
       {name: 'ssh 1/2', launches: 'local,whole', minutes: 30},
