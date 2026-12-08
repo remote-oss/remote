@@ -111,6 +111,16 @@ describeHostScriptRuns('a folder made on the SSH host (card #4391)', () => {
     );
   });
 
+  it('F-0705 AC-26: a storage folder with the group bit set, as a home folder that sets it hands to what is made under it, is still the user’s alone and is used', async () => {
+    const folder = path.join(
+      temporary,
+      '.local/state/remote-oss/remote-containers',
+    );
+    mkdirSync(folder, {recursive: true});
+    chmodSync(folder, 0o2700);
+    deepStrictEqual(await hostStorageFolder(homeChannel(), NEVER), folder);
+  });
+
   it('F-0705 AC-26: a storage folder that is not the user’s alone is refused', async () => {
     const folder = path.join(
       temporary,
