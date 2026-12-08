@@ -205,7 +205,7 @@ async function missingWindowFacts(
   }
   return [
     `the windows open before ${JSON.stringify(before)}`,
-    `the pages now ${JSON.stringify(await pageTitles())}, ${String(pagesBefore)} before`,
+    `the pages now ${JSON.stringify(await pageTitles().catch((caught: unknown) => [`unreadable: ${String(caught)}`]))}, ${String(pagesBefore)} before`,
     `what the windows told the user since the attach ${JSON.stringify(messagesSince(recorded))}`,
     `the rows of local's quick pick now ${JSON.stringify((await quickPickRows('local').catch(() => [])).map(each => each.label))}`,
     `the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
@@ -231,7 +231,7 @@ export async function attachedAfter(
     );
   } catch (caught) {
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; ${await missingWindowFacts(before, pagesBefore.length, recorded, mark)}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; ${await missingWindowFacts(before, pagesBefore.length, recorded, mark).catch((reading: unknown) => `its facts could not be read: ${String(reading)}`)}`,
       {cause: caught},
     );
   }
