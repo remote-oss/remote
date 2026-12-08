@@ -187,7 +187,7 @@ function buildPackageProgram(root: string, folder: string): typescript.Program {
       configErrors.push(diagnostic),
   };
   const parsed = typescript.getParsedCommandLineOfConfigFile(
-    configFile,
+    configFile.split(path.sep).join('/'),
     undefined,
     host,
   );
