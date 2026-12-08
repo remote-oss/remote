@@ -81,6 +81,15 @@ function didOf(channel: ReturnType<typeof channelOf>): {
   };
 }
 
+/** An answer to a read of `file` that finds the marker, which no unmarked read does in practice. */
+function marked(file: string): ScriptAnswer {
+  return answering(
+    script => script.includes(`base64 < '${file}'`),
+    ['marker:present'],
+    0,
+  );
+}
+
 describe('the clearing and the restoring of requireLocalPort around the declared forwards (card #4544, F-1101 AC-7)', () => {
   /** What a clearing, then a restoring, end as on `channel`. */
   async function both(
@@ -246,6 +255,48 @@ describe('the clearing and the restoring of requireLocalPort around the declared
         {kind: 'failed', detail: 'settings file not written (exit 1)'},
         {kind: 'failed', detail: `${PENDING} not removed (exit 1)`},
       ],
+    );
+  });
+
+  it('F-1101 AC-7: a record or a file that reads as marked, or a file that is empty, is nothing to clear or to restore', async () => {
+    deepStrictEqual(
+      [
+        await clearRequireLocalPort(
+          channelOf(marked(PENDING), marked(FILE)),
+          FOLDER,
+          NEVER,
+        ),
+        await restoreRequireLocalPort(
+          channelOf(marked(PENDING)),
+          FOLDER,
+          NEVER,
+        ),
+        await clearRequireLocalPort(
+          channelOf(reading(PENDING, undefined), reading(FILE, undefined)),
+          FOLDER,
+          NEVER,
+        ),
+      ],
+      [{kind: 'unchanged'}, {kind: 'unchanged'}, {kind: 'unchanged'}],
+    );
+  });
+
+  it('F-1101 AC-7: a removal of the record that the channel cannot run is a failure with its detail', async () => {
+    deepStrictEqual(
+      await restoreRequireLocalPort(
+        channelOf(reading(PENDING, FULL), reading(FILE, LEFT), writing(FILE), {
+          interpreter: 'posixShell',
+          matches: script => script.includes(`rm -f '${PENDING}'`),
+          lines: [],
+          ending: {
+            kind: 'fail',
+            failure: {kind: 'channelClosed', detail: 'gone'},
+          },
+        }),
+        FOLDER,
+        NEVER,
+      ),
+      {kind: 'failed', detail: 'gone'},
     );
   });
 });

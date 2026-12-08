@@ -214,6 +214,7 @@ describe('the port attributes as machine settings (card containers-73)', () => {
         }),
         withoutRequireLocalPortIn({'editor.tabSize': 2}),
         withoutRequireLocalPortIn(undefined),
+        withoutRequireLocalPortIn({'remote.portsAttributes': {'3000': 5}}),
       ],
       [
         {
@@ -223,6 +224,7 @@ describe('the port attributes as machine settings (card containers-73)', () => {
           },
           'remote.otherPortsAttributes': {},
         },
+        {},
         {},
         {},
         {},

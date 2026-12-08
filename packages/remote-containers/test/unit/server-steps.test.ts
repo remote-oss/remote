@@ -1912,6 +1912,39 @@ describe('the server steps write the machine settings once (card containers-73, 
     );
   });
 
+  it('F-1101 AC-7: a pending record that cannot be written fails the connect before the marker, with its detail', async () => {
+    const channel = channelOf({
+      extra: [
+        WRITE,
+        answer(
+          script => script.includes('.requireLocalPortPending.part'),
+          [],
+          1,
+        ),
+      ],
+    });
+    const {result, seen} = await runSteps(channel, {
+      machineSettings: SETTINGS,
+      lateMachineSettings: LATE,
+    });
+    deepStrictEqual(
+      [
+        failureKind(result),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the machine settings')),
+        scriptsOf(channel).some(isSettingsMark),
+      ],
+      [
+        'containerSetupFailed',
+        [
+          'the machine settings were not written: pending record not written (exit 1)',
+        ],
+        false,
+      ],
+    );
+  });
+
   it('F-1101 AC-7: a request with no late settings gives no steps around the forwards and no pending record', async () => {
     const channel = channelOf({extra: [WRITE]});
     const {result} = await runSteps(channel, {machineSettings: SETTINGS});
