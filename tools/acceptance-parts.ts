@@ -256,9 +256,10 @@ export function partsOfTable(
 
 /**
  * The measured minutes of rows a platform job's part of a launch aims at. The Windows and macOS clients run the rows
- * two to four times slower than the table's Linux runs, and a platform job ends at 240 minutes (#2763).
+ * two to four times slower than the table's Linux runs, a file up to seven times, and a platform job ends at 240
+ * minutes (#2763); at 20, the jobs of run 47838168317 that ran past it are each at most 120 (#4706).
  */
-export const PLATFORM_TARGET_MINUTES = 40;
+export const PLATFORM_TARGET_MINUTES = 20;
 
 /** The platform targets a run may ask for, in measured minutes: from a job of a few files to most of a launch. */
 export const PLATFORM_TARGET_RANGE = {least: 10, most: 120} as const;
