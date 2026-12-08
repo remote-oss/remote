@@ -28,6 +28,7 @@ import {
   statusItem,
   vscodeWindowId,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 import {
@@ -87,7 +88,7 @@ async function shownBy(name: string): Promise<{
 }> {
   const indicator = await statusItem(name, 'status.host');
   return {
-    title: await windowTitle(name),
+    title: withoutAdministratorMark(await windowTitle(name)),
     indicator: `${indicator.text}|${indicator.ariaLabel}`,
     remoteName: (await windowState(name)).remoteName,
   };
