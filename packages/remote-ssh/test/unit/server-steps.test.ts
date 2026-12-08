@@ -59,6 +59,15 @@ function targetFailure(
       kind: 'invalidSetting',
       reason: {id: stringId, values: [character]},
       logDetail: `${TARGET_MESSAGES[stringId]} ${character}`,
+      hints: [
+        {
+          status: 'InvalidHostName',
+          message: 'Error: InvalidHostName',
+          details: {text: `${TARGET_MESSAGES[stringId]} ${character}`},
+          mitigations: [],
+          resources: [],
+        },
+      ],
     },
   };
 }

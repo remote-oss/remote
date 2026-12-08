@@ -1,0 +1,26 @@
+{
+  "number": 1,
+  "state": "open",
+  "head": {
+    "ref": "feature",
+    "repo": {
+      "name": "bare",
+      "full_name": "acme/bare",
+      "owner": {
+        "login": "acme"
+      },
+      "clone_url": "https://github.com/acme/bare.git"
+    }
+  },
+  "base": {
+    "ref": "main",
+    "repo": {
+      "name": "bare",
+      "full_name": "acme/bare",
+      "owner": {
+        "login": "acme"
+      },
+      "clone_url": "https://github.com/acme/bare.git"
+    }
+  }
+}

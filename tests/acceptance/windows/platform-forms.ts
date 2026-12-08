@@ -195,6 +195,21 @@ export function engineMountSourceOf(
 }
 
 /**
+ * The `-v` argument that mounts `folder` into a second engine's container at the path the engine reads it by (card
+ * #4509): the engine's form of the folder on both sides. The fixtures' docker goes through the engine stand-in, which
+ * rewrites a `C:\\…` source to its `/mnt/c/…` path but not the target, so the daemon refused the target
+ * (`invalid mode: \\Users\\…`); with the form on both sides the stand-in has nothing left to rewrite.
+ */
+export function sharedBindOf(
+  folder: string,
+  platform: string = process.platform,
+  longPathOf: (source: string) => string = longPath,
+): string {
+  const path = engineMountSourceOf(folder, platform, longPathOf);
+  return `${path}:${path}`;
+}
+
+/**
  * How many characters of a remote label the status bar shows before it cuts the label with an ellipsis. Observed, not
  * documented: 40 characters, read off the indicators of the Windows job (`Dev Container: c43-stop @ tcp://127.0.0.…` and
  * `Dev Container: c43-restart @ tcp://127.0…`), so a row that compares a label says the label before the cut on a mismatch

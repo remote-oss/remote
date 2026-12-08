@@ -43,45 +43,59 @@ async function dialogOfReopen(name: string): Promise<DialogReading> {
   return shown;
 }
 
+/**
+ * With the setting `key` naming a standalone Compose that would leave a marker if it ran, a Compose project on a Docker
+ * that has the plugin connects with the plugin, the project, its containers and its volume named after `base`, and the
+ * setting's program never runs.
+ */
+async function pluginIsUsedAndTheSettingNeverRuns(
+  key: string,
+  base: string,
+): Promise<void> {
+  const marker = path.join(variable('HARNESS_RUN_FOLDER'), `${base}-marker`);
+  await setUserSetting(key, standaloneCompose('dc-unused', '1.29.0', marker));
+  const folder = composeFolder({
+    name: base,
+    place: 'devcontainer',
+    namedVolume: 'data',
+  });
+  const {name, project} = await openedCompose(folder);
+  const result = {
+    project,
+    containers: await containerNamesOf(project),
+    volumes: (await volumeNamesOf(project)).filter(each =>
+      each.endsWith('_data'),
+    ),
+    settingRun: existsSync(marker),
+  };
+  await closeWindow(name);
+  deepStrictEqual(result, {
+    project: `${base}_devcontainer`,
+    containers: [`${base}_devcontainer-app-1`, `${base}_devcontainer-db-1`],
+    volumes: [`${base}_devcontainer_data`],
+    settingRun: false,
+  });
+}
+
 describe('the Compose that a connect runs with (card containers-143, part B)', function () {
   this.timeout(300_000);
 
   afterEach(async () => {
     await setUserSetting(DOCKER_PATH, undefined);
     await setUserSetting(COMPOSE_PATH, undefined);
+    await setUserSetting('remote.containers.dockerComposePath', undefined);
     await removeComposeContainers();
   });
 
   it('F-0201 AC-5 (c143-plugin): the Docker plugin is used and the setting’s program is never run; the project, its container and its volume are named after the folder', async () => {
-    const marker = path.join(variable('HARNESS_RUN_FOLDER'), 'c143-marker');
-    await setUserSetting(
-      COMPOSE_PATH,
-      standaloneCompose('dc-unused', '1.29.0', marker),
+    await pluginIsUsedAndTheSettingNeverRuns(COMPOSE_PATH, 'c143-plugin');
+  });
+
+  it('F-0102 AC-10, F-0201 AC-5 (c143-plugin-legacy): a remote.containers.dockerComposePath naming a program that would leave a marker is never run either: the plugin connects the Compose container with no error', async () => {
+    await pluginIsUsedAndTheSettingNeverRuns(
+      'remote.containers.dockerComposePath',
+      'c143-legacy',
     );
-    const folder = composeFolder({
-      name: 'c143-plugin',
-      place: 'devcontainer',
-      namedVolume: 'data',
-    });
-    const {name, project} = await openedCompose(folder);
-    const result = {
-      project,
-      containers: await containerNamesOf(project),
-      volumes: (await volumeNamesOf(project)).filter(each =>
-        each.endsWith('_data'),
-      ),
-      settingRun: existsSync(marker),
-    };
-    await closeWindow(name);
-    deepStrictEqual(result, {
-      project: 'c143-plugin_devcontainer',
-      containers: [
-        'c143-plugin_devcontainer-app-1',
-        'c143-plugin_devcontainer-db-1',
-      ],
-      volumes: ['c143-plugin_devcontainer_data'],
-      settingRun: false,
-    });
   });
 
   it('F-0201 AC-44, AC-6, AC-45, AC-51 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async function () {

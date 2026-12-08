@@ -333,6 +333,57 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     }
   });
 
+  it('F-0602 AC-3 (c4241-title): three fresh containers whose name file has workspaceFolder /root each open a window on /root titled with the container’s image and name once connected, not with the scheme’s bare suffix', async () => {
+    const open = openWindowNames();
+    const titles: string[] = [];
+    const expected: string[] = [];
+    try {
+      for (const attempt of [1, 2, 3]) {
+        const name = `c4241-title-${String(attempt)}-${Date.now().toString(36)}`;
+        await started(name, 'files');
+        mkdirSync(storage('nameConfigs'), {recursive: true});
+        writeFileSync(
+          path.join(storage('nameConfigs'), `${name}.json`),
+          '{"workspaceFolder": "/root", "remoteUser": "root"}',
+        );
+        const image = await docker(
+          'inspect',
+          '--format',
+          '{{.Config.Image}}',
+          name,
+        );
+        expected.push(`[root [Container ${image} (${name})]]`);
+        await pickedContainerAmong(`/${name}`);
+        let window = '';
+        await waitFor(
+          'the attached window to open /root',
+          async () => {
+            [window = ''] = openWindowNames().filter(
+              each => !open.includes(each),
+            );
+            return (
+              window !== '' &&
+              (await windowTitle(window).catch(() => '')).startsWith('[root')
+            );
+          },
+          180_000,
+        );
+        await waitFor(
+          'the container in the title',
+          async () => (await windowTitle(window)).includes('[Container '),
+          30_000,
+        ).catch(() => undefined);
+        titles.push(await windowTitle(window));
+        await closedWindowsBut(open);
+        await removeGroup('files');
+      }
+      deepStrictEqual(titles, expected);
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('files');
+    }
+  });
+
   it('F-0602 AC-9, AC-10, AC-55 (c3829-local-picker): in a local window the named command is not in the palette and its keybinding shows the dialog of S230 and writes no file; Open Attached Container Configuration File... lists No configuration found. alone and choosing it opens nothing, and with files it lists names, then images, as plain rows of one choice, and opens the one chosen as a preview', async () => {
     const listed = (
       await paletteRows('local', 'Open Named Container Configuration File')

@@ -62,6 +62,8 @@ export class FakeWidget {
 /** A quick pick the test drives: what the adapter set on it, and the choice the test makes. */
 export class FakeQuickPick extends FakeWidget {
   items: FakeItem[] = [];
+  /** The buttons of the pick's title bar, as the adapter set them; undefined while it set none. */
+  buttons: unknown[] | undefined;
   /** Every time the adapter set the focus, each with whether the pick was already shown. */
   readonly focusSets: boolean[] = [];
   private focused: FakeItem[] = [];

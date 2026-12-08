@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {userIdSyncs} from '../windows/platform-forms.ts';
+import {folderHashOf} from '../windows/editor-folder.ts';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -152,8 +152,7 @@ async function uidImagesOf(folder: string): Promise<string[]> {
 
 /** The name F-0416 BR-15 gives the folder's `-uid` image. */
 function uidImageName(folder: string): string {
-  const digest = createHash('sha256').update(folder).digest('hex');
-  return `vsc-${path.basename(folder).toLowerCase()}-${digest}-uid`;
+  return `vsc-${path.basename(folder).toLowerCase()}-${folderHashOf(folder)}-uid`;
 }
 
 /** Removes the images the CLI made for `folder` and the ones `extra` names. */
@@ -434,6 +433,76 @@ describe('F-0416 users and the UID image (card containers-42)', function () {
     } finally {
       await removeContainers(folder);
       await removeImages(folder);
+    }
+  });
+
+  it('F-0416 AC-51 (u51): off Linux a mismatched remoteUser keeps its own ids, no -uid image is made, the container runs from the plain image and the account creates files in the workspace folder, which is root-owned and world-writable on Windows', async function () {
+    if (userIdSyncs()) {
+      this.skip();
+    }
+    const forms = [
+      {name: 'c42-no-uid-forms', config: {remoteUser: 'tester'}},
+      {
+        name: 'c42-no-uid-true',
+        config: {remoteUser: 'tester', updateRemoteUserUID: true},
+      },
+    ];
+    for (const form of forms) {
+      const folder = dockerfileFolder(
+        form.name,
+        accountLines('tester', OTHER_ID),
+        form.config,
+      );
+      try {
+        const name = await reopened(folder);
+        const containerId = await containerOf(folder);
+        const workspace = `/workspaces/${path.basename(folder)}`;
+        const image = await docker(
+          'inspect',
+          '-f',
+          '{{.Config.Image}}',
+          containerId,
+        );
+        const created = await docker(
+          'exec',
+          '--user',
+          'tester',
+          containerId,
+          'sh',
+          '-c',
+          `touch ${workspace}/u51-created && echo created`,
+        );
+        const folderState = await docker(
+          'exec',
+          containerId,
+          'stat',
+          '-c',
+          '%u:%g %a',
+          workspace,
+        );
+        await closeWindow(name);
+        deepStrictEqual(
+          {
+            form: form.name,
+            uidImages: await uidImagesOf(folder),
+            plainImage: !image.endsWith('-uid'),
+            accountIds: await idsOf(containerId, 'tester'),
+            created,
+            folderState: process.platform === 'win32' ? folderState : undefined,
+          },
+          {
+            form: form.name,
+            uidImages: [],
+            plainImage: true,
+            accountIds: `${String(OTHER_ID)}:${String(OTHER_ID)}`,
+            created: 'created',
+            folderState: process.platform === 'win32' ? '0:0 777' : undefined,
+          },
+        );
+      } finally {
+        await removeContainers(folder);
+        await removeImages(folder);
+      }
     }
   });
 

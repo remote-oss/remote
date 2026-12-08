@@ -18,6 +18,11 @@ import {
   workspaceFoldersAccepted,
 } from './workspace-folders.ts';
 
+/** The English text of the modal a window whose remote host gave no exec server gets. */
+const HOST_TEMPLATES = {
+  refused: 'Dev Containers could not use the remote host of this window.',
+} as const;
+
 /** What the command reopens: a folder, or a saved workspace by the folder that holds its file and the file's path in it. */
 interface Target {
   folder: string;
@@ -58,22 +63,22 @@ export function reopenHandlersOf(
 
   /**
    * What to reopen in this window: its one `file` folder; or, in a saved workspace, whatever its roots, the folder of
-   * the workspace file and the file in it. An unsaved workspace is told to be saved first, and any other window gets
-   * nothing.
+   * the workspace file and the file in it. An untitled workspace that has no single on-disk folder holding all its
+   * roots is told to save first; one with a single on-disk root takes the folder route on that root. Any other window
+   * gets nothing.
    */
-  async function targetToReopen(
-    title: string,
-    commandId: string,
-  ): Promise<Target | undefined> {
+  async function targetToReopen(title: string): Promise<Target | undefined> {
     const folders = window.folders();
     const [only] = folders;
     const workspaceFile = window.workspaceFile();
-    if (!window.admits(commandId)) {
-      logger.info(`${title} does nothing in this window`);
-      return undefined;
-    }
-    // A root that is not a local folder (a virtual one) is out of both workspace routes, as it is out of the folder one.
-    if (folders.some(folder => folder.scheme !== 'file')) {
+    if (window.remoteName() !== undefined) {
+      if (
+        only?.scheme === 'vscode-remote' &&
+        folders.length === 1 &&
+        workspaceFile === undefined
+      ) {
+        return {folder: only.path};
+      }
       logger.info(`${title} does nothing in this window`);
       return undefined;
     }
@@ -88,11 +93,13 @@ export function reopenHandlersOf(
       };
     }
     if (workspaceFile?.scheme === 'untitled') {
-      await untitledWorkspaceRefusal(ports);
-      return undefined;
+      if (folders.length > 1 || only?.scheme !== 'file') {
+        await untitledWorkspaceRefusal(ports);
+        return undefined;
+      }
     }
     if (
-      workspaceFile === undefined &&
+      (workspaceFile === undefined || workspaceFile.scheme === 'untitled') &&
       folders.length === 1 &&
       only?.scheme === 'file'
     ) {
@@ -110,10 +117,26 @@ export function reopenHandlersOf(
     if (!(await openPathAllowed(ports.gate, title))) {
       return;
     }
-    const target = await targetToReopen(title, commandIdOf(rebuild));
+    if (!window.admits(commandIdOf(rebuild))) {
+      logger.info(`${title} does nothing in this window`);
+      return;
+    }
+    // The editor's exec server is asked for before anything else, so a refusal leaves the window as it was.
+    const routed =
+      window.remoteName() === undefined ? undefined : await ports.hostRoute();
+    if (routed?.kind === 'refused') {
+      await ports.dialogs.showError(
+        ports.translate(HOST_TEMPLATES.refused),
+        routed.reason,
+        [],
+      );
+      return;
+    }
+    const active = routed === undefined ? ports : routed.ports;
+    const target = await targetToReopen(title);
     if (
       target === undefined ||
-      (await ports.ensureTrusted(title)) !== 'trusted'
+      (await active.ensureTrusted(title)) !== 'trusted'
     ) {
       return;
     }
@@ -121,7 +144,7 @@ export function reopenHandlersOf(
     if (
       target.workspaceFile !== undefined &&
       !(await workspaceFoldersAccepted(
-        ports,
+        active,
         path.join(folder, target.workspaceFile),
       ))
     ) {
@@ -129,14 +152,14 @@ export function reopenHandlersOf(
     }
     // With the folder as base, the setting always names a program.
     const executable = executableOf(
-      ports.settings.dockerPath(),
+      active.settings.dockerPath(),
       folder,
-      ports.platform,
+      active.platform,
     ) as Extract<Executable, {kind: 'spawn'}>;
     const {choice, progress} = await chooseOrAuthor(
-      ports,
+      active,
       async (base, dialogs, cancellation) => {
-        const checked = await ports.engine.firstCheck(
+        const checked = await active.engine.firstCheck(
           base,
           dialogs,
           cancellation,
@@ -150,7 +173,7 @@ export function reopenHandlersOf(
         external: externalSourcesApply(window.folders().length),
         hostRequirements: {
           stage: 'merged',
-          ports: ports.requirements,
+          ports: active.requirements,
           base: folder,
         },
       },
@@ -160,10 +183,11 @@ export function reopenHandlersOf(
       if (choice.kind !== 'chosen') {
         return;
       }
-      reloaded = await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(active, {
         title,
         target: 'current',
         folder,
+        ...(routed === undefined ? {} : {outer: routed.outer}),
         ...(target.workspaceFile === undefined
           ? {}
           : {workspaceFile: target.workspaceFile}),
@@ -173,13 +197,13 @@ export function reopenHandlersOf(
         ...(rebuild === undefined
           ? {}
           : {
-              rebuild: {options: rebuild, intents: ports.intents},
+              rebuild: {options: rebuild, intents: active.intents},
             }),
       });
     } finally {
       progress.close();
       if (!reloaded) {
-        await ports.shutdown.releaseHandOver();
+        await active.shutdown.releaseHandOver();
       }
     }
   }

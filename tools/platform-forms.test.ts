@@ -5,6 +5,7 @@ import {
   containerLabel,
   coreButtons,
   engineMountSourceOf,
+  sharedBindOf,
   engineSuffix,
   folderUriOf,
   ioPerformanceRows,
@@ -253,6 +254,36 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         engineMountSourceOf('/Users/selene/work', 'darwin'),
       ],
       ['/run/c122/work', '/Users/selene/work'],
+    );
+  });
+
+  it('#4509: the bind of a shared folder names its engine path on both sides on Windows, the long form of a short name spelled out, and no C:\\ form is left in it', () => {
+    deepStrictEqual(
+      [
+        sharedBindOf(
+          'C:\\Users\\RUNNER~1\\.cache\\c133env',
+          'win32',
+          () => 'C:\\Users\\runneradmin\\.cache\\c133env',
+        ),
+        sharedBindOf('/mnt/c/Users/runneradmin/.cache/c133env', 'win32'),
+      ],
+      [
+        '/mnt/c/Users/runneradmin/.cache/c133env:/mnt/c/Users/runneradmin/.cache/c133env',
+        '/mnt/c/Users/runneradmin/.cache/c133env:/mnt/c/Users/runneradmin/.cache/c133env',
+      ],
+    );
+  });
+
+  it('#4509: the bind of a shared folder names the folder as written on both sides on Linux and macOS', () => {
+    deepStrictEqual(
+      [
+        sharedBindOf('/home/runner/.cache/c133env', 'linux'),
+        sharedBindOf('/Users/selene/.cache/c133env', 'darwin'),
+      ],
+      [
+        '/home/runner/.cache/c133env:/home/runner/.cache/c133env',
+        '/Users/selene/.cache/c133env:/Users/selene/.cache/c133env',
+      ],
     );
   });
 

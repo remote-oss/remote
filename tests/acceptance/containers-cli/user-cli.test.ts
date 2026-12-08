@@ -339,14 +339,14 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     );
   });
 
-  it('F-1201 AC-49 (c211-two-arguments): two positional arguments print Unknown argument and the help of open, exit 1 and start nothing', async () => {
+  it('F-1201 AC-49 (c211-two-arguments): two positional arguments print Unknown argument, then the help of open, exit 1 and start nothing', async () => {
     project('c211-two');
     const outcome = await devcontainer(['open', 'c211-two', 'trail']);
     deepStrictEqual(
       [
         outcome.status,
-        outcome.stderr.includes('Unknown argument: trail'),
-        outcome.stderr.startsWith('devcontainer open [path]'),
+        outcome.stderr.startsWith('Unknown argument: trail\n'),
+        outcome.stderr.includes('devcontainer open [path]'),
         await notLaunched(),
       ],
       [1, true, true, []],

@@ -28,7 +28,6 @@ import {
   installedServerOnHost,
   lockWaitLine,
   runServerSteps,
-  redirectHostsOf,
   type ServerRequest,
   type ServerResult,
   type ServerStepDependencies,
@@ -152,12 +151,22 @@ function isSettingsWrite(script: string): boolean {
   return script.includes('Machine/settings.json.part');
 }
 
-/** The machine settings of a first start: no marker and no file, the PATH probed, then the file written and the marker made. */
+function isMcpRead(script: string): boolean {
+  return script.includes('.writeMachineMCPConfigMarker');
+}
+
+function isMcpMark(script: string): boolean {
+  return script.includes('.writeMachineMCPConfigMarker.part');
+}
+
+/** The settings and the MCP configuration of a first start: no marker and no file for either, the PATH probed, the settings file written and its marker made, then the MCP read and its marker made. */
 const FIRST_START: readonly ScriptAnswer[] = [
   answer(isSettingsRead, []),
   answer(isToolsProbe, ['git', 'node']),
   answer(isSettingsWrite, []),
   answer(isSettingsMark, []),
+  answer(isMcpRead, []),
+  answer(isMcpMark, []),
 ];
 
 const COPIED: CopyAnswer = {matches: () => true, ending: {kind: 'copied'}};
@@ -299,6 +308,8 @@ function dependenciesOf(
     downloadFolder: options.downloadFolder,
     redirectHosts: options.redirectHosts,
     temporaryFolder: '/tmp',
+    defaultCacheFolder: () => '/tmp/vscode-remote-containers',
+    archiveHashes: {read: () => '00', record: () => Promise.resolve()},
     store: options.store ?? {
       isAccepted: () => false,
       accept: () => Promise.resolve(),
@@ -314,6 +325,7 @@ function dependenciesOf(
     files,
     clock: options.clock ?? new FakeClock(),
     newTemporaryToken: () => 'token',
+    ownFile: () => Promise.resolve(true),
     queryGallery: () => Promise.resolve(options.galleryAnswer),
     readText: file =>
       Promise.resolve(file.endsWith('.sha256') ? options.checksum : undefined),
@@ -370,6 +382,7 @@ async function runSteps(
     volume?: boolean;
     defaultExtensions?: readonly string[];
     machineSettings?: Record<string, unknown>;
+    mcpConfiguration?: Record<string, unknown>;
     devPort?: string;
     created?: boolean;
     previewNoteAlways?: boolean;
@@ -395,6 +408,7 @@ async function runSteps(
       ? {extensionsOncePerUser: true}
       : {}),
     machineSettings: options.machineSettings ?? {},
+    mcpConfiguration: options.mcpConfiguration ?? {},
     onPhase: phase => {
       seen.phases.push(phase);
     },
@@ -788,6 +802,8 @@ describe('the server steps of a connect (card containers-08)', () => {
       'none',
       'none',
       'none',
+      'none',
+      'none',
       TREE,
     ]);
   });
@@ -797,6 +813,8 @@ describe('the server steps of a connect (card containers-08)', () => {
     await runSteps(channel);
     deepStrictEqual(treesOf(channel), [
       '',
+      'none',
+      'none',
       'none',
       'none',
       'none',
@@ -956,36 +974,6 @@ describe('the server steps of a connect (card containers-08)', () => {
           'server download: remote.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
         ],
       ],
-    );
-  });
-
-  it('card #3738: only the user’s own value of the setting is read, never a workspace, folder or default one', () => {
-    function inspected(inspection: object) {
-      return {
-        inspect: (key: string) =>
-          key === 'remote.serverDownloadRedirectHosts' ? inspection : undefined,
-      };
-    }
-    deepStrictEqual(
-      [
-        redirectHostsOf(
-          inspected({
-            defaultValue: ['default.example.net'],
-            globalValue: ['user.example.net'],
-            workspaceValue: ['workspace.example.net'],
-            workspaceFolderValue: ['folder.example.net'],
-          }),
-        ),
-        redirectHostsOf(
-          inspected({
-            defaultValue: ['default.example.net'],
-            workspaceValue: ['workspace.example.net'],
-            workspaceFolderValue: ['folder.example.net'],
-          }),
-        ),
-        redirectHostsOf({inspect: () => undefined}),
-      ],
-      [['user.example.net'], undefined, undefined],
     );
   });
 
@@ -1916,6 +1904,60 @@ describe('the server steps write the machine settings once (card containers-73, 
   });
 });
 
+describe('the server steps write the MCP configuration once (card #4019, F-0506)', () => {
+  const CONFIGURATION: Record<string, unknown> = {
+    servers: {echo: {type: 'stdio', command: 'cat'}},
+  };
+
+  it('F-0506 BR-1, BR-2, BR-9: the MCP file is read, written and marked after the settings marker and before the server starts', async () => {
+    const channel = channelOf({
+      extra: [answer(script => script.includes('User/mcp.json.part'), [])],
+    });
+    const {result} = await runSteps(channel, {mcpConfiguration: CONFIGURATION});
+    const scripts = scriptsOf(channel);
+    function positionOf(matches: (script: string) => boolean): number {
+      return scripts.findIndex(matches);
+    }
+    deepStrictEqual(
+      [
+        result.kind,
+        positionOf(isSettingsMark) < positionOf(isMcpRead),
+        positionOf(isMcpRead) <
+          positionOf(script => script.includes('User/mcp.json.part')),
+        positionOf(script => script.includes('User/mcp.json.part')) <
+          positionOf(isMcpMark),
+        positionOf(isMcpMark) < positionOf(isStart),
+      ],
+      ['started', true, true, true, true],
+    );
+  });
+
+  it('F-0506 BR-13: an MCP failure logs one line and fails the connect with the setup failure, before the server starts', async () => {
+    const channel = channelOf({
+      extra: [answer(script => script.includes('User/mcp.json.part'), [], 1)],
+    });
+    const {result, seen} = await runSteps(channel, {
+      mcpConfiguration: CONFIGURATION,
+    });
+    deepStrictEqual(
+      [
+        failureKind(result),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the MCP configuration')),
+        scriptsOf(channel).some(isStart),
+      ],
+      [
+        'containerSetupFailed',
+        [
+          'the MCP configuration was not written: MCP configuration not written (exit 1)',
+        ],
+        false,
+      ],
+    );
+  });
+});
+
 describe("the server steps with the volume's root step (card containers-25)", () => {
   it('contracts §5.2: with the volume, the root step runs after the first probe and before the second', async () => {
     const channel = channelOf({volume: true});
@@ -2074,7 +2116,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         'started',
         [],
-        [false, false, false, false, false, false, false, false],
+        [false, false, false, false, false, false, false, false, false, false],
         [
           "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)",
         ],

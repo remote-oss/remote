@@ -102,6 +102,9 @@ export async function execFacts(): Promise<ExecFacts> {
   };
 }
 
+/** The server's download notification on the CLI path, apart from the connect's progress, whose stage names it too. */
+export const DOWNLOAD_NOTIFICATION = 'Downloading VS Code Server...';
+
 /** What an exec-mode connect leaves, without the legacy folder: the CLI's file, its server and one running CLI. */
 export const EXEC_FACTS = {
   launcher: true,
