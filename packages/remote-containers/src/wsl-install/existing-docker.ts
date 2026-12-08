@@ -36,6 +36,14 @@ export interface DistroStepsPorts {
   inventory: DistroInventory;
   /** Tells the user the step the command is at. */
   progress(text: string): void;
+  /** Runs the program `argv` names in the editor's terminal and resolves when its process ends. */
+  terminal(
+    argv: readonly string[],
+    cancellation: AbortSignal,
+  ): Promise<
+    | {readonly kind: 'exited'; readonly status: number | undefined}
+    | {readonly kind: 'cancelled'}
+  >;
   translate: Translate;
 }
 
@@ -54,7 +62,6 @@ export interface StepStopped {
 /** What installing the missing distro gave. */
 export type DistroInstallOutcome =
   | {readonly kind: 'found'; readonly name: string}
-  | StepFailed
   | StepStopped
   | {readonly kind: 'cancelled'};
 
@@ -162,30 +169,22 @@ function stoppedWith(
 }
 
 /**
- * Installs the distro WSL lacks and finds it in the list: S207 while it installs, S222 while the list is read. A
- * name from the list that starts with a dash stops instead of becoming an argument.
+ * Installs the distro WSL lacks in the editor's terminal, where the distro's first start asks the user for a user name,
+ * waits for that terminal's process to end, then finds the distro in the list: S207 while it installs, S222 while the list
+ * is read. How the terminal's process ended does not matter; the list says whether a distro came of it. A name from the
+ * list that starts with a dash stops instead of becoming an argument.
  */
 export async function installMissingDistro(
   ports: DistroStepsPorts,
   cancellation: AbortSignal,
 ): Promise<DistroInstallOutcome> {
   ports.progress(ports.translate(EXISTING_DOCKER_TEMPLATES.S207));
-  const installed = await ports.runner.manage({
-    verb: 'install',
-    operands: [DISTRO_TO_INSTALL],
+  const ended = await ports.terminal(
+    ['wsl.exe', '--install', '-d', DISTRO_TO_INSTALL],
     cancellation,
-  });
-  if (installed.kind === 'failed' && installed.failure.kind === 'cancelled') {
+  );
+  if (ended.kind === 'cancelled') {
     return {kind: 'cancelled'};
-  }
-  if (installed.kind === 'failed' || installed.status !== 0) {
-    return {
-      kind: 'failed',
-      detail:
-        installed.kind === 'failed'
-          ? `the distro install: ${installed.failure.kind}: ${installed.failure.detail}`
-          : `the distro install ended with status ${String(installed.status)}`,
-    };
   }
   ports.progress(ports.translate(EXISTING_DOCKER_TEMPLATES.S222));
   const found = await recheckAfterDistroInstall(ports, cancellation);

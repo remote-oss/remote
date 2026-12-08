@@ -33,7 +33,7 @@ const ALPINE_RELEASE = 'NAME="Alpine"\nID=alpine\n';
 
 /** What each program of `wsl.exe` gives; one not named is the healthy machine. */
 interface Machine {
-  install?: FakeRun;
+  terminal?: {kind: 'exited'; status: number | undefined} | {kind: 'cancelled'};
   list?: FakeRun;
   osRelease?: FakeRun;
   user?: FakeRun;
@@ -54,9 +54,6 @@ function printing(text: string, status = 0): FakeRun {
 function portsOver(machine: Machine) {
   const fake = fakeWsl(specification => {
     const verb = specification.programArguments.join(' ');
-    if (verb === '--install -d Ubuntu') {
-      return machine.install ?? {kind: 'exits', status: 0};
-    }
     if (verb === '--list --verbose') {
       return machine.list ?? managing(LIST);
     }
@@ -73,13 +70,19 @@ function portsOver(machine: Machine) {
   });
   const runner = createWslRunner(fake);
   const told: string[] = [];
+  const terminalRuns: Array<readonly string[]> = [];
   return {
     fake,
     told,
+    terminalRuns,
     ports: {
       runner,
       inventory: createDistroInventory({runner, windowsBuild: 26_100}),
       progress: (text: string) => told.push(text),
+      terminal: (argv: readonly string[]) => {
+        terminalRuns.push(argv);
+        return Promise.resolve(machine.terminal ?? {kind: 'exited', status: 0});
+      },
       translate: (template: string) => template,
     },
   };
@@ -91,13 +94,19 @@ function verbsOf(fake: ReturnType<typeof fakeWsl>): string[] {
 }
 
 describe('the distro steps of Install Docker in WSL (card #4911, F-0204)', () => {
-  it('F-0204 AC-10: a missing distro is installed with Ubuntu, then the list is read, and the user is told S207 then S222 and the default distro is found', async () => {
-    const {fake, ports, told} = portsOver({});
+  it('F-0204 AC-10: a missing distro is installed by wsl.exe --install -d Ubuntu in the terminal, then the list is read, and the user is told S207 then S222 and the default distro is found', async () => {
+    const {fake, ports, told, terminalRuns} = portsOver({});
     deepStrictEqual(
-      [await installMissingDistro(ports, NEVER), verbsOf(fake), told],
+      [
+        await installMissingDistro(ports, NEVER),
+        terminalRuns,
+        verbsOf(fake),
+        told,
+      ],
       [
         {kind: 'found', name: 'Ubuntu'},
-        ['--install -d Ubuntu', '--list --verbose'],
+        [['wsl.exe', '--install', '-d', 'Ubuntu']],
+        ['--list --verbose'],
         [
           'Installing WSL distribution.',
           'Listing installed WSL distributions.',
@@ -106,25 +115,20 @@ describe('the distro steps of Install Docker in WSL (card #4911, F-0204)', () =>
     );
   });
 
-  it('F-0204 AC-10: an install that ends in failure, or cannot start, fails with what it said, and the list is not read', async () => {
+  it('F-0204 AC-10: how the terminal process ended does not decide: an exit status, none, or a failure still lets the list say whether a distro came of it', async () => {
     const seen = [];
-    for (const install of [
-      {kind: 'exits', status: 1} as const,
-      {kind: 'failsToStart', error: {message: 'gone'}} as const,
-    ]) {
-      const {fake, ports} = portsOver({install});
-      seen.push([
-        (await installMissingDistro(ports, NEVER)).kind,
-        verbsOf(fake).includes('--list --verbose'),
-      ]);
+    for (const status of [0, 1, undefined]) {
+      const {ports} = portsOver({terminal: {kind: 'exited', status}});
+      seen.push(await installMissingDistro(ports, NEVER));
     }
     deepStrictEqual(seen, [
-      ['failed', false],
-      ['failed', false],
+      {kind: 'found', name: 'Ubuntu'},
+      {kind: 'found', name: 'Ubuntu'},
+      {kind: 'found', name: 'Ubuntu'},
     ]);
   });
 
-  it('F-0204 AC-10: no distro in the list after the install stops with S234, and a name that starts with a dash stops with S123', async () => {
+  it('F-0204 AC-10: no distro in the list after the terminal ended stops with S234, and a name that starts with a dash stops with S123', async () => {
     const seen = [];
     for (const list of [managing('', -1), managing(LIST_DASH)]) {
       seen.push(await installMissingDistro(portsOver({list}).ports, NEVER));
@@ -135,16 +139,17 @@ describe('the distro steps of Install Docker in WSL (card #4911, F-0204)', () =>
     ]);
   });
 
-  it('F-0204 AC-10: a cancellation before the install ends as cancelled and runs nothing', async () => {
+  it('F-0204 AC-10: a terminal that is cancelled ends the step as cancelled and the list is not read; a cancellation while the list is read does too', async () => {
     const controller = new AbortController();
     controller.abort();
-    const {fake, ports} = portsOver({});
+    const cancelledTerminal = portsOver({terminal: {kind: 'cancelled'}});
     deepStrictEqual(
       [
-        await installMissingDistro(ports, controller.signal),
-        fake.started.length,
+        await installMissingDistro(cancelledTerminal.ports, NEVER),
+        cancelledTerminal.fake.started.length,
+        await installMissingDistro(portsOver({}).ports, controller.signal),
       ],
-      [{kind: 'cancelled'}, 0],
+      [{kind: 'cancelled'}, 0, {kind: 'cancelled'}],
     );
   });
 
