@@ -24,6 +24,8 @@
     "packages/remote-containers/test/unit/gitconfig-text.test.ts": 1,
     "packages/remote-containers/test/unit/host-files.test.ts": 2,
     "packages/remote-containers/test/unit/host-folder.test.ts": 5,
+    "packages/remote-containers/test/unit/host-override-store.test.ts": 2,
+    "packages/remote-containers/test/unit/placed-cli.test.ts": 5,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 8,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
     "packages/remote-containers/test/unit/ssh-connect.test.ts": 4,
