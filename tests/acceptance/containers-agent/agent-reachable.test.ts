@@ -5,6 +5,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
+import {redact} from 'lib-log';
 import {
   agentAdd,
   agentClear,
@@ -85,7 +86,7 @@ describe('a dev container with the run’s agent reachable (card #4796, F-1003)'
         line.startsWith('ssh-agent: SSH_AUTH_SOCK in container'),
       ),
       [
-        `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${variable('HARNESS_AGENT_SOCKET')}).`,
+        `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${redact(variable('HARNESS_AGENT_SOCKET'), [])}).`,
       ],
     );
   });
