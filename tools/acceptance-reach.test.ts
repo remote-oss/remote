@@ -794,7 +794,7 @@ describe('acceptance-reach: the tests of a folder its own job runs (card tooling
     );
   });
 
-  it("tooling-169: each folder's script is in package.json and a CI job runs it, the server and containers-cli scripts on their folders and the slice's run on the shared suite's bundle", () => {
+  it("tooling-169, #4706: each folder's script is in package.json and a CI job runs it, or its shards run the script's own folder through mocha-shard; the server and containers-cli scripts run on their folders and the slice's run on the shared suite's bundle", () => {
     const scripts = (
       JSON.parse(
         readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'),
@@ -808,7 +808,10 @@ describe('acceptance-reach: the tests of a folder its own job runs (card tooling
       [
         [...OWN_JOB_FOLDERS].map(([folder, script]) => [
           folder,
-          new RegExp(`pnpm ${script}(?![\\w:-])`).test(workflow),
+          new RegExp(`pnpm ${script}(?![\\w:-])`).test(workflow) ||
+            new RegExp(
+              String.raw`node tools/mocha-shard\.ts --shard \$\{\{ matrix\.shard \}\}/\d+ --files 'tests/acceptance/${folder}/\*\.test\.ts'`,
+            ).test(workflow),
         ]),
         ['server', 'containers-cli'].map(folder =>
           scripts[String(OWN_JOB_FOLDERS.get(folder))]?.includes(
