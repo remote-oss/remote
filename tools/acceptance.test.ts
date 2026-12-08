@@ -661,6 +661,9 @@ const LAUNCH_ORDER = [
   ...[
     'containers-trust',
     'containers-nodocker',
+    'containers-agent',
+    'containers-agent-none',
+    'containers-agent-dead',
     'containers-volume',
     'containers-first-clone',
     'containers-volume-trust',
@@ -1877,6 +1880,7 @@ describe('acceptance', () => {
           },
           containersOnly('ssh-containers'),
           containersOnly('ssh-containers-engine'),
+          containersOnly('ssh-containers-exec'),
           {
             folder: path.join('/run', 'extensions-ssh-standdown'),
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
@@ -1920,6 +1924,9 @@ describe('acceptance', () => {
             'containers-no-proposals',
             'containers-trust',
             'containers-nodocker',
+            'containers-agent',
+            'containers-agent-none',
+            'containers-agent-dead',
             'containers-volume',
             'containers-first-clone',
             'containers-volume-trust',

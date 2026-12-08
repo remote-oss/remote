@@ -6,10 +6,14 @@
  *     node tools/package-extensions.ts remote-ssh-edit  the named package folders
  *
  * Run `pnpm build` first. The VSIX files are written to `dist/` at the repository root.
+ *
+ * In pre-release mode (ADR-0017, `tools/prerelease.ts`) the package's manifest takes the pre-release's version and its
+ * CHANGELOG the pre-release's heading for the packing only, vsce packs with `--pre-release`, and the VSIX is written to
+ * `dist/prerelease/`; both files are put back as they were, whatever happens.
  */
 
 import {spawnSync} from 'node:child_process';
-import {existsSync, mkdirSync, readFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   isMainModule,
@@ -22,6 +26,15 @@ import {vsixProblems} from './vsix-rules.ts';
 
 /** Runs vsce with the arguments in a package folder and returns its standard output; throws when it fails. */
 export type VsceRunner = (vsceArguments: string[], folder: string) => string;
+
+/** A pre-release's packing: the version it stamps, and its CHANGELOG as the pre-release ships it. */
+export interface PreReleaseMode {
+  version: string;
+  changelog(text: string): string;
+}
+
+/** Where pre-release mode writes its VSIX files, relative to the repository. */
+export const PRERELEASE_OUTPUT = path.join('dist', 'prerelease');
 
 interface Manifest {
   name?: string;
@@ -101,15 +114,105 @@ function runVsce(vsceArguments: string[], folder: string): string {
 }
 
 /**
+ * Packages the folder `folder` under `<root>/packages` and gives the VSIX's path relative to `root`. Throws for a
+ * folder that does not exist, an unbuilt bundle, or a file list that holds `node_modules`.
+ */
+function packageFolder(
+  root: string,
+  folder: string,
+  vsce: VsceRunner,
+  reference: string,
+  preRelease: PreReleaseMode | undefined,
+): string {
+  const directory = path.join(root, 'packages', folder);
+  if (!existsSync(path.join(directory, 'package.json'))) {
+    throw new Error(`no package folder packages/${folder}`);
+  }
+  const manifest = manifestOf(root, folder) ?? {};
+  if (
+    !isCodeless(manifest) &&
+    (manifest.main === undefined ||
+      !existsSync(path.join(directory, manifest.main)))
+  ) {
+    throw new Error(
+      `packages/${folder}: no built ${manifest.main ?? 'main'}; run pnpm build`,
+    );
+  }
+  const listed = vsce(['ls', '--no-dependencies'], directory)
+    .split('\n')
+    .filter(line => line !== '');
+  const bundled = listed.filter(line =>
+    line.split(/[\\/]/).includes('node_modules'),
+  );
+  if (bundled.length > 0) {
+    throw new Error(
+      `packages/${folder}: the VSIX would hold ${bundled.join(', ')}`,
+    );
+  }
+  const problems = vsixProblems(folder, manifest, listed);
+  if (problems.length > 0) {
+    throw new Error(problems.join('\n'));
+  }
+  const version = preRelease?.version ?? manifest.version ?? '0.0.0';
+  const output = path.join(
+    root,
+    preRelease === undefined ? 'dist' : PRERELEASE_OUTPUT,
+    `${manifest.name ?? folder}-${version}.vsix`,
+  );
+  mkdirSync(path.dirname(output), {recursive: true});
+  const rewrites: Array<{file: string; original: string; packed: string}> = [];
+  if (preRelease !== undefined) {
+    const manifestFile = path.join(directory, 'package.json');
+    const manifestText = readFileSync(manifestFile, 'utf8');
+    rewrites.push({
+      file: manifestFile,
+      original: manifestText,
+      packed: `${JSON.stringify({...(JSON.parse(manifestText) as object), version}, null, 2)}\n`,
+    });
+    const changelogFile = path.join(directory, 'CHANGELOG.md');
+    if (existsSync(changelogFile)) {
+      const changelogText = readFileSync(changelogFile, 'utf8');
+      rewrites.push({
+        file: changelogFile,
+        original: changelogText,
+        packed: preRelease.changelog(changelogText),
+      });
+    }
+  }
+  try {
+    for (const rewrite of rewrites) {
+      writeFileSync(rewrite.file, rewrite.packed);
+    }
+    vsce(
+      [
+        'package',
+        '--no-dependencies',
+        ...(preRelease === undefined ? [] : ['--pre-release']),
+        ...baseUrlArguments(manifest, reference),
+        '--out',
+        output,
+      ],
+      directory,
+    );
+  } finally {
+    for (const rewrite of rewrites) {
+      writeFileSync(rewrite.file, rewrite.original);
+    }
+  }
+  return path.relative(root, output);
+}
+
+/**
  * Packages the named package folders under `<root>/packages`, or every folder whose manifest has a `main` that is
  * built or is a code-less pack, and returns one line per VSIX written. Throws for a folder that does not exist, an
- * unbuilt bundle, or a file list that holds `node_modules`.
+ * unbuilt bundle, or a file list that holds `node_modules`. With `preRelease`, each is packed as that pre-release.
  */
 export function packageExtensions(
   root: string,
   folders: string[],
   vsce: VsceRunner = runVsce,
   reference = 'HEAD',
+  preRelease?: PreReleaseMode,
 ): string[] {
   const selected =
     folders.length > 0
@@ -122,56 +225,10 @@ export function packageExtensions(
             isCodeless(manifest)
           );
         });
-  const outcomes: string[] = [];
-  for (const folder of selected) {
-    const directory = path.join(root, 'packages', folder);
-    if (!existsSync(path.join(directory, 'package.json'))) {
-      throw new Error(`no package folder packages/${folder}`);
-    }
-    const manifest = manifestOf(root, folder) ?? {};
-    if (
-      !isCodeless(manifest) &&
-      (manifest.main === undefined ||
-        !existsSync(path.join(directory, manifest.main)))
-    ) {
-      throw new Error(
-        `packages/${folder}: no built ${manifest.main ?? 'main'}; run pnpm build`,
-      );
-    }
-    const listed = vsce(['ls', '--no-dependencies'], directory)
-      .split('\n')
-      .filter(line => line !== '');
-    const bundled = listed.filter(line =>
-      line.split(/[\\/]/).includes('node_modules'),
-    );
-    if (bundled.length > 0) {
-      throw new Error(
-        `packages/${folder}: the VSIX would hold ${bundled.join(', ')}`,
-      );
-    }
-    const problems = vsixProblems(folder, manifest, listed);
-    if (problems.length > 0) {
-      throw new Error(problems.join('\n'));
-    }
-    const output = path.join(
-      root,
-      'dist',
-      `${manifest.name ?? folder}-${manifest.version ?? '0.0.0'}.vsix`,
-    );
-    mkdirSync(path.dirname(output), {recursive: true});
-    vsce(
-      [
-        'package',
-        '--no-dependencies',
-        ...baseUrlArguments(manifest, reference),
-        '--out',
-        output,
-      ],
-      directory,
-    );
-    outcomes.push(`${folder}: ${path.relative(root, output)}`);
-  }
-  return outcomes;
+  return selected.map(
+    folder =>
+      `${folder}: ${packageFolder(root, folder, vsce, reference, preRelease)}`,
+  );
 }
 
 if (isMainModule(import.meta.url)) {

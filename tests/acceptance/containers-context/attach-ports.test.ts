@@ -1,27 +1,23 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {createServer} from 'node:net';
-import path from 'node:path';
 import {
-  attachedWindow,
+  attachedWithFile,
   closedWindowsBut,
-  docker,
-  listingOnly,
+  leftAttachRow,
+  machineSettingOf,
   removeGroup,
-  started,
 } from '../windows/attach-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {openWindowNames, variable, waitFor} from '../windows/harness.ts';
+import {openWindowNames, waitFor} from '../windows/harness.ts';
 import {
   notificationCentre,
-  pressEscape,
   rememberPage,
   statusItem,
 } from '../windows/renderer.ts';
 import {
   echoes,
-  ensureListening,
   listenInTerminal,
   portsOf,
   rowsWhen,
@@ -29,21 +25,6 @@ import {
 } from '../containers-ports/ports-support.ts';
 
 const NAME = 'c3829-ports';
-
-/** The remote user's machine settings file in the container, as the server of the profile keeps it. */
-const MACHINE_SETTINGS =
-  '/root/.vscodium-server-insiders/data/Machine/settings.json';
-
-/** The folder of the image files in the extension's global storage. */
-function imageFolder(): string {
-  return path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    'imageConfigs',
-  );
-}
 
 /** The node inspect port: core's notice heuristic skips it, though it is below 10000. */
 const NODE_INSPECT_PORT = 9229;
@@ -134,74 +115,16 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
 
   before(() => rememberPage('local'));
 
-  afterEach(async () => {
-    await pressEscape('local').catch(() => undefined);
-    await setUserSetting('dev.containers.dockerPath', undefined);
-  });
-
-  /**
-   * Starts the container `NAME` with `label` as its image metadata label, writes `file` as the attach file of its
-   * image, attaches to it, and gives the window, the container's id and the image file.
-   */
-  async function attachedWith(
-    label: readonly unknown[],
-    file: Readonly<Record<string, unknown>>,
-  ): Promise<{window: string; containerId: string; imageFile: string}> {
-    const open = openWindowNames();
-    const containerId = await started(
-      NAME,
-      'ports',
-      variable('HARNESS_DEVCONTAINER_IMAGE'),
-      [`devcontainer.metadata=${JSON.stringify(label)}`],
-    );
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'ports'),
-    );
-    const image = await docker(
-      'inspect',
-      '--format',
-      '{{.Config.Image}}',
-      NAME,
-    );
-    const imageFile = path.join(
-      imageFolder(),
-      `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`,
-    );
-    mkdirSync(imageFolder(), {recursive: true});
-    writeFileSync(imageFile, JSON.stringify(file));
-    const window = await attachedWindow(NAME, open);
-    return {window, containerId, imageFile};
-  }
-
-  /** The `remote.portsAttributes` the container's machine settings hold once they do. */
-  async function portsAttributes(): Promise<unknown> {
-    let text = '';
-    await waitFor(
-      'the machine settings to hold the port attributes',
-      async () => {
-        text = await docker(
-          'exec',
-          NAME,
-          'sh',
-          '-c',
-          `cat ${MACHINE_SETTINGS} 2>/dev/null || true`,
-        );
-        return text.includes('remote.portsAttributes');
-      },
-      60_000,
-    );
-    return (JSON.parse(text) as Record<string, unknown>)[
-      'remote.portsAttributes'
-    ];
-  }
+  afterEach(leftAttachRow);
 
   it('F-0602 AC-58 (c3829-port-replaced): a file’s entry for a port replaces the image label’s entry for that port whole: the connection gives the window the file’s entry alone, the notice carries no name, and the Ports view row shows no label', async () => {
     const port = await lowPort();
     const kept = await lowPort([port]);
     const open = openWindowNames();
     try {
-      const {window, containerId} = await attachedWith(
+      const {window, containerId} = await attachedWithFile(
+        NAME,
+        'ports',
         [
           {
             portsAttributes: {
@@ -212,10 +135,8 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
         ],
         {portsAttributes: {[String(port)]: {onAutoForward: 'notify'}}},
       );
-      const attributes = await portsAttributes();
-      await ensureListening(containerId, port, () =>
-        listenInTerminal(window, containerId, port),
-      );
+      const attributes = await machineSettingOf(NAME, 'remote.portsAttributes');
+      await listenInTerminal(window, containerId, port);
       await forwardedWhen(window, ports => ports.includes(String(port)));
       await showPorts(window);
       const rows = await rowsWhen(window, shown =>
@@ -251,23 +172,24 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     const other = await lowPort([silent, ignored]);
     const open = openWindowNames();
     try {
-      const {window, containerId, imageFile} = await attachedWith([], {
-        portsAttributes: {
-          [String(silent)]: {onAutoForward: 'silent'},
-          [String(ignored)]: {onAutoForward: 'ignore'},
+      const {window, containerId, imageFile} = await attachedWithFile(
+        NAME,
+        'ports',
+        [],
+        {
+          portsAttributes: {
+            [String(silent)]: {onAutoForward: 'silent'},
+            [String(ignored)]: {onAutoForward: 'ignore'},
+          },
         },
-      });
+      );
       // The third port starts listening once the first two have been seen: core decides what to show for the ports it
       // detects together, and a notice for the unconfigured port that is detected with a silent one is not given.
       for (const port of [ignored, silent]) {
-        await ensureListening(containerId, port, () =>
-          listenInTerminal(window, containerId, port),
-        );
+        await listenInTerminal(window, containerId, port);
       }
       await forwardedWhen(window, ports => ports.includes(String(silent)));
-      await ensureListening(containerId, other, () =>
-        listenInTerminal(window, containerId, other),
-      );
+      await listenInTerminal(window, containerId, other);
       await forwardedWhen(window, ports =>
         [silent, other].every(port => ports.includes(String(port))),
       );
@@ -303,14 +225,17 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     const automatic = await lowPort([manual]);
     const open = openWindowNames();
     try {
-      const {window, containerId, imageFile} = await attachedWith([], {
-        remoteUser: 'root',
-      });
+      const {window, containerId, imageFile} = await attachedWithFile(
+        NAME,
+        'ports',
+        [],
+        {
+          remoteUser: 'root',
+        },
+      );
       const before = readFileSync(imageFile, 'utf8');
       await forwardByHand(window, manual);
-      await ensureListening(containerId, automatic, () =>
-        listenInTerminal(window, containerId, automatic),
-      );
+      await listenInTerminal(window, containerId, automatic);
       const forwarded = await forwardedWhen(window, ports =>
         [manual, automatic].every(port => ports.includes(String(port))),
       );
@@ -336,12 +261,10 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     // row stayed green until the row did this).
     await setUserSetting('remote.autoForwardPorts', false);
     try {
-      const {window, containerId} = await attachedWith([], {
+      const {window, containerId} = await attachedWithFile(NAME, 'ports', [], {
         forwardPorts: ['localhost:8123'],
       });
-      await ensureListening(containerId, 8123, () =>
-        listenInTerminal(window, containerId, 8123),
-      );
+      await listenInTerminal(window, containerId, 8123);
       await showPorts(window);
       const rows = await rowsWhen(window, shown =>
         portsOf(shown).includes('8123'),

@@ -17,10 +17,9 @@ import {
   closedWindowsBut,
   reopenedWindow,
   docker,
-  listingOnly,
   machineSettingsOf,
   noticesOf,
-  pickedContainer,
+  pickedContainerAmong,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -112,10 +111,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-1, AC-22, AC-39, F-0812 AC-7 (c3829-attached-commands): an attached window lists the three commands, Open Container Configuration File opens the image file as a preview tab made as an opening brace and a closing brace, the named command opens a file of its own that is not a copy of it, and running it again leaves that file as it is', async () => {
     await started(NAME, 'files');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     const image = await docker(
       'inspect',
       '--format',
@@ -177,10 +172,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-3 (c3829-workspace-folder-title): with workspaceFolder /root in the applicable file the attached window opens /root and is titled root [Container image (name)] as the launch’s title shows it, and an attach again after the window is closed gives the same', async () => {
     await started(NAME, 'files');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     const image = await docker(
       'inspect',
       '--format',
@@ -224,10 +215,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-4 (c3829-no-folder): with no attach file the attached window has no folder and shows core’s Connected to remote and Open Folder', async () => {
     await started(NAME, 'files');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     const open = openWindowNames();
     try {
       const window = await attachedWindowOpening(NAME, open);
@@ -257,10 +244,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
   it('F-0602 AC-17 (c3829-name-file-new-image): a file of the name applies in full to a container of another image with the same name, and no dialog or notice shows', async () => {
     const other = 'c3829-other-image:latest';
     await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), other);
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     mkdirSync(storage('nameConfigs'), {recursive: true});
     writeFileSync(
       path.join(storage('nameConfigs'), `${NAME}.json`),
@@ -303,10 +286,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-13, AC-15 (c3829-write-back): with a workspaceFolder in the attach file the window opens that folder; saving the remote machine settings copies them whole into the file and mirrors a removed key, and opening another folder replaces the file’s workspaceFolder and keeps its comment and its other keys', async () => {
     await started(NAME, 'files');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     const image = await docker(
       'inspect',
       '--format',
@@ -395,10 +374,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-45 (c4496-open-file-save): with the image file open in a tab after Open Container Configuration File, saving the remote machine settings writes them into that file on disk, and its tab is left with no unsaved changes', async () => {
     await started(NAME, 'files');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     const image = await docker(
       'inspect',
       '--format',
@@ -485,10 +460,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-13 (c3829-write-back-new): with no attach file opening a folder makes the image file with that workspaceFolder, and with a name file too it is the name file that takes the next folder and the image file keeps its own', async () => {
     await started(NAME, 'files');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     const image = await docker(
       'inspect',
       '--format',
@@ -559,10 +530,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           path.join(storage('nameConfigs'), `${name}.json`),
           '{"workspaceFolder": "/root", "remoteUser": "root"}',
         );
-        await setUserSetting(
-          'dev.containers.dockerPath',
-          listingOnly(name, 'files'),
-        );
         const image = await docker(
           'inspect',
           '--format',
@@ -570,7 +537,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           name,
         );
         expected.push(`[root [Container ${image} (${name})]]`);
-        await pickedContainer(`/${name}`);
+        await pickedContainerAmong(`/${name}`);
         let window = '';
         await waitFor(
           'the attached window to open /root',
@@ -671,10 +638,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-2 (c3829-named-applies): the named command opens the name file as an opening brace and a closing brace, not a copy of the image file, and after the window reloads Open Container Configuration File opens that file and not the image file', async () => {
     await started(NAME, 'named');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'named'),
-    );
     const image = await docker(
       'inspect',
       '--format',
@@ -747,10 +710,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const open = openWindowNames();
     try {
       for (const name of names) {
-        await setUserSetting(
-          'dev.containers.dockerPath',
-          listingOnly(name, name === names[0] ? 'names-bare' : 'names-tagged'),
-        );
         const attached = await attachedWindow(name, openWindowNames());
         await startInWindow(attached, 'remote-containers.openDevContainerFile');
         await waitFor(
@@ -782,10 +741,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-38 (c3829-schema-warning): in the editor an extension entry that starts with a dash in the attach file shows a schema warning on that line', async () => {
     await started(NAME, 'schema');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'schema'),
-    );
     const open = openWindowNames();
     let attached = '';
     try {
@@ -898,10 +853,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-57 (c3829-files-survive): removing the container leaves the image file and the name file on disk, and the picker of Open Attached Container Configuration File... still lists both', async () => {
     await started(NAME, 'survive');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'survive'),
-    );
     const image = await docker(
       'inspect',
       '--format',

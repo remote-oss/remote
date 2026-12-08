@@ -221,6 +221,9 @@
       "path": "tests/acceptance/ssh-containers-engine"
     },
     {
+      "path": "tests/acceptance/ssh-containers-exec"
+    },
+    {
       "path": "tests/acceptance/terminal-pick"
     },
     {
@@ -327,6 +330,9 @@
     },
     {
       "path": "tests/acceptance/containers-trust"
+    },
+    {
+      "path": "tests/acceptance/containers-agent"
     },
     {
       "path": "tests/acceptance/containers-nodocker"

@@ -1364,7 +1364,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     await closeWindow(name);
   });
 
-  it('F-0106 AC-28 (c69-28-part): with no Docker engine, Open Folder in Container shows the Docker-availability dialog before any picker', async () => {
+  it('F-0106 AC-28 (c69-28): with no Docker engine, Open Folder in Container and Try a Dev Container Sample each show the Docker-availability dialog before any picker, and no trust or confirmation surface follows it', async () => {
     const bogus = inRun('c69-no-docker');
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
@@ -1372,23 +1372,33 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         name: 'C69 No Docker',
       });
       const name = await openFolderWindow(folder);
-      const running = inWindow(name, 'remote-containers.openFolder');
-      const dialog = await waitForDialog(name);
-      deepStrictEqual(
-        {
+      const read: unknown[] = [];
+      for (const command of [
+        'remote-containers.openFolder',
+        'remote-containers.trySample',
+      ]) {
+        const running = inWindow(name, command);
+        const dialog = await waitForDialog(name);
+        const shown = {
           dialog: [dialog.message, dialog.details],
           pick: await quickPickOf(name),
-        },
-        {
-          dialog: [
-            'Docker version 17.12.0 or later required.',
-            `Command not found: '${bogus}'. Check the license for details.`,
-          ],
-          pick: undefined,
-        },
-      );
-      await answerDialog(name, 'Cancel');
-      await running;
+        };
+        await answerDialog(name, 'Cancel');
+        await running;
+        read.push({
+          ...shown,
+          after: {dialog: await dialogOf(name), pick: await quickPickOf(name)},
+        });
+      }
+      const expected = {
+        dialog: [
+          'Docker version 17.12.0 or later required.',
+          `Command not found: '${bogus}'. Check the license for details.`,
+        ],
+        pick: undefined,
+        after: {dialog: undefined, pick: undefined},
+      };
+      deepStrictEqual(read, [expected, expected]);
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);

@@ -54,3 +54,11 @@ export async function chosenUntilClosed(
     `the quick pick still lists the row after ${String(retries.attempts)} choices of ${String(retries.settleMilliseconds)} ms each`,
   );
 }
+
+/**
+ * Whether the lines of the Dev Containers log say a window began to resolve its remote: a choice of an attach row took
+ * effect then, whatever local's picker still lists. The log line is the start of every attach's resolve.
+ */
+export function resolveBegan(lines: readonly string[]): boolean {
+  return lines.includes('Resolving Remote');
+}
