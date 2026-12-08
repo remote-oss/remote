@@ -70,7 +70,6 @@ function extensionGroupOf(facts: CliBinFacts): CliBinGroup {
       mode: DATA_MODE,
     },
     keyed: [
-      {name, text: POSIX_LAUNCHER, mode: LAUNCHER_MODE},
       {name: `${name}.cmd`, text: WINDOWS_LAUNCHER, mode: LAUNCHER_MODE},
     ],
   };
