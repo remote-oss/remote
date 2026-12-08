@@ -268,6 +268,14 @@
    "why": "ruling-1985-forwarding-fails: where sshd refuses forwarding (AllowTcpForwarding no) ours names it with S046; the reference says \"Connection closed.\" (F-2604 AC-24). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
   },
   {
+   "case": "F-2103-AC13-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": bash not found.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The remote host does not meet the prerequisites for running VS Code Server.",
+   "why": "F-2103 AC-13 is reference data, not a requirement (the spec's own marker): our direct install needs no bash (F-2703 BR-9). On this target, which also lacks libstdc++, ours reaches the server, whose own prerequisite check fails, and the dialog reads \"The remote host does not meet the prerequisites for running VS Code Server.\""
+  },
+  {
    "case": "F-2104-AC22-2",
    "rule": "equivalent",
    "path": "/result/notifications",

@@ -26,7 +26,7 @@ export function installedDistro(): string {
 export function inDistro(
   distro: string,
   ...command: string[]
-): {status: number; text: string} {
+): {status: number | null; text: string} {
   const result = runCommand('wsl.exe', ['-d', distro, '--exec', ...command]);
   return {status: result.status, text: result.stdout.trim()};
 }

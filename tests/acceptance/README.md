@@ -489,10 +489,11 @@ repository, which gives the owner a Feature list shows).
     when `REMOTE_OSS_ACCEPTANCE` is `1`;
   - `REMOTE_OSS_CONTROL_MANIFEST` is the run's control manifest on the download host, beside it, for the product's own
     copy (card containers-94). The dev container CLI reads `control-manifest.json` from its cache folder
-    (`<temporary folder>/devcontainercli-<user name>`) while the file is under five minutes old, so a row that needs the
-    run's manifest in the CLI calls `seedControlManifest()` (`windows/control-manifest.ts`) and `removeControlManifest()`
-    after. The manifest is `tools/acceptance-control-manifest.ts`: a disallowed Feature with a documentation address
-    and one without, and an advisory for `lab-advised` 1.0.0 fixed in 1.0.1.
+    (`<temporary folder>/devcontainercli-<user name>` on Linux, `<temporary folder>/devcontainercli` elsewhere) while
+    the file is under five minutes old, so a row that needs the run's manifest in the CLI calls
+    `seedControlManifest()` (`windows/control-manifest.ts`) and `removeControlManifest()` after. The manifest is
+    `tools/acceptance-control-manifest.ts`: a disallowed Feature with a documentation address and one without, and an
+    advisory for `lab-advised` 1.0.0 fixed in 1.0.1.
 - **A row's clean-up removes the registry** with every other container of the run (`clearEarlierRows`), so the Dev
   Containers views of later rows list no container but their own. A row that needs the templates calls
   `runTemplatesReady()` (`windows/run-templates.ts`) first. It starts the registry again on the same port, which the
@@ -883,6 +884,19 @@ launch gets `SSH_AUTH_SOCK` and `HARNESS_AGENT_SOCKET` naming it. It starts empt
 (no askpass, no display), so a key added with confirmation can't be used.
 
 `server/host-accounts.test.ts` shows each account does what it is for.
+
+## A Git repository over SSH
+
+`gitSshServer()` (`windows/git-ssh-server.ts`, card #4665) starts a Git-over-SSH repository server on the run's own
+engine, on its default network, which dev containers and the bootstrap container of a clone in a volume also use. A
+row reaches it at `urlFor(name)` (`ssh://git@<address>:22/srv/git/<name>.git`) or `scpUrlFor(name)`, after
+`repository(name, files)` has made the repository with one commit on `main`. The server's one account, `git`, accepts
+only `clientKeyFile`. A row that wants a clone to get through runs it inside `withClientKey(server, body)`, which adds
+that key to the run's agent and removes it after, so the agent stays empty for the other rows. Host keys
+are checked strictly with `knownHostsLine`, and no row turns that off. A compose dev container is on its project's
+network, which Docker keeps apart from the default one, so it doesn't reach the server.
+`containers-git/git-ssh-server.test.ts` shows the three outcomes: listed with the key, `Permission denied (publickey)`
+without it, and the host key refused when it isn't known.
 
 ## Relaunching the editor
 

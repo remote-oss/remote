@@ -350,6 +350,8 @@ export interface HarnessVariables {
   HARNESS_VSCODE_EXECUTABLE?: string;
   /** The version of VS Code the genuine launches run, only when a chosen launch starts it. */
   HARNESS_GENUINE_VERSION?: string;
+  /** The base a container of the engine reaches the host at by its address, where one is known. */
+  HARNESS_DOWNLOADS_BRIDGE?: string;
   /** The download host's bases and request log (`tools/acceptance-downloads.ts`), in the VSCodium run only. */
   HARNESS_DOWNLOADS_HTTP?: string;
   HARNESS_DOWNLOADS_HTTPS?: string;
@@ -563,7 +565,7 @@ export function sshConfigOf(
 /**
  * The ssh_config of the run: `Host harness` with the run's key, its own known-hosts file and no agent; three
  * aliases that fail for the failure rows: `refused` (a closed port), `nowhere` (a name that never resolves, RFC 6761)
- * and `stranger` (the harness host with an empty known-hosts file, so its key is unknown); `jumped` (the harness account through the harness host as a `ProxyJump`); `routed` (the harness
+ * and `stranger` (the harness host with an empty known-hosts file, so its key is unknown); `harness-second` (a second alias of the harness account on the same host, for two windows of two aliases); `jumped` (the harness account through the harness host as a `ProxyJump`); `routed` (the harness
  * account at the host's own address on the run network, which a route cut makes unreachable or silent); `changedkey` (the
  * harness host whose known-hosts file pins another key, so ssh finds the key changed); `noforward-key` (the harness account
  * with a key whose authorized_keys line carries `no-port-forwarding`); and the aliases of the
@@ -589,8 +591,7 @@ export function harnessSshConfig(
 ): string {
   const folder = sshConfigPath(runFolder, platform);
   const agent = sshConfigPath(agentSocket, platform);
-  return [
-    'Host harness',
+  const harnessLines = [
     '  HostName 127.0.0.1',
     `  Port ${String(port)}`,
     '  User harness',
@@ -601,6 +602,10 @@ export function harnessSshConfig(
     '  BatchMode yes',
     '  ConnectTimeout 10',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts')}`,
+  ];
+  return [
+    'Host harness',
+    ...harnessLines,
     '',
     'Host 127.0.0.1',
     `  Port ${String(port)}`,
@@ -631,6 +636,9 @@ export function harnessSshConfig(
     '  IdentityAgent none',
     '  StrictHostKeyChecking ask',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts_stranger')}`,
+    '',
+    'Host harness-second',
+    ...harnessLines,
     '',
     'Host routed',
     `  HostName ${routedAddress}`,
@@ -3169,13 +3177,14 @@ const REDIRECTS: readonly number[] = [301, 302, 303, 307, 308];
 /**
  * Downloads a private release asset from its API `address` with `token`, with retries. The API answers with a
  * redirect to a signed address, which is fetched without the token. With no token, the download fails and names the
- * variable that holds it.
+ * variable that holds it. Each failed try is reported through `report`, which writes to the output by default.
  */
 export async function privateAssetDownload(
   address: string,
   token: string | undefined,
   fetcher: typeof fetch = fetch,
   pause: Sleeper = delay,
+  report: (line: string) => void = console.log.bind(console),
 ): Promise<Uint8Array> {
   if (token === undefined || token === '') {
     throw new Error(
@@ -3208,7 +3217,7 @@ export async function privateAssetDownload(
       return new Uint8Array(await response.arrayBuffer());
     },
     pause,
-    console.log.bind(console),
+    report,
   );
 }
 

@@ -1055,8 +1055,10 @@ describe('acceptance-reach: the image folders (card tooling-188)', () => {
         [builder],
         launches
           .filter(launch =>
-            importers.some(importer =>
-              importer.startsWith(`tests/acceptance/${launch.suite}/`),
+            importers.some(
+              importer =>
+                importer.startsWith(`tests/acceptance/${launch.suite}/`) &&
+                importer.endsWith('.test.ts'),
             ),
           )
           .map(launch => launch.label)
