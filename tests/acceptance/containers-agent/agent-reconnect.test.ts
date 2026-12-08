@@ -18,7 +18,7 @@ import {
 describe('a dev container reopened without a rebuild (card #4879, F-1003)', function () {
   this.timeout(900_000);
 
-  it('F-1003 AC-12 (c180-agent-reconnect): after the window is closed and the folder reopened, a terminal has a new relay socket and the previous one is still a socket on the container’s disk', async () => {
+  it('F-1003 AC-12 (c180-agent-reconnect): after the window is closed and the folder reopened, a terminal has a new relay socket (BR-8’s path), and the previous one is still a socket on the container’s disk, present but unused: ssh-add -l against it is refused (exit 2)', async () => {
     const folder = agentFolder('c180-reconnect');
     const first = await reopened(folder);
     let second = '';
@@ -36,6 +36,11 @@ describe('a dev container reopened without a rebuild (card #4879, F-1003)', func
         'c180-after',
         `printf '%s\\n' "$SSH_AUTH_SOCK"`,
       );
+      const unused = await terminalOutput(
+        second,
+        'c180-unused',
+        `SSH_AUTH_SOCK=${previous ?? ''} ssh-add -l`,
+      );
       deepStrictEqual(
         [
           RELAY_PATH.test(previous ?? ''),
@@ -47,8 +52,19 @@ describe('a dev container reopened without a rebuild (card #4879, F-1003)', func
             'root',
             `stat -c '%F' ${previous ?? ''}`,
           ),
+          unused,
         ],
-        [true, true, true, container, 'socket'],
+        [
+          true,
+          true,
+          true,
+          container,
+          'socket',
+          [
+            'Error connecting to agent: Connection refused',
+            'c180-unused-end:2',
+          ],
+        ],
       );
     } finally {
       await closeWindow(first).catch(() => undefined);
