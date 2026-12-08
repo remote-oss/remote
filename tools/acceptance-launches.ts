@@ -2023,7 +2023,7 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
       },
     },
-    // F-1003: what a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
+    // What a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
     // the second starts with no SSH_AUTH_SOCK at all, the third with one that names a socket where no agent listens.
     {
       ...CONTAINERS_LAUNCH,

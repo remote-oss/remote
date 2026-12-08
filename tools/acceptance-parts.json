@@ -209,6 +209,9 @@
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},
+    "containers-agent": {"agent-reachable.test.ts": 3},
+    "containers-agent-none": {"agent-none.test.ts": 1.5},
+    "containers-agent-dead": {"agent-dead.test.ts": 1.5},
     "containers-no-proposals": {"gate.test.ts": 0.8},
     "containers-nodocker": {
       "read.test.ts": 0.3,
@@ -689,6 +692,15 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "containers-agent": {
+      "agent-reachable.test.ts": "the five rows of F-1003 with the run's agent (card #4796), with no hosted measurement yet"
+    },
+    "containers-agent-none": {
+      "agent-none.test.ts": "the one row of F-1003 AC-4 (card #4796), with no hosted measurement yet"
+    },
+    "containers-agent-dead": {
+      "agent-dead.test.ts": "the two rows of F-1003 AC-8 and AC-19 (card #4796), with no hosted measurement yet"
+    },
     "containers-a": {
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet"
     },
