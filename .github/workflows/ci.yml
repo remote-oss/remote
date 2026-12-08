@@ -6,7 +6,8 @@
 # runs the smoke part and the test files of the launches' suites it changes (acceptance-pr), a draft as a ready one. A
 # merge queue's group runs the same short set on its own commit, for the change since its base (#4718), so two pull
 # requests that pass alone but break together fail in the queue. A push to main runs no VSCodium part; the nightly run
-# runs every part at its own commit: the proof of main's launches.
+# runs every part at its own commit, and slice 1, server lifecycle, containers-cli, host variants and real server: the
+# proof of main's launches and rows, and the server CLI rows (#4736).
 # Where the jobs run: with the repository variable CI_POOL_RUNS_ON set (the label of the organisation's pool), every
 # x86_64 Linux job runs on the pool, asking for [label, X64, ephemeral], a fresh machine per job; the parts with a
 # containers launch (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
@@ -70,10 +71,13 @@ on:
           coverage, slice 1 and server lifecycle, which a launch's proof does not need
         type: boolean
         default: false
-  # Once a night, at 04:43, main runs the genuine VS Code job and every part of the VSCodium suite at that commit, in
-  # groups of their own that no merge replaces: the full run that names the commits since a part's last green.
+  # Once a night, at 19:43, main runs the genuine VS Code job, every part of the VSCodium suite, and the other
+  # acceptance jobs (slice 1, server lifecycle, containers-cli, host variants, real server) at that commit, in groups of
+  # their own that no merge replaces: the full run that names the commits since a part's last green.
   schedule:
-    - cron: '43 4 * * *'
+    # GitHub starts this repository's scheduled runs 9 to 12 hours after their time (measured for three days, #4706),
+    # so the cron is in the evening and the run lands by the next morning
+    - cron: '43 19 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
   # request's run, and the nightly run meets them in the VSCodium suite. A push to a release branch,
@@ -389,16 +393,17 @@ jobs:
 
   # Slice 1, server lifecycle, host variants and real server run on the pool or ubuntu-24.04 as the header says, a fresh
   # machine per job (ubuntu-24.04-arm when a dispatch's runner-arch is ARM64). Slice 1 and server lifecycle are the two
-  # of a pull request. The editor under test against the SSH host container of tests/acceptance, one job per slice. The
-  # machine's Docker and OpenSSH client are preinstalled, and xvfb.
+  # of a pull request, and with host variants and real server they run every night too (#4706), so a merge that breaks
+  # them shows the next morning on a quiet day. The editor under test against the SSH host container of
+  # tests/acceptance, one job per slice. The machine's Docker and OpenSSH client are preinstalled, and xvfb.
   acceptance-slice-1:
     name: acceptance (slice 1)
     needs: changes
     if: >-
-      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
-      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
-      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
+      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && !(github.event_name == 'push' &&
+      github.ref_type == 'branch') && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      ((github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -438,10 +443,10 @@ jobs:
     name: acceptance (server lifecycle ${{ matrix.shard }}/3)
     needs: changes
     if: >-
-      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
-      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
-      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
+      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && !(github.event_name == 'push' &&
+      github.ref_type == 'branch') && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      ((github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -461,16 +466,42 @@ jobs:
       - if: always()
         run: pnpm acceptance:clean
 
+  # The server CLI rows (tests/acceptance/server/cli.test.ts, #4736). They run only with the SSH host's CLI archive
+  # named in REMOTE_OSS_CLI_ARCHIVE, and the server lifecycle job, which may take the pool, reads no secret (#2219), so
+  # they skip there. This job runs them on the schedule alone, on GitHub's runner: its fetch step alone holds the token
+  # that reads the CLI archives' repository, and writes the archive's name to the job's environment. Mocha fails on a
+  # pending row, so a night whose rows did not all run is red, as is a night whose fetch failed.
+  acceptance-server-cli:
+    name: acceptance (server CLI)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm acceptance:clean
+      - run: pnpm build
+      # the archive of the SSH host's platform into the run's download cache, and REMOTE_OSS_CLI_ARCHIVE naming it for
+      # the steps after; only this step holds the token
+      - run: node tools/fetch-cli-archives.ts --server-cli >> "$GITHUB_ENV"
+        env:
+          REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
+      - run: pnpm exec mocha --no-config --extension ts --forbid-pending tests/acceptance/server/cli.test.ts
+      - if: always()
+        run: pnpm acceptance:clean
+
   # The host variants (#443): the rows that depend on the host's download tool (and, later, its login shell), once per
   # variant on the same SSH host image, each variant chosen when its container starts. Part of the release gate: opt-in
-  # on a dispatch (the `variants` input, default false), and on the tag of a release whose package exercises it
-  # (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan is skipped.
+  # on a dispatch (the `variants` input, default false), on the tag of a release whose package exercises it
+  # (tools/tag-scope.ts, #3442), and every night (#4706). `!cancelled()` keeps a dispatch's run when vscodium-plan is
+  # skipped.
   acceptance-host-variants:
     name: acceptance (host variants)
     needs: vscodium-plan
     if: >-
-      !cancelled() && (inputs.variants || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
-      needs.vscodium-plan.outputs.tag-host-variants == 'true'))
+      !cancelled() && (inputs.variants || github.event_name == 'schedule' || (github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/') && needs.vscodium-plan.outputs.tag-host-variants == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -488,16 +519,16 @@ jobs:
 
   # The real VSCodium server for musl, installed and started on the same host: once by the host's own download, once
   # with the host's network cut so that the client downloads and copies, and once from the archive the client kept.
-  # The archive (about 125 MB) is fetched twice in a run, into a folder the run removes. Every pull request's CI is a
-  # manual dispatch, so the job is opt-in there (the `real-server` input, default false); the tag of a release runs it
-  # when its package exercises it (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan
-  # is skipped.
+  # The archive (about 125 MB) is fetched twice in a run, into a folder the run removes. A pull request never runs it;
+  # a dispatch runs it on the `real-server` input (default false), the tag of a release when its package exercises it
+  # (tools/tag-scope.ts, #3442), and the nightly run every night (#4706). `!cancelled()` keeps a dispatch's run when
+  # vscodium-plan is skipped.
   acceptance-real-server:
     name: acceptance (real server)
     needs: vscodium-plan
     if: >-
-      !cancelled() && (inputs.real-server || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
-      needs.vscodium-plan.outputs.tag-real-server == 'true'))
+      !cancelled() && (inputs.real-server || github.event_name == 'schedule' || (github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/') && needs.vscodium-plan.outputs.tag-real-server == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -514,16 +545,17 @@ jobs:
 
   # The dev container CLI the package ships, its bridge and its launcher, against the runner's own Docker: the suite in
   # tests/acceptance/containers-cli (no editor). It runs when acceptance (server lifecycle) does: every pull request from
-  # this repository that is not docs only, a dispatch that runs checks, and the tag of a release. A
+  # this repository that is not docs only, a merge queue's group, a dispatch that runs checks, the tag of a release,
+  # and the nightly run. A
   # list of the paths that reach the suite would miss what its sources import (athena on #2333).
   acceptance-containers-cli:
     name: acceptance (containers-cli)
     needs: changes
     if: >-
-      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
-      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
-      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
+      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && !(github.event_name == 'push' &&
+      github.ref_type == 'branch') && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      ((github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      needs.changes.outputs.docs-only != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # the suite takes seconds once built; a fresh runner also builds and pulls one image
     steps:
@@ -634,6 +666,15 @@ jobs:
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
 
@@ -732,6 +773,15 @@ jobs:
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
 
@@ -755,7 +805,7 @@ jobs:
   # earlier in the same run.
   acceptance-genuine:
     name: acceptance (genuine ${{ matrix.version }})
-    if: inputs.genuine || github.event.schedule == '43 4 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    if: inputs.genuine || github.event.schedule == '43 19 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
     strategy:
       fail-fast: false
       matrix:
@@ -790,8 +840,57 @@ jobs:
         env:
           HARNESS_GENUINE_VERSION: ${{ matrix.version }}
           LAUNCHES: ${{ matrix.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
+
+  # The nightly judge (#4706, athena's rule of 2026-12-08), once the night's launches are done: each red row gets a
+  # sighting on its issue, or an issue of its own assigned to the author of the newest pull request merged since the
+  # row's last green nightly that touches it, otherwise to the environment's owner (tools/nightly-judge.ts). Only the
+  # scheduled run on main holds its token's issues:write: a pull request, a push or a dispatch never runs it, and its
+  # checkout is the run's own commit, main's. It reads the records the VSCodium and genuine jobs uploaded.
+  nightly-judge:
+    name: nightly judge
+    needs:
+      - acceptance-vscodium
+      - acceptance-vscodium-containers
+      - acceptance-vscodium-cli
+      - acceptance-genuine
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'remote-oss/remote'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # the checkout, with main's history since a row's last green nightly
+      actions: read # the records of tonight's run and of the earlier nightlies
+      issues: write # the sightings and the new issues
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: outcomes-*
+          path: ${{ runner.temp }}/outcomes
+      # a night whose launches left no record judges an empty folder. A dry run until its first nightly's actions are
+      # read on #4706 (athena): it prints each action it plans and takes none; --apply comes in a pull request of its own
+      - run: |
+          mkdir -p "$OUTCOMES"
+          node tools/nightly-judge.ts --run "$RUN_ID" --outcomes "$OUTCOMES"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOMES: ${{ runner.temp }}/outcomes
+          RUN_ID: ${{ github.run_id }}
 
   # The one check the main ruleset requires (athena, 2026-10-19): it needs every job and runs whatever they did. A job
   # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a dispatch's opt-in jobs). A draft
@@ -809,6 +908,7 @@ jobs:
       - quality
       - acceptance-slice-1
       - acceptance-server
+      - acceptance-server-cli
       - acceptance-host-variants
       - acceptance-real-server
       - acceptance-containers-cli
@@ -817,6 +917,7 @@ jobs:
       - acceptance-vscodium-cli
       - acceptance-pr
       - acceptance-genuine
+      - nightly-judge
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -825,7 +926,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changes vscodium-plan checks lint unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
+          echo "changes vscodium-plan checks lint unit quality slice-1 server server-cli host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
       - name: A failed or cancelled job, or a fork's pull request, fails the gate
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
