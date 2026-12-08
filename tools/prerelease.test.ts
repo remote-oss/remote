@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import path from 'node:path';
+import {routedAnswer} from './night-fixtures.ts';
 import {
   compareVersions,
   datePatch,
@@ -256,15 +257,7 @@ describe('prerelease (ADR-0017)', () => {
 
     /** Readers that answer from `routes` and `published`, recording each GitHub request. */
     const readers: PlanReaders = {
-      github: async resource => {
-        requests.push(resource);
-        for (const [pattern, answer] of routes) {
-          if (new RegExp(pattern).test(resource)) {
-            return Promise.resolve(answer);
-          }
-        }
-        return Promise.reject(new Error(`no route for ${resource}`));
-      },
+      github: async resource => routedAnswer(routes, requests, resource),
       openVsxVersions: async (namespace, name) => {
         const versions = published[`${namespace}.${name}`] ?? [];
         return versions instanceof Error

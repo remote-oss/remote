@@ -33,7 +33,7 @@ import {
 } from './night-outcomes.ts';
 
 /** The nightly's workflow, as a run names it. */
-export const NIGHT_WORKFLOW = '.github/workflows/ci.yml';
+const NIGHT_WORKFLOW = '.github/workflows/ci.yml';
 
 /** The job that sums the others' results: it fails on a known red too, so the night is judged without it. */
 const SUM_JOB = 'ci-gate';
@@ -42,14 +42,14 @@ const SUM_JOB = 'ci-gate';
 export const LAUNCHES_STEP = "The part's launches";
 
 /** The jobs whose matrix is the night's parts, by their keys in ci.yml. */
-export const PART_JOBS = [
+const PART_JOBS = [
   'acceptance-vscodium',
   'acceptance-vscodium-containers',
   'acceptance-vscodium-cli',
 ] as const;
 
 /** The night's plan in the downloads folder, as vscodium-plan uploads it on a scheduled run. */
-export const NIGHT_PLAN_FILE = path.join('night-plan', 'night-plan.json');
+const NIGHT_PLAN_FILE = path.join('night-plan', 'night-plan.json');
 
 /** A run of ci.yml, by the fields the gate reads. */
 export interface NightRun {
@@ -65,7 +65,7 @@ export interface NightRun {
 }
 
 /** A step of a job, by the fields the gate reads. */
-export interface NightStep {
+interface NightStep {
   name: string;
   conclusion: string | null;
 }
@@ -78,7 +78,7 @@ export interface NightJob {
 }
 
 /** A part of the night's plan: its name, which its job's name holds, and its launches. */
-export interface NightPart {
+interface NightPart {
   name: string;
   launches: string;
 }
@@ -115,7 +115,7 @@ export function partJobName(part: string): string {
 }
 
 /** The folder of the outcomes of the part at `index` of the part job `jobKey`, under `downloads`. */
-export function partOutcomesOf(
+function partOutcomesOf(
   downloads: string,
   jobKey: string,
   index: number,
@@ -366,7 +366,7 @@ export function redProblems(
 }
 
 /** The records of a GitHub list answer `answer` under `field`, or a thrown error when it holds none. */
-function listOf<T>(answer: unknown, field: string): T[] {
+export function listOf<T>(answer: unknown, field: string): T[] {
   const records = (answer as Record<string, unknown> | null)?.[field];
   if (!Array.isArray(records)) {
     throw new Error(`GitHub's answer holds no ${field}`);
@@ -374,18 +374,17 @@ function listOf<T>(answer: unknown, field: string): T[] {
   return records as T[];
 }
 
-/** Every job of the first attempt of the run `runId` in `repository`, page by page. */
-async function firstAttemptJobs(
-  readers: NightReaders,
-  repository: string,
-  runId: number,
-): Promise<NightJob[]> {
-  const jobs: NightJob[] = [];
+/** Every job of the GitHub jobs listing at the route `listing`, which may have a query, read through `readers` page by page. */
+export async function everyJob<T>(
+  readers: Pick<NightReaders, 'github'>,
+  listing: string,
+): Promise<T[]> {
+  const jobs: T[] = [];
   for (let page = 1; ; page += 1) {
     const answer = await readers.github(
-      `/repos/${repository}/actions/runs/${String(runId)}/attempts/1/jobs?per_page=100&page=${String(page)}`,
+      `${listing}${listing.includes('?') ? '&' : '?'}per_page=100&page=${String(page)}`,
     );
-    const pageJobs = listOf<NightJob>(answer, 'jobs');
+    const pageJobs = listOf<T>(answer, 'jobs');
     jobs.push(...pageJobs);
     const total = Number((answer as {total_count?: unknown}).total_count);
     if (pageJobs.length === 0 || !(jobs.length < total)) {
@@ -395,7 +394,7 @@ async function firstAttemptJobs(
 }
 
 /** The newest finished scheduled run of ci.yml on main in `repository`, if there is one. */
-export async function newestNight(
+async function newestNight(
   readers: Pick<NightReaders, 'github'>,
   repository: string,
 ): Promise<NightRun | undefined> {
@@ -433,7 +432,10 @@ export async function nightProblems(
   }
   const workflowFile = path.join(context.root, NIGHT_WORKFLOW);
   const problems = jobProblems(
-    await firstAttemptJobs(readers, context.repository, nightRun.id),
+    await everyJob<NightJob>(
+      readers,
+      `/repos/${context.repository}/actions/runs/${String(nightRun.id)}/attempts/1/jobs`,
+    ),
     existsSync(workflowFile) ? readFileSync(workflowFile, 'utf8') : '',
     readNightPlan(context.downloads),
     context.downloads,

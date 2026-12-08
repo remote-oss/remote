@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import type {IssueFacts, Lookups} from './check-known-reds.ts';
 import type {KnownRed, LaunchOutcome} from './known-reds.ts';
+import {failedRow, routedAnswer} from './night-fixtures.ts';
 import type {LaunchRecord} from './night-outcomes.ts';
 import {
   jobNamesOf,
@@ -63,16 +64,6 @@ const WORKFLOW = [
   '    name: ci-gate',
   '',
 ].join('\n');
-
-/** A failed test row of the file `suite/a.test.ts`. */
-function failedRow(title: string): LaunchOutcome['failures'][number] {
-  return {
-    kind: 'test',
-    file: 'suite/a.test.ts',
-    title,
-    message: `${title} failed`,
-  };
-}
 
 /** A launch's record with an outcome that ended with `failures`. */
 function recordOf(
@@ -483,15 +474,7 @@ describe('prerelease-night: the night a pre-release is built from (ADR-0017, dec
     /** Readers that answer from `routes`, recording each request, with the issues `issues`. */
     function readersOf(issues: Record<number, IssueFacts> = {}): NightReaders {
       return {
-        github: async resource => {
-          requests.push(resource);
-          for (const [pattern, answer] of routes) {
-            if (new RegExp(pattern).test(resource)) {
-              return Promise.resolve(answer);
-            }
-          }
-          return Promise.reject(new Error(`no route for ${resource}`));
-        },
+        github: async resource => routedAnswer(routes, requests, resource),
         knownRedLookups: lookupsOf(issues),
       };
     }

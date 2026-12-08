@@ -4,8 +4,7 @@
 
 import {deepStrictEqual} from 'node:assert';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Launch} from './acceptance-launches.ts';
 import type {SourceGraph} from './acceptance-reach.ts';
@@ -31,26 +30,9 @@ import {
   quoted,
   rowSources,
 } from './nightly-judge.ts';
+import {ended, failedRow, freshFolder} from './night-fixtures.ts';
 import type {Red} from './night-outcomes.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
-
-/** An outcome that ended, with the given failed and passed rows. */
-function ended(
-  failures: LaunchOutcome['failures'],
-  passes: LaunchOutcome['passes'] = [],
-): LaunchOutcome {
-  return {ended: true, failures, passes};
-}
-
-/** A failed test row of `file`. */
-function failedRow(title: string, file = 'suite/a.test.ts') {
-  return {kind: 'test' as const, file, title, message: `${title} failed`};
-}
-
-/** A folder of its own for a test, removed by the caller. */
-function freshFolder(): string {
-  return mkdtempSync(path.join(tmpdir(), 'nightly-judge-test-'));
-}
 
 /** A command that answers by the first argument list `answers` matches, and records every call. */
 function fakeCommand(
@@ -579,7 +561,7 @@ describe('nightly-judge: the program (#4706)', () => {
   });
 
   it('#4706: a dry run prints the actions and takes none; --apply makes the label and takes each', () => {
-    const folder = freshFolder();
+    const folder = freshFolder('nightly-judge-test-');
     try {
       writeFileSync(
         path.join(folder, 'ssh.json'),
@@ -647,7 +629,7 @@ describe('nightly-judge: the program (#4706)', () => {
   });
 
   it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
-    const folder = freshFolder();
+    const folder = freshFolder('nightly-judge-test-');
     try {
       const programs = path.join(folder, 'programs');
       const outcomes = path.join(folder, 'outcomes');

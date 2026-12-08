@@ -3,33 +3,14 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import type {LaunchOutcome} from './known-reds.ts';
+import {ended, failedRow, freshFolder} from './night-fixtures.ts';
 import {type LaunchRecord, readRecords, redsOf} from './night-outcomes.ts';
-
-/** An outcome that ended, with the given failed and passed rows. */
-function ended(
-  failures: LaunchOutcome['failures'],
-  passes: LaunchOutcome['passes'] = [],
-): LaunchOutcome {
-  return {ended: true, failures, passes};
-}
-
-/** A failed test row of `file`. */
-function failedRow(title: string, file = 'suite/a.test.ts') {
-  return {kind: 'test' as const, file, title, message: `${title} failed`};
-}
-
-/** A folder of its own for a test, removed by the caller. */
-function freshFolder(): string {
-  return mkdtempSync(path.join(tmpdir(), 'night-outcomes-test-'));
-}
 
 describe('night-outcomes: the reds of a night (#4706)', () => {
   it('#4706: the records of every artifact folder are read, and a file that is not a record is skipped', () => {
-    const folder = freshFolder();
+    const folder = freshFolder('night-outcomes-test-');
     try {
       mkdirSync(path.join(folder, 'outcomes-a-0'));
       mkdirSync(path.join(folder, 'outcomes-b-1'));

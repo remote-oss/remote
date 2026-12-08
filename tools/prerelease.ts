@@ -25,7 +25,7 @@ import {spawnSync} from 'node:child_process';
 import {appendFileSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {gitHubLookups, type Lookups} from './check-known-reds.ts';
-import {nightProblems} from './prerelease-night.ts';
+import {everyJob, listOf, nightProblems} from './prerelease-night.ts';
 import {isMainModule, messageOf, REPOSITORY_ROOT} from './repository.ts';
 
 /** A plain `major.minor.patch` version, by its three numbers. */
@@ -264,15 +264,6 @@ export function newestRelease(
   return newest;
 }
 
-/** The records of a GitHub list answer `answer` under `field`, or a thrown error when it holds none. */
-function listOf<T>(answer: unknown, field: string): T[] {
-  const records = (answer as Record<string, unknown> | null)?.[field];
-  if (!Array.isArray(records)) {
-    throw new Error(`GitHub's answer holds no ${field}`);
-  }
-  return records as T[];
-}
-
 /** A workflow run, by the fields the plan reads. */
 interface Run {
   id: number;
@@ -283,26 +274,6 @@ interface Run {
 interface Job {
   name: string;
   conclusion: string | null;
-}
-
-/** Every job of the latest attempt of the run `runId` in `repository`, page by page. */
-async function jobsOf(
-  readers: PlanReaders,
-  repository: string,
-  runId: number,
-): Promise<Job[]> {
-  const jobs: Job[] = [];
-  for (let page = 1; ; page += 1) {
-    const answer = await readers.github(
-      `/repos/${repository}/actions/runs/${String(runId)}/jobs?filter=latest&per_page=100&page=${String(page)}`,
-    );
-    const pageJobs = listOf<Job>(answer, 'jobs');
-    jobs.push(...pageJobs);
-    const total = Number((answer as {total_count?: unknown}).total_count);
-    if (pageJobs.length === 0 || !(jobs.length < total)) {
-      return jobs;
-    }
-  }
 }
 
 /**
@@ -329,10 +300,9 @@ export async function earlierPublishes(
     ) {
       continue;
     }
-    for (const publishJob of await jobsOf(
+    for (const publishJob of await everyJob<Job>(
       readers,
-      repository,
-      workflowRun.id,
+      `/repos/${repository}/actions/runs/${String(workflowRun.id)}/jobs?filter=latest`,
     )) {
       const parts = PUBLISH_JOB.exec(publishJob.name);
       const folder = String(parts?.[1]);
