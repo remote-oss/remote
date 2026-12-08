@@ -39,7 +39,9 @@ export {
 export {probeApiOf} from './gate/vscode-api.ts';
 export {
   type LabelFormatterHost,
+  type LabelRegistration,
   registerAuthorityLabel,
+  registerLabel,
   type ResourceLabelFormatter,
 } from './labels/formatter.ts';
 export {
@@ -76,6 +78,7 @@ export {openLocalCommand, openRemoteCommand} from './opener/arguments.ts';
 export type {FailedLike, ResolverOutcome} from './resolver/failure-mapping.ts';
 export {mapFailure} from './resolver/failure-mapping.ts';
 export {
+  enablePortsViewAtActivation,
   enablePortsViewWhenConnected,
   PORTS_VIEW_KEY,
   type PortsViewHost,
@@ -128,6 +131,12 @@ export {
   familySetupPortsOf,
   type FamilySetupOptions,
 } from './gate/family-setup.ts';
+export {
+  type RecentEntry,
+  type RecentList,
+  type RecentListEditor,
+  recentListOf,
+} from './recent/recent-list.ts';
 export {phaseMessage} from './resolver/progress-message.ts';
 export {
   resolverEditorOf,

@@ -632,6 +632,7 @@ async function registerConnectOf(
         vscode,
         () => configuredHosts(host),
         adapters.hostPick,
+        served.logger,
       ),
       openExternal: address =>
         vscode.env.openExternal(vscode.Uri.parse(address)),

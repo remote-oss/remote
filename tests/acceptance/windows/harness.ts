@@ -26,6 +26,7 @@ import {
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
+import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
@@ -796,7 +797,7 @@ export async function startInWindow(
 }
 
 /** A command the window's agent took and then could not answer, because its extension host ended first. */
-class AgentStoppedError extends Error {}
+export class AgentStoppedError extends Error {}
 
 /** Has window `name` run a command; resolves on `done` and fails, naming the window and the command, on `failed`. */
 export async function inWindow(
@@ -1432,17 +1433,24 @@ export async function listenIn(
   };
 }
 
-/** The ids of the run's containers made for `folder`, by the label the dev container CLI gives them. */
+/**
+ * The ids of the run's containers made for `folder`, by the label the dev container CLI gives them, asked of the run's
+ * engine even in a launch that dropped `DOCKER_HOST` (#4476).
+ */
 export async function devContainersOf(folder: string): Promise<string[]> {
-  const {stdout} = await execFileAsync('docker', [
-    'ps',
-    '--all',
-    '--quiet',
-    '--filter',
-    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
-    '--filter',
-    `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
-  ]);
+  const {stdout} = await execFileAsync(
+    'docker',
+    [
+      'ps',
+      '--all',
+      '--quiet',
+      '--filter',
+      `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
+      '--filter',
+      `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    ],
+    {env: engineEnvironment(process.env)},
+  );
   return stdout.split('\n').filter(line => line !== '');
 }
 
@@ -1966,12 +1974,16 @@ function extensionHostLogFile(name: string): string | undefined {
 function logTailSince(
   file: string | undefined,
   since: number,
+  lines?: number,
 ): string | undefined {
   if (file === undefined) {
     return undefined;
   }
   try {
-    return logTail(logLinesSince(readFileSync(file, 'utf8'), since).join('\n'));
+    return logTail(
+      logLinesSince(readFileSync(file, 'utf8'), since).join('\n'),
+      lines,
+    );
   } catch {
     return undefined;
   }
@@ -2614,6 +2626,12 @@ export function readUserSettings(): string | undefined {
 /** The user settings keys a row has written or restored over, which a settle waits on the window to read as the file holds them now. */
 const touchedKeys = new Set<string>();
 
+/** The last key `userSettings` wrote, which a read-back that finds its window stopped names, so a window that keeps stopping after a write shows. */
+let lastSettingWritten: string | undefined;
+
+/** When `userSettings` last wrote, in milliseconds: the logs a stopped window's read-back prints start there. */
+let lastSettingWrittenAt = 0;
+
 /** Puts the launch's user settings file back to the bytes `readUserSettings` gave, or removes it when it had none. */
 export function restoreUserSettings(bytes: string | undefined): void {
   const before = readUserSettings();
@@ -2667,6 +2685,93 @@ function canonicalJson(value: unknown): string {
   return value === undefined ? 'undefined' : JSON.stringify(value);
 }
 
+/** Resolves once window `name` is no longer open, or as soon as `over` says the wait is no longer needed; checked every 100 ms. */
+async function untilStopped(name: string, over: () => boolean): Promise<void> {
+  while (!over() && isOpen(name)) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
+/** How many lines of each log a stopped window's read-back prints. */
+const STOPPED_WINDOW_LOG_LINES = 80;
+
+/**
+ * The tails of the extension host's log and the editor's main-process log since `since`, redacted and bounded as every
+ * log tail in a failure is, for a read-back that found its window stopped: the logs say why an extension host ended.
+ * A log that is not there or cannot be read is told as such.
+ */
+export function stoppedWindowLogs(
+  extensionHostLog: string | undefined,
+  mainLog: string | undefined,
+  since: number,
+): string {
+  function tail(file: string | undefined): string {
+    return (
+      logTailSince(file, since, STOPPED_WINDOW_LOG_LINES) ?? 'not readable'
+    );
+  }
+  return `extension host log since the write: ${tail(extensionHostLog)}; main log since the write: ${tail(mainLog)}`;
+}
+
+/** What `readUnlessStopped` needs: the window asked, the setting read, the last one written, and the window's own ways. */
+interface ReadUnlessStopped {
+  window: string;
+  key: string;
+  /** The last setting a row wrote, or none. */
+  lastWritten: string | undefined;
+  /** One ask of the window for the user's value of the setting. */
+  readOnce(): Promise<unknown>;
+  /** Resolves once the window is no longer open, or as soon as `over` says the wait is no longer needed. */
+  stopped(over: () => boolean): Promise<void>;
+  /** The logs the stopped window's cause is read from, as one text, to print after the line. */
+  logs(): string;
+  /** Where the line that says a window stopped goes. */
+  report(line: string): void;
+}
+
+/**
+ * The user's value of a setting as the window answers it, or none when the window stopped before it answered: its
+ * extension host can end under the ask, which then is never taken, and the next check asks the window that is open
+ * then. Saying so keeps a deactivation that recurs from hiding behind a row that passes.
+ */
+export async function readUnlessStopped(
+  request: ReadUnlessStopped,
+): Promise<{found: unknown} | undefined> {
+  let answered = false;
+  const reading = request.readOnce().then(
+    found => ({found}),
+    (caught: unknown) => {
+      if (caught instanceof AgentStoppedError) {
+        return undefined;
+      }
+      throw caught;
+    },
+  );
+  let outcome: {found: unknown} | undefined;
+  try {
+    outcome = await Promise.race([
+      reading,
+      request.stopped(() => answered).then(() => undefined),
+    ]);
+  } finally {
+    // Whatever ended the wait, the poll of the window's state ends with it.
+    answered = true;
+  }
+  if (outcome === undefined) {
+    let logs: string;
+    try {
+      logs = request.logs();
+    } catch (failed) {
+      logs = `logs not gathered: ${String(failed)}`;
+    }
+    request.report(
+      `window ${request.window} stopped before it answered the read of ${request.key}; the last setting written before it: ${request.lastWritten ?? 'none'}; asking the window that is open next; ${logs}\n`,
+    );
+    reading.catch(() => undefined);
+  }
+  return outcome;
+}
+
 /**
  * Waits, up to 30 s, until the local window reads the user setting `key` as written. With `window` (the default) that
  * is its own value (as none for `undefined`), in canonical JSON; with `file`, for a key shown to be unreadable that way,
@@ -2690,7 +2795,28 @@ async function readBackOfSetting(
           );
         }
         // The user's own value, not `get`'s: for an object setting with defaults the merged value never equals what was written.
-        read = await userValueIn(settingsWindow(), key);
+        const asked = settingsWindow();
+        if (!isOpen(asked)) {
+          return false;
+        }
+        const outcome = await readUnlessStopped({
+          window: asked,
+          key,
+          lastWritten: lastSettingWritten,
+          readOnce: () => userValueOnce(asked, key),
+          logs: () =>
+            stoppedWindowLogs(
+              extensionHostLogFile(asked),
+              mainProcessLogFile(),
+              lastSettingWrittenAt,
+            ),
+          stopped: over => untilStopped(asked, over),
+          report: line => process.stderr.write(line),
+        });
+        if (outcome === undefined) {
+          return false;
+        }
+        read = outcome.found;
         return canonicalJson(read) === canonicalJson(value);
       },
       30_000,
@@ -2820,6 +2946,8 @@ export async function userSettings(
   writeFileSync(file, JSON.stringify({...current, ...change}, null, 2));
   for (const key of Object.keys(change)) {
     touchedKeys.add(key);
+    lastSettingWritten = key;
+    lastSettingWrittenAt = Date.now();
   }
   await waitUntil('window local to activate its agent', () =>
     windowEvents('local').some(each => each.event === 'activated'),
@@ -2961,6 +3089,17 @@ export async function userScopeHolds(
         settingId,
       )
     )?.inUserScope === true
+  );
+}
+
+/** As `userValueIn`, for one ask: a window that stopped under it fails the ask, for the caller to ask another. */
+async function userValueOnce(
+  name: string,
+  settingId: string,
+): Promise<unknown> {
+  return (
+    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
+      ?.userValue ?? null
   );
 }
 

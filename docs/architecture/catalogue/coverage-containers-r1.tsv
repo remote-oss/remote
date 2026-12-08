@@ -75,7 +75,7 @@ F-0106.AC-47	acceptance
 F-0106.AC-48	acceptance	
 F-0106.AC-49	acceptance	
 F-0106.AC-50	acceptance	
-F-0106.AC-51	todo	
+F-0106.AC-51	acceptance	
 F-0201.AC-1	acceptance	
 F-0201.AC-2	acceptance	
 F-0201.AC-3	unit	
@@ -515,8 +515,8 @@ F-0410.AC-16	todo
 F-0410.AC-16a	acceptance	
 F-0410.AC-16b	acceptance	
 F-0410.AC-16c	acceptance	
-F-0410.AC-17	todo	
-F-0410.AC-18	todo	
+F-0410.AC-17	acceptance	
+F-0410.AC-18	acceptance	
 F-0410.AC-19	todo	
 F-0410.AC-20	todo	
 F-0410.AC-21	acceptance	
@@ -529,7 +529,7 @@ F-0410.AC-27	acceptance
 F-0410.AC-28	acceptance	
 F-0410.AC-29	acceptance	
 F-0410.AC-30	todo	
-F-0410.AC-31	todo	
+F-0410.AC-31	acceptance	
 F-0410.AC-32	todo	
 F-0411.AC-1	acceptance	
 F-0411.AC-2	acceptance	
@@ -762,7 +762,7 @@ F-0416.AC-47	acceptance
 F-0416.AC-48	todo	
 F-0416.AC-49	todo	
 F-0416.AC-50	todo	
-F-0416.AC-51	todo	
+F-0416.AC-51	acceptance	
 F-0416.AC-52	todo	
 F-0417.AC-1	acceptance	
 F-0417.AC-2	acceptance	
@@ -1152,7 +1152,7 @@ F-0802.AC-34	acceptance
 F-0802.AC-35	acceptance	
 F-0802.AC-36	unit	
 F-0802.AC-37	todo	
-F-0802.AC-38	todo	
+F-0802.AC-38	acceptance	
 F-0803.AC-1	acceptance	
 F-0803.AC-2	acceptance	
 F-0803.AC-3	acceptance	
@@ -1447,7 +1447,7 @@ F-1101.AC-38	acceptance
 F-1101.AC-39	acceptance	
 F-1101.AC-40	acceptance	
 F-1101.AC-41	acceptance	
-F-1101.AC-42	todo	
+F-1101.AC-42	acceptance	
 F-1102.AC-1	acceptance	
 F-1102.AC-2	acceptance	
 F-1102.AC-3	core	core: the auto-forward notification, its buttons and its one entry (F-1102 BR-9, BR-10; the window has core's Ports features through the key set in register-connector.test.ts 'F-1102 duty 2')
