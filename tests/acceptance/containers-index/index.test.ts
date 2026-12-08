@@ -22,21 +22,25 @@ const COMMAND = 'remote-containers.createDevContainerFile';
 const CASE = variable('HARNESS_INDEX_CASE');
 
 /** The modal the wizard shows when the catalogue cannot be had, and what the window shows besides it, for an empty folder. */
-async function failureOf(
-  name: string,
-): Promise<{said: string | undefined; pick: unknown; written: boolean}> {
+async function failureOf(name: string): Promise<{
+  said: string | undefined;
+  shown: {details: string; buttons: string[]};
+  pick: unknown;
+  written: boolean;
+}> {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'authoring', name);
   rmSync(folder, {recursive: true, force: true});
   mkdirSync(folder, {recursive: true});
   const window = await openFolderWindow(folder);
   try {
     inWindow(window, COMMAND).catch(() => undefined);
-    await waitForDialog(window, 120_000);
+    const shown = await waitForDialog(window, 120_000);
     const said = await dialogText(window);
     const pick = await quickPickOf(window);
     await pressEscape(window);
     return {
       said,
+      shown: {details: shown.details, buttons: shown.buttons},
       pick,
       written: existsSync(path.join(folder, '.devcontainer')),
     };
@@ -49,17 +53,18 @@ describe('the wizard when the template catalogue cannot be had (card containers-
   this.timeout(600_000);
 
   if (CASE === 'down') {
-    it('F-0801 AC-35, F-0802 AC-37 (index-down): an index whose connection is dropped shows the modal with the connection’s cause, no screen, and writes nothing, through the palette', async () => {
+    it('F-0801 AC-35, F-0802 AC-37 (index-down): an index whose connection is dropped shows the error modal with the connection’s cause and a single OK, no screen, and writes nothing, through the palette', async () => {
       const failed = await failureOf('index-down');
       deepStrictEqual(
         [
-          failed.said?.includes(
+          failed.shown.details.includes(
             "The list of dev container templates couldn't be downloaded: fetch failed",
           ),
+          failed.shown.buttons,
           failed.pick,
           failed.written,
         ],
-        [true, undefined, false],
+        [true, ['OK'], undefined, false],
       );
     });
   }

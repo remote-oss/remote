@@ -1,10 +1,18 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, rmSync} from 'node:fs';
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {inWindow, variable, waitFor, windowState} from '../windows/harness.ts';
+import {
+  inWindow,
+  startInWindow,
+  variable,
+  waitFor,
+  windowState,
+} from '../windows/harness.ts';
 import {
   answerDialog,
+  allQuickPickRows,
   answerFolderDialog,
+  chooseQuickPickRow,
   dialogKindOf,
   dialogOf,
   dialogText,
@@ -18,10 +26,15 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
+  ADD_ITEM,
   chooseWorkspace,
   closeScreen,
   COMMAND,
+  existing,
+  indexRequests,
+  runFromPalette,
   startCommand,
+  startFromPalette,
   withWindow,
 } from '../windows/authoring-support.ts';
 
@@ -194,6 +207,92 @@ describe('the authoring wizard from the commands that need a configuration (card
         );
       },
     );
+  });
+
+  it('F-0802 AC-37 (index-twice): the command run twice in one window asks the download host for the index once per run, before its first screen and not when the template screen opens, and the catalogue screen lists the templates of the index', async () => {
+    await withWindow('index-twice', {}, async window => {
+      const runs: unknown[] = [];
+      for (let run = 0; run < 2; run += 1) {
+        const before = indexRequests();
+        await startCommand(window);
+        await waitForQuickPick(window, 180_000);
+        const atLocation = indexRequests() - before;
+        await chooseWorkspace(window);
+        const atTemplates = indexRequests() - before;
+        const listed = (await allQuickPickRows(window)).map(row => row.label);
+        runs.push([
+          atLocation,
+          atTemplates,
+          listed.includes('Options Lab'),
+          indexRequests() - before,
+        ]);
+        await closeScreen(window);
+      }
+      deepStrictEqual(runs, [
+        [1, 1, true, 1],
+        [1, 1, true, 1],
+      ]);
+    });
+  });
+
+  it('F-0801 AC-35, F-0802 AC-37 (index-offline): with the served index unreadable the command from the palette shows an error dialog with the cause and a single OK and no screen, the indicator’s run shows the same dialog and no screen, nothing is written, and once the index is back the next run shows the location pick with no reload', async () => {
+    const served = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'downloads',
+      'templates',
+      'devcontainer-index.json',
+    );
+    const index = readFileSync(served, 'utf8');
+    await withWindow('index-offline', {}, async (window, folder) => {
+      try {
+        writeFileSync(served, '{"collections": ');
+        await runFromPalette(window);
+        const dialog = await waitForDialog(window, 120_000);
+        const atPalette = [
+          dialog.details,
+          dialog.buttons,
+          await quickPickFacts(window),
+        ];
+        await answerDialog(window, 'OK');
+        await startInWindow(window, 'workbench.action.remote.showMenu');
+        await waitForQuickPick(window, 30_000);
+        await chooseQuickPickRow(window, ADD_ITEM);
+        await new Promise(resolve => setTimeout(resolve, 20_000));
+        const indicatorDialog = await dialogOf(window);
+        const atIndicator = [
+          await quickPickFacts(window),
+          indicatorDialog?.details,
+          indicatorDialog?.buttons,
+        ];
+        if (indicatorDialog !== undefined) {
+          await answerDialog(window, 'OK');
+        }
+        const left = existing(folder, '.devcontainer');
+        writeFileSync(served, index);
+        await startFromPalette(window);
+        const again = (await quickPickFacts(window))?.placeholder;
+        await closeScreen(window);
+        deepStrictEqual(
+          [atPalette, atIndicator, left, again],
+          [
+            [
+              "The list of dev container templates couldn't be downloaded: Unexpected end of JSON input",
+              ['OK'],
+              undefined,
+            ],
+            [
+              undefined,
+              "The list of dev container templates couldn't be downloaded: Unexpected end of JSON input",
+              ['OK'],
+            ],
+            [],
+            'Where would you like to create your container configuration?',
+          ],
+        );
+      } finally {
+        writeFileSync(served, index);
+      }
+    });
   });
 
   it('F-0802 AC-1 (fa): Open Folder in Container on an empty folder opens the template screen while the window still shows the start folder', async () => {

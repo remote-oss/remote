@@ -7,8 +7,15 @@
 import {deepStrictEqual, throws} from 'node:assert';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  closeWindow,
+  dockerVolumes,
+  inWindow,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
+import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {dockerObjects} from './resolve-support.ts';
 import {backLabel} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
@@ -28,6 +35,7 @@ import {
 } from '../windows/renderer.ts';
 import {
   FEATURES_PLACEHOLDER,
+  indexRequests,
   screenWith,
 } from '../windows/authoring-support.ts';
 
@@ -273,10 +281,11 @@ describe('Configure Container Features: the pick and the write (card containers-
     });
   });
 
-  it('F-0807 AC-30 (c150-escape): Escape with items toggled closes the pick and leaves the file byte for byte and no editor open', async () => {
+  it('F-0807 AC-30, F-0804 AC-16 (c150-escape): Escape with items toggled closes the pick and leaves the file byte for byte, no editor open, and no container, image or volume made', async () => {
     const text = '{\n    "image": "x"\n}\n';
     await withPick('c150-escape', text, async (window, folder) => {
       const tabsBefore = (await editorTabs(window)).length;
+      const before = [await dockerObjects(), await dockerVolumes()];
       await toggleQuickPickRow(window, GIT_LABEL);
       await pressEscape(window);
       await new Promise(resolve => setTimeout(resolve, 1500));
@@ -285,10 +294,70 @@ describe('Configure Container Features: the pick and the write (card containers-
           configurationText(folder),
           await quickPickFacts(window),
           (await editorTabs(window)).length,
+          [await dockerObjects(), await dockerVolumes()],
         ],
-        [text, undefined, tabsBefore],
+        [text, undefined, tabsBefore, before],
       );
     });
+  });
+
+  it('F-0804 AC-24 (c150-one-fetch): Select Features opened with the file’s Features checked is made from one download of the index, and the screen asks for no other while it is used', async () => {
+    const before = indexRequests();
+    await withPick(
+      'c150-one-fetch',
+      JSON.stringify({features: {[`${idOf(GIT_LABEL)}:1`]: {}}}),
+      async window => {
+        const atScreen = indexRequests() - before;
+        const listed = (await quickPickRows(window)).map(each => each.label);
+        await typeInQuickPick(window, 'Lab');
+        await toggleQuickPickRow(window, LAB_LABEL);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        deepStrictEqual(
+          [atScreen, indexRequests() - before, listed.includes(LAB_LABEL)],
+          [1, 1, true],
+        );
+        await pressEscape(window);
+      },
+    );
+  });
+
+  it('F-0804 AC-17 (c150-defaults): dev.containers.defaultFeatures naming a Feature leaves it unchecked and unmarked in the pick that checks the file’s Features', async () => {
+    const text = JSON.stringify({features: {[`${idOf(COMMON)}:1`]: {}}});
+    /** The rows and the checked labels of the pick for `label`. */
+    async function read(
+      label: string,
+    ): Promise<{rows: unknown[]; checked: string[]}> {
+      let seen: {rows: unknown[]; checked: string[]} = {rows: [], checked: []};
+      await withPick(label, text, async window => {
+        seen = {
+          rows: (await detailedQuickPickRows(window)).map(each => ({
+            label: each.label,
+            description: each.description,
+            detail: each.detail,
+            icons: each.icons,
+            buttons: each.buttons,
+          })),
+          checked: (await quickPickChecks(window))
+            .filter(each => each.checked)
+            .map(each => labelOf(each.label)),
+        };
+        await pressEscape(window);
+      });
+      return seen;
+    }
+    const plain = await read('c150-defaults-plain');
+    await setUserSetting('dev.containers.defaultFeatures', {
+      [`${idOf(GIT_LABEL)}:1`]: {},
+    });
+    try {
+      const named = await read('c150-defaults-named');
+      deepStrictEqual(
+        [named.checked, named.rows],
+        [[COMMON], plain.rows],
+      );
+    } finally {
+      await setUserSetting('dev.containers.defaultFeatures', undefined);
+    }
   });
 
   it('F-0807 AC-13, AC-14, AC-17, AC-18, AC-31, AC-44, AC-45, AC-63, F-0804 AC-21 (c150-add): Finish adds the new keys in catalogue order after the existing entries, keeps comments, indentation and the other keys, and leaves a local, an unindexed, a bare, a digest-pinned and an other-version entry as they were', async () => {

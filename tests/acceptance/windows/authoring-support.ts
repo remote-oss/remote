@@ -262,6 +262,14 @@ export async function writtenToStore(
   );
 }
 
+/** How many times the download host's request log asks for the template and Feature index. */
+export function indexRequests(): number {
+  const logFile = variable('HARNESS_DOWNLOADS_LOG');
+  return (existsSync(logFile) ? readFileSync(logFile, 'utf8') : '')
+    .split('\n')
+    .filter(line => line.includes('devcontainer-index.json')).length;
+}
+
 /** The files named `relatives` under `folder`, those that exist. */
 export function existing(folder: string, ...relatives: string[]): string[] {
   return relatives.filter(relative => existsSync(path.join(folder, relative)));
@@ -426,10 +434,11 @@ export function neighboursOf(
 }
 
 /**
- * Runs the command in `window` as a user does, from the command palette: core then shows its own dialog when the
- * command fails, which a command started through the harness's agent does not (the agent receives the error).
+ * Runs the command in `window` as a user does, from the command palette, without waiting for it: core then shows its
+ * own dialog when the command fails, which a command started through the harness's agent does not (the agent receives
+ * the error).
  */
-export async function startFromPalette(window: string): Promise<void> {
+export async function runFromPalette(window: string): Promise<void> {
   const item = `Dev Containers: ${ADD_ITEM}`;
   await startInWindow(window, 'workbench.action.showCommands');
   await waitForQuickPick(window, 30_000);
@@ -440,6 +449,11 @@ export async function startFromPalette(window: string): Promise<void> {
     30_000,
   );
   await acceptQuickPick(window);
+}
+
+/** Runs the command in `window` from the palette and waits for the location pick. */
+export async function startFromPalette(window: string): Promise<void> {
+  await runFromPalette(window);
   await waitFor(
     'the location pick',
     async () =>

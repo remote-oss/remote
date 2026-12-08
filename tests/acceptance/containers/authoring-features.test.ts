@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {removeContainers, setUserSetting} from '../windows/folder-windows.ts';
@@ -9,10 +9,12 @@ import {
   containersLog,
   containersLogSince,
   devContainersOf,
+  dockerVolumes,
   reopenInContainer,
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {dockerObjects} from './resolve-support.ts';
 import {
   acceptQuickPick,
   chooseQuickPickRow,
@@ -20,6 +22,7 @@ import {
   clearQuickPickInput,
   detailedQuickPickRows,
   dialogOf,
+  notificationCentre,
   pressEscape,
   pressQuickPickOk,
   pressQuickPickTitleButton,
@@ -36,6 +39,8 @@ import {
   CONFIGURATION,
   FEATURES_PLACEHOLDER as FEATURES,
   existing,
+  indexRequests,
+  labId,
   startCommand,
   screenWith,
   startedWith,
@@ -81,12 +86,31 @@ async function takenUntil(window: string, placeholder: string): Promise<void> {
   }
 }
 
-/** The lines of the download host's request log that ask for the template and Feature index. */
-function indexRequests(): number {
-  const logFile = variable('HARNESS_DOWNLOADS_LOG');
-  return (existsSync(logFile) ? readFileSync(logFile, 'utf8') : '')
-    .split('\n')
-    .filter(line => line.includes('devcontainer-index.json')).length;
+/** The rows, the checked ones and the counter of Select Features in a window of the run made for `name`. */
+async function withWindowRows(
+  name: string,
+): Promise<{rows: unknown[]; checked: unknown[]; counter: string}> {
+  let seen: {rows: unknown[]; checked: unknown[]; counter: string} = {
+    rows: [],
+    checked: [],
+    counter: '',
+  };
+  await withWindow(name, {}, async window => {
+    await startedWith(window, 'bare-lab');
+    await screenWith(window, FEATURES);
+    seen = {
+      rows: (await detailedQuickPickRows(window)).map(each => ({
+        label: each.label,
+        description: each.description,
+        detail: each.detail,
+        icons: each.icons,
+        buttons: each.buttons,
+      })),
+      checked: (await quickPickChecks(window)).filter(each => each.checked),
+      counter: (await quickPickChrome(window)).counter,
+    };
+  });
+  return seen;
 }
 
 describe('Select Features in the wizard (card containers-88)', function () {
@@ -200,22 +224,17 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-17 (defaults-unchecked): dev.containers.defaultFeatures naming a Feature pre-checks nothing', async () => {
+  it('F-0804 AC-17 (defaults-unchecked): dev.containers.defaultFeatures naming a Feature pre-checks nothing and marks no row: the screen lists the same rows as without the setting', async () => {
+    const plain = await withWindowRows('f88-defaults-plain');
     await setUserSetting('dev.containers.defaultFeatures', {
       'ghcr.io/devcontainers/features/git:1': {},
     });
     try {
-      await withWindow('f88-defaults', {}, async window => {
-        await startedWith(window, 'bare-lab');
-        await screenWith(window, FEATURES);
-        deepStrictEqual(
-          [
-            (await quickPickChecks(window)).filter(each => each.checked),
-            (await quickPickChrome(window)).counter,
-          ],
-          [[], '0 Selected'],
-        );
-      });
+      const named = await withWindowRows('f88-defaults');
+      deepStrictEqual(
+        [named.checked, named.counter, named.rows],
+        [[], '0 Selected', plain.rows],
+      );
     } finally {
       await setUserSetting('dev.containers.defaultFeatures', undefined);
     }
@@ -232,12 +251,37 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once', async () => {
+  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once, before its first screen, the Select Features list comes from that download and the screen makes no further request', async () => {
     await withWindow('f88-fetch', {}, async window => {
       const before = indexRequests();
-      await startedWith(window, 'bare-lab');
-      await screenWith(window, FEATURES);
-      deepStrictEqual(indexRequests() - before, 1);
+      await startCommand(window);
+      await waitFor(
+        'the location pick',
+        async () => (await quickPickOf(window)) !== undefined,
+        180_000,
+      );
+      const atFirstScreen = indexRequests() - before;
+      await chooseWorkspace(window);
+      await typeInQuickPick(window, labId('bare-lab'));
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      await acceptQuickPick(window);
+      await waitFor(
+        'Select Features',
+        async () => (await quickPickOf(window))?.placeholder === FEATURES,
+        60_000,
+      );
+      const firstRead = await detailedQuickPickRows(window);
+      await typeInQuickPick(window, 'Lab');
+      await toggleQuickPickRow(window, LAB_OPTIONS);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      deepStrictEqual(
+        [
+          atFirstScreen,
+          indexRequests() - before,
+          firstRead.map(each => each.label).includes(LAB_OPTIONS),
+        ],
+        [1, 1, true],
+      );
     });
   });
 
@@ -268,10 +312,15 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-16 (escape): Escape on Select Features ends the wizard and writes nothing', async () => {
+  it('F-0804 AC-16 (escape): Escape on Select Features ends the wizard and writes nothing, creates no container, image or volume, and leaves no screen, dialog or notice behind', async () => {
     await withWindow('f88-escape', {}, async (window, folder) => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
+      const before = [
+        await dockerObjects(),
+        await dockerVolumes(),
+        await notificationCentre(window),
+      ];
       await clearQuickPickInput(window);
       await pressEscape(window);
       await waitFor(
@@ -281,8 +330,18 @@ describe('Select Features in the wizard (card containers-88)', function () {
       );
       await new Promise(resolve => setTimeout(resolve, 2000));
       deepStrictEqual(
-        [existing(folder, '.devcontainer'), await devContainersOf(folder)],
-        [[], []],
+        [
+          existing(folder, '.devcontainer'),
+          await devContainersOf(folder),
+          [
+            await dockerObjects(),
+            await dockerVolumes(),
+            await notificationCentre(window),
+          ],
+          await quickPickOf(window),
+          await dialogOf(window),
+        ],
+        [[], [], before, undefined, undefined],
       );
     });
   });
