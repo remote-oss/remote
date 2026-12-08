@@ -1306,8 +1306,13 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
   const volumes: string[] = [];
   let settingsBefore: string | undefined;
 
+  // The last row of the picker's rows leaves its explore window open, and a window whose folder name is held by a running
+  // window is named `volume-2`, so the first row here would wait for a dialog in a window that is not the one it opened.
   // The window that Close Remote leaves is `[]` like this one, and its page is told from this window's by this one being remembered.
-  before(() => rememberPage('local'));
+  before(async () => {
+    await closeWindow(WINDOW).catch(() => undefined);
+    await rememberPage('local');
+  });
 
   /** Makes the volume `label` and opens its explore window with a build that fails, and gives the volume's name. */
   async function explorationFailing(label: string): Promise<string> {
