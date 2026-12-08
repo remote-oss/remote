@@ -379,6 +379,37 @@ child.stdout.on('data', data => process.stdout.write(data));`;
     });
   });
 
+  it('card #4814: with a cache folder named the CLI process compiles into it, and neither it nor a child of the CLI sees REMOTE_OSS_COMPILE_CACHE or NODE_COMPILE_CACHE, nor a NODE_OPTIONS the host did not give', () => {
+    withScene(scene => {
+      const cache = path.join(scene.folder, 'compile-cache');
+      const seen = underPreload(
+        scene,
+        "const {env} = process; console.log(JSON.stringify({dir: require('node:module').getCompileCacheDir(), cacheNames: ['REMOTE_OSS_COMPILE_CACHE', 'NODE_COMPILE_CACHE'].filter(name => name in env), options: env.NODE_OPTIONS ?? null}))",
+        {REMOTE_OSS_COMPILE_CACHE: cache},
+      );
+      const reading = JSON.parse(seen.stdout) as {
+        dir: string;
+        cacheNames: string[];
+        options: string | null;
+      };
+      deepStrictEqual(
+        [path.dirname(reading.dir), reading.cacheNames, reading.options],
+        [cache, [], process.env.NODE_OPTIONS ?? null],
+      );
+    });
+  });
+
+  it('card #4814: without a cache folder the CLI process has no compile cache', () => {
+    withScene(scene => {
+      const seen = underPreload(
+        scene,
+        "console.log(String(require('node:module').getCompileCacheDir()))",
+        {},
+      );
+      deepStrictEqual(seen.stdout, 'undefined');
+    });
+  });
+
   it('ADR-0011: with the folder absent the marker says not loaded, and nothing else changes', () => {
     withScene(scene => {
       const outcome = underPreload(
