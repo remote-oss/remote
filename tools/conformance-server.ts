@@ -99,12 +99,13 @@ export const FETCH_TRIES: FetchTries = {tries: 3, pauseMilliseconds: 5000};
 
 /**
  * `download`, tried again after a failure until `retry.tries` tries have failed: each failure but the last is written
- * with `write`, and the last is thrown.
+ * with `write`, and the last is thrown. Between tries it waits with `pause`, the timer unless a row records the waits.
  */
 export function retriedDownload(
   download: Download,
   retry: FetchTries,
   write: (text: string) => void,
+  pause: (milliseconds: number) => Promise<unknown> = delay,
 ): Download {
   return async address => {
     for (let attempt = 1; ; attempt += 1) {
@@ -117,7 +118,7 @@ export function retriedDownload(
         write(
           `try ${String(attempt)} of ${String(retry.tries)} failed for ${address}: ${messageOf(caught)}\n`,
         );
-        await delay(attempt * retry.pauseMilliseconds);
+        await pause(attempt * retry.pauseMilliseconds);
       }
     }
   };
