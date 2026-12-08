@@ -269,10 +269,6 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
 
   it('F-0602 AC-45 (c4496-open-file-save): with the image file open in a tab after Open Container Configuration File, saving the remote machine settings writes them into that file on disk, and its tab is left with no unsaved changes', async () => {
     await started(NAME, 'files');
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'files'),
-    );
     const image = await docker(
       'inspect',
       '--format',
