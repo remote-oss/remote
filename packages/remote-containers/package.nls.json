@@ -117,5 +117,10 @@
   "setting.GitCredentialHelperConfigLocation.global": "Write to user config (`~/.gitconfig`).",
   "setting.GitCredentialHelperConfigLocation.none": "Do not set a credential helper.",
   "setting.GitCredentialHelperConfigLocation.deprecationMessage": "Use 'dev.containers.gitCredentialHelperConfigLocation' instead.",
-  "setting.GitCredentialHelperConfigLocation.markdownDeprecationMessage": "Use `#dev.containers.gitCredentialHelperConfigLocation#` instead."
+  "setting.GitCredentialHelperConfigLocation.markdownDeprecationMessage": "Use `#dev.containers.gitCredentialHelperConfigLocation#` instead.",
+  "resourceLabelFormatters.dev-container.workspaceSuffix": "Dev Container",
+  "resourceLabelFormatters.attached-container.workspaceSuffix": "Container",
+  "resourceLabelFormatters.exec.workspaceSuffix": "Exec",
+  "resourceLabelFormatters.k8s-container.workspaceSuffix": "Kubernetes",
+  "resourceLabelFormatters.apple-container.workspaceSuffix": "Apple Container"
 }

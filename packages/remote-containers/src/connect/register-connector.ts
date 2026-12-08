@@ -116,8 +116,10 @@ export async function registerContainerResolver(
   let dialogs = 0;
   /**
    * The label of a window that is disconnected and has none yet: the name the latest attempt read from the
-   * configuration, kept once its container was ready, or the name this profile last connected the folder with, else
-   * none; never while a dialog is open.
+   * configuration, kept once its container was ready, or the name this profile last connected the folder with; never
+   * while a dialog is open. With neither a name nor a context the manifest's formatter labels the window, since the
+   * editor keeps every formatter it is given and would show a registered one in the next window while its resolve
+   * runs.
    */
   function registerDisconnectedLabel(): void {
     const target = handle?.currentConnection()?.decodedTarget;
@@ -125,20 +127,21 @@ export async function registerContainerResolver(
       return;
     }
     const folder = decodedFolderOf(target);
+    const identity =
+      connector.attemptIdentity() ??
+      (folder === undefined
+        ? undefined
+        : knownName(host.knownNames, folder.hostPath, configFileOf(folder)));
+    if (
+      (identity?.name === undefined || identity.name === '') &&
+      identity?.context === undefined
+    ) {
+      return;
+    }
     label = registerAuthorityLabel(
       host.labels,
       target,
-      workspaceSuffixOf(
-        connector.attemptIdentity() ??
-          (folder === undefined
-            ? undefined
-            : knownName(
-                host.knownNames,
-                folder.hostPath,
-                configFileOf(folder),
-              )),
-        translate,
-      ),
+      workspaceSuffixOf(identity, translate),
     );
   }
   // First, before anything that can fail: the command only shows the log, so it works without the proposals.
