@@ -142,6 +142,31 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
     deepStrictEqual(await menuOf(plainLabel()), PLAIN_MENU);
   });
 
+  it('F-0902 AC-9 (c3848-configured): the single row of a configured dev container offers Open in Container in Current and New Window and no Attach', async () => {
+    const folder = devContainerFolder('c3848-configured');
+    made.push('c3848-configured-box');
+    await labelledContainer(
+      'c3848-configured-box',
+      {'devcontainer.local_folder': folder},
+      'exited',
+    );
+    await shownRows(['c3848-configured']);
+    const menu = await menuOf('c3848-configured');
+    deepStrictEqual(
+      [
+        menu.filter(item => item.startsWith('Open in Container')),
+        menu.filter(item => item.startsWith('Attach')),
+      ],
+      [
+        [
+          'Open in Container in Current Window',
+          'Open in Container in New Window',
+        ],
+        [],
+      ],
+    );
+  });
+
   it('F-0901 AC-41 (c165-paused-folder): a paused container labelled with a folder offers Stop Container and Remove Container and no Start Container', async () => {
     const folder = devContainerFolder('c165-ac41-folder');
     made.push('c165-ac41-folder-box');
@@ -227,7 +252,7 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
   it('F-0901 AC-32 (c165-volume-label): a stopped container with only vsc.devcontainer.volume.name, and one with only vsch.local.volume, are each a plain row under Other Containers, labelled by the image and tied to its container, with the whole menu of an ordinary exited plain container', async () => {
     made.push('c165-ac32-plain', 'c165-ac32-volume', 'c165-ac32-local');
     await labelledContainer('c165-ac32-plain', {}, 'exited');
-    const plainRows = await onlyPlainRow('c165-ac32-plain');
+    const plainRows = await onlyPlainRow('c165-ac32-plain', 'vm');
     const plainMenu = await menuOf(plainLabel());
     await execFileAsync('docker', ['rm', '-f', 'c165-ac32-plain']);
     const read: unknown[] = [];
@@ -236,7 +261,7 @@ describe('the attach rows of the Dev Containers view (card containers-165, #2032
       ['c165-ac32-local', {'vsch.local.volume': 'c165-ac32-local'}],
     ] as const) {
       await labelledContainer(name, labels, 'exited');
-      const rows = await onlyPlainRow(name);
+      const rows = await onlyPlainRow(name, 'vm');
       read.push([
         underDevContainers(rows, plainLabel()),
         rows.some(each => each.label === 'Other Containers'),

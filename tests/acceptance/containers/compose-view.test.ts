@@ -68,7 +68,7 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
     await removeComposeContainers();
   });
 
-  it('F-0901 AC-37 (c146-row): the row is labelled with the folder and has a folder row under it; its menus have the container actions only, from the window that holds it and from another; the Configuration row is the bare path, with no STR:S111 or S269 text', async () => {
+  it('F-0901 AC-37, F-0902 AC-14 (c146-row): the row is labelled with the folder and has a folder row under it; its menus have the container actions only, from the window that holds it and from another; the Configuration row is the bare path, with no STR:S111 or S269 text', async () => {
     const label = 'c146-row';
     const folder = composeFolder({name: label, place: 'devcontainer'});
     const {name, containerId} = await openedCompose(folder);

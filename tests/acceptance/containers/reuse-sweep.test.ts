@@ -282,8 +282,8 @@ interface TriggerOutcome {
   rowTriggers: Array<[string, 'ran' | 'row gone']>;
   /** Whether the hover of the container's row held the state's own word at the first read of it. */
   hoverNamedState: boolean | undefined;
-  /** Whether the row's accessible label, which reads the same tooltip text, named the state at the first read of it. */
-  labelNamedState: boolean | undefined;
+  /** Whether the row's accessible label, which is its label and its description and not its tooltip (#3769), left the state's word out at the first read of it. */
+  labelWithoutState: boolean | undefined;
   /** Which branch the stale Stop took: whether the confirmation of F-0902 was asked; none where no stale Stop runs. */
   staleStopConfirmation: 'asked' | 'not asked' | undefined;
   attachDialogRead: boolean;
@@ -314,7 +314,7 @@ async function triggersIn(
     unread: [],
     rowTriggers: [],
     hoverNamedState: undefined,
-    labelNamedState: undefined,
+    labelWithoutState: undefined,
     staleStopConfirmation: undefined,
     attachDialogRead: false,
   };
@@ -364,14 +364,9 @@ async function triggersIn(
       trigger === 'row Open in Container in Current Window' ? 3 : 1,
     );
     outcome.unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
-    // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again. The
-    // Compose row's hover is not read: a window that the display does not cover draws none in most runs (issue #3979).
+    // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again.
     let hover = '';
-    for (
-      let attempt = 0;
-      attempt < 3 && hover === '' && !compose;
-      attempt += 1
-    ) {
+    for (let attempt = 0; attempt < 3 && hover === ''; attempt += 1) {
       hover = (await rowIsDrawn())
         ? await rowHoverText('local', VIEW, base, rowPlace)
         : '';
@@ -383,11 +378,11 @@ async function triggersIn(
       entry => entry.label === base,
     )?.ariaLabel;
     if (
-      outcome.labelNamedState === undefined &&
+      outcome.labelWithoutState === undefined &&
       label !== undefined &&
       HOVER_WORD[state] !== undefined
     ) {
-      outcome.labelNamedState = label.includes(HOVER_WORD[state]);
+      outcome.labelWithoutState = !label.includes(HOVER_WORD[state]);
     }
     if (
       outcome.hoverNamedState === undefined &&
@@ -953,7 +948,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
       await removeContainers(folder);
     }
   });
-  it('F-0409 AC-17 (c70-subfolder): a sub-folder opened from a window connected to its parent folder uses the parent’s container and opens at the sub-folder’s path inside it', async () => {
+  it('F-0409 AC-17 (c70-subfolder-part): a sub-folder opened from a window connected to its parent folder uses the parent’s container and opens at the sub-folder’s path inside it', async () => {
     const {name, containerId, folder} = await connectedWindow('c70-parent');
     mkdirSync(path.join(folder, 'inner'), {recursive: true});
     try {
@@ -1327,13 +1322,16 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     deepStrictEqual(
       {
         ...outcome,
-        // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
+        // A window reloaded or opened onto a paused container has no extension host to ask for its terminals while it fails (#3979).
         unread: outcome.unread.filter(
           source =>
             state !== 'paused' ||
-            !['reload: terminal names', 'reload: terminal buffer'].includes(
-              source,
-            ),
+            ![
+              'reload: terminal names',
+              'reload: terminal buffer',
+              'row Open in Container in Current Window: terminal names',
+              'row Open in Container in Current Window: terminal buffer',
+            ].includes(source),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
@@ -1350,29 +1348,28 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           state === 'removed' ? 'ran or row gone' : 'ran',
         ]),
         // Where the row is drawn, its hover names the state: the first hover read says Exited or Paused.
-        // The hover of the single container's rows is the positive control; the Compose row's label names the state too.
-        hoverNamedState:
-          state === 'removed' ? undefined : compose ? undefined : true,
-        labelNamedState: state === 'removed' ? undefined : true,
+        // The hover is the positive control: it names the state, on the Compose row too; the row's accessible label is its label and description, so it leaves the state out.
+        hoverNamedState: state === 'removed' ? undefined : true,
+        labelWithoutState: state === 'removed' ? undefined : true,
         staleStopConfirmation: state === 'exited' ? 'asked' : undefined,
         attachDialogRead: true,
       },
     );
   }
 
-  it('F-0409 AC-14 (c70-no-state-text-exited): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against an exited container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-exited-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against an exited container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('exited');
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-paused): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-paused-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a paused container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('paused');
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-removed): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a removed container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-removed-part): the row’s actions (the stale Stop, Show Details, Inspect, Show Container Log, Open in Container), Attach, Clean Up, fresh discovery, a new terminal, Rebuild Container, Show Container Log, a reload, Reopen and Rebuild and Reopen, each against a removed container, show none of the three container-state texts in a dialog, a notification, a view row, its drawn hover or a terminal, and every source was read', async () => {
     await everyTriggerShowsNoStateText('removed');
   });
 
-  it('F-0409 AC-16 (c70-stale-start): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, and the row’s icon then matches Docker’s state', async () => {
+  it('F-0409 AC-16 (c70-stale-start-part): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, and the row’s icon then matches Docker’s state', async () => {
     const base = 'c70-stale-start';
     const {name, folder} = await connectedWindow(base, {
       shutdownAction: 'none',
@@ -1417,7 +1414,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-compose-paused): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and the label of its row names the state', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and its hover names the state while its label leaves the state out', async () => {
     await everyTriggerShowsNoStateText('paused', true);
   });
 });

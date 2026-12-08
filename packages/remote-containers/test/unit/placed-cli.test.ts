@@ -33,6 +33,7 @@ import {
   type PlaceRequest,
 } from '../../src/cli/placed-cli.ts';
 import {COPIED_FILES} from '../../../../tools/build.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {localHostChannel} from './local-host-channel.fixture.ts';
 import {answer, PROFILE} from './server-profile.fixture.ts';
 
@@ -693,231 +694,245 @@ describe('the list of hashes the extension was packaged with (card #3244)', () =
   });
 });
 
-describe('the CLI folder on a host with a real shell (card #3244)', () => {
-  let root = '';
-  let client = '';
+describeHostScriptRuns(
+  'the CLI folder on a host with a real shell (card #3244)',
+  () => {
+    let root = '';
+    let client = '';
 
-  beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), 'placed-cli-'));
-    client = path.join(root, 'client');
-    for (const file of CLI_FILES) {
-      mkdirSync(path.dirname(path.join(client, file)), {recursive: true});
-      writeFileSync(path.join(client, file), contentOf(file));
-    }
-    writeFileSync(
-      path.join(root, 'cli-preload.js'),
-      contentOf('cli-preload.js'),
-    );
-  });
-
-  afterEach(() => {
-    rmSync(root, {recursive: true, force: true});
-  });
-
-  /**
-   * A run of the placement of `version` on this machine's shell, with the folder `host` standing for the host's, and
-   * `corrupt` as the copies the host makes of the files named in it.
-   */
-  async function placedOn(
-    version: string,
-    token = 'tok',
-    corrupt: readonly string[] = [],
-  ) {
-    const seen = seenOf();
-    const copies: string[] = [];
-    const channel = localHostChannel({
-      PATH: process.env.PATH ?? '/usr/bin:/bin',
-    });
-    const counting = {
-      ...channel,
-      copyToHost: async (request: Parameters<typeof channel.copyToHost>[0]) => {
-        copies.push(path.relative(root, request.remotePath));
-        const copied = await channel.copyToHost(request);
-        if (corrupt.includes(path.basename(request.remotePath))) {
-          writeFileSync(request.remotePath, 'changed on the host');
-        }
-        return copied;
-      },
-    };
-    const failure = await placeCliFiles(
-      createLogger(seen.sink, {minimumLevel: () => 'info'}),
-      {
-        channel: counting,
-        remoteUser: 'dev',
-        version,
-        client: {
-          cliFolder: client,
-          preload: path.join(root, 'cli-preload.js'),
-          hashes: HASHES,
-        },
-        newToken: () => token,
-        onPhase: () => undefined,
-        onDownloadPercent: () => undefined,
-        cancellation: NEVER,
-      },
-      {
-        cliFolder: path.join(root, 'host'),
-        versionFolder: path.join(root, 'host', version),
-      },
-    );
-    return {failure, copies, logged: loggedOf(seen)};
-  }
-
-  it('F-1302 AC-25: the first run makes a whole folder of the version, a second with it copies nothing, and a new version makes a folder of its own', async () => {
-    const first = await placedOn('1.0.0');
-    const second = await placedOn('1.0.0', 'other');
-    const third = await placedOn('1.1.0');
-    deepStrictEqual(
-      [
-        first.failure,
-        first.copies.length,
-        second.failure,
-        second.copies,
-        third.failure,
-        third.copies.length,
-        readdirSync(path.join(root, 'host')).sort(),
-        readFileSync(
-          path.join(
-            root,
-            'host',
-            '1.0.0',
-            'dist/spec-node/devContainersSpecCLI.js',
-          ),
-          'utf8',
-        ),
-        readFileSync(
-          path.join(root, 'host', '1.0.0', 'cli-preload.js'),
-          'utf8',
-        ),
-        existsSync(path.join(root, 'host', '1.0.0', '.whole')),
-      ],
-      [
-        undefined,
-        4,
-        undefined,
-        [],
-        undefined,
-        4,
-        ['1.0.0', '1.1.0'],
-        contentOf('dist/spec-node/devContainersSpecCLI.js'),
+    beforeEach(() => {
+      root = mkdtempSync(path.join(tmpdir(), 'placed-cli-'));
+      client = path.join(root, 'client');
+      for (const file of CLI_FILES) {
+        mkdirSync(path.dirname(path.join(client, file)), {recursive: true});
+        writeFileSync(path.join(client, file), contentOf(file));
+      }
+      writeFileSync(
+        path.join(root, 'cli-preload.js'),
         contentOf('cli-preload.js'),
-        true,
-      ],
-    );
-  });
-
-  it('a file of the host’s copy that is changed after it was placed is placed again by the next run, and the run after finds it as packaged', async () => {
-    await placedOn('1.0.0');
-    writeFileSync(
-      path.join(root, 'host', '1.0.0', 'devcontainer.js'),
-      'changed by anyone with the account',
-    );
-    const again = await placedOn('1.0.0', 'second');
-    const after = await placedOn('1.0.0', 'third');
-    deepStrictEqual(
-      [
-        again.failure,
-        again.copies.length,
-        again.logged,
-        readFileSync(
-          path.join(root, 'host', '1.0.0', 'devcontainer.js'),
-          'utf8',
-        ),
-        after.copies,
-      ],
-      [
-        undefined,
-        4,
-        [
-          'the CLI on the host differs from the packaged one: devcontainer.js is not the file the extension was packaged with',
-        ],
-        contentOf('devcontainer.js'),
-        [],
-      ],
-    );
-  });
-
-  it('a copy that comes out different a second time fails the run, naming the file, and a file that is gone is placed again', async () => {
-    const failing = await placedOn('1.0.0', 'tok', ['devcontainer.js']);
-    rmSync(path.join(root, 'host', '2.0.0'), {recursive: true, force: true});
-    await placedOn('2.0.0');
-    rmSync(path.join(root, 'host', '2.0.0', 'scripts', 'updateUID.Dockerfile'));
-    const gone = await placedOn('2.0.0', 'second');
-    deepStrictEqual(
-      [failing.failure?.kind, failing.logged.length, gone.failure, gone.logged],
-      [
-        'cliNotPlaced',
-        2,
-        undefined,
-        [
-          'the CLI on the host differs from the packaged one: scripts/updateUID.Dockerfile is missing on the host or cannot be hashed there',
-        ],
-      ],
-    );
-  });
-
-  it('a folder of the version that a window put there while this one copied stays, and this copy goes with nothing left inside it', async () => {
-    const host = path.join(root, 'host');
-    const channel = localHostChannel({
-      PATH: process.env.PATH ?? '/usr/bin:/bin',
+      );
     });
-    const racing = {
-      ...channel,
-      copyToHost: async (request: Parameters<typeof channel.copyToHost>[0]) => {
-        const copied = await channel.copyToHost(request);
-        for (const file of Object.keys(HASHES)) {
-          mkdirSync(path.dirname(path.join(host, '3.0.0', file)), {
-            recursive: true,
-          });
-          writeFileSync(path.join(host, '3.0.0', file), contentOf(file));
-        }
-        writeFileSync(path.join(host, '3.0.0', '.whole'), '');
-        return copied;
-      },
-    };
-    const seen = seenOf();
-    const failure = await placeCliFiles(
-      createLogger(seen.sink, {minimumLevel: () => 'info'}),
-      {
-        channel: racing,
-        remoteUser: 'dev',
-        version: '3.0.0',
-        client: {
-          cliFolder: client,
-          preload: path.join(root, 'cli-preload.js'),
-          hashes: HASHES,
-        },
-        newToken: () => 'tok',
-        onPhase: () => undefined,
-        onDownloadPercent: () => undefined,
-        cancellation: NEVER,
-      },
-      {cliFolder: host, versionFolder: path.join(host, '3.0.0')},
-    );
-    deepStrictEqual(
-      [
-        failure,
-        readdirSync(host),
-        readdirSync(path.join(host, '3.0.0')).sort(),
-      ],
-      [
-        undefined,
-        ['3.0.0'],
-        ['.whole', 'cli-preload.js', 'devcontainer.js', 'dist', 'scripts'],
-      ],
-    );
-  });
 
-  it('a half-copied folder that a window left more than a day ago is removed by the next run, and one that is newer is kept', async () => {
-    const host = path.join(root, 'host');
-    mkdirSync(path.join(host, '9.9.9.part-old'), {recursive: true});
-    mkdirSync(path.join(host, '9.9.9.part-new'), {recursive: true});
-    const longAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
-    utimesSync(path.join(host, '9.9.9.part-old'), longAgo, longAgo);
-    await placedOn('1.0.0');
-    deepStrictEqual(readdirSync(host).sort(), ['1.0.0', '9.9.9.part-new']);
-  });
-});
+    afterEach(() => {
+      rmSync(root, {recursive: true, force: true});
+    });
+
+    /**
+     * A run of the placement of `version` on this machine's shell, with the folder `host` standing for the host's, and
+     * `corrupt` as the copies the host makes of the files named in it.
+     */
+    async function placedOn(
+      version: string,
+      token = 'tok',
+      corrupt: readonly string[] = [],
+    ) {
+      const seen = seenOf();
+      const copies: string[] = [];
+      const channel = localHostChannel({
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+      });
+      const counting = {
+        ...channel,
+        copyToHost: async (
+          request: Parameters<typeof channel.copyToHost>[0],
+        ) => {
+          copies.push(path.relative(root, request.remotePath));
+          const copied = await channel.copyToHost(request);
+          if (corrupt.includes(path.basename(request.remotePath))) {
+            writeFileSync(request.remotePath, 'changed on the host');
+          }
+          return copied;
+        },
+      };
+      const failure = await placeCliFiles(
+        createLogger(seen.sink, {minimumLevel: () => 'info'}),
+        {
+          channel: counting,
+          remoteUser: 'dev',
+          version,
+          client: {
+            cliFolder: client,
+            preload: path.join(root, 'cli-preload.js'),
+            hashes: HASHES,
+          },
+          newToken: () => token,
+          onPhase: () => undefined,
+          onDownloadPercent: () => undefined,
+          cancellation: NEVER,
+        },
+        {
+          cliFolder: path.join(root, 'host'),
+          versionFolder: path.join(root, 'host', version),
+        },
+      );
+      return {failure, copies, logged: loggedOf(seen)};
+    }
+
+    it('F-1302 AC-25: the first run makes a whole folder of the version, a second with it copies nothing, and a new version makes a folder of its own', async () => {
+      const first = await placedOn('1.0.0');
+      const second = await placedOn('1.0.0', 'other');
+      const third = await placedOn('1.1.0');
+      deepStrictEqual(
+        [
+          first.failure,
+          first.copies.length,
+          second.failure,
+          second.copies,
+          third.failure,
+          third.copies.length,
+          readdirSync(path.join(root, 'host')).sort(),
+          readFileSync(
+            path.join(
+              root,
+              'host',
+              '1.0.0',
+              'dist/spec-node/devContainersSpecCLI.js',
+            ),
+            'utf8',
+          ),
+          readFileSync(
+            path.join(root, 'host', '1.0.0', 'cli-preload.js'),
+            'utf8',
+          ),
+          existsSync(path.join(root, 'host', '1.0.0', '.whole')),
+        ],
+        [
+          undefined,
+          4,
+          undefined,
+          [],
+          undefined,
+          4,
+          ['1.0.0', '1.1.0'],
+          contentOf('dist/spec-node/devContainersSpecCLI.js'),
+          contentOf('cli-preload.js'),
+          true,
+        ],
+      );
+    });
+
+    it('a file of the host’s copy that is changed after it was placed is placed again by the next run, and the run after finds it as packaged', async () => {
+      await placedOn('1.0.0');
+      writeFileSync(
+        path.join(root, 'host', '1.0.0', 'devcontainer.js'),
+        'changed by anyone with the account',
+      );
+      const again = await placedOn('1.0.0', 'second');
+      const after = await placedOn('1.0.0', 'third');
+      deepStrictEqual(
+        [
+          again.failure,
+          again.copies.length,
+          again.logged,
+          readFileSync(
+            path.join(root, 'host', '1.0.0', 'devcontainer.js'),
+            'utf8',
+          ),
+          after.copies,
+        ],
+        [
+          undefined,
+          4,
+          [
+            'the CLI on the host differs from the packaged one: devcontainer.js is not the file the extension was packaged with',
+          ],
+          contentOf('devcontainer.js'),
+          [],
+        ],
+      );
+    });
+
+    it('a copy that comes out different a second time fails the run, naming the file, and a file that is gone is placed again', async () => {
+      const failing = await placedOn('1.0.0', 'tok', ['devcontainer.js']);
+      rmSync(path.join(root, 'host', '2.0.0'), {recursive: true, force: true});
+      await placedOn('2.0.0');
+      rmSync(
+        path.join(root, 'host', '2.0.0', 'scripts', 'updateUID.Dockerfile'),
+      );
+      const gone = await placedOn('2.0.0', 'second');
+      deepStrictEqual(
+        [
+          failing.failure?.kind,
+          failing.logged.length,
+          gone.failure,
+          gone.logged,
+        ],
+        [
+          'cliNotPlaced',
+          2,
+          undefined,
+          [
+            'the CLI on the host differs from the packaged one: scripts/updateUID.Dockerfile is missing on the host or cannot be hashed there',
+          ],
+        ],
+      );
+    });
+
+    it('a folder of the version that a window put there while this one copied stays, and this copy goes with nothing left inside it', async () => {
+      const host = path.join(root, 'host');
+      const channel = localHostChannel({
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+      });
+      const racing = {
+        ...channel,
+        copyToHost: async (
+          request: Parameters<typeof channel.copyToHost>[0],
+        ) => {
+          const copied = await channel.copyToHost(request);
+          for (const file of Object.keys(HASHES)) {
+            mkdirSync(path.dirname(path.join(host, '3.0.0', file)), {
+              recursive: true,
+            });
+            writeFileSync(path.join(host, '3.0.0', file), contentOf(file));
+          }
+          writeFileSync(path.join(host, '3.0.0', '.whole'), '');
+          return copied;
+        },
+      };
+      const seen = seenOf();
+      const failure = await placeCliFiles(
+        createLogger(seen.sink, {minimumLevel: () => 'info'}),
+        {
+          channel: racing,
+          remoteUser: 'dev',
+          version: '3.0.0',
+          client: {
+            cliFolder: client,
+            preload: path.join(root, 'cli-preload.js'),
+            hashes: HASHES,
+          },
+          newToken: () => 'tok',
+          onPhase: () => undefined,
+          onDownloadPercent: () => undefined,
+          cancellation: NEVER,
+        },
+        {cliFolder: host, versionFolder: path.join(host, '3.0.0')},
+      );
+      deepStrictEqual(
+        [
+          failure,
+          readdirSync(host),
+          readdirSync(path.join(host, '3.0.0')).sort(),
+        ],
+        [
+          undefined,
+          ['3.0.0'],
+          ['.whole', 'cli-preload.js', 'devcontainer.js', 'dist', 'scripts'],
+        ],
+      );
+    });
+
+    it('a half-copied folder that a window left more than a day ago is removed by the next run, and one that is newer is kept', async () => {
+      const host = path.join(root, 'host');
+      mkdirSync(path.join(host, '9.9.9.part-old'), {recursive: true});
+      mkdirSync(path.join(host, '9.9.9.part-new'), {recursive: true});
+      const longAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+      utimesSync(path.join(host, '9.9.9.part-old'), longAgo, longAgo);
+      await placedOn('1.0.0');
+      deepStrictEqual(readdirSync(host).sort(), ['1.0.0', '9.9.9.part-new']);
+    });
+  },
+);
 
 describe('the version folder placeCliFiles works in (card #3316)', () => {
   const cliFolder = '/home/dev/.remote-containers/cli';

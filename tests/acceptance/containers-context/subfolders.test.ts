@@ -136,6 +136,7 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
           each => each.description === container && each.icon === 'vm',
         ),
       );
+      await expandedRow('local', VIEW, FOLDER);
       const local = await readFrom('local');
       const connectedRows = [
         [
@@ -251,6 +252,26 @@ describe('the sub-folders of a bind-mount dev container in the view (card #3894)
       );
     } finally {
       await closeWindow(current).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0902 AC-23 (c3848-own-single): the row of the container a window of one folder is connected to offers no Stop Container and no Remove Container in the own menu of that window', async () => {
+    const folder = devContainerFolder('c3848-own', {name: 'Own'});
+    const window = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(window);
+      await inWindow(window, 'workbench.view.remote');
+      await rowsWhen(window, shown =>
+        shown.some(each => each.label === 'c3848-own'),
+      );
+      const own = await rowContextMenu(window, VIEW, 'c3848-own');
+      deepStrictEqual(
+        [own.includes('Stop Container'), own.includes('Remove Container')],
+        [false, false],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
       await removeContainers(folder);
     }
   });

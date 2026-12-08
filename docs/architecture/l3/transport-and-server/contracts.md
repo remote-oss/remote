@@ -471,7 +471,7 @@ OpenSSH hosts): a `ScriptRequest`'s `environment` never appears in an argv, on t
 login shell reads standard input; S10's `runScript` writes the script to that session's stdin (the two-mode
 bootstrap) and reads its result block from stdout, one run at a time (the helper serialises; probe, install, start
 sequentially), while the `-D` SOCKS forward rides the same session: one login, prompts once. `copyToHost` is the one
-exception and runs `scp` as its own login (F-2405). **It runs in a hidden S8 login terminal** (ruled on #253 Q11,
+exception and runs `scp` as its own login (F-2405). After it takes the client lock over (F-2408 6.1 step 4, AC-35), a window releases its lease on the alias's helper and makes that connect over a connection of its own: its own `ssh` login and its own `-D` forward, kept for its window and leased to no other window. The alias's helper stays the one later windows lease. On a password host that login asks again. This is the one exception to "one login, prompts once" besides `copyToHost`. **It runs in a hidden S8 login terminal** (ruled on #253 Q11,
 2026-10-12): F-2405 BR-8 makes the copy a hidden terminal task, so the editor's workspace-trust gate applies (AC-9),
 and a second login on a password host asks there. The copy terminal's output goes through T2's prompt reader and its
 questions through connect-16's owner, as the install terminal's do; F-2405 AC-10 (no tab, no panel) holds because the
@@ -710,6 +710,7 @@ Rules (F-2408 as revised):
   install modes (BR-9) and shows S157 while a window waits (BR-11).
 - Settings are read once per attempt sequence (AC-36).
 - The host lock wait is bounded at 30 attempts, so it needs no R-79 rule.
+- After it takes the client lock over (F-2408 6.1 step 4, AC-35), a window releases its lease on the alias's helper and makes that connect over a connection of its own: its own `ssh` login and its own `-D` forward, kept for its window and leased to no other window. The alias's helper stays the one later windows lease. On a password host that login asks again. This is the one exception to "one login, prompts once" besides `copyToHost`.
 
 ### V6 licence-gate
 

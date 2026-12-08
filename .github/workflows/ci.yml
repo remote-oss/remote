@@ -4,7 +4,9 @@
 # costly jobs (real server, the whole VSCodium suite, host variants) stay opt-in on a manual dispatch, and always run on
 # the tag of a release (`<package>-v<semver>`). A pull request's run is the short set (#4706): of the VSCodium suite it
 # runs the smoke part and the test files of the launches' suites it changes (acceptance-pr), a draft as a ready one. A
-# push to main runs no VSCodium part; the nightly run runs every part at its own commit: the proof of main's launches.
+# merge queue's group runs the same short set on its own commit, for the change since its base (#4718), so two pull
+# requests that pass alone but break together fail in the queue. A push to main runs no VSCodium part; the nightly run
+# runs every part at its own commit: the proof of main's launches.
 # Where the jobs run: with the repository variable CI_POOL_RUNS_ON set (the label of the organisation's pool), every
 # x86_64 Linux job runs on the pool, asking for [label, X64, ephemeral], a fresh machine per job; the parts with a
 # containers launch (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
@@ -18,6 +20,10 @@ on:
   # a draft runs as a ready pull request does, so marking it ready starts no second run of the same head
   pull_request:
     types: [opened, synchronize, reopened]
+  # a merge queue's group (#4718): built from this repository's branches only, so it runs as a same-repository pull
+  # request does; ci-gate reports on it, and the queue merges the group only when it is green
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
     inputs:
       runner-arch:
@@ -88,7 +94,8 @@ permissions:
 # supersedes is cancelled by hand. The tag of a release is its own group and is never cancelled. A push has a group of
 # its own per commit (2026-11-04): with one group for main, a run whose VSCodium parts waited for a self-hosted runner
 # held it, and the newer merges' runs were replaced while pending, so their checks, unit and coverage never ran. The
-# VSCodium parts keep their own groups per part, so main's parts still don't pile up.
+# VSCodium parts keep their own groups per part, so main's parts still don't pile up. A merge queue's group has a ref
+# of its own (refs/heads/gh-readonly-queue/…), so each group's run has its group, and none is cancelled (#4718).
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}${{ (github.event_name == 'push' && format('-{0}', github.sha)) || (github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id)) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -100,9 +107,12 @@ jobs:
   # Whether a pull request changes only docs/ (no .tsv): only the checks job reads docs/ (layout, public surface,
   # coverage citations, the user guide's unit test), so the quality and acceptance jobs skip such a change and the run
   # still concludes success at its head. The diff is the merge commit's against its base parent, what the pull request
-  # brings to the base it would merge into. Dispatches and tags skip this job and run everything.
+  # brings to the base it would merge into; a merge queue's group diffs its commit against the group's base, which its
+  # pull requests' commits sit on (#4718). Dispatches and tags skip this job and run everything.
   changes:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      github.event_name == 'merge_group'
     # a git diff only; on the pool or GitHub's runners as the header says
     runs-on: >-
       ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
@@ -115,8 +125,15 @@ jobs:
         with:
           fetch-depth: 2
       - id: diff
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          files=$(git diff --name-only HEAD^1 HEAD)
+          base=HEAD^1
+          if [ -n "$GROUP_BASE" ]; then
+            git fetch --no-tags --depth=1 origin "$GROUP_BASE"
+            base=$GROUP_BASE
+          fi
+          files=$(git diff --name-only "$base" HEAD)
           printf '%s\n' "$files"
           if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^docs/[^[:space:]]*$' \
              && ! printf '%s\n' "$files" | grep -qE '\.tsv$'; then
@@ -176,8 +193,8 @@ jobs:
             fi
           elif [ -n "$LAUNCHES" ] && [ "$LAUNCHES" != all ]; then
             # the part's name goes into its job's name and its concurrency group, and a group too long for GitHub
-            # (somewhere past 335 characters: 479 launches characters made no job) leaves the job uncreated; a long
-            # list is named by its first 60 characters and how many entries follow
+            # (over 400 characters, measured on #3552: 479 launches characters made no job) leaves the job uncreated;
+            # a long list is named by its first 60 characters and how many entries follow
             parts=$(jq -cn --arg launches "$LAUNCHES" '[{
               name: (if ($launches | length) <= 100 then $launches
                 else ($launches | split(",")) as $entries
@@ -212,7 +229,9 @@ jobs:
     runs-on: >-
       ${{ (vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON)) || 'ubuntu-24.04' }}
-    timeout-minutes: 20 # 5 to 7.6 min on a free runner; 10 was cut twice under load (2026-10-14)
+    # 7 to 9.5 min with eslint in it, which the lint job now runs in three shards (#4706); 10 was cut twice under load
+    # (2026-10-14)
+    timeout-minutes: 20
     # read only: check-known-reds reads the issues and runs that tools/known-reds.json names
     permissions:
       contents: read
@@ -254,9 +273,6 @@ jobs:
       - run: pnpm check-host-script-scope # unit rows skip on Windows through tools/platform-scope.ts alone (#4120)
       - run: pnpm check-file-minutes # each test file of a launch measured by file has its minutes (#4406)
       - run: pnpm typecheck
-      # eslint's heap is 6 GiB (package.json); the runner's cgroup cap must stay above it (8 GiB since #692)
-      - run: echo "runner memory.max $(cat /sys/fs/cgroup/memory.max)"
-      - run: pnpm lint
       # the pinned shellcheck, first on the PATH, rather than the one an image may carry
       - run: tools/install-shellcheck && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: pnpm lint:shell
@@ -289,16 +305,47 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # eslint, out of checks so a pull request's run waits on its slowest shard rather than on the whole lint (#4706): each
+  # shard lints every third of the files `eslint .` lints (tools/lint-shard.ts), with the same configuration and its
+  # typed rules. The same guard and the same machines as checks.
+  lint:
+    name: lint ${{ matrix.shard }}/3
+    if: >-
+      !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: >-
+      ${{ (vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON || vars.CI_CHECKS_RUNS_ON)) || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck # as pnpm lint runs it: the git-ignored tables and the build the typed rules read
+      # eslint's heap is 4 GiB (package.json); the runner's cgroup cap must stay above it (8 GiB since #692)
+      - run: echo "runner memory.max $(cat /sys/fs/cgroup/memory.max)"
+      - run: pnpm lint:shard --shard ${{ matrix.shard }}/3
+
   # dupes: jscpd; dead: knip; coverage: c8 with the gates and the ratchet.
   # The unit tests, in parallel on GitHub's runner (2026-10-20): in checks they ran one file at a time, 8.4 of its
-  # 11 minutes.
+  # 11 minutes. Two shards, each every second test file .mocharc.json lists, with its options (tools/mocha-shard.ts,
+  # #4706): 3.7 to 3.9 minutes as one job.
   unit:
+    name: unit ${{ matrix.shard }}/2
     if: >-
       !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: >-
       ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -308,7 +355,8 @@ jobs:
       - run: tools/install-pwsh && echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       # the rendered PowerShell steps use no syntax newer than Windows PowerShell 5.1
       - run: pnpm check-powershell
-      - run: pnpm test:unit --parallel --jobs 4
+      - run: pnpm identifiers
+      - run: node tools/mocha-shard.ts --shard ${{ matrix.shard }}/2 -- --parallel --jobs 4
         env:
           TMPDIR: ${{ runner.temp }}
 
@@ -317,9 +365,9 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      needs.changes.outputs.docs-only != 'true'))
+      ((github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
+      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
     strategy:
       fail-fast: false
       matrix:
@@ -348,9 +396,9 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      needs.changes.outputs.docs-only != 'true'))
+      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
+      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -384,25 +432,32 @@ jobs:
 
   # The server lifecycle (probe, install, start, lock, kill, uninstall, clean-up) against a stand-in server on the same
   # SSH host container, with no editor and no download.
+  # The server lifecycle rows in three shards, each every third file of tests/acceptance/server (tools/mocha-shard.ts,
+  # #4706): 4.8 to 5.4 minutes as one job, its 21 files one after another.
   acceptance-server:
-    name: acceptance (server lifecycle)
+    name: acceptance (server lifecycle ${{ matrix.shard }}/3)
     needs: changes
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      needs.changes.outputs.docs-only != 'true'))
+      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
+      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
       'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm acceptance:clean
-      - run: pnpm test:acceptance:server
+      - run: pnpm build
+      - run: node tools/mocha-shard.ts --shard ${{ matrix.shard }}/3 --files 'tests/acceptance/server/*.test.ts' -- --extension ts
       - if: always()
         run: pnpm acceptance:clean
 
@@ -466,9 +521,9 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-      needs.changes.outputs.docs-only != 'true'))
+      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
+      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
+      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # the suite takes seconds once built; a fresh runner also builds and pulls one image
     steps:
@@ -483,12 +538,15 @@ jobs:
   # files as one job, and the smoke part (#4706); a failing row blocks its merge, since the gate needs this job. Every
   # other launch waits for the nightly run, or a dispatch at the head.
   acceptance-pr:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    # a newer push to the pull request cancels the run of an older head; a run of another event, which skips this
-    # job, gets a group of its own (its run id), so it never meets another run's
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      github.event_name == 'merge_group'
+    # a newer push to the pull request cancels the run of an older head; a merge queue's group, and a run of another
+    # event, which skips this job, get a group of their own (the run's id), and a group is never cancelled: the queue
+    # itself drops a group it no longer needs (#4718)
     concurrency:
       group: acceptance-pr-${{ github.event.pull_request.number || github.run_id }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     uses: ./.github/workflows/acceptance-launches.yml
     # the one secret the called workflow takes, never inherit: only its CLI archives' step reads it
     secrets:
@@ -746,6 +804,7 @@ jobs:
       - changes
       - vscodium-plan
       - checks
+      - lint
       - unit
       - quality
       - acceptance-slice-1
@@ -766,7 +825,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changes vscodium-plan checks unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
+          echo "changes vscodium-plan checks lint unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
       - name: A failed or cancelled job, or a fork's pull request, fails the gate
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||

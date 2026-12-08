@@ -22,6 +22,7 @@ import {
   closeWindow,
   hexOf,
   inWindow,
+  reloadWindow,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -34,7 +35,7 @@ import {
   rowInlineActions,
   remoteExplorerSections,
   rowMenuAction,
-  rowTooltip,
+  rowTooltipAfterRebuild,
   type RowDetails,
   type ViewRow,
   viewRows,
@@ -118,7 +119,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
             rows.findIndex(each => each.label === 'Other Containers') <
               rows.findIndex(each => each.label === imageLabel()),
           own?.description,
-          await rowTooltip(attached, VIEW, imageLabel()),
+          await rowTooltipAfterRebuild(attached, VIEW, imageLabel()),
           await rowInlineActions(attached, VIEW, imageLabel()),
           await menuOf(imageLabel(), attached),
         ],
@@ -152,7 +153,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           shownRow?.label,
           shownRow?.description,
           shownRow?.icon,
-          await rowTooltip('local', VIEW, imageLabel()),
+          await rowTooltipAfterRebuild('local', VIEW, imageLabel()),
           await rowInlineActions('local', VIEW, imageLabel()),
           await menuOf(imageLabel()),
         ];
@@ -233,8 +234,8 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         inVar.find(each => each.label === 'tmp')?.icon,
         await menuOf('var', varWindow),
         await rowInlineActions(varWindow, VIEW, 'var'),
-        await rowTooltip(varWindow, VIEW, 'var'),
-        await rowTooltip('local', VIEW, 'tmp'),
+        await rowTooltipAfterRebuild(varWindow, VIEW, 'var'),
+        await rowTooltipAfterRebuild('local', VIEW, 'tmp'),
       ];
       const containerBefore = await docker(
         'inspect',
@@ -570,6 +571,50 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('closed');
+    }
+  });
+
+  it('F-0901 AC-58 (c3848-reload): after Reload Window in an attached window the parent row that was collapsed is expanded with both child rows', async () => {
+    const name = 'c3848-reload';
+    try {
+      await listed(name, 'reload');
+      openingFolder(name, '/tmp');
+      files.push(attachFileOf(name));
+      windows.push(await attachedWindow(name));
+      openingFolder(name, '/var');
+      const second = await attachedWindow(name);
+      windows.push(second);
+      await rowsOfOpenedView(second, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded !== undefined,
+        ),
+      );
+      await collapsedRow(second, VIEW, imageLabel());
+      const collapsed = await rowsOfOpenedView(second, shown =>
+        shown.some(
+          each => each.label === imageLabel() && each.expanded === false,
+        ),
+      );
+      await reloadWindow(second);
+      await rowsOfOpenedView(second, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const reloaded = await rowsOfOpenedView(second, shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      deepStrictEqual(
+        [
+          collapsed.find(each => each.label === imageLabel())?.expanded,
+          collapsed.some(each => ['var', 'tmp'].includes(each.label)),
+          reloaded.find(each => each.label === imageLabel())?.expanded,
+          reloaded
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => each.label),
+        ],
+        [false, false, true, ['var', 'tmp']],
+      );
+    } finally {
+      await removeGroup('reload');
     }
   });
 

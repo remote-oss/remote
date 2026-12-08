@@ -110,6 +110,8 @@ function onStderr(line: string, result: string | undefined): Script {
 
 const NEVER = new AbortController().signal;
 
+import {movedCwdLine} from '../../src/cli/spawn-cwd.ts';
+
 describe('the CLI bridge (card containers-04)', () => {
   it('C3: a run whose pre-pass changes nothing writes no override file and passes none', async () => {
     const {bridge, calls, written} = setup(ending(UP_LINE), {
@@ -202,6 +204,26 @@ describe('the CLI bridge (card containers-04)', () => {
         [{dockerFile: 'Dockerfile'}],
         [
           "the configuration's image is ignored, because it also builds from a Dockerfile (F-0412 Q-1)",
+        ],
+      ],
+    );
+  });
+
+  it('#4617: the preload line that says a spawn was moved is one warning naming the folder and the temporary folder, and no event', async () => {
+    const events: unknown[] = [];
+    const {bridge, sink} = setup(
+      onStderr(movedCwdLine('C:\\w\\f412end.', 'C:\\Temp'), UP_LINE),
+    );
+    await bridge.up(TARGET, UP_OPTIONS, event => events.push(event), NEVER);
+    deepStrictEqual(
+      [events, sink.lines.map(line => [line.level, line.message])],
+      [
+        [],
+        [
+          [
+            'warn',
+            "the folder C:\\w\\f412end. can't be a working directory on Windows; the dev container CLI's commands run from C:\\Temp, and a relative path in initializeCommand resolves there",
+          ],
         ],
       ],
     );

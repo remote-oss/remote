@@ -81,13 +81,13 @@ const OPEN_FOLDER_WHEN =
 const OPEN_FOLDER_INDICATOR_WHEN =
   '!hideConnectCommands && workspaceFolderCount == 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
 
-/** The `when` clause of the rebuild commands of a local window. */
+/** The `when` clause of the rebuild commands of a local window, or an SSH or tunnel window, with a folder. */
 const REBUILD_REOPEN_WHEN =
-  '!hideRebuildCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 /** The `when` clause of the command's palette entry and menu entry. */
 const REOPEN_WHEN =
-  '!hideConnectCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 const STANDING_DOWN = '!remote-containers:standingDown';
 
@@ -928,6 +928,30 @@ describe('the manifest', () => {
       ],
     );
   });
+  it('F-0104 AC-18 (card #4817): the log level is contributed as an application string of info, debug and trace, debug by default, with the spec’s English text', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, unknown>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        properties['dev.containers.logLevel'],
+        readJson('package.nls.json')['setting.LogLevel.description'],
+      ],
+      [
+        {
+          type: 'string',
+          default: 'debug',
+          enum: ['info', 'debug', 'trace'],
+          scope: 'application',
+          description: '%setting.LogLevel.description%',
+        },
+        'The log level for the extension.',
+      ],
+    );
+  });
+
   it('F-0411 3.2, F-0102 3.2: the two mount settings and the deprecated consistency key are contributed with their shapes, and nothing else', () => {
     const properties = (
       MANIFEST.contributes as {
@@ -1084,7 +1108,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries, the schema bindings and the label formatters', () => {
+  it('containers-01, containers-30, #3361, containers-218: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries, the schema bindings, the label formatters and the remote help', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
@@ -1101,6 +1125,7 @@ describe('the manifest', () => {
           'viewsWelcome',
           'configuration',
           'continueEditSession',
+          'remoteHelp',
           'jsonValidation',
           'resourceLabelFormatters',
         ],
@@ -1906,7 +1931,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local window with a folder, and in no other menu', () => {
+  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local, SSH or tunnel window with a folder, and in no other menu', () => {
     deepStrictEqual(
       menusOf([
         'remote-containers.rebuildAndReopenInContainer',
@@ -1967,6 +1992,85 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0904 3.1, 3.3, F-0906 AC-2: the Dev Volumes view is in the remote container below the details with no reference to the targets, its welcome has the key and the one link, its three title buttons are in the order of the spec, its row menu has Explore, Inspect and Remove for both kinds, and Refresh and Remove are out of the palette', () => {
+    function own(entry: {when: string}): boolean {
+      return entry.when.includes('view == devVolumes');
+    }
+    deepStrictEqual(
+      [
+        VIEW_PARTS.views.remote?.find(entry => entry.id === 'devVolumes'),
+        VIEW_PARTS.viewsWelcome.filter(
+          welcome => welcome.view === 'devVolumes',
+        ),
+        englishEntry(
+          readJson('package.nls.json')['viewsWelcome.devVolumes.noDevVolumes'],
+        ).text,
+        (VIEW_PARTS.menus['view/title'] ?? []).filter(own),
+        (VIEW_PARTS.menus['view/item/context'] ?? []).filter(own),
+        VIEW_PARTS.menus.commandPalette
+          ?.filter(entry =>
+            [
+              'remote-containers.explorerVolumesRefresh',
+              'remote-containers.removeVolume',
+            ].includes(entry.command),
+          )
+          .map(entry => entry.when),
+      ],
+      [
+        {
+          id: 'devVolumes',
+          name: '%views.devVolumes.name%',
+          group: 'details@2',
+          when: '!hideConnectCommands',
+          remoteName: ['dev-container', 'attached-container'],
+        },
+        [
+          {
+            view: 'devVolumes',
+            contents: '%viewsWelcome.devVolumes.noDevVolumes%',
+            when: 'remote-containers:noDevVolumes && !remote-containers:standingDown',
+          },
+        ],
+        "If there's a repository you want to work with you can clone that directly in a container volume. [Clone Repository in Container Volume](command:remote-containers.openRepositoryInUniqueVolume)",
+        [
+          {
+            command: 'remote-containers.openRepositoryInUniqueVolume',
+            group: 'navigation@1',
+            when: 'view == devVolumes && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.pruneVolumes',
+            group: 'navigation@2',
+            when: 'view == devVolumes && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.explorerVolumesRefresh',
+            group: 'navigation@3',
+            when: 'view == devVolumes && !remote-containers:standingDown',
+          },
+        ],
+        [
+          {
+            command: 'remote-containers.inspectInBasicDevContainer',
+            group: '1_volume@2',
+            when: 'view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.inspectDockerResource',
+            group: '2_volumes@2',
+            when: 'view == devVolumes && viewItem =~ /^(devVolume|uniqueDevVolume)$/ && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.removeVolume',
+            group: '3_volumes-destructive@1',
+            when: 'view == devVolumes && viewItem =~ /^(devVolume|uniqueDevVolume)$/ && !remote-containers:standingDown',
+          },
+        ],
+        ['false', 'false'],
+      ],
+    );
+  });
+
   it('#960 link rule: every link of a welcome text names a command the package registers, and the words of the links to others stay as plain words', () => {
     // The help view's focus command is the editor's own, whose view is the Remote Explorer's help panel.
     const registered = [
@@ -1994,10 +2098,12 @@ describe('the manifest', () => {
           'remote-containers.installDocker',
           'remote-containers.openFolder',
           'remote-containers.openFolder',
+          'remote-containers.openRepositoryInUniqueVolume',
           'remote-containers.reopenInContainer',
           '~remote.helpPanel.focus',
         ],
         [
+          'devVolumes',
           'targetsContainers',
           'targetsContainers',
           'targetsContainers',
@@ -2019,7 +2125,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [38, true, false],
+      [44, true, false],
     );
   });
 
@@ -2108,7 +2214,9 @@ describe('the manifest', () => {
         VIEW_PARTS.menus.commandPalette?.find(
           entry => entry.command === 'remote-containers.explorerDetailsRefresh',
         ),
-        VIEW_PARTS.menus['view/title']?.slice(2),
+        VIEW_PARTS.menus['view/title']
+          ?.filter(entry => !entry.when.includes('devVolumes'))
+          .slice(2),
         ENGLISH['views.detailsContainers.name'],
       ],
       [
@@ -2166,7 +2274,9 @@ describe('the manifest', () => {
   it('F-0902 3.1, 3.3: Start, Stop and Remove are out of the palette; the row menu and the inline bar carry the actions of the tokens in the groups of the reference, and the three commands of containers-104 stay shut with false', () => {
     deepStrictEqual(
       [
-        VIEW_PARTS.menus['view/item/context']?.slice(2, -5),
+        VIEW_PARTS.menus['view/item/context']
+          ?.filter(entry => !entry.when.includes('devVolumes'))
+          .slice(2, -4),
         VIEW_PARTS.commands
           .map(entry => entry.command)
           .filter(command =>
@@ -2207,7 +2317,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0902 3.1, containers-104: Show Details, Inspect and Show Container Log are registered, are in the row menu and the Image row, are out of the palette, and no menu entry is staged', () => {
+  it('F-0902 3.1, containers-104: Show Details, Inspect and Show Container Log are registered, are in the row menu, the Image row and the Dev Volumes row of Inspect, are out of the palette, and no menu entry is staged', () => {
     const names = [
       'remote-containers.showDetails',
       'remote-containers.inspectDockerResource',
@@ -2228,17 +2338,31 @@ describe('the manifest', () => {
         menu.filter(entry => / && false\b/.test(entry.when)),
         palette.map(entry => entry.when),
       ],
-      [names, 4, [], ['false', 'false', 'false']],
+      [names, 5, [], ['false', 'false', 'false']],
     );
   });
+
+  /** The nls references of the manifest's string values; a value that is a URL is data, and an encoded byte of it names no key. */
+  function nlsReferencesOf(value: unknown): Array<string | undefined> {
+    if (typeof value === 'string') {
+      return /^https?:/.test(value)
+        ? []
+        : [...value.matchAll(/%([^%"]+)%/g)].map(match => match[1]);
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap(nlsReferencesOf);
+    }
+    if (value !== null && typeof value === 'object') {
+      return Object.values(value).flatMap(nlsReferencesOf);
+    }
+    return [];
+  }
 
   it('F-1406.5: package.nls.json holds the card’s keys with their texts, every key package.json uses is one of them, and every key it holds is used', () => {
     const table = readJson('package.nls.json');
     // `%APP_SETTINGS_HOME%` is the editor's own variable in a file match, not a key.
     const used = new Set(
-      [...JSON.stringify(MANIFEST).matchAll(/%([^%"]+)%/g)]
-        .map(match => match[1])
-        .filter(key => key !== 'APP_SETTINGS_HOME'),
+      [...nlsReferencesOf(MANIFEST)].filter(key => key !== 'APP_SETTINGS_HOME'),
     );
     partialDeepStrictEqual(table, ENGLISH);
     deepStrictEqual(
@@ -2479,7 +2603,7 @@ describe('where Try a Dev Container Sample is offered (card containers-158)', ()
   };
   const COMMAND = 'remote-containers.trySample';
 
-  it('F-0808 AC-11 (the window kinds that are built): the palette offers it in a local, an SSH and a tunnel window, in no dev container window and for no window whose roots are all virtual, and the remote indicator does not list it', () => {
+  it('F-0808 AC-11 (try-sample-palette): the palette offers it in a local, a WSL, an SSH and a tunnel window, in no dev container window and for no window whose roots are all virtual, and the remote indicator does not list it', () => {
     const entry = contributes.menus.commandPalette.find(
       each => each.command === COMMAND,
     );
@@ -2502,7 +2626,7 @@ describe('where Try a Dev Container Sample is offered (card containers-158)', ()
         contributes.commands.find(each => each.command === COMMAND),
       ],
       [
-        ['', 'ssh-remote', 'tunnel'],
+        ['', 'wsl', 'ssh-remote', 'tunnel'],
         true,
         true,
         false,

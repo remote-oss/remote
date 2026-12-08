@@ -1,6 +1,6 @@
 /**
- * @fileoverview The profile's global state as the editor keeps it on disk, and the entries of the Remote - SSH
- * extension in it, read between the editor's writes.
+ * @fileoverview The profile's global state as the editor keeps it on disk, and the entries of an extension in it,
+ * read between the editor's writes.
  */
 
 import path from 'node:path';
@@ -30,12 +30,19 @@ export function changedKeys(
     .sort();
 }
 
-/** The Remote - SSH extension's global state: the entries it stored under its own key, by name. */
-export function extensionState(): Promise<Record<string, unknown>> {
-  const stored = globalState().get('remote-oss.remote-ssh');
+/** The named extension's global state: the entries it stored under its own key, by name. */
+export function extensionStateOf(
+  extension: string,
+): Promise<Record<string, unknown>> {
+  const stored = globalState().get(extension);
   return Promise.resolve(
     stored === undefined ? {} : (JSON.parse(stored) as Record<string, unknown>),
   );
+}
+
+/** The Remote - SSH extension's global state: the entries it stored under its own key, by name. */
+export function extensionState(): Promise<Record<string, unknown>> {
+  return extensionStateOf('remote-oss.remote-ssh');
 }
 
 /** The names of the keys of the profile's global state that start with `prefix`, sorted. */
