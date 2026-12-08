@@ -329,6 +329,9 @@
       "path": "tests/acceptance/containers-trust"
     },
     {
+      "path": "tests/acceptance/containers-agent"
+    },
+    {
       "path": "tests/acceptance/containers-nodocker"
     },
     {

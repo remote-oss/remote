@@ -210,6 +210,9 @@
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},
+    "containers-agent": {"agent-reachable.test.ts": 0.6},
+    "containers-agent-none": {"agent-none.test.ts": 0.55},
+    "containers-agent-dead": {"agent-dead.test.ts": 0.47},
     "containers-no-proposals": {"gate.test.ts": 0.8},
     "containers-nodocker": {
       "read.test.ts": 0.3,

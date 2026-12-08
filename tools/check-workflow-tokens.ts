@@ -4,7 +4,10 @@
  *
  * An edit that the github-actions App makes in this public repository is then always the work of a workflow that
  * someone with write access pushed. A job whose token may write runs only on `push`, `schedule`, `workflow_dispatch`,
- * or `pull_request` behind the guard that skips a fork's pull request. Every other event, `pull_request_target`,
+ * or `pull_request` behind the guard that skips a fork's pull request. A job whose `if:` pins it to one event
+ * (`github.event_name == 'schedule'`, the whole condition or an operand of its top-level `&&`) runs on that event
+ * alone, so only that one is checked: the nightly judge in ci.yml writes on the schedule only (#4706). Every other
+ * event, `pull_request_target`,
  * `workflow_run`, `issue_comment` and `issues` among them, fails the check, and so does a workflow that leaves its
  * token to the repository's default.
  *
@@ -800,6 +803,18 @@ function forkGuarded(condition: unknown): boolean {
   );
 }
 
+/** The events of `events` a job runs on: the one its `if` pins as the whole condition or an operand of its top-level `&&`, else all. */
+function jobEventsOf(events: readonly string[], condition: unknown): string[] {
+  const operands =
+    typeof condition === 'string' ? conjunctsOf(condition) : undefined;
+  const pinned = (operands ?? [])
+    .map(operand => /^\(?github\.event_name == '(\w+)'\)?$/.exec(operand)?.[1])
+    .find(event => event !== undefined);
+  return pinned === undefined
+    ? [...events]
+    : events.filter(event => event === pinned);
+}
+
 /** Whether `permissions` lets the token write anything. */
 function writes(permissions: Permissions): boolean {
   if (typeof permissions === 'string') {
@@ -822,14 +837,15 @@ export function workflowTokenProblems(file: string, text: string): string[] {
     if (!writes(definition.permissions ?? workflow.permissions)) {
       continue;
     }
-    for (const event of events) {
+    const jobEvents = jobEventsOf(events, definition.if);
+    for (const event of jobEvents) {
       if (!WRITE_EVENTS.has(event)) {
         problems.push(
           `${file}: job ${name} holds a write permission and runs on ${event}, which someone without write access can start`,
         );
       }
     }
-    if (events.includes('pull_request') && !forkGuarded(definition.if)) {
+    if (jobEvents.includes('pull_request') && !forkGuarded(definition.if)) {
       problems.push(
         `${file}: job ${name} holds a write permission on pull_request without the guard that skips a fork's pull request`,
       );
