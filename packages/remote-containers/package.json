@@ -884,6 +884,13 @@
           "deprecationMessage": "%setting.CacheVolume.deprecationMessage%",
           "markdownDeprecationMessage": "%setting.CacheVolume.markdownDeprecationMessage%"
         },
+        "dev.containers.mountWaylandSocket": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "ignoreSync": true,
+          "description": "%setting.MountWaylandSocket.description%"
+        },
         "dev.containers.defaultExtensions": {
           "type": "array",
           "default": [],

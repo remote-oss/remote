@@ -62,6 +62,7 @@ describe('the download host as the harness host reaches it (tooling-27)', functi
       controlFolder: path.join(folder, 'control'),
       featuresFolder: path.join(folder, 'features'),
       githubFolder: path.join(folder, 'github'),
+      gitFolder: path.join(folder, 'git'),
       logFile,
       tlsLogFile: path.join(folder, 'tls.log'),
     });

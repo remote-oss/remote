@@ -335,6 +335,9 @@
       "path": "tests/acceptance/containers-env-ctx"
     },
     {
+      "path": "tests/acceptance/containers-display"
+    },
+    {
       "path": "tests/acceptance/containers-env-socket"
     },
     {
