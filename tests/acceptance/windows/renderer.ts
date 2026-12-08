@@ -681,10 +681,22 @@ export interface FocusReads {
   windowInstants?(): Promise<WindowInstant[]>;
 }
 
-/** The reads of a focus wait over the harness's own display and pages. */
+/**
+ * The reads of a focus wait over the harness's own display and pages. The activation reads the display through the
+ * key driver, and Windows and macOS have no X display and no key driver, as `displayStepFor` says: there the
+ * activation is inert — no window the manager holds and no confirmation — and the wait ends on the page's own
+ * report of the focus, as it does everywhere else.
+ */
 export function harnessFocusReads(): FocusReads {
   return {
-    activate: name => activateWindowWithin(name, drive),
+    activate: name =>
+      process.platform === 'linux'
+        ? activateWindowWithin(name, drive)
+        : Promise.resolve({
+            windowId: undefined,
+            confirmed: false,
+            candidates: [],
+          }),
     pageHasFocus: name => evaluate<boolean>(name, 'document.hasFocus()'),
     activeWindowName,
   };
