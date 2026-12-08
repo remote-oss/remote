@@ -594,6 +594,7 @@
     },
     "ssh-locks": {
       "host-locks.test.ts": 12,
+      "client-lock.test.ts": 5,
       "pair-locks.test.ts": 4,
       "session-locks.test.ts": 7
     },

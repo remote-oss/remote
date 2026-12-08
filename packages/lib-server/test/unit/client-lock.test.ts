@@ -426,6 +426,58 @@ describe('client lock (card server-05 table)', () => {
     );
   });
 
+  it('F-2408 AC-35 (ruling-2824-takeover-own-connection): work is told whether the create followed on its own takeover: no for a free lock, yes for a stale file, no for a stale file whose takeover another window won', async () => {
+    async function toldOf(
+      prepare: (port: MemoryLockPort) => Promise<void>,
+      losesRecreate = false,
+    ): Promise<boolean | undefined> {
+      const clock = new FakeClock();
+      const port = new MemoryLockPort(clock);
+      await prepare(port);
+      if (losesRecreate) {
+        const originalCreate = port.createExclusive.bind(port);
+        let createCalls = 0;
+        port.createExclusive = (path: string) => {
+          if (path !== PATH) {
+            return originalCreate(path);
+          }
+          createCalls += 1;
+          return createCalls === 2
+            ? Promise.resolve('exists')
+            : originalCreate(path);
+        };
+      }
+      let told: boolean | undefined;
+      const promise = withClientLock(
+        port,
+        FOLDER,
+        IDENTITY,
+        clock,
+        (modified, takenOver) => {
+          told = takenOver;
+          return Promise.resolve('value');
+        },
+        () => undefined,
+      );
+      await settle(promise, clock, 500, 5000);
+      return told;
+    }
+    deepStrictEqual(
+      {
+        free: await toldOf(() => Promise.resolve()),
+        stale: await toldOf(async port => {
+          await port.createExclusive(PATH);
+          port.setAge(PATH, 240000);
+        }),
+        lost: await toldOf(async port => {
+          await port.createExclusive(PATH);
+          port.setAge(PATH, 240000);
+        }, true),
+      },
+      {free: false, stale: true, lost: false},
+    );
+  });
+
   it('takeover race: after the remove, createExclusive returns exists (another waiter won); keep polling; when the file is later removed -> done; the takeover remove happens once (row counts the takeover remove only)', async () => {
     const clock = new FakeClock();
     const port = new MemoryLockPort(clock);
