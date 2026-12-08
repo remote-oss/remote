@@ -1,11 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
+import {stringify as stringifyYaml} from 'yaml';
 import {
   ciGateProblems,
   dispatchFallbackOf,
   dispatchGroupProblems,
   mergeGroupProblems,
+  NIGHTLY_JOBS,
   nightlyProblems,
   poolJobProblems,
   SAME_REPOSITORY_GUARD,
@@ -160,20 +162,54 @@ describe('check-ci-gate', () => {
     );
   });
 
-  it('tooling-159: the nightly run holds when its jobs read no variable, and a variable in either if:, or a missing job, is named', () => {
-    function jobs(plan: string, vscodium: string): string {
-      return `jobs:\n  vscodium-plan:\n    if: "${plan}"\n  acceptance-vscodium:\n    if: "${vscodium}"\n  acceptance-vscodium-containers:\n    if: "${vscodium}"\n  acceptance-vscodium-cli:\n    if: "${vscodium}"\n`;
+  it("tooling-159, #4706: the nightly run holds when each of its jobs runs on the schedule and reads no variable; a variable in an if:, a job the schedule doesn't run (an exclusion, or a cron the condition doesn't name), or a missing job is named", () => {
+    /** A workflow on the cron `cron` with every nightly job, each on `condition` but those of `conditions`, less `missing`. */
+    function workflowOf(
+      cron: string,
+      condition: string,
+      conditions: Readonly<Record<string, string>> = {},
+      missing: readonly string[] = [],
+    ): string {
+      return stringifyYaml({
+        on: {schedule: [{cron}]},
+        jobs: Object.fromEntries(
+          NIGHTLY_JOBS.filter(name => !missing.includes(name)).map(name => [
+            name,
+            {if: conditions[name] ?? condition},
+          ]),
+        ),
+      });
     }
+    const scheduled = "github.event_name == 'schedule'";
     deepStrictEqual(
       [
-        nightlyProblems(jobs("github.event_name == 'push'", '!cancelled()')),
+        nightlyProblems(workflowOf('43 4 * * *', scheduled)),
         nightlyProblems(
-          jobs(
-            "github.event_name == 'push'",
-            "!cancelled() && vars.CI_POST_MERGE_VSCODIUM != 'off'",
-          ),
+          workflowOf('43 4 * * *', scheduled, {
+            'acceptance-vscodium': `${scheduled} && vars.CI_POST_MERGE_VSCODIUM != 'off'`,
+          }),
         ),
-        nightlyProblems('jobs:\n  acceptance-vscodium:\n    runs-on: x\n'),
+        nightlyProblems(
+          workflowOf('43 4 * * *', scheduled, {
+            'acceptance-server':
+              "!cancelled() && github.event_name != 'schedule'",
+            'acceptance-real-server':
+              "inputs.real-server || github.event_name == 'push'",
+          }),
+        ),
+        nightlyProblems(
+          workflowOf('43 19 * * *', scheduled, {
+            'acceptance-genuine':
+              "inputs.genuine || github.event.schedule == '43 4 * * *'",
+          }),
+        ),
+        nightlyProblems(
+          workflowOf('43 4 * * *', scheduled, {}, [
+            'vscodium-plan',
+            'acceptance-slice-1',
+          ]),
+        ),
+        nightlyProblems(stringifyYaml({jobs: {'vscodium-plan': {}}})).length,
         nightlyProblems(
           readFileSync(
             path.join(REPOSITORY_ROOT, '.github', 'workflows', 'ci.yml'),
@@ -185,14 +221,19 @@ describe('check-ci-gate', () => {
         [],
         [
           ".github/workflows/ci.yml: acceptance-vscodium's if: reads a repository variable, which could turn the nightly run off",
-          ".github/workflows/ci.yml: acceptance-vscodium-containers's if: reads a repository variable, which could turn the nightly run off",
-          ".github/workflows/ci.yml: acceptance-vscodium-cli's if: reads a repository variable, which could turn the nightly run off",
+        ],
+        [
+          ".github/workflows/ci.yml: acceptance-server doesn't run on the schedule, so the nightly run leaves its rows out",
+          ".github/workflows/ci.yml: acceptance-real-server doesn't run on the schedule, so the nightly run leaves its rows out",
+        ],
+        [
+          ".github/workflows/ci.yml: acceptance-genuine doesn't run on the schedule, so the nightly run leaves its rows out",
         ],
         [
           '.github/workflows/ci.yml: no vscodium-plan job, which the nightly run needs',
-          '.github/workflows/ci.yml: no acceptance-vscodium-containers job, which the nightly run needs',
-          '.github/workflows/ci.yml: no acceptance-vscodium-cli job, which the nightly run needs',
+          '.github/workflows/ci.yml: no acceptance-slice-1 job, which the nightly run needs',
         ],
+        NIGHTLY_JOBS.length,
         [],
       ],
     );
