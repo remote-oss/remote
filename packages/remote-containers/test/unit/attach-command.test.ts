@@ -316,7 +316,11 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     picked: AttachItem | undefined;
     filled: AttachItem[];
     warning: boolean;
-    check: 'proceed' | 'stopped';
+    check: 'passed' | 'ignored' | 'stopped';
+    /** Whether the Docker program starts, which opens the picker while the checks run. */
+    spawns: boolean;
+    /** Whether the picker that opened while the checks ran is no longer shown when they end. */
+    hidden: boolean;
     engine: EngineHost | undefined;
     files: Record<string, string>;
     unreadable: boolean;
@@ -334,7 +338,9 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       picked: undefined,
       filled: [],
       warning: true,
-      check: 'proceed',
+      check: 'passed',
+      spawns: true,
+      hidden: false,
       engine: engineOf(
         containers.map(each => (each as {Id: string}).Id),
         containers,
@@ -356,19 +362,30 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     distroRoot?: string,
   ): AttachPorts {
     const sink = new MemorySink();
+    let shown = {open: false};
     return {
       warning: () => {
         scene.events.push('warning');
         return Promise.resolve(scene.warning);
       },
       engine: () => scene.engine,
-      checks: () => {
+      checks: (cancellation, started) => {
         scene.events.push('checks');
+        if (scene.spawns) {
+          started?.();
+        }
+        if (scene.hidden) {
+          shown.open = false;
+        }
+        scene.events.push('checks end');
         return Promise.resolve(scene.check);
       },
       openPicker: (): AttachPicker => {
         scene.events.push('picker open');
+        const state = {open: true};
+        shown = state;
         return {
+          isOpen: () => state.open,
           fill: items => {
             scene.events.push('picker fill');
             scene.filled.push(...items);
@@ -425,13 +442,62 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     await attachToRunningContainer(portsOf(scene, pinned, distroRoot));
   }
 
-  it('F-0601 5.0: the warning comes first, then the checks, and only then the picker opens, busy until the list fills it', async () => {
+  it('F-0601 5.0, PRE-1, F-0101 AC-20: after the warning the picker opens, empty and busy, once the Docker program has started, before the checks end, and the list fills it', async () => {
     const scene = sceneOf([NGINX]);
     await attach(scene);
     deepStrictEqual(
       [scene.events, scene.filled.map(each => each.label)],
-      [['warning', 'checks', 'picker open', 'picker fill'], ['/web']],
+      [
+        ['warning', 'checks', 'picker open', 'checks end', 'picker fill'],
+        ['/web'],
+      ],
     );
+  });
+
+  it('F-0601 PRE-1 (c): after a dialog’s Ignore the picker the dialog left open fills', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.check = 'ignored';
+    await attach(scene);
+    deepStrictEqual(scene.events, [
+      'warning',
+      'checks',
+      'picker open',
+      'checks end',
+      'picker fill',
+    ]);
+  });
+
+  it('F-0601 PRE-1 (c): after a dialog’s Ignore a picker the editor closed under the dialog opens again and fills', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.check = 'ignored';
+    scene.hidden = true;
+    await attach(scene);
+    deepStrictEqual(
+      [scene.events, scene.filled.map(each => each.label)],
+      [
+        [
+          'warning',
+          'checks',
+          'picker open',
+          'checks end',
+          'picker open',
+          'picker fill',
+        ],
+        ['/web'],
+      ],
+    );
+  });
+
+  it('F-0601 PRE-1: a picker the user dismissed while the checks passed stays dismissed, and nothing is listed', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.hidden = true;
+    await attach(scene);
+    deepStrictEqual(scene.events, [
+      'warning',
+      'checks',
+      'picker open',
+      'checks end',
+    ]);
   });
 
   it('F-0601 PRE-2: a warning that is not accepted ends the command before anything else', async () => {
@@ -444,15 +510,23 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
   it('F-0601 PRE-1 (a), (b): no Docker program shows the check’s dialog and opens no picker', async () => {
     const scene = sceneOf([NGINX]);
     scene.engine = undefined;
+    scene.spawns = false;
+    scene.check = 'stopped';
     await attach(scene);
-    deepStrictEqual(scene.events, ['warning', 'checks']);
+    deepStrictEqual(scene.events, ['warning', 'checks', 'checks end']);
   });
 
-  it('F-0601 PRE-1 (c), (d), 7.E7: a check that stops opens no picker and lists nothing', async () => {
+  it('F-0601 PRE-1 (c), (d), 7.E7: a check that stops closes the empty picker and lists nothing', async () => {
     const scene = sceneOf([NGINX]);
     scene.check = 'stopped';
     await attach(scene);
-    deepStrictEqual(scene.events, ['warning', 'checks']);
+    deepStrictEqual(scene.events, [
+      'warning',
+      'checks',
+      'picker open',
+      'checks end',
+      'picker close',
+    ]);
   });
 
   it('F-0601 7.E1, BR-9: no running container closes the picker and shows S365 as a modal with OK', async () => {
@@ -461,7 +535,14 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     deepStrictEqual(
       [scene.events, scene.modals],
       [
-        ['warning', 'checks', 'picker open', 'picker close', 'modal'],
+        [
+          'warning',
+          'checks',
+          'picker open',
+          'checks end',
+          'picker close',
+          'modal',
+        ],
         [['', 'There are no running containers to attach to.', 'OK']],
       ],
     );
@@ -628,10 +709,10 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         running.windows,
       ],
       [
-        ['warning', 'checks', 'start', 'record', 'open'],
+        ['warning', 'checks', 'checks end', 'start', 'record', 'open'],
         ['id1'],
         ['current'],
-        ['warning', 'checks', 'record', 'open'],
+        ['warning', 'checks', 'checks end', 'record', 'open'],
         ['new'],
       ],
     );
@@ -665,9 +746,9 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       ]),
       [
         [['warning'], []],
-        [['warning', 'checks'], []],
-        [['warning', 'checks'], []],
-        [['warning', 'checks'], []],
+        [['warning', 'checks', 'checks end'], []],
+        [['warning', 'checks', 'checks end'], []],
+        [['warning', 'checks', 'checks end'], []],
       ],
     );
   });
@@ -679,7 +760,10 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
       'new',
     );
-    deepStrictEqual([scene.events, scene.windows], [['warning', 'checks'], []]);
+    deepStrictEqual(
+      [scene.events, scene.windows],
+      [['warning', 'checks', 'checks end'], []],
+    );
   });
   it('F-0901 AC-13, F-0902 AC-8 (c165-folder-part): a folder of the history is opened as given, whatever folder the attach configuration names', async () => {
     const scene = sceneOf([NGINX]);
