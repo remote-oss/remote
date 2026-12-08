@@ -222,6 +222,19 @@ describe('the connector nested in an SSH window (card #3245)', () => {
     deepStrictEqual(failedKind(result), 'containerSetupFailed');
   });
 
+  it('F-0705 AC-26: a resolve handed an exec server and a target with no outer hop, as the editor hands it, still makes the SSH host’s route, over the exec server it was given', async () => {
+    const {scene, seen} = sshScene();
+    const server = {name: 'outer hop'};
+    const result = await scene.connector.connect({
+      ...inputOf(PAYLOAD),
+      execServer: server,
+    });
+    deepStrictEqual(
+      [seen.servers, scene.engineFiles, failedKind(result)],
+      [[server], [], 'connected'],
+    );
+  });
+
   it('F-1302: an outer hop that is no SSH host is still the remote-engine failure, with no host made', async () => {
     const {scene, seen} = sshScene();
     const result = await scene.connector.connect(

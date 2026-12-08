@@ -233,8 +233,10 @@ class FakeEditor implements ResolverEditor {
     return 'window-1';
   }
 
+  workspace: string | undefined = '/home/user/project';
+
   windowWorkspace(): string | undefined {
-    return '/home/user/project';
+    return this.workspace;
   }
 
   reloadWindow(): PromiseLike<unknown> {
@@ -2045,6 +2047,48 @@ describe('the resolver host: the outer authority’s exec server (card wsl-38)',
       execServer: OUTER,
     });
     deepStrictEqual(context.connector.inputs[0]?.execServer === OUTER, true);
+  });
+
+  it('F-0705 AC-26: a container authority handed with an exec server and no outer hop takes the outer hop that the window’s own folder still has', async () => {
+    const context = await setup({family: 'dev-container'});
+    context.editor.workspace =
+      'vscode-remote://dev-container%2B7b7d@ssh-remote%2Bengine-host/volume';
+    await resolverOf(context.editor).resolve('dev-container+7b7d', {
+      resolveAttempt: 1,
+      execServer: OUTER,
+    });
+    deepStrictEqual(context.connector.inputs[0]?.target, {
+      payload: '7b7d',
+      outer: {
+        family: 'ssh-remote',
+        target: {kind: 'plain', text: 'engine-host'},
+        rawHostString: 'engine-host',
+      },
+    });
+  });
+
+  it('F-0705 AC-26: with no exec server, a folder that has no outer hop, or one that is not a URI, the target stays as the editor gave it', async () => {
+    const seen: unknown[] = [];
+    for (const [workspace, execServer] of [
+      [
+        'vscode-remote://dev-container%2B7b7d@ssh-remote%2Bengine-host/volume',
+        undefined,
+      ],
+      ['vscode-remote://dev-container%2B7b7d/volume', OUTER],
+      ['/home/user/project', OUTER],
+      ['vscode-remote://dev-container%2B7b7d@%E0%A4%A/volume', OUTER],
+      ['vscode-remote://ssh-remote%2Bengine-host/volume', OUTER],
+      [undefined, OUTER],
+    ] as const) {
+      const context = await setup({family: 'dev-container'});
+      context.editor.workspace = workspace;
+      await resolverOf(context.editor).resolve('dev-container+7b7d', {
+        resolveAttempt: 1,
+        ...(execServer === undefined ? {} : {execServer}),
+      });
+      seen.push(context.connector.inputs[0]?.target);
+    }
+    deepStrictEqual(seen, Array(6).fill({payload: '7b7d'}));
   });
 
   it('wsl-38: a resolve without one gives the connector an input with no execServer key', async () => {
