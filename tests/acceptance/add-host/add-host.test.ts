@@ -563,3 +563,5 @@ describe('Add New SSH Host... in a window of the editor with its own home (card 
     deepStrictEqual(listed, true);
   });
 });
+
+// #4706 proof: one suite test file, not to merge
