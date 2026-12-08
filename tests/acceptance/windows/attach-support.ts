@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
+import {chosenUntilClosed} from './pick-retry.ts';
 import {
   containersLog,
   containersLogSince,
@@ -29,6 +30,7 @@ import {
   chooseQuickPickRow,
   pageAddresses,
   pageTitles,
+  quickPickOf,
   quickPickRows,
   rememberPage,
   rememberPageAt,
@@ -97,6 +99,14 @@ export async function removeGroup(group: string): Promise<void> {
 /** The command that opens the picker of the running containers. */
 const ATTACH_COMMAND = 'remote-containers.attachToRunningContainer';
 
+/** Chooses the row `label` of the picker of the window `local`, again while the picker still lists it (#4802). */
+async function chosenRow(label: string): Promise<void> {
+  await chosenUntilClosed(
+    () => chooseQuickPickRow('local', label),
+    async () => (await quickPickOf('local'))?.items.includes(label) ?? false,
+  );
+}
+
 /**
  * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, and waits
  * until a row named `label` is listed (the picker lists every running container, so it is not the one row).
@@ -119,7 +129,7 @@ export async function openedPickerListing(label: string): Promise<void> {
 /** Opens the picker as above and picks the row `label`. */
 export async function pickedContainerAmong(label: string): Promise<void> {
   await openedPickerListing(label);
-  await chooseQuickPickRow('local', label);
+  await chosenRow(label);
 }
 
 /** The attach configuration file of the container `name`, in the extension's global storage of the run. */
