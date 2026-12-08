@@ -232,7 +232,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
     );
   });
 
-  it('F-0301 AC-64, AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
+  it('F-0301 AC-64, AC-70 (c143-precedence-part): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
     const folder = composeFolder({
       name: 'c143-precedence',
       place: 'devcontainer',

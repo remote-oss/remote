@@ -374,7 +374,7 @@ describe('how a folder is labelled and its container chosen', () => {
     );
   });
 
-  it('F-0901 AC-30, AC-31, AC-32 (6.14): the folder labels make a dev container, the repository one included, and the volume labels do not', () => {
+  it('F-0901 AC-30, AC-31, AC-32 (c6-14-part): the folder labels make a dev container, the repository one included, and the volume labels do not', () => {
     const cases: Array<Record<string, string>> = [
       {'devcontainer.local_folder': '/w/a'},
       {'vsch.local.folder': '/w/b'},

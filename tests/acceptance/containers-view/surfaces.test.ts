@@ -104,7 +104,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
     }
   });
 
-  it('F-0101 AC-4 (extension-card): in an empty window, a plain folder and a configuration folder the Extensions card of Dev Containers shows its own name, publisher and description, no Microsoft icon, and an activation time', async () => {
+  it('F-0101 AC-4 (extension-card-part): in an empty window, a plain folder and a configuration folder the Extensions card of Dev Containers shows its own name, publisher and description, no Microsoft icon, and an activation time', async () => {
     const windows = [
       'local',
       await openFolderWindow(plainFolder()),
@@ -150,7 +150,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
     );
   });
 
-  it('F-0901 AC-16, F-0203 AC-22 (release-1-words): with the extension’s Docker connection unreachable the view has no title actions and shows the welcome text, whose links are installing Docker, help view and Refresh, with no cloning paragraph', async () => {
+  it('F-0901 AC-16, F-0203 AC-22 (release-1-words-part): with the extension’s Docker connection unreachable the view has no title actions and shows the welcome text, whose links are installing Docker, help view and Refresh, with no cloning paragraph', async () => {
     await setUserSetting('dev.containers.dockerPath', '/nonexistent/docker');
     try {
       const name = await openFolderWindow(

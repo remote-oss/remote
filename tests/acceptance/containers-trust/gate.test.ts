@@ -1260,7 +1260,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     await closeWindow(name);
   });
 
-  it('F-0106 AC-28 (c69-28): with no Docker engine, Open Folder in Container shows the Docker-availability dialog before any picker', async () => {
+  it('F-0106 AC-28 (c69-28-part): with no Docker engine, Open Folder in Container shows the Docker-availability dialog before any picker', async () => {
     const bogus = inRun('c69-no-docker');
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {

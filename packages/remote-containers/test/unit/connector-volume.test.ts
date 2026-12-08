@@ -484,7 +484,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-0410 AC-16b (ruling-2162-recovery-gate): a picked recovery reconnects on a reload, and its payload is the same', async () => {
+  it('F-0410 AC-16b (ruling-2162-recovery-gate-part): a picked recovery reconnects on a reload, and its payload is the same', async () => {
     const {recovery, scene} = pickedRecoveryScene();
     const first = await scene.connector.connect(inputOf(recovery));
     const second = await scene.connector.connect(inputOf(recovery));

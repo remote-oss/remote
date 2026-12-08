@@ -360,7 +360,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('F-0408 AC-7 (c114-cancel): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
+  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker-8');
     writeFileSync(
       wrapper,
@@ -497,7 +497,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     await closeWindow(name);
   });
 
-  it('F-0201 AC-37 (t37): a relative dockerPath, with ./ or without, is the folder’s own file: the wrapper runs the checks and the setup and the window connects with no dialog; in an empty window the same value is not found, with the dialog and the Docker welcome', async () => {
+  it('F-0201 AC-37 (t37-part): a relative dockerPath, with ./ or without, is the folder’s own file: the wrapper runs the checks and the setup and the window connects with no dialog; in an empty window the same value is not found, with the dialog and the Docker welcome', async () => {
     const connectedWith: Array<[string, boolean, boolean, string | undefined]> =
       [];
     for (const value of ['tools/dk', './tools/dk']) {

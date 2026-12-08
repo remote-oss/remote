@@ -35,7 +35,7 @@ const DIALOG_MILLISECONDS = 180_000;
 describe('A setup that fails leaves a disconnected dev container window (card coverage-74)', function () {
   this.timeout(900_000);
 
-  it('F-0401 AC-12, F-0410 AC-13 (c74-dockerfile-fails): a Dockerfile build that fails shows the error dialog with its three buttons and its four More Actions, then a disconnected window titled with the folder alone, an alert on the indicator, the failure in the Dev Containers log, and no Reopen in Container in the palette or the indicator menu', async () => {
+  it('F-0401 AC-12, F-0410 AC-13 (c74-dockerfile-fails-part): a Dockerfile build that fails shows the error dialog with its three buttons and its four More Actions, then a disconnected window titled with the folder alone, an alert on the indicator, the failure in the Dev Containers log, and no Reopen in Container in the palette or the indicator menu', async () => {
     const folder = devContainerFolder('c74-build-fails', {
       name: 'Build Fails',
       image: undefined,

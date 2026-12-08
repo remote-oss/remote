@@ -911,7 +911,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
-  it('F-0901 AC-38, AC-13 (c165-recent-icon): the folder row that is not the window’s own, a recent folder of an attached container or the folder of a Compose dev container, has the package icon folder.svg, and the package icon folder-active.svg while it is the window’s own', () => {
+  it('F-0901 AC-38, AC-13 (c165-recent-icon-part): the folder row that is not the window’s own, a recent folder of an attached container or the folder of a Compose dev container, has the package icon folder.svg, and the package icon folder-active.svg while it is the window’s own', () => {
     deepStrictEqual(
       (['folder', 'folderActive'] as const).map(
         icon => specOf(rowOf({icon})).icon,
@@ -1006,7 +1006,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual(scene.runs, ['setting ps', 'setting inspect']);
   });
 
-  it('F-0901 AC-13 (c165-changed-registered): a change before core registers the view reads nothing, and once it is registered the change reads the list again', async () => {
+  it('F-0901 AC-13 (c165-changed-registered-part): a change before core registers the view reads nothing, and once it is registered the change reads the list again', async () => {
     const scene = sceneOf();
     scene.commands = [];
     const view = showTargetsWhenRegistered(portsOf(scene));
@@ -1022,7 +1022,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual([before, scene.runs], [[], ['setting ps']]);
   });
 
-  it('F-0901 AC-13 (c165-changed): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
+  it('F-0901 AC-13 (c165-changed-part): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
     const scene = sceneOf();
     const {view, hold} = await populatedThenHeld(scene);
     scene.runs.length = 0;

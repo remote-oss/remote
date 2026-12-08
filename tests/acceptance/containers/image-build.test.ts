@@ -605,7 +605,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     );
   });
 
-  it('F-0412 AC-35 (i35): the hash part of the vsc- tag is the SHA-256 of the folder’s absolute path (the Remote-SSH half of the criterion waits for remote engines)', async () => {
+  it('F-0412 AC-35 (i35-part): the hash part of the vsc- tag is the SHA-256 of the folder’s absolute path (the Remote-SSH half of the criterion waits for remote engines)', async () => {
     const folder = devContainerFolder('c52-tag-hash', {
       name: 'Tag Hash',
       image: undefined,

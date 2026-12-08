@@ -70,7 +70,7 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
 
   beforeEach(clearEarlierRows);
 
-  it('F-0901 AC-7 (gate-row-13): the view lists the dev container of a reopened folder under Dev Containers by the folder name, and a plain container under Other Containers by its image; the dev container window shows its own row with vm-active and Connected (gate-row-16, F-0901 AC-4)', async () => {
+  it('F-0901 AC-7 (gate-row-13-part): the view lists the dev container of a reopened folder under Dev Containers by the folder name, and a plain container under Other Containers by its image; the dev container window shows its own row with vm-active and Connected (gate-row-16, F-0901 AC-4)', async () => {
     const image = variable('HARNESS_DEVCONTAINER_IMAGE');
     const folder = devContainerFolder('view-one', {name: 'View One'});
     const name = await openFolderWindow(folder);
@@ -116,7 +116,7 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
     await closeWindow(name);
   });
 
-  it('F-0901 AC-1 (gate-row-15): with no container and a folder open, the view shows the welcome text, and its reopen link starts Reopen in Container', async () => {
+  it('F-0901 AC-1 (gate-row-15-part): with no container and a folder open, the view shows the welcome text, and its reopen link starts Reopen in Container', async () => {
     const folder = devContainerFolder('view-empty', {name: 'View Empty'});
     await setUserSetting('dev.containers.dockerPath', noContainersDocker());
     try {
