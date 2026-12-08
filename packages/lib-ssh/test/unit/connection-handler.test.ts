@@ -861,6 +861,16 @@ describe('connection handler (contracts §4 S9)', () => {
       strictEqual((events[0] as {kind: string}).kind, 'unreachable');
     });
 
+    it("F-2105 AC-17: a timeout text only in ssh's debug lines of an earlier attempt leaves the run a timeout with no reason when the wait runs out", async () => {
+      spawner.started[0]?.error(
+        'debug1: connect to address 192.0.2.1 port 22: Connection timed out\n',
+      );
+      clock.advance(12000);
+      await settled();
+      const event = events[0] as {kind: string; reason?: unknown};
+      deepStrictEqual([event.kind, event.reason], ['timeout', undefined]);
+    });
+
     it('ADR-0010: classifies only the lines before authentication, so remote text after it changes nothing', async () => {
       spawner.started[0]?.error(
         'Authenticated to h ([10.0.0.1]:22) using "publickey".\n',
