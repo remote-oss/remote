@@ -27,6 +27,7 @@ import {
   type Scene,
 } from './connector.fixture.ts';
 import {noEngineProgramOf} from '../../src/connect/connector.ts';
+import type {ContainerCanonical} from '../../src/connect/container-trust.ts';
 import type {CliEvent} from '../../src/cli/cli-lines.ts';
 import type {RelayKind} from '../../src/relays/relay-host.ts';
 import {storePausedRetry} from '../../src/state/paused-retry.ts';
@@ -2817,6 +2818,80 @@ describe('the container connector: the canonical path (card containers-22)', () 
       ]),
       ['/work/proj', '/work/proj/src/a.ts', undefined, undefined],
     );
+  });
+
+  it('F-0411 BR-12: with the common dir mounted, the .git of the main worktree and what is under it have their host paths, and nothing else of the folder that holds both does, not even the main worktree’s folder', async () => {
+    const scene = sceneOf();
+    scene.mountGitWorktreeCommonDir = true;
+    scene.hostFiles.set(
+      '/work/proj/.git',
+      'gitdir: /work/main/.git/worktrees/proj\n',
+    );
+    await connected(scene);
+    deepStrictEqual(
+      await pathsOf(scene, [
+        '/workspaces/main',
+        '/workspaces/main/.git',
+        '/workspaces/main/.git/worktrees/proj/HEAD',
+        '/workspaces/main/',
+        '/workspaces/main/src/a.ts',
+        '/workspaces/proj/src/a.ts',
+        '/workspaces/main-other',
+        '/etc/hosts',
+      ]),
+      [
+        undefined,
+        '/work/main/.git',
+        '/work/main/.git/worktrees/proj/HEAD',
+        undefined,
+        undefined,
+        '/work/proj/src/a.ts',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
+  it('F-0411 BR-12: a main worktree in another branch of the tree is placed through the nearest folder that holds both', async () => {
+    const scene = sceneOf();
+    scene.mountGitWorktreeCommonDir = true;
+    scene.outcome = {...READY, remoteWorkspaceFolder: '/workspaces/work/proj'};
+    scene.hostFiles.set(
+      '/work/proj/.git',
+      'gitdir: ../../other/main/.git/worktrees/proj\n',
+    );
+    await connected(scene);
+    deepStrictEqual(
+      await pathsOf(scene, [
+        '/workspaces/other/main',
+        '/workspaces/other/main/.git',
+        '/workspaces/work/proj/a.ts',
+      ]),
+      [undefined, '/other/main/.git', '/work/proj/a.ts'],
+    );
+  });
+
+  it('F-0411 BR-12: without the setting, or for a folder whose .git is no worktree’s or cannot be read, the main worktree has no canonical path', async () => {
+    const answers: Array<string | ContainerCanonical | undefined> = [];
+    for (const [setting, text] of [
+      [false, 'gitdir: /work/main/.git/worktrees/proj\n'],
+      [true, 'not a git file'],
+      [true, undefined],
+    ] as const) {
+      const scene = sceneOf();
+      scene.mountGitWorktreeCommonDir = setting;
+      if (text !== undefined) {
+        scene.hostFiles.set('/work/proj/.git', text);
+      }
+      await connected(scene);
+      answers.push(
+        await scene.connector.canonicalPathOf(
+          AUTHORITY,
+          '/workspaces/main/.git',
+        ),
+      );
+    }
+    deepStrictEqual(answers, [undefined, undefined, undefined]);
   });
 
   it('F-0106 6.11, F-0411 AC-4: a workspace folder written with a trailing slash maps the folder, written with or without it, and a file under it', async () => {

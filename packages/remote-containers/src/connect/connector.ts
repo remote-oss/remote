@@ -190,6 +190,7 @@ import {
   workspaceMountConsistencyOf,
 } from './mount-settings.ts';
 import {gpuAvailabilityOf} from './gpu-availability.ts';
+import {mainMountOf, mainWorktreeOf} from './worktree-tree.ts';
 import {featureSettingsOf} from './feature-settings.ts';
 import {
   commandsRan,
@@ -253,6 +254,13 @@ import {
   publishedForwards,
   staticForwards,
 } from '../ports/static-forwards.ts';
+
+/** The kinds of failure that, once the container is set up, say the attach failed: the server, the CLI or the relay. */
+const SERVER_SIDE_FAILURES: ReadonlySet<string> = new Set([
+  'serverFailed',
+  'cliNotPlaced',
+  'relayFailed',
+]);
 
 /** The relay variables the lifecycle commands and the extension host get; the relays add theirs. */
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
@@ -518,6 +526,8 @@ export interface ContainerConnectorDependencies {
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
   pathExists(place: string): Promise<boolean>;
+  /** The text of a file of this machine, or none when it cannot be read. */
+  readHostText(file: string): Promise<string | undefined>;
   /** The path of the window's own root folder when it is a folder of this extension's authority; none otherwise. */
   windowRoot(): string | undefined;
   /** The program a read before the trust answer is given (see `noEngineProgramOf`). */
@@ -1807,6 +1817,31 @@ export function containerConnectorOf(
   }
 
   /**
+   * The local path of `path` when it is the `.git` of the main worktree of the worktree `hostPath`, or under it: the
+   * only place the common dir's mount makes in the container. The main worktree's folder holds the mount point and is
+   * not the host's; none for it, for any other path or for a folder that is no worktree.
+   */
+  async function worktreeMapped(
+    hostPath: string,
+    root: string,
+    path: string,
+  ): Promise<string | undefined> {
+    const dotGit = await dependencies.readHostText(join(hostPath, '.git'));
+    const main =
+      dotGit === undefined ? undefined : mainWorktreeOf(dotGit, hostPath);
+    const mount =
+      main === undefined ? undefined : mainMountOf(hostPath, main, root);
+    if (mount === undefined) {
+      return undefined;
+    }
+    return mappedPath(
+      `${mount.container}/.git`,
+      join(mount.host, '.git'),
+      path,
+    );
+  }
+
+  /**
    * The local path of `path` in the window of `authority`, which core keys the window's trust on, or the URI of the
    * extension's own scheme for a path of a trusted container that has none.
    */
@@ -1839,13 +1874,32 @@ export function containerConnectorOf(
       (read?.kind === 'configuration'
         ? read.workspaceFolder
         : dependencies.windowRoot());
-    const local =
+    const rootLocal =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
+    const source =
+      connection === undefined
+        ? read?.kind === 'configuration'
+          ? 'the configuration read'
+          : "the window's root folder"
+        : 'the connection';
+    if (rootLocal !== undefined) {
+      logger.debug(
+        `the canonical path of ${path} is ${rootLocal} (from ${source})`,
+      );
+      return rootLocal;
+    }
+    const local =
+      root !== undefined &&
+      mountGitWorktreeCommonDirOf(
+        shutdownToolsOf(decoded).settings.mountGitWorktreeCommonDir,
+      )
+        ? await worktreeMapped(decoded.hostPath, root, path)
+        : undefined;
     if (local === undefined) {
       return trustedCanonicalOf(payload, decoded, path);
     }
     logger.debug(
-      `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
+      `the canonical path of ${path} is ${local} (from the mount of the main worktree's common dir)`,
     );
     return local;
   }
@@ -3352,8 +3406,11 @@ export function containerConnectorOf(
     );
     if ('connectionToken' in connected) {
       await attached.record.write(payload, container.id);
+      return connected;
     }
-    return connected;
+    return SERVER_SIDE_FAILURES.has(connected.kind)
+      ? attachFailed()
+      : connected;
   }
 
   /**
