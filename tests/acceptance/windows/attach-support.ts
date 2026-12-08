@@ -172,11 +172,7 @@ export function attachedWindow(
   known: readonly string[] = openWindowNames(),
   opened?: (window: string) => Promise<void>,
 ): Promise<string> {
-  return attachedAfter(
-    () => pickedContainerAmong(`/${name}`),
-    known,
-    opened,
-  );
+  return attachedAfter(() => pickedContainerAmong(`/${name}`), known, opened);
 }
 
 /**
