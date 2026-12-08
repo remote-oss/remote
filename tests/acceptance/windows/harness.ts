@@ -1337,6 +1337,36 @@ export function withLogTail(message: string, lines: readonly string[]): string {
 /** What the remote indicator reads while a window resolves its remote: core's text for the state before the connection is made. */
 export const RESOLVING_INDICATOR = 'Opening Remote...';
 
+/** How long each read of a window's connection may take once the wait has failed: a window that does not answer must not hold up the failure's message. */
+const CONNECTION_READ_MILLISECONDS = 5_000;
+
+/**
+ * What window `name` shows of its connection to its container, for the message of a wait that failed: whether its
+ * workspace folder reads through the container's file system (`read`, or the error), its remote name and its indicator
+ * (empty while not drawn), each read bounded by {@link CONNECTION_READ_MILLISECONDS}.
+ */
+async function containerConnectionOf(
+  name: string,
+): Promise<Record<'folder' | 'remoteName' | 'indicator', string>> {
+  async function bounded(read: Promise<unknown>): Promise<string> {
+    return String(await answeredWithin(read, CONNECTION_READ_MILLISECONDS));
+  }
+  return {
+    folder: await bounded(
+      inWindow(name, 'acceptance.agent.statFolder').then(() => 'read'),
+    ),
+    remoteName: await bounded(
+      windowState(name).then(state => state.remoteName),
+    ),
+    // The renderer module imports this one, so it is loaded when it is needed.
+    indicator: await bounded(
+      import('./renderer.ts').then(({statusBarText}) =>
+        statusBarText(name, 'status.host'),
+      ),
+    ),
+  };
+}
+
 /**
  * Whether window `name` holds its connection to its container now: it reads its workspace folder through the container's
  * file system, and its remote indicator has left the resolving state, which it does after the folder is readable.
@@ -1375,10 +1405,11 @@ export async function connectedToContainer(
       milliseconds,
     );
   } catch (caught) {
+    const reading = await containerConnectionOf(name);
     const message = caught instanceof Error ? caught.message : String(caught);
     throw new Error(
       withLogTail(
-        `${message}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
+        `${message}; the window then reads ${JSON.stringify(reading)}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
         containersLogSince(mark),
       ),
       {cause: caught},
