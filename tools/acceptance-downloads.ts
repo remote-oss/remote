@@ -283,6 +283,28 @@ export async function cliArchiveOf(
 const CLIENT_ARCHIVE = /-((?:alpine|linux)-[a-z0-9]+)(?:-[a-z]+)?\.tar\.gz$/;
 
 /**
+ * The extension's default client cache folder in `temporaryFolder`: a folder of the user's own, named with the user's
+ * number, where the machine has numbers, and `vscode-remote-containers` itself on Windows.
+ */
+export function clientCacheFolderOf(
+  temporaryFolder: string,
+  platform: string,
+  userId: number | undefined,
+): string {
+  return path.join(
+    temporaryFolder,
+    platform === 'win32' || userId === undefined
+      ? 'vscode-remote-containers'
+      : `vscode-remote-containers-${String(userId)}`,
+  );
+}
+
+/** The extension's default client cache folder on this machine. */
+export function clientCacheFolder(): string {
+  return clientCacheFolderOf(tmpdir(), process.platform, process.getuid?.());
+}
+
+/**
  * Removes the server archives of the extension's client cache under `cacheFolder` whose bytes are not the pinned
  * archive of the platform their name gives, and gives the files removed. The extension reuses a cached archive without
  * checking it, so one left by an earlier run, with the wrong bytes under a platform's name, would be installed by
@@ -482,6 +504,8 @@ export interface DownloadHostOptions {
   controlFolder: string;
   /** The folder whose `<name>.tgz` files the host serves under `/features/`, as a Feature's direct tarball. */
   featuresFolder: string;
+  /** The folder of the archives the run's rows build themselves, served under `/serve/<name>/` as the file `<name>`. */
+  servedFolder?: string;
 }
 
 /** A running download host. */
@@ -630,6 +654,22 @@ function machineArchiveOf(
 }
 
 /**
+ * The archive a `/serve/<name>/` request gets: the file `<name>` in the folder the run's rows write their own archives
+ * to, with its own length; none for a name that is not one plain file name there, or has no such file.
+ */
+function servedArchiveOf(
+  url: string,
+  servedFolder: string | undefined,
+): string | undefined {
+  const name = url.split('/')[2] ?? '';
+  if (servedFolder === undefined || !/^\w[\w.-]*$/.test(name)) {
+    return undefined;
+  }
+  const file = path.join(servedFolder, name);
+  return existsSync(file) ? file : undefined;
+}
+
+/**
  * The archive's answers: whole (`ok`), cut after its first megabyte (`cut`), stopped after its first megabyte with the
  * connection held open (`stall`) or in chunks at a slow pace (`slow`); 404 when the run serves no archive for the
  * platform asked.
@@ -707,6 +747,7 @@ function answer(
     | 'templatesFolder'
     | 'controlFolder'
     | 'featuresFolder'
+    | 'servedFolder'
   >,
   held: Set<Socket>,
 ): void {
@@ -753,6 +794,14 @@ function answer(
         request,
         response,
         namedArchiveOf(String(request.url), options.cliArchiveFiles),
+        held,
+      );
+      return;
+    case 'serve':
+      answerArchive(
+        request,
+        response,
+        servedArchiveOf(String(request.url), options.servedFolder),
         held,
       );
       return;
@@ -904,6 +953,11 @@ export async function startDownloadHost(
 
 /** The Feature tarball of the run's fixture, by name under `/features/`: the CLI refuses any name but `devcontainer-feature-<id>.tgz`. */
 const FEATURE_TARBALL = 'devcontainer-feature-c92-tarball.tgz';
+
+/** Where the download host serves the archives the run's rows build themselves from, under `/serve/<name>/`. */
+export function servedArchivesFolder(runFolder: string): string {
+  return path.join(runFolder, 'downloads', 'served');
+}
 
 /** Where the download host serves Feature tarballs from. */
 function servedFeaturesFolder(runFolder: string): string {
@@ -1211,7 +1265,7 @@ export async function startRunDownloads(
     }
   }
   for (const file of removeStaleClientArchives(
-    path.join(tmpdir(), 'vscode-remote-containers'),
+    clientCacheFolder(),
     checksums,
   )) {
     console.log(`acceptance: removed a stale server archive: ${file}`);
@@ -1237,6 +1291,7 @@ export async function startRunDownloads(
     templatesFolder: servedTemplatesFolder(runFolder),
     controlFolder: servedControlFolder(runFolder),
     featuresFolder: servedFeaturesFolder(runFolder),
+    servedFolder: servedArchivesFolder(runFolder),
   });
   return {
     variables: downloadVariables(
