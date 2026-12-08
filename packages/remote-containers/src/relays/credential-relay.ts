@@ -146,7 +146,7 @@ export function credentialRelayKind(
 ): RelayKind {
   return {
     kind: 'ipc',
-    variable: IPC_VARIABLE,
+    variables: path => ({[IPC_VARIABLE]: path}),
     connect: () => Promise.resolve(credentialEnd(dependencies)),
   };
 }

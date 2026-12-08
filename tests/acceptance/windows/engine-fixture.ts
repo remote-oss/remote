@@ -3,7 +3,7 @@
  * launch's Docker configuration, the engine settings in the user settings file, and the view's two outcomes.
  */
 
-import {execFile} from 'node:child_process';
+import {type ChildProcess, execFile, spawn} from 'node:child_process';
 import * as network from 'node:net';
 import {
   chmodSync,
@@ -17,10 +17,20 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {downloadHostArguments} from '../../../tools/acceptance-downloads.ts';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
+import {enginePublication} from './engine-publish.ts';
 import {dockerExeOf} from './folder-wrapper.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
+import {sharedBindOf} from './platform-forms.ts';
+import {
+  askingWrapperText,
+  pathWithFirst,
+  programOnPath,
+  wrapperName,
+  wrapperText,
+} from './ssh-wrapper.ts';
 import {
   environmentOf,
   inWindow,
@@ -164,6 +174,38 @@ function clientOf(engine: {
   };
 }
 
+/** Resolves when `child` ends with status 0, and rejects naming `step` when it ends otherwise. */
+function endedWell(child: ChildProcess, step: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', code => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`docker ${step} ended with ${String(code)}`));
+      }
+    });
+  });
+}
+
+/** Pipes `docker save` of `image` run in `reading` into `docker load` run in `writing`, with no shell between them: a `PATH` of the platform's own form stays out of any command line. */
+async function imageCopied(
+  image: string,
+  reading: NodeJS.ProcessEnv,
+  writing: NodeJS.ProcessEnv,
+): Promise<void> {
+  const save = spawn('docker', ['save', image], {
+    env: reading,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const load = spawn('docker', ['load'], {
+    env: writing,
+    stdio: ['pipe', 'ignore', 'inherit'],
+  });
+  save.stdout.pipe(load.stdin);
+  await Promise.all([endedWell(save, 'save'), endedWell(load, 'load')]);
+}
+
 /**
  * Gives the daemon that `client` reaches a copy of the run's dev container image under the repository `marker`, and
  * runs the one container that only this daemon holds from it.
@@ -173,18 +215,16 @@ async function holdMarker(
   marker: string,
 ): Promise<void> {
   const image = variable('HARNESS_DEVCONTAINER_IMAGE');
-  const target = Object.entries(client)
-    .map(([key, value]) => `${key}='${value}'`)
-    .join(' ');
   // The image is in the run's own engine: where the run has a DOCKER_HOST that is the one to read it from, and where it
   // has none the launch's own must not be.
+  const source: NodeJS.ProcessEnv = {...process.env};
+  delete source.DOCKER_CONTEXT;
+  delete source.DOCKER_HOST;
   const ownHost = ownEngineEnvironment().DOCKER_HOST;
-  const source =
-    ownHost === undefined ? '-u DOCKER_HOST' : `DOCKER_HOST='${ownHost}'`;
-  await execFileAsync('sh', [
-    '-c',
-    `env -u DOCKER_CONTEXT ${source} docker save '${image}' | env ${target} docker load >/dev/null`,
-  ]);
+  if (ownHost !== undefined) {
+    source.DOCKER_HOST = ownHost;
+  }
+  await imageCopied(image, source, {...process.env, ...client});
   await dockerWith(client, 'tag', image, `${marker}:only`);
   await dockerWith(
     client,
@@ -198,6 +238,12 @@ async function holdMarker(
   );
 }
 
+/** The WSL distro's own address on a Windows runner, whose engine runs the second engines; none elsewhere. */
+function distroAddress(): string | undefined {
+  const address = process.env.HARNESS_ENGINE_DISTRO_ADDRESS;
+  return address === undefined || address === '' ? undefined : address;
+}
+
 /** How many daemons this process has started, so that each one's names are its own. */
 let started = 0;
 
@@ -205,7 +251,9 @@ let started = 0;
  * Starts a Docker daemon in a container of the run (the daemon of the `docker:dind` image, TLS or not), waits for it to
  * answer, and creates the container that only it holds from a copy of the run's dev container image under a repository
  * of its own. A `hostPort` fixes the port the daemon is published on. A `shared` folder is mounted into the daemon's container at the same path, so that a dev container the daemon
- * makes can bind a folder opened from there (the daemon's own /tmp is hidden by the image).
+ * makes can bind a folder opened from there (the daemon's own /tmp is hidden by the image). On a Windows runner the
+ * daemon is published on the WSL distro's own address and reached there: WSL2's localhost forwarding loses what a client
+ * writes into an exec's stream, as it lost a `docker run`'s attached output.
  */
 export async function secondEngine(
   options: {secured?: boolean; shared?: string; hostPort?: number} = {},
@@ -217,6 +265,8 @@ export async function secondEngine(
   const name = runScopedName(`c133-${kind}`);
   const marker = runScopedName(`c133${kind}only`);
   const port = withTls ? '2376' : '2375';
+  const distro = distroAddress();
+  const publication = enginePublication(distro, options.hostPort, port);
   await engineImageHeld();
   await ownEngineDocker(
     'run',
@@ -228,9 +278,12 @@ export async function secondEngine(
     ...runLabelArguments(),
     '-e',
     `DOCKER_TLS_CERTDIR=${withTls ? '/certs' : ''}`,
-    ...(shared === undefined ? [] : ['-v', `${shared}:${shared}`]),
+    ...(withTls && distro !== undefined
+      ? ['-e', `DOCKER_TLS_SAN=IP:${distro}`]
+      : []),
+    ...(shared === undefined ? [] : ['-v', sharedBindOf(shared)]),
     '-p',
-    `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:${port}`,
+    publication.publish,
     SECOND_ENGINE_IMAGE,
   );
   const hostPort =
@@ -240,7 +293,10 @@ export async function secondEngine(
   const certificates = withTls
     ? path.join(variable('HARNESS_RUN_FOLDER'), `${name}-certs`)
     : undefined;
-  const engine = {address: `tcp://127.0.0.1:${hostPort}`, certificates};
+  const engine = {
+    address: `tcp://${publication.address}:${hostPort}`,
+    certificates,
+  };
   async function stop(): Promise<void> {
     await ownEngineDocker('rm', '-f', name).catch(() => undefined);
     if (certificates !== undefined) {
@@ -333,28 +389,44 @@ function engineKnownHosts(): string {
 
 /** The environment of a `docker` of this process that reaches an engine over SSH through the run's own client. */
 export function sshClientEnvironment(): Record<string, string> {
-  return {PATH: `${sshWrapperFolder()}:${process.env.PATH ?? ''}`};
+  return {PATH: pathWithFirst(sshWrapperFolder(), process.env.PATH ?? '')};
+}
+
+/**
+ * The `ssh` that a test of this process runs itself through the run's own client: the real program and the run's
+ * `ssh_config`. A program started without a shell finds no `ssh.cmd` on Windows, so the wrapper is not the way.
+ */
+export function sshClientInvocation(): {program: string; leading: string[]} {
+  return {
+    program: realProgram('ssh'),
+    leading: ['-F', path.join(sshClientFolder(), 'ssh_config')],
+  };
 }
 
 /** Where `program` is on this process's `PATH`, outside the run's own folders, so that it is never the run's wrapper. */
-async function realProgram(
+function realProgram(
   program: string,
   searchPath: string = process.env.PATH ?? '',
-): Promise<string> {
-  const runFolder = variable('HARNESS_RUN_FOLDER');
-  const outside = searchPath
-    .split(':')
-    .filter(entry => entry !== '' && !entry.startsWith(runFolder))
-    .join(':');
-  const {stdout} = await execFileAsync('sh', ['-c', `command -v ${program}`], {
-    env: {...process.env, PATH: outside},
-  });
-  return stdout.trim();
+): string {
+  const found = programOnPath(
+    program,
+    searchPath,
+    variable('HARNESS_RUN_FOLDER'),
+  );
+  if (found === undefined) {
+    throw new Error(
+      `no ${program} on the search path outside the run's folder`,
+    );
+  }
+  return found;
 }
 
 /** The `ssh` wrapper's text: the real `ssh` with the run's own `ssh_config`. */
-async function wrapperText(): Promise<string> {
-  return `#!/bin/sh\nexec '${await realProgram('ssh')}' -F '${path.join(sshClientFolder(), 'ssh_config')}' "$@"\n`;
+function sshWrapperText(): string {
+  return wrapperText(
+    realProgram('ssh'),
+    path.join(sshClientFolder(), 'ssh_config'),
+  );
 }
 
 /**
@@ -362,27 +434,20 @@ async function wrapperText(): Promise<string> {
  * with an empty question and, on `password`, runs the real `ssh` as the wrapper does; on any other answer it fails as
  * a refused password does, with status 255.
  */
-export async function sshStandIn(
-  password: string,
-): Promise<() => Promise<void>> {
-  const wrapper = path.join(sshWrapperFolder(), 'ssh');
-  const real = (await wrapperText()).split('\n')[1] ?? '';
+export function sshStandIn(password: string): Promise<() => Promise<void>> {
+  const wrapper = path.join(sshWrapperFolder(), wrapperName());
   writeFileSync(
     wrapper,
-    [
-      '#!/bin/sh',
-      'answer=$("$SSH_ASKPASS" "")',
-      `if [ "$answer" = '${password}' ]; then`,
-      `  ${real}`,
-      'fi',
-      "echo 'Permission denied (password).' >&2",
-      'exit 255',
-      '',
-    ].join('\n'),
+    askingWrapperText(
+      realProgram('ssh'),
+      path.join(sshClientFolder(), 'ssh_config'),
+      password,
+    ),
   );
-  return async () => {
-    writeFileSync(wrapper, await wrapperText());
-  };
+  return Promise.resolve(() => {
+    writeFileSync(wrapper, sshWrapperText());
+    return Promise.resolve();
+  });
 }
 
 /**
@@ -390,7 +455,7 @@ export async function sshStandIn(
  * hosts file, with no agent, so that the run never reads the account's real `~/.ssh` (OpenSSH takes it from the password
  * database, not `HOME`); and an `ssh` wrapper that runs the real one with that file.
  */
-async function writeSshClient(): Promise<void> {
+function writeSshClient(): void {
   const folder = sshClientFolder();
   if (existsSync(path.join(folder, 'ssh_config'))) {
     return;
@@ -418,8 +483,8 @@ async function writeSshClient(): Promise<void> {
     ].join('\n'),
   );
   mkdirSync(sshWrapperFolder(), {recursive: true});
-  const wrapper = path.join(sshWrapperFolder(), 'ssh');
-  writeFileSync(wrapper, await wrapperText());
+  const wrapper = path.join(sshWrapperFolder(), wrapperName());
+  writeFileSync(wrapper, sshWrapperText());
   chmodSync(wrapper, 0o755);
 }
 
@@ -429,7 +494,7 @@ async function writeSshClient(): Promise<void> {
  * itself, empty until now, as its `PATH`. On Windows it is a copy of the run's `docker.exe`, since Windows cannot start
  * an extensionless link; elsewhere a link.
  */
-export async function writeDockerOnlyFolder(): Promise<void> {
+export function writeDockerOnlyFolder(): void {
   const runPath = process.env.HARNESS_RUN_PATH ?? '';
   if (runPath === '') {
     throw new Error('the launch names no run PATH');
@@ -442,7 +507,7 @@ export async function writeDockerOnlyFolder(): Promise<void> {
     );
   } else {
     symlinkSync(
-      await realProgram('docker', runPath),
+      realProgram('docker', runPath),
       path.join(dockerOnlyFolder(), 'docker'),
     );
   }
@@ -488,7 +553,7 @@ function windowsProgram(program: string): string {
  * `docker`. On Windows the folder holds copies of the `.exe` files of the image's OpenSSH, because Remote - SSH looks
  * for `ssh.exe` and `scp.exe` there and Windows cannot start an extensionless link; elsewhere it holds links.
  */
-export async function writeSshOnlyFolder(): Promise<void> {
+export function writeSshOnlyFolder(): void {
   const folder = sshOnlyFolder();
   mkdirSync(folder, {recursive: true});
   for (const program of SSH_CLIENT_PROGRAMS) {
@@ -500,7 +565,12 @@ export async function writeSshOnlyFolder(): Promise<void> {
       }
       continue;
     }
-    const found = await realProgram(program).catch(() => '');
+    const found =
+      programOnPath(
+        program,
+        process.env.PATH ?? '',
+        variable('HARNESS_RUN_FOLDER'),
+      ) ?? '';
     if (found !== '' && !existsSync(path.join(folder, program))) {
       symlinkSync(found, path.join(folder, program));
     }
@@ -603,6 +673,8 @@ export async function sshEngine(
       '--name',
       name,
       ...runLabelArguments(),
+      // The download host's names, as the harness host has them: the CLI-source editor's archive and server templates name it.
+      ...downloadHostArguments(),
       '-e',
       'DOCKER_TLS_CERTDIR=',
       '-e',
@@ -615,7 +687,7 @@ export async function sshEngine(
       `ENGINE_PASSWORD_2=${options.password2 ?? 'engine-password-2'}`,
       ...(options.shared === undefined
         ? []
-        : ['-v', `${options.shared}:${options.shared}`]),
+        : ['-v', sharedBindOf(options.shared)]),
       '-p',
       `127.0.0.1:${options.hostPort === undefined ? '' : String(options.hostPort)}:22`,
       SSH_ENGINE_IMAGE,

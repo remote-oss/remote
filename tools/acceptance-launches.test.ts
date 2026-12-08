@@ -164,6 +164,8 @@ function labelsFromExplorer(): string[] {
     'wsl-linux',
     'wsl-linux-web',
     'wsl',
+    'wsl-absent',
+    'wsl-nodistro',
     'windows-host',
     'ssh-win-bundled',
     'mac-host',
@@ -211,17 +213,22 @@ const CONTAINERS_LAUNCHES = [
   'containers-no-proposals',
   'containers-trust',
   'containers-nodocker',
+  'containers-agent',
+  'containers-agent-none',
+  'containers-agent-dead',
   'containers-volume',
   'containers-first-clone',
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
+  'containers-single',
   'containers-ports',
   'containers-ports-ctx',
   'containers-features',
   'containers-shutdown',
   'containers-index-broken',
   'containers-index-down',
+  'containers-index-proxy',
   'containers-killed-23',
   'containers-killed-35',
   'containers-killed-43',
@@ -231,6 +238,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -501,6 +509,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-newclient',
         'ssh-newclient-pickers',
         'ssh-agents',
+        'connect-pickers',
         'ssh-askpass',
         'ssh-askpass-env',
         'ssh-askpass-space',
@@ -509,6 +518,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-downloaders',
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'no-proposals',
         'ssh-standdown',
         'cli-path',
@@ -635,6 +645,7 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-newclient', undefined, true, undefined],
         ['ssh-newclient-pickers', undefined, true, undefined],
         ['ssh-agents', undefined, true, undefined],
+        ['connect-pickers', undefined, true, undefined],
         ['ssh-askpass', undefined, true, undefined],
         ['ssh-askpass-env', undefined, true, undefined],
         ['ssh-askpass-space', undefined, true, undefined],
@@ -650,12 +661,20 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        [
+          'ssh-containers-exec',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
         ['cli-licence', undefined, true, undefined],
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-nodistro', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
         ['ssh-win-bundled', undefined, true, undefined],
         ['mac-host', undefined, true, undefined],
@@ -723,6 +742,19 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-agent-none',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         [
           'containers-volume',
           ['remote-oss.remote-containers'],
@@ -749,6 +781,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-explorer',
+          ['remote-oss.remote-containers', 'remote-oss.remote-explorer'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-single',
           ['remote-oss.remote-containers', 'remote-oss.remote-explorer'],
           true,
           undefined,
@@ -785,6 +823,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-index-down',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-index-proxy',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -838,6 +882,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-display',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -886,7 +936,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('containers-09, containers-12: the containers launches draw dialogs in the window and download the server from the run’s host; containers and containers-standdown have the other extension’s stand-in, only containers-no-proposals turns the proposed API off, containers-volume has neither, containers-explorer adds the explorer, and only containers-trust silences core’s startup trust prompt', () => {
+  it('containers-09, containers-12: the containers launches draw dialogs in the window and download the server from the run’s host; containers and containers-standdown have the other extension’s stand-in, only containers-no-proposals turns the proposed API off, containers-volume has neither, containers-explorer adds the explorer, and containers-trust, containers-nodocker, containers-volume-trust and containers-single silence core’s startup trust prompt', () => {
     const shared = {
       'window.title': '[${rootName}]',
       'window.dialogStyle': 'custom',
@@ -948,6 +998,21 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
+        ['containers-agent', 'containers-agent', shared, undefined, undefined],
+        [
+          'containers-agent-none',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
         [
           'containers-volume',
           'containers-volume',
@@ -980,6 +1045,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-explorer',
           'containers-explorer',
           shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-single',
+          'containers-single',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
           undefined,
         ],
@@ -1020,6 +1092,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-index-down',
+          'containers-index',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-index-proxy',
           'containers-index',
           shared,
           undefined,
@@ -1082,6 +1161,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', 'containers-git', shared, undefined, undefined],
+        [
+          'containers-display',
+          'containers-display',
+          shared,
+          undefined,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1128,7 +1214,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-121: the explorer-stand-in launch carries the code stand-in of Remote - SSH, names the mode file in the run, and draws core’s dialogs in the window; no other launch has a code stand-in', () => {
+  it('tooling-121: the explorer-stand-in launch carries the code stand-in of Remote - SSH, names the mode file in the run, and draws core’s dialogs in the window; containers-single is the only other launch with a code stand-in', () => {
     const launch = launchesOf(REPOSITORY_ROOT).find(
       each => each.label === 'explorer-stand-in',
     );
@@ -1147,7 +1233,7 @@ describe('the launches of the VSCodium run', () => {
         ['remote-oss.remote-ssh'],
         '<run>/stand-in-mode.json',
         'custom',
-        ['explorer-stand-in'],
+        ['explorer-stand-in', 'containers-single'],
       ],
     );
   });
@@ -1169,6 +1255,7 @@ describe('the launches of the VSCodium run', () => {
       [
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'containers-wsl',
         'containers-desktop',
         ...CONTAINERS_LAUNCHES,
@@ -1193,7 +1280,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker and containers-volume-trust are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust and containers-trust turn the prompt off', () => {
+  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single turn the prompt off', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' && launch.workspaceTrust !== undefined
@@ -1201,6 +1288,23 @@ describe('the launches of the VSCodium run', () => {
           : [],
       ),
       [
+        [
+          'wsl-absent',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'security.workspace.trust.startupPrompt': 'never',
+            'window.dialogStyle': 'custom',
+          },
+        ],
+        [
+          'wsl-nodistro',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
         [
           'explorer-trust',
           true,
@@ -1287,6 +1391,18 @@ describe('the launches of the VSCodium run', () => {
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
+        [
+          'containers-single',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
       ],
     );
   });
@@ -1351,6 +1467,99 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('card #4819 follow-up: a launch that installs Dev Containers runs its log at info, which its own settings can change, and no other launch names the level', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const installing = launches.filter(
+      launch =>
+        launch.kind === 'plain' &&
+        (launch.withExtensions ?? []).includes('remote-oss.remote-containers'),
+    );
+    const first = installing[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch with Dev Containers');
+    }
+    deepStrictEqual(
+      [
+        installing.filter(
+          launch =>
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info' &&
+            launch.settings?.['dev.containers.logLevel'] === undefined,
+        ).length,
+        launches
+          .filter(launch => !installing.includes(launch))
+          .filter(
+            launch =>
+              settingsOfLaunch(launch)['dev.containers.logLevel'] !== undefined,
+          ).length,
+        settingsOfLaunch({
+          ...first,
+          settings: {'dev.containers.logLevel': 'debug'},
+        })['dev.containers.logLevel'],
+      ],
+      [0, 0, 'debug'],
+    );
+  });
+
+  it('#4827: every launch whose suite has a file that reads the Dev Containers log runs that log at info, or names its own level, so no row that compares its lines sees debug lines it did not ask for', () => {
+    const readsLog = /containersLog(?:Since)?\(/u;
+    const suitesReading = readdirSync(
+      path.join(REPOSITORY_ROOT, 'tests', 'acceptance'),
+      {withFileTypes: true},
+    )
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .filter(suite =>
+        readdirSync(path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite))
+          .filter(file => file.endsWith('.test.ts'))
+          .some(file =>
+            readsLog.test(
+              readFileSync(
+                path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite, file),
+                'utf8',
+              ),
+            ),
+          ),
+      );
+    /** The launches of `table` that read the log and have neither the harness's info nor a level of their own. */
+    function unleveled(table: readonly Launch[]): string[] {
+      return table
+        .filter(
+          launch =>
+            suitesReading.includes(launch.suite) &&
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info' &&
+            launch.settings?.['dev.containers.logLevel'] === undefined,
+        )
+        .map(launch => launch.label);
+    }
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const inheriting = launches.find(
+      launch =>
+        suitesReading.includes(launch.suite) &&
+        launch.settings?.['dev.containers.logLevel'] === undefined,
+    );
+    if (inheriting === undefined) {
+      throw new Error('the table has no launch that reads the log');
+    }
+    const bare: Launch = {
+      kind: 'plain',
+      label: 'bare',
+      suite: inheriting.suite,
+    };
+    deepStrictEqual(
+      [
+        unleveled(launches),
+        unleveled([
+          {
+            ...inheriting,
+            settings: {'dev.containers.logLevel': 'debug'},
+          },
+        ]),
+        unleveled([bare]),
+      ],
+      [[], [], ['bare']],
+    );
+  });
+
   it('containers-101: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman while no other launch gets it', () => {
     const podman = launches.find(
       launch => launch.label === 'containers-podman',
@@ -1385,7 +1594,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, cli-path, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
+  it('tooling-51, connect-84, containers-101, tooling-168, #2355: socket-prime (a part of socket), the containers-podman launch, ssh-containers-exec, cli-path, wsl, the ports and install primers and the six genuine launches are named only, and only the genuine ones start VS Code', () => {
     deepStrictEqual(
       launches
         .filter(
@@ -1396,9 +1605,12 @@ describe('the launches of the VSCodium run', () => {
         .map(launch => launch.label),
       [
         'socket-prime',
+        'ssh-containers-exec',
         'cli-path',
         'cli-licence',
         'wsl',
+        'wsl-absent',
+        'wsl-nodistro',
         'windows-host',
         'ssh-win-bundled',
         'mac-host',
@@ -1556,12 +1768,15 @@ describe('the launches of the VSCodium run', () => {
     }
   });
 
-  it('#4217: only containers-ports-ctx drops a variable of the run’s environment from its editor, and it is DOCKER_HOST', () => {
+  it('#4217, #4796: only containers-ports-ctx drops DOCKER_HOST and only containers-agent-none drops SSH_AUTH_SOCK from the run’s environment of its editor', () => {
     deepStrictEqual(
       launchesOf(REPOSITORY_ROOT)
         .filter(launch => launch.withoutVariables !== undefined)
         .map(launch => [launch.label, launch.withoutVariables]),
-      [['containers-ports-ctx', ['DOCKER_HOST']]],
+      [
+        ['containers-agent-none', ['SSH_AUTH_SOCK']],
+        ['containers-ports-ctx', ['DOCKER_HOST']],
+      ],
     );
   });
 
@@ -1654,6 +1869,12 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#4603: ssh-core puts the recording browser of the run’s folder first on the editor’s PATH, so that a URL the product of a row opens is recorded there and never handed to a real browser on the runner', () => {
+    deepStrictEqual(launchLabelled(launches, 'ssh-core').environment, {
+      PATH: '<run>/browser-bin:<path>',
+    });
+  });
+
   it('#2940: every launch whose rows read the order of the palette’s list starts with the palette’s history switched off, so no earlier command leads the alphabetical list', () => {
     function history(launch: Launch): unknown {
       return settingsOfLaunch(launch)['workbench.commandPalette.history'];
@@ -1663,6 +1884,7 @@ describe('the launches of the VSCodium run', () => {
         [
           'ssh-core',
           'ssh-agents',
+          'connect-pickers',
           'terminal-login',
           'wsl-linux',
           'trust',
@@ -1678,7 +1900,7 @@ describe('the launches of the VSCodium run', () => {
           .filter(value => value !== 0),
         history(launchLabelled(launches, 'windows')),
       ],
-      [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [], undefined],
+      [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [], undefined],
     );
   });
 
@@ -1768,6 +1990,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-newclient',
         'ssh-newclient-pickers',
         'ssh-agents',
+        'connect-pickers',
         'ssh-askpass',
         'ssh-askpass-env',
         'ssh-askpass-space',
@@ -1778,6 +2001,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-downloaders',
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'ssh-standdown',
         'cli-path',
         'cli-licence',
@@ -2513,6 +2737,26 @@ describe('the environment of a run (card #3172)', () => {
 });
 
 describe('the run tokens (card coverage-11)', () => {
+  it('#3976: <pathsep> is a colon, and a semicolon on Windows, where a drive letter holds a colon', () => {
+    deepStrictEqual(
+      [
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          '/run',
+          '/bin',
+          'linux',
+        ),
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          'C:\\run',
+          'C:\\bin',
+          'win32',
+        ),
+      ],
+      ['/run/askpass-bin:/bin', 'C:\\run/askpass-bin;C:\\bin'],
+    );
+  });
+
   it('coverage-11: <run> and <path> are replaced at any depth', () => {
     deepStrictEqual(
       withRunTokens(
@@ -2529,6 +2773,26 @@ describe('the run tokens (card coverage-11)', () => {
         second: ['/bin', 3, {third: '/run:/bin'}],
         fourth: true,
       },
+    );
+  });
+
+  it('#4590: the ssh-engine launches name <pathsep> before <path>, and a colon written before <path> is left as it is', () => {
+    const environment = {
+      PATH: '<run>/ssh-engine-bin<pathsep><path>',
+      other: '<run>/xdg-bin:<path>',
+    };
+    deepStrictEqual(
+      [
+        withRunTokens(environment, 'C:\\run', 'C:\\Windows', 'win32'),
+        withRunTokens(environment, '/run', '/bin', 'linux', NO_DOCKER),
+      ],
+      [
+        {
+          PATH: 'C:\\run/ssh-engine-bin;C:\\Windows',
+          other: 'C:\\run/xdg-bin:C:\\Windows',
+        },
+        {PATH: '/run/ssh-engine-bin:/bin', other: '/run/xdg-bin:/bin'},
+      ],
     );
   });
 
@@ -2895,9 +3159,13 @@ describe('the platform cases (card coverage-12)', () => {
             VSCODE_CLI: '1',
           },
         ],
+        ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         [
           'containers-volume',
-          {REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github'},
+          {
+            REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+            REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+          },
         ],
         [
           'containers-config',
@@ -2930,6 +3198,14 @@ describe('the platform cases (card coverage-12)', () => {
             HARNESS_INDEX_CASE: 'down',
           },
         ],
+        [
+          'containers-index-proxy',
+          {
+            REMOTE_OSS_TEMPLATE_INDEX:
+              'http://catalogue.invalid/templates/devcontainer-index.json',
+            HARNESS_INDEX_CASE: 'proxy',
+          },
+        ],
         ['containers-killed-23', {HARNESS_KILLED_CASE: '23'}],
         ['containers-killed-35', {HARNESS_KILLED_CASE: '35'}],
         ['containers-killed-43', {HARNESS_KILLED_CASE: '43'}],
@@ -2955,14 +3231,16 @@ describe('the platform cases (card coverage-12)', () => {
           {
             HOME: '<run>/git-home',
             XDG_CONFIG_HOME: '<run>/git-home/.config',
+            GIT_SSL_CAINFO: '<run>/git-ca.pem',
             DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
+        ['containers-display', {WAYLAND_DISPLAY: '<run>/wayland-c184.sock'}],
         [
           'containers-ssh-engine',
           {
             DOCKER_CONFIG: '<run>/docker-config',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [
@@ -2970,7 +3248,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             DOCKER_HOST: 'ssh://engine@127.0.0.1:23722',
-            PATH: '<run>/ssh-engine-bin:<path>',
+            PATH: '<run>/ssh-engine-bin<pathsep><path>',
           },
         ],
         [
@@ -3032,6 +3310,7 @@ describe('the platform cases (card coverage-12)', () => {
       [
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'containers-a',
         'containers-b',
         'containers-trust',
@@ -3051,12 +3330,14 @@ describe('the platform cases (card coverage-12)', () => {
       [
         'ssh-containers',
         'ssh-containers-engine',
+        'ssh-containers-exec',
         'containers-a',
         'containers-b',
         'containers-trust',
         'containers-features',
         'containers-index-broken',
         'containers-index-down',
+        'containers-index-proxy',
       ],
     );
   });

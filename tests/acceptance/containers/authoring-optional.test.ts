@@ -14,10 +14,12 @@ import {activations} from '../windows/folder-windows.ts';
 import {backLabel} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
+  closeNotificationCentre,
   dialogOf,
   focusForPalette,
   editorTabs,
   notificationCentre,
+  openNotificationCentre,
   pageText,
   pressEscape,
   pressQuickPickBack,
@@ -101,6 +103,10 @@ async function writtenFiles(window: string, folder: string): Promise<string[]> {
   return filesIn(folder);
 }
 
+/** The accessible label of the Lab Plain row: its name, its owner and its description. */
+const LAB_PLAIN_LABEL =
+  "Lab Plain, remote-oss-run, The acceptance run's own Feature with no options.";
+
 describe('Optional Files/Directories in the wizard (card containers-90)', function () {
   this.timeout(600_000);
 
@@ -175,9 +181,13 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       const before = activations(window);
       await pressQuickPickOk(window);
       const files = await writtenFiles(window, folder);
+      const opened = await openNotificationCentre(window);
       const notices = (await toastFacts(window)).filter(each =>
         each.message.startsWith(NOTICE_START),
       );
+      if (opened) {
+        await closeNotificationCentre(window);
+      }
       deepStrictEqual(
         [
           files,
@@ -290,6 +300,8 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
           await pressQuickPickBackKey(window);
         }
         await screenWith(window, FEATURES_PLACEHOLDER);
+        await typeInQuickPick(window, 'Lab Plain');
+        await new Promise(resolve => setTimeout(resolve, 700));
         seen.push((await quickPickChecks(window)).filter(each => each.checked));
         await pressQuickPickTitleButton(window, 'Finish');
         await screenWith(window, OPTIONAL_PLACEHOLDER);
@@ -301,9 +313,9 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
         [seen, filesIn(folder), (await dockerObjects()) === before],
         [
           [
-            [{label: 'Lab Plain, remote-oss-run', checked: true}],
+            [{label: LAB_PLAIN_LABEL, checked: true}],
             '0 Selected',
-            [{label: 'Lab Plain, remote-oss-run', checked: true}],
+            [{label: LAB_PLAIN_LABEL, checked: true}],
             '0 Selected',
           ],
           [],
@@ -324,6 +336,8 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       await toggleQuickPickRow(window, 'delta.txt');
       await pressQuickPickBack(window);
       await screenWith(window, FEATURES_PLACEHOLDER);
+      await typeInQuickPick(window, 'Lab Plain');
+      await new Promise(resolve => setTimeout(resolve, 700));
       const checks = (await quickPickChecks(window)).filter(
         each => each.checked,
       );
@@ -332,12 +346,7 @@ describe('Optional Files/Directories in the wizard (card containers-90)', functi
       const counter = (await quickPickChrome(window)).counter;
       deepStrictEqual(
         [checks, counter, filesIn(folder), (await dockerObjects()) === before],
-        [
-          [{label: 'Lab Plain, remote-oss-run', checked: true}],
-          '0 Selected',
-          [],
-          true,
-        ],
+        [[{label: LAB_PLAIN_LABEL, checked: true}], '0 Selected', [], true],
       );
     });
   });

@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   closeMillisecondsFor,
+  leakedSettingKeys,
   stillOpenAfter,
   windowsLeftBy,
 } from '../tests/acceptance/windows/row-windows.ts';
@@ -59,6 +60,54 @@ describe('the windows a failed row left (card #3534)', () => {
     deepStrictEqual(
       [0, 1, 3, 4].map(count => closeMillisecondsFor(count)),
       [30_000, 150_000, 390_000, 510_000],
+    );
+  });
+});
+
+describe('the user settings a failed row left (card #4508)', () => {
+  const STAND_IN = JSON.stringify({
+    'dev.containers.dockerPath': 'tools/dk',
+    'window.dialogStyle': 'custom',
+  });
+  const PLAIN = JSON.stringify({'window.dialogStyle': 'custom'});
+
+  it('#4508: a key the row set and left is leaked, and the keys it did not touch are not', () => {
+    deepStrictEqual(leakedSettingKeys(PLAIN, STAND_IN), [
+      'dev.containers.dockerPath',
+    ]);
+  });
+
+  it('#4508: a key the row removed, and a key it changed, are leaked, and a file the row made or removed leaks its keys', () => {
+    deepStrictEqual(
+      [
+        leakedSettingKeys(STAND_IN, PLAIN),
+        leakedSettingKeys(
+          PLAIN,
+          JSON.stringify({'window.dialogStyle': 'native'}),
+        ),
+        leakedSettingKeys(undefined, PLAIN),
+        leakedSettingKeys(PLAIN, undefined),
+      ],
+      [
+        ['dev.containers.dockerPath'],
+        ['window.dialogStyle'],
+        ['window.dialogStyle'],
+        ['window.dialogStyle'],
+      ],
+    );
+  });
+
+  it('#4508: a file that is the same, or the same keys written in another order, leaks nothing', () => {
+    deepStrictEqual(
+      [
+        leakedSettingKeys(STAND_IN, STAND_IN),
+        leakedSettingKeys(undefined, undefined),
+        leakedSettingKeys(
+          JSON.stringify({alpha: 1, beta: [2]}),
+          JSON.stringify({beta: [2], alpha: 1}),
+        ),
+      ],
+      [[], [], []],
     );
   });
 });

@@ -1,22 +1,29 @@
 import {deepStrictEqual} from 'node:assert';
 import {spawn, spawnSync} from 'node:child_process';
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildSync} from 'esbuild';
+import {movedCwdOf} from '../../src/cli/spawn-cwd.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 
 /** A folder that holds the bundled preload, and the fake `node-pty` copies the rows ask for; removed after. */
 interface Scene {
   folder: string;
   preload: string;
-  /** Writes a fake `node-pty` under `parent`, whose `spawn()` gives `answer`, and gives `parent`. */
-  fakePty(parent: string, answer?: string): string;
+  /**
+   * Writes a fake `node-pty` under `parent`, whose `spawn()` gives `answer` (or the value of the JavaScript `source`),
+   * and gives `parent`.
+   */
+  fakePty(parent: string, answer?: string, source?: string): string;
 }
 
 /** Bundles the preload into `folder` and gives its path. */
@@ -49,12 +56,12 @@ function withScene(test: (scene: Scene) => void): void {
     test({
       folder,
       preload,
-      fakePty: (parent, answer = 'fake') => {
+      fakePty: (parent, answer = 'fake', source) => {
         const modulePath = path.join(folder, parent, 'node-pty');
         mkdirSync(modulePath, {recursive: true});
         writeFileSync(
           path.join(modulePath, 'index.js'),
-          `module.exports = {spawn: () => ${JSON.stringify(answer)}};`,
+          `module.exports = {spawn: () => ${source ?? JSON.stringify(answer)}};`,
         );
         writeFileSync(
           path.join(modulePath, 'package.json'),
@@ -68,12 +75,30 @@ function withScene(test: (scene: Scene) => void): void {
   }
 }
 
+/** A dotted folder, a temporary folder and a module that makes a process read as Windows, all in `scene`. */
+function windowsScene(scene: Scene): {
+  dotted: string;
+  temporary: string;
+  platform: string;
+} {
+  const dotted = path.join(scene.folder, 'f412end.');
+  mkdirSync(dotted);
+  const temporary = path.join(scene.folder, 'temporary');
+  mkdirSync(temporary);
+  const platform = path.join(scene.folder, 'platform.js');
+  writeFileSync(
+    platform,
+    "Object.defineProperty(process, 'platform', {value: 'win32'});",
+  );
+  return {dotted, temporary, platform};
+}
+
 /** Runs `script` under the preload with `environment` (NODE_PATH removed unless given), and gives its output. */
 function underPreload(
   scene: Scene,
   script: string,
   environment: Record<string, string>,
-): {stdout: string; marker: unknown; status: number | null} {
+): {stdout: string; marker: unknown; status: number | null; stderr: string} {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => name !== 'NODE_PATH'),
   );
@@ -90,6 +115,7 @@ function underPreload(
     stdout: finished.stdout.trim(),
     marker: JSON.parse(firstLine),
     status: finished.status,
+    stderr: finished.stderr,
   };
 }
 
@@ -181,6 +207,80 @@ describe('the CLI preload (card containers-04)', () => {
     });
   });
 
+  it('#4617: on Windows a spawn whose working directory ends in a dot runs from the temporary folder, and the preload says so once', () => {
+    withScene(scene => {
+      const {dotted, temporary, platform} = windowsScene(scene);
+      const script = `const {spawn} = require('node:child_process');
+let seen = '';
+let closed = 0;
+for (let count = 0; count < 2; count += 1) {
+  const child = spawn(process.execPath, ['-e', 'process.stdout.write(process.cwd())'], {cwd: ${JSON.stringify(dotted)}});
+  child.stdout.on('data', data => { seen += data + ';'; });
+  child.on('close', () => { closed += 1; if (closed === 2) { console.log(seen); } });
+}`;
+      const finished = spawnSync(
+        process.execPath,
+        ['--require', platform, '--require', scene.preload, '-e', script],
+        {encoding: 'utf8', env: {...process.env, TEMP: temporary}},
+      );
+      const moved = finished.stderr
+        .split('\n')
+        .map(line => movedCwdOf(line))
+        .filter(line => line !== undefined);
+      deepStrictEqual(
+        [finished.stdout.trim(), moved],
+        [
+          `${realpathSync(temporary)};${realpathSync(temporary)};`,
+          [{folder: dotted, temporary}],
+        ],
+      );
+    });
+  });
+
+  it('#4651: on Windows a git spawn in a dotted folder runs from the temporary folder with the ceiling added to the environment it was given', () => {
+    withScene(scene => {
+      const {dotted, temporary, platform} = windowsScene(scene);
+      // A program that every host starts and the preload takes for git by its name: a copy of the Node executable.
+      const gitProgram = path.join(
+        scene.folder,
+        process.platform === 'win32' ? 'git.exe' : 'git',
+      );
+      copyFileSync(process.execPath, gitProgram);
+      const printed =
+        'console.log(process.env.GIT_CEILING_DIRECTORIES + "|" + process.env.KEPT + "|" + process.cwd())';
+      const script = `const child = require('node:child_process').spawn(${JSON.stringify(gitProgram)}, ['-e', ${JSON.stringify(printed)}], {cwd: ${JSON.stringify(dotted)}, env: {KEPT: 'kept'}});
+child.stdout.on('data', data => process.stdout.write(data));`;
+      const finished = spawnSync(
+        process.execPath,
+        ['--require', platform, '--require', scene.preload, '-e', script],
+        {encoding: 'utf8', env: {...process.env, TEMP: temporary}},
+      );
+      deepStrictEqual(
+        finished.stdout.trim(),
+        `${path.win32.dirname(temporary)}|kept|${realpathSync(temporary)}`,
+      );
+    });
+  });
+
+  describePosixClientPaths('a working directory that is removed', () => {
+    it('#4617: off Windows a spawn is passed on without reading the working directory, which a removed folder makes throw', () => {
+      withScene(scene => {
+        const removed = path.join(scene.folder, 'removed');
+        mkdirSync(removed);
+        const script = `process.chdir(${JSON.stringify(removed)});
+  require('node:fs').rmdirSync(${JSON.stringify(removed)});
+  const child = require('node:child_process').spawn(process.execPath, ['-e', '']);
+  child.on('close', code => console.log('closed ' + code));`;
+        const finished = spawnSync(
+          process.execPath,
+          ['--require', scene.preload, '-e', script],
+          {encoding: 'utf8'},
+        );
+        deepStrictEqual(finished.stdout.trim(), 'closed 0');
+      });
+    });
+  });
+
   it('ADR-0011: with the editor folder present, the CLI process resolves node-pty, and the marker says loaded from editor', function () {
     if (!PTY_PLATFORMS.includes(process.platform)) {
       this.skip();
@@ -195,6 +295,36 @@ describe('the CLI preload (card containers-04)', () => {
       deepStrictEqual(
         [outcome.stdout, outcome.marker],
         ['fake', LOADED_FROM_EDITOR],
+      );
+    });
+  });
+
+  it('F-0415 AC-31 (c31): a terminal of the loaded node-pty that exits 0 with SIGHUP reaches its listener as exit 0 with signal 0, and the preload writes the ptyHangup marker for it', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const editor = scene.fakePty(
+        'editor/node_modules.asar',
+        undefined,
+        '({onExit: listener => { listener({exitCode: 0, signal: 1}); }})',
+      );
+      const outcome = underPreload(
+        scene,
+        'require("node-pty").spawn("/bin/sh", ["-c", "touch x"]).onExit(event => console.log(JSON.stringify(event)))',
+        {REMOTE_OSS_EDITOR_MODULES: editor},
+      );
+      deepStrictEqual(
+        [outcome.stdout, outcome.stderr.split('\n').slice(1, 2)],
+        [
+          JSON.stringify({exitCode: 0, signal: 0}),
+          [
+            JSON.stringify({
+              marker: 'remote-oss-cli-preload',
+              ptyHangup: {command: '/bin/sh -c touch x'},
+            }),
+          ],
+        ],
       );
     });
   });
@@ -246,6 +376,48 @@ describe('the CLI preload (card containers-04)', () => {
           },
         ],
       );
+    });
+  });
+
+  it('card #4814: with a cache folder named the CLI process compiles into it, and neither it nor a child of the CLI sees REMOTE_OSS_COMPILE_CACHE or NODE_COMPILE_CACHE, nor a NODE_OPTIONS the host did not give', () => {
+    withScene(scene => {
+      const cache = path.join(scene.folder, 'compile-cache');
+      const seen = underPreload(
+        scene,
+        "const {env} = process; console.log(JSON.stringify({dir: require('node:module').getCompileCacheDir(), cacheNames: ['REMOTE_OSS_COMPILE_CACHE', 'NODE_COMPILE_CACHE'].filter(name => name in env), options: env.NODE_OPTIONS ?? null}))",
+        {REMOTE_OSS_COMPILE_CACHE: cache},
+      );
+      const reading = JSON.parse(seen.stdout) as {
+        dir: string;
+        cacheNames: string[];
+        options: string | null;
+      };
+      deepStrictEqual(
+        [path.dirname(reading.dir), reading.cacheNames, reading.options],
+        [cache, [], process.env.NODE_OPTIONS ?? null],
+      );
+    });
+  });
+
+  it('card #4814: an empty cache folder name is no folder: the CLI process has no compile cache', () => {
+    withScene(scene => {
+      const seen = underPreload(
+        scene,
+        "console.log(String(require('node:module').getCompileCacheDir()))",
+        {REMOTE_OSS_COMPILE_CACHE: ''},
+      );
+      deepStrictEqual(seen.stdout, 'undefined');
+    });
+  });
+
+  it('card #4814: without a cache folder the CLI process has no compile cache', () => {
+    withScene(scene => {
+      const seen = underPreload(
+        scene,
+        "console.log(String(require('node:module').getCompileCacheDir()))",
+        {},
+      );
+      deepStrictEqual(seen.stdout, 'undefined');
     });
   });
 

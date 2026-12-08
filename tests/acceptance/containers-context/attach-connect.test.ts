@@ -3,8 +3,7 @@ import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   docker,
-  listingOnly,
-  pickedContainer,
+  pickedContainerAmong,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -43,7 +42,7 @@ describe('Attached connect (card containers-163, #2030)', function () {
     await setUserSetting('dev.containers.dockerPath', undefined);
   });
 
-  it('F-0601 AC-6, AC-9, AC-15, F-0417 AC-14 (c163-connect): a picked container opens a window that connects as an attached container, its attach file’s blocking and background commands run in it, and closing the window leaves the container running', async () => {
+  it('F-0601 AC-6, AC-9, AC-15 (c163-connect): a picked container opens a window that connects as an attached container, its attach file’s blocking and background commands run in it, and closing the window leaves the container running', async () => {
     await started(NAME, 'connect');
     mkdirSync(path.dirname(attachFile()), {recursive: true});
     writeFileSync(
@@ -52,10 +51,6 @@ describe('Attached connect (card containers-163, #2030)', function () {
         waitFor: 'postAttachCommand',
         postAttachCommand: `echo run >> ${MARKS}`,
       }),
-    );
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'connect'),
     );
     const before = windowNames();
     const untouched = await docker(
@@ -66,7 +61,7 @@ describe('Attached connect (card containers-163, #2030)', function () {
     );
     let added: string[] = [];
     try {
-      await pickedContainer(`/${NAME}`);
+      await pickedContainerAmong(`/${NAME}`);
       await waitFor(
         'a new window',
         () => Promise.resolve(windowNames().length > before.length),

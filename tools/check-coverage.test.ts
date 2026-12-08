@@ -31,6 +31,27 @@ const BOTH = [SLICE_ONE_SCOPE, CONTAINERS_RELEASE_ONE_SCOPE];
 /** Where the containers file lies. */
 const CONTAINERS_FILE = CONTAINERS_RELEASE_ONE_SCOPE.file;
 
+/** The files the rows are written in, as a report names them: relative to the root, in the platform's form. */
+const ACCEPTANCE_ROW_FILE = path.join(
+  'tests',
+  'acceptance',
+  'server',
+  'x.test.ts',
+);
+const UNIT_ROW_FILE = path.join(
+  'packages',
+  'remote-x',
+  'test',
+  'unit',
+  'x.test.ts',
+);
+const FAILURE_CASES_FILE = path.join(
+  'tests',
+  'acceptance',
+  'suite-failure',
+  'cases.json',
+);
+
 /** The problems or the notes of a report, or the way it failed. */
 function reportMember(
   report: CoverageReport,
@@ -310,7 +331,7 @@ describe('check-coverage', () => {
       acceptanceTest('F-2601 AC-99: x');
       tagged('F-2601.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        `tests/acceptance/server/x.test.ts: row "F-2601 AC-99: x" cites F-2601.AC-99, which ${COVERAGE_FILE} doesn't have`,
+        `${ACCEPTANCE_ROW_FILE}: row "F-2601 AC-99: x" cites F-2601.AC-99, which ${COVERAGE_FILE} doesn't have`,
       ]);
     });
 
@@ -369,7 +390,7 @@ describe('check-coverage', () => {
       );
       tagged('F-2409.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        'tests/acceptance/server/x.test.ts: row "F-2409.AC-${" names F-2409 without an AC',
+        `${ACCEPTANCE_ROW_FILE}: row "F-2409.AC-\${" names F-2409 without an AC`,
       ]);
     });
 
@@ -435,7 +456,7 @@ describe('check-coverage', () => {
       acceptanceTest('F-2409: picks a free port');
       tagged('F-2601.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        'tests/acceptance/server/x.test.ts: row "F-2409: picks a free port" names F-2409 without an AC',
+        `${ACCEPTANCE_ROW_FILE}: row "F-2409: picks a free port" names F-2409 without an AC`,
       ]);
     });
 
@@ -457,7 +478,7 @@ describe('check-coverage', () => {
       });
       tagged('F-2601.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        'tests/acceptance/suite-failure/cases.json: row "F-2601" names F-2601 without an AC',
+        `${FAILURE_CASES_FILE}: row "F-2601" names F-2601 without an AC`,
       ]);
     });
 
@@ -655,7 +676,7 @@ describe('check-coverage', () => {
       acceptanceTest('F-2601 AC-1 (first): x', 'F-2601 AC-1 (only-image): y');
       tagged('F-2601.AC-1\topen\t(first)');
       deepStrictEqual(problems(), [
-        'tests/acceptance/server/x.test.ts: row "F-2601 AC-1 (only-image): y" cites F-2601.AC-1, which is open, with a case label that marks a part: end it in -half or -part',
+        `${ACCEPTANCE_ROW_FILE}: row "F-2601 AC-1 (only-image): y" cites F-2601.AC-1, which is open, with a case label that marks a part: end it in -half or -part`,
       ]);
     });
 
@@ -677,7 +698,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\topen\t(first)', 'F-2601.AC-2\ttodo\t');
       deepStrictEqual(tableOf(workspace.root, SLICE_ONLY), [
         `${COVERAGE_FILE}:`,
-        'F-2601.AC-1\tacceptance\ttests/acceptance/server/x.test.ts: F-2601 AC-1 (first): x',
+        `F-2601.AC-1\tacceptance\t${ACCEPTANCE_ROW_FILE}: F-2601 AC-1 (first): x`,
         'F-2601.AC-2\ttodo',
       ]);
     });
@@ -769,7 +790,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\ttodo\t');
       containersTagged('F-0101.AC-1\ttodo\t');
       deepStrictEqual(bothProblems(), [
-        `packages/remote-x/test/unit/x.test.ts: row "F-0101 AC-99: x" cites F-0101.AC-99, which ${CONTAINERS_FILE} doesn't have`,
+        `${UNIT_ROW_FILE}: row "F-0101 AC-99: x" cites F-0101.AC-99, which ${CONTAINERS_FILE} doesn't have`,
       ]);
     });
 
@@ -778,7 +799,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\ttodo\t');
       containersTagged('F-0101.AC-1\ttodo\t');
       deepStrictEqual(bothProblems(), [
-        'tests/acceptance/server/x.test.ts: row "F-0101: x" names F-0101 without an AC',
+        `${ACCEPTANCE_ROW_FILE}: row "F-0101: x" names F-0101 without an AC`,
       ]);
     });
 
@@ -846,7 +867,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\ttodo\t');
       explorerTagged('F-5101.AC-2\ttodo\t');
       deepStrictEqual(explorerProblems(), [
-        `tests/acceptance/server/x.test.ts: row "F-5101 AC-1: x" cites F-5101.AC-1, which ${EXPLORER_FILE} doesn't have`,
+        `${ACCEPTANCE_ROW_FILE}: row "F-5101 AC-1: x" cites F-5101.AC-1, which ${EXPLORER_FILE} doesn't have`,
       ]);
     });
 

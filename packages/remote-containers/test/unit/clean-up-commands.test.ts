@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {cleanUpCommandsOf} from '../../src/explorer/clean-up-commands.ts';
+import type {FirstCheckResult} from '../../src/engine/preflight.ts';
 import type {
   EngineHost,
   EngineRunOutcome,
@@ -57,6 +58,8 @@ function scene(
   overrides: Record<string, EngineRunOutcome> = {},
   dismissed = false,
   picks: (keys: readonly number[]) => readonly number[] = keys => [...keys],
+  platform = 'linux',
+  checked: FirstCheckResult = 'proceed',
 ): {
   world: World;
   events: string[];
@@ -87,7 +90,12 @@ function scene(
   const events: string[] = [];
   const commands = cleanUpCommandsOf({
     engine: () => hostWorld(world),
+    setTimer: () => () => undefined,
     program: () => 'docker',
+    check: cancellation => {
+      events.push(`check ${String(cancellation.aborted)}`);
+      return Promise.resolve(checked);
+    },
     pickMany: (placeholder, items) => {
       events.push(
         `pick ${placeholder}: ${items.map(item => item.label).join(',')}`,
@@ -107,6 +115,8 @@ function scene(
     },
     translate: template => template,
     cancellation: new AbortController().signal,
+    platform,
+    environment: {Path: 'C:\\Docker\\bin;C:\\Windows'},
   });
   return {world, events, commands};
 }
@@ -119,6 +129,7 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
       [events, world.commands.filter(command => command.startsWith('rm'))],
       [
         [
+          'check false',
           'pick Select stopped dev containers to delete: proj',
           'refresh',
           'pick Select unused dev volumes to delete: v1',
@@ -133,7 +144,10 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
     await commands.volumes();
     deepStrictEqual(
       [events, world.commands.at(-1)],
-      [['pick Select unused dev volumes to delete: v1'], 'volume rm v1'],
+      [
+        ['check false', 'pick Select unused dev volumes to delete: v1'],
+        'volume rm v1',
+      ],
     );
   });
 
@@ -145,6 +159,7 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
     });
     await commands.volumes();
     deepStrictEqual(events, [
+      'check false',
       'done There are no unused dev volumes to delete.',
     ]);
   });
@@ -166,8 +181,26 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
     }
     deepStrictEqual(messages, [
       'Command failed: docker rm c1',
-      'spawn docker ENOENT',
+      'A system error occurred (spawn docker ENOENT)',
     ]);
+  });
+
+  it('F-0905 AC-28: on Windows a docker that cannot start because the PATH lacks it rejects with the sentence that names the PATH', async () => {
+    const {commands} = scene(
+      {'ps -a -q --no-trunc': {kind: 'failed', detail: 'spawn docker ENOENT'}},
+      false,
+      keys => [...keys],
+      'win32',
+    );
+    const message = await commands.devContainers().then(
+      () => 'resolved',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      message,
+      "Exectuable 'docker' not found on PATH 'C:\\Docker\\bin;C:\\Windows'.",
+    );
   });
 
   it('F-0905 7.E2: Clean Up Dev Volumes logs an engine that cannot be asked and shows nothing', async () => {
@@ -176,7 +209,8 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
     });
     await commands.volumes();
     deepStrictEqual(events, [
-      'log the unused volumes could not be listed: spawn docker ENOENT',
+      'check false',
+      'log the unused volumes could not be listed: A system error occurred (spawn docker ENOENT)',
     ]);
   });
 
@@ -189,6 +223,7 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
       [events, world.commands],
       [
         [
+          'check false',
           'pick Select stopped dev containers to delete: proj',
           'pick Select unused dev volumes to delete: v1',
         ],
@@ -211,6 +246,7 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
     });
     await commands.devContainers();
     deepStrictEqual(events, [
+      'check false',
       'done There are no stopped dev containers or unused dev volumes to delete.',
     ]);
   });
@@ -225,7 +261,10 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
           command => command.startsWith('rm') || command.startsWith('volume'),
         ),
       ],
-      [['pick Select stopped dev containers to delete: proj'], false],
+      [
+        ['check false', 'pick Select stopped dev containers to delete: proj'],
+        false,
+      ],
     );
   });
 
@@ -247,5 +286,21 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
       'Command failed: docker inspect --type container c1',
       'Command failed: docker volume inspect -- v1',
     ]);
+  });
+
+  it('F-0201 AC-23: the commands run the host’s check with the host’s cancellation, and a stopped check runs no Docker command', async () => {
+    const {world, events, commands} = scene(
+      {},
+      false,
+      undefined,
+      'linux',
+      'stopped',
+    );
+    await commands.devContainers();
+    await commands.volumes();
+    deepStrictEqual(
+      [events, world.commands],
+      [['check false', 'check false'], []],
+    );
   });
 });

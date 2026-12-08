@@ -38,7 +38,7 @@ the rulings stays here.
   - F-0101 AC-20 has the offer wait for the Docker CLI's answer (observed after 12.3 to 12.6 s with a CLI that waits
     12 s), while commands from the palette work meanwhile. Ours decides from the folder's files alone, so the offer shows
     within a second whatever `dev.containers.dockerPath` names, a slow CLI, a missing path or a daemon that is not
-    there, and shows no Docker error at startup (athena on #1808). Rows: `ruling-1808-no-docker-wait`.
+    there, and shows no Docker error at startup (athena on #1808). Rows: `ruling-1808-no-docker-wait-part`.
 
 - **Reopen in Container checks Docker and reads the configuration before the window reloads.** When that takes longer
   than half a second, a "Reading Dev Container Configuration" notification shows meanwhile, with Cancel.
@@ -95,9 +95,10 @@ the rulings stays here.
 - **"Learn More" in the dialog that says the container doesn't meet the server's requirements opens our own
   requirements page, and "Open Documentation" opens our own documentation page.**
   - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
-    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
+    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. F-0503 AC-15
+    has the same "Learn More" open that FAQ, and its row proves the same pick and status. Ours opens
     the requirements section of our README and our documentation instead (athena on #892, rulings 2 and 3; R-31, ADR-0008).
-    Rows: `c163-requirements-learn-more`.
+    Rows: `c163-requirements-learn-more` (AC-48), `s15-learn` (AC-15).
 
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file

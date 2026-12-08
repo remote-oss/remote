@@ -800,7 +800,7 @@ describeHostScriptRuns('the lifecycle over a real shell', () => {
     });
   });
 
-  it('F-2413 6.4 step 3, POST-4: cleanup removes nothing when the current install is the oldest of six', async () => {
+  it('F-2413 AC-30, 6.4 step 3, POST-4: cleanup keeps the current install when it is the oldest of six, deletes the oldest old one and leaves five', async () => {
     runScript(host, single('install'), parametersFor());
     for (let index = 1; index <= 5; index += 1) {
       makeInstall(oldCommit(index), index);
@@ -809,7 +809,7 @@ describeHostScriptRuns('the lifecycle over a real shell', () => {
     const when = new Date(Date.now() - 30 * 86_400_000);
     utimesSync(current, when, when);
     await maintained(cleanup);
-    deepStrictEqual(left().installs, ['01', '02', '03', '04', '05', 'ab']);
+    deepStrictEqual(left().installs, ['01', '02', '03', '04', 'ab']);
   });
 
   it('F-2413 6.4 step 4: cleanup removes an install that has no log file', async () => {

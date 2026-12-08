@@ -28,6 +28,7 @@ import {endingChannel} from './ending-channel.fixture.ts';
 import {
   addToolTo,
   CONTAINER_VARIABLES,
+  restoreVariables,
   setVariable,
 } from './container-tools.fixture.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
@@ -91,9 +92,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
     });
 
     afterEach(() => {
-      for (const name of CONTAINER_VARIABLES) {
-        setVariable(name, saved.get(name));
-      }
+      restoreVariables(saved);
       rmSync(folder, {recursive: true, force: true});
     });
 
@@ -343,6 +342,43 @@ describe('the Git configuration copy into the container (card containers-181, F-
           textOf('.gitconfig') !== undefined,
         ],
         [[], false, true],
+      );
+    });
+
+    it('F-1001 AC-41 (c181-copy-part): an allow-list file whose folder cannot be made is skipped with a line that names the folder, and one whose target is already there is skipped with none', async () => {
+      const outside = path.join(folder, 'other');
+      chmodSync(folder, 0o555);
+      const host = hostOf(
+        {main: read(RICH), xdgFile: {kind: 'absent'}},
+        {path: '/host/other/allowed_signers', text: 'key one\n'},
+      );
+      try {
+        await copy(host);
+      } finally {
+        chmodSync(folder, 0o755);
+      }
+      function notices(): string[] {
+        return sink.lines
+          .filter(line => line.message.includes('allow-list file'))
+          .map(line => `${line.level} ${line.message}`);
+      }
+      const unwritable = [notices(), existsSync(outside)];
+      sink.lines.length = 0;
+      mkdirSync(outside);
+      writeFileSync(path.join(outside, 'allowed_signers'), 'edited\n');
+      rmSync(path.join(remote, '.gitconfig'));
+      await copy(host);
+      deepStrictEqual(
+        [unwritable, notices()],
+        [
+          [
+            [
+              `info the allow-list file was not copied: ${outside} is not writable`,
+            ],
+            false,
+          ],
+          [],
+        ],
       );
     });
 

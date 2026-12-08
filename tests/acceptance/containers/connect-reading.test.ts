@@ -17,6 +17,7 @@ import {
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {pullsSince} from './resolve-support.ts';
 import {
   answerFolderDialog,
   answerToast,
@@ -90,24 +91,6 @@ async function stateOf(
   ]);
   const [fullId = '', status = '', startedAt = ''] = stdout.trim().split('|');
   return {id: fullId, status, startedAt};
-}
-
-/** The image pulls `docker events` recorded after `since`, as their actor ids. */
-async function pullsSince(since: number): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'events',
-    '--since',
-    String(since),
-    '--until',
-    String(Math.floor(Date.now() / 1000) + 1),
-    '--filter',
-    'type=image',
-    '--filter',
-    'event=pull',
-    '--format',
-    '{{.Actor.ID}}',
-  ]);
-  return stdout;
 }
 
 const CONNECTING = 'Connecting to Dev Container (show log)';
@@ -339,6 +322,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await reopenInContainer(name);
       const surfaces = (await sampler.stop()).flat();
       const lines = containersLogSince(mark);
+      console.log(
+        `acceptance: c68-pull: ${lines.find(line => /^Reading configuration: \d+ ms$/.test(line)) ?? 'no read time in the log'}`,
+      );
       const step = lines.indexOf('Starting container');
       const started = lines.indexOf('Container started');
       const pull = lines.findIndex(line => line.includes('Pulling from'));
@@ -383,7 +369,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     }
   });
 
-  it('F-0408 AC-21 (c68-entry-points): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
+  it('F-0408 AC-21 (c68-entry-points-part): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
     const seen: Record<string, unknown> = {};
     const first = devContainerFolder('c68-entry-a', {name: 'Entry A'});
     const second = devContainerFolder('c68-entry-b', {name: 'Entry B'});

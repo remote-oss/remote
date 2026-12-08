@@ -11,6 +11,7 @@ import {
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {volumeServerFolder} from 'lib-product';
+import {recoveryDialog} from '../windows/dialog-reading.ts';
 import {
   activeEditorOf,
   closeWindow,
@@ -450,11 +451,7 @@ describe('F-0503 server install (card containers-41)', function () {
         {
           message: '',
           details: S034,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryDialog(S034).buttons,
           messageLine: false,
         },
       );
@@ -508,11 +505,7 @@ describe('F-0503 server install (card containers-41)', function () {
         {
           message: '',
           details: S034,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryDialog(S034).buttons,
           host: 'Opening Remote...',
           containers: 1,
           running: 'true',
@@ -569,7 +562,7 @@ describe('F-0503 server install (card containers-41)', function () {
   const FAILED_SETUP = {
     message: '',
     details: S034,
-    buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    buttons: recoveryDialog(S034).buttons,
   };
 
   /** What a connect to a folder whose download fails shows: the dialog, its primary button, the notices and the log's URL. */
@@ -774,7 +767,7 @@ describe('F-0503 server install (card containers-41)', function () {
     });
   });
 
-  it('F-0503 AC-43 (ruling-server-layout): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
+  it('F-0503 AC-43 (ruling-server-layout-part): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
     await removeTree();
     const downloads = path.join(variable('HARNESS_RUN_FOLDER'), 'c41-names');
     mkdirSync(downloads, {recursive: true});
@@ -937,7 +930,7 @@ describe('F-0503 server install (card containers-41)', function () {
     );
   });
 
-  it('F-0503 AC-10, AC-29 (s14): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
+  it('F-0503 AC-29 (s14): an Alpine container gets the Alpine tree of its architecture with no dialog, and the progress notification is gone after the connect', async () => {
     const connected = await connect(folderOf('c41-alpine'));
     await new Promise(resolve => setTimeout(resolve, 3000));
     const platform = await platformName();
