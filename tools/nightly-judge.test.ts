@@ -371,13 +371,14 @@ describe('nightly-judge: the plan of a night (#4706)', () => {
   function plan(
     reds: readonly Red[],
     passed: readonly string[] = [],
+    knownReds: readonly KnownRed[] = [known],
   ): Action[] {
     return planOf({
       runId: '100',
       commit: 'abcdef0123456789',
       reds,
       passed: new Set(passed),
-      knownReds: [known],
+      knownReds,
       openIssues: new Map([
         ['nightly red: ssh: ssh-core/a.test.ts: filed', 12],
       ]),
@@ -416,6 +417,28 @@ describe('nightly-judge: the plan of a night (#4706)', () => {
         true,
         true,
       ],
+    );
+  });
+
+  it("#4706: an entry of another platform names no row of the night: its row's red gets an issue of its own, and its row green tonight gets no now-green comment", () => {
+    const windows: KnownRed = {...known, platform: 'windows'};
+    const passedWindows: KnownRed = {
+      ...known,
+      platform: 'macos',
+      title: 'green',
+      card: 14,
+    };
+    deepStrictEqual(
+      plan(
+        [redRow('known', 'ssh-core/k.test.ts')],
+        ['ssh\tssh-core/k.test.ts\tgreen'],
+        [windows, passedWindows],
+      ).map(action =>
+        action.kind === 'create'
+          ? [action.kind, action.title]
+          : [action.kind, action.issue],
+      ),
+      [['create', 'nightly red: ssh: ssh-core/k.test.ts: known']],
     );
   });
 

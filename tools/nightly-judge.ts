@@ -303,8 +303,14 @@ function fenced(message: string): string {
   );
 }
 
+/** The platform of the nightly run's clients: its VSCodium parts run on Linux, so only a Linux entry names their rows. */
+const NIGHT_PLATFORM = 'linux';
+
 /** The actions of a night: a sighting per known or filed red, a new issue per other red up to the cap, then the rest. */
 export function planOf(night: NightInput): Action[] {
+  const knownReds = night.knownReds.filter(
+    entry => entry.platform === NIGHT_PLATFORM,
+  );
   const where = `the nightly run ${night.runId} at \`${night.commit.slice(0, 9)}\``;
   const actions: Action[] = [];
   const created: Array<{redRow: Red; owner: Owner}> = [];
@@ -315,7 +321,7 @@ export function planOf(night: NightInput): Action[] {
       continue;
     }
     seen.add(title);
-    const known = night.knownReds.find(
+    const known = knownReds.find(
       entry =>
         entry.launch === redRow.launch &&
         entry.file === redRow.file &&
@@ -367,7 +373,7 @@ export function planOf(night: NightInput): Action[] {
       ].join('\n'),
     });
   }
-  for (const entry of night.knownReds) {
+  for (const entry of knownReds) {
     if (night.passed.has(rowKey(entry.launch, entry.file, entry.title))) {
       actions.push({
         kind: 'now-green',
