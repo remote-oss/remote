@@ -289,6 +289,7 @@ describe('Attach to Running Container (card containers-162)', function () {
       }
       const during = await waitForOpenQuickPick('local', 60_000);
       const shown = await waitForDialog('local', 120_000);
+      await new Promise(resolve => setTimeout(resolve, 1500));
       const atDialog = await quickPickOf('local');
       await answerDialog('local', 'OK');
       await new Promise(resolve => setTimeout(resolve, 1500));
