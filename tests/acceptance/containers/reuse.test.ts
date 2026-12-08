@@ -41,7 +41,6 @@ import {
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {noDaemonDocker} from './resolve-support.ts';
