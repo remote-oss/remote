@@ -1,0 +1,20 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "mocha"],
+    "tsBuildInfoFile": "${configDir}/.tsc/connect-pickers.tsbuildinfo"
+  },
+  "include": ["${configDir}"],
+  "references": [
+    {
+      "path": "../windows"
+    },
+    {
+      "path": "../ssh-agents"
+    },
+    {
+      "path": "../../../tools"
+    }
+  ],
+  "exclude": ["${configDir}/.tsc"]
+}

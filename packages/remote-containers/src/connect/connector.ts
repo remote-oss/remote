@@ -27,7 +27,11 @@ import {
   folderTargetOf,
 } from '../authority/payload.ts';
 import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
-import {attachedReadyTarget, attachedRunsBridge} from './attached-bridge.ts';
+import {
+  attachedReadyTarget,
+  attachedRunsBridge,
+  type RunWithCopy,
+} from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
@@ -36,6 +40,10 @@ import {
   type BootstrapSettings,
 } from '../volumes/bootstrap.ts';
 import {type BuildContext, readyImage} from '../volumes/bootstrap-start.ts';
+import {
+  ignoredWorkspaceFolderOf,
+  withoutWorkspaceFolderOf,
+} from '../attach/config-files.ts';
 import {attachedContainerStep} from '../attach/connect-step.ts';
 import {attachPickKeyOf} from '../attach/pick-record.ts';
 import {type IdRecord, startAttachedContainer} from '../attach/find.ts';
@@ -139,6 +147,7 @@ import {
   settingEntries,
 } from '../extensions/extension-list.ts';
 import {configurationSettings} from '../settings/configuration-settings.ts';
+import {layeredMcp} from '../settings/layer-settings.ts';
 import {devPortOf} from './dev-port.ts';
 import {idLabels} from '../lifecycle/labels.ts';
 import {
@@ -189,6 +198,7 @@ import {
   workspaceMountConsistencyOf,
 } from './mount-settings.ts';
 import {gpuAvailabilityOf} from './gpu-availability.ts';
+import {mainMountOf, mainWorktreeOf} from './worktree-tree.ts';
 import {featureSettingsOf} from './feature-settings.ts';
 import {
   commandsRan,
@@ -252,6 +262,13 @@ import {
   publishedForwards,
   staticForwards,
 } from '../ports/static-forwards.ts';
+
+/** The kinds of failure that, once the container is set up, say the attach failed: the server, the CLI or the relay. */
+const SERVER_SIDE_FAILURES: ReadonlySet<string> = new Set([
+  'serverFailed',
+  'cliNotPlaced',
+  'relayFailed',
+]);
 
 /** The relay variables the lifecycle commands and the extension host get; the relays add theirs. */
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
@@ -402,10 +419,10 @@ export interface VolumeConnectDependencies {
    */
   exploreDefinition(image: string): Promise<ExploreDefinition>;
   /**
-   * The clone's trust confirmation of the profile: given already, or asked now; when refused, the window goes back to
-   * a local one.
+   * The clone's trust confirmation of the profile for the clone of `repositoryPath`: given already, passed for a sample
+   * the command picked from its table, or asked now; when refused, the window goes back to a local one.
    */
-  consent(): Promise<boolean>;
+  consent(repositoryPath: string): Promise<boolean>;
   /** Whether the user asked for the recovery of `volumeName`, in a failing clone of it. */
   recoveryPicked(volumeName: string): boolean;
   /** The file the synthetic configuration of the recovery container of `volumeName` lies in. */
@@ -444,18 +461,20 @@ interface AttachedConnectDependencies extends PickGate {
   record: IdRecord;
   /** The attach configuration file that applies to the container; none when there is none. */
   configFileOf: (container: ListedContainer) => Promise<string | undefined>;
+  /** The text of an attach configuration file; none when it can't be read. */
+  readConfig: (file: string) => Promise<string | undefined>;
+  /** Runs each lifecycle run with a copy of `text` in a file of its own, removed once the run settles. */
+  withCopyOf: (text: string) => RunWithCopy;
 }
 
 /** The settings the CLI's `up` takes: the workspace mount's consistency and the GPU availability, as the settings have them. */
 function engineSettingsOf(settings: {
   workspaceMountConsistency: unknown;
-  legacyWorkspaceMountConsistency: unknown;
   gpuAvailability: unknown;
 }): {workspaceMountConsistency: string; gpuAvailability: string} {
   return {
     workspaceMountConsistency: workspaceMountConsistencyOf(
       settings.workspaceMountConsistency,
-      settings.legacyWorkspaceMountConsistency,
     ),
     gpuAvailability: gpuAvailabilityOf(settings.gpuAvailability),
   };
@@ -519,6 +538,8 @@ export interface ContainerConnectorDependencies {
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
   pathExists(place: string): Promise<boolean>;
+  /** The text of a file of this machine, or none when it cannot be read. */
+  readHostText(file: string): Promise<string | undefined>;
   /** The path of the window's own root folder when it is a folder of this extension's authority; none otherwise. */
   windowRoot(): string | undefined;
   /** The program a read before the trust answer is given (see `noEngineProgramOf`). */
@@ -548,10 +569,8 @@ export interface ContainerConnectorDependencies {
     /** The user's own value of `remote.serverDownloadRedirectHosts`, `undefined` when unset. */
     serverDownloadRedirectHosts: unknown;
     cacheVolume(): boolean;
-    /** The user's value of `dev.containers.workspaceMountConsistency`, `undefined` when unset. */
+    /** The effective value of `dev.containers.workspaceMountConsistency` (its deprecated twin counts when it is unset). */
     workspaceMountConsistency: unknown;
-    /** The user's value of the deprecated `remote.containers.workspaceMountConsistency`, `undefined` when unset. */
-    legacyWorkspaceMountConsistency: unknown;
     /** The value of `dev.containers.gpuAvailability`, `undefined` when unset. */
     gpuAvailability: unknown;
     /** The user's value of `dev.containers.experimentalMountGitWorktreeCommonDir`, `undefined` when unset. */
@@ -560,10 +579,8 @@ export interface ContainerConnectorDependencies {
     defaultFeatures: unknown;
     /** The user's value of `dev.containers.lockfile`, `undefined` when unset. */
     lockfile: unknown;
-    /** The user's value of `dev.containers.defaultExtensions`, `undefined` when unset. */
+    /** The effective value of `dev.containers.defaultExtensions` (its deprecated twin counts when it is unset). */
     defaultExtensions: unknown;
-    /** The user's value of the deprecated `remote.containers.defaultExtensions`, `undefined` when unset. */
-    deprecatedDefaultExtensions: unknown;
     /** The user's values of the machine settings the personalization follows, `undefined` when unset. */
     personalization: LocalPersonalizationSettings;
   };
@@ -1227,10 +1244,7 @@ export function containerConnectorOf(
   ): string[] {
     const list = effectiveExtensions([
       ...configurationEntries(mergedConfiguration),
-      ...settingEntries(
-        settings.defaultExtensions,
-        settings.deprecatedDefaultExtensions,
-      ),
+      ...settingEntries(settings.defaultExtensions),
     ]);
     logger.info(
       list.length === 0
@@ -1815,6 +1829,31 @@ export function containerConnectorOf(
   }
 
   /**
+   * The local path of `path` when it is the `.git` of the main worktree of the worktree `hostPath`, or under it: the
+   * only place the common dir's mount makes in the container. The main worktree's folder holds the mount point and is
+   * not the host's; none for it, for any other path or for a folder that is no worktree.
+   */
+  async function worktreeMapped(
+    hostPath: string,
+    root: string,
+    path: string,
+  ): Promise<string | undefined> {
+    const dotGit = await dependencies.readHostText(join(hostPath, '.git'));
+    const main =
+      dotGit === undefined ? undefined : mainWorktreeOf(dotGit, hostPath);
+    const mount =
+      main === undefined ? undefined : mainMountOf(hostPath, main, root);
+    if (mount === undefined) {
+      return undefined;
+    }
+    return mappedPath(
+      `${mount.container}/.git`,
+      join(mount.host, '.git'),
+      path,
+    );
+  }
+
+  /**
    * The local path of `path` in the window of `authority`, which core keys the window's trust on, or the URI of the
    * extension's own scheme for a path of a trusted container that has none.
    */
@@ -1847,13 +1886,32 @@ export function containerConnectorOf(
       (read?.kind === 'configuration'
         ? read.workspaceFolder
         : dependencies.windowRoot());
-    const local =
+    const rootLocal =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
+    const source =
+      connection === undefined
+        ? read?.kind === 'configuration'
+          ? 'the configuration read'
+          : "the window's root folder"
+        : 'the connection';
+    if (rootLocal !== undefined) {
+      logger.debug(
+        `the canonical path of ${path} is ${rootLocal} (from ${source})`,
+      );
+      return rootLocal;
+    }
+    const local =
+      root !== undefined &&
+      mountGitWorktreeCommonDirOf(
+        shutdownToolsOf(decoded).settings.mountGitWorktreeCommonDir,
+      )
+        ? await worktreeMapped(decoded.hostPath, root, path)
+        : undefined;
     if (local === undefined) {
       return trustedCanonicalOf(payload, decoded, path);
     }
     logger.debug(
-      `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
+      `the canonical path of ${path} is ${local} (from the mount of the main worktree's common dir)`,
     );
     return local;
   }
@@ -2592,6 +2650,7 @@ export function containerConnectorOf(
           : {}),
         devPort: devPortOf(merged),
         machineSettings: configurationSettings(merged),
+        mcpConfiguration: layeredMcp(merged),
         created: tail.created,
         beforeStart: async files => {
           startingServerTold = true;
@@ -2955,7 +3014,10 @@ export function containerConnectorOf(
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
-    if (!target.inspectVolume && !(await volumes.consent())) {
+    if (
+      !target.inspectVolume &&
+      !(await volumes.consent(target.repositoryPath))
+    ) {
       logger.info("the clone's trust confirmation was refused");
       return cloneConsentRefused();
     }
@@ -3078,6 +3140,14 @@ export function containerConnectorOf(
       settings: () => volumes.bootstrapSettings(),
       buildContext: () => volumes.buildContext(),
     };
+    if (target.recovery === true) {
+      // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
+      // check of the old connection finds the new one using it.
+      registerConnection(
+        {volumeName: target.volumeName, folder: target.folder},
+        {dockerPath: dockerFile, environment},
+      );
+    }
     const resolution =
       target.recovery === true
         ? await resolveRecovery(
@@ -3283,6 +3353,7 @@ export function containerConnectorOf(
     const runsBridge = attachedRunsBridge(
       dependencies.cliFor({...dependencies.editorEnvironment, ...environment}),
       runsOn,
+      await ignoredFolderCopy(attached, step.configFile),
     );
     lifecycle = dependencies.lifecycleFor(
       engine,
@@ -3356,8 +3427,36 @@ export function containerConnectorOf(
     );
     if ('connectionToken' in connected) {
       await attached.record.write(payload, container.id);
+      return connected;
     }
-    return connected;
+    return SERVER_SIDE_FAILURES.has(connected.kind)
+      ? attachFailed()
+      : connected;
+  }
+
+  /**
+   * The copy the lifecycle runs read when the attach file names a `workspaceFolder` the window ignores, so that they run
+   * in the remote user's home as the window does; none when the file names none or an absolute one, or can't be read.
+   */
+  async function ignoredFolderCopy(
+    attached: AttachedConnectDependencies,
+    configFile: string | undefined,
+  ): Promise<RunWithCopy | undefined> {
+    if (configFile === undefined) {
+      return undefined;
+    }
+    const text = await attached.readConfig(configFile);
+    if (text === undefined) {
+      return undefined;
+    }
+    const ignored = ignoredWorkspaceFolderOf(text);
+    if (ignored === undefined) {
+      return undefined;
+    }
+    logger.info(
+      `the workspaceFolder ${ignored} of ${configFile} is ignored: it does not start with /`,
+    );
+    return attached.withCopyOf(withoutWorkspaceFolderOf(text));
   }
 
   /**
