@@ -576,6 +576,15 @@ jobs:
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
 
@@ -674,6 +683,15 @@ jobs:
       - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
 
@@ -732,8 +750,56 @@ jobs:
         env:
           HARNESS_GENUINE_VERSION: ${{ matrix.version }}
           LAUNCHES: ${{ matrix.launches }}
+          REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
+      # the nightly run keeps every launch's record for the nightly judge (tools/nightly-judge.ts, #4706)
+      - if: always() && github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outcomes-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/outcomes
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean
+
+  # The nightly judge (#4706, athena's rule of 2026-12-08), once the night's launches are done: each red row gets a
+  # sighting on its issue, or an issue of its own assigned to the author of the newest pull request merged since the
+  # row's last green nightly that touches it, otherwise to the environment's owner (tools/nightly-judge.ts). Only the
+  # scheduled run on main holds its token's issues:write: a pull request, a push or a dispatch never runs it, and its
+  # checkout is the run's own commit, main's. It reads the records the VSCodium and genuine jobs uploaded.
+  nightly-judge:
+    name: nightly judge
+    needs:
+      - acceptance-vscodium
+      - acceptance-vscodium-containers
+      - acceptance-vscodium-cli
+      - acceptance-genuine
+    if: always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.repository == 'remote-oss/remote'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # the checkout, with main's history since a row's last green nightly
+      actions: read # the records of tonight's run and of the earlier nightlies
+      issues: write # the sightings and the new issues
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: outcomes-*
+          path: ${{ runner.temp }}/outcomes
+      # a night whose launches left no record judges an empty folder
+      - run: |
+          mkdir -p "$OUTCOMES"
+          node tools/nightly-judge.ts --run "$RUN_ID" --outcomes "$OUTCOMES" --apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOMES: ${{ runner.temp }}/outcomes
+          RUN_ID: ${{ github.run_id }}
 
   # The one check the main ruleset requires (athena, 2026-10-19): it needs every job and runs whatever they did. A job
   # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a dispatch's opt-in jobs). A draft
@@ -758,6 +824,7 @@ jobs:
       - acceptance-vscodium-cli
       - acceptance-pr
       - acceptance-genuine
+      - nightly-judge
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
