@@ -11,7 +11,12 @@ import {
   connectedToContainer,
   waitFor,
 } from '../windows/harness.ts';
-import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {closedWindowsBut} from '../windows/attach-support.ts';
+import {
+  openFolderWindow,
+  removeContainers,
+  setUserSetting,
+} from '../windows/folder-windows.ts';
 import {
   dialogOf,
   statusBarText,
@@ -156,6 +161,36 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       });
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0502 AC-31 (c180-reload-none): with the Git credential location none, so that the agent relay is the connect’s only relay kind, Reload Window still reuses the running server on the same port within 2 s', async () => {
+    await closedWindowsBut(['local']);
+    await setUserSetting(
+      'dev.containers.gitCredentialHelperConfigLocation',
+      'none',
+    );
+    const connectMark = containersLog().length;
+    const {name, folder} = await connectedWindow('c180-reload-none');
+    try {
+      const firstPorts = serverPortsOf(logSince(connectMark));
+      const logMark = containersLog().length;
+      await reloadWindow(name);
+      await connectedToContainer(name);
+      const lines = logSince(logMark);
+      const state = {
+        ports: [...new Set([...firstPorts, ...serverPortsOf(lines)])].length,
+        reused: lines.includes('reusing the running server'),
+        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+      };
+      await closeWindow(name);
+      deepStrictEqual(state, {ports: 1, reused: true, underTwoSeconds: true});
+    } finally {
+      await removeContainers(folder);
+      await setUserSetting(
+        'dev.containers.gitCredentialHelperConfigLocation',
+        undefined,
+      );
     }
   });
 

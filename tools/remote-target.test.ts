@@ -17,6 +17,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
 import {launchesOf, type Launch} from './acceptance-launches.ts';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   commitRefusal,
@@ -907,19 +908,46 @@ describe('remote-target (#3899)', () => {
       );
     });
 
-    it("cancels on SIGTERM: the run phase's session ends, the target's cancel phase ends the run, and the code is 130", async () => {
-      const outcome = await cancelledRun();
-      deepStrictEqual(
-        [outcome.status, outcome.calls.slice(2)],
-        [
-          EXIT_CODES.cancelled,
+    describePosixClientPaths('the kill of another process', () => {
+      it("cancels on SIGTERM: the run phase's session ends, the target's cancel phase ends the run, and the code is 130", async () => {
+        const outcome = await cancelledRun();
+        deepStrictEqual(
+          [outcome.status, outcome.calls.slice(2)],
           [
-            `ssh -F <config> remote-target powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File remote-target\\incoming\\<run>.ps1 -Phase run -RunId <run> -Commit ${MAIN_TIP} -Launches "local" -Target pilot -Bundle "C:\\bundle\\wsl" -ImageVersionFile "" -Minutes 90`,
-            'ssh -F <config> remote-target powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File remote-target\\incoming\\<run>.ps1 -Phase cancel -RunId <run>',
-            'scp -F <config> -q -r remote-target:remote-target/runs/<run> <runs>/pilot/aaaaaaaa-<time>/target',
+            EXIT_CODES.cancelled,
+            [
+              `ssh -F <config> remote-target powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File remote-target\\incoming\\<run>.ps1 -Phase run -RunId <run> -Commit ${MAIN_TIP} -Launches "local" -Target pilot -Bundle "C:\\bundle\\wsl" -ImageVersionFile "" -Minutes 90`,
+              'ssh -F <config> remote-target powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File remote-target\\incoming\\<run>.ps1 -Phase cancel -RunId <run>',
+              'scp -F <config> -q -r remote-target:remote-target/runs/<run> <runs>/pilot/aaaaaaaa-<time>/target',
+            ],
           ],
-        ],
-      );
+        );
+      });
+    });
+
+    it("cancels on the console's Ctrl+C and Ctrl+Break (SIGINT, SIGBREAK): the run phase's session ends, the target's cancel phase ends the run, and the code is 130", () => {
+      const cancelled = (['SIGINT', 'SIGBREAK'] as const).map(signal => {
+        const outcome = commandRun({
+          STAND_IN_WAIT: '1',
+          STAND_IN_INTERRUPT: signal,
+        });
+        return [
+          outcome.status,
+          outcome.logLines.includes(
+            `remote-target: cancelled by ${signal}: the target ends the run`,
+          ),
+          outcome.calls.slice(2),
+        ];
+      });
+      const cancelCalls = [
+        `ssh -F <config> remote-target powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File remote-target\\incoming\\<run>.ps1 -Phase run -RunId <run> -Commit ${MAIN_TIP} -Launches "local" -Target pilot -Bundle "C:\\bundle\\wsl" -ImageVersionFile "" -Minutes 90`,
+        'ssh -F <config> remote-target powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File remote-target\\incoming\\<run>.ps1 -Phase cancel -RunId <run>',
+        'scp -F <config> -q -r remote-target:remote-target/runs/<run> <runs>/pilot/aaaaaaaa-<time>/target',
+      ];
+      deepStrictEqual(cancelled, [
+        [EXIT_CODES.cancelled, true, cancelCalls],
+        [EXIT_CODES.cancelled, true, cancelCalls],
+      ]);
     });
   });
 });

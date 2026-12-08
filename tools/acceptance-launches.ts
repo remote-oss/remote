@@ -1990,6 +1990,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
+        'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',

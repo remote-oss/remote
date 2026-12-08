@@ -12,6 +12,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildSync} from 'esbuild';
 import {movedCwdOf} from '../../src/cli/spawn-cwd.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 
 /** A folder that holds the bundled preload, and the fake `node-pty` copies the rows ask for; removed after. */
 interface Scene {
@@ -258,20 +259,22 @@ child.stdout.on('data', data => process.stdout.write(data));`;
     });
   });
 
-  it('#4617: off Windows a spawn is passed on without reading the working directory, which a removed folder makes throw', () => {
-    withScene(scene => {
-      const removed = path.join(scene.folder, 'removed');
-      mkdirSync(removed);
-      const script = `process.chdir(${JSON.stringify(removed)});
-require('node:fs').rmdirSync(${JSON.stringify(removed)});
-const child = require('node:child_process').spawn(process.execPath, ['-e', '']);
-child.on('close', code => console.log('closed ' + code));`;
-      const finished = spawnSync(
-        process.execPath,
-        ['--require', scene.preload, '-e', script],
-        {encoding: 'utf8'},
-      );
-      deepStrictEqual(finished.stdout.trim(), 'closed 0');
+  describePosixClientPaths('a working directory that is removed', () => {
+    it('#4617: off Windows a spawn is passed on without reading the working directory, which a removed folder makes throw', () => {
+      withScene(scene => {
+        const removed = path.join(scene.folder, 'removed');
+        mkdirSync(removed);
+        const script = `process.chdir(${JSON.stringify(removed)});
+  require('node:fs').rmdirSync(${JSON.stringify(removed)});
+  const child = require('node:child_process').spawn(process.execPath, ['-e', '']);
+  child.on('close', code => console.log('closed ' + code));`;
+        const finished = spawnSync(
+          process.execPath,
+          ['--require', scene.preload, '-e', script],
+          {encoding: 'utf8'},
+        );
+        deepStrictEqual(finished.stdout.trim(), 'closed 0');
+      });
     });
   });
 
