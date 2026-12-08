@@ -17,8 +17,11 @@ import {movedCwdOf} from '../../src/programs/spawn-cwd.ts';
 interface Scene {
   folder: string;
   preload: string;
-  /** Writes a fake `node-pty` under `parent`, whose `spawn()` gives `answer`, and gives `parent`. */
-  fakePty(parent: string, answer?: string): string;
+  /**
+   * Writes a fake `node-pty` under `parent`, whose `spawn()` gives `answer` (or the value of the JavaScript `source`),
+   * and gives `parent`.
+   */
+  fakePty(parent: string, answer?: string, source?: string): string;
 }
 
 /** Bundles the preload into `folder` and gives its path. */
@@ -51,12 +54,12 @@ function withScene(test: (scene: Scene) => void): void {
     test({
       folder,
       preload,
-      fakePty: (parent, answer = 'fake') => {
+      fakePty: (parent, answer = 'fake', source) => {
         const modulePath = path.join(folder, parent, 'node-pty');
         mkdirSync(modulePath, {recursive: true});
         writeFileSync(
           path.join(modulePath, 'index.js'),
-          `module.exports = {spawn: () => ${JSON.stringify(answer)}};`,
+          `module.exports = {spawn: () => ${source ?? JSON.stringify(answer)}};`,
         );
         writeFileSync(
           path.join(modulePath, 'package.json'),
@@ -75,7 +78,7 @@ function underPreload(
   scene: Scene,
   script: string,
   environment: Record<string, string>,
-): {stdout: string; marker: unknown; status: number | null} {
+): {stdout: string; marker: unknown; status: number | null; stderr: string} {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => name !== 'NODE_PATH'),
   );
@@ -92,6 +95,7 @@ function underPreload(
     stdout: finished.stdout.trim(),
     marker: JSON.parse(firstLine),
     status: finished.status,
+    stderr: finished.stderr,
   };
 }
 
@@ -252,6 +256,36 @@ child.on('close', code => console.log('closed ' + code));`;
       deepStrictEqual(
         [outcome.stdout, outcome.marker],
         ['fake', LOADED_FROM_EDITOR],
+      );
+    });
+  });
+
+  it('F-0415 AC-31 (c31): a terminal of the loaded node-pty that exits 0 with SIGHUP reaches its listener as exit 0 with signal 0, and the preload writes the ptyHangup marker for it', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const editor = scene.fakePty(
+        'editor/node_modules.asar',
+        undefined,
+        '({onExit: listener => { listener({exitCode: 0, signal: 1}); }})',
+      );
+      const outcome = underPreload(
+        scene,
+        'require("node-pty").spawn("/bin/sh", ["-c", "touch x"]).onExit(event => console.log(JSON.stringify(event)))',
+        {REMOTE_OSS_EDITOR_MODULES: editor},
+      );
+      deepStrictEqual(
+        [outcome.stdout, outcome.stderr.split('\n').slice(1, 2)],
+        [
+          JSON.stringify({exitCode: 0, signal: 0}),
+          [
+            JSON.stringify({
+              marker: 'remote-oss-cli-preload',
+              ptyHangup: {command: '/bin/sh -c touch x'},
+            }),
+          ],
+        ],
       );
     });
   });

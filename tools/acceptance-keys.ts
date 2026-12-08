@@ -13,7 +13,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import {type CommandRunner, checked, runCommand} from './command-runner.ts';
+import {
+  type CommandResult,
+  type CommandRunner,
+  checked,
+  runCommand,
+} from './command-runner.ts';
 import {newPassword} from './acceptance-run.ts';
 import {type Started, startDetached} from './acceptance-plain.ts';
 
@@ -96,18 +101,59 @@ function publicKeyOf(file: string): string {
 /** How long a probe that is expected to fail may wait: one that waits for a passphrase counts as refused. */
 const KEY_PROBE_MILLISECONDS = 10_000;
 
+/** The text OpenSSH writes to standard error when a passphrase does not decrypt the key. */
+const REFUSAL_TEXT = 'incorrect passphrase supplied to decrypt private key';
+
+/**
+ * What a probe says of the key, one reading for `checkProtected`, `loosenKey` and the rows' `refused()`: `opened`
+ * when ssh-keygen exited 0, `refused` when it exited non-zero, or when the timeout killed it after printing
+ * OpenSSH's refusal, and `unknown` when the timeout killed it without the refusal — neither refused nor opened, so
+ * the caller fails with the probe's output and a hang can never pass as protected.
+ */
+export function probeOutcome(
+  status: number | null,
+  timedOut: boolean,
+  output: string,
+): 'opened' | 'refused' | 'unknown' {
+  if (status === 0) {
+    return 'opened';
+  }
+  if (timedOut) {
+    return output.includes(REFUSAL_TEXT) ? 'refused' : 'unknown';
+  }
+  return status === null ? 'unknown' : 'refused';
+}
+
+/** The failure of a probe's unknown outcome: neither refused nor opened, and the probe's output names the wait. */
+function unknownProbeError(file: string, result: CommandResult): Error {
+  return new Error(
+    `ssh-keygen's probe of ${file} ended without OpenSSH's refusal and without an exit: ${result.stdout}${result.stderr}`,
+  );
+}
+
 /**
  * Fails unless the key `file` needs a passphrase: when it opens with an empty one, `ssh-keygen` did not use the run's
- * askpass and wrote the key unprotected.
+ * askpass and wrote the key unprotected, and a probe that ended without OpenSSH's refusal fails too, naming its
+ * output, so a hang never passes as protected.
  */
 export function checkProtected(command: CommandRunner, file: string): void {
-  if (
-    command('ssh-keygen', ['-y', '-P', '', '-f', file], KEY_PROBE_MILLISECONDS)
-      .status === 0
-  ) {
+  const result = command(
+    'ssh-keygen',
+    ['-y', '-P', '', '-f', file],
+    KEY_PROBE_MILLISECONDS,
+  );
+  const outcome = probeOutcome(
+    result.status,
+    result.timedOut ?? false,
+    `${result.stdout}${result.stderr}`,
+  );
+  if (outcome === 'opened') {
     throw new Error(
       `ssh-keygen wrote ${file} without the run's passphrase: it did not use the askpass`,
     );
+  }
+  if (outcome === 'unknown') {
+    throw unknownProbeError(file, result);
   }
 }
 
@@ -174,7 +220,8 @@ function plainKey(command: CommandRunner, file: string, comment: string): void {
 /**
  * Lets anyone read the key file `file`, so that ssh refuses to use it: mode 0644, or on Windows (`platform`), whose
  * OpenSSH reads the file's access list instead of a mode, read access for Everyone (by its SID, which no language of
- * the system renames). Fails when `ssh-keygen` still reads the key, as OpenSSH reads it for a login.
+ * the system renames). Fails when `ssh-keygen` still reads the key, as OpenSSH reads it for a login, and when its
+ * probe ended without OpenSSH's refusal, naming the probe's output, so a hang never passes as protected.
  */
 export function loosenKey(
   command: CommandRunner,
@@ -186,13 +233,23 @@ export function loosenKey(
   } else {
     chmodSync(file, 0o644);
   }
-  if (
-    command('ssh-keygen', ['-y', '-f', file], KEY_PROBE_MILLISECONDS).status ===
-    0
-  ) {
+  const result = command(
+    'ssh-keygen',
+    ['-y', '-f', file],
+    KEY_PROBE_MILLISECONDS,
+  );
+  const outcome = probeOutcome(
+    result.status,
+    result.timedOut ?? false,
+    `${result.stdout}${result.stderr}`,
+  );
+  if (outcome === 'opened') {
     throw new Error(
       `ssh-keygen still reads ${file} once anyone may read it: OpenSSH would not refuse it`,
     );
+  }
+  if (outcome === 'unknown') {
+    throw unknownProbeError(file, result);
   }
 }
 

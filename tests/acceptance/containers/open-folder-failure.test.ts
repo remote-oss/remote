@@ -26,7 +26,7 @@ import {
 describe('F-0403 Open Folder in Container with an image that cannot be pulled (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-21 (c71-pull-fails): after the folder pick, a configuration whose image cannot be pulled shows the setup error with Edit devcontainer.json Locally, More Actions... and Retry as the primary button, and the four-item pick with Reload Window focused; Open Recent... opens core’s picker, no container exists and the configuration stays', async () => {
+  it('F-0403 AC-21 (c71-pull-fails-part): after the folder pick, a configuration whose image cannot be pulled shows the setup error with Edit devcontainer.json Locally, More Actions... and Retry as the primary button, and the four-item pick with Reload Window focused; Open Recent... opens core’s picker, no container exists and the configuration stays', async () => {
     const folder = devContainerFolder('c71-pull-fails', {
       name: 'Pull Fails',
       image: 'remote-oss-acceptance-missing:none',
