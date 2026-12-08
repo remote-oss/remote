@@ -523,12 +523,13 @@
     },
     "ssh-containers": {
       "configure-features.test.ts": 0.5,
-      "engine-down.test.ts": 0.5,
+      "engine-down.test.ts": 0.3,
       "install-docker.test.ts": 0.3,
       "offered.test.ts": 0.5,
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
+    "ssh-containers-exec": {"explore-volume.test.ts": 1.7},
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "sharing-prompts.test.ts": 3,

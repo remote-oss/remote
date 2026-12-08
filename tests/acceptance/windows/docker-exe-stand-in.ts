@@ -89,13 +89,6 @@ export function realDockerExe(
   return found;
 }
 
-/** A `docker` in `folder` whose every call fails as a stopped engine's does; it needs no real docker. */
-export function daemonDownExe(folder: string): string {
-  return scriptProgram(
-    folder,
-    'docker',
-    `echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2\nexit 1`,
-  );
 }
 
 /**

@@ -127,12 +127,17 @@ export function idOf(container: string): Promise<string> {
 
 /**
  * Creates a container of the run named `runScopedName(base)` that the view lists as a dev container by the folder name
- * `base`, with `command` run in it. `started` false only creates it. `extra` is added to `docker create` before the image.
+ * `base`, with `command` run in it. `started` false only creates it. `extra` is added to `docker create` before the image,
+ * which is the run's dev container image unless `image` names another.
  */
 export async function made(
   base: string,
   command: readonly string[],
-  options: {started?: boolean; extra?: readonly string[]} = {},
+  options: {
+    started?: boolean;
+    extra?: readonly string[];
+    image?: string;
+  } = {},
 ): Promise<string> {
   const container = runScopedName(base);
   await docker(
@@ -144,7 +149,7 @@ export async function made(
     '--label',
     `devcontainer.local_folder=${editorFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), base))}`,
     ...(options.extra ?? []),
-    variable('HARNESS_DEVCONTAINER_IMAGE'),
+    options.image ?? variable('HARNESS_DEVCONTAINER_IMAGE'),
     ...command,
   );
   return container;
