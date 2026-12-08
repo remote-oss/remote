@@ -9,6 +9,7 @@ import {
 } from '../connect/remote-environment.ts';
 import {type K8sPod, podsOf} from '../attach/k8s-pods.ts';
 import {definedEntries, type EngineHost} from './engine-host.ts';
+import {notOnPathDetail} from './missing-program.ts';
 
 /**
  * How long a pod listing may take before it ends as the listing's failure: above the 160 s `kubectl` itself took to
@@ -110,16 +111,6 @@ function boundedSignal(
   };
 }
 
-/** The PATH of `environment`, under the name the platform gives it. */
-function pathOf(
-  environment: Readonly<Record<string, string | undefined>>,
-): string {
-  const name = Object.keys(environment).find(
-    key => key.toLowerCase() === 'path',
-  );
-  return name === undefined ? '' : (environment[name] ?? '');
-}
-
 /** The detail of a program that could not start: Node's message, or the sentence the Kubernetes explorer shows for a missing program on native Windows. */
 function startFailureOf(
   detail: string,
@@ -127,7 +118,7 @@ function startFailureOf(
   environment: Readonly<Record<string, string | undefined>>,
 ): string {
   return ports.platform === 'win32' && detail.includes('ENOENT')
-    ? `Exectuable 'kubectl' not found on PATH '${pathOf(environment)}'.`
+    ? notOnPathDetail('kubectl', environment)
     : detail;
 }
 

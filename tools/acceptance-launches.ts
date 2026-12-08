@@ -613,11 +613,12 @@ const CONTAINERS_B_FILES: readonly string[] = [
 export const LABEL_FORM = /^[a-z][a-z0-9-]*$/;
 
 /**
- * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
+ * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents`, `connect-pickers` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
  * ssh_config, which the harness hosts reach.
  */
 export const CONFIG_FILE_LAUNCHES: readonly string[] = [
   'ssh-agents',
+  'connect-pickers',
   'ssh-askpass',
   'ssh-askpass-env',
   'ssh-askpass-space',
@@ -1455,6 +1456,23 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
       },
     },
+    // The host pick of Connect to Host... as the editor draws it, and the picks and the error of the rows that lead from it.
+    // The empty script makes Remote - SSH show its real pickers, in the run's own home, and core's dialogs are drawn in the
+    // window. The rows write the configuration file they name themselves.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'connect-pickers',
+      suite: 'connect-pickers',
+      settings: {
+        'window.title': '[${rootName}]${remoteName}',
+        ...PALETTE_HISTORY_OFF,
+        'window.dialogStyle': 'custom',
+      },
+      environment: {
+        HOME: '<run>/home-pickers',
+        REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+      },
+    },
     // The user's own SSH_ASKPASS program: the editor's environment names the run's stand-in askpass and puts the
     // run's ssh recorder first on the PATH, and the extension's own inputs are real, so a row sees which of the two
     // answered. The stand-ins are written into `<run>/askpass-bin` by the suite's `before` hook.
@@ -1589,6 +1607,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'cli-path',
       suite: 'cli-path',
       cliSource: true as const,
+      earlierServerArchive: true,
       namedOnly: true,
       settings: {
         ...RENDERER_LAUNCH.settings,
@@ -1975,7 +1994,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume-trust',
       suite: 'containers-volume',
-      files: ['explore-volume.test.ts'],
+      files: ['explore-volume.test.ts', 'try-sample.test.ts'],
       workspaceTrust: true,
       settings: {
         ...CONTAINERS_LAUNCH.settings,
@@ -2122,7 +2141,9 @@ export function launchesOf(root: string): Launch[] {
       environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
     },
     // The editor starts with a home of its own, so that the host's Git configuration a connection copies is the files its
-    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`.
+    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`. The editor's own `git` trusts the
+    // certificate authority a row of the HTTPS clones writes to `git-ca.pem` of the run; no row writes
+    // it before it serves one, and no other row of the launch reaches an HTTPS address.
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-git',
@@ -2130,6 +2151,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         HOME: `${RUN_FOLDER_TOKEN}/git-home`,
         XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/git-home/.config`,
+        GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
       },
     },
@@ -2142,7 +2164,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-ssh-engine',
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the SSH Docker host's address as the editor's DOCKER_HOST, which its row publishes there.
@@ -2153,7 +2175,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         DOCKER_HOST: SSH_ENGINE_HOST_ADDRESS,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the editor's PATH holding `docker` alone and no `ssh`: the engine settings' PATH is ignored, so only

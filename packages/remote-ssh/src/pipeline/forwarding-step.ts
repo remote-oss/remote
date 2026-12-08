@@ -145,9 +145,13 @@ export async function planForwarding(
 
 /**
  * The command of the link terminal: `ln` with the target and the link path as its own arguments, never in its text.
- * It always exits 0, so the editor never reports a failure of it; the link is read back once the terminal ended.
+ * The link is made without `-f`, and only where nothing exists (`ln` alone would put a link inside a folder that
+ * is there): a file, a folder, a FIFO or another account's link stays as it is; only a link of the user's own, which a
+ * reconnection of the window makes again, is removed first. It always
+ * exits 0, so the editor never reports a failure of it; the link is read back once the terminal ended.
  */
-const LINK_COMMAND = 'ln -sfn -- "$1" "$2" 2>/dev/null; exit 0';
+export const LINK_COMMAND =
+  'if [ -n "$(find "$2" -maxdepth 0 -type l -user "$(id -u)" 2>/dev/null)" ]; then rm -f -- "$2"; fi; if [ ! -e "$2" ] && [ ! -L "$2" ]; then ln -s -- "$1" "$2" 2>/dev/null; fi; exit 0';
 
 /** Reads the link back over the channel, without writing anything; a link that is not the plan's is a warn line. */
 async function checkLink(

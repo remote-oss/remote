@@ -21,7 +21,11 @@ import {
 } from '../windows/harness.ts';
 import {changedKeys, extensionState} from '../windows/global-state.ts';
 import {passphrase} from '../windows/key-windows.ts';
-import {dialogOf, notifications, statusBarText} from '../windows/renderer.ts';
+import {
+  connectedIndicator,
+  dialogOf,
+  notifications,
+} from '../windows/renderer.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
 import {
   answering,
@@ -341,7 +345,7 @@ describe('the login through the user’s own askpass program (card #2596, F-2309
     await new Promise(resolve => setTimeout(resolve, 5000));
     deepStrictEqual(
       {
-        indicator: await statusBarText(opened, 'status.host'),
+        indicator: await connectedIndicator(opened),
         newCalls: askpassCalls().length - called,
       },
       {indicator: 'SSH: password', newCalls: 0},
