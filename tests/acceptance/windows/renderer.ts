@@ -3049,7 +3049,10 @@ export interface Problem {
 /** The windows whose Problems panel `problemsOf` maximized, so that it shows many rows at once. */
 const maximizedPanels = new Set<string>();
 
-/** Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. */
+/**
+ * Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. A sticky (pinned)
+ * copy of a file's row is not a row.
+ */
 export async function problemsOf(name: string): Promise<Problem[]> {
   await paletteRun(name, 'Problems: Focus on Problems View');
   if (!maximizedPanels.has(name)) {
@@ -3061,7 +3064,7 @@ export async function problemsOf(name: string): Promise<Problem[]> {
     `(() => {
       const problems = [];
       let file = '';
-      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]')) {
+      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]:not(.monaco-tree-sticky-row)')) {
         if (row.getAttribute('aria-level') === '1') {
           const folder = row.querySelector('.label-description')?.textContent ?? '';
           const label = row.querySelector('.label-name')?.textContent ?? '';
