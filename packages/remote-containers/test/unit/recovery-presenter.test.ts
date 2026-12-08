@@ -17,6 +17,7 @@ import {
 } from '../../src/connect/failures.ts';
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
 import type {ErrorButton} from '../../src/surfaces/choose.ts';
+import type {WindowKind} from '../../src/surfaces/failure-dialog.ts';
 import {
   CONTAINERS_DOCUMENTATION,
   CONTAINERS_REQUIREMENTS,
@@ -36,6 +37,8 @@ const TARGET: DevContainerFolder = {
 };
 
 const EDIT = 'Edit devcontainer.json Locally';
+const EDIT_IN_SSH = 'Edit devcontainer.json in SSH';
+const SSH_AUTHORITY = 'ssh-remote+box';
 
 /** What a row steers: the answers of the dialog and the quick pick, in order. */
 interface Script {
@@ -58,7 +61,10 @@ interface Script {
   /** A rejection of the attempt's log write that is not an Error. */
   logRefusal?: string;
   /** Whether the window is a clone in a volume. */
-  volume?: boolean;
+  /** What kind of window it is; a plain one when absent. */
+  windowKind?: WindowKind;
+  /** The outer SSH authority of the window; none for a window that was not reached through SSH. */
+  sshHost?: string;
 }
 
 /** A presenter over recording ports; `later` queues its tasks until `flush` runs them. */
@@ -119,6 +125,10 @@ function presenting(script: Script = {}) {
         calls.push(`openLocally ${folder}`);
         return Promise.resolve();
       },
+      openInSsh: (authority, folder) => {
+        calls.push(`openInSsh ${authority} ${folder}`);
+        return Promise.resolve();
+      },
       reloadWindow: () => {
         calls.push('reloadWindow');
         return Promise.resolve();
@@ -167,7 +177,8 @@ function presenting(script: Script = {}) {
     () => ('target' in script ? script.target : TARGET),
     () => script.failed,
     template => template,
-    () => script.volume === true,
+    () => script.windowKind ?? 'plain',
+    () => script.sshHost,
   );
   /** Runs what `later` queued, and waits for the quick pick that follows. */
   async function flush(): Promise<void> {
@@ -335,6 +346,64 @@ describe('the failure presenter C8 (card containers-11)', () => {
       calls[1],
       'keepEdit C:\\w C:\\w\\.devcontainer\\devcontainer.json',
     );
+  });
+
+  it('F-0202 AC-27: in a window reached through SSH the dialog offers Edit in SSH in Edit Locally’s place, in the same order', async () => {
+    const {calls} = await present(containerSetupFailed(), {
+      sshHost: SSH_AUTHORITY,
+    });
+    deepStrictEqual(
+      calls[0],
+      `showError |An error occurred setting up the container.|Retry,${EDIT_IN_SSH},More Actions... (close)`,
+    );
+  });
+
+  it('F-0202 AC-27: Edit in SSH keeps the configuration for the SSH folder, then opens the folder through the host', async () => {
+    const {calls, outcome} = await present(containerSetupFailed(), {
+      errors: [EDIT_IN_SSH],
+      sshHost: SSH_AUTHORITY,
+    });
+    deepStrictEqual(
+      [outcome, calls.slice(1)],
+      [
+        'handled',
+        [
+          'keepEdit vscode-remote://ssh-remote+box/w /w/.devcontainer/devcontainer.json',
+          `openInSsh ${SSH_AUTHORITY} /w`,
+        ],
+      ],
+    );
+  });
+
+  it("F-0202 AC-27: a pending edit that can't be stored is logged, and the SSH folder still opens", async () => {
+    const {calls, sink} = await present(containerSetupFailed(), {
+      errors: [EDIT_IN_SSH],
+      sshHost: SSH_AUTHORITY,
+      keepFails: true,
+    });
+    deepStrictEqual(
+      [calls.at(-1), sink.lines.map(line => `${line.level}: ${line.message}`)],
+      [
+        `openInSsh ${SSH_AUTHORITY} /w`,
+        [
+          'warn: the configuration file could not be kept for the next window: disk full',
+        ],
+      ],
+    );
+  });
+
+  it('F-0202 AC-27: More Actions... offers Edit in SSH in Edit Locally’s place, and choosing it goes through the host', async () => {
+    const seen = await present(containerSetupFailed(), {
+      errors: ['More Actions...'],
+      picks: [EDIT_IN_SSH],
+      sshHost: SSH_AUTHORITY,
+    });
+    await seen.flush();
+    deepStrictEqual(seen.calls.slice(2), [
+      `pick Pick an action to help resolve the problem.|Reload Window,${EDIT_IN_SSH},Open Recent...,Open Documentation`,
+      'keepEdit vscode-remote://ssh-remote+box/w /w/.devcontainer/devcontainer.json',
+      `openInSsh ${SSH_AUTHORITY} /w`,
+    ]);
   });
 
   it('F-0410 AC-4: Edit Locally keeps the configuration path from path when fsPath is absent', async () => {
@@ -584,7 +653,8 @@ describe('the failure presenter C8 (card containers-11)', () => {
       () => TARGET,
       () => undefined,
       template => template,
-      () => false,
+      () => 'plain',
+      () => undefined,
     );
     const outcome = await presenter.present(noServerSource('VSCodium'));
     deepStrictEqual(
@@ -626,7 +696,8 @@ describe('the failure presenter C8 (card containers-11)', () => {
       () => TARGET,
       () => undefined,
       template => template,
-      () => false,
+      () => 'plain',
+      () => undefined,
     );
     let settled = false;
     const running = presenter.present(containerSetupFailed()).then(outcome => {
@@ -717,11 +788,45 @@ describe('the failure presenter C8 (card containers-11)', () => {
     );
   });
 
+  describe('a window that explores a volume (card #3989, F-0705 AC-30)', () => {
+    it('F-0705 AC-30: the dialog offers Retry, Close Remote and More Actions... and no recovery container, which an Explore window has no configuration to edit in', async () => {
+      const scene = await present(containerSetupFailed(), {
+        target: undefined,
+        windowKind: 'explore',
+        errors: ['Close Remote'],
+      });
+      deepStrictEqual(
+        [scene.calls, scene.outcome],
+        [
+          [
+            'showError |An error occurred setting up the container.|Retry,Close Remote,More Actions... (close)',
+            'closeRemote',
+          ],
+          'handled',
+        ],
+      );
+    });
+
+    it('F-0705 AC-30: More Actions... offers Reload Window, Open Recent... and Open Documentation: no recovery container, no Open Repository', async () => {
+      const scene = await present(containerSetupFailed(), {
+        target: undefined,
+        windowKind: 'explore',
+        errors: ['More Actions...'],
+        picks: ['Reload Window'],
+      });
+      await scene.flush();
+      deepStrictEqual(
+        scene.calls.find(call => call.startsWith('pick ')),
+        'pick Pick an action to help resolve the problem.|Reload Window,Open Recent...,Open Documentation',
+      );
+    });
+  });
+
   describe('a clone in a volume (card containers-151)', () => {
     it('F-0701 7.E2, AC-10, AC-33: the dialog offers Close Remote and the recovery container in Edit Locally’s place, in the order the editor shows as Close Remote, then the recovery container, and Close Remote closes the remote', async () => {
       const scene = await present(cloneFailed('fatal: no'), {
         target: undefined,
-        volume: true,
+        windowKind: 'clone',
         errors: ['Close Remote'],
       });
       deepStrictEqual(
@@ -739,7 +844,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
     it('F-0701 AC-12: More Actions... lists Open Repository, which opens nothing further', async () => {
       const scene = await present(cloneFailed('fatal: no'), {
         target: undefined,
-        volume: true,
+        windowKind: 'clone',
         errors: ['More Actions...'],
         picks: ['Open Repository'],
       });
@@ -762,7 +867,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
     it('F-0410 AC-14, AC-16: the four-button dialog offers the recovery container, and choosing it opens that container and keeps the window connected to nothing else', async () => {
       const scene = await present(cloneFailed('fatal: no'), {
         target: undefined,
-        volume: true,
+        windowKind: 'clone',
         errors: ['Edit devcontainer.json in Recovery Container'],
       });
       deepStrictEqual(
@@ -774,7 +879,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
     it('F-0410 AC-16c: More Actions... has five items, six with Rebuild Container after Reload Window when a container exists, and the recovery item opens the recovery container', async () => {
       const found = await present(cloneFailed('fatal: no'), {
         target: undefined,
-        volume: true,
+        windowKind: 'clone',
         failed: {containerId: 'c1', paused: false},
         errors: ['More Actions...'],
         picks: ['Edit devcontainer.json in Recovery Container'],
@@ -789,7 +894,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
 
     it('F-0410 AC-14: a window that is no clone in a volume is not offered the recovery container', async () => {
       const scene = await present(cloneFailed('fatal: no'), {
-        volume: false,
+        windowKind: 'plain',
         errors: ['Retry'],
       });
       deepStrictEqual(scene.calls[0]?.includes('Recovery Container'), false);

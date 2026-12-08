@@ -635,6 +635,28 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
     deepStrictEqual(shown, [expected, expected]);
   });
 
+  it('F-0905 AC-19 (c4114-linux-missing): a program that is missing, a bare name or a path, gives Clean Up Dev Containers the system error as the detail of core’s dialog', async () => {
+    const details: unknown[] = [];
+    const programs = ['docker-c4114-missing', '/nonexistent/docker-c4114'];
+    try {
+      for (const program of programs) {
+        await setUserSetting('dev.containers.dockerPath', program);
+        await start(CLEAN_CONTAINERS, true);
+        const dialog = await waitForDialog(LOCAL, 60_000);
+        await answerDialog(LOCAL, 'OK');
+        details.push(dialog.details);
+      }
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
+    }
+    deepStrictEqual(
+      details,
+      programs.map(
+        program => `A system error occurred (spawn ${program} ENOENT)`,
+      ),
+    );
+  });
+
   it('F-0905 AC-23, AC-24 (leaves-nothing): a clean up shows no progress indicator at any moment and changes no setting and no value the extension keeps', async () => {
     const drop = await stopped('c168-quiet');
     const before = storedNow();
