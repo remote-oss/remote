@@ -2513,6 +2513,26 @@ describe('the environment of a run (card #3172)', () => {
 });
 
 describe('the run tokens (card coverage-11)', () => {
+  it('#3976: <pathsep> is a colon, and a semicolon on Windows, where a drive letter holds a colon', () => {
+    deepStrictEqual(
+      [
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          '/run',
+          '/bin',
+          'linux',
+        ),
+        withRunTokens(
+          '<run>/askpass-bin<pathsep><path>',
+          'C:\\run',
+          'C:\\bin',
+          'win32',
+        ),
+      ],
+      ['/run/askpass-bin:/bin', 'C:\\run/askpass-bin;C:\\bin'],
+    );
+  });
+
   it('coverage-11: <run> and <path> are replaced at any depth', () => {
     deepStrictEqual(
       withRunTokens(
