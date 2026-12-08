@@ -118,10 +118,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       await dialogOf(name);
       deepStrictEqual(
         [await failureOf(name), dialogText(name)],
-        [
-          [0, 1, 'Disconnected from SSH: noforward'],
-          refusedDialog('noforward'),
-        ],
+        [[0, 1, 'Disconnected from SSH'], refusedDialog('noforward')],
       );
     });
   });
