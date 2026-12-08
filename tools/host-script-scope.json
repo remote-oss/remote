@@ -43,6 +43,12 @@
     "tools/sample-forks/sync.test.ts": 4
   },
   "posixClientPaths": {
+    "packages/remote-containers/test/unit/cli-launchers.test.ts": {
+      "rows": 3,
+      "windowsBranch": [
+        "F-1201 BR-15, BR-16: the Windows launcher, run by cmd, runs the editor’s program as a Node on the launcher program with every argument as cmd gave it"
+      ]
+    },
     "packages/remote-containers/test/unit/cli-preload.test.ts": {
       "rows": 1,
       "windowsBranch": [
