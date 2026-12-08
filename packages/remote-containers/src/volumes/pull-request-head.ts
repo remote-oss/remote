@@ -146,7 +146,13 @@ export function checkoutOfPayload(
     : undefined;
 }
 
-/** The value of `branch.<head>.github-pr-owner-number`: the base repository and the pull request's number. */
-export function ownerNumberOf(checkout: PullRequestCheckout): string {
-  return `${checkout.baseOwner}#${checkout.baseName}#${String(checkout.number)}`;
+/**
+ * The value of `branch.<head>.github-pr-owner-number`: the base repository and the pull request's segment as typed
+ * (`1abc` of `/pull/1abc`), which the product never reads as a number.
+ */
+export function ownerNumberOf(
+  checkout: PullRequestCheckout,
+  segment: string,
+): string {
+  return `${checkout.baseOwner}#${checkout.baseName}#${segment}`;
 }

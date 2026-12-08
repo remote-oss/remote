@@ -27,7 +27,11 @@ import {
   folderTargetOf,
 } from '../authority/payload.ts';
 import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
-import {attachedReadyTarget, attachedRunsBridge} from './attached-bridge.ts';
+import {
+  attachedReadyTarget,
+  attachedRunsBridge,
+  type RunWithCopy,
+} from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
@@ -36,6 +40,10 @@ import {
   type BootstrapSettings,
 } from '../volumes/bootstrap.ts';
 import {type BuildContext, readyImage} from '../volumes/bootstrap-start.ts';
+import {
+  ignoredWorkspaceFolderOf,
+  withoutWorkspaceFolderOf,
+} from '../attach/config-files.ts';
 import {attachedContainerStep} from '../attach/connect-step.ts';
 import {attachPickKeyOf} from '../attach/pick-record.ts';
 import {type IdRecord, startAttachedContainer} from '../attach/find.ts';
@@ -81,6 +89,7 @@ import {
 } from '../cli/cli-lines.ts';
 import {featureFailureOf, requestedFeaturesOf} from '../cli/failing-feature.ts';
 import type {PathMapper, WslRunner} from 'lib-wsl';
+import {recordOf} from '../json-record.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {
   type EngineWslSettings,
@@ -210,7 +219,9 @@ import type {
   ServerResult,
   StartedContainerServer,
 } from './server-steps.ts';
+import type {ContainerEnvironment} from '../relays/container-environment.ts';
 import {IPC_VARIABLE} from '../relays/credential-relay.ts';
+import {waylandVariablesOf} from '../relays/wayland.ts';
 import {
   copyGitConfig,
   type GitConfigCopyOutcome,
@@ -256,10 +267,19 @@ import {
   staticForwards,
 } from '../ports/static-forwards.ts';
 
+/** The kinds of failure that, once the container is set up, say the attach failed: the server, the CLI or the relay. */
+const SERVER_SIDE_FAILURES: ReadonlySet<string> = new Set([
+  'serverFailed',
+  'cliNotPlaced',
+  'relayFailed',
+]);
+
 /** The relay variables the lifecycle commands and the extension host get; the relays add theirs. */
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
   host?: RelayHost;
+  /** The variables of the host's Wayland socket, when the container carries it. */
+  wayland?: Readonly<Record<string, string>>;
   /** The machine settings this connection's personalization follows, once phase E has read them. */
   personalization?: PersonalizationSettings;
   /** The `credential.helper` value that names this connection's helper, once phase E has installed it. */
@@ -268,11 +288,25 @@ interface RelayLease {
   gitConfig?: GitConfigCopyOutcome;
 }
 
+/** What the configuration read sets in the container's environment: nothing when it could not be read or sets none. */
+function containerEnvOf(configuration: {
+  kind: string;
+  configuration?: Readonly<Record<string, unknown>>;
+}): ContainerEnvironment {
+  return (
+    recordOf(
+      configuration.kind === 'configuration'
+        ? configuration.configuration?.containerEnv
+        : undefined,
+    ) ?? {}
+  );
+}
+
 /** The variables of the relays a connect set up: none when it started no relay host. */
 function relayVariablesOf(
   relays: RelayLease,
 ): Readonly<Record<string, string>> {
-  return relays.host?.variables ?? {};
+  return {...relays.wayland, ...relays.host?.variables};
 }
 /** The CLI's levels for an info, a warning and an error event. */
 const CLI_INFO_LEVEL = 3;
@@ -447,6 +481,10 @@ interface AttachedConnectDependencies extends PickGate {
   record: IdRecord;
   /** The attach configuration file that applies to the container; none when there is none. */
   configFileOf: (container: ListedContainer) => Promise<string | undefined>;
+  /** The text of an attach configuration file; none when it can't be read. */
+  readConfig: (file: string) => Promise<string | undefined>;
+  /** Runs each lifecycle run with a copy of `text` in a file of its own, removed once the run settles. */
+  withCopyOf: (text: string) => RunWithCopy;
 }
 
 /** The settings the CLI's `up` takes: the workspace mount's consistency and the GPU availability, as the settings have them. */
@@ -569,8 +607,16 @@ export interface ContainerConnectorDependencies {
   /** What the second check needs besides the engine and the program. */
   preflight: Omit<PreflightDependencies, 'engineFor' | 'dockerPath'>;
   editorEnvironment: Readonly<Record<string, string | undefined>>;
-  /** The relay kinds a connect sets up: none until a personalization asks for one, the harness's own when it's on. */
-  relayKinds(): readonly RelayKind[];
+  /**
+   * The relay kinds a connect sets up for a container whose configuration names `containerEnv`: the harness's own when
+   * it's on, and the personalizations that apply.
+   */
+  relayKinds(containerEnv: ContainerEnvironment): readonly RelayKind[];
+  /**
+   * The `--mount` values of the display sockets a container this connect creates gets: the host's Wayland socket, when
+   * there is one, the setting allows it, and the engine `engineLocal` says is the machine's own can bind its path.
+   */
+  displayMounts(engineLocal: boolean): readonly string[];
   /** The relay kind of Git credential requests, answered by this machine's Git (`relays/credential-relay.ts`). */
   credentialRelayKind(): RelayKind;
   /** A fresh random name part, for a file of one connection. */
@@ -747,7 +793,14 @@ interface ChannelTargetBase {
   /** Whether the target is one the window attached to, whose credential helper location is always `global`. */
   attached?: boolean;
   /** Where phase E runs the connection's relay host, as the remote user; none for a target `docker exec` can't reach. */
-  relayHost?: {engine: EngineHost; containerId: string};
+  relayHost?: {
+    engine: EngineHost;
+    containerId: string;
+    /** What the window's own `devcontainer.json` sets in the container's environment. */
+    containerEnv: ContainerEnvironment;
+    /** Where the container carries the host's Wayland socket, when it does. */
+    waylandTarget?: string;
+  };
   /**
    * Runs once the server's files are in place, phase E has run and before the server starts: the blocking commands, with
    * the relay variables; a failure ends the connect.
@@ -2107,6 +2160,9 @@ export function containerConnectorOf(
         dockerPath,
         logLevel: 'info',
         cacheVolume: settings.cacheVolume(),
+        extraMounts: dependencies.displayMounts(
+          engineIsLocal({dockerHost: folder.host}),
+        ),
         windowsClient: dependencies.clientPlatform === 'win32',
         ...engineSettingsOf(settings),
         mountGitWorktreeCommonDir: mountGitWorktreeCommonDirOf(
@@ -2351,7 +2407,14 @@ export function containerConnectorOf(
         pinned: context.pinned,
         name,
         explored: context.explored === true,
-        relayHost: {engine, containerId: prepared.containerId},
+        relayHost: {
+          engine,
+          containerId: prepared.containerId,
+          containerEnv: containerEnvOf(configuration),
+          ...(prepared.waylandTarget === undefined
+            ? {}
+            : {waylandTarget: prepared.waylandTarget}),
+        },
         beforeStart: relays =>
           blockingHooks(
             relays,
@@ -2468,18 +2531,30 @@ export function containerConnectorOf(
       return;
     }
     const credentials = personalization.credentialHelperLocation !== 'none';
+    const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
-      ...tail.relayHost,
+      ...target,
       channel: tail.channel,
       remoteUser: tail.remoteUser,
       nodePath: files.nodePath,
       dataFolder: files.dataFolder,
       kinds: [
-        ...dependencies.relayKinds(),
+        ...dependencies.relayKinds(containerEnv),
         ...(credentials ? [dependencies.credentialRelayKind()] : []),
       ],
       cancellation,
     });
+    if (waylandTarget !== undefined) {
+      relays.wayland = await waylandVariablesOf(
+        tail.channel,
+        waylandTarget,
+        containerEnv,
+        cancellation,
+        line => {
+          logger.info(line);
+        },
+      );
+    }
     if (started.kind === 'failed') {
       logger.warn(`the relay host did not start: ${started.detail}`);
       return;
@@ -2765,6 +2840,7 @@ export function containerConnectorOf(
     request: VolumeContainerRequest,
     settings: Tools['settings'],
     rebuild: {buildNoCache: boolean} | undefined,
+    pinned: PinnedEngine,
   ): ContainerRequest {
     return {
       folder: request.folder,
@@ -2776,6 +2852,9 @@ export function containerConnectorOf(
       dockerPath: 'docker',
       logLevel: 'info',
       cacheVolume: settings.cacheVolume(),
+      extraMounts: dependencies.displayMounts(
+        engineIsLocal({dockerHost: pinned.host}),
+      ),
       ...engineSettingsOf(settings),
       mountGitWorktreeCommonDir: false,
       features: featureSettingsOf(
@@ -3095,7 +3174,7 @@ export function containerConnectorOf(
         },
       );
       const outcome = await lifecycle.prepare(
-        volumeRequestOf(request, settings, rebuild),
+        volumeRequestOf(request, settings, rebuild, target),
         logStep,
         logCliEvent,
         cancellation,
@@ -3122,6 +3201,14 @@ export function containerConnectorOf(
       settings: () => volumes.bootstrapSettings(),
       buildContext: () => volumes.buildContext(),
     };
+    if (target.recovery === true) {
+      // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
+      // check of the old connection finds the new one using it.
+      registerConnection(
+        {volumeName: target.volumeName, folder: target.folder},
+        {dockerPath: dockerFile, environment},
+      );
+    }
     const resolution =
       target.recovery === true
         ? await resolveRecovery(
@@ -3328,6 +3415,7 @@ export function containerConnectorOf(
     const runsBridge = attachedRunsBridge(
       dependencies.cliFor({...dependencies.editorEnvironment, ...environment}),
       runsOn,
+      await ignoredFolderCopy(attached, step.configFile),
     );
     lifecycle = dependencies.lifecycleFor(
       engine,
@@ -3369,7 +3457,7 @@ export function containerConnectorOf(
         name: undefined,
         explored: false,
         attached: true,
-        relayHost: {engine, containerId: container.id},
+        relayHost: {engine, containerId: container.id, containerEnv: {}},
         beforeStart: relays => blockingHooks(relays, cancellation),
         openRelay: (server, onConnectionClosed) =>
           dependencies.openRelay({
@@ -3401,8 +3489,36 @@ export function containerConnectorOf(
     );
     if ('connectionToken' in connected) {
       await attached.record.write(payload, container.id);
+      return connected;
     }
-    return connected;
+    return SERVER_SIDE_FAILURES.has(connected.kind)
+      ? attachFailed()
+      : connected;
+  }
+
+  /**
+   * The copy the lifecycle runs read when the attach file names a `workspaceFolder` the window ignores, so that they run
+   * in the remote user's home as the window does; none when the file names none or an absolute one, or can't be read.
+   */
+  async function ignoredFolderCopy(
+    attached: AttachedConnectDependencies,
+    configFile: string | undefined,
+  ): Promise<RunWithCopy | undefined> {
+    if (configFile === undefined) {
+      return undefined;
+    }
+    const text = await attached.readConfig(configFile);
+    if (text === undefined) {
+      return undefined;
+    }
+    const ignored = ignoredWorkspaceFolderOf(text);
+    if (ignored === undefined) {
+      return undefined;
+    }
+    logger.info(
+      `the workspaceFolder ${ignored} of ${configFile} is ignored: it does not start with /`,
+    );
+    return attached.withCopyOf(withoutWorkspaceFolderOf(text));
   }
 
   /**

@@ -281,6 +281,20 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
     await removeClone(typed);
   });
 
+  it('F-0703 AC-8, AC-9 (c4258-segment): by BR-5 the owner-number key ends with the segment as typed, 1abc, for the pull request of its leading digits', async () => {
+    const typed = `${BASE}/pull/1abc`;
+    await removeClone(typed);
+    await startPullRequest(typed);
+    await connectedToContainer(BASE_FOLDER, 900_000);
+    const facts = await cloneFactsOf(await volumeOf(typed), BASE_FOLDER);
+    await closeWindow(BASE_FOLDER);
+    deepStrictEqual(
+      facts.ownerNumbers,
+      'branch.topic.github-pr-owner-number acme#base#1abc',
+    );
+    await removeClone(typed);
+  });
+
   it('F-0703 AC-10 (c153-missing): by 6.2 and BR-6 a head repository that no longer exists shows no dialog, stays on the default branch with only origin, and still forces the extension', async () => {
     const typed = `${BASE}/pull/2`;
     await removeClone(typed);

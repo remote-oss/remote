@@ -231,6 +231,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -840,6 +841,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-display',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1084,6 +1091,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', 'containers-git', shared, undefined, undefined],
+        [
+          'containers-display',
+          'containers-display',
+          shared,
+          undefined,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -3006,6 +3020,7 @@ describe('the platform cases (card coverage-12)', () => {
             DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
+        ['containers-display', {WAYLAND_DISPLAY: '<run>/wayland-c184.sock'}],
         [
           'containers-ssh-engine',
           {

@@ -7,7 +7,7 @@ import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {checkWorkspace} from './check-workspace.ts';
 import {EDITOR_ENGINE} from './editor-floor.ts';
-import {checkStringTables} from './string-tables.ts';
+import {checkStringTables, type TranslatedFiles} from './string-tables.ts';
 import {
   EXTENSION_FOLDERS,
   expectedPackageName,
@@ -200,9 +200,13 @@ function checkPackagingTool(root: string, problems: string[]): void {
   }
 }
 
-function stringTableProblems(root: string, folder: string): string[] {
+function stringTableProblems(
+  root: string,
+  folder: string,
+  parsed: TranslatedFiles,
+): string[] {
   try {
-    return checkStringTables(root, folder).map(
+    return checkStringTables(root, folder, parsed).map(
       problem => `string-tables: ${problem}`,
     );
   } catch (error) {
@@ -287,10 +291,11 @@ export function checkLayout(root: string): string[] {
   const rootLicense = existsSync(path.join(root, 'LICENSE'))
     ? readFileSync(path.join(root, 'LICENSE'), 'utf8')
     : undefined;
+  const parsed: TranslatedFiles = new Map();
   for (const folder of packageFolders(root)) {
     checkPackageFolder(root, folder, references, rootLicense, problems);
     if (existsSync(path.join(root, 'packages', folder, 'package.json'))) {
-      problems.push(...stringTableProblems(root, folder));
+      problems.push(...stringTableProblems(root, folder, parsed));
     }
   }
   checkAcceptanceExtensions(root, problems);

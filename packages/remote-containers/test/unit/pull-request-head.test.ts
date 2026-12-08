@@ -132,15 +132,16 @@ describe('the head of a pull request (F-0703 BR-4, BR-5, 6.2, card #1975 part B)
     );
   });
 
-  it('F-0703 BR-4, BR-5: the value of the owner-number key is the base owner, the base name and the number', () => {
+  it('F-0703 BR-4, BR-5: the value of the owner-number key is the base owner, the base name and the segment as typed, never the number', () => {
+    const checkout = {
+      number: 1,
+      baseOwner: 'o',
+      baseName: 'r',
+      head: {kind: 'missing'},
+    } as const;
     deepStrictEqual(
-      ownerNumberOf({
-        number: 7,
-        baseOwner: 'o',
-        baseName: 'r',
-        head: {kind: 'missing'},
-      }),
-      'o#r#7',
+      ['7', '1abc', '01'].map(segment => ownerNumberOf(checkout, segment)),
+      ['o#r#7', 'o#r#1abc', 'o#r#01'],
     );
   });
 });

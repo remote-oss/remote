@@ -169,9 +169,10 @@
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
+    "containers-display": {"display.test.ts": 7},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
-      "clone-credential.test.ts": 0.5,
+      "clone-credential.test.ts": 6.6,
       "git-copy.test.ts": 4.3
     },
     "containers-explorer": {
@@ -247,6 +248,7 @@
       "diagnostics.test.ts": 0.1,
       "engine-folder-settings.test.ts": 5.5,
       "gate.test.ts": 3,
+      "install-docker.test.ts": 0.2,
       "log-terminal.test.ts": 0.1,
       "optional-paths.test.ts": 0.3,
       "rebuild.test.ts": 0.2,
@@ -258,6 +260,7 @@
     },
     "containers-view": {
       "clean-up.test.ts": 0.8,
+      "install-docker.test.ts": 0.7,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 1.9,
       "targets-events.test.ts": 0.9,
@@ -503,6 +506,7 @@
     "ssh-containers": {
       "configure-features.test.ts": 0.5,
       "engine-down.test.ts": 0.5,
+      "install-docker.test.ts": 0.3,
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
@@ -530,7 +534,7 @@
       "install-retry.test.ts": 0.6,
       "activation-remote.test.ts": 2.4,
       "exec-server.test.ts": 0.2,
-      "forwarding-disabled.test.ts": 3.6,
+      "forwarding-disabled.test.ts": 3.9,
       "kill-unsaved.test.ts": 0.6,
       "lock-settings-log.test.ts": 1,
       "open-entry-points.test.ts": 10.6,
@@ -545,7 +549,7 @@
       "terminal.test.ts": 0.3,
       "install-hints.test.ts": 1,
       "troubleshooting-mitigations.test.ts": 1,
-      "troubleshooting.test.ts": 0.9,
+      "troubleshooting.test.ts": 1.2,
       "tunnel-ranges.test.ts": 2.4,
       "tunnel-reconnect.test.ts": 2.5,
       "tunnel-refusals.test.ts": 6.8,
@@ -601,7 +605,8 @@
       "login.test.ts": 3.4,
       "preconnect-skip.test.ts": 1,
       "progress-details.test.ts": 1.5,
-      "progress-prompts.test.ts": 0.3
+      "progress-prompts.test.ts": 0.3,
+      "wrapper-argv.test.ts": 0.5
     },
     "terminal-odd": {"ask.test.ts": 0.3},
     "terminal-pick": {
@@ -616,6 +621,7 @@
       "preconnect-restricted.test.ts": 0.3,
       "restricted-activation.test.ts": 0.3,
       "restricted.test.ts": 0.2,
+      "troubleshooting.test.ts": 0.3,
       "trust.test.ts": 0.4
     },
     "trust-terminal": 4.6,

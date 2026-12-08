@@ -267,13 +267,14 @@ function headStepsOf(
   origin: CloneOrigin,
   folder: string,
   cloneBase: string,
+  segment: string,
 ): string[][] | undefined {
   const {head} = checkout;
   function ownerNumber(branch: string): string[] {
     return configSetArguments(
       container,
       `branch.${branch}.github-pr-owner-number`,
-      ownerNumberOf(checkout),
+      ownerNumberOf(checkout, segment),
       folder,
     );
   }
@@ -319,13 +320,19 @@ async function headCheckedOut(
   checkout: PullRequestCheckout,
   origin: CloneOrigin,
   folder: string,
+  segment: string | undefined,
 ): Promise<boolean> {
+  if (segment === undefined) {
+    ports.logger.info('the pull request has no segment to record');
+    return false;
+  }
   const steps = headStepsOf(
     container,
     checkout,
     origin,
     folder,
     ports.cloneBase,
+    segment,
   );
   if (steps === undefined) {
     ports.logger.info('the head of the pull request cannot be checked out');
@@ -407,6 +414,7 @@ export async function cloneIntoVolume(
       request.pullRequestCheckout,
       origin,
       folder,
+      request.pullRequestId,
     ))
   ) {
     return {kind: 'checkoutFailed'};

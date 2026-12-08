@@ -34,7 +34,7 @@ export function lsRemoteArguments(
 /** What the clone in the bootstrap takes of a source. */
 export type CloneRequest = Pick<
   CloneSource,
-  'urlToClone' | 'ref' | 'commit' | 'pullRequestCheckout'
+  'urlToClone' | 'ref' | 'commit' | 'pullRequestCheckout' | 'pullRequestId'
 >;
 
 /** The depth git reads as the whole history, for a fetch that works on shallow and complete repositories alike. */
