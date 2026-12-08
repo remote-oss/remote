@@ -3895,6 +3895,9 @@ export async function activate(
               session: localSession(process.env),
             }),
             setTimer: nodeTimer,
+            log: message => {
+              served.logger.warn(message);
+            },
             connectLocal: connectToDisplay,
           },
           cancellation,

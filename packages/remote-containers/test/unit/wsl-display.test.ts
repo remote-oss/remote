@@ -193,6 +193,7 @@ describe('the bridge to the display’s socket (F-1008 BR-14, card #4211)', () =
 describe('the client’s display (F-1008 AC-17, BR-14, card #4211)', () => {
   const PORTS = {
     setTimer: () => () => undefined,
+    log: () => undefined,
     connectLocal: () => Promise.reject(new Error('local')),
   };
 
@@ -242,5 +243,58 @@ describe('the client’s display (F-1008 AC-17, BR-14, card #4211)', () => {
       NEVER,
     );
     deepStrictEqual(client.display, undefined);
+  });
+});
+
+describe('the bound on WSL’s answer (F-1008 AC-17, card #4211)', () => {
+  it('F-1008 AC-17 (c184a-bound): a WSL that never answers gives no display after the bound, with one line in the log, and the bound’s timer is the ten seconds', async () => {
+    const lines: string[] = [];
+    const waits: number[] = [];
+    const never = fakeWsl(() => ({kind: 'exits', status: 0}));
+    const client = await clientDisplayOf(
+      {
+        platform: 'win32',
+        environment: {DISPLAY: ':0'},
+        runner: {
+          ...createWslRunner(never),
+          manage: () => new Promise(() => undefined),
+        },
+        setTimer: (milliseconds, callback) => {
+          waits.push(milliseconds);
+          setImmediate(callback);
+          return () => undefined;
+        },
+        log: message => lines.push(message),
+        connectLocal: () => Promise.reject(new Error('local')),
+      },
+      NEVER,
+    );
+    deepStrictEqual(
+      [client.display, lines, waits],
+      [
+        undefined,
+        ['X11 forwarding: WSL did not answer within 10 s; no X11 relay'],
+        [10_000],
+      ],
+    );
+  });
+
+  it('F-1008 AC-17 (c184a-bound-quiet): an answer within the bound stops its timer and logs nothing', async () => {
+    const lines: string[] = [];
+    let stopped = 0;
+    const client = await clientDisplayOf(
+      {
+        platform: 'win32',
+        environment: {},
+        runner: createWslRunner(wslWith(probed(':0', ['socat']))),
+        setTimer: () => () => {
+          stopped += 1;
+        },
+        log: message => lines.push(message),
+        connectLocal: () => Promise.reject(new Error('local')),
+      },
+      NEVER,
+    );
+    deepStrictEqual([client.display, lines, stopped], [':0', [], 1]);
   });
 });

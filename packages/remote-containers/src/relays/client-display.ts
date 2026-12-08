@@ -7,7 +7,11 @@
 import type {WslRunner} from 'lib-wsl';
 import type {DisplayTarget} from './host-display.ts';
 import type {HostEnd} from './relay-session.ts';
-import {connectThroughWsl, wslDisplayOf} from './wsl-display.ts';
+import {
+  connectThroughWsl,
+  type WslDisplay,
+  wslDisplayOf,
+} from './wsl-display.ts';
 
 /** The host kind S097 names. */
 type DisplayHostKind = 'local' | 'WSL';
@@ -31,6 +35,8 @@ export interface ClientDisplayPorts {
   environment: Readonly<Record<string, string | undefined>>;
   runner: WslRunner;
   setTimer(milliseconds: number, callback: () => void): () => void;
+  /** Says a line in the log. */
+  log(message: string): void;
   /** Connects to a socket of this machine. */
   connectLocal: (
     target: DisplayTarget,
@@ -50,7 +56,7 @@ export async function clientDisplayOf(
       hostKind: 'local',
     };
   }
-  const found = await wslDisplayOf(ports.runner, cancellation);
+  const found = await boundedWslDisplay(ports, cancellation);
   return {
     display: found?.display,
     connect:
@@ -59,4 +65,32 @@ export async function clientDisplayOf(
         : connectThroughWsl(found, ports),
     hostKind: 'WSL',
   };
+}
+
+/** How long the distro check and the probe may take together, in milliseconds. */
+const WSL_BOUND_MILLISECONDS = 10_000;
+
+/** The default distro's display, or undefined, with a line in the log, when WSL does not answer within the bound. */
+async function boundedWslDisplay(
+  ports: ClientDisplayPorts,
+  cancellation: AbortSignal,
+): Promise<WslDisplay | undefined> {
+  const late = new AbortController();
+  const timer: {stop: (() => void) | undefined} = {stop: undefined};
+  const lateOutcome = new Promise<'late'>(resolve => {
+    timer.stop = ports.setTimer(WSL_BOUND_MILLISECONDS, () => {
+      late.abort();
+      resolve('late');
+    });
+  });
+  const outcome = await Promise.race([
+    wslDisplayOf(ports.runner, AbortSignal.any([cancellation, late.signal])),
+    lateOutcome,
+  ]);
+  timer.stop?.();
+  if (outcome === 'late') {
+    ports.log('X11 forwarding: WSL did not answer within 10 s; no X11 relay');
+    return undefined;
+  }
+  return outcome;
 }
