@@ -36,6 +36,7 @@ import {
   answerDialog,
   chooseQuickPickRow,
   pressEscape,
+  quickPickFacts,
   quickPickOf,
   waitForDialog,
   waitForQuickPick,
@@ -435,6 +436,34 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
         remoteName: null,
       },
     );
+    await closeWindow(left);
+  });
+
+  it('F-0802 AC-1 (c151-no-config-screen): a clone with no configuration opens the template screen: non-modal, one choice, the template placeholder, no Back button, titled as the add command is', async () => {
+    const known = openEmptyWindows();
+    await removeClone(BARE);
+    await startClone(BARE);
+    await waitForQuickPick(BARE_FOLDER, 900_000);
+    const facts = await quickPickFacts(BARE_FOLDER);
+    await pressEscape(BARE_FOLDER);
+    await waitForDialog(BARE_FOLDER);
+    await answerDialog(BARE_FOLDER, 'Cancel');
+    let left = '';
+    await waitFor(
+      'an empty local window',
+      () => {
+        left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
+        return left !== '';
+      },
+      60_000,
+    );
+    deepStrictEqual(facts, {
+      title: 'Add Dev Container Configuration Files',
+      placeholder:
+        'Select a container configuration template or enter a custom template id',
+      titleButtons: [],
+      multiSelect: false,
+    });
     await closeWindow(left);
   });
 

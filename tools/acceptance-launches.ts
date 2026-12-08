@@ -744,9 +744,10 @@ export function withRunTokens<Value>(
 
 /**
  * The harness variables a launch's settings and host setup may name, as `${<name>}`: the download host's bases (a WSL
- * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
+ * distro's too), its port and its certificate file, the pinned OpenSSH client's path, and the client's commit.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_CLIENT_COMMIT',
   'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
@@ -2022,6 +2023,28 @@ export function launchesOf(root: string): Launch[] {
         // A folder opens untrusted and silent, so the only trust dialog is the one Reopen asks for.
         'security.workspace.trust.startupPrompt': 'never',
       },
+    },
+    // What a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
+    // the second starts with no SSH_AUTH_SOCK at all, the third with one that names a socket where no agent listens.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent',
+      suite: 'containers-agent',
+      files: ['agent-reachable.test.ts'],
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-none',
+      suite: 'containers-agent',
+      files: ['agent-none.test.ts'],
+      withoutVariables: ['SSH_AUTH_SOCK'],
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-dead',
+      suite: 'containers-agent',
+      files: ['agent-dead.test.ts'],
+      environment: {SSH_AUTH_SOCK: `${RUN_FOLDER_TOKEN}/dead-agent.sock`},
     },
     {
       ...CONTAINERS_LAUNCH,

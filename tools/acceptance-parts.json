@@ -171,7 +171,8 @@
       "open-config-details.test.ts": 0.2,
       "open-config-file.test.ts": 0.1,
       "open-config-sources.test.ts": 1.5,
-      "open-config-workspaces.test.ts": 9.3
+      "open-config-workspaces.test.ts": 9.3,
+      "subfolders.test.ts": 3
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
     "containers-env-host": {"engine-env.test.ts": 1.6},
@@ -209,6 +210,9 @@
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},
+    "containers-agent": {"agent-reachable.test.ts": 0.6},
+    "containers-agent-none": {"agent-none.test.ts": 0.55},
+    "containers-agent-dead": {"agent-dead.test.ts": 0.47},
     "containers-no-proposals": {"gate.test.ts": 0.8},
     "containers-nodocker": {
       "read.test.ts": 0.3,
@@ -221,6 +225,7 @@
     "containers-ports-ctx": {"context-ports.test.ts": 1},
     "containers-ports": {
       "app-port.test.ts": 1.3,
+      "attach-attributes.test.ts": 5.5,
       "attributes.test.ts": 3.2,
       "auto-forward.test.ts": 12.4,
       "compose-ports.test.ts": 1.5,
@@ -691,6 +696,9 @@
   "bounds": {
     "containers-a": {
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet"
+    },
+    "containers-context": {
+      "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
     },
     "containers-explorer": {
       "help-panel.test.ts": "the rows of the Remote Explorer's Help and feedback section (card containers-218), with no hosted measurement yet"

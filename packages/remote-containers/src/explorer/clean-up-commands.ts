@@ -4,6 +4,7 @@
  * text core shows as the detail of its error dialog.
  */
 
+import type {SetTimer} from '../engine/query-deadline.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {FirstCheckResult} from '../engine/preflight.ts';
 import {missingProgramDetail} from '../engine/missing-program.ts';
@@ -48,6 +49,8 @@ export interface CleanUpHost {
   /** The extension host's environment, whose PATH the engine is looked up on. */
   environment: Readonly<Record<string, string | undefined>>;
   cancellation: AbortSignal;
+  /** Starts the timer of a query's deadline. */
+  setTimer: SetTimer;
 }
 
 /** The two commands. */
