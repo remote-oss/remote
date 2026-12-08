@@ -49,7 +49,8 @@
     "packages/remote-containers/test/unit/net-host-end.test.ts": {
       "rows": 1,
       "windowsBranch": [
-        "F-1008 AC-12, #4211: a target that nothing listens on rejects, whichever form it is, a Unix path on a Windows client included"
+        "F-1008 AC-17 (c184a-windows-own-display): on Windows the distro’s DISPLAY is the display and Windows’ own DISPLAY=:0 is not used, and S097 names WSL",
+        "F-1008 AC-17 (c184a-windows-none): on Windows a distro with no display gives none, whatever Windows’ own DISPLAY is"
       ]
     },
     "packages/remote-containers/test/unit/wayland.test.ts": {

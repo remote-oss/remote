@@ -142,7 +142,7 @@ describe('the host end of a display connection (F-1008)', () => {
     }
   });
 
-  it('F-1008 AC-12, #4211: a target that nothing listens on rejects, whichever form it is, a Unix path on a Windows client included', async () => {
+  it('F-1008 AC-12: a target that nothing listens on rejects, whichever form it is', async () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'x11-'));
     try {
       const refused = await Promise.all([
