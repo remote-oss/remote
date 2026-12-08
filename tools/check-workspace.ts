@@ -29,6 +29,9 @@ import {
   resolveBinary,
 } from './repository.ts';
 
+/** A path without symlinks and in the file system's own spelling: on Windows the long form of a short `RUNNER~1` one, as the compiler lists it. */
+const realPathOf = realpathSync.native;
+
 const DEPENDENCY_FIELDS = [
   'dependencies',
   'devDependencies',
@@ -150,7 +153,7 @@ function installedLinks(directory: string): Array<[string, string]> {
     const fullPath = path.join(modules, name);
     if (lstatSync(fullPath).isSymbolicLink()) {
       try {
-        links.push([name, realpathSync(fullPath)]);
+        links.push([name, realPathOf(fullPath)]);
       } catch {
         // A dangling link resolves to nothing, so it reaches no package.
       }
@@ -806,7 +809,7 @@ class WorkspaceChecker {
   private realDirectory(thePackage: WorkspacePackage): string {
     let real = this.realDirectories.get(thePackage);
     if (real === undefined) {
-      real = realpathSync(thePackage.directory);
+      real = realPathOf(thePackage.directory);
       this.realDirectories.set(thePackage, real);
     }
     return real;
@@ -836,7 +839,7 @@ class WorkspaceChecker {
       if (!existsSync(resolved) || !resolved.endsWith('.ts')) {
         continue;
       }
-      const real = realpathSync(resolved);
+      const real = realPathOf(resolved);
       if (isInside(this.realDirectory(owner), real)) {
         continue;
       }
@@ -924,7 +927,7 @@ class WorkspaceChecker {
     where: string,
     resolved: string,
   ): WorkspacePackage | undefined {
-    const realRoot = realpathSync(this.root);
+    const realRoot = realPathOf(this.root);
     if (
       !isInside(realRoot, resolved) ||
       isInside(path.join(realRoot, 'node_modules'), resolved)
@@ -932,7 +935,7 @@ class WorkspaceChecker {
       return undefined;
     }
     const found = this.packages.find(candidate =>
-      isInside(realpathSync(candidate.directory), resolved),
+      isInside(realPathOf(candidate.directory), resolved),
     );
     if (found === undefined) {
       this.problems.push(
