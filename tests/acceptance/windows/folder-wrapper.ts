@@ -38,9 +38,25 @@ export function folderProgram(
   searchPath: string = process.env.PATH ?? '',
 ): string {
   if (platform !== 'win32') {
-    folderWrapper(folder, calls);
+    // The docker found on the search path by its full path: a launch whose PATH has none passes the one folder of it.
+    const docker = searchPath
+      .split(path.delimiter)
+      .map(entry => path.join(entry, 'docker'))
+      .find(candidate => existsSync(candidate));
+    if (docker === undefined) {
+      throw new Error(`no docker program on the search path: ${searchPath}`);
+    }
+    folderWrapper(folder, calls, docker);
     return 'tools/dk';
   }
+  const program = path.join(folder, 'tools', 'dk.exe');
+  mkdirSync(path.dirname(program), {recursive: true});
+  copyFileSync(dockerExeOf(searchPath), program);
+  return 'tools\\dk.exe';
+}
+
+/** The `docker.exe` on the Windows search path `searchPath`, by its full path; it fails, naming the path, when none holds one. */
+export function dockerExeOf(searchPath: string): string {
   const docker = searchPath
     .split(';')
     .map(entry => path.join(entry, 'docker.exe'))
@@ -48,10 +64,7 @@ export function folderProgram(
   if (docker === undefined) {
     throw new Error(`no docker.exe on the PATH: ${searchPath}`);
   }
-  const program = path.join(folder, 'tools', 'dk.exe');
-  mkdirSync(path.dirname(program), {recursive: true});
-  copyFileSync(docker, program);
-  return 'tools\\dk.exe';
+  return docker;
 }
 
 /** The calls the recording wrapper got, one per line; none when it was never run. */

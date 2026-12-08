@@ -68,8 +68,8 @@ export function matchDistro(
   };
 }
 
-/** The registered names of the Docker Desktop distros; they are compared folded, as every other name match. */
-const DOCKER_DESKTOP_NAMES = ['docker-desktop', 'docker-desktop-data'];
+/** The registered name of the Docker Desktop distro; it is compared folded, as every other name match. */
+const DOCKER_DESKTOP_NAME = 'docker-desktop';
 
 /**
  * The rows without the Docker Desktop distros, in input order, when the caller does not include them; `rows`
@@ -82,8 +82,5 @@ export function filterDockerDesktop(
   if (includeDockerDesktop) {
     return rows;
   }
-  return rows.filter(
-    entry =>
-      !DOCKER_DESKTOP_NAMES.some(name => entry.name.toLowerCase() === name),
-  );
+  return rows.filter(entry => entry.name.toLowerCase() !== DOCKER_DESKTOP_NAME);
 }

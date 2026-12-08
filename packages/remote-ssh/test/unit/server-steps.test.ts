@@ -10,7 +10,10 @@ import {
 import type {ConnectInput} from '../../src/pipeline/steps.ts';
 import {
   type ProbedHost,
+  type RelayRequest,
+  type RelaySink,
   type ServerPolicyRecord,
+  SSH_POLICY,
   sshPolicyFor,
 } from 'lib-server';
 import {
@@ -252,6 +255,72 @@ describe('the server steps: the default extensions', () => {
         ),
       ),
       [true, false],
+    );
+  });
+});
+
+describe('the server steps: the archive the CLI may delegate (F-2403 AC-25)', () => {
+  const SINK: RelaySink = {start: () => undefined, write: () => undefined};
+
+  it('F-2403 AC-25: before a plan, and after a plan that resolved no source, there is no archive', () => {
+    const steps = createServerSteps(dependencies({override: undefined}));
+    const before = steps.delegatedArchive(INPUT, NEVER_CANCELLED);
+    steps.plan(INPUT, HOST);
+    deepStrictEqual(
+      [before, steps.delegatedArchive(INPUT, NEVER_CANCELLED)],
+      [undefined, undefined],
+    );
+  });
+
+  it("F-2403 AC-25: the archive is the plan's address, relayed with its redirect rule and the client download's bounds", async () => {
+    const requests: RelayRequest[] = [];
+    const sinks: RelaySink[] = [];
+    const percents: number[] = [];
+    const steps = createServerSteps(
+      dependencies({
+        download: {
+          download: () => Promise.reject(new Error('not downloaded')),
+          relay: (request, sink) => {
+            requests.push(request);
+            sinks.push(sink);
+            request.onPercent(100);
+            return Promise.resolve({kind: 'relayed'});
+          },
+        },
+      }),
+    );
+    steps.plan(INPUT, HOST);
+    const archive = steps.delegatedArchive(INPUT, NEVER_CANCELLED);
+    const outcome = await archive?.relay(SINK, percent => {
+      percents.push(percent);
+    });
+    deepStrictEqual(
+      [
+        archive?.address,
+        outcome,
+        requests.map(request => [
+          request.address,
+          request.redirect,
+          request.deadlineMilliseconds,
+          request.stallMilliseconds,
+        ]),
+        sinks,
+        percents,
+      ],
+      [
+        'https://example.invalid/server-linux-x64-abc123.tar.gz',
+        {kind: 'relayed'},
+        [
+          [
+            'https://example.invalid/server-linux-x64-abc123.tar.gz',
+            {kind: 'any'},
+            60_000,
+            SSH_POLICY.downloadStallMilliseconds,
+          ],
+        ],
+        [SINK],
+        [100],
+      ],
     );
   });
 });
@@ -634,10 +703,21 @@ describe("the server steps: the CLI's install and start", () => {
     'https://example.invalid/cli-${os}-${arch}-${version}.tar.gz';
 
   /** The steps for a product with a CLI template, and the CLI plan they make for HOST. */
-  function cliSteps() {
+  function cliSteps(
+    changes: {
+      override?: undefined;
+      serverDownloadUrlTemplate?: string;
+    } = {},
+  ) {
+    const {serverDownloadUrlTemplate = '', ...rest} = changes;
     const steps = createServerSteps(
       dependencies({
-        profile: {...PROFILE, cliDownloadUrlTemplate: CLI_TEMPLATE},
+        ...rest,
+        profile: {
+          ...PROFILE,
+          cliDownloadUrlTemplate: CLI_TEMPLATE,
+          serverDownloadUrlTemplate,
+        },
       }),
     );
     const result = steps.plan(INPUT, HOST);
@@ -664,6 +744,7 @@ describe("the server steps: the CLI's install and start", () => {
           serverDownloadRedirectHosts: ['cdn.example.invalid'],
         },
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             requests.push(request);
             return Promise.resolve({kind: 'failed', detail: 'stop here'});
@@ -735,8 +816,8 @@ describe("the server steps: the CLI's install and start", () => {
   });
 
   /** The scripts of a start with the control token `control-token-1`. */
-  async function startScripts() {
-    const {steps, cliPlan} = cliSteps();
+  async function startScripts(changes?: Parameters<typeof cliSteps>[0]) {
+    const {steps, cliPlan} = cliSteps(changes);
     const channel = channelAnswering(
       lines(
         'Ok',
@@ -756,10 +837,34 @@ describe("the server steps: the CLI's install and start", () => {
     return scriptsOf(channel);
   }
 
-  it('contracts S10: the CLI is started with the control token in its environment', async () => {
+  it('contracts S10: the CLI is started with the control token in its environment, and the source of the override', async () => {
     deepStrictEqual((await startScripts())[0]?.environment, {
       VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1',
+      VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE:
+        'https://example.invalid/server-${os}-${arch}-abc123.tar.gz',
+      VSCODE_CLI_COMMIT: 'abc123',
+      VSCODE_CLI_QUALITY: 'stable',
     });
+  });
+
+  it("F-3902 rule 5 (i): the CLI is told the product's template when no override applies", async () => {
+    deepStrictEqual(
+      (
+        await startScripts({
+          override: undefined,
+          serverDownloadUrlTemplate:
+            'https://product.invalid/${os}-${arch}-${quality}-${commit}.tar.gz',
+        })
+      )[0]?.environment.VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE,
+      'https://product.invalid/${os}-${arch}-stable-abc123.tar.gz',
+    );
+  });
+
+  it('F-3902 rule 5 (i): a CLI planned where no source resolves is told only its token', async () => {
+    deepStrictEqual(
+      (await startScripts({override: undefined}))[0]?.environment,
+      {VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1'},
+    );
   });
 
   it('contracts S10: the control token is in no script text', async () => {
@@ -1514,6 +1619,7 @@ describe('the host download that is refused with local download off (card connec
       {
         policy,
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1593,6 +1699,7 @@ describe('the hints of an install folder the host cannot create and a download t
     await transferWith(
       {
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1639,6 +1746,7 @@ describe('the hints of an install folder the host cannot create and a download t
       {
         policy: sshPolicyFor('always'),
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1723,6 +1831,7 @@ describe('the stall bounds of the transfer (card connect-122)', () => {
       {
         policy,
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             asked.push(request.stallMilliseconds);
             return Promise.resolve({

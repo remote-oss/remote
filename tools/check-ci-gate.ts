@@ -9,9 +9,8 @@
  * request takes GitHub's runner), asks for X64 and ephemeral (a fresh machine per job), and reads no secret (athena on
  * #2219).
  *
- * The VSCodium job and its plan run on every merge to main whatever the repository's variables say: their `if:` reads
- * none, so no variable can turn off the post-merge run, the proof of what a pull request's narrowed parts left out. Only
- * the data of a release train's own gate run can leave its parts out (tools/main-push-skip.ts).
+ * The VSCodium job and its plan run every night whatever the repository's variables say: their `if:` reads none, so no
+ * variable can turn off the nightly run, the proof of every launch a pull request's short run leaves out (#4706).
  *
  * The launch jobs give a dispatch concurrency groups of its own run (`github.run_id`): a group that names only the part
  * lets one dispatch replace another's pending part.
@@ -62,27 +61,27 @@ export function ciGateProblems(text: string): string[] {
   return problems;
 }
 
-/** The jobs of the post-merge run, whose conditions read no repository variable. */
-export const POST_MERGE_JOBS = [
+/** The jobs of the nightly run, whose conditions read no repository variable. */
+export const NIGHTLY_JOBS = [
   'vscodium-plan',
   'acceptance-vscodium',
   'acceptance-vscodium-containers',
   'acceptance-vscodium-cli',
 ];
 
-/** What is wrong with the post-merge run of the workflow text: a job missing, or a condition that reads a variable. */
-export function postMergeProblems(text: string): string[] {
+/** What is wrong with the nightly run of the workflow text: a job missing, or a condition that reads a variable. */
+export function nightlyProblems(text: string): string[] {
   const workflow = parseYaml(text) as {
     jobs?: Record<string, {if?: unknown}>;
   };
-  return POST_MERGE_JOBS.flatMap(name => {
+  return NIGHTLY_JOBS.flatMap(name => {
     const definition = workflow.jobs?.[name];
     if (definition === undefined) {
-      return [`${WORKFLOW}: no ${name} job, which the post-merge run needs`];
+      return [`${WORKFLOW}: no ${name} job, which the nightly run needs`];
     }
     return JSON.stringify(definition.if ?? '').includes('vars.')
       ? [
-          `${WORKFLOW}: ${name}'s if: reads a repository variable, which could turn the post-merge run off`,
+          `${WORKFLOW}: ${name}'s if: reads a repository variable, which could turn the nightly run off`,
         ]
       : [];
   });
@@ -179,7 +178,7 @@ if (isMainModule(import.meta.url)) {
   );
   const problems = [
     ...ciGateProblems(workflowText),
-    ...postMergeProblems(workflowText),
+    ...nightlyProblems(workflowText),
     ...dispatchGroupProblems(workflowText),
     ...readdirSync(path.join(REPOSITORY_ROOT, WORKFLOWS))
       .filter(file => file.endsWith('.yml'))

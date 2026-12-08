@@ -8,6 +8,7 @@ import {
   closeWindow,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   inWindow,
@@ -628,19 +629,28 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const mountedFirst = await vscodeMounted(first);
       await setUserSetting('dev.containers.cacheVolume', false);
       await reloadWindow(name);
+      await connectedToContainer(name, DIALOG_MILLISECONDS);
       const afterReload = await devContainersOf(folder);
       const mountedAfterReload = await vscodeMounted(first);
+      const mark = containersLog().length;
       await reloadingCommand(name, 'remote-containers.rebuildContainer');
       let rebuilt = '';
-      await waitFor(
-        'the rebuild to make a new container',
-        async () => {
-          const containerIds = await devContainersOf(folder);
-          rebuilt = containerIds.find(each => each !== first) ?? '';
-          return rebuilt !== '' && containerIds.length === 1;
-        },
-        DIALOG_MILLISECONDS,
-      );
+      try {
+        await waitFor(
+          'the rebuild to make a new container',
+          async () => {
+            const containerIds = await devContainersOf(folder);
+            rebuilt = containerIds.find(each => each !== first) ?? '';
+            return rebuilt !== '' && containerIds.length === 1;
+          },
+          DIALOG_MILLISECONDS,
+        );
+      } catch (caught) {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}\nthe first container was ${first}; the folder's containers now: ${JSON.stringify(await devContainersOf(folder))}; the Dev Containers log since the rebuild command, with its stamps:\n${containersLogStampedSince(mark).join('\n')}`,
+          {cause: caught},
+        );
+      }
       const mountedRebuilt = await vscodeMounted(rebuilt);
       await closeWindow(name);
       deepStrictEqual(
@@ -817,9 +827,8 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       const name = await openFolderWindow(folder);
       try {
         await reopenStarted(name);
-        const first = await waitForDialog(name, DIALOG_MILLISECONDS);
-        await answerDialog(name, 'Retry');
-        const second = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const first = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+        const second = await nextDialogAfter(name, 'Retry');
         deepStrictEqual(
           {
             first: dialogText(first),
@@ -1149,6 +1158,91 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     }
   });
 
+  it('F-0409 AC-34 (p34-network): an exited container whose network is gone is started and Docker refuses, the dialog is the generic one with the same container and no new one, Developer: Reload Window after the network is taken out of the configuration shows it again, and Rebuild Container builds a new container from the edited configuration', async () => {
+    const network = `c47-network-${variable('HARNESS_RUN_ID')}`;
+    await execFileAsync('docker', ['network', 'create', network]);
+    const folder = devContainerFolder('c47-network', {
+      name: 'Networked',
+      runArgs: [...runLabelArguments(), '--network', network],
+    });
+    try {
+      const containerId = await containerLeftBy(folder);
+      await execFileAsync('docker', ['stop', containerId]);
+      await execFileAsync('docker', ['network', 'rm', network]);
+      const {name, dialog} = await failedWindowOf(folder);
+      async function kept(): Promise<{containers: string[]; status: string}> {
+        return {
+          containers: await devContainersOf(folder),
+          status: (await inspectOf(containerId)).status,
+        };
+      }
+      const afterOpen = await kept();
+      writeFileSync(
+        path.join(folder, '.devcontainer', 'devcontainer.json'),
+        JSON.stringify({
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          runArgs: runLabelArguments(),
+          name: 'Networked',
+        }),
+      );
+      await reloadWindow(name);
+      const reloaded = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+      const afterReload = await kept();
+      await answerDialog(name, 'More Actions...');
+      const pick = await waitForQuickPick(name, 30_000);
+      await chooseQuickPickItem(name, 'Rebuild Container');
+      await connectedToContainer(name, DIALOG_MILLISECONDS);
+      const rebuilt = await devContainersOf(folder);
+      const {stdout: mode} = await execFileAsync('docker', [
+        'inspect',
+        '-f',
+        '{{.HostConfig.NetworkMode}}',
+        rebuilt[0] ?? '',
+      ]);
+      const {stdout: leftover} = await execFileAsync('docker', [
+        'ps',
+        '--all',
+        '--quiet',
+        '--filter',
+        `id=${containerId}`,
+      ]);
+      await closeWindow(name);
+      deepStrictEqual(
+        {
+          first: dialog,
+          afterOpen,
+          reloaded,
+          afterReload,
+          items: pick.items,
+          rebuiltAnew: rebuilt.length === 1 && rebuilt[0] !== containerId,
+          onTheNetwork: mode.trim() === network,
+          oldGone: leftover.trim(),
+        },
+        {
+          first: recoveryDialog(S034),
+          afterOpen: {containers: [containerId], status: 'exited'},
+          reloaded: recoveryDialog(S034),
+          afterReload: {containers: [containerId], status: 'exited'},
+          items: [
+            'Reload Window',
+            'Rebuild Container',
+            'Edit devcontainer.json Locally',
+            'Open Recent...',
+            'Open Documentation',
+          ],
+          rebuiltAnew: true,
+          onTheNetwork: false,
+          oldGone: '',
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+      await execFileAsync('docker', ['network', 'rm', network]).catch(
+        () => undefined,
+      );
+    }
+  });
+
   it('F-0409 AC-34 (p34c): the first failure of a container this connect made offers Rebuild Container too', async () => {
     const folder = devContainerFolder('c47-created-fails', {
       name: 'Created Fails',
@@ -1452,6 +1546,34 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
           centre: [],
           dialog: undefined,
         },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0409 AC-1 (a1-folder-only): a container that carries only the folder label is adopted: the window connects to it and no second container is made', async () => {
+    const folder = devContainerFolder('c54-folder-only', {name: 'Folder Only'});
+    try {
+      await removeContainers(folder);
+      const {stdout: created} = await execFileAsync('docker', [
+        'create',
+        '--label',
+        `devcontainer.local_folder=${folder}`,
+        ...runLabelArguments(),
+        '--mount',
+        `type=bind,source=${folder},target=/workspaces/${path.basename(folder)}`,
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        'sleep',
+        'infinity',
+      ]);
+      const adopted = created.trim();
+      const name = await reopened(folder);
+      const containers = await devContainersOf(folder);
+      await closeWindow(name);
+      deepStrictEqual(
+        containers.map(each => adopted.startsWith(each)),
+        [true],
       );
     } finally {
       await removeContainers(folder);

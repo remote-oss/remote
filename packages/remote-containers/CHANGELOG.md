@@ -2,7 +2,54 @@
 
 ## Next release
 
-- **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be redirected to, in your user settings, instead of editing the editor's `product.json`.
+- **Settings from `customizations.vscode.settings` now apply in the container.** A container created by an earlier
+  version gets them on its next connect. They are written once for each container, so an edit applies at the next
+  Rebuild Container, and a failed write now ends the connect with an error instead of passing silently.
+- **Clone Repository in Container Volume connects when the repository's `devcontainer.json` sets
+  `updateRemoteUserUID` to `true`.** A volume clone keeps its container user's ids as the image has them, whatever the
+  property says, so the window no longer shows "An error occurred setting up the container."
+- **New developer command "Dev Containers Developer: Test Connection".** In a window connected to a dev container or an
+  attached container it logs three timed round trips to the container and three to the host in the Dev Containers log.
+  It shows nothing and changes nothing.
+- **A clone's credential and host-key questions show again, and the installed CLI runs.** Their programs were left out of
+  the package.
+
+## 0.1.2
+
+- **Security: the VS Code Server on the shared `vscode` volume comes only from a copy no other account can change.**
+  The download is kept in a folder only root can write and checked against its hash before root installs it, so a
+  process running as another user in the container can't replace it. Folders an earlier version set aside are
+  cleaned up.
+- **New setting `remote.serverDownloadRedirectHosts`:** list extra hosts that a VS Code Server download may be
+  redirected to, in your user settings, instead of editing the editor's `product.json`.
+- **Clone Repository in Container Volume... connects on Windows and macOS.** A repository cloned into a volume keeps
+  its container user's ids unless its `devcontainer.json` sets `updateRemoteUserUID`. Changing them failed on Windows
+  and macOS, so the window never connected.
+- **On Windows, a configuration you add to a repository cloned into a volume is written into the volume,** not to your
+  Windows disk.
+- **Attach to Running Kubernetes Container... connects to clusters whose nodes run containerd.**
+- **A failed Reopen in Container no longer stops the container:** it keeps running while the error dialog shows, and
+  stops only when the window ends, as a working window's would.
+- **A paused container stays paused:** closing or reloading a window never stops, and so never unpauses, a container
+  that was paused. With Compose, a paused service is left paused while the window's other services stop.
+- **No stray `.postStartCommandMarker`** appears in `~/.devcontainer/` when `devcontainer.json` sets neither
+  `postStartCommand` nor `postAttachCommand`.
+
+### Known limits
+
+- **Help buttons ask before opening a website.** Install, License and Documentation open Docker's own pages, and the
+  editor asks before it opens a site it doesn't trust yet. Choose Open, or add the site with Configure Trusted Domains.
+
+## 0.1.1
+
+- **Closing a window no longer stops a container that another window still uses.** When a window closed, Dev Containers
+  compared the running containers by their short ids against the full ids the other windows had reported, so a
+  container in use could look unused and be stopped. It now reads the full ids.
+- **Built-in extensions could be unreadable in a dev container whose user isn't root.** Files the VS Code Server's
+  archive marks readable only by their owner were installed readable by root alone, while the server runs as the
+  container's user. The installed server is now readable by every user, and one an earlier version installed is
+  fixed on the next connect; built-in extensions it couldn't read load once that container's VS Code Server restarts,
+  for example after the container restarts.
 
 ## 0.1.0
 
@@ -66,3 +113,29 @@ stays on your machine; the files, terminals and extensions that need to run next
   commands as root installs the server in your own folder instead.
 - An extension package from the shared volume's cache is installed only after its copy matches the checksum the gallery
   publishes. Otherwise the extension is installed from the gallery.
+
+### Known issues
+
+- **Closing a window can stop a container another window still uses**, for example a Compose service that another
+  window uses, or the dev container an attach window is connected to. The other window disconnects; the container's
+  files are kept. Fixed in 0.1.1.
+- **Built-in extensions can be unreadable in a dev container whose user isn't root**, where the VS Code Server's
+  archive marks some of their files readable only by their owner. Fixed in 0.1.1.
+- **Clone Repository in Container Volume... doesn't connect on Windows or macOS.** The clone runs, but the window never
+  connects to the container. Linux works. Fixed in 0.1.2.
+- **Attach to Running Kubernetes Container... doesn't connect to clusters whose nodes run containerd**, which is most
+  current clusters. The window stops before the server is installed. Fixed in 0.1.2.
+- **A failed Reopen in Container stops the container about 10 seconds later, and unpauses a paused one.** When the
+  connection fails, for example because the server can't start, the container is stopped while the error is still
+  shown. A container you had paused ends up running instead. Fixed in 0.1.2.
+- **A `.postStartCommandMarker` file appears in `~/.devcontainer/`** even when `devcontainer.json` sets neither
+  `postStartCommand` nor `postAttachCommand`. It has no other effect. Fixed in 0.1.2.
+- **Help buttons ask before opening a website.** Install, License and Documentation open Docker's own pages. The editor
+  asks whether to open a site it doesn't trust yet: choose Open, or add the site with Configure Trusted Domains.
+
+### Not in this release
+
+New Dev Container..., Open Container Configuration File, Try a Dev Container Sample..., Clone Repository in Named
+Container Volume..., Clone GitHub Pull Request in Container Volume..., running the Docker commands through WSL
+(`dev.containers.executeInWSL`), Wayland socket forwarding, Apple containers, and, in the Dev Containers view, Attach in
+Current/New Window with the attached folders' history and Remove Recent Folder.

@@ -3,6 +3,8 @@ import {
   appendScript,
   closeWindow,
   connectedWithin,
+  connectionLog,
+  cutHostNetwork,
   hostAnswer,
   kill,
   onHost,
@@ -10,6 +12,7 @@ import {
   recordLines,
   relaunch,
   reloadWindow,
+  restoreHostNetwork,
   signal,
   userSettings,
   waitFor,
@@ -70,7 +73,7 @@ describe('the tunnel of a window across reconnects (card coverage-79)', function
   /** Forwards `FIRST_PORT` by hand in a window, brings the window back with `bringBack`, and gives what it then shows. */
   async function afterwards(
     name: string,
-    bringBack: () => Promise<void>,
+    bringBack: () => Promise<unknown>,
   ): Promise<[string, number, string]> {
     await connectedWith(name, 'harness', {});
     await forwardByHand(name, FIRST_PORT);
@@ -145,6 +148,53 @@ describe('the tunnel of a window across reconnects (card coverage-79)', function
         deepStrictEqual([earlier.length, later], [1, 'c79-second']);
       });
     } finally {
+      await stopListeners();
+    }
+  });
+
+  it('F-2507 AC-30 (c3869-reload-after-reconnect): after a connection that dropped and came back without a reload, a port forwarded then answers, and after Reload Window every forwarded port answers again', async () => {
+    await listenOnHost(FIRST_PORT, 'c79-first');
+    await listenOnHost(SECOND_PORT, 'c79-second');
+    try {
+      await keepingSettings(async () => {
+        const name = 'c3869-reload-forward';
+        await connectedWith(name, 'harness', {});
+        await forwardByHand(name, FIRST_PORT);
+        await addressesOf(name, FIRST_PORT);
+        const mark = connectionLog().length;
+        cutHostNetwork();
+        try {
+          await new Promise(resolve => setTimeout(resolve, 20_000));
+        } finally {
+          restoreHostNetwork();
+        }
+        await waitFor(
+          'the window to be resolved again',
+          () =>
+            connectionLog()
+              .slice(mark)
+              .some(line => line.startsWith('Resolved ssh-remote+harness')),
+          180_000,
+        );
+        await connectedWithin(name, 60_000);
+        // The Ports view lists the earlier port again, as for a user who forwards the next one.
+        await addressesOf(name, FIRST_PORT);
+        await forwardByHand(name, SECOND_PORT);
+        const afterReconnect = await greetingThrough(name, SECOND_PORT);
+        // The Ports view lists both rows before the reload, as for a user who looks at them; core keeps the forwarded ports of a window for the reload.
+        await addressesOf(name, SECOND_PORT);
+        await reloadWindow(name);
+        await connectedWithin(name, 120_000);
+        const first = await greetingThrough(name, FIRST_PORT);
+        const second = await greetingThrough(name, SECOND_PORT);
+        await closeWindow(name);
+        deepStrictEqual(
+          [afterReconnect, first, second],
+          ['c79-second', 'c79-first', 'c79-second'],
+        );
+      });
+    } finally {
+      restoreHostNetwork();
       await stopListeners();
     }
   });

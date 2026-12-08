@@ -12,7 +12,7 @@ import {
   localFiles,
   localSession,
   localSpawner,
-} from '../../../packages/remote-wsl/src/process/local-process.ts';
+} from '../../../packages/lib-wsl/src/local-process.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import type {WslDistros} from '../../../tools/acceptance-wsl.ts';
 import {variable} from '../windows/harness.ts';

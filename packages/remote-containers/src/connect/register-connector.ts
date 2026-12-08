@@ -5,6 +5,8 @@
  * "(show log)" link runs. The first connection of a window also stores its Open Recent entry with its label.
  */
 
+import {appleLabelOf} from '../attach/apple-label.ts';
+import {appleTargetOf, applePickKeyOf} from '../attach/apple-payload.ts';
 import {
   type ContainerTarget,
   type DecodedTarget,
@@ -17,6 +19,7 @@ import {
   registerResolver,
   type ResolverEditor,
   type ResolverEditorOptions,
+  encodeAuthority,
 } from 'lib-authority';
 import type {CommandHost} from 'lib-identifiers';
 import type {Logger} from 'lib-log';
@@ -41,6 +44,7 @@ import {
 import type {ContainerConnector} from './connector.ts';
 import {attachWarningRefused, malformedAuthority} from './failures.ts';
 import {phaseTitleOf, startTitleOf} from './progress-titles.ts';
+import {windowKindOfPayload} from '../surfaces/window-kind.ts';
 import {volumeTargetOf} from '../volumes/volume-payload.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {knownName, recordKnownName} from './known-names.ts';
@@ -113,8 +117,10 @@ export async function registerContainerResolver(
   let dialogs = 0;
   /**
    * The label of a window that is disconnected and has none yet: the name the latest attempt read from the
-   * configuration, kept once its container was ready, or the name this profile last connected the folder with, else
-   * none; never while a dialog is open.
+   * configuration, kept once its container was ready, or the name this profile last connected the folder with; never
+   * while a dialog is open. With neither a name nor a context the manifest's formatter labels the window, since the
+   * editor keeps every formatter it is given and would show a registered one in the next window while its resolve
+   * runs.
    */
   function registerDisconnectedLabel(): void {
     const target = handle?.currentConnection()?.decodedTarget;
@@ -122,20 +128,21 @@ export async function registerContainerResolver(
       return;
     }
     const folder = decodedFolderOf(target);
+    const identity =
+      connector.attemptIdentity() ??
+      (folder === undefined
+        ? undefined
+        : knownName(host.knownNames, folder.hostPath, configFileOf(folder)));
+    if (
+      (identity?.name === undefined || identity.name === '') &&
+      identity?.context === undefined
+    ) {
+      return;
+    }
     label = registerAuthorityLabel(
       host.labels,
       target,
-      workspaceSuffixOf(
-        connector.attemptIdentity() ??
-          (folder === undefined
-            ? undefined
-            : knownName(
-                host.knownNames,
-                folder.hostPath,
-                configFileOf(folder),
-              )),
-        translate,
-      ),
+      workspaceSuffixOf(identity, translate),
     );
   }
   // First, before anything that can fail: the command only shows the log, so it works without the proposals.
@@ -152,11 +159,19 @@ export async function registerContainerResolver(
     translate,
     () => {
       const decoded = handle?.currentConnection()?.decodedTarget;
-      return (
-        decoded !== undefined &&
-        'payload' in decoded.target &&
-        volumeTargetOf(decoded.target.payload) !== undefined
-      );
+      return decoded !== undefined && 'payload' in decoded.target
+        ? windowKindOfPayload(decoded.target.payload)
+        : 'plain';
+    },
+    () => {
+      const decoded = handle?.currentConnection()?.decodedTarget;
+      const outer =
+        decoded !== undefined && 'payload' in decoded.target
+          ? decoded.target.outer
+          : undefined;
+      return outer?.family === 'ssh-remote'
+        ? encodeAuthority(outer)
+        : undefined;
     },
   );
   /** The connector for the `dev-container` authority, which decodes only its own payloads: one that reads as an attached container or a pod is malformed here. */
@@ -164,6 +179,21 @@ export async function registerContainerResolver(
     ...connector,
     connect: input => {
       const {payload} = input.target as ContainerTarget;
+      if (volumeTargetOf(payload)?.inspectVolume === true) {
+        label?.dispose();
+        label = registerAuthorityLabel(
+          host.labels,
+          {
+            family: 'dev-container',
+            rawHostString: input.rawHostString,
+            target: input.target,
+          },
+          workspaceSuffixOf(
+            {name: undefined, context: undefined, explored: true},
+            translate,
+          ),
+        );
+      }
       return 'malformed' in attachedTargetOf(payload) && !podShaped(payload)
         ? connector.connect(input)
         : Promise.resolve(malformedAuthority());
@@ -280,7 +310,7 @@ export interface AttachedRegistrationPorts {
 /** What differs between the families that register through the attach family's registration. */
 export interface AttachedFamily {
   /** The authority family the resolver is registered for. */
-  family: 'attached-container' | 'k8s-container';
+  family: 'attached-container' | 'k8s-container' | 'apple-container';
   /** The name of the target a payload names in the record of picks; none for a payload that names no target. */
   pickKeyOf(payload: string): string | undefined;
   /** The suffix of the label a failure that leaves the window disconnected sets; none when the payload names none. */
@@ -334,6 +364,26 @@ export function k8sContainerFamilyOf(translate: Translate): AttachedFamily {
       return target === undefined || 'malformed' in target
         ? undefined
         : k8sLabelOf(target, translate);
+    },
+  };
+}
+
+/** The Apple container family: the label of the container the payload names, which it carries itself. */
+export function appleContainerFamilyOf(): AttachedFamily {
+  return {
+    family: 'apple-container',
+    pickKeyOf: payload => {
+      const target = appleTargetOf(payload);
+      return 'malformed' in target ? undefined : applePickKeyOf(target);
+    },
+    disconnectedSuffixOf: decoded => {
+      const target =
+        decoded !== undefined && 'payload' in decoded.target
+          ? appleTargetOf(decoded.target.payload)
+          : undefined;
+      return target === undefined || 'malformed' in target
+        ? undefined
+        : appleLabelOf(target);
     },
   };
 }
@@ -426,6 +476,11 @@ export async function registerAttachedResolver(
   );
   if (registration.kind === 'registered') {
     handle = registration.resolver;
+    enablePortsViewWhenConnected(
+      registration.resolver,
+      host.portsView,
+      served.logger,
+    );
   }
   return {
     registration: registration.kind,

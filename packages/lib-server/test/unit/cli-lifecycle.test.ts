@@ -8,6 +8,7 @@ import {
 } from 'lib-host/testing/recording-channel';
 import {
   type CliPlacement,
+  type CliServerSource,
   type DownloadResult,
   installCli,
   startCli,
@@ -73,11 +74,16 @@ function startingChannel(output: readonly string[]): RecordingChannel {
 function started(
   output: readonly string[],
   token = TOKEN,
+  serverSource?: CliServerSource,
 ): Promise<{outcome: StartOutcome; channel: RecordingChannel}> {
   const channel = startingChannel(output);
-  return startCli(channel, baseParameters(), token, NEVER_CANCELLED).then(
-    outcome => ({outcome, channel}),
-  );
+  return startCli(
+    channel,
+    baseParameters(),
+    token,
+    serverSource,
+    NEVER_CANCELLED,
+  ).then(outcome => ({outcome, channel}));
 }
 
 describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
@@ -97,6 +103,36 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
       deepStrictEqual(environmentsOf(channel), [
         {VSCODE_CLI_REQUIRE_TOKEN: TOKEN},
       ]);
+    });
+
+    it('F-3902 rule 5 (i): a server source goes to the CLI in its three variables, and only the token is secret', async () => {
+      const {channel} = await started(STARTED, TOKEN, {
+        template: 'https://mirror.test/${os}-${arch}/abc/stable',
+        commit: 'abc',
+        quality: 'stable',
+      });
+      deepStrictEqual(
+        [
+          environmentsOf(channel),
+          channel.calls.flatMap(call =>
+            call.operation === 'runScript'
+              ? [call.request.secretVariables]
+              : [],
+          ),
+        ],
+        [
+          [
+            {
+              VSCODE_CLI_REQUIRE_TOKEN: TOKEN,
+              VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE:
+                'https://mirror.test/${os}-${arch}/abc/stable',
+              VSCODE_CLI_COMMIT: 'abc',
+              VSCODE_CLI_QUALITY: 'stable',
+            },
+          ],
+          [['VSCODE_CLI_REQUIRE_TOKEN']],
+        ],
+      );
     });
 
     it('F-2003 BR-14: the run marks the token variable as secret', async () => {
@@ -270,6 +306,7 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         }),
         baseParameters(),
         TOKEN,
+        undefined,
         NEVER_CANCELLED,
       );
       deepStrictEqual(outcome, {
@@ -342,6 +379,7 @@ describe('the CLI on the host (card cli-03b, contracts V7a)', () => {
         channel,
         credentials: {readNetrc: () => Promise.resolve(undefined)},
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             downloads += 1;
             redirects.push(request.redirect);

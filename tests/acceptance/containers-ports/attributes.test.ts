@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
   devContainersOf,
+  editorProduct,
   listenIn,
   readUserSettings,
   reopenInContainer,
@@ -26,6 +27,18 @@ import {
 } from './ports-support.ts';
 
 const execFileAsync = promisify(execFile);
+
+/**
+ * The entry every first write of the machine settings adds, under the Copilot instructions key: the harness image's
+ * `PRETTY_NAME` and the one tool of the generated list its PATH holds (BusyBox's `wget`).
+ */
+const GENERATED_INSTRUCTIONS = {
+  'github.copilot.chat.codeGeneration.instructions': [
+    {
+      text: 'This workspace runs in a dev container on Alpine Linux v3.22. Command-line tools on its PATH: wget.',
+    },
+  ],
+};
 
 /** A Port column entry that carries a label: the label, then the port number in brackets. */
 const LABELLED = /^.+ \(\d+\)$/;
@@ -184,7 +197,7 @@ describe('the port attributes of the configuration (card containers-73)', functi
     );
   });
 
-  it('F-1101 AC-33 (machine-settings): the container user’s machine settings file holds both keys', async () => {
+  it('F-1101 AC-33 (machine-settings): the container user’s machine settings file holds both keys, and the generated Copilot instructions entry', async () => {
     const port = await freePort();
     await connectedWith('c73-ac33', {
       portsAttributes: {[String(port)]: {label: 'Written'}},
@@ -199,6 +212,7 @@ describe('the port attributes of the configuration (card containers-73)', functi
       'cat /root/.vscodium-server-insiders/data/Machine/settings.json',
     ]);
     deepStrictEqual(JSON.parse(stdout) as unknown, {
+      ...GENERATED_INSTRUCTIONS,
       'remote.portsAttributes': {[String(port)]: {label: 'Written'}},
       'remote.otherPortsAttributes': {label: 'Elsewhere'},
     });
@@ -295,6 +309,61 @@ describe('the port attributes of the configuration (card containers-73)', functi
     deepStrictEqual(
       [afterReload, afterRebuild],
       [[`Before (${String(port)})`], [`After (${String(port)})`]],
+    );
+  });
+
+  it('F-0506 AC-14 (c3990-ports): the first connect writes both port keys, and a reload writes nothing: a label edited before it stays the first one in the file and in the Ports view, and a value changed in the file since keeps that change', async () => {
+    const port = await freePort();
+    const declared = {
+      forwardPorts: [port],
+      otherPortsAttributes: {onAutoForward: 'silent'},
+    };
+    const window = await connectedWith('c3990-ports', {
+      ...declared,
+      portsAttributes: {[String(port)]: {label: 'FirstLabel'}},
+    });
+    const [containerId = ''] = await devContainersOf(folderOf('c3990-ports'));
+    /** The port keys of the container's machine settings file. */
+    async function portKeys(): Promise<unknown> {
+      const {stdout} = await execFileAsync('docker', [
+        'exec',
+        containerId,
+        'sh',
+        '-c',
+        `cat /root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`,
+      ]);
+      return JSON.parse(stdout) as unknown;
+    }
+    const written = await portKeys();
+    // A value changed in the file since the first connect shows whether the reload writes the file again.
+    await execFileAsync('docker', [
+      'exec',
+      containerId,
+      'sh',
+      '-c',
+      `sed -i 's/"silent"/"notify"/' /root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`,
+    ]);
+    editConfiguration(folderOf('c3990-ports'), {
+      ...declared,
+      portsAttributes: {[String(port)]: {label: 'Edited'}},
+    });
+    await reloaded(window);
+    const label = {[String(port)]: {label: 'FirstLabel'}};
+    deepStrictEqual(
+      [written, await portKeys(), await portColumn(window, 1)],
+      [
+        {
+          ...GENERATED_INSTRUCTIONS,
+          'remote.portsAttributes': label,
+          'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+        },
+        {
+          ...GENERATED_INSTRUCTIONS,
+          'remote.portsAttributes': label,
+          'remote.otherPortsAttributes': {onAutoForward: 'notify'},
+        },
+        [`FirstLabel (${String(port)})`],
+      ],
     );
   });
 

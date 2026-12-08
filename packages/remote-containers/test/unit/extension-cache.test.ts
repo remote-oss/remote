@@ -313,6 +313,7 @@ describe('the extensions cache', () => {
           queryGallery: () =>
             Promise.resolve(answerOf(versionEntry('1.2.0', 'universal'))),
           download: {
+            relay: () => Promise.reject(new Error('not relayed')),
             download: (request: DownloadRequest) => {
               downloads.push(request.address);
               request.onPercent(100);
@@ -366,6 +367,7 @@ describe('the extensions cache', () => {
               existsSync(file) ? readFileSync(file, 'utf8') : undefined,
             ),
           channel,
+          ownFile: () => Promise.resolve(true),
           newTemporaryToken: () => 'token',
           logger: createLogger(sink, {minimumLevel: () => 'info'}),
         },
@@ -745,8 +747,54 @@ describe('the extensions cache', () => {
         PACKAGE_BYTES,
       );
       deepStrictEqual(
-        [await plannedAndCached(ports, request), downloads],
+        [
+          await plannedAndCached(ports, request),
+          downloads.filter(address => !address.endsWith('.sha256')),
+        ],
         [[ownFile()], []],
+      );
+    });
+
+    it('#4140 (b9f3c08): with no volume a package that is not a file of this user alone is not copied, and the log says so', async () => {
+      const {channel} = containerOf();
+      const {ports, sink} = portsOf(channel, sha256Text(PACKAGE_BYTES));
+      const request = requestOf(false);
+      writeFileSync(
+        path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
+        PACKAGE_BYTES,
+      );
+      const installs = await plannedAndCached(
+        {...ports, ownFile: () => Promise.resolve(false)},
+        request,
+      );
+      deepStrictEqual(
+        [
+          installs.includes(ownFile()),
+          sink.lines.some(({message}) =>
+            message.includes('is not a file of this user alone'),
+          ),
+        ],
+        [false, true],
+      );
+    });
+
+    it('#4140 (b9f3c08): with no volume a package that does not match the published checksum is not copied, and the log says so', async () => {
+      const {channel} = containerOf();
+      const {ports, sink} = portsOf(channel, sha256Text('other bytes'));
+      const request = requestOf(false);
+      writeFileSync(
+        path.join(request.clientFolder, 'acme.tool-1.2.0.vsix'),
+        PACKAGE_BYTES,
+      );
+      const installs = await plannedAndCached(ports, request);
+      deepStrictEqual(
+        [
+          installs.includes(ownFile()),
+          sink.lines.some(({message}) =>
+            message.includes("doesn't match its published checksum"),
+          ),
+        ],
+        [false, true],
       );
     });
 
@@ -921,6 +969,7 @@ describe('the extensions cache', () => {
         {
           ...ports,
           download: {
+            relay: () => Promise.reject(new Error('not relayed')),
             download: download =>
               new Promise(resolve => {
                 download.cancellation.addEventListener('abort', () => {

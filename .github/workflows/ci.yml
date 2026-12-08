@@ -2,24 +2,22 @@
 # Triggers (athena on #142, ruling 4): every pull request from this repository runs the checks and the cheap acceptance
 # jobs (slice 1, server lifecycle) at its head, so that "passing in CI" means the head, not the last dispatch. The
 # costly jobs (real server, the whole VSCodium suite, host variants) stay opt-in on a manual dispatch, and always run on
-# the tag of a release (`<package>-v<semver>`). A pull request runs the VSCodium launches its change selects
-# (acceptance-pr), as parts of about fifteen minutes side by side. Every push to main runs every part of the VSCodium
-# suite (the post-merge run), and the nightly run every part again at its own commit: the proof of main's launches.
+# the tag of a release (`<package>-v<semver>`). A pull request's run is the short set (#4706): of the VSCodium suite it
+# runs the smoke part and the test files of the launches' suites it changes (acceptance-pr), a draft as a ready one. A
+# push to main runs no VSCodium part; the nightly run runs every part at its own commit: the proof of main's launches.
 # Where the jobs run: with the repository variable CI_POOL_RUNS_ON set (the label of the organisation's pool), every
 # x86_64 Linux job runs on the pool, asking for [label, X64, ephemeral], a fresh machine per job; the parts with a
 # containers launch (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
 # GitHub's runners, which use no Actions minutes in a public repository. Unset, every job runs on GitHub's runners. A
 # job takes the pool only for its own repository's runs: each pool runs-on holds the same-repository guard, so no step
 # of a fork's pull request reaches the pool, and no pool job reads a secret (tools/check-ci-gate.ts asserts both).
-# A draft pull request runs nothing: its pushes would hold the runners while merge-ready heads wait. Marking it ready for
-# review starts its run (`ready_for_review`), and that run, at the head, is the one green-at-head looks for.
 name: ci
 
 on:
   # a fork's pull request never runs: its code would run on the self-hosted runners (each job checks the head's repo);
-  # nor does a draft (each job checks `draft`) until it is marked ready
+  # a draft runs as a ready pull request does, so marking it ready starts no second run of the same head
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       runner-arch:
@@ -45,9 +43,17 @@ on:
       launches:
         description: >-
           With vscodium, the launches to make: all, none, or labels joined by commas (for a change,
-          node tools/acceptance-select.ts --base <sha> --head <sha> prints the launches it can reach)
+          node tools/acceptance-select.ts --base <sha> --head <sha> prints the launches it can reach). Leave it at all
+          with parts
         type: string
         default: all
+      parts:
+        description: >-
+          With vscodium, the parts to run, each a job of its own as on main: selected (the parts a pull request's run
+          plans for this head's change since its merge base with main), or part names joined by commas, as this head's
+          own plan names them (node tools/acceptance-parts.ts --matrix). Empty runs what launches says
+        type: string
+        default: ''
       genuine:
         description: Also run the genuine launches, VS Code 1.139.1 (the recorded version) and 1.125.0 (the floor), with our VSIX, on X64
         type: boolean
@@ -64,8 +70,8 @@ on:
     - cron: '43 4 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
-  # request's run. A push to a release branch, `release/<package folder>-<version>` (#3459), runs too and skips
-  # nothing: main-push-skip is main's alone, so the run is the release proof of the branch's head.
+  # request's run, and the nightly run meets them in the VSCodium suite. A push to a release branch,
+  # `release/<package folder>-<version>` (#3459), runs every part too: the release proof of the branch's head.
   push:
     branches: [main, 'release/**']
     # a release tag, `<package folder>-v<semver>` (tools/release-tag.ts), and no other tag; publish.yml's is the same
@@ -74,16 +80,18 @@ on:
 permissions:
   contents: read
 
-# One run per ref (a branch, or a pull request's refs/pull/<n>/merge) and kind: a new dispatch or push cancels the
-# ref's older run of the same kind, so the runners do not spend their time on superseded heads. The kind (the
-# real-server, vscodium and variants inputs) is part of the key, so a plain and an opt-in dispatch on one branch
-# run side by side. The tag of a release is its own group and is never cancelled. A push has a group of its own per
-# commit (2026-11-04): with one group for main, a run whose VSCodium parts waited for a self-hosted runner held it, and
-# the newer merges' runs were replaced while pending, so their checks, unit and coverage never ran. The VSCodium parts
-# keep their own groups per part, so main's parts still don't pile up.
+# One run per pull request (its refs/pull/<n>/merge): a new push cancels the older run, so the runners do not spend
+# their time on superseded heads. A dispatch has a group of its own run and is never cancelled by another (#3879): with
+# one group per branch and kind, a dispatch of other launches or parts on the same branch cancelled the one before it,
+# and the launches and parts can't go into the group: it is set before any job runs, so nothing can shorten a long
+# text, and a group past about 335 characters left a job uncreated (vscodium-plan's note). A dispatch a newer head
+# supersedes is cancelled by hand. The tag of a release is its own group and is never cancelled. A push has a group of
+# its own per commit (2026-11-04): with one group for main, a run whose VSCodium parts waited for a self-hosted runner
+# held it, and the newer merges' runs were replaced while pending, so their checks, unit and coverage never ran. The
+# VSCodium parts keep their own groups per part, so main's parts still don't pile up.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}-${{ inputs.real-server && 'real-server' || 'plain' }}-${{ inputs.vscodium && 'vscodium' || 'vscode' }}-${{ inputs.variants && 'variants' || 'one-host' }}-${{ inputs.genuine && 'genuine' || 'no-genuine' }}
-  cancel-in-progress: ${{ github.event_name != 'push' && github.event_name != 'schedule' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}${{ (github.event_name == 'push' && format('-{0}', github.sha)) || (github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id)) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The jobs on GitHub's runners pin ubuntu-24.04. On 2026-10-25 ubuntu-latest moved to ubuntu-26.04, whose coreutils
@@ -94,7 +102,7 @@ jobs:
   # still concludes success at its head. The diff is the merge commit's against its base parent, what the pull request
   # brings to the base it would merge into. Dispatches and tags skip this job and run everything.
   changes:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     # a git diff only; on the pool or GitHub's runners as the header says
     runs-on: >-
       ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
@@ -117,30 +125,26 @@ jobs:
             echo docs-only=false >> "$GITHUB_OUTPUT"
           fi
 
-  # After a merge to main: the parts of the VSCodium job that the merged change can reach (acceptance-select over the
-  # push's range), so that two pull requests that pass alone and break each other once both are in show red within the
-  # hour, on main, rather than at the next backstop. PR CI runs no VSCodium launch, so this is the first run that meets
-  # a change together with everything merged before it. GitHub keeps one pending job per part, so merges in quick
-  # succession collapse into a run of the latest main, which holds each of them.
   # The parts of the VSCodium jobs: every part of tools/acceptance-parts.json's table, about fifteen minutes of rows each,
-  # for a merge to main (the full proof right after it), the nightly run, a release tag and a dispatch of all; the
-  # launches a dispatch names, as one part of 180 minutes. The parts with a containers launch go to their own job.
-  # One merge to main runs none: a release train's merge whose tree a gate run of the train's head passed with every
-  # part (tools/main-push-skip.ts, athena's ruling-3147-throughput), so that proof is the gate's. Every other merge,
-  # a light train's among them, runs every part, and so does the nightly run. A release tag runs the parts of its
-  # package's own launch groups, and says whether its package exercises the host-variants and real-server jobs
-  # (tools/tag-scope.ts, #3442): the tag's commit was proved on every part before the go.
+  # for the nightly run, a push to a release branch and a dispatch of all; the launches a dispatch names, as one part of
+  # 180 minutes. The parts with a containers launch go to their own job. A push to main runs none (#4706): the nightly
+  # run proves main's launches. A release tag runs the parts of its package's own launch groups, and says whether its
+  # package exercises the host-variants and real-server jobs (tools/tag-scope.ts, #3442): the tag's commit was proved on
+  # every part before the go.
+  # A dispatch's `parts` (tools/acceptance-plan.ts, #3879) runs some parts of the table as they are, each a job of its
+  # own: `selected`, the parts a pull request's run plans for the head's change since its merge base with main, or the
+  # parts it names as the head's own table names them; an unknown name, or launches beside parts, stops the plan. A red
+  # part of a release train's gate is classed against main first; a red that isn't main's reruns at the head of the
+  # component whose change reaches that part, as one `parts` dispatch, never as a rebuilt train. A part's name holds its
+  # place in its group, which moves as the table changes, so the job summary prints every part's launches beside its
+  # name, here and in the gate's select job: the train's red part is found at the component's head by its launches.
   vscodium-plan:
-    if: inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push'
+    if: inputs.vscodium || github.event_name == 'schedule' || (github.event_name == 'push' && github.ref != 'refs/heads/main')
     # the launch table and the parts table only, as the changes job
     runs-on: >-
       ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
     timeout-minutes: 10
-    # read only: main-push-skip reads the train's gate run and compares two commits, with this job's own token
-    permissions:
-      contents: read
-      actions: read
     outputs:
       parts: ${{ steps.plan.outputs.parts }}
       containers-parts: ${{ steps.plan.outputs.containers-parts }}
@@ -150,23 +154,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2 # the pushed commit's parent, for main-push-skip
+          # every branch's history for `parts: selected`, which measures the head's change from its merge base with main
+          fetch-depth: ${{ !contains(inputs.parts, 'selected') && 1 || 0 }}
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
-      # skip=true only for a release train's merge whose gate passed every part on this tree; the reason goes to the
-      # job's summary either way
-      - id: skip
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node tools/main-push-skip.ts >> "$GITHUB_OUTPUT"
       - id: plan
         env:
           LAUNCHES: ${{ inputs.launches }}
-          SKIP: ${{ steps.skip.outputs.skip }}
+          PARTS: ${{ inputs.parts }}
         run: |
-          if [ "$SKIP" = true ]; then
-            parts='[]'
+          if [ -n "$(printf '%s' "$PARTS" | tr -d '[:space:]')" ]; then
+            # the dispatch's parts, the selection's reasons to the log; a refusal, which names what is wrong, to the
+            # job's summary too, with the head's own parts and their launches
+            status=0
+            parts=$(node tools/acceptance-plan.ts --parts "$PARTS" --launches "$LAUNCHES" 2> "$RUNNER_TEMP/parts.err") || status=$?
+            cat "$RUNNER_TEMP/parts.err" >&2
+            if [ "$status" != 0 ]; then
+              grep '^acceptance-plan:' "$RUNNER_TEMP/parts.err" >> "$GITHUB_STEP_SUMMARY"
+              node tools/acceptance-parts.ts --matrix | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
           elif [ -n "$LAUNCHES" ] && [ "$LAUNCHES" != all ]; then
             # the part's name goes into its job's name and its concurrency group, and a group too long for GitHub
             # (somewhere past 335 characters: 479 launches characters made no job) leaves the job uncreated; a long
@@ -184,6 +191,8 @@ jobs:
           else
             parts=$(node tools/acceptance-parts.ts --matrix)
           fi
+          # every part with its launches, so a part of another run is found again by its launches
+          printf '%s' "$parts" | node tools/acceptance-plan.ts --summary >> "$GITHUB_STEP_SUMMARY"
           # a part that starts the CLI-source editor goes to acceptance-vscodium-cli, which never takes the pool
           parts=$(printf '%s' "$parts" | node tools/fetch-cli-archives.ts --mark-parts)
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
@@ -196,7 +205,7 @@ jobs:
   checks:
     if: >-
       !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
-      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft))
+      github.event.pull_request.head.repo.full_name == github.repository)
     # No Docker and no display, so any Linux x86_64 machine with git, curl, tar and gzip. On the pool as the header says;
     # the older CI_CHECKS_RUNS_ON, for this job alone, still counts while CI_POOL_RUNS_ON is unset. Node, pnpm and shellcheck come from the steps below, nothing from the
     # machine. A fork's pull request never runs the job (the `if:` above), wherever it would run.
@@ -242,6 +251,8 @@ jobs:
       - run: pnpm check-known-reds
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: pnpm check-host-script-scope # unit rows skip on Windows through tools/platform-scope.ts alone (#4120)
+      - run: pnpm check-file-minutes # each test file of a launch measured by file has its minutes (#4406)
       - run: pnpm typecheck
       # eslint's heap is 6 GiB (package.json); the runner's cgroup cap must stay above it (8 GiB since #692)
       - run: echo "runner memory.max $(cat /sys/fs/cgroup/memory.max)"
@@ -284,7 +295,7 @@ jobs:
   unit:
     if: >-
       !inputs.launches-only && ((github.event_name != 'pull_request' && github.event_name != 'schedule') ||
-      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft))
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: >-
       ${{ vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON)) || 'ubuntu-24.04' }}
@@ -307,7 +318,7 @@ jobs:
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
       (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft &&
+      (github.event.pull_request.head.repo.full_name == github.repository &&
       needs.changes.outputs.docs-only != 'true'))
     strategy:
       fail-fast: false
@@ -338,7 +349,7 @@ jobs:
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
       !(github.event_name == 'push' && github.ref_type == 'branch') && (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft &&
+      (github.event.pull_request.head.repo.full_name == github.repository &&
       needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
@@ -379,7 +390,7 @@ jobs:
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
       !(github.event_name == 'push' && github.ref_type == 'branch') && (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft &&
+      (github.event.pull_request.head.repo.full_name == github.repository &&
       needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
@@ -448,7 +459,7 @@ jobs:
 
   # The dev container CLI the package ships, its bridge and its launcher, against the runner's own Docker: the suite in
   # tests/acceptance/containers-cli (no editor). It runs when acceptance (server lifecycle) does: every pull request from
-  # this repository that is not a draft and not docs only, a dispatch that runs checks, and the tag of a release. A
+  # this repository that is not docs only, a dispatch that runs checks, and the tag of a release. A
   # list of the paths that reach the suite would miss what its sources import (athena on #2333).
   acceptance-containers-cli:
     name: acceptance (containers-cli)
@@ -456,7 +467,7 @@ jobs:
     if: >-
       !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
       !(github.event_name == 'push' && github.ref_type == 'branch') && (github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft &&
+      (github.event.pull_request.head.repo.full_name == github.repository &&
       needs.changes.outputs.docs-only != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # the suite takes seconds once built; a fresh runner also builds and pulls one image
@@ -468,22 +479,17 @@ jobs:
       - run: docker version --format 'Docker {{.Server.Version}}'
       - run: pnpm test:acceptance:containers-cli
 
-  # A pull request from this repository runs the VSCodium launches its change selects, at most six, and a failing row
-  # blocks its merge, since the gate needs this job. A larger selection gets a notice and runs by a dispatch at the head,
-  # or under the acceptance-full label, here when the label is on the pull request and in acceptance-full.yml when it
-  # is added.
+  # A pull request from this repository runs the test files of the launches' suites that it changes, each launch's
+  # files as one job, and the smoke part (#4706); a failing row blocks its merge, since the gate needs this job. Every
+  # other launch waits for the nightly run, or a dispatch at the head.
   acceptance-pr:
-    if: >-
-      github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft
-    # a newer push to the pull request cancels the run of an older head, and the acceptance-full run of one; a run of
-    # another event, which skips this job, gets a group of its own (its run id), so it never meets another run's
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    # a newer push to the pull request cancels the run of an older head; a run of another event, which skips this
+    # job, gets a group of its own (its run id), so it never meets another run's
     concurrency:
       group: acceptance-pr-${{ github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
     uses: ./.github/workflows/acceptance-launches.yml
-    with:
-      full: ${{ contains(github.event.pull_request.labels.*.name, 'acceptance-full') }}
     # the one secret the called workflow takes, never inherit: only its CLI archives' step reads it
     secrets:
       REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
@@ -494,9 +500,9 @@ jobs:
   acceptance-vscodium:
     name: acceptance (vscodium, ${{ matrix.part.name }})
     needs: vscodium-plan
-    # every part vscodium-plan gives with no containers launch: on each merge to main, the nightly run, a release tag and
-    # a dispatch with vscodium. No variable turns the post-merge run off: it is the proof of what a pull request's
-    # narrowed parts left out, unless a release train's gate already ran every part on the merged tree.
+    # every part vscodium-plan gives with no containers launch: the nightly run, a push to a release branch, a release
+    # tag and a dispatch with vscodium. No variable turns the nightly run off: it is the proof of what a pull request's
+    # short run left out.
     if: >-
       !cancelled() && needs.vscodium-plan.result == 'success' && needs.vscodium-plan.outputs.parts != '[]' &&
       (inputs.vscodium || github.event_name == 'schedule' || github.event_name == 'push')
@@ -730,9 +736,9 @@ jobs:
         run: pnpm acceptance:clean
 
   # The one check the main ruleset requires (athena, 2026-10-19): it needs every job and runs whatever they did. A job
-  # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a draft, a dispatch's opt-in jobs).
-  # A fork's pull request runs no CI here (every job checks the head's repo), so the gate fails it rather than passing
-  # on skipped jobs. It runs on a GitHub runner (allowed by the user, 2026-10-20): it only reads the needed jobs'
+  # that failed or was cancelled fails it; a skipped job passes (a docs-only change, a dispatch's opt-in jobs). A draft
+  # runs the same short set as a ready pull request and is judged the same (#4706). A fork's pull request runs no CI here
+  # (every job checks the head's repo), so the gate fails it rather than passing on skipped jobs. It runs on a GitHub runner (allowed by the user, 2026-10-20): it only reads the needed jobs'
   # results, so it takes no self-hosted runner, and no step of a fork's run reaches one.
   ci-gate:
     name: ci-gate

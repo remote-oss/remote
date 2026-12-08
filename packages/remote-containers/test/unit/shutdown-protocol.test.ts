@@ -84,6 +84,19 @@ describe('the shutdown helper’s messages (card containers-68)', () => {
     );
   });
 
+  it('F-0417 BR-9 (#3779): a failed message carries its connection, and one without a connection gives its problem', () => {
+    deepStrictEqual(
+      [
+        readShutdownRequest({type: 'failed', connectionId: 'c1'}),
+        readShutdownRequest({type: 'failed'}),
+      ],
+      [
+        {kind: 'request', request: {type: 'failed', connectionId: 'c1'}},
+        {kind: 'malformed', problem: 'the message has no connectionId'},
+      ],
+    );
+  });
+
   it('F-0417 BR-4: a compose message carries the project, the primary service and the scope', () => {
     deepStrictEqual(
       readShutdownRequest({

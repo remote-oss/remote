@@ -16,6 +16,8 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {
+  activeTerminalTab,
+  clickTerminalTab,
   answerDialog,
   answerToast,
   answerInputBox,
@@ -68,6 +70,20 @@ async function openAccountWindow(
     `vscode-remote://ssh-remote+${host}/home/${account}/${label}`,
   );
   return label;
+}
+
+/** Types the wrong password at each of the three prompts of the shown install terminal, as often as ssh allows. */
+async function typeWrongPasswords(name: string): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await untilPrompt(
+      name,
+      attempt === 0
+        ? PASSWORD_ONLY_PROMPT
+        : 'Permission denied, please try again.',
+    );
+    await typeInTerminal(name, `wrong-${String(attempt)}\n`);
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
 }
 
 /** Opens a window on the password host's folder `label`. */
@@ -173,6 +189,17 @@ async function withConnectionLog<Result>(
 
 /** The name of the terminal that a failed attempt with an error hint leaves (F-2605). */
 const TROUBLESHOOTING = 'Session Troubleshooting';
+
+/**
+ * Skips the row on a Windows client, which never uses the shared local connection server: the extension reads
+ * `remote.SSH.useLocalServer` as false there, so a row about that mode would meet the terminal mode instead (its
+ * questions are asked in the editor through each window's own ssh).
+ */
+function skipWhereNoLocalServer(context: Mocha.Context): void {
+  if (process.platform === 'win32') {
+    context.skip();
+  }
+}
 
 describe('the login terminal of the terminal mode (card coverage-82)', function () {
   this.timeout(300_000);
@@ -312,16 +339,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
       'c82-denied',
       'harness-pwonly',
     );
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await untilPrompt(
-        name,
-        attempt === 0
-          ? PASSWORD_ONLY_PROMPT
-          : 'Permission denied, please try again.',
-      );
-      await typeInTerminal(name, `wrong-${String(attempt)}\n`);
-      await new Promise(resolve => setTimeout(resolve, 1500));
-    }
+    await typeWrongPasswords(name);
     const dialog = await waitForDialog(name, 120_000);
     await indicatorDisconnects(name);
     const failed = {
@@ -480,6 +498,26 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     }
   });
 
+  it('F-2308 AC-25 (c82-no-alert): when ssh ends the attempt itself with exit status 255, the editor shows no exit alert for the terminal process, only the failure dialog (#3820)', async () => {
+    await setUserSetting(SHOW_TERMINAL, true);
+    const name = await openAccountWindow(
+      'password-retry',
+      'c82-no-alert',
+      'harness-pwonly',
+    );
+    await typeWrongPasswords(name);
+    await waitForDialog(name, 120_000);
+    await indicatorDisconnects(name);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    deepStrictEqual(
+      (await notifications(name)).filter(text =>
+        text.includes('terminated with exit code'),
+      ),
+      [],
+    );
+    await closeWindow(name);
+  });
+
   it('F-2308 AC-18 (c82-switch): switching the setting on during a hidden attempt changes nothing, and the next attempt reveals its terminal', async () => {
     await setUserSetting(SHOW_TERMINAL, false);
     const name = await openPasswordWindow('c82-switch');
@@ -602,6 +640,81 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     return screenOf(name);
   }
 
+  /**
+   * Makes the Uninstall VS Code Server terminal of window `name` the active one and waits until it shows `text`, for the
+   * row to type into it, after it has read what the product revealed (the panel and the focus) without a click of its own: the kill
+   * on the host the window is connected to ends the window's own connection, so its reconnection opens an `install`
+   * terminal a moment after the uninstall one, takes the focus and asks for a password as well, and typing into the active
+   * terminal could answer the wrong one.
+   */
+  async function uninstallTerminalShowing(
+    name: string,
+    text: string,
+  ): Promise<string[]> {
+    const began = Date.now();
+    const steps: string[] = [];
+    function note(entry: string): void {
+      steps.push(`${String(Date.now() - began)} ms ${entry}`);
+    }
+    await waitFor(
+      `the Uninstall VS Code Server terminal of ${name} to be active and show ${text}`,
+      async () => {
+        const active = await activeTerminalTab(name);
+        if (active?.startsWith('Uninstall VS Code Server') !== true) {
+          const clicked = await clickTerminalTab(
+            name,
+            'Uninstall VS Code Server',
+          ).then(
+            () => 'clicked',
+            (caught: unknown) => `click failed: ${String(caught)}`,
+          );
+          note(`active ${JSON.stringify(active)}: ${clicked}`);
+          return false;
+        }
+        const screen = await screenOf(name);
+        note(
+          `active ${JSON.stringify(active)}, screen ends ${JSON.stringify(screen.slice(-80))}`,
+        );
+        return screen.includes(text);
+      },
+      90_000,
+    ).catch((caught: unknown) => {
+      throw new Error(
+        `${String(caught)}; its reads: ${JSON.stringify(steps.slice(-12))}`,
+        {cause: caught},
+      );
+    });
+    return steps;
+  }
+
+  /**
+   * The tab names of window `name` once they read `wanted`, or as they were after 20 s, with what the panel listed (listed
+   * labels) at each change: the reconnection that the kill makes opens its own login terminal while the uninstall ends,
+   * so the tabs the row reads right after the uninstall tab is gone may still be changing.
+   */
+  async function tabsSettled(
+    name: string,
+    wanted: readonly string[],
+  ): Promise<{left: string[]; timeline: string[]}> {
+    const began = Date.now();
+    const timeline: string[] = [];
+    let left = await tabNames(name);
+    let shown = '';
+    while (JSON.stringify(left) !== JSON.stringify(wanted)) {
+      const listed = JSON.stringify(await terminalTabsOf(name));
+      if (listed !== shown) {
+        shown = listed;
+        timeline.push(`${String(Date.now() - began)} ms ${listed}`);
+      }
+      if (Date.now() - began > 20_000) {
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
+      left = await tabNames(name);
+    }
+    return {left, timeline};
+  }
+
   it('F-2308 AC-19 (c82-uninstall-shown): with the setting on the Uninstall VS Code Server terminal is revealed with ssh’s prompt and closes by itself when done', async () => {
     const name = await connectedByTerminal('c82-uninstall-shown');
     const mark = connectionLog().length;
@@ -614,17 +727,27 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
           panel: await panelShown(name),
           focused: await terminalFocused(name),
         };
+        const selected = await uninstallTerminalShowing(name, PASSWORD_PROMPT);
         await typeInTerminal(name, `${hostPassword()}\n`);
         await untilKillTab(name, false);
-        const found = {shown, left: await tabNames(name)};
+        const settled = await tabsSettled(name, ['install']);
+        const found = {shown, left: settled.left};
         try {
           deepStrictEqual(found, {
             shown: {panel: true, focused: true},
             left: ['install'],
           });
         } catch (caught) {
+          const terminals = await Promise.race([
+            terminalNames(name),
+            new Promise<string>(resolve => {
+              setTimeout(() => {
+                resolve('unread: the window is still in its command');
+              }, 5000);
+            }),
+          ]);
           throw new Error(
-            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(await terminalNames(name))}`,
+            `${String(caught)}; the terminals of ${name}: ${JSON.stringify(terminals)}; the reads before typing: ${JSON.stringify(selected.slice(-6))}; the tabs after it, as read for up to 20 s: ${JSON.stringify(settled.timeline.slice(-10))}`,
             {cause: caught},
           );
         }
@@ -750,7 +873,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         phase,
         hidden,
         revealed: (await terminalTabsOf(name)).map(label =>
-          label.replace(/Local - .*$/, ''),
+          label.replace(/Local(?: - .*)?$/, ''),
         ),
         quick: (await quickPickOf(name))?.placeholder,
       },
@@ -809,7 +932,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await closeWindow(name);
   });
 
-  it('F-2308 AC-5 (c82-hidden): with the setting off the panel stays hidden, the install terminal has no tab in it, and the password comes as the quick input', async () => {
+  it('F-2308 AC-5, F-2304 AC-4 (c82-hidden): with the setting off the panel stays hidden, the install terminal has no tab in it, the progress still reads Initializing VS Code Server, and the password comes as the quick input', async () => {
     await setUserSetting(SHOW_TERMINAL, false);
     const name = await openPasswordWindow('c82-hidden');
     await waitFor(
@@ -822,11 +945,15 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         panel: await panelShown(name),
         tabs: await terminalTabsOf(name),
         quick: (await quickPickOf(name))?.placeholder,
+        initializing: (await notifications(name)).some(text =>
+          text.includes('Initializing VS Code Server'),
+        ),
       },
       {
         panel: false,
         tabs: [],
         quick: 'Enter password for harness-pw@127.0.0.1',
+        initializing: true,
       },
     );
     await closeWindow(name);
@@ -865,12 +992,16 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await setUserSetting(LOCAL_SERVER, false);
   }
 
-  it('F-2308 AC-13 (c82-local-true): in the local server mode with the setting true no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', () =>
+  it('F-2308 AC-13 (c82-local-true): in the local server mode with the setting true no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', function () {
+    skipWhereNoLocalServer(this);
     // Each row has a host of its own, so that the second connect does not join the local server the first left waiting.
-    localConnectShows(true, 'password', 'harness-pw'));
+    return localConnectShows(true, 'password', 'harness-pw');
+  });
 
-  it('F-2308 AC-13 (c82-local-false): in the local server mode with the setting false no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', () =>
-    localConnectShows(false, 'password-retry', 'harness-pwonly'));
+  it('F-2308 AC-13 (c82-local-false): in the local server mode with the setting false no login terminal is revealed or listed, the panel stays hidden, and the password comes as a quick input', function () {
+    skipWhereNoLocalServer(this);
+    return localConnectShows(false, 'password-retry', 'harness-pwonly');
+  });
 
   /** A local-server window on the ProxyCommand that asks on the terminal, with the setting `shown`: the failure dialog and how long it took. */
   async function proxyAskFails(shown: boolean, label: string) {
@@ -885,34 +1016,59 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     );
     const opened = Date.now();
     const dialog = await waitForDialog(name, 30_000);
-    const seconds = (Date.now() - opened) / 1000;
+    const seen = Date.now();
     await closeWindow(name);
     await setUserSetting(LOCAL_SERVER, false);
     return {
       shown: {details: dialog.details, buttons: [...dialog.buttons].sort()},
-      seconds,
+      seconds: (seen - opened) / 1000,
+      opened,
+      seen,
     };
   }
 
-  /** The AC-14 row's assertion for the setting `shown`. */
+  /**
+   * The AC-14 row's assertion for the setting `shown`. A late dialog fails with every line the connection log holds since
+   * the row began, with the log's own times, and the times the row took the window's state and the dialog at.
+   */
   async function proxyAskAsserted(shown: boolean, label: string) {
-    const {shown: dialog, seconds} = await proxyAskFails(shown, label);
-    deepStrictEqual(
-      {...dialog, withinTwoSeconds: seconds <= 2, seconds},
-      {
-        details: 'Could not establish connection to "proxy-ask".',
-        buttons: ['Close Remote', 'More Actions...', 'Retry'],
-        withinTwoSeconds: true,
+    const mark = connectionLog({withTimes: true}).length;
+    const times = {opened: 0, seen: 0};
+    try {
+      const {
+        shown: dialog,
         seconds,
-      },
-    );
+        opened,
+        seen,
+      } = await proxyAskFails(shown, label);
+      times.opened = opened;
+      times.seen = seen;
+      deepStrictEqual(
+        {...dialog, withinTwoSeconds: seconds <= 2, seconds},
+        {
+          details: 'Could not establish connection to "proxy-ask".',
+          buttons: ['Close Remote', 'More Actions...', 'Retry'],
+          withinTwoSeconds: true,
+          seconds,
+        },
+      );
+    } catch (caught) {
+      throw new Error(
+        `${String(caught)}\nthe row took the window's state at ${new Date(times.opened).toISOString()} and the dialog at ${new Date(times.seen).toISOString()}; the connection log since the row began, with its times:\n${connectionLog({withTimes: true}).slice(mark).join('\n')}`,
+        {cause: caught},
+      );
+    }
   }
 
-  it('F-2308 AC-14 (c82-proxy-true): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting true', () =>
-    proxyAskAsserted(true, 'c82-proxy-true'));
+  it('F-2308 AC-14 (c82-proxy-true): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting true', function () {
+    skipWhereNoLocalServer(this);
+    return proxyAskAsserted(true, 'c82-proxy-true');
+  });
 
-  it('F-2308 AC-14 (c82-proxy-false): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting false', () =>
-    proxyAskAsserted(false, 'c82-proxy-false'));
+  it('F-2308 AC-14 (c82-proxy-false): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting false', function () {
+    skipWhereNoLocalServer(this);
+    return proxyAskAsserted(false, 'c82-proxy-false');
+  });
 
   /** A terminal-mode window on the ProxyCommand that asks before the handshake, with the setting off, once its progress shows. */
   async function proxyAskTerminalOpened(label: string): Promise<string> {

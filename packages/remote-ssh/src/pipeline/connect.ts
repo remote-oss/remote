@@ -60,6 +60,8 @@ export type PhaseEvent =
   | {kind: 'opened'}
   | {kind: 'runningPreconnectScript'}
   | {kind: 'waitingForOtherWindow'}
+  /** The host's lock is held by another connect: `retry` is the attempts that found it held. */
+  | {kind: 'waitingForHostLock'; retry: number}
   | {kind: 'downloading'}
   | {kind: 'downloadingLocally'}
   | {kind: 'copyingWithScp'}
@@ -202,7 +204,7 @@ type Purpose = 'window' | 'control';
 /** What a connect has made so far, to give back when it fails; the tunnel is last, and it is the window's to close. */
 interface Held {
   lease?: ConnectionLease | undefined;
-  /** The alias's client install lock, from the start of the window's setup until its install phase is over. */
+  /** The alias's client install lock, from the open of the window's connection until its install phase is over. */
   clientLock?: ClientLockHold | undefined;
 }
 
@@ -440,19 +442,6 @@ async function runSteps(
     }
     waits = located.value;
   }
-  if (purpose === 'window') {
-    const clientLock = await steps.holdClientLock(
-      input,
-      () => {
-        options.onPhase({kind: 'waitingForOtherWindow'});
-      },
-      cancellation,
-    );
-    if (clientLock.kind === 'failed') {
-      return failure(clientLock.failure);
-    }
-    held.clientLock = clientLock.value;
-  }
   /**
    * Opens the connection and probes the host with `attemptTerms`: the step failure to return, a failed connect already
    * given back, or the lease and the host.
@@ -483,6 +472,21 @@ async function runSteps(
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
+    }
+    // The lock is taken once the connection is open, so that a window joining another's login answers its question
+    // through the connection server; it still covers the probe, the CLI's take-up and the install.
+    if (purpose === 'window') {
+      const clientLock = await steps.holdClientLock(
+        input,
+        () => {
+          options.onPhase({kind: 'waitingForOtherWindow'});
+        },
+        cancellation,
+      );
+      if (clientLock.kind === 'failed') {
+        return {ended: failure(clientLock.failure)};
+      }
+      held.clientLock = clientLock.value;
     }
     const dropped = cancelled();
     if (dropped !== undefined) {
