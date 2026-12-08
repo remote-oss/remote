@@ -827,6 +827,19 @@ describe('acceptance', () => {
     );
   });
 
+  it('F-2408 AC-10: Host harness-second is a second alias of the same account on the same host, with the run key and the same known hosts', () => {
+    const blocks = harnessSshConfig(
+      49153,
+      '/run',
+      '/run/agent.sock',
+      ROUTED_ADDRESS,
+    ).split('\n\n');
+    strictEqual(
+      blocks.find(block => block.startsWith('Host harness-second\n')),
+      blocks[0]?.replace('Host harness', 'Host harness-second'),
+    );
+  });
+
   it('tooling-118: on Windows every path of the ssh_config has forward slashes, and no alias has a ControlMaster', () => {
     const config = harnessSshConfig(
       49153,
@@ -1790,7 +1803,7 @@ describe('acceptance', () => {
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
             client: 'vscodium',
           },
-          ...['wsl-linux', 'wsl-linux-web', 'wsl'].map(wslOnly),
+          ...['wsl-linux', 'wsl-linux-web', 'wsl', 'wsl-absent'].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),

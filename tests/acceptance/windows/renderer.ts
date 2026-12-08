@@ -1210,7 +1210,21 @@ export async function rowTooltip(
     }
   }
   await hoverRow(name, viewName, undefined);
-  return text;
+  // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
+  return text.replaceAll('\u00a0', ' ');
+}
+
+/** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
+export async function rowTooltipAfterRebuild(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string> {
+  let tooltip = '';
+  for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
+    tooltip = await rowTooltip(name, viewName, rowLabel);
+  }
+  return tooltip;
 }
 
 /**
@@ -1651,6 +1665,105 @@ export async function rowContextMenu(
         ),
       );
       return menu ?? undefined;
+    },
+  );
+}
+
+/**
+ * Expands the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is collapsed: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function expandedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'false') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * Collapses the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is expanded: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function collapsedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'true') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * The titles of the inline actions that show when the pointer is over the row `rowLabel` of view `viewName` in window
+ * `name`, in order. It waits for the row to be drawn, as `rowContextMenu` does.
+ */
+export async function rowInlineActions(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position: RowPosition = {index: 0, count: 1},
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const titles = await evaluate<string[] | null>(
+        name,
+        `(async () => {
+      const pane = ${paneExpression(viewName)};
+      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (rows.length !== ${String(position.count)}) {
+        return null;
+      }
+      const row = rows[${String(position.index)}];
+      row.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const titles = [...row.querySelectorAll('.actions-container .action-label')].map(label => label.getAttribute('aria-label') ?? label.getAttribute('title') ?? '');
+      row.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
+      return titles;
+    })()`,
+      );
+      return titles ?? undefined;
     },
   );
 }
@@ -2784,6 +2897,8 @@ export interface RowDetails {
   ariaLabel: string;
   /** The codicon of the row (`vm-running`), or the file name of its own icon (`vm-active.svg`). */
   icon: string;
+  /** Whether the row is expanded (`true`) or collapsed (`false`); none for a row with nothing under it. */
+  expanded: boolean | undefined;
 }
 
 /** The rows of view `viewName` in window `name` with their icons and accessible labels; `undefined` when no pane has the view. */
@@ -2808,6 +2923,7 @@ export async function rowDetails(
           description: row.querySelector('.label-description')?.textContent ?? '',
           ariaLabel: row.getAttribute('aria-label') ?? '',
           icon: image ?? codicon?.slice('codicon-'.length) ?? '',
+          expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : undefined,
         };
       });
     })()`,

@@ -142,6 +142,28 @@ function entries(folder: string): string[] {
   return existsSync(folder) ? readdirSync(folder).sort() : [];
 }
 
+/**
+ * Replaces `mkdir` with a stand-in that refuses every name the case pattern matches and runs the real one for the
+ * rest, installs, and answers with the install's status, the tree's parent folder's entries and the step the
+ * failure named.
+ */
+function installWithRefusingMkdir(
+  host: FakeHost,
+  refusal: string,
+): [string, string[], string | undefined] {
+  const real = path.join(path.dirname(realTar(host)), 'mkdir');
+  replaceTool(host, 'mkdir', [
+    `case $1 in ${refusal}) exit 1 ;; esac`,
+    `exec '${real}' "$@"`,
+  ]);
+  const block = blockOf(host, single('install'), treeParameters(host));
+  return [
+    block === 'none' ? 'none' : block.status,
+    entries(path.dirname(treeOf(host))),
+    block === 'none' ? undefined : block.installFacts.unpackStep,
+  ];
+}
+
 describeHostScriptRuns(
   'the install into a shared tree (card containers-05)',
   () => {
@@ -552,22 +574,80 @@ describeHostScriptRuns(
       );
     });
 
-    it('F-0503 BR-6: an install that finds every one of its hundred sibling names taken is UnpackFailed and makes no sibling', () => {
+    it('F-0503 BR-6: an install that finds every one of its hundred sibling names taken is UnpackFailed at the sibling step and makes no sibling', () => {
+      deepStrictEqual(installWithRefusingMkdir(host, `'${treeOf(host)}'_*`), [
+        'UnpackFailed',
+        [],
+        'sibling',
+      ]);
+    });
+
+    it('card #4481: a stage name that already exists is never reused or emptied: the unpack takes the next name and the install is Ok', () => {
       const real = path.join(path.dirname(realTar(host)), 'mkdir');
+      const parent = path.dirname(treeOf(host));
       const mkdirFile = path.join(host.tools, 'mkdir');
       rmSync(mkdirFile);
       writeFileSync(
         mkdirFile,
         [
           '#!/bin/sh',
-          `case $1 in '${treeOf(host)}'_*) exit 1 ;; esac`,
+          'if [ "$#" = 1 ]; then',
+          `  case $1 in '${parent}'/*.stage.*)`,
+          '    PLANT=${1#*.stage.}',
+          '    case $PLANT in',
+          '      *[!0-9]*) ;;',
+          `      *) [ -d "$1" ] || { '${real}' "$1" && printf planted >"$1/planted"; } ;;`,
+          '    esac',
+          '    ;;',
+          '  esac',
+          'fi',
           `exec '${real}' "$@"`,
         ].join('\n'),
       );
       chmodSync(mkdirFile, 0o755);
+      const status = statusOf(host, 'install');
+      const stages = entries(parent).filter(entry =>
+        /\.stage\.\d+$/.test(entry),
+      );
+      const planted = path.join(parent, stages[0] ?? '');
       deepStrictEqual(
-        [statusOf(host, 'install'), entries(path.dirname(treeOf(host)))],
-        ['UnpackFailed', []],
+        [
+          status,
+          existsSync(path.join(treeOf(host), LAUNCHER)),
+          stages.length,
+          entries(planted),
+          existsSync(path.join(planted, 'planted'))
+            ? readFileSync(path.join(planted, 'planted'), 'utf8')
+            : '',
+        ],
+        ['Ok', true, 1, ['planted'], 'planted'],
+      );
+    });
+
+    it('card #4481: an unpack that finds every one of its hundred stage names taken is UnpackFailed at the stage step, makes no stage and leaves no sibling', () => {
+      deepStrictEqual(installWithRefusingMkdir(host, `*'.stage.'*`), [
+        'UnpackFailed',
+        [],
+        'stage',
+      ]);
+    });
+
+    it('card #4481: a target that cannot be made is UnpackFailed at the stage step', () => {
+      const real = path.join(path.dirname(realTar(host)), 'mkdir');
+      replaceTool(host, 'mkdir', [
+        'if [ "$1" = -p ]; then',
+        `  case $2 in '${path.dirname(treeOf(host))}'/*) exit 1 ;; esac`,
+        'fi',
+        `exec '${real}' "$@"`,
+      ]);
+      const block = blockOf(host, single('install'), treeParameters(host));
+      deepStrictEqual(
+        [
+          block === 'none'
+            ? block
+            : [block.status, block.installFacts.unpackStep],
+        ],
+        [['UnpackFailed', 'stage']],
       );
     });
 

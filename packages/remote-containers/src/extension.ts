@@ -20,6 +20,7 @@ import path from 'node:path';
 import {randomBytes, randomUUID} from 'node:crypto';
 import * as vscode from 'vscode';
 import {
+  decodeAuthority,
   familySetupPortsOf,
   type LastResolve,
   openRemote,
@@ -59,6 +60,7 @@ import {
 import {
   acceptanceStoreOf,
   downloadPortOf,
+  type ExecServer,
   nodeClientFiles,
   nodeCredentialsPort,
 } from 'lib-server';
@@ -67,7 +69,11 @@ import {containersChannelPortFor} from './acceptance-log.ts';
 import {activateContainers} from './activation.ts';
 import {refreshCliBin} from './cli-bin/cli-bin.ts';
 import {nodeCliBinFs} from './cli-bin/node-cli-bin-fs.ts';
-import {serializedUriOf, windowOriginOf} from './authority/payload.ts';
+import {
+  type SerializedUri,
+  serializedUriOf,
+  windowOriginOf,
+} from './authority/payload.ts';
 import {manifestStoreOf} from './features/manifest-store.ts';
 import {downloadTextOver} from './authoring/catalogue-download.ts';
 import {
@@ -91,6 +97,10 @@ import {
   openWorkspaceConfiguration,
 } from './config/workspace-configuration.ts';
 import {repositoryRootsOf} from './config/mirrored-paths.ts';
+import {
+  type ExternalConfiguration,
+  externalConfigurationOf,
+} from './volumes/external-configuration.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
 import {wizardRunnerOf} from './authoring/wizard.ts';
@@ -118,6 +128,7 @@ import {
 import {finishTooltip} from './authoring/select-features.ts';
 import {writeTemplate} from './authoring/write.ts';
 import {configFilesOf, configSurfacesOf} from './config/config-ports.ts';
+import type {ConfigFiles} from './config/discovery.ts';
 import {type Candidate, discoverConfigurations} from './config/discovery.ts';
 import {
   type DiagnosticsHost,
@@ -206,7 +217,10 @@ import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
 } from './volumes/bootstrap-files.ts';
-import {writeBuildContext} from './volumes/build-context.ts';
+import {
+  type ContextSources,
+  writeBuildContext,
+} from './volumes/build-context.ts';
 import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
@@ -342,6 +356,7 @@ import {
   offerReopen,
   resetReopenNotification,
 } from './open/reopen-notification.ts';
+import {markdownOfText} from './explorer/markdown-text.ts';
 import {
   clearRecoveryNotice,
   resetRecoveryNotice,
@@ -363,7 +378,7 @@ import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {reopenHandlersOf} from './open/reopen.ts';
-import type {ReopenPorts} from './open/reopen-ports.ts';
+import type {HostRouteOutcome, ReopenPorts} from './open/reopen-ports.ts';
 import {
   type DetailsView,
   showDetailsWhenRegistered,
@@ -713,7 +728,10 @@ function treeItemOf(
     item.description = spec.description;
   }
   if (spec.tooltip !== undefined) {
-    item.tooltip = spec.tooltip;
+    item.tooltip =
+      spec.tooltipAsText === true
+        ? new vscode.MarkdownString(markdownOfText(spec.tooltip))
+        : spec.tooltip;
   }
   if (spec.contextValue !== undefined) {
     item.contextValue = spec.contextValue;
@@ -891,6 +909,26 @@ function featureDiagnosticsHost(): DiagnosticsHost {
       collection.dispose();
     },
   };
+}
+
+/** The text of the file `file` of the host, `undefined` when it is not there. */
+async function readHostFile(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** The external configuration the current `repositoryConfigurationPaths` give for the clone of `url`. */
+function externalConfigurationFor(
+  url: string,
+): Promise<ExternalConfiguration | undefined> {
+  return externalConfigurationOf(
+    repositoryRootsOf(effectiveSetting(settings.repositoryConfigurationPaths)),
+    url,
+    readHostFile,
+  );
 }
 
 /** The effective value of `entry`, read from the editor as it is now: the winning side of its pair, else the default. */
@@ -1128,11 +1166,27 @@ export async function activate(
   let rowActions: RowActions | undefined;
   let cleanUp: CleanUpCommands | undefined;
   let volumeListing: EngineListing | undefined;
+  /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
+  let sshHosts: SshConnectDependencies | undefined;
+  let testConnection: (() => Promise<void>) | undefined;
   /** The engine the Dev Volumes view lists with, once the window's engine is known. */
   let volumeEngine: (() => EngineHost | undefined) | undefined;
   let inspectRow: ((argument: unknown) => Promise<void>) | undefined;
   let showContainerLog: ((argument: unknown) => Promise<void>) | undefined;
-  let testConnection: (() => Promise<void>) | undefined;
+  /** The files of the installed extension that the build context of the bootstrap image is made of. */
+  function contextSources(): ContextSources {
+    const cliFiles = cliPathsOf(context.extensionPath, vscode.env.appRoot);
+    return {
+      dockerfile: path.join(
+        context.extensionPath,
+        'resources',
+        'volume-bootstrap',
+        'Dockerfile',
+      ),
+      cliFolder: path.dirname(cliFiles.entry),
+      preload: cliFiles.preload,
+    };
+  }
   function bridgeFor(
     environment: Readonly<Record<string, string | undefined>>,
     logger: Logger,
@@ -1543,6 +1597,8 @@ export async function activate(
               : undefined;
           },
           engine,
+          externalConfiguration: async url =>
+            (await externalConfigurationFor(url))?.file,
           clearRecoveryNotice: volumeName =>
             clearRecoveryNotice(context.globalState, volumeName),
           recordTyped: payload =>
@@ -2078,57 +2134,225 @@ export async function activate(
         },
         served.logger,
       );
-      const reopenPorts: ReopenPorts = {
-        platform: process.platform,
-        requirements: {
-          daemonFigures: (base, cancellation) =>
-            daemonFigures(served.preflight, base, cancellation),
-          containerRequirements: (base, identity, cancellation) =>
-            containerRequirements(
-              served.preflight,
-              base,
-              identity,
-              cancellation,
-            ),
-          imageMissing: (base, image, cancellation) =>
-            imageMissingReason(served.preflight, base, image, cancellation),
-          readText: file =>
-            readFile(file, 'utf8').then(
-              text => text,
-              () => undefined,
-            ),
-          confirm: async (message, detail, acceptLabel) =>
-            (await vscode.window.showWarningMessage(
-              ...modalArguments(message, detail),
-              acceptLabel,
-            )) === acceptLabel,
-          translate,
-          logger: served.logger,
-        },
-        authoring,
-        gate: {
-          missing: served.missing,
-          setupAgain: () => served.setupAgain(),
-          logger: served.logger,
-        },
-        window: {
-          remoteName: () => vscode.env.remoteName,
-          admits: commandId =>
-            admitsWindow(manifest, commandId, vscode.env.remoteName),
-          folders: windowFolders,
-          workspaceFile: () => {
-            const file = vscode.workspace.workspaceFile;
-            return file === undefined
-              ? undefined
-              : {scheme: file.scheme, fsPath: file.fsPath};
+      /** What the Reopen command reads of the machine its folder is on: this one, or the host of an SSH window. */
+      interface ReopenOver {
+        preflight: typeof served.preflight;
+        bridge: CliBridge;
+        files: ConfigFiles;
+        readText: (file: string) => Promise<string | undefined>;
+        readWorkspaceFile: ReopenPorts['readWorkspaceFile'];
+        serializedFile: (file: string) => SerializedUri;
+      }
+      function reopenPortsOver(
+        over: ReopenOver,
+      ): Omit<ReopenPorts, 'hostRoute'> {
+        const ports: Omit<ReopenPorts, 'hostRoute'> = {
+          platform: process.platform,
+          requirements: {
+            daemonFigures: (base, cancellation) =>
+              daemonFigures(over.preflight, base, cancellation),
+            containerRequirements: (base, identity, cancellation) =>
+              containerRequirements(
+                over.preflight,
+                base,
+                identity,
+                cancellation,
+              ),
+            imageMissing: (base, image, cancellation) =>
+              imageMissingReason(over.preflight, base, image, cancellation),
+            readText: file => over.readText(file),
+            confirm: async (message, detail, acceptLabel) =>
+              (await vscode.window.showWarningMessage(
+                ...modalArguments(message, detail),
+                acceptLabel,
+              )) === acceptLabel,
+            translate,
+            logger: served.logger,
           },
-          serializedFile: file => serializedUriOf(vscode.Uri.file(file)),
-        },
-        informModal: text =>
-          vscode.window.showInformationMessage(...modalArguments('', text)),
-        readWorkspaceFile: async file => {
+          authoring,
+          gate: {
+            missing: served.missing,
+            setupAgain: () => served.setupAgain(),
+            logger: served.logger,
+          },
+          window: {
+            remoteName: () => vscode.env.remoteName,
+            admits: commandId =>
+              admitsWindow(manifest, commandId, vscode.env.remoteName),
+            folders: windowFolders,
+            workspaceFile: () => {
+              const file = vscode.workspace.workspaceFile;
+              return file === undefined
+                ? undefined
+                : {scheme: file.scheme, fsPath: file.fsPath};
+            },
+            serializedFile: over.serializedFile,
+          },
+          informModal: text =>
+            vscode.window.showInformationMessage(...modalArguments('', text)),
+          readWorkspaceFile: over.readWorkspaceFile,
+          confirmModal: async text => {
+            const proceed = translate('Continue');
+            return (
+              (await vscode.window.showInformationMessage(
+                ...modalArguments('', text),
+                proceed,
+              )) === proceed
+            );
+          },
+          translate,
+          ensureTrusted: commandTitle =>
+            ensureTrusted(served.trust, {
+              translate,
+              logger: served.logger,
+              setupAgain: () => served.setupAgain(),
+              commandTitle,
+            }),
+          intents: rebuildHandoffs,
+          now: Date.now,
+          config: {
+            files: over.files,
+            surfaces: configSurfaces,
+            composeCheck: (base, dialogs, cancellation) =>
+              composeCheck(
+                {
+                  ...over.preflight,
+                  dialogs: {
+                    ...dialogs,
+                    openExternal: address =>
+                      Promise.resolve(
+                        vscode.env.openExternal(vscode.Uri.parse(address)),
+                      ),
+                  },
+                  composePath: () =>
+                    effectiveSetting(settings.dockerComposePath),
+                },
+                engineBaseOf({
+                  folder: base,
+                  trusted: vscode.workspace.isTrusted,
+                }),
+                cancellation,
+              ),
+            compare: collate,
+            stored: folder => storedCandidate(storedLookup, folder),
+            mirrored: mirroredFor(served.logger),
+            programSpawns: (dockerPath, cancellation) =>
+              programSpawns(
+                file => over.preflight.engineFor(file),
+                dockerPath,
+                cancellation,
+                (milliseconds, callback) => {
+                  const timer = setTimeout(callback, milliseconds);
+                  return () => {
+                    clearTimeout(timer);
+                  };
+                },
+              ),
+            useTemplate: folder =>
+              addConfiguration(continuation, folder, windowRoots()),
+            translate,
+          },
+          settings: {
+            dockerPath: () => effectiveSetting(settings.dockerPath),
+            mountGitWorktreeCommonDir: () =>
+              effectiveSetting(settings.experimentalMountGitWorktreeCommonDir),
+            defaultFeatures: () => effectiveSetting(settings.defaultFeatures),
+            lockfile: () => effectiveSetting(settings.lockfile),
+          },
+          engine: {
+            firstCheck: (base, dialogs, cancellation) =>
+              firstCheck(
+                {...over.preflight, dialogs},
+                base,
+                cancellation ?? new AbortController().signal,
+              ),
+            pinnedEngine: windowPinnedEngine,
+          },
+          dialogs: over.preflight.dialogs,
+          progress: {
+            showProgress: (title, until, cancel) => {
+              void vscode.window.withProgress(
+                {
+                  location: vscode.ProgressLocation.Notification,
+                  title,
+                  cancellable: true,
+                },
+                (progress, token) => {
+                  token.onCancellationRequested(cancel);
+                  return until;
+                },
+              );
+            },
+            setTimer: (milliseconds, callback) =>
+              over.preflight.setTimer(milliseconds, callback),
+            translate,
+          },
+          bridge: over.bridge,
+          clock: Date.now,
+          problematic: {
+            manifest: {
+              environment: process.env,
+              download: downloadTextOver((address, init) =>
+                fetch(address, init),
+              ),
+              ...manifestStoreOf(context.globalStorageUri.fsPath),
+              now: Date.now,
+              setTimer: (milliseconds, callback) => {
+                const timer = setTimeout(callback, milliseconds);
+                return () => {
+                  clearTimeout(timer);
+                };
+              },
+              translate,
+              logger: served.logger,
+            },
+            warn: async (message, detail, learnMore, cancel) => {
+              const chosen = await vscode.window.showWarningMessage(
+                ...modalArguments(message, detail),
+                ...(learnMore === undefined ? [] : [{title: learnMore}]),
+                {title: cancel, isCloseAffordance: true},
+              );
+              return learnMore !== undefined && chosen?.title === learnMore
+                ? 'learnMore'
+                : 'cancel';
+            },
+            openExternal: address =>
+              vscode.env.openExternal(vscode.Uri.parse(address)),
+          },
+          opener: {
+            executeCommand: (command, ...parameters) =>
+              vscode.commands.executeCommand(command, ...parameters),
+            addressOf: parts => vscode.Uri.from(parts),
+          },
+          shutdown: {
+            leave: () => windowShutdown.leave(),
+            handOver: payload => windowShutdown.handOver(payload),
+            releaseHandOver: () => windowShutdown.releaseHandOver(),
+          },
+          handOverChosen: (folder, configFile) =>
+            handOverChosen(ports, folder, configFile),
+          logger: served.logger,
+        };
+        return ports;
+      }
+      const bytesText = new TextDecoder();
+      /** The text of a file, or none when it cannot be read; `read` reads it in the machine the folder is on. */
+      function textReader(
+        read: (file: string) => PromiseLike<Uint8Array>,
+      ): (file: string) => Promise<string | undefined> {
+        return file =>
+          Promise.resolve(read(file)).then(
+            bytes => bytesText.decode(bytes),
+            () => undefined,
+          );
+      }
+      /** The workspace file as `readText` reads it, in the shape the command's check takes. */
+      function workspaceFileReader(
+        read: (file: string) => PromiseLike<Uint8Array>,
+      ): ReopenPorts['readWorkspaceFile'] {
+        return async file => {
           try {
-            return {kind: 'text', text: await readFile(file, 'utf8')};
+            return {kind: 'text', text: bytesText.decode(await read(file))};
           } catch (caught) {
             return {
               kind: 'unreadable',
@@ -2136,143 +2360,97 @@ export async function activate(
                 caught instanceof Error ? caught.message : String(caught),
             };
           }
-        },
-        confirmModal: async text => {
-          const proceed = translate('Continue');
-          return (
-            (await vscode.window.showInformationMessage(
-              ...modalArguments('', text),
-              proceed,
-            )) === proceed
-          );
-        },
-        translate,
-        ensureTrusted: commandTitle =>
-          ensureTrusted(served.trust, {
-            translate,
-            logger: served.logger,
-            setupAgain: () => served.setupAgain(),
-            commandTitle,
-          }),
-        intents: rebuildHandoffs,
-        now: Date.now,
-        config: {
-          files: configFiles,
-          surfaces: configSurfaces,
-          composeCheck: (base, dialogs, cancellation) =>
-            composeCheck(
-              {
-                ...served.preflight,
-                dialogs: {
-                  ...dialogs,
-                  openExternal: address =>
-                    Promise.resolve(
-                      vscode.env.openExternal(vscode.Uri.parse(address)),
-                    ),
-                },
-                composePath: () => effectiveSetting(settings.dockerComposePath),
-              },
-              engineBaseOf({folder: base, trusted: vscode.workspace.isTrusted}),
-              cancellation,
-            ),
-          compare: collate,
-          stored: folder => storedCandidate(storedLookup, folder),
-          mirrored: mirroredFor(served.logger),
-          programSpawns: (dockerPath, cancellation) =>
-            programSpawns(
-              file => served.preflight.engineFor(file),
-              dockerPath,
-              cancellation,
-              (milliseconds, callback) => {
-                const timer = setTimeout(callback, milliseconds);
-                return () => {
-                  clearTimeout(timer);
-                };
-              },
-            ),
-          useTemplate: folder =>
-            addConfiguration(continuation, folder, windowRoots()),
-          translate,
-        },
-        settings: {
-          dockerPath: () => effectiveSetting(settings.dockerPath),
-          mountGitWorktreeCommonDir: () =>
-            effectiveSetting(settings.experimentalMountGitWorktreeCommonDir),
-          defaultFeatures: () => effectiveSetting(settings.defaultFeatures),
-          lockfile: () => effectiveSetting(settings.lockfile),
-        },
-        engine: {
-          firstCheck: (base, dialogs, cancellation) =>
-            firstCheck(
-              {...served.preflight, dialogs},
-              base,
-              cancellation ?? new AbortController().signal,
-            ),
-          pinnedEngine: windowPinnedEngine,
-        },
-        dialogs: served.preflight.dialogs,
-        progress: {
-          showProgress: (title, until, cancel) => {
-            void vscode.window.withProgress(
-              {
-                location: vscode.ProgressLocation.Notification,
-                title,
-                cancellable: true,
-              },
-              (progress, token) => {
-                token.onCancellationRequested(cancel);
-                return until;
-              },
-            );
-          },
-          setTimer: (milliseconds, callback) =>
-            served.preflight.setTimer(milliseconds, callback),
-          translate,
-        },
-        bridge,
-        clock: Date.now,
-        problematic: {
-          manifest: {
-            environment: process.env,
-            download: downloadTextOver((address, init) => fetch(address, init)),
-            ...manifestStoreOf(context.globalStorageUri.fsPath),
-            now: Date.now,
-            setTimer: (milliseconds, callback) => {
-              const timer = setTimeout(callback, milliseconds);
-              return () => {
-                clearTimeout(timer);
-              };
-            },
-            translate,
-            logger: served.logger,
-          },
-          warn: async (message, detail, learnMore, cancel) => {
-            const chosen = await vscode.window.showWarningMessage(
-              ...modalArguments(message, detail),
-              ...(learnMore === undefined ? [] : [{title: learnMore}]),
-              {title: cancel, isCloseAffordance: true},
-            );
-            return learnMore !== undefined && chosen?.title === learnMore
-              ? 'learnMore'
-              : 'cancel';
-          },
-          openExternal: address =>
-            vscode.env.openExternal(vscode.Uri.parse(address)),
-        },
-        opener: {
-          executeCommand: (command, ...parameters) =>
-            vscode.commands.executeCommand(command, ...parameters),
-          addressOf: parts => vscode.Uri.from(parts),
-        },
-        shutdown: {
-          leave: () => windowShutdown.leave(),
-          handOver: payload => windowShutdown.handOver(payload),
-          releaseHandOver: () => windowShutdown.releaseHandOver(),
-        },
-        handOverChosen: (folder, configFile) =>
-          handOverChosen(reopenPorts, folder, configFile),
-        logger: served.logger,
+        };
+      }
+      const localFileSystem = {
+        readFile: (file: string) => readFile(file),
       };
+      const localReopen = reopenPortsOver({
+        preflight: served.preflight,
+        bridge,
+        files: configFiles,
+        readText: textReader(localFileSystem.readFile),
+        readWorkspaceFile: workspaceFileReader(localFileSystem.readFile),
+        serializedFile: file => serializedUriOf(vscode.Uri.file(file)),
+      });
+      /** The ports of the host of this window, made from the editor's exec server for its remote authority. */
+      async function hostRoute(): Promise<HostRouteOutcome> {
+        const authority = vscode.env.remoteAuthority;
+        const outer =
+          authority === undefined ? undefined : decodeAuthority(authority);
+        if (
+          authority === undefined ||
+          outer === undefined ||
+          'malformed' in outer
+        ) {
+          return {
+            kind: 'refused',
+            reason: 'the window has no remote authority to reach its host by',
+          };
+        }
+        let server: ExecServer;
+        try {
+          server = (await vscode.workspace.getRemoteExecServer(
+            authority,
+          )) as ExecServer;
+        } catch (caught) {
+          return {
+            kind: 'refused',
+            reason: caught instanceof Error ? caught.message : String(caught),
+          };
+        }
+        if (sshHosts === undefined) {
+          return {kind: 'refused', reason: 'the extension is not ready'};
+        }
+        const host = await sshHosts.hostOf(server, outer);
+        if ('detail' in host) {
+          return {kind: 'refused', reason: host.detail};
+        }
+        const environment = sshHosts.engineSettings();
+        const remoteAuthority: string = authority;
+        function remoteUri(file: string): vscode.Uri {
+          return vscode.Uri.from({
+            scheme: 'vscode-remote',
+            authority: remoteAuthority,
+            path: file,
+          });
+        }
+        function readRemote(file: string): PromiseLike<Uint8Array> {
+          return vscode.workspace.fs.readFile(remoteUri(file));
+        }
+        return {
+          kind: 'routed',
+          outer,
+          ports: {
+            ...reopenPortsOver({
+              preflight: {
+                ...served.preflight,
+                engineFor: file =>
+                  withEnvironment(host.engineFor(file), () => environment),
+              },
+              bridge: host.cliFor(environment),
+              files: configFilesOf(
+                {
+                  readDirectory: folder =>
+                    vscode.workspace.fs.readDirectory(remoteUri(folder)),
+                  readFile: readRemote,
+                  stat: file => vscode.workspace.fs.stat(remoteUri(file)),
+                },
+                vscode.FileType,
+              ),
+              readText: textReader(readRemote),
+              readWorkspaceFile: workspaceFileReader(readRemote),
+              serializedFile: file => serializedUriOf(remoteUri(file)),
+            }),
+            hostRoute: () =>
+              Promise.resolve({
+                kind: 'refused',
+                reason: 'the host of a window is routed once',
+              }),
+          },
+        };
+      }
+      const reopenPorts: ReopenPorts = {...localReopen, hostRoute};
       const reopenHandler = reopenHandlersOf(reopenPorts);
       const rowOpen = rowOpenOf({
         ...reopenPorts,
@@ -3278,8 +3456,9 @@ export async function activate(
       };
     }
 
+    sshHosts = sshHostsOf();
     const connector = containerConnectorOf({
-      sshHosts: sshHostsOf(),
+      sshHosts,
       ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
       pods: {...gate, kubectl: kubectl.engine},
       apple: {
@@ -3370,25 +3549,10 @@ export async function activate(
             },
             image,
           ),
-        buildContext: () => {
-          const cliFiles = cliPathsOf(
-            context.extensionPath,
-            vscode.env.appRoot,
-          );
-          return writeBuildContext(
-            {
-              dockerfile: path.join(
-                context.extensionPath,
-                'resources',
-                'volume-bootstrap',
-                'Dockerfile',
-              ),
-              cliFolder: path.dirname(cliFiles.entry),
-              preload: cliFiles.preload,
-            },
-            os.tmpdir(),
-          );
-        },
+        buildContext: () => writeBuildContext(contextSources(), os.tmpdir()),
+        contextSources,
+        rewriteFor: (environment, workspace) =>
+          volumeRewriteOf(environment, workspace, logger),
         typed: payload =>
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
@@ -3518,6 +3682,7 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
+        externalConfiguration: externalConfigurationFor,
         deepenStallMilliseconds: 120_000,
         showShallow: () => {
           const showLog = ownText('historyShowLog', [], translate);

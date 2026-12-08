@@ -1,9 +1,10 @@
-# The VSCodium acceptance launches of a pull request's short run (#4706), as the parts of the select job's plan, each a
-# job of its own with its own time limit, run side by side: the test files of the launches' suites that the change
-# touches, each launch's files together as one part, and a smoke part beside them; a change that reaches a launch but
-# touches none of its test files runs the smoke part alone, and a change that reaches none runs nothing. Every other
-# launch waits for ci.yml's nightly run. The parts with a containers launch run on GitHub's runners, eight at once at
-# most; the others on the pool when it is set. The run's steps are those of ci.yml's VSCodium job.
+# The VSCodium acceptance launches of a pull request's short run (#4706), and of a merge queue's group (#4718), as the
+# parts of the select job's plan, each a job of its own with its own time limit, run side by side: the test files of
+# the launches' suites that the change touches, each launch's files together as one part, and a smoke part beside them;
+# a change that reaches a launch but touches none of its test files runs the smoke part alone, and a change that
+# reaches none runs nothing. Every other launch waits for ci.yml's nightly run. The parts with a containers launch run
+# on GitHub's runners, eight at once at most; the others on the pool when it is set. The run's steps are those of
+# ci.yml's VSCodium job.
 name: acceptance-launches
 
 on:
@@ -33,10 +34,11 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
+      # a pull request's change, or a merge queue's group's since the group's base (#4718)
       - id: select
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
         run: |
           plan=$(node tools/acceptance-select.ts --base "$BASE" --head "$HEAD" --pull-request)
           echo "plan: $plan"
