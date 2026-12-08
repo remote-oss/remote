@@ -21,8 +21,8 @@ import {openFolderWindow} from '../windows/folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** The path a relay socket has in a container: `/tmp/vscode-ssh-auth-<uuid>.sock`. */
-export const RELAY_PATH = /^\/tmp\/vscode-ssh-auth-[0-9a-f-]{36}\.sock$/u;
+/** The path a relay socket has in a container: `/tmp/remote-oss-<random>/ssh-agent.sock`. */
+export const RELAY_PATH = /^\/tmp\/remote-oss-[A-Za-z0-9]+\/ssh-agent\.sock$/u;
 
 /** The folder `<run>/<name>` whose container is the run's image with the OpenSSH client, for `ssh-add`. */
 export function agentFolder(name: string): string {
