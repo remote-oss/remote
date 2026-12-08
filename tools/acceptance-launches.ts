@@ -2091,6 +2091,14 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-volume',
       files: ['clone-warning.test.ts'],
     },
+    // The pull request command's warning row asserts the same never-asked profile and gives the warning, which the rows
+    // of the launch above would meet given: it has a launch of its own.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-first-pull-request',
+      suite: 'containers-volume',
+      files: ['clone-pull-request-warning.test.ts'],
+    },
     // Explore a Volume opens its window in Restricted Mode, which only a launch with workspace trust on shows; the other
     // volume rows run with trust off, as a folder of theirs needs no trust question.
     {
