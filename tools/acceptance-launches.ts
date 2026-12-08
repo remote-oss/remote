@@ -2029,7 +2029,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-agent',
       suite: 'containers-agent',
-      files: ['agent-reachable.test.ts'],
+      files: ['agent-reachable.test.ts', 'agent-reconnect.test.ts'],
     },
     {
       ...CONTAINERS_LAUNCH,
