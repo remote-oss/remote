@@ -262,8 +262,17 @@ class WorkspaceChecker {
     return found;
   }
 
+  /** The package whose directory holds `file`, both read as real paths so that a short and a long spelling of one folder agree; a path that does not exist is read as it is. */
   private packageAt(file: string): WorkspacePackage | undefined {
-    return this.packages.find(candidate => isInside(candidate.directory, file));
+    let real = file;
+    try {
+      real = realPathOf(file);
+    } catch {
+      // A path that is not there has no other spelling.
+    }
+    return this.packages.find(candidate =>
+      isInside(this.realDirectory(candidate), real),
+    );
   }
 
   private checkWorkspaceFile(): void {
