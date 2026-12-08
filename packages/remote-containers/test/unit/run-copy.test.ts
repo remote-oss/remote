@@ -81,6 +81,18 @@ function linesOf(world: CopyWorld): string[] {
   return world.sink.lines.map(line => `${line.level}: ${line.message}`);
 }
 
+/** The files a run is given, over `world`: one entry for the run, the copy's file or none. */
+async function filesGivenToRun(
+  world: CopyWorld,
+): Promise<Array<string | undefined>> {
+  const given: Array<string | undefined> = [];
+  await withRunCopy(world.ports, '{}', file => {
+    given.push(file);
+    return Promise.resolve();
+  });
+  return given;
+}
+
 describe('the configuration copy of a lifecycle run (card #4505)', () => {
   it('F-0602 AC-40 (c4505-copy-done): the run reads a copy of the text in a new file of its own, which is gone once the run is done, and the run gives its result', async () => {
     const world = copyWorld();
@@ -116,11 +128,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
   it('F-0602 AC-40 (c4505-copy-unwritten): a copy that can’t be created, a file being there already among the causes, gives the run none, writes over nothing, and is logged', async () => {
     const world = copyWorld();
     world.files[COPY] = 'not ours';
-    const given: Array<string | undefined> = [];
-    await withRunCopy(world.ports, '{}', file => {
-      given.push(file);
-      return Promise.resolve();
-    });
+    const given = await filesGivenToRun(world);
     deepStrictEqual(
       [given, world.files, world.steps, linesOf(world)],
       [
@@ -205,11 +213,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
   it('#4637 (c4637-sweep-listing-failed): a listing that fails is logged, and the run still runs with its copy', async () => {
     const world = copyWorld();
     world.listingFails = true;
-    const given: Array<string | undefined> = [];
-    await withRunCopy(world.ports, '{}', file => {
-      given.push(file);
-      return Promise.resolve();
-    });
+    const given = await filesGivenToRun(world);
     deepStrictEqual(
       [given, linesOf(world)],
       [
@@ -227,11 +231,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
     world.files[stale] = '{}';
     world.changed[stale] = CLOCK - 25 * HOUR;
     world.unremovable = [stale];
-    const given: Array<string | undefined> = [];
-    await withRunCopy(world.ports, '{}', file => {
-      given.push(file);
-      return Promise.resolve();
-    });
+    const given = await filesGivenToRun(world);
     deepStrictEqual(
       [given, linesOf(world)],
       [
@@ -248,11 +248,7 @@ describe('the configuration copy of a lifecycle run (card #4505)', () => {
     const unread = `${FOLDER}/unread.json`;
     world.files[unread] = '{}';
     world.ports.changedAt = () => Promise.reject(new Error('EIO'));
-    const given: Array<string | undefined> = [];
-    await withRunCopy(world.ports, '{}', file => {
-      given.push(file);
-      return Promise.resolve();
-    });
+    const given = await filesGivenToRun(world);
     deepStrictEqual(
       [given, linesOf(world)],
       [[COPY], [`warn: the configuration copy ${unread} was not swept: EIO`]],
