@@ -411,16 +411,16 @@ async function supersededScene() {
   const scene = sceneOf();
   scene.containers = [containerOf(OTHER)];
   const {view, provider} = await shown(scene);
-  await provider.getChildren(undefined);
+  const before = idsOf(await provider.getChildren(undefined));
   const hold = pendingOf<EngineRunOutcome>();
-  let listings = 0;
+  let hung: AbortSignal | undefined;
   scene.listing = () => {
-    listings += 1;
-    if (listings > 1) {
+    if (hung !== undefined) {
       return hold.promise;
     }
+    hung = scene.signals.at(-1);
     return new Promise(resolve => {
-      scene.signals.at(-1)?.addEventListener('abort', () => {
+      hung?.addEventListener('abort', () => {
         resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
       });
     });
@@ -428,7 +428,9 @@ async function supersededScene() {
   scene.runs.length = 0;
   return {
     view,
-    hold,
+    provider,
+    before,
+    hung: () => hung,
     listed: () => scene.runs.filter(run => run.endsWith(' ps')).length,
     changePath: () => {
       scene.dockerPath = 'other-docker';
@@ -471,27 +473,13 @@ describe('the Dev Containers view (card containers-30)', () => {
   });
 
   it('F-0901 6.21, F-0201 AC-20 (c4962-path-supersedes): a change of dockerPath ends the listing that hangs on the old program and lists again at once, and the new tree is read within 5 s', async () => {
-    const scene = sceneOf();
-    scene.containers = [containerOf(OTHER)];
-    const {view, provider} = await shown(scene);
-    const before = idsOf(await provider.getChildren(undefined));
-    scene.listing = () =>
-      new Promise(resolve => {
-        scene.signals.at(-1)?.addEventListener('abort', () => {
-          resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
-        });
-      });
-    scene.runs.length = 0;
-    const hungRefresh = view.refresh();
+    const scene = await supersededScene();
+    const hungRefresh = scene.view.refresh();
     await settled();
-    const hung = scene.signals.at(-1);
-    scene.listing = undefined;
-    scene.dockerPath = 'other-docker';
-    scene.pathListeners.forEach(listener => {
-      listener();
-    });
+    scene.changePath();
+    scene.release();
     const read = await Promise.race([
-      hungRefresh.then(async () => provider.getChildren(undefined)),
+      hungRefresh.then(async () => scene.provider.getChildren(undefined)),
       new Promise<'late'>(resolve => {
         setTimeout(() => {
           resolve('late');
@@ -501,11 +489,11 @@ describe('the Dev Containers view (card containers-30)', () => {
     await settled();
     deepStrictEqual(
       [
-        hung?.aborted,
-        scene.runs.filter(run => run.endsWith(' ps')).length,
+        scene.hung()?.aborted,
+        scene.listed(),
         read === 'late' ? read : idsOf(read),
       ],
-      [true, 2, before],
+      [true, 2, scene.before],
     );
   });
 

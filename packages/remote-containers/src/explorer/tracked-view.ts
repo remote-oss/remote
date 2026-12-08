@@ -62,7 +62,7 @@ export function trackedOf<Result>(
   const listeners = new Set<() => void>();
   const stopping = new AbortController();
   let run = new AbortController();
-  /** The number of the latest rebuild or supersession: a rebuild that is no longer the latest leaves `reading` alone. */
+  /** The number of the latest rebuild: a rebuild that is no longer the latest leaves `reading` alone. */
   let sequence = 0;
   stopping.signal.addEventListener('abort', () => {
     run.abort();
@@ -136,7 +136,6 @@ export function trackedOf<Result>(
     events.stop();
     run.abort();
     run = new AbortController();
-    sequence += 1;
     reading = undefined;
     changedWhileReading = false;
     rebuildLogged();
