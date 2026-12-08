@@ -9,6 +9,7 @@ import {
 import {
   askReinstall,
   findDocker,
+  type DistroStepsPorts,
   installMissingDistro,
   validateDistro,
 } from '../../../src/wsl-install/existing-docker.ts';
@@ -71,21 +72,17 @@ function portsOver(machine: Machine) {
   const runner = createWslRunner(fake);
   const told: string[] = [];
   const terminalRuns: Array<readonly string[]> = [];
-  return {
-    fake,
-    told,
-    terminalRuns,
-    ports: {
-      runner,
-      inventory: createDistroInventory({runner, windowsBuild: 26_100}),
-      progress: (text: string) => told.push(text),
-      terminal: (argv: readonly string[]) => {
-        terminalRuns.push(argv);
-        return Promise.resolve(machine.terminal ?? {kind: 'exited', status: 0});
-      },
-      translate: (template: string) => template,
+  const ports: DistroStepsPorts = {
+    runner,
+    inventory: createDistroInventory({runner, windowsBuild: 26_100}),
+    progress: (text: string) => told.push(text),
+    terminal: (argv: readonly string[]) => {
+      terminalRuns.push(argv);
+      return Promise.resolve(machine.terminal ?? {kind: 'exited', status: 0});
     },
+    translate: (template: string) => template,
   };
+  return {fake, told, terminalRuns, ports};
 }
 
 /** The programs the fake was asked to run, one line each. */
