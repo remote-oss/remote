@@ -556,6 +556,8 @@ describe('Configure Container Features: the pick and the write (card containers-
         4,
       ),
       async window => {
+        await typeInQuickPick(window, LAB_LABEL);
+        await new Promise(resolve => setTimeout(resolve, 700));
         const checks = await quickPickChecks(window);
         await pressEscape(window);
         checkedAgain = checks

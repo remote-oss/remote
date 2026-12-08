@@ -15,9 +15,11 @@ import {
 } from '../windows/harness.ts';
 import {
   acceptQuickPick,
+  allQuickPickRows,
   chooseQuickPickRow,
   clickQuickPickRow,
   clearQuickPickInput,
+  type DetailedQuickPickRow,
   detailedQuickPickRows,
   dialogOf,
   pressEscape,
@@ -25,6 +27,7 @@ import {
   pressQuickPickTitleButton,
   quickPickChecks,
   quickPickChrome,
+  quickPickDetailHover,
   quickPickFacts,
   quickPickOf,
   toggleQuickPickRow,
@@ -62,7 +65,7 @@ const FEATURES_SCREEN = {
 
 /** The labels of the rows the Select Features screen of `window` lists now. */
 async function listedLabels(window: string): Promise<string[]> {
-  return (await detailedQuickPickRows(window)).map(each => each.label);
+  return (await allQuickPickRows(window)).map(each => each.label);
 }
 
 /** Takes the focused row of each screen the wizard shows until the screen whose placeholder is `placeholder` comes. */
@@ -134,24 +137,63 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, and the run’s own Feature remote-oss-run with none', async () => {
+  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, and the run’s own Feature remote-oss-run with none, and each shows its served description as its second line and as the hover text of that line', async () => {
+    const served = JSON.parse(
+      readFileSync(
+        path.join(
+          variable('HARNESS_RUN_FOLDER'),
+          'downloads',
+          'templates',
+          'devcontainer-index.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      collections: Array<{
+        features?: Array<{name?: string; description?: string}>;
+      }>;
+    };
+    function descriptionOf(label: string): string | undefined {
+      return served.collections
+        .flatMap(collection => collection.features ?? [])
+        .find(feature => feature.name === label)?.description;
+    }
     await withWindow('f88-owners', {}, async window => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
-      const rows = await detailedQuickPickRows(window);
+      const labels = [GIT_FEATURE, 'Add Community Tool', LAB_OPTIONS];
+      const rows: DetailedQuickPickRow[] = [];
+      const hovers: string[] = [];
+      for (const label of labels) {
+        await clearQuickPickInput(window);
+        await typeInQuickPick(window, label);
+        await new Promise(resolve => setTimeout(resolve, 700));
+        rows.push(...(await detailedQuickPickRows(window)));
+        hovers.push(await quickPickDetailHover(window, label));
+      }
       deepStrictEqual(
-        [GIT_FEATURE, 'Add Community Tool', LAB_OPTIONS].map(label =>
-          rows
-            .filter(each => each.label === label)
-            .map(each => [
-              each.description,
-              each.icons.includes('codicon-verified'),
-            ]),
-        ),
         [
-          [['devcontainers', true]],
-          [['remote-oss-community', false]],
-          [['remote-oss-run', false]],
+          labels.map(label =>
+            rows
+              .filter(each => each.label === label)
+              .map(each => [
+                each.description,
+                each.icons.includes('codicon-verified'),
+              ]),
+          ),
+          labels.map(label =>
+            rows.filter(each => each.label === label).map(each => each.detail),
+          ),
+          hovers,
+        ],
+        [
+          [
+            [['devcontainers', true]],
+            [['remote-oss-community', false]],
+            [['remote-oss-run', false]],
+          ],
+          labels.map(label => [descriptionOf(label)]),
+          labels.map(label => descriptionOf(label)),
         ],
       );
     });

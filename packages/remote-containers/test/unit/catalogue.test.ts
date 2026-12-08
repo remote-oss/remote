@@ -151,6 +151,37 @@ describe('the template catalogue (card containers-77)', () => {
     );
   });
 
+  it('F-0804 AC-2: a Feature’s description is what the index says, and a Feature whose entry has none, or one that is no text, has none', () => {
+    const result = parseCatalogue(
+      JSON.stringify({
+        collections: [
+          {
+            features: [
+              {
+                id: 'x/features/with',
+                version: '1',
+                name: 'With',
+                description: 'Does it.',
+              },
+              {id: 'x/features/without', version: '1', name: 'Without'},
+              {id: 'x/features/odd', version: '1', name: 'Odd', description: 7},
+            ],
+          },
+        ],
+      }),
+    );
+    deepStrictEqual(
+      result.kind === 'catalogue'
+        ? result.features.map(each => [each.name, each.description])
+        : [],
+      [
+        ['With', 'Does it.'],
+        ['Without', undefined],
+        ['Odd', undefined],
+      ],
+    );
+  });
+
   it('F-0802 BR-5: a collection with no repository, or one that is not on github.com or is not an address, leaves the owner to the reference and the publisher', () => {
     function owners(repository: unknown): string[] {
       const result = parseCatalogue(

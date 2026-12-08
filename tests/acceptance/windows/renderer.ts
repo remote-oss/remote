@@ -4730,6 +4730,47 @@ export async function detailedQuickPickRows(
 }
 
 /**
+ * The text of the hover that the second line of the row labelled `label` of the quick pick open in window `name`
+ * draws when the mouse rests on it, within 3 s of the mouse arriving; the mouse is then taken off the pick. Empty when
+ * the row has no second line or the hover never comes.
+ */
+export async function quickPickDetailHover(
+  name: string,
+  label: string,
+): Promise<string> {
+  const point = await evaluate<{x: number; y: number} | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const detail = row?.querySelector('.quick-input-list-label-meta .monaco-icon-label');
+      if (detail === null || detail === undefined) {
+        return null;
+      }
+      const box = detail.getBoundingClientRect();
+      return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    })()`,
+  );
+  if (point === null) {
+    return '';
+  }
+  await moveMouseTo(name, point);
+  let hover = '';
+  for (let tries = 0; tries < 30 && hover === ''; tries += 1) {
+    hover = (
+      await evaluate<string>(
+        name,
+        `(document.querySelector('.workbench-hover, .monaco-hover')?.textContent ?? '').replaceAll('\\u00a0', ' ').trim()`,
+      )
+    ).trim();
+    if (hover === '') {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  await moveMouseTo(name, {x: 1, y: 1});
+  return hover;
+}
+
+/**
  * The whole quick pick open in window `name`, in list order, however many rows its virtualized list renders at once.
  * The list reveals its rows only to the pick's arrow key (a wheel moves it not at all), so the read walks the focus
  * down to the set's `aria-setsize` and back to the row the pick opened on, keeping the focus where the next action
@@ -6140,18 +6181,35 @@ export async function quickPickChecks(
   );
 }
 
-/** Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. */
+/**
+ * Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. A row the
+ * virtualized list has not drawn is revealed by the pick's arrow key, as `allQuickPickRows` reveals them, so a list
+ * of two-line rows, which draws fewer of them, meets the same call.
+ */
 export async function toggleQuickPickRow(
   name: string,
   label: string,
 ): Promise<void> {
   await evaluate<null>(
     name,
-    `(() => {
-      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
-      row.querySelector('.monaco-custom-toggle').click();
+    `{(async () => {
+      const list = document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list');
+      const rowOf = () => [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const focusOf = () => list.querySelector('.monaco-list-row.focused')?.getAttribute('aria-posinset') ?? null;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const setSize = Number(list.querySelector('.monaco-list-row')?.getAttribute('aria-setsize') ?? 0);
+      for (let guard = 0; rowOf() === undefined && guard < setSize + 20; guard += 1) {
+        const before = focusOf();
+        list.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true}));
+        for (let tick = 0; tick < 40 && focusOf() === before; tick += 1) {
+          await wait(16);
+        }
+        await wait(16);
+      }
+      rowOf().querySelector('.monaco-custom-toggle').click();
       return null;
-    })()`,
+    })()}`,
+    LONG_READ_MILLISECONDS,
   );
 }
 
