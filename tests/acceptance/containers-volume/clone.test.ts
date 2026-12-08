@@ -21,6 +21,7 @@ import {
   FOLDER,
   REPOSITORY,
   bootstrapContainers,
+  cloneWarningGiven,
   clonedVolumes,
   containersWith,
   dockerLines,
@@ -136,7 +137,13 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
   });
 
   it('F-0106 AC-11 (c171-warning-part): in a fresh profile the clone warning modal asks before any source picker, with its message, detail and the buttons Learn More, Cancel and Got It', async () => {
-    // The row goes first in the file: the first clone row below it gives the warning, which this row needs not yet given.
+    // The row asserts a profile that never gave the warning: a launch whose earlier row gave it fails here, with the
+    // reason, rather than in the dialog wait below.
+    if (await cloneWarningGiven()) {
+      throw new Error(
+        'precondition: the clone warning was already given in this profile',
+      );
+    }
     const local = await openMemoryWindow();
     try {
       await startInWindow(
