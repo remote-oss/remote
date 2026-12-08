@@ -28,6 +28,7 @@ import {
   standaloneLines,
   volumeNamesOf,
 } from '../windows/compose-support.ts';
+import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 
 const DOCKER_PATH = 'dev.containers.dockerPath';
 const COMPOSE_PATH = 'dev.containers.dockerComposePath';
@@ -97,7 +98,8 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     );
   });
 
-  it('F-0201 AC-44, AC-45, AC-51 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async () => {
+  it('F-0201 AC-44, AC-45, AC-51 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async function () {
+    skipUntilEngineFakes(this);
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     const folder = composeFolder({name: 'c143-dialogs', place: 'devcontainer'});
     const name = await openFolderWindow(folder);
@@ -184,7 +186,8 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     );
   });
 
-  it('F-0201 AC-11, AC-29 (c143-standalone): with no plugin a standalone Compose runs the project with no version dialog, and a version below 1.21 names it with letters and digits only', async () => {
+  it('F-0201 AC-11, AC-29 (c143-standalone): with no plugin a standalone Compose runs the project with no version dialog, and a version below 1.21 names it with letters and digits only', async function () {
+    skipUntilEngineFakes(this);
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     const seen: Array<[string, string, string[]]> = [];
     for (const [folderName, version] of [
@@ -241,7 +244,8 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     deepStrictEqual(result, [true, undefined]);
   });
 
-  it('F-0201 AC-30, AC-33 (c143-fixed): after the dialog for a missing program, the program appearing where the setting names it, or the setting changed to a working one, connects on the next Reopen with no restart', async () => {
+  it('F-0201 AC-30, AC-33 (c143-fixed): after the dialog for a missing program, the program appearing where the setting names it, or the setting changed to a working one, connects on the next Reopen with no restart', async function () {
+    skipUntilEngineFakes(this);
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     const later = path.join(variable('HARNESS_RUN_FOLDER'), 'c143-later', 'dc');
     await setUserSetting(COMPOSE_PATH, later);
@@ -271,7 +275,8 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     );
   });
 
-  it('F-0201 AC-51 (c143-relative): a path inside the folder, with or without ./, runs the Compose calls', async () => {
+  it('F-0201 AC-51 (c143-relative): a path inside the folder, with or without ./, runs the Compose calls', async function () {
+    skipUntilEngineFakes(this);
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     const connected: boolean[] = [];
     for (const written of ['tools/dc', './tools/dc']) {

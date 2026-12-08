@@ -21,6 +21,7 @@ import {
   viewed,
 } from '../windows/dev-containers-view.ts';
 import {
+  dialogOf,
   notifications,
   paneExpanded,
   paneFocused,
@@ -193,9 +194,13 @@ describe('Show Details and the Details section’s single slot (card containers-
     );
   });
 
-  it('F-0903 AC-23 (replaced): in a window not connected to a container, Show Details on another container replaces the section, which then still shows it a minute later', async () => {
+  it('F-0903 AC-23 (replaced): in a window not connected to a container, Show Details on another container replaces the section with its own title, Attributes and Mounts, which then still show it a minute later', async () => {
     await made('ds-first', ['sleep', '600']);
-    await made('ds-second', ['sleep', '600']);
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'ds-second-mount');
+    mkdirSync(folder, {recursive: true});
+    await made('ds-second', ['sleep', '600'], {
+      extra: [`-v`, `${folder}:/data`],
+    });
     await viewed('ds-first');
     await viewed('ds-second');
     await chosen('ds-first', 'Show Details');
@@ -203,20 +208,29 @@ describe('Show Details and the Details section’s single slot (card containers-
     await chosen('ds-second', 'Show Details');
     await sectionShown('local', 'ds-second');
     const name = `Name: /${runScopedName('ds-second')}`;
-    async function counts() {
+    async function facts() {
+      const rows = await rowsOf('local', 'ds-second');
       return [
         await sectionsTitled('local', 'ds-first'),
         await sectionsTitled('local', 'ds-second'),
-        (await rowsOf('local', 'ds-second')).includes(name),
+        rows.includes(name),
+        rows.includes('Mounts'),
+        rows.includes(`Source: ${folder}`),
       ];
     }
-    const now = await counts();
+    await waitFor(
+      `the ds-second section to show the source of its bind mount`,
+      async () =>
+        (await rowsOf('local', 'ds-second')).includes(`Source: ${folder}`),
+      30_000,
+    );
+    const now = await facts();
     await new Promise(resolve => setTimeout(resolve, 60_000));
     deepStrictEqual(
-      [now, await counts()],
+      [now, await facts()],
       [
-        [0, 1, true],
-        [0, 1, true],
+        [0, 1, true, true, true],
+        [0, 1, true, true, true],
       ],
     );
   });
@@ -240,6 +254,7 @@ describe('Show Details and the Details section’s single slot (card containers-
     const collapsed = [
       await paneExpanded('local', 'ds-new'),
       await paneFocused('local', 'ds-new'),
+      await dialogOf('local'),
       await notifications('local'),
       await sectionsTitled('local', 'ds-old'),
     ];
@@ -257,7 +272,7 @@ describe('Show Details and the Details section’s single slot (card containers-
         ),
       30_000,
     );
-    deepStrictEqual(collapsed, [false, false, [], 0]);
+    deepStrictEqual(collapsed, [false, false, undefined, [], 0]);
   });
 
   it('F-0903 AC-27 (expanded-again): Show Details on the container shown shows Attributes, Mounts and every mount row expanded again after the user collapsed Mounts', async () => {
