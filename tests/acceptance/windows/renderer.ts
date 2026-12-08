@@ -794,6 +794,14 @@ function paneExpression(viewName: string): string {
   return `[...document.querySelectorAll('.pane')].find(pane => pane.querySelector('.pane-header .title')?.textContent === ${JSON.stringify(viewName)})`;
 }
 
+/**
+ * The page-side lookup of the rows of the pane in scope (`pane`) labelled `rowLabel`, an array. A sticky (pinned) copy
+ * of a row, which core draws above a scrolled list, is not the row: counting it makes two rows of one.
+ */
+function rowsLabelled(rowLabel: string): string {
+  return `[...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`;
+}
+
 /** Whether the keyboard focus of window `name` is inside the pane whose header title is `viewName`. */
 export async function paneFocused(
   name: string,
@@ -1169,12 +1177,8 @@ export async function rowAction(
   actionTitle: string,
 ): Promise<void> {
   await ensureRowDrawn(name, viewName, rowLabel);
-  await clickAction(
-    name,
-    viewName,
-    `[...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`,
-    actionTitle,
-    () => hoverRowIfPresent(name, viewName, rowLabel),
+  await clickAction(name, viewName, rowsLabelled(rowLabel), actionTitle, () =>
+    hoverRowIfPresent(name, viewName, rowLabel),
   );
 }
 
@@ -1250,7 +1254,7 @@ export async function rowActionTitles(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')].map(label => label.getAttribute('aria-label') ?? '');
@@ -1279,7 +1283,7 @@ async function rowPoint(
         return {x: 1, y: 1};
       }
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
+      const rows = ${rowsLabelled(rowLabel ?? '')};
       if (rows.length !== ${String(position.count)}) {
         return null;
       }
@@ -1387,7 +1391,7 @@ export async function clickRowLabel(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           if (rows.length !== 1) {
             return null;
           }
@@ -1527,7 +1531,7 @@ export async function selectedRows(
     name,
     `(() => {
       const pane = ${paneExpression(viewName)};
-      return [...(pane?.querySelectorAll('[role="treeitem"].selected, [role="treeitem"][aria-selected="true"]') ?? [])].map(row => row.querySelector('.label-name')?.textContent ?? '');
+      return [...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row).selected, [role="treeitem"]:not(.monaco-tree-sticky-row)[aria-selected="true"]') ?? [])].map(row => row.querySelector('.label-name')?.textContent ?? '');
     })()`,
   );
 }
@@ -1552,7 +1556,7 @@ export async function actionTooltip(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           const action = rows.length === 1 ? [...rows[0].querySelectorAll('.actions .action-label')].find(label => (label.getAttribute('aria-label') ?? '').startsWith(${JSON.stringify(actionTitle)})) : undefined;
           if (action === undefined) {
             return null;
@@ -1600,7 +1604,7 @@ export async function shownRowActionTitles(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')]
@@ -1627,7 +1631,7 @@ export async function shownRowActionIcons(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')]
@@ -1737,7 +1741,7 @@ function rowMenuScript(
 ): string {
   return `(async () => {
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const rows = ${rowsLabelled(rowLabel)};
       if (rows.length !== ${String(position.count)}) {
         return ${missing};
       }
@@ -1800,7 +1804,7 @@ export async function expandedRow(
         name,
         `(() => {
       const pane = ${paneExpression(viewName)};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const row = ${rowsLabelled(rowLabel)}[0];
       if (row === undefined || !row.hasAttribute('aria-expanded')) {
         return null;
       }
@@ -1832,7 +1836,7 @@ export async function collapsedRow(
         name,
         `(() => {
       const pane = ${paneExpression(viewName)};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const row = ${rowsLabelled(rowLabel)}[0];
       if (row === undefined || !row.hasAttribute('aria-expanded')) {
         return null;
       }
@@ -1865,7 +1869,7 @@ export async function rowInlineActions(
         name,
         `(async () => {
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const rows = ${rowsLabelled(rowLabel)};
       if (rows.length !== ${String(position.count)}) {
         return null;
       }
@@ -3045,7 +3049,10 @@ export interface Problem {
 /** The windows whose Problems panel `problemsOf` maximized, so that it shows many rows at once. */
 const maximizedPanels = new Set<string>();
 
-/** Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. */
+/**
+ * Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. A sticky (pinned)
+ * copy of a file's row is not a row.
+ */
 export async function problemsOf(name: string): Promise<Problem[]> {
   await paletteRun(name, 'Problems: Focus on Problems View');
   if (!maximizedPanels.has(name)) {
@@ -3057,7 +3064,7 @@ export async function problemsOf(name: string): Promise<Problem[]> {
     `(() => {
       const problems = [];
       let file = '';
-      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]')) {
+      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]:not(.monaco-tree-sticky-row)')) {
         if (row.getAttribute('aria-level') === '1') {
           const folder = row.querySelector('.label-description')?.textContent ?? '';
           const label = row.querySelector('.label-name')?.textContent ?? '';
@@ -3108,7 +3115,7 @@ export async function rowDetails(
       if (pane === undefined) {
         return null;
       }
-      return [...pane.querySelectorAll('[role="treeitem"]')].map(row => {
+      return [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].map(row => {
         const icon = row.querySelector('.custom-view-tree-node-item-icon');
         const image = icon?.style.backgroundImage.match(/([^/]+\\.svg)/)?.[1];
         const codicon = [...(icon?.classList ?? [])].find(each => each.startsWith('codicon-') && each !== 'codicon-colored');
@@ -3138,9 +3145,7 @@ export async function labelCut(
     name,
     `(() => {
       const pane = ${paneExpression(viewName)};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(
-        each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)},
-      );
+      const row = ${rowsLabelled(label)}[0];
       const container = row?.querySelector('.monaco-icon-label-container');
       return container === undefined || container === null
         ? null
