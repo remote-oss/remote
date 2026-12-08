@@ -87,11 +87,32 @@ export async function rowsWhen(
     );
   } catch (caught) {
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read (label, expanded): ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read (label, expanded): ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}; the dev containers the engine holds (name, status, local folder): ${await engineHolds()}`,
       {cause: caught},
     );
   }
   return shown;
+}
+
+/** The dev containers the engine holds, as a failure says them: name, status and the folder label of each, or why they could not be read. */
+async function engineHolds(): Promise<string> {
+  try {
+    return JSON.stringify(
+      (
+        await docker(
+          'ps',
+          '--all',
+          '--no-trunc',
+          '--filter',
+          'label=devcontainer.local_folder',
+          '--format',
+          '{{.Names}}|{{.Status}}|{{.Label "devcontainer.local_folder"}}',
+        )
+      ).split('\n'),
+    );
+  } catch (caught) {
+    return `not read: ${caught instanceof Error ? caught.message : String(caught)}`;
+  }
 }
 
 /** A program for `dev.containers.dockerPath` that runs `intercept` first, and then passes the call on to docker. */
