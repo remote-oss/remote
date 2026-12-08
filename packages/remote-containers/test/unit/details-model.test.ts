@@ -55,6 +55,16 @@ function flat(rows: readonly DetailsRow[]): DetailsRow[] {
   return rows.flatMap(entry => [entry, ...flat(entry.children)]);
 }
 
+/** A container with two bind mounts and a volume between them: the shape whose bind mounts the I/O performance hint follows. */
+const BINDS: ShownContainer = {
+  ...BOUND,
+  mounts: [
+    {type: 'bind', source: '/a', destination: '/x'},
+    {type: 'volume', name: 'named', destination: '/vscode'},
+    {type: 'bind', source: '/b', destination: '/y'},
+  ],
+};
+
 describe('the Details tree (card containers-33)', () => {
   it('F-0903 AC-1: a bind-mounted dev container is titled with its folder and shows Attributes and Mounts', () => {
     const tree = detailsTreeOf(BOUND, identity, false, 'linux');
@@ -207,6 +217,44 @@ describe('the Details tree (card containers-33)', () => {
     );
   });
 
+  it('F-0903 AC-36 (c4987-image-id): the Image row keeps the description x:1 and carries the id of the image the container runs; a container with no image id gives a row without one', () => {
+    const imageId = `sha256:${'c'.repeat(64)}`;
+    function rowOf(shown: ShownContainer): DetailsRow[] {
+      return flat(
+        detailsTreeOf(shown, identity, false, 'linux').sections,
+      ).filter(entry => entry.viewItem === 'image');
+    }
+    const read = shownContainerOf(
+      JSON.stringify([
+        {
+          ['Id']: 'x',
+          Name: '/n',
+          Image: imageId,
+          Config: {Image: 'x:1', Labels: null},
+        },
+      ]),
+    );
+    deepStrictEqual(
+      [
+        read?.imageId,
+        rowOf({...BOUND, image: 'x:1', imageId}).map(entry => [
+          entry.description,
+          entry.imageId,
+        ]),
+        rowOf({...BOUND, image: 'x:1'}).map(entry => [
+          entry.description,
+          entry.imageId,
+        ]),
+        shownContainerOf(
+          JSON.stringify([
+            {['Id']: 'x', Name: '/n', Image: '', Config: {Image: 'x:1'}},
+          ]),
+        )?.imageId,
+      ],
+      [imageId, [['x:1', imageId]], [['x:1', undefined]], undefined],
+    );
+  });
+
   it('F-0903 AC-14: on a Linux host the Mounts of a dev container, bind-mounted or volume-cloned, freshly or after a Rebuild, has no mountPerformanceInfo row and offers no inline info action', () => {
     const volumeCloned: ShownContainer = {
       ...BOUND,
@@ -232,7 +280,7 @@ describe('the Details tree (card containers-33)', () => {
           );
           return [
             rows.filter(entry => /performance/i.test(entry.label)),
-            rows.filter(entry => entry.viewItem === 'mountPerformance'),
+            rows.filter(entry => entry.viewItem === 'mountPerformanceInfo'),
           ];
         }),
       ),
@@ -401,21 +449,13 @@ describe('the container of docker inspect (card containers-33)', () => {
   });
 
   it('F-0708 BR-4, BR-5, AC-1: with the hint, each bind mount ends with the I/O performance row and the hover text of both halves, a volume mount has none, and without the hint no mount has one', () => {
-    const binds: ShownContainer = {
-      ...BOUND,
-      mounts: [
-        {type: 'bind', source: '/a', destination: '/x'},
-        {type: 'volume', name: 'named', destination: '/vscode'},
-        {type: 'bind', source: '/b', destination: '/y'},
-      ],
-    };
     const hinted = flat(
-      detailsTreeOf(binds, identity, true, 'linux').sections,
-    ).filter(entry => entry.viewItem === 'mountPerformance');
+      detailsTreeOf(BINDS, identity, true, 'linux').sections,
+    ).filter(entry => entry.viewItem === 'mountPerformanceInfo');
     const plain = flat(
-      detailsTreeOf(binds, identity, false, 'linux').sections,
-    ).filter(entry => entry.viewItem === 'mountPerformance');
-    const lastOfBind = detailsTreeOf(binds, identity, true, 'linux')
+      detailsTreeOf(BINDS, identity, false, 'linux').sections,
+    ).filter(entry => entry.viewItem === 'mountPerformanceInfo');
+    const lastOfBind = detailsTreeOf(BINDS, identity, true, 'linux')
       .sections[1]?.children.filter(entry => entry.label === 'Bind mount')
       .map(entry => entry.children.at(-1)?.label);
     deepStrictEqual(
@@ -441,6 +481,15 @@ describe('the container of docker inspect (card containers-33)', () => {
         [],
         ['I/O performance', 'I/O performance'],
       ],
+    );
+  });
+
+  it('F-0708 BR-4, D-14: the hint row of every bind mount carries the context value mountPerformanceInfo, and no other entry carries it', () => {
+    deepStrictEqual(
+      flat(detailsTreeOf(BINDS, identity, true, 'linux').sections)
+        .filter(entry => entry.viewItem === 'mountPerformanceInfo')
+        .map(entry => entry.label),
+      ['I/O performance', 'I/O performance'],
     );
   });
 
