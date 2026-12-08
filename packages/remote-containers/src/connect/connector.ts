@@ -1075,6 +1075,12 @@ export function containerConnectorOf(
   const closed = subscribers<[]>();
   const heldChanges = subscribers<[]>();
   let running: AbortController | undefined;
+  let resolveBegan = performance.now();
+  const mark = (step: string): void => {
+    logger.info(
+      `resolve-ms ${step} ${Math.round(performance.now() - resolveBegan)}`,
+    );
+  };
   let lifecycle: ContainerLifecycle | undefined;
   let held: Held | undefined;
   let failedContainer: FailedContainer | undefined;
@@ -2795,10 +2801,15 @@ export function containerConnectorOf(
         created: tail.created,
         beforeStart: async files => {
           startingServerTold = true;
+          mark('before-start');
           await earlyPersonalization(tail, files, relays, cancellation);
-          return tail.beforeStart(relayVariablesOf(relays));
+          mark('phase-e-done');
+          const variables = await tail.beforeStart(relayVariablesOf(relays));
+          mark('blocking-commands-done');
+          return variables;
         },
         onPhase: phase => {
+          mark(`phase ${phase}`);
           // The blocking commands run under "Starting server" already; the server's own start doesn't say it again.
           if (phase !== 'startingServer' || !startingServerTold) {
             phases.tell({name: phase});
@@ -2811,6 +2822,7 @@ export function containerConnectorOf(
       },
       settings,
     );
+    mark('server-run-returned');
     if (server.kind === 'failed') {
       return server.failure;
     }
@@ -2835,6 +2847,7 @@ export function containerConnectorOf(
     if (isAborted(cancellation)) {
       return cancelled();
     }
+    mark('environment-probed');
     const owner: {connection?: Held} = {};
     const relay = await tail.openRelay(server, () => {
       const {connection} = owner;
@@ -2845,13 +2858,16 @@ export function containerConnectorOf(
     if (relay.kind === 'failed') {
       return relay.failure;
     }
+    mark('relay-open');
     const started = await tail.inspect(cancellation);
+    mark('inspected');
     if (isAborted(cancellation)) {
       // The window was torn down while the connect finished: give the relay back.
       relay.close();
       return cancelled();
     }
     const tunnels = await tail.tunnels();
+    mark('tunnels');
     const connected: Connected = {
       address: {host: '127.0.0.1', port: relay.hostPort},
       connectionToken: server.connectionToken,
@@ -3862,6 +3878,7 @@ export function containerConnectorOf(
       const controller = new AbortController();
       running = controller;
       const began = dependencies.clock();
+      resolveBegan = performance.now();
       if (input.isReconnection) {
         reconnectionAttempts += 1;
       }
