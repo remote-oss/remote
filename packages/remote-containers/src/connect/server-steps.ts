@@ -767,6 +767,13 @@ export async function runServerSteps(
   const {profile, logger} = dependencies;
   logDownloadSettings(dependencies);
   const {channel, cancellation} = request;
+  const stepsBegan = performance.now();
+  const stamp = (step: string): void => {
+    logger.info(
+      `server-step-ms ${step} ${Math.round(performance.now() - stepsBegan)}`,
+    );
+  };
+  stamp('entered');
   const discovered = await probe(
     channel,
     parametersOf(dependencies, request, '', ''),
@@ -775,6 +782,7 @@ export async function runServerSteps(
   if (discovered.kind === 'failed') {
     return failedWith(probeFailure(discovered, logger));
   }
+  stamp('probed');
   const platform = templatePlatformOf(discovered.host);
   const previewNote = previewNoteOf(platform);
   if (
@@ -825,7 +833,9 @@ export async function runServerSteps(
     request.extensionsOncePerUser !== true ||
     !(await folderExistsOver(channel, dataFolder, cancellation));
   const wantedExtensions = firstForUser ? request.defaultExtensions : [];
+  stamp('folder-checked');
   const installed = await installRelayScript(channel, dataFolder, cancellation);
+  stamp('relay-script-installed');
   if (installed.kind === 'failed') {
     logger.info(`the relay script was not installed: ${installed.detail}`);
     return failedWith(serverFailed());
@@ -842,6 +852,7 @@ export async function runServerSteps(
       ),
     cancellation,
   );
+  stamp('machine-settings-written');
   if (settingsWrite.kind === 'failed') {
     logger.info(
       `the machine settings were not written: ${settingsWrite.detail}`,
@@ -854,6 +865,7 @@ export async function runServerSteps(
     request.mcpConfiguration,
     cancellation,
   );
+  stamp('mcp-written');
   if (mcpWrite.kind === 'failed') {
     logger.info(`the MCP configuration was not written: ${mcpWrite.detail}`);
     return failedWith(containerSetupFailed());
@@ -865,6 +877,7 @@ export async function runServerSteps(
     ...(installTree === '' ? {} : {treeChannel: request.rootChannel}),
     dataFolder,
   });
+  stamp('server-files-installed');
   if (files.kind === 'failed') {
     return files;
   }
@@ -898,6 +911,7 @@ export async function runServerSteps(
       ? {installs: [...wantedExtensions], pending: []}
       : await planExtensions(cachePorts, {...cacheRequest, cancellation});
   const defaultExtensions = extensionPlan.installs;
+  stamp('extensions-planned');
   const beforeStart = await request.beforeStart?.({
     nodePath: `${nodeFolder}/node`,
     dataFolder,

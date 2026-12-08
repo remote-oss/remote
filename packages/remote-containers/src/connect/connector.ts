@@ -2782,6 +2782,7 @@ export function containerConnectorOf(
   ): Promise<Connected | Failed> {
     const {channel, merged, settings} = tail;
     let startingServerTold = false;
+    mark('connect-with-relays');
     const server = await dependencies.runServer(
       {
         channel,
