@@ -1411,6 +1411,38 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#4827: every launch whose suite has a file that reads the Dev Containers log runs that log at info, so no row that compares its lines sees debug lines', () => {
+    const readsLog = /containersLog(?:Since)?\(/u;
+    const suitesReading = readdirSync(
+      path.join(REPOSITORY_ROOT, 'tests', 'acceptance'),
+      {withFileTypes: true},
+    )
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .filter(suite =>
+        readdirSync(path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite))
+          .filter(file => file.endsWith('.test.ts'))
+          .some(file =>
+            readsLog.test(
+              readFileSync(
+                path.join(REPOSITORY_ROOT, 'tests', 'acceptance', suite, file),
+                'utf8',
+              ),
+            ),
+          ),
+      );
+    deepStrictEqual(
+      launchesOf(REPOSITORY_ROOT)
+        .filter(
+          launch =>
+            suitesReading.includes(launch.suite) &&
+            settingsOfLaunch(launch)['dev.containers.logLevel'] !== 'info',
+        )
+        .map(launch => launch.label),
+      [],
+    );
+  });
+
   it('containers-101: only the containers-podman launch names an engine, and its user settings gain dev.containers.dockerPath podman while no other launch gets it', () => {
     const podman = launches.find(
       launch => launch.label === 'containers-podman',
