@@ -2547,27 +2547,32 @@ export function containerConnectorOf(
     relays: RelayLease,
     cancellation: AbortSignal,
   ): Promise<void> {
-    const personalization = await personalizationSettings(
-      tail,
-      files,
-      cancellation,
-    );
-    relays.personalization = personalization;
-    if (tail.relayHost !== undefined) {
-      await startEarlyRelays(
-        tail,
-        files,
-        relays,
-        personalization,
+    // The `known_hosts` copy needs the channel alone, so it runs beside the settings read and the relay host's start.
+    await Promise.all([
+      copyKnownHosts({
+        channel: tail.channel,
+        hostFile: () => dependencies.hostKnownHosts(),
+        logger,
         cancellation,
-      );
-    }
-    await copyKnownHosts({
-      channel: tail.channel,
-      hostFile: () => dependencies.hostKnownHosts(),
-      logger,
-      cancellation,
-    });
+      }),
+      (async () => {
+        const personalization = await personalizationSettings(
+          tail,
+          files,
+          cancellation,
+        );
+        relays.personalization = personalization;
+        if (tail.relayHost !== undefined) {
+          await startEarlyRelays(
+            tail,
+            files,
+            relays,
+            personalization,
+            cancellation,
+          );
+        }
+      })(),
+    ]);
   }
 
   /** The connection's relay host, for the kinds this connect sets up, and the steps that need its sockets. */
