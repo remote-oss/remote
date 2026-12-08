@@ -139,6 +139,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         alreadyRunning: matching(lines, ALREADY_RUNNING).length,
         newlyStarted: matching(lines, NEWLY_STARTED).length,
         underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        resolves: matching(lines, /^Resolving Remote: \d+ ms$/),
         title: (await windowTitle(name)).startsWith(
           '[c43-reload [Dev Container: c43-reload]]',
         ),
@@ -151,6 +152,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         alreadyRunning: 1,
         newlyStarted: 0,
         underTwoSeconds: true,
+        resolves: [],
         title: true,
         indicator: 'Dev Container: c43-reload',
       });
@@ -198,9 +200,14 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       const state = {
         labels: await labelsOf(containerId, folder),
         underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        resolves: matching(lines, /^Resolving Remote: \d+ ms$/),
       };
       await closeWindow(name);
-      deepStrictEqual(state, {labels: ['onCreate'], underTwoSeconds: true});
+      deepStrictEqual(state, {
+        labels: ['onCreate'],
+        underTwoSeconds: true,
+        resolves: [],
+      });
     } finally {
       await removeContainers(folder);
     }
