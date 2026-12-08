@@ -25,7 +25,8 @@ name: platform
 
 on:
   schedule:
-    - cron: '41 3 * * *'
+    # in the evening: GitHub starts this repository's scheduled runs 9 to 12 hours late (#4706, as ci.yml's nightly)
+    - cron: '41 18 * * *'
   workflow_dispatch:
     inputs:
       windows-launches:
