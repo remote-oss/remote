@@ -53,11 +53,13 @@ import {
   serverDataFolderNameOrDefault,
 } from 'lib-product';
 import {
+  createDistroInventory,
   createPathMapper,
   createWslRunner,
   localFiles,
   localSession,
   localSpawner,
+  windowsBuildFromRelease,
 } from 'lib-wsl';
 import {
   acceptanceStoreOf,
@@ -404,6 +406,7 @@ import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
 import {installDocker} from './engine/install-docker.ts';
+import {installDockerInWSL} from './wsl-install/command.ts';
 import {downloadInstaller} from './engine/installer-download.ts';
 import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
 import {trySample} from './volumes/try-sample.ts';
@@ -1002,6 +1005,22 @@ function engineSources(): EngineSources {
   };
 }
 
+/** What Install Docker in WSL reads: `wsl.exe` through this Windows' own runner, and the build of this Windows. */
+function wslReadsOf() {
+  const runner = createWslRunner({
+    spawner: localSpawner,
+    files: localFiles,
+    session: localSession(process.env),
+  });
+  const windowsBuild = windowsBuildFromRelease(os.release());
+  return {
+    runner,
+    inventory: createDistroInventory({runner, windowsBuild}),
+    windowsBuild,
+    translate,
+  };
+}
+
 /** What the window's engine is made from: the Docker program the settings name, the folders and their trust. */
 function windowEnginePortsOf(preflight: {
   engineFor(file: string): EngineHost;
@@ -1517,6 +1536,7 @@ export async function activate(
         logFailure,
       }),
     preflight: logger => {
+      const wslReads = wslReadsOf();
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         engineFor: file =>
@@ -1548,6 +1568,23 @@ export async function activate(
         clock: Date.now,
         logger,
         searchPath: () => process.env.PATH ?? '',
+        ...(process.platform === 'win32'
+          ? {
+              wslInstall: {
+                offered: async cancellation =>
+                  vscode.workspace
+                    .getConfiguration()
+                    .get(settings.executeInWSL.id) !== true &&
+                  (await wslReads.inventory.presence(cancellation)).kind ===
+                    'present',
+                install: async () => {
+                  await vscode.commands.executeCommand(
+                    commands.installDockerInWSL.id,
+                  );
+                },
+              },
+            }
+          : {}),
         remote: {
           hasRemote: () => vscode.env.remoteName !== undefined,
           showError: async (message, detail, buttons) =>
@@ -1690,6 +1727,28 @@ export async function activate(
           },
           logger: served.logger,
         };
+      }
+      /** Install Docker in WSL: the checks of what this Windows has, and the install they call for. */
+      async function installDockerInWSLCommand(): Promise<void> {
+        await vscode.window.withProgress(
+          {location: vscode.ProgressLocation.Notification, cancellable: false},
+          async progress => {
+            await installDockerInWSL(
+              {
+                ...wslReadsOf(),
+                logger: served.logger,
+                rebootRequested: () => false,
+                progress: text => {
+                  progress.report({message: text});
+                },
+                showError: message => {
+                  void vscode.window.showErrorMessage(message);
+                },
+              },
+              new AbortController().signal,
+            );
+          },
+        );
       }
       /** Install Docker: Docker's page on Linux, the installer of Docker Desktop on Windows and macOS. */
       async function installDockerCommand(): Promise<void> {
@@ -3336,6 +3395,7 @@ export async function activate(
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
         installDocker: {execute: () => installDockerCommand()},
+        installDockerInWSL: {execute: () => installDockerInWSLCommand()},
         trySample: {execute: () => trySampleCommand()},
         inspectInBasicDevContainer: {
           execute: argument => exploreRow(argument),

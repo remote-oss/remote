@@ -55,6 +55,9 @@ interface Scene {
   dialogs: Array<[string, string, readonly string[]]>;
   opened: string[];
   logRevealed: number;
+  /** How many times the dialog asked whether Install Docker in WSL is offered, and how many times it was run. */
+  offers: number;
+  installs: number;
   lines: string[];
   timers: Array<{milliseconds: number; callback: () => void; stopped: boolean}>;
 }
@@ -70,6 +73,8 @@ function sceneOf(
     endpoint?: string;
     /** Whether the endpoint lookup never ends until its cancellation aborts. */
     endpointHangs?: boolean;
+    /** Whether WSL is usable, when the scene is a Windows that can install Docker in it. */
+    wslUsable?: boolean;
   } = {},
 ): Scene {
   const sink = new MemorySink();
@@ -81,6 +86,8 @@ function sceneOf(
     dialogs: [],
     opened: [],
     logRevealed: 0,
+    offers: 0,
+    installs: 0,
     lines: [],
     timers: [],
   };
@@ -138,6 +145,20 @@ function sceneOf(
     clock: () => 0,
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
     searchPath: () => '/usr/bin:/bin',
+    ...(options.wslUsable === undefined
+      ? {}
+      : {
+          wslInstall: {
+            offered: () => {
+              scene.offers += 1;
+              return Promise.resolve(options.wslUsable === true);
+            },
+            install: () => {
+              scene.installs += 1;
+              return Promise.resolve();
+            },
+          },
+        }),
     ...(options.endpointHangs === true
       ? {
           endpoint: (base: string | undefined, cancellation: AbortSignal) =>
@@ -251,6 +272,58 @@ describe('the first check', () => {
       ]);
     });
   }
+
+  it('F-0204 AC-20, AC-24: on a Windows where WSL is usable, a Docker that is not found shows the message and the question of Install Docker in WSL with Install and Cancel', async () => {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
+      {wslUsable: true, choices: [undefined]},
+    );
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(scene.dialogs, [
+      [
+        'Dev Containers require Docker to run.',
+        'Do you want to install Docker in WSL?',
+        ['Install', 'Cancel'],
+      ],
+    ]);
+  });
+
+  for (const [button, installs] of [
+    ['Install', 1],
+    ['Cancel', 0],
+  ] as const) {
+    it(`F-0204 AC-20: ${button} in that dialog ${installs === 1 ? 'runs Install Docker in WSL' : 'leaves the state unchanged'} and stops the check, and no page opens`, async () => {
+      const scene = sceneOf(
+        {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
+        {wslUsable: true, choices: [button]},
+      );
+      deepStrictEqual(
+        [
+          await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+          scene.installs,
+          scene.opened,
+        ],
+        ['stopped', installs, []],
+      );
+    });
+  }
+
+  it('F-0204 AC-20: with WSL not usable the dialog is the one of every platform, and another outcome never asks', async () => {
+    const missing = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
+      {wslUsable: false},
+    );
+    await firstCheck(missing.dependencies, undefined, NEVER_ABORTED);
+    const broken = sceneOf(
+      {'--version': finished(0), [STRUCTURED.join(' ')]: finished(1, '', 'x')},
+      {wslUsable: true},
+    );
+    await firstCheck(broken.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [missing.dialogs, missing.offers, broken.offers],
+      [[notFoundDialog('Check the license for details.')], 1, 0],
+    );
+  });
 
   it('F-0201 AC-7, AC-32: permission denied names docker whatever the value, and Documentation opens its address', async () => {
     const scene = sceneOf(

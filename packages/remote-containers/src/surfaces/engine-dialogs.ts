@@ -70,7 +70,10 @@ export interface EngineDialog {
 /** The destination of a button that opens an address. */
 export const BUTTON_LINKS: Readonly<
   Record<
-    Exclude<EngineButtonAction, 'ignore' | 'showLog' | 'installInWSL' | 'close'>,
+    Exclude<
+      EngineButtonAction,
+      'ignore' | 'showLog' | 'installInWSL' | 'close'
+    >,
     string
   >
 > = {

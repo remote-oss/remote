@@ -1196,6 +1196,39 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0204 AC-1, AC-2: Install Docker in WSL has its title and category, the palette clause of a local Windows window, and no other menu entry', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+    };
+    const command = 'remote-containers.installDockerInWSL';
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')['commands.installDockerInWSL.title'],
+        Object.entries(contributes.menus).flatMap(([menu, entries]) =>
+          entries
+            .filter(entry => entry.command === command)
+            .map(entry => [menu, entry.when]),
+        ),
+      ],
+      [
+        {
+          command,
+          title: '%commands.installDockerInWSL.title%',
+          category: 'Dev Containers',
+        },
+        'Install Docker in WSL',
+        [
+          [
+            'commandPalette',
+            '!hideConnectCommands && isWindows && !remoteName && !virtualWorkspace && !remote-containers:standingDown',
+          ],
+        ],
+      ],
+    );
+  });
+
   it('F-0601 BR-1, F-0906 AC-5: Attach to Running Container has its title and category, the one condition in the palette and in the remote indicator, in the actions group at place 2', () => {
     const contributes = MANIFEST.contributes as {
       commands: Array<Record<string, unknown>>;
