@@ -610,6 +610,7 @@ const LAUNCH_ORDER = [
   'ssh-newclient',
   'ssh-newclient-pickers',
   'ssh-agents',
+  'connect-pickers',
   'ssh-askpass',
   'ssh-askpass-env',
   'ssh-askpass-space',
@@ -665,6 +666,7 @@ const LAUNCH_ORDER = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -1928,6 +1930,7 @@ describe('acceptance', () => {
             'containers-env-ctx',
             'containers-env-socket',
             'containers-git',
+            'containers-display',
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
@@ -3946,16 +3949,16 @@ describe('acceptance', () => {
       );
     });
 
-    it('tooling-108: the download host is asked for the earlier release only when a chosen launch asks, and no launch asks yet', async () => {
+    it('tooling-108: the download host is asked for the earlier release only when a chosen launch asks, and only cli-path asks', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
           harness.earlierAsked,
-          launchesOf(workspace.root).filter(
-            launch => launch.earlierServerArchive === true,
-          ),
+          launchesOf(workspace.root)
+            .filter(launch => launch.earlierServerArchive === true)
+            .map(launch => launch.label),
         ],
-        [[false], []],
+        [[false], ['cli-path']],
       );
     });
 

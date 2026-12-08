@@ -3,7 +3,7 @@
  * proposed-API setup and the strings of the notices.
  */
 
-import {appendFileSync, readFileSync, watch} from 'node:fs';
+import {appendFileSync, readFileSync, statSync, watch} from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -39,7 +39,12 @@ import {
   nodeTimer,
   runtimeFolder,
 } from 'lib-helper';
-import {type CommandHandler, identifierHost} from 'lib-identifiers';
+import {
+  type CommandHandler,
+  identifierHost,
+  readSetting,
+  type SettingEntry,
+} from 'lib-identifiers';
 import type {Logger, RevealableChannel} from 'lib-log';
 import {
   type OverrideValue,
@@ -160,7 +165,6 @@ import {
   RESOLVER_EDITOR_OPTIONS,
 } from './connect/register-connector.ts';
 import {
-  redirectHostsOf,
   runServerSteps,
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
@@ -186,6 +190,7 @@ import {
   containerRequirements,
   currentContext,
   daemonFigures,
+  dockerResolves,
   firstCheck,
   imageMissingReason,
   type PreflightDependencies,
@@ -195,9 +200,10 @@ import {
   CLONE_TRUST_KEY,
   CLONE_TRUST_PAGE,
   type CloneCommandPorts,
-  cloneConsented,
   cloneFromLink,
   cloneInUniqueVolume,
+  cloneSample,
+  resolveConsented,
   cloneTrustAnswerOf,
   type CloneTrustPorts,
   volumeWindowUriOf,
@@ -207,6 +213,7 @@ import {
   storeTypedSource,
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
+import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
 import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
@@ -220,8 +227,12 @@ import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
+import {displayKindsOf} from './relays/display-kinds.ts';
+import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {connectToDisplay} from './relays/net-host-end.ts';
+import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
@@ -229,7 +240,7 @@ import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
 import {clonePullRequestInUniqueVolume} from './volumes/clone-pull-request.ts';
-import {githubApiOf} from './volumes/pull-request-lookup.ts';
+import {githubApiOf, githubCloneBaseOf} from './volumes/pull-request-lookup.ts';
 import {passesLiveShape} from './volumes/pull-request-url.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
@@ -265,6 +276,7 @@ import {
   applicableConfigOf,
   attachConfigFilesOf,
 } from './attach/config-files.ts';
+import {withRunCopy} from './attach/run-copy.ts';
 import {
   type AttachWarningPorts,
   attachWarningAccepted,
@@ -274,6 +286,7 @@ import {
   storedHistoryOf,
   updateStoredHistory,
   withFolderRemoved,
+  recordableFoldersOf,
   withWindowFolders,
 } from './attach/folder-history.ts';
 import {
@@ -332,6 +345,12 @@ import {
   PENDING_EDITS_KEY,
   storePendingEdit,
 } from './open/pending-edit.ts';
+import {
+  defaultCacheFolderOf,
+  NODE_CACHE_FOLDER_FILES,
+} from './connect/client-cache-folder.ts';
+import {nodeOwnFile} from './connect/own-file.ts';
+import {keptArchiveHashesOf} from './connect/kept-archive-hashes.ts';
 import {isIntentValue, REBUILD_INTENTS_KEY} from './open/rebuild-intent.ts';
 import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
@@ -341,7 +360,16 @@ import {
   offerReopen,
   resetReopenNotification,
 } from './open/reopen-notification.ts';
+import {
+  clearRecoveryNotice,
+  resetRecoveryNotice,
+} from './volumes/recovery-notice.ts';
+import type {RecoveryWindowPorts} from './volumes/recovery-window.ts';
 import {openFolderInContainer} from './open/open-folder.ts';
+import {
+  inspectArguments,
+  listedContainersOf,
+} from './explorer/listed-containers.ts';
 import {switchContainer} from './open/switch-container.ts';
 import {
   SHUTDOWN_CLIENT_WAITS,
@@ -361,6 +389,10 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
+import {installDocker} from './engine/install-docker.ts';
+import {downloadInstaller} from './engine/installer-download.ts';
+import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
+import {trySample} from './volumes/try-sample.ts';
 import {exploreRowOf} from './volumes/explore-row.ts';
 import {
   engineListingOf,
@@ -879,6 +911,17 @@ function featureDiagnosticsHost(): DiagnosticsHost {
   };
 }
 
+/** The effective value of `entry`, read from the editor as it is now: the winning side of its pair, else the default. */
+function effectiveSetting(entry: SettingEntry): unknown {
+  return readSetting(
+    {
+      inspectSetting: settingId =>
+        vscode.workspace.getConfiguration().inspect(settingId) ?? {},
+    },
+    entry,
+  );
+}
+
 /** The sources of the effective engine, read from the editor as they are now. */
 function engineSources(): EngineSources {
   const configuration = vscode.workspace.getConfiguration();
@@ -901,8 +944,7 @@ function windowEnginePortsOf(preflight: {
 > {
   return {
     platform: process.platform,
-    dockerPath: () =>
-      vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+    dockerPath: () => effectiveSetting(settings.dockerPath),
     trusted: () => vscode.workspace.isTrusted,
     folders: () =>
       (vscode.workspace.workspaceFolders ?? []).map(
@@ -1083,9 +1125,7 @@ export async function activate(
           trusted: () => vscode.workspace.isTrusted,
           roots: () =>
             repositoryRootsOf(
-              vscode.workspace
-                .getConfiguration()
-                .get(settings.repositoryConfigurationPaths.id),
+              effectiveSetting(settings.repositoryConfigurationPaths),
             ),
           remotes: directory =>
             gitRemotesOf(
@@ -1181,6 +1221,7 @@ export async function activate(
       learnMore: () => {
         void vscode.env.openExternal(vscode.Uri.parse(CLONE_TRUST_PAGE));
       },
+      takeSample: url => takeSampleSource(context.globalState, url, Date.now()),
     };
   }
   /** The wizard's ports over `authoringFiles`, with its log lines to `logger`. */
@@ -1408,8 +1449,7 @@ export async function activate(
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
           ),
-        dockerPath: () =>
-          vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+        dockerPath: () => effectiveSetting(settings.dockerPath),
         dialogs: {
           showError: (message, detail, items) =>
             Promise.resolve(
@@ -1540,8 +1580,12 @@ export async function activate(
               : undefined;
           },
           engine,
+          clearRecoveryNotice: volumeName =>
+            clearRecoveryNotice(context.globalState, volumeName),
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
+          recordSample: url =>
+            storeSampleSource(context.globalState, url, Date.now()),
           reload: async uri => {
             await vscode.commands.executeCommand(
               'vscode.openFolder',
@@ -1551,6 +1595,81 @@ export async function activate(
           },
           logger: served.logger,
         };
+      }
+      /** Install Docker: Docker's page on Linux, the installer of Docker Desktop on Windows and macOS. */
+      async function installDockerCommand(): Promise<void> {
+        await installDocker({
+          platform: process.platform,
+          architecture: process.arch,
+          storageFolder: context.globalStorageUri.fsPath,
+          dockerResolves: () =>
+            dockerResolves(served.preflight, new AbortController().signal),
+          openExternal: address =>
+            Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
+          withProgress: (title, work) =>
+            Promise.resolve(
+              vscode.window.withProgress(
+                {
+                  location: vscode.ProgressLocation.Notification,
+                  title,
+                  cancellable: false,
+                },
+                work,
+              ),
+            ),
+          inform: message => {
+            void vscode.window.showInformationMessage(message);
+          },
+          fail: async (message, buttons) =>
+            vscode.window.showErrorMessage(message, ...buttons),
+          // The last button is the close affordance, so that core adds no Cancel of its own beside ours.
+          question: async (message, buttons) =>
+            (
+              await vscode.window.showWarningMessage(
+                message,
+                {modal: true},
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
+          download: async (address, destination) => {
+            await mkdir(path.dirname(destination), {recursive: true});
+            await downloadInstaller(nodeDownloadHost(), address, destination);
+          },
+          startInstaller: file => spawnInstaller(file),
+          uniqueName: () => randomUUID(),
+          openDiskImage: async (file, taskName) => {
+            // The end is watched before the task starts, so that a task that ends at once is not missed.
+            const ended = new Promise<void>(resolve => {
+              const watching = vscode.tasks.onDidEndTaskProcess(event => {
+                if (
+                  event.execution.task.name === taskName &&
+                  event.execution.task.source === 'Dev Containers'
+                ) {
+                  watching.dispose();
+                  resolve();
+                }
+              });
+            });
+            await vscode.tasks.executeTask(
+              new vscode.Task(
+                {type: 'process'},
+                vscode.TaskScope.Global,
+                taskName,
+                'Dev Containers',
+                new vscode.ProcessExecution('open', [file]),
+              ),
+            );
+            await ended;
+          },
+          report: line => {
+            served.logger.info(line);
+          },
+          translate,
+          join: (folder, file) => path.join(folder, file),
+        });
       }
       /**
        * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder and S164 for its
@@ -1593,6 +1712,7 @@ export async function activate(
             await clonePullRequestInUniqueVolume(
               {
                 trust: ports.trust,
+                cloneBase: githubCloneBaseOf(process.env),
                 engineReady: () => ports.engineReady(),
                 askUrl: askPullRequestUrl,
                 invalidUrl: async text => {
@@ -1752,6 +1872,32 @@ export async function activate(
             );
           },
         };
+      }
+      /** Try a Dev Container Sample: the picker of the table's repositories, and the clone of the one picked. */
+      async function trySampleCommand(): Promise<void> {
+        const engine = await windowPinnedEngine();
+        const ports = clonePortsOf(() => engine);
+        await trySample({
+          engineReady: () => ports.engineReady(),
+          trusted: () => vscode.workspace.isTrusted,
+          pick: async (rows, placeholder) =>
+            vscode.window.showQuickPick(
+              rows.map(each => ({...each})),
+              {placeHolder: placeholder},
+            ),
+          confirm: async (message, buttons) =>
+            (
+              await vscode.window.showWarningMessage(
+                ...modalArguments(message, undefined),
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
+          clone: address => cloneSample(ports, address),
+          translate,
+        });
       }
       /** Opens the repository an "Open in Dev Containers" link names, or shows why the link can't be used. */
       async function openCloneLink(uri: vscode.Uri): Promise<void> {
@@ -2088,9 +2234,7 @@ export async function activate(
                       ),
                   },
                   composePath: () =>
-                    vscode.workspace
-                      .getConfiguration()
-                      .get(settings.dockerComposePath.id),
+                    effectiveSetting(settings.dockerComposePath),
                 },
                 engineBaseOf({
                   folder: base,
@@ -2118,20 +2262,11 @@ export async function activate(
             translate,
           },
           settings: {
-            dockerPath: () =>
-              vscode.workspace.getConfiguration().get(settings.dockerPath.id),
+            dockerPath: () => effectiveSetting(settings.dockerPath),
             mountGitWorktreeCommonDir: () =>
-              vscode.workspace
-                .getConfiguration()
-                .inspect(settings.experimentalMountGitWorktreeCommonDir.id)
-                ?.globalValue,
-            defaultFeatures: () =>
-              vscode.workspace
-                .getConfiguration()
-                .inspect(settings.defaultFeatures.id)?.globalValue,
-            lockfile: () =>
-              vscode.workspace.getConfiguration().inspect(settings.lockfile.id)
-                ?.globalValue,
+              effectiveSetting(settings.experimentalMountGitWorktreeCommonDir),
+            defaultFeatures: () => effectiveSetting(settings.defaultFeatures),
+            lockfile: () => effectiveSetting(settings.lockfile),
           },
           engine: {
             firstCheck: (base, dialogs, cancellation) =>
@@ -3024,6 +3159,9 @@ export async function activate(
                 ...modalArguments('', message),
                 ...buttons,
               ),
+            informModal: text => reopenPorts.informModal(text),
+            readWorkspaceFile: file => reopenPorts.readWorkspaceFile(file),
+            confirmModal: text => reopenPorts.confirmModal(text),
             openFolder: () =>
               vscode.commands.executeCommand(
                 'workbench.action.files.openFolder',
@@ -3080,6 +3218,8 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        installDocker: {execute: () => installDockerCommand()},
+        trySample: {execute: () => trySampleCommand()},
         inspectInBasicDevContainer: {
           execute: argument => exploreRow(argument),
         },
@@ -3096,7 +3236,7 @@ export async function activate(
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
-            return recorded === undefined
+            return recorded === undefined || recorded.devContainer
               ? rowOpen.current(argument)
               : attachRecordedFolder(recorded, 'current');
           },
@@ -3104,7 +3244,7 @@ export async function activate(
         openFolderInContainerInNewWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
-            return recorded === undefined
+            return recorded === undefined || recorded.devContainer
               ? rowOpen.inNewWindow(argument)
               : attachRecordedFolder(recorded, 'new');
           },
@@ -3114,6 +3254,9 @@ export async function activate(
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
+        },
+        showRecoveryContainerNotificationReset: {
+          execute: () => resetRecoveryNotice(context.globalState),
         },
       };
     },
@@ -3197,26 +3340,35 @@ export async function activate(
         attachWarningConfirmed(attachWarningPortsOf(context.globalState)),
     };
     /** The settings of the server's download, as the user wrote them. */
-    function serverDownloadSettingsOf(
-      configuration: vscode.WorkspaceConfiguration,
-    ): {
+    function serverDownloadSettingsOf(): {
       serverDownloadBaseUrl: OverrideValue | undefined;
       serverDownloadFolder: unknown;
       serverDownloadRedirectHosts: unknown;
     } {
-      const written = configuration.inspect(
-        settings.serverDownloadBaseUrl.id,
-      )?.globalValue;
+      const written = effectiveSetting(settings.serverDownloadBaseUrl);
       return {
         serverDownloadBaseUrl:
           typeof written === 'string' && written !== ''
             ? {value: written, layer: 'defaultProfileUser'}
             : undefined,
-        serverDownloadFolder: configuration.get(
-          settings.serverDownloadFolder.id,
+        serverDownloadFolder: effectiveSetting(settings.serverDownloadFolder),
+        serverDownloadRedirectHosts: effectiveSetting(
+          settings.serverDownloadRedirectHosts,
         ),
-        serverDownloadRedirectHosts: redirectHostsOf(configuration),
       };
+    }
+
+    let cacheFolder: string | undefined;
+    /** The cache folder when no setting names one, chosen at the first use and kept for the window. */
+    function defaultCacheFolder(): string {
+      cacheFolder ??= defaultCacheFolderOf({
+        platform: process.platform,
+        temporaryFolder: os.tmpdir(),
+        userId: process.getuid?.(),
+        files: NODE_CACHE_FOLDER_FILES,
+        logger,
+      });
+      return cacheFolder;
     }
 
     /** What a window needs to place the dev container CLI on a remote host: its place, its packaged copy, the extension's version and a token. */
@@ -3224,9 +3376,7 @@ export async function activate(
       return {
         place: (request: PlaceRequest) =>
           placeCli(
-            serverStepDependenciesOf(
-              serverDownloadSettingsOf(vscode.workspace.getConfiguration()),
-            ),
+            serverStepDependenciesOf(serverDownloadSettingsOf()),
             request,
           ),
         clientCli: () =>
@@ -3250,6 +3400,9 @@ export async function activate(
         downloadFolder: serverSettings.serverDownloadFolder,
         redirectHosts: serverSettings.serverDownloadRedirectHosts,
         temporaryFolder: os.tmpdir(),
+        defaultCacheFolder,
+        ownFile: nodeOwnFile(process.platform, process.getuid?.()),
+        archiveHashes: keptArchiveHashesOf(context.globalState),
         store: acceptances,
         modal,
         download,
@@ -3261,7 +3414,7 @@ export async function activate(
         files: nodeClientFiles,
         clock,
         newTemporaryToken: () =>
-          `${String(process.pid)}-${String(clock.now())}`,
+          `${String(process.pid)}-${randomBytes(6).toString('hex')}`,
         // The editor's fetch, so that its proxy settings apply as for the server's download.
         queryGallery: async (address, query, cancellation) => {
           try {
@@ -3365,6 +3518,23 @@ export async function activate(
                 () => false,
               ),
           ),
+        readConfig: file => readFile(file, 'utf8').catch(() => undefined),
+        withCopyOf: text => lifecycleRun =>
+          withRunCopy(
+            {
+              folder: path.join(context.globalStorageUri.fsPath, 'attach-runs'),
+              makeFolder: async folder => {
+                await mkdir(folder, {recursive: true});
+              },
+              createFile: (file, content) =>
+                writeFile(file, content, {flag: 'wx'}),
+              removeFile: file => rm(file),
+              unique: randomUUID,
+              logger,
+            },
+            text,
+            lifecycleRun,
+          ),
       },
       shutdown: createWindowLease({
         acquire: () =>
@@ -3386,11 +3556,10 @@ export async function activate(
       cliFor: environment => bridgeFor(environment, logger),
       volumes: {
         bootstrapSettings: () => {
-          const configuration = vscode.workspace.getConfiguration();
           return bootstrapSettingsOf({
-            image: configuration.get(settings.bootstrapImage.id),
-            pull: configuration.get(settings.bootstrapImagePull.id),
-            socketPath: configuration.get(settings.dockerSocketPath.id),
+            image: effectiveSetting(settings.bootstrapImage),
+            pull: effectiveSetting(settings.bootstrapImagePull),
+            socketPath: effectiveSetting(settings.dockerSocketPath),
           });
         },
         exploreDefinition: image =>
@@ -3424,11 +3593,7 @@ export async function activate(
             {
               place: request =>
                 placeCli(
-                  serverStepDependenciesOf(
-                    serverDownloadSettingsOf(
-                      vscode.workspace.getConfiguration(),
-                    ),
-                  ),
+                  serverStepDependenciesOf(serverDownloadSettingsOf()),
                   request,
                 ),
               placeFiles: (request, folders) =>
@@ -3488,8 +3653,11 @@ export async function activate(
             dispose: () => rm(folder, {recursive: true, force: true}),
           };
         },
-        consent: async () => {
-          const given = await cloneConsented(cloneTrustPorts());
+        consent: async repositoryPath => {
+          const given = await resolveConsented(
+            cloneTrustPorts(),
+            repositoryPath,
+          );
           if (!given) {
             closeRemoteAfterResolve();
           }
@@ -3577,9 +3745,7 @@ export async function activate(
                         engineFor: nodeEngineHost,
                         platform: process.platform,
                         composePath: () =>
-                          vscode.workspace
-                            .getConfiguration()
-                            .get(settings.dockerComposePath.id),
+                          effectiveSetting(settings.dockerComposePath),
                         base: engineBaseOf({
                           folder: base,
                           trusted: vscode.workspace.isTrusted,
@@ -3615,32 +3781,20 @@ export async function activate(
       settings: () => {
         const configuration = vscode.workspace.getConfiguration();
         return {
-          dockerPath: configuration.get(settings.dockerPath.id),
-          ...serverDownloadSettingsOf(configuration),
+          dockerPath: effectiveSetting(settings.dockerPath),
+          ...serverDownloadSettingsOf(),
           cacheVolume: () =>
-            cacheVolumeOf(
-              configuration.inspect(settings.cacheVolume.id)?.globalValue,
-              configuration.inspect(settings.cacheVolume.legacyId)?.globalValue,
-            ),
-          workspaceMountConsistency: configuration.inspect(
-            settings.workspaceMountConsistency.id,
-          )?.globalValue,
-          legacyWorkspaceMountConsistency: configuration.inspect(
-            settings.workspaceMountConsistency.legacyId,
-          )?.globalValue,
-          gpuAvailability: configuration.get(settings.gpuAvailability.id),
-          mountGitWorktreeCommonDir: configuration.inspect(
-            settings.experimentalMountGitWorktreeCommonDir.id,
-          )?.globalValue,
-          defaultFeatures: configuration.inspect(settings.defaultFeatures.id)
-            ?.globalValue,
-          lockfile: configuration.inspect(settings.lockfile.id)?.globalValue,
-          defaultExtensions: configuration.inspect(
-            settings.defaultExtensions.id,
-          )?.globalValue,
-          deprecatedDefaultExtensions: configuration.inspect(
-            settings.defaultExtensions.legacyId,
-          )?.globalValue,
+            cacheVolumeOf(effectiveSetting(settings.cacheVolume)),
+          workspaceMountConsistency: effectiveSetting(
+            settings.workspaceMountConsistency,
+          ),
+          gpuAvailability: effectiveSetting(settings.gpuAvailability),
+          mountGitWorktreeCommonDir: effectiveSetting(
+            settings.experimentalMountGitWorktreeCommonDir,
+          ),
+          defaultFeatures: effectiveSetting(settings.defaultFeatures),
+          lockfile: effectiveSetting(settings.lockfile),
+          defaultExtensions: effectiveSetting(settings.defaultExtensions),
           personalization: {
             copyGitConfig: configuration.inspect(settings.copyGitConfig.id)
               ?.globalValue,
@@ -3666,6 +3820,15 @@ export async function activate(
             folder.uri.scheme === 'vscode-remote' &&
             folder.uri.authority === vscode.env.remoteAuthority,
         )?.uri.path,
+      readHostText: async file => {
+        try {
+          return new TextDecoder().decode(
+            await vscode.workspace.fs.readFile(vscode.Uri.file(file)),
+          );
+        } catch {
+          return undefined;
+        }
+      },
       pathExists: async place => {
         try {
           await vscode.workspace.fs.stat(vscode.Uri.file(place));
@@ -3675,7 +3838,46 @@ export async function activate(
         }
       },
       preflight: served.preflight,
-      relayKinds: () => harnessRelayKindsOf(process.env),
+      displayMounts: engineLocal => {
+        const mount = waylandMountOf({
+          environment: process.env,
+          enabled: mountWaylandSocketOf(
+            vscode.workspace
+              .getConfiguration()
+              .inspect(settings.mountWaylandSocket.id)?.globalValue,
+          ),
+          engineSeesHostPaths: engineLocal && process.platform !== 'win32',
+          isSocket: file => {
+            try {
+              return statSync(file).isSocket();
+            } catch {
+              return false;
+            }
+          },
+          randomName: () => randomUUID(),
+        });
+        return mount === undefined ? [] : [mount];
+      },
+      relayKinds: containerEnv => [
+        ...harnessRelayKindsOf(process.env),
+        ...displayKindsOf({
+          display: process.env.DISPLAY,
+          containerEnv,
+          ports: {
+            connect: connectToDisplay,
+            unreachable: display => {
+              void vscode.window.showInformationMessage(
+                displayText('S097', translate, [
+                  displayText('x11Display', translate),
+                  displayText('localHost', translate),
+                  display,
+                ]),
+                displayText('S122', translate),
+              );
+            },
+          },
+        }),
+      ],
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,
@@ -3704,6 +3906,7 @@ export async function activate(
       editorEnvironment: process.env,
       intents: rebuildHandoffs,
       pausedRetries: context.globalState,
+      trustedContainers: context.globalState,
       trust: served.trust,
       trustNeeds: {
         translate,
@@ -3767,6 +3970,38 @@ export async function activate(
         );
       });
     }
+    const recoveryWindow: RecoveryWindowPorts = {
+      global: context.globalState,
+      show: (message, buttons) =>
+        vscode.window.showInformationMessage(message, ...buttons),
+      reopen: () =>
+        vscode.commands.executeCommand(commands.reopenInContainer.id),
+      exists: address =>
+        Promise.resolve(
+          vscode.workspace.fs.stat(vscode.Uri.parse(address)),
+        ).then(
+          () => true,
+          (caught: unknown) => {
+            if (
+              caught instanceof vscode.FileSystemError &&
+              caught.code === 'FileNotFound'
+            ) {
+              return false;
+            }
+            throw caught;
+          },
+        ),
+      wait: milliseconds =>
+        new Promise(resolve => {
+          setTimeout(resolve, milliseconds);
+        }),
+      openPreview: address =>
+        vscode.window.showTextDocument(vscode.Uri.parse(address), {
+          preview: true,
+        }),
+      translate,
+      logger,
+    };
     const registrationHost = {
       resolverEditor: resolverEditorOf(vscode, RESOLVER_EDITOR_OPTIONS),
       labels: vscode.workspace,
@@ -3777,6 +4012,7 @@ export async function activate(
       commands: host,
       recentLabel: recentLabelPortsOf(vscode, () => os.homedir()),
       knownNames: context.globalState,
+      recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
         writeAttemptLog: async () =>
           writeAttemptLog(attemptLog, context.logUri.fsPath, Date.now()),
@@ -3824,19 +4060,6 @@ export async function activate(
         showError: text => vscode.window.showErrorMessage(text),
         logger,
         translate,
-        attributes: {
-          effective: key => vscode.workspace.getConfiguration().get(key),
-          onChanged: listener =>
-            vscode.workspace.onDidChangeConfiguration(event => {
-              if (
-                event.affectsConfiguration('remote.portsAttributes') ||
-                event.affectsConfiguration('remote.otherPortsAttributes')
-              ) {
-                listener();
-              }
-            }),
-        },
-        scheduler: {setTimer: nodeTimer},
       }),
     };
     const registrationServed = {
@@ -3961,17 +4184,69 @@ export async function activate(
             logger,
           })
         : undefined;
-    /** Records the folders of this window in the history of its attached container, and shows them in the view. */
-    async function recordAttachedFolders(): Promise<void> {
-      const attached = windowTarget.attached();
-      if (attached === undefined) {
-        return;
-      }
+    /**
+     * The name of the container the window holds, and the folders of the window to record under it: for an attached
+     * container all of them, for a bind-mount dev container those that are not its original folder, which the view
+     * derives and no window records; nothing for a window of another kind.
+     */
+    async function recordedWindowOf(): Promise<
+      {name: string; folders: string[]; original?: string} | undefined
+    > {
       const folders = (vscode.workspace.workspaceFolders ?? []).map(
         folder => folder.uri.path,
       );
+      const attached = windowTarget.attached();
+      if (attached !== undefined) {
+        return {name: attached.name, folders};
+      }
+      const held = connector.heldConnection();
+      // Only a window of one folder records: a dev container opened from a workspace file stays one row.
+      if (
+        held === undefined ||
+        held.hostPath === '' ||
+        held.serviceDockerfile !== undefined ||
+        held.podWindow === true
+      ) {
+        return undefined;
+      }
+      const recordable = recordableFoldersOf(
+        folders,
+        vscode.workspace.workspaceFile !== undefined,
+        held.remoteWorkspaceFolder,
+      );
+      if (recordable === undefined) {
+        return undefined;
+      }
+      const outcome = await held.engine.run(
+        inspectArguments([held.containerId]),
+        {kind: 'none'},
+        {cancellation: new AbortController().signal},
+      );
+      const name =
+        outcome.kind === 'ran' && outcome.status === 0
+          ? listedContainersOf(outcome.stdout)?.[0]?.name
+          : undefined;
+      return name === undefined
+        ? undefined
+        : {
+            name,
+            folders: recordable,
+            original: held.remoteWorkspaceFolder,
+          };
+    }
+    /** Records the folders of this window in the history of its container, and shows them in the view. */
+    async function recordAttachedFolders(): Promise<void> {
+      const recorded = await recordedWindowOf();
+      if (recorded === undefined) {
+        return;
+      }
       await updateStoredHistory(context.globalState, history =>
-        withWindowFolders(history, attached.name, folders),
+        withWindowFolders(
+          history,
+          recorded.name,
+          recorded.folders,
+          recorded.original,
+        ),
       );
       await targetsView?.changed();
     }
@@ -4143,7 +4418,10 @@ export async function activate(
       onEngineChange: listener => engineWatch.onEngineChange(listener),
       onDockerPathChange: listener =>
         vscode.workspace.onDidChangeConfiguration(event => {
-          if (event.affectsConfiguration(settings.dockerPath.id)) {
+          if (
+            event.affectsConfiguration(settings.dockerPath.id) ||
+            event.affectsConfiguration(settings.dockerPath.legacyId)
+          ) {
             listener();
           }
         }),
@@ -4220,6 +4498,8 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
+      platform: process.platform,
+      environment: process.env,
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),

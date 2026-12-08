@@ -554,6 +554,11 @@ describe("the connect's registration", () => {
     );
   });
 
+  it('connect-33: with a resolver the Ports view is enabled once as it registers, before any resolve', async () => {
+    const {seen} = await registered(true);
+    deepStrictEqual(seen.portsViews, 1);
+  });
+
   it('connect-33: without a resolver the Ports view is never enabled', async () => {
     const {seen} = await registered(false);
     deepStrictEqual(seen.portsViews, 0);
