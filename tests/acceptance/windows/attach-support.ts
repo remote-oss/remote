@@ -201,8 +201,14 @@ export async function connectedWindow(
       240_000,
     );
   } catch (caught) {
+    const remotes = await Promise.all(
+      openWindowNames().map(async each => [
+        each,
+        (await windowState(each).catch(() => undefined))?.remoteName,
+      ]),
+    );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
       {cause: caught},
     );
   }
