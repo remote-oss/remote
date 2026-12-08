@@ -130,15 +130,15 @@ const LOG_TAIL_LINES = 12;
 const LOG_TAIL_WIDTH = 200;
 
 /**
- * The last lines of `text`, each cut at 200 characters, at most twelve, as one line with ` | ` between them. CI logs are
+ * The last lines of `text`, each cut at 200 characters, at most `lines` (twelve unless given), as one line with ` | ` between them. CI logs are
  * public, so what is kept is redacted after the cap (R-26): a run of 32 or more word characters prints `[redacted]`.
  */
-export function logTail(text: string): string {
+export function logTail(text: string, lines = LOG_TAIL_LINES): string {
   return redact(
     text
       .split('\n')
       .filter(line => line !== '')
-      .slice(-LOG_TAIL_LINES)
+      .slice(-lines)
       .map(line => cutTo(line, LOG_TAIL_WIDTH))
       .join(' | '),
     [],

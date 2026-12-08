@@ -244,7 +244,7 @@ describe('the connect of a folder that is not trusted, with the server on a sock
       ],
       [
         ['Could not establish connection to "nosocket": Connection closed.'],
-        'Disconnected from SSH: nosocket',
+        'Disconnected from SSH',
       ],
     );
   });

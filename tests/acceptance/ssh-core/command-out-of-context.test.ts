@@ -46,6 +46,7 @@ import {
 import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {
+  connectedIndicator,
   dialogOf,
   notifications,
   pressControlAlt,
@@ -260,7 +261,7 @@ async function connectedEnd(name: string): Promise<{
   return {
     remoteName: (await windowState(name)).remoteName,
     connected: await connected(name),
-    indicator: await statusBarText(name, 'status.host').catch(() => ''),
+    indicator: await connectedIndicator(name),
     failures: recordLines('failureDialog', name).length,
   };
 }

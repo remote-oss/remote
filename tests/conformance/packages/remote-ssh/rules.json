@@ -268,6 +268,14 @@
    "why": "ruling-1985-forwarding-fails: where sshd refuses forwarding (AllowTcpForwarding no) ours names it with S046; the reference says \"Connection closed.\" (F-2604 AC-24). athena on #3785 (issuecomment-7380350988; 2026-12-03 13:48Z and 13:50Z, on issuecomment-7380452913)"
   },
   {
+   "case": "F-2103-AC13-1",
+   "rule": "equivalent",
+   "path": "/dialog/dialogs[0]/detail",
+   "reference": "Could not establish connection to \"${SSH_HOST}\": bash not found.",
+   "ours": "Could not establish connection to \"${SSH_HOST}\": The remote host does not meet the prerequisites for running VS Code Server.",
+   "why": "F-2103 AC-13 is reference data, not a requirement (the spec's own marker): our direct install needs no bash (F-2703 BR-9). On this target, which also lacks libstdc++, ours reaches the server, whose own prerequisite check fails, and the dialog reads \"The remote host does not meet the prerequisites for running VS Code Server.\""
+  },
+  {
    "case": "F-2104-AC22-2",
    "rule": "equivalent",
    "path": "/result/notifications",
@@ -1186,6 +1194,238 @@
     "Changelog"
    ],
    "why": "F-2007 AC-9: our package carries its CHANGELOG (release notes, decision 2026-12-03), so the page adds a Changelog tab; AC-9's own assertions (both companions disabled and enabled with the extension) still compare as recorded. athena on #4364 (2026-12-06 07:52Z)"
+  },
+  {
+   "case": "F-2603-AC1-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC12-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC13-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC15-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC15-2",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC15-3",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC16-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC17-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC17-2",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC19-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC19-2",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC2-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC24-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-10",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-11",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-3",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-4",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-5",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-6",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-8",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC25-9",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC26-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC26-2",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC28-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC28-3",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2603-AC28-4",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 9,
+   "ours": 11,
+   "why": "F-2605 AC-24 and F-3907 rule 3: the length of the free-text session log is not fixed by any criterion, so the count of non-empty lines differs (9 for the reference, 11 for ours); the case's own claim, that the terminal says no hints were found in the recent session, holds on both sides (No hints found in the recent session. is present in ours). athena on #4631 (2026-12-07)"
+  },
+  {
+   "case": "F-2603-AC3-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
+  },
+  {
+   "case": "F-2205-AC2-1",
+   "rule": "equivalent",
+   "path": "/dialog/panel/visibleLines",
+   "reference": 8,
+   "ours": 7,
+   "why": "F-2605 AC-24 and §6.7 step 7.3: the reference writes \"Cmd+click on an issue to continue in Copilot Chat.\" under the heading of the troubleshooting terminal while remote.SSH.experimental.chat is true, and the reimplementation never writes it (F-3907 rule 3), so its terminal has that one line fewer (7 non-empty lines for the reference's 8). The case recorded with the setting false, F-2603-AC28-2, passes with 7 on both sides. athena on #4631 (2026-12-07 10:11Z)"
   }
  ],
  "HOST_KEY_PROMPT": {

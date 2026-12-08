@@ -610,6 +610,7 @@ const LAUNCH_ORDER = [
   'ssh-newclient',
   'ssh-newclient-pickers',
   'ssh-agents',
+  'connect-pickers',
   'ssh-askpass',
   'ssh-askpass-env',
   'ssh-askpass-space',
@@ -665,6 +666,7 @@ const LAUNCH_ORDER = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -715,6 +717,16 @@ function chosenLabels(
     ? [chosen]
     : chosen.map(launch => launch.label);
 }
+/**
+ * Where a run's editor writes its logs: under its state folder on Linux, and under `logs` of the run's user-data folder
+ * on the other platforms, which ignore `XDG_STATE_HOME`.
+ */
+function editorLogsOf(stateFolder: string): string {
+  return process.platform === 'linux'
+    ? stateFolder
+    : path.join('/run', 'user-data', 'logs');
+}
+
 describe('acceptance', () => {
   let workspace: TemporaryWorkspace;
   let harness: FakeHarness;
@@ -822,6 +834,19 @@ describe('acceptance', () => {
         '  ConnectTimeout 10',
         '  UserKnownHostsFile /run/known_hosts',
       ].join('\n'),
+    );
+  });
+
+  it('F-2408 AC-10: Host harness-second is a second alias of the same account on the same host, with the run key and the same known hosts', () => {
+    const blocks = harnessSshConfig(
+      49153,
+      '/run',
+      '/run/agent.sock',
+      ROUTED_ADDRESS,
+    ).split('\n\n');
+    strictEqual(
+      blocks.find(block => block.startsWith('Host harness-second\n')),
+      blocks[0]?.replace('Host harness', 'Host harness-second'),
     );
   });
 
@@ -1788,7 +1813,7 @@ describe('acceptance', () => {
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
             client: 'vscodium',
           },
-          ...['wsl-linux', 'wsl-linux-web', 'wsl'].map(wslOnly),
+          ...['wsl-linux', 'wsl-linux-web', 'wsl', 'wsl-absent'].map(wslOnly),
           containersOnly('containers-wsl'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),
@@ -1928,6 +1953,7 @@ describe('acceptance', () => {
             'containers-env-ctx',
             'containers-env-socket',
             'containers-git',
+            'containers-display',
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
@@ -3828,9 +3854,9 @@ describe('acceptance', () => {
         [
           '1.139.1',
           [
-            '--user-data-dir=/run/user-data',
-            '--shared-data-dir=/run/shared-data',
-            '--extensions-dir=/run/extensions',
+            `--user-data-dir=${path.join('/run', 'user-data')}`,
+            `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+            `--extensions-dir=${path.join('/run', 'extensions')}`,
             '--enable-proposed-api=remote-oss.remote-ssh',
             '--enable-proposed-api=remote-oss.acceptance-window-agent',
             '--disable-workspace-trust',
@@ -3855,7 +3881,10 @@ describe('acceptance', () => {
       ).env;
       deepStrictEqual(
         [XDG_STATE_HOME, HARNESS_EDITOR_LOGS],
-        ['/run/runner/state', '/run/runner/state'],
+        [
+          path.join('/run', 'runner', 'state'),
+          editorLogsOf(path.join('/run', 'runner', 'state')),
+        ],
       );
     });
 
@@ -3863,7 +3892,7 @@ describe('acceptance', () => {
       strictEqual(
         acceptanceConfiguration('/repo', {HARNESS_RUN_FOLDER: '/run'}).env
           .HARNESS_USER_DATA,
-        '/run/user-data',
+        path.join('/run', 'user-data'),
       );
     });
   });
@@ -3946,16 +3975,16 @@ describe('acceptance', () => {
       );
     });
 
-    it('tooling-108: the download host is asked for the earlier release only when a chosen launch asks, and no launch asks yet', async () => {
+    it('tooling-108: the download host is asked for the earlier release only when a chosen launch asks, and only cli-path asks', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
           harness.earlierAsked,
-          launchesOf(workspace.root).filter(
-            launch => launch.earlierServerArchive === true,
-          ),
+          launchesOf(workspace.root)
+            .filter(launch => launch.earlierServerArchive === true)
+            .map(launch => launch.label),
         ],
-        [[false], []],
+        [[false], ['cli-path']],
       );
     });
 
@@ -4398,7 +4427,14 @@ describe('acceptance', () => {
               .map(call => call.split(' ')[0]),
           ),
         ],
-        [path.join('bin', 'codium-insiders')],
+        [
+          path.join(
+            'bin',
+            process.platform === 'win32'
+              ? 'codium-insiders.cmd'
+              : 'codium-insiders',
+          ),
+        ],
       );
     });
 
@@ -4736,9 +4772,9 @@ describe('acceptance', () => {
         [
           [
             path.join('/run', LAUNCH.label, 'state'),
-            path.join('/run', LAUNCH.label, 'state'),
+            editorLogsOf(path.join('/run', LAUNCH.label, 'state')),
           ],
-          ['/run/xdg/state', '/run/xdg/state'],
+          ['/run/xdg/state', editorLogsOf('/run/xdg/state')],
         ],
       );
     });
@@ -4791,7 +4827,9 @@ describe('acceptance', () => {
           ),
           HARNESS_USER_DATA: path.join('/run', 'user-data'),
           XDG_STATE_HOME: path.join('/run', 'extra', 'state'),
-          HARNESS_EDITOR_LOGS: path.join('/run', 'extra', 'state'),
+          HARNESS_EDITOR_LOGS: editorLogsOf(
+            path.join('/run', 'extra', 'state'),
+          ),
           PATH: path.join('/run', 'browser-bin'),
         },
       );
@@ -4886,7 +4924,10 @@ describe('acceptance', () => {
     it("tooling-70: the run's own ssh_config is ssh_config, and another base's sits beside it", () => {
       deepStrictEqual(
         [sshConfigOf('/run'), sshConfigOf('/run', 'ubuntu-26.04')],
-        ['/run/ssh_config', '/run/ssh_config-ubuntu-26.04'],
+        [
+          path.join('/run', 'ssh_config'),
+          path.join('/run', 'ssh_config-ubuntu-26.04'),
+        ],
       );
     });
 

@@ -5,7 +5,8 @@ import {
   rejects,
   strictEqual,
 } from 'node:assert';
-import {spawnSync} from 'node:child_process';
+import {execFile, execFileSync, spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {createHash, X509Certificate} from 'node:crypto';
 import {
   chmodSync,
@@ -40,6 +41,7 @@ import {
   forwardSlashes,
   EARLIER_SERVER_ARCHIVE,
   DROP_HUNG_PATH,
+  clientCacheFolderOf,
   makeCertificate,
   type PinnedCliArchive,
   removeStaleClientArchives,
@@ -148,6 +150,17 @@ function get(
   });
 }
 
+/** The folders the download host serves its stand-ins from, all under `folder`. */
+function servedFoldersOf(folder: string) {
+  return {
+    templatesFolder: path.join(folder, 'templates'),
+    controlFolder: path.join(folder, 'control'),
+    featuresFolder: path.join(folder, 'features'),
+    githubFolder: path.join(folder, 'github'),
+    gitFolder: path.join(folder, 'git'),
+  };
+}
+
 describe('the download host', function () {
   this.timeout(30000);
   let folder = '';
@@ -188,10 +201,8 @@ describe('the download host', function () {
       ...certificate,
       logFile,
       tlsLogFile,
-      templatesFolder: path.join(folder, 'templates'),
-      controlFolder: path.join(folder, 'control'),
-      featuresFolder: path.join(folder, 'features'),
-      githubFolder: path.join(folder, 'github'),
+      ...servedFoldersOf(folder),
+      servedFolder: path.join(folder, 'served'),
     });
   });
 
@@ -393,6 +404,36 @@ describe('the download host', function () {
     deepStrictEqual(answers, ['glibc', 'glibc', 'glibc', 'alpine', 404, 404]);
   });
 
+  it('card #4207 (serve): under /serve/<name>/, the run’s own archive of that name is served whole with its length, whatever platform follows, and a name with no file, or that is not a plain file name, gives 404', async () => {
+    mkdirSync(path.join(folder, 'served'), {recursive: true});
+    const own = Buffer.alloc(1234, 'o');
+    writeFileSync(path.join(folder, 'served', 'own.tar.gz'), own);
+    writeFileSync(path.join(folder, 'secret.txt'), 'secret');
+    const answers = await Promise.all(
+      [
+        '/serve/own.tar.gz/linux-x64/abc',
+        '/serve/own.tar.gz/alpine-x64/abc',
+        '/serve/absent.tar.gz/linux-x64/abc',
+        '/serve/..%2Fsecret.txt/linux-x64/abc',
+        '/serve/.hidden/linux-x64/abc',
+        '/serve/../linux-x64/abc',
+        '/serve',
+      ].map(async pathName => {
+        const received = await get('http', host.httpPort, pathName);
+        return [received.status, received.length, received.body.equals(own)];
+      }),
+    );
+    deepStrictEqual(answers, [
+      [200, own.length, true],
+      [200, own.length, true],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+    ]);
+  });
+
   it('tooling-68: a platform the run serves no archive for gives 404, from ok, cut and slow alike', async () => {
     const answers = await Promise.all(
       [
@@ -571,6 +612,64 @@ describe('the download host', function () {
         [200, '{"number":1}'],
         [404, '{"message":"Not Found"}'],
       ],
+    );
+  });
+
+  it('#1975: the git stand-in serves a bare repository of its folder to a real clone by smart HTTP, and any other repository or path is 404', async () => {
+    const source = path.join(folder, 'git-work');
+    const bare = path.join(folder, 'git', 'o', 'r.git');
+    mkdirSync(path.dirname(bare), {recursive: true});
+    function gitRun(...gitArguments: string[]): string {
+      return execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@t', ...gitArguments],
+        {encoding: 'utf8'},
+      );
+    }
+    gitRun('init', '-q', '-b', 'main', source);
+    writeFileSync(path.join(source, 'file.txt'), 'served');
+    gitRun('-C', source, 'add', '-A');
+    gitRun('-C', source, 'commit', '-q', '-m', 'one');
+    gitRun('clone', '-q', '--bare', source, bare);
+    gitRun('clone', '-q', '--bare', source, path.join(folder, 'outside.git'));
+    gitRun(
+      'clone',
+      '-q',
+      '--bare',
+      source,
+      path.join(folder, 'git', 'lone.git'),
+    );
+    const cloned = path.join(folder, 'git-cloned');
+    await promisify(execFile)('git', [
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r`,
+      cloned,
+    ]);
+    const clonedWithSuffix = path.join(folder, 'git-cloned-suffix');
+    await promisify(execFile)('git', [
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r.git`,
+      clonedWithSuffix,
+    ]);
+    const answers = await Promise.all(
+      [
+        '/git/o/other/info/refs?service=git-upload-pack',
+        '/git/o',
+        '/git/..%2F/r/info/refs',
+        '/git/../outside/info/refs?service=git-upload-pack',
+        '/git/./lone/info/refs?service=git-upload-pack',
+        '/git/o/../info/refs?service=git-upload-pack',
+      ].map(pathName => get('http', host.httpPort, pathName)),
+    );
+    deepStrictEqual(
+      [
+        readFileSync(path.join(cloned, 'file.txt'), 'utf8'),
+        readFileSync(path.join(clonedWithSuffix, 'file.txt'), 'utf8'),
+        answers.map(answer => answer.status),
+      ],
+      ['served', 'served', [404, 404, 404, 404, 404, 404]],
     );
   });
 
@@ -829,10 +928,7 @@ describe('startDownloadHost', () => {
           ...certificate,
           logFile: path.join(folder, 'log'),
           tlsLogFile: path.join(folder, 'tls-log'),
-          templatesFolder: path.join(folder, 'templates'),
-          controlFolder: path.join(folder, 'control'),
-          featuresFolder: path.join(folder, 'features'),
-          githubFolder: path.join(folder, 'github'),
+          ...servedFoldersOf(folder),
         }),
       );
     } finally {
@@ -1200,6 +1296,25 @@ describe('serverArchiveOf', () => {
       {'alpine-arm64': sha256},
     );
   }
+});
+
+describe('clientCacheFolderOf (card #4140)', () => {
+  it('names the folder with the user’s number where the machine has numbers, and plainly on Windows or with none', () => {
+    deepStrictEqual(
+      [
+        clientCacheFolderOf('/tmp', 'linux', 1000),
+        clientCacheFolderOf('/tmp', 'darwin', 0),
+        clientCacheFolderOf('/tmp', 'linux', undefined),
+        clientCacheFolderOf('/tmp', 'win32', 1000),
+      ],
+      [
+        path.join('/tmp', 'vscode-remote-containers-1000'),
+        path.join('/tmp', 'vscode-remote-containers-0'),
+        path.join('/tmp', 'vscode-remote-containers'),
+        path.join('/tmp', 'vscode-remote-containers'),
+      ],
+    );
+  });
 });
 
 describe('removeStaleClientArchives (card tooling-101)', () => {
@@ -2026,6 +2141,22 @@ describe('the download host in the run', () => {
     });
   });
 
+  it('#1975: a container address adds the base a container reaches the host at by its address, and no other variable changes', () => {
+    const baseArguments = [
+      {httpPort: 8080, httpsPort: 8443},
+      '/run/requests.log',
+      '/run/downloads-tls.log',
+      '/run/downloads/downloads-certificate.pem',
+    ] as const;
+    deepStrictEqual(
+      downloadVariables(...baseArguments, undefined, undefined, '172.17.0.1'),
+      {
+        ...downloadVariables(...baseArguments),
+        HARNESS_DOWNLOADS_BRIDGE: 'http://172.17.0.1:8080',
+      },
+    );
+  });
+
   it('tooling-200: a Windows path is carried with forward slashes, and a path that has none is unchanged', () => {
     deepStrictEqual(
       [
@@ -2079,7 +2210,11 @@ describe('the download host in the run', () => {
         asked.map(each => each[0]),
       ],
       [
-        {listen: ['127.0.0.1', '172.17.0.1'], containerAddress: 'host-gateway'},
+        {
+          listen: ['127.0.0.1', '172.17.0.1'],
+          containerAddress: 'host-gateway',
+          containerNumber: '172.17.0.1',
+        },
         ['docker'],
       ],
     );
@@ -2106,7 +2241,11 @@ describe('the download host in the run', () => {
         asked[0]?.slice(-3),
       ],
       [
-        {listen: ['127.0.0.1'], containerAddress: '192.168.5.2'},
+        {
+          listen: ['127.0.0.1'],
+          containerAddress: '192.168.5.2',
+          containerNumber: '192.168.5.2',
+        },
         ['getent', 'hosts', 'host.lima.internal'],
       ],
     );
@@ -2137,6 +2276,7 @@ describe('the download host in the run', () => {
           listen: ['127.0.0.1', '172.29.32.1'],
           containerAddress: '172.29.32.1',
           distroAddress: '172.29.32.1',
+          containerNumber: '172.29.32.1',
         },
         [
           ['docker', 'info', '--format', '{{.OperatingSystem}}'],
