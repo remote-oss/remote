@@ -32,6 +32,7 @@ import {
   removeClone,
   startClone,
 } from './volume-clones.ts';
+import {cloneFailureButtons} from './clone-fixtures.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -116,26 +117,6 @@ function repositoryRoot(name: string, folders: readonly string[]): string {
   }
   return root;
 }
-/**
- * The four buttons of the clone failure's dialog in the order the platform lays them out: Windows puts the primary button
- * first and the cancel button third (observed on the Windows job), so `coreButtons`, which keeps the other buttons in
- * order, does not give it.
- */
-const CLONE_FAILURE_BUTTONS = {
-  win32: [
-    'Retry',
-    'Edit devcontainer.json in Recovery Container',
-    'Close Remote',
-    'More Actions...',
-  ],
-  other: [
-    'Close Remote',
-    'Edit devcontainer.json in Recovery Container',
-    'More Actions...',
-    'Retry',
-  ],
-};
-
 /** Whether the dev container of the clone in `volume` runs a `-uid` image, and the ids of its `node` account. */
 async function accountOf(
   volume: string,
@@ -288,10 +269,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       {
         detail: true,
         branch: true,
-        buttons:
-          CLONE_FAILURE_BUTTONS[
-            process.platform === 'win32' ? 'win32' : 'other'
-          ],
+        buttons: cloneFailureButtons(),
         volumes: [`${FOLDER}-no-such-branch-c151-<digest> true`],
         folder: '',
         bootstraps: 0,
