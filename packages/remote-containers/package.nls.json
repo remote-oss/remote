@@ -52,7 +52,7 @@
   "setting.CacheVolume.description": "Controls whether a Docker volume should be used to cache the VS Code server and extensions.",
   "setting.CacheVolume.deprecationMessage": "Use 'dev.containers.cacheVolume' instead.",
   "setting.CacheVolume.markdownDeprecationMessage": "Use `#dev.containers.cacheVolume#` instead.",
-  "setting.LogLevel.description": "The level of detail of the Dev Containers log: info, debug (the default) or trace.",
+  "setting.LogLevel.description": "The log level for the extension.",
   "setting.MountWaylandSocket.description": "Controls whether a Wayland socket, if one exists, should be mounted into the Dev Container.",
   "setting.Defaultextensions.description": "Configures the list of extensions to always install while creating a container.",
   "setting.Defaultextensions.itemError": "Expected format '${publisher}.${name}'. Example: 'vscode.csharp'.",
