@@ -21,7 +21,6 @@ const CLOCK = Date.parse('2026-11-22T12:00:00Z');
 
 /** An engine no row of this file runs anything on. */
 const IDLE_ENGINE: HeldConnection['engine'] = {
-  // eslint-disable-next-line id-length -- the port's method is named run
   run: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
   spawn: () => Promise.resolve({kind: 'failed', detail: 'not used'}),
 };
@@ -130,6 +129,7 @@ function portsOf(scene: Scene): VolumesViewPorts & {
         scene.reads += 1;
         await scene.holdRead;
         if (!Array.isArray(scene.volumes)) {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a failure that is no Error is the case under test
           throw scene.volumes;
         }
         return scene.volumes;
@@ -167,11 +167,14 @@ describe('the Dev Volumes view (card containers-167)', () => {
     const empty = await showVolumes(portsOf(scene));
     scene.volumes = [volume('plain')];
     await empty?.refresh();
+    const [first] = (await scene.provider?.getChildren(undefined)) ?? [];
     deepStrictEqual(
       [
         scene.contexts,
         await namesOf(scene),
-        await scene.provider?.getChildren({id: 'plain'}),
+        first === undefined
+          ? undefined
+          : await scene.provider?.getChildren(first),
       ],
       [[true, false], ['plain'], []],
     );
@@ -302,7 +305,7 @@ describe('the Dev Volumes view (card containers-167)', () => {
     scene.volumes = [volume('plain')];
     const view = await showVolumes(portsOf(scene));
     const before = [await namesOf(scene), scene.changed, scene.contexts.length];
-    let release: () => void = () => undefined;
+    let release: (() => void) | undefined;
     scene.holdRead = new Promise(resolve => {
       release = resolve;
     });
@@ -310,7 +313,7 @@ describe('the Dev Volumes view (card containers-167)', () => {
     const rebuilding = scene.rebuild?.();
     await settled();
     view?.dispose();
-    release();
+    release?.();
     await rebuilding;
     deepStrictEqual(
       [await namesOf(scene), scene.changed, scene.contexts.length],
