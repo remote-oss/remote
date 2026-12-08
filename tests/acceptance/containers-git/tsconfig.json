@@ -16,6 +16,9 @@
       "path": "../containers"
     },
     {
+      "path": "../containers-volume"
+    },
+    {
       "path": "../../../tools"
     },
     {

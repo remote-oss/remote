@@ -11,12 +11,7 @@ import {
   started,
 } from '../windows/attach-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {
-  openWindowNames,
-  variable,
-  waitFor,
-  windowNames,
-} from '../windows/harness.ts';
+import {openWindowNames, variable, waitFor} from '../windows/harness.ts';
 import {
   notificationCentre,
   pressEscape,
@@ -24,6 +19,7 @@ import {
   statusItem,
 } from '../windows/renderer.ts';
 import {
+  echoes,
   ensureListening,
   listenInTerminal,
   portsOf,
@@ -150,7 +146,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     label: readonly unknown[],
     file: Readonly<Record<string, unknown>>,
   ): Promise<{window: string; containerId: string; imageFile: string}> {
-    const before = windowNames();
+    const open = openWindowNames();
     const containerId = await started(
       NAME,
       'ports',
@@ -173,7 +169,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
     );
     mkdirSync(imageFolder(), {recursive: true});
     writeFileSync(imageFile, JSON.stringify(file));
-    const window = await attachedWindow(NAME, before);
+    const window = await attachedWindow(NAME, open);
     return {window, containerId, imageFile};
   }
 
@@ -297,6 +293,40 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
         ],
       );
     } finally {
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+    }
+  });
+
+  // Skipped: the attached families' registration (connect/register-connector.ts:464-470) never calls the
+  // forwarder, so an attach window forwards nothing its file declares, where the F-0602 spec forwards the
+  // file's forwardPorts on every attach; measured on #4343, carded as #4451. AC-34 stays todo.
+  it.skip('F-0602 AC-34 (c3829-localhost-forward): waits for #4451 (the attached registration never calls the forwarder, so an attach window forwards nothing its file declares): a forwardPorts entry that names localhost forwards its port to the local host’s localhost', async () => {
+    const open = openWindowNames();
+    // Core's own auto-forwarding would forward the listener by itself and hide the product's forward, so the row
+    // turns it off the way F-1101 AC-36 does: only the product's forward can answer (card #4343's mutation of this
+    // row stayed green until the row did this).
+    await setUserSetting('remote.autoForwardPorts', false);
+    try {
+      const {window, containerId} = await attachedWith([], {
+        forwardPorts: ['localhost:8123'],
+      });
+      await ensureListening(containerId, 8123, () =>
+        listenInTerminal(window, containerId, 8123),
+      );
+      await showPorts(window);
+      const rows = await rowsWhen(window, shown =>
+        portsOf(shown).includes('8123'),
+      );
+      deepStrictEqual(
+        {
+          view: portsOf(rows).includes('8123'),
+          hostAnswers: await echoes('localhost:8123'),
+        },
+        {view: true, hostAnswers: true},
+      );
+    } finally {
+      await setUserSetting('remote.autoForwardPorts', undefined);
       await closedWindowsBut(open);
       await removeGroup('ports');
     }

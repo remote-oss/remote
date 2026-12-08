@@ -7,7 +7,7 @@
 
 import {type ParseError, parse} from 'jsonc-parser';
 import type {HostChannel} from 'lib-host';
-import {readSettingsFile, settingsFileOf} from './machine-settings.ts';
+import {readMarkedFile, settingsFileOf} from './machine-settings.ts';
 
 /** Where a connection's Git credential helper is written: both files, only the system's, or none. */
 type CredentialHelperLocation = 'global' | 'system' | 'none';
@@ -120,7 +120,7 @@ export async function readMachineValues(
   dataFolder: string,
   cancellation: AbortSignal,
 ): Promise<MachineValuesRead> {
-  const read = await readSettingsFile(
+  const read = await readMarkedFile(
     channel,
     settingsFileOf(dataFolder),
     undefined,

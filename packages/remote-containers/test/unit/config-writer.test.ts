@@ -38,12 +38,14 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
         {image: 'ghcr.io/o/i:1'},
         trimmedBang,
         image.ports,
+        'diskUnlessOpen',
       ),
       await writeAttachConfiguration(
         STORAGE,
         {name: 'web'},
         trimmedBang,
         name.ports,
+        'diskUnlessOpen',
       ),
     ];
     deepStrictEqual(
@@ -75,12 +77,14 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
       {name: 'web'},
       trimmedBang,
       existing.ports,
+      'diskUnlessOpen',
     );
     await writeAttachConfiguration(
       STORAGE,
       {name: 'web'},
       trimmedBang,
       empty.ports,
+      'diskUnlessOpen',
     );
     deepStrictEqual(
       [existing.calls[1], empty.calls[1]],
@@ -101,6 +105,7 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
       {name: 'web'},
       trimmedBang,
       scene.ports,
+      'diskUnlessOpen',
     );
     deepStrictEqual(
       [result, scene.calls],
@@ -136,6 +141,7 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
           {name},
           trimmedBang,
           scene.ports,
+          'diskUnlessOpen',
         ),
       );
       logs.push(...scene.calls);
@@ -148,6 +154,7 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
           {image},
           trimmedBang,
           imageScene.ports,
+          'diskUnlessOpen',
         ),
       );
     }
@@ -162,5 +169,31 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
         [],
       ],
     );
+  });
+
+  it('card #4496: the policy given is the one applied: a tab holding the file unchanged is saved under diskOrSaveUnlessDirty and left unsaved under diskUnlessOpen', async () => {
+    const file = stored('nameConfigs', 'web.json');
+    const saving = portsOf({[file]: '{}'}, {[file]: '{}'});
+    const leaving = portsOf({[file]: '{}'}, {[file]: '{}'});
+    const results = [
+      await writeAttachConfiguration(
+        STORAGE,
+        {name: 'web'},
+        trimmedBang,
+        saving.ports,
+        'diskOrSaveUnlessDirty',
+      ),
+      await writeAttachConfiguration(
+        STORAGE,
+        {name: 'web'},
+        trimmedBang,
+        leaving.ports,
+        'diskUnlessOpen',
+      ),
+    ];
+    deepStrictEqual(results, [
+      {kind: 'saved', durable: true},
+      {kind: 'inBuffer', durable: false},
+    ]);
   });
 });

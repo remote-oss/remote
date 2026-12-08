@@ -433,8 +433,25 @@ function refusedWith(reason: string): number {
   return EXIT_CODES.refused;
 }
 
+/** The command each program the tool runs is started with: the program, then the arguments that come before the tool's own. */
+export interface RemoteTargetPrograms {
+  sshCommand: readonly [string, ...string[]];
+  scpCommand: readonly [string, ...string[]];
+  gitCommand: readonly [string, ...string[]];
+}
+
+/** The programs of the machine the tool runs on. */
+const SYSTEM_PROGRAMS: RemoteTargetPrograms = {
+  sshCommand: ['ssh'],
+  scpCommand: ['scp'],
+  gitCommand: ['git'],
+};
+
 /** Runs the command, and returns its exit code. */
-async function main(commandArguments: readonly string[]): Promise<number> {
+export async function main(
+  commandArguments: readonly string[],
+  programs: RemoteTargetPrograms = SYSTEM_PROGRAMS,
+): Promise<number> {
   const tokens = tokenNames(process.env);
   if (tokens.length > 0) {
     return refusedWith(
@@ -467,8 +484,13 @@ async function main(commandArguments: readonly string[]): Promise<number> {
   }
   const commitProblem = commitRefusal(parsed.commit, parameters => {
     const outcome = spawnSync(
-      'git',
-      ['-c', 'credential.helper=', ...parameters],
+      programs.gitCommand[0],
+      [
+        ...programs.gitCommand.slice(1),
+        '-c',
+        'credential.helper=',
+        ...parameters,
+      ],
       {
         cwd: REPOSITORY_ROOT,
         encoding: 'utf8',
@@ -501,10 +523,11 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       HOME: homedir(),
     };
     function remote(command: string) {
-      return spawnSync('ssh', ['-F', config, SSH_ALIAS, command], {
-        encoding: 'utf8',
-        env: sshEnvironment,
-      });
+      return spawnSync(
+        programs.sshCommand[0],
+        [...programs.sshCommand.slice(1), '-F', config, SSH_ALIAS, command],
+        {encoding: 'utf8', env: sshEnvironment},
+      );
     }
     report(
       logFile,
@@ -548,8 +571,9 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       report(logFile, `the engine's disk image matches its pin in ${sums}`);
     }
     const upload = spawnSync(
-      'scp',
+      programs.scpCommand[0],
       [
+        ...programs.scpCommand.slice(1),
         '-F',
         config,
         '-q',
@@ -577,7 +601,7 @@ async function main(commandArguments: readonly string[]): Promise<number> {
     // The handlers are in place before the run session starts (#4334): a signal that came between the two would end
     // the command by its default action, with no cancel phase, and leave the run going on the target. A handler runs
     // on a later turn of the event loop than this one, so it always finds the session started.
-    const signals = ['SIGINT', 'SIGTERM'] as const;
+    const signals = ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const;
     for (const signal of signals) {
       process.once(signal, () => {
         endRun(
@@ -587,8 +611,14 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       });
     }
     const runSession = spawn(
-      'ssh',
-      ['-F', config, SSH_ALIAS, targetCommand('run', runId, fields)],
+      programs.sshCommand[0],
+      [
+        ...programs.sshCommand.slice(1),
+        '-F',
+        config,
+        SSH_ALIAS,
+        targetCommand('run', runId, fields),
+      ],
       {env: sshEnvironment, stdio: ['ignore', 'pipe', 'pipe']},
     );
     for (const stream of [runSession.stdout, runSession.stderr]) {
@@ -621,8 +651,9 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       report(logFile, end.line);
     }
     const copy = spawnSync(
-      'scp',
+      programs.scpCommand[0],
       [
+        ...programs.scpCommand.slice(1),
         '-F',
         config,
         '-q',
