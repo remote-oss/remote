@@ -165,4 +165,40 @@ describe('Attached containers that changed after the pick (card containers-163, 
       await removeGroup('removed');
     }
   });
+
+  it('F-0601 AC-63 (c4396-read-only): a container with a read-only root file system and no writable mount gives the attach error dialog in the new window, not the set-up error', async () => {
+    await started(
+      'c4396-read-only',
+      'read-only',
+      undefined,
+      [],
+      [],
+      ['--read-only'],
+    );
+    await setUserSetting(
+      DOCKER_PATH,
+      listingOnly('c4396-read-only', 'read-only'),
+    );
+    const before = windowNames();
+    const earlierPages = await pageAddresses();
+    try {
+      await pickedAfter('/c4396-read-only', () => Promise.resolve());
+      const {dialog, address} = await waitForDialogElsewhere(
+        'local',
+        240_000,
+        earlierPages,
+      );
+      await answerDialogAt(address, 'Close Remote');
+      deepStrictEqual(
+        [dialog.details, dialog.buttons],
+        [
+          'An error occurred attaching to the container.',
+          ['Close Remote', 'More Actions...', 'Retry'],
+        ],
+      );
+    } finally {
+      await closedSince(before);
+      await removeGroup('read-only');
+    }
+  });
 });
