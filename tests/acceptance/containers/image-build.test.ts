@@ -30,8 +30,14 @@ import {
   waitForDialog,
   waitForDialogReading,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  containerLabel,
+  engineSuffix,
+  labelNote,
+} from '../windows/platform-forms.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {userIdSyncs} from '../windows/platform-forms.ts';
 
@@ -552,11 +558,11 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const name = await openFolderWindow(folder);
         await reopenInContainer(name);
         seen.push([
-          await windowTitle(name),
+          withoutAdministratorMark(await windowTitle(name)),
           await statusItemText(
             name,
             'status.host',
-            'Dev Container: Title Name',
+            containerLabel('Title Name'),
             INDICATOR_MILLISECONDS,
           ),
         ]);
@@ -565,16 +571,14 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         await cleanUp(folder);
       }
     }
-    deepStrictEqual(seen, [
-      [
-        '[c52-title-image [Dev Container: Title Name]]',
-        'Dev Container: Title Name',
-      ],
-      [
-        '[c52-title-build [Dev Container: Title Name]]',
-        'Dev Container: Title Name',
-      ],
-    ]);
+    deepStrictEqual(
+      seen,
+      ['c52-title-image', 'c52-title-build'].map(folderName => [
+        `[${folderName} [Dev Container: Title Name${engineSuffix()}]]`,
+        containerLabel('Title Name'),
+      ]),
+      labelNote('Title Name'),
+    );
   });
 
   it('F-0412 AC-17, AC-34 (i17): the name part of the vsc- tag is the folder’s name in lower case with what Docker does not take dropped', async () => {
