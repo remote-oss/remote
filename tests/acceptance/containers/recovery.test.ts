@@ -531,7 +531,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-23 (c74-missing-docker-commands): with dockerPath set to a missing executable, Reopen in Container and both Rebuild and Reopen commands show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
+  it('F-0201 AC-23 (c74-missing-docker-commands-part): with dockerPath set to a missing executable, Reopen in Container and both Rebuild and Reopen commands show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-no-such-docker',
@@ -584,7 +584,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-12 (c74-dismissed-docker-dialog): dismissing the missing-Docker dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
+  it('F-0201 AC-12 (c74-dismissed-docker-dialog-part): dismissing the missing-Docker dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-dismissed-docker',
@@ -622,7 +622,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-12 (c74-dismissed-permission-dialog): dismissing the permission-denied dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
+  it('F-0201 AC-12 (c74-dismissed-permission-dialog-part): dismissing the permission-denied dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
     const wrapper = scriptProgram(
       variable('HARNESS_RUN_FOLDER'),
       'c74-docker-denied',

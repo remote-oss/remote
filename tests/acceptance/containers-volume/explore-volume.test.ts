@@ -67,13 +67,37 @@ const BARE_TITLE = '[volume]';
 /** The explore window's title once the resolve has registered the label of its kind. */
 const EXPLORE_TITLE = '[volume [Inspect Volume]]';
 
-/** The address of the window that explores the volume `volumeName`, as the command or a link opens it. */
+/** The members of a payload's `settings` that a run's engine variables pin, with the variable each comes from. */
+const PINNED_VARIABLES = [
+  ['context', 'DOCKER_CONTEXT'],
+  ['host', 'DOCKER_HOST'],
+  ['certPath', 'DOCKER_CERT_PATH'],
+  ['tlsVerify', 'DOCKER_TLS_VERIFY'],
+] as const;
+
+/** The `settings` member the engine variables of this run give a payload, as the command pins them: none when the run sets none. */
+function pinnedSettings(): {settings?: Record<string, string>} {
+  const pinned = PINNED_VARIABLES.flatMap(
+    ([member, name]): Array<[string, string]> => {
+      const value = process.env[name];
+      return value === undefined || value === '' ? [] : [[member, value]];
+    },
+  );
+  return pinned.length === 0 ? {} : {settings: Object.fromEntries(pinned)};
+}
+
+/**
+ * The address of the window that explores the volume `volumeName`, as the command opens it: the payload carries the
+ * engine the run pins, as the command's own does, so that exploring the volume again from its window is the same address
+ * and not another one, which the editor would open instead of leaving the window as it is.
+ */
 function exploreUri(volumeName: string): string {
   return `vscode-remote://dev-container+${hexOf({
     repositoryPath: '',
     volumeName,
     folder: 'volume',
     inspectVolume: true,
+    ...pinnedSettings(),
   })}/volume`;
 }
 

@@ -65,6 +65,7 @@ import {
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
 import type {ExternalConfiguration} from '../volumes/external-configuration.ts';
 import {
+  ensureExploreDefinition,
   EXPLORE_WORKSPACE_MOUNT,
   type ExploreDefinition,
   EXPLORE_IMAGE_VARIABLE,
@@ -2906,10 +2907,14 @@ export function containerConnectorOf(
       cliEnvironment: Readonly<Record<string, string | undefined>>;
       rebuild: {buildNoCache: boolean} | undefined;
       cancellation: AbortSignal;
+      /** The build context of the bootstrap image, made where the engine is. */
+      buildContext(): Promise<BuildContext>;
+      /** The SSH host of the connect, when it is on one. */
+      route?: SshHost;
     },
   ): Promise<Connected | Failed> {
     const {volumes, payload, target, settings, engine, dockerFile} = what;
-    const {environment, cliEnvironment, rebuild, cancellation} = launch;
+    const {environment, cliEnvironment, rebuild, cancellation, route} = launch;
     if (!exploredVolumeNameValid(target.volumeName)) {
       logger.info('the volume to explore has no name Docker accepts');
       return containerSetupFailed();
@@ -2931,8 +2936,7 @@ export function containerConnectorOf(
           engine,
           options: {cancellation},
           logger,
-          // eslint-disable-next-line @typescript-eslint/unbound-method -- every implementation of the port is an arrow property, holding no this
-          buildContext: volumes.buildContext,
+          buildContext: () => launch.buildContext(),
         },
         bootstrap,
       );
@@ -2941,14 +2945,24 @@ export function containerConnectorOf(
         return containerSetupFailed();
       }
     }
-    const definition = await volumes.exploreDefinition(bootstrap.image);
-    const bridge = dependencies.cliFor({
+    const definition =
+      route === undefined
+        ? await volumes.exploreDefinition(bootstrap.image)
+        : await ensureExploreDefinition(
+            await route.exploreStorage(),
+            bootstrap.image,
+          );
+    const exploreEnvironment = {
       ...cliEnvironment,
       [EXPLORE_VOLUME_VARIABLE]: target.volumeName,
       ...(bootstrap.image === ''
         ? {}
         : {[EXPLORE_IMAGE_VARIABLE]: bootstrap.image}),
-    });
+    };
+    const bridge =
+      route === undefined
+        ? dependencies.cliFor(exploreEnvironment)
+        : route.cliFor(exploreEnvironment);
     const idLabels = exploreIdLabels(target.volumeName, definition.configFile);
     lifecycle = dependencies.lifecycleFor(
       engine,
@@ -3010,10 +3024,16 @@ export function containerConnectorOf(
         settings,
         pinned: target,
         shutdownAction: undefined,
-        connectionId: registerConnection(
-          {volumeName: target.volumeName, configFile: definition.configFile},
-          {dockerPath: dockerFile, environment},
-        ),
+        connectionId:
+          route === undefined
+            ? registerConnection(
+                {
+                  volumeName: target.volumeName,
+                  configFile: definition.configFile,
+                },
+                {dockerPath: dockerFile, environment},
+              )
+            : shutdownSkipped(),
         hostPath: '',
         configFile: definition.configFile,
         trusted: false,
@@ -3130,7 +3150,14 @@ export function containerConnectorOf(
     if (target.inspectVolume && target.recovery !== true) {
       return connectExplored(
         {volumes, payload, target, settings, engine, dockerFile},
-        {environment, cliEnvironment, rebuild, cancellation},
+        {
+          environment,
+          cliEnvironment,
+          rebuild,
+          cancellation,
+          buildContext,
+          ...(route === undefined ? {} : {route}),
+        },
       );
     }
     const standIn =
@@ -3787,6 +3814,8 @@ export function containerConnectorOf(
         if (target.outer !== undefined) {
           const outcome = await sshRouteOf(input, target.outer);
           if ('failed' in outcome) {
+            // A refused route has taken the rebuild's intent, as a failed check does: a Retry reconnects without it.
+            takenRebuild(input);
             return outcome.failed;
           }
           ({route} = outcome);
@@ -3798,7 +3827,7 @@ export function containerConnectorOf(
           route !== undefined &&
           (volume === undefined
             ? 'malformed' in stored
-            : volume.inspectVolume || dependencies.volumes === undefined)
+            : dependencies.volumes === undefined)
         ) {
           return remoteEngine();
         }
