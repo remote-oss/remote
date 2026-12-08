@@ -5,7 +5,7 @@
  */
 
 import {handCloneTo} from '../volumes/clone-owner.ts';
-import {join} from 'node:path';
+import {join, posix} from 'node:path';
 import type {
   ConnectInput,
   ConnectPhase,
@@ -63,6 +63,7 @@ import {
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
+import type {ExternalConfiguration} from '../volumes/external-configuration.ts';
 import {
   EXPLORE_WORKSPACE_MOUNT,
   type ExploreDefinition,
@@ -71,6 +72,8 @@ import {
   exploredVolumeNameValid,
   exploreIdLabels,
 } from '../volumes/explore-definition.ts';
+import type {ContextSources} from '../volumes/build-context.ts';
+import {githubCloneBaseOf} from '../volumes/pull-request-lookup.ts';
 import {resolveRecovery} from '../volumes/recovery-resolve.ts';
 import {
   type BootstrapPass,
@@ -132,6 +135,7 @@ import {
   execChannelOf,
   execChannelOver,
 } from '../exec/exec-channel.ts';
+import {stagedGitConfig} from '../volumes/bootstrap-git-config.ts';
 import {startBootstrapRelay} from '../volumes/bootstrap-relay.ts';
 import {
   hasPostStartStage,
@@ -402,6 +406,8 @@ export interface VolumeConnectDependencies {
   /** The bootstrap settings, read at every start. */
   bootstrapSettings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
+  /** The files of this extension a build context is made of, for the one that is written on an SSH host. */
+  contextSources(): ContextSources;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   clearTyped(payload: string): Promise<void>;
@@ -424,6 +430,11 @@ export interface VolumeConnectDependencies {
     nodeFound: boolean,
     cancellation: AbortSignal,
   ): Promise<BootstrapCli>;
+  /** The override a clone's configuration text gets for `workspace`, with `environment`. */
+  rewriteFor(
+    environment: Readonly<Record<string, string | undefined>>,
+    workspace: VolumeWorkspace,
+  ): (configText: string) => string | undefined;
   /** The bridge on the host for the runs after `up`, over the configuration's text rewritten for `workspace`. */
   hostBridge(
     configText: string,
@@ -448,6 +459,10 @@ export interface VolumeConnectDependencies {
   recoveryConfigFile(volumeName: string): string;
   /** Writes `text` to `file`, replacing it and making its folder. */
   writeRecoveryFile(file: string, text: string): Promise<void>;
+  /** The external configuration the current settings give for the clone of `url`, none when they give none. */
+  externalConfiguration(
+    url: string,
+  ): Promise<ExternalConfiguration | undefined>;
   /** Shows that only the latest commits of `repository` were cloned. */
   showShallow(repository: string): void;
   /** How long the deepening of a clone may print nothing before it is given up. */
@@ -3016,6 +3031,7 @@ export function containerConnectorOf(
     target: PinnedEngine,
     input: ConnectInput,
     cancellation: AbortSignal,
+    route?: SshHost,
   ): Promise<
     | Failed
     | {
@@ -3036,9 +3052,15 @@ export function containerConnectorOf(
       logger.info('dev.containers.dockerPath names no program');
       return engineCheckFailed('S339');
     }
-    const environment = environmentOfPinned(target);
+    // The engine of a route is the host's: the environment the payload pinned here does not reach it.
+    const environment =
+      route === undefined
+        ? environmentOfPinned(target)
+        : (dependencies.sshHosts?.engineSettings() ?? {});
     const engine = withEnvironment(
-      dependencies.engineFor(executable.file),
+      route === undefined
+        ? dependencies.engineFor(executable.file)
+        : route.engineFor(executable.file),
       () => environment,
     );
     const {rebuild, failure} = await takenBeforeCheck(
@@ -3070,6 +3092,7 @@ export function containerConnectorOf(
     target: DevContainerVolume,
     controller: AbortController,
     input: ConnectInput,
+    route?: SshHost,
   ): Promise<Connected | Failed> {
     const cancellation = controller.signal;
     failedContainer = undefined;
@@ -3081,36 +3104,57 @@ export function containerConnectorOf(
       logger.info("the clone's trust confirmation was refused");
       return cloneConsentRefused();
     }
-    const prepared = await pinnedEngineChecked(target, input, cancellation);
+    const prepared = await pinnedEngineChecked(
+      target,
+      input,
+      cancellation,
+      route,
+    );
     if ('kind' in prepared) {
       return prepared;
     }
     const {settings, environment, engine, dockerFile, rebuild} = prepared;
-    const cliEnvironment = {...dependencies.editorEnvironment, ...environment};
+    const cliEnvironment =
+      route === undefined
+        ? {...dependencies.editorEnvironment, ...environment}
+        : environment;
+    // The paths of a route are the host's, which are POSIX paths.
+    function joined(...parts: string[]): string {
+      return route === undefined ? join(...parts) : posix.join(...parts);
+    }
+    function buildContext(): Promise<BuildContext> {
+      return route === undefined
+        ? volumes.buildContext()
+        : route.buildContext(volumes.contextSources());
+    }
     if (target.inspectVolume && target.recovery !== true) {
       return connectExplored(
         {volumes, payload, target, settings, engine, dockerFile},
         {environment, cliEnvironment, rebuild, cancellation},
       );
     }
-    const standIn = await volumes.standIn();
+    const standIn =
+      route === undefined ? await volumes.standIn() : await route.standIn();
     /** The CLI on the host and its target, for the runs after `up`: the stand-in folder, the host's Docker program. */
     function hostPassOf(
       request: VolumeContainerRequest,
       configText: string,
     ): {bridge: CliBridge; target: CliTarget} {
-      const recovery = target.recovery === true;
+      const recovery =
+        target.recovery === true || request.hostConfigFile === true;
       return {
-        bridge: volumes.hostBridge(
-          configText,
-          request.workspace,
-          cliEnvironment,
-        ),
+        bridge:
+          route === undefined
+            ? volumes.hostBridge(configText, request.workspace, cliEnvironment)
+            : route.volumeBridgeFor(cliEnvironment, {
+                configText,
+                rewrite: volumes.rewriteFor(cliEnvironment, request.workspace),
+              }),
         target: {
           workspaceFolder: standIn.folder,
           configFile: recovery
             ? request.configFile
-            : join(
+            : joined(
                 standIn.folder,
                 request.configFile.slice(request.folder.length + 1),
               ),
@@ -3137,11 +3181,15 @@ export function containerConnectorOf(
       request: VolumeContainerRequest,
       configText: string,
     ): Promise<ContainerOutcome> {
-      registerConnection(
-        {volumeName: request.volumeName, folder: target.folder},
-        {dockerPath: dockerFile, environment},
-      );
-      await afterShutdownRegister();
+      if (route === undefined) {
+        registerConnection(
+          {volumeName: request.volumeName, folder: target.folder},
+          {dockerPath: dockerFile, environment},
+        );
+        await afterShutdownRegister();
+      } else {
+        shutdownSkipped();
+      }
       const pass = hostPassOf(request, configText);
       lifecycle = dependencies.lifecycleFor(
         engine,
@@ -3168,7 +3216,12 @@ export function containerConnectorOf(
             idLabels: upTarget.idLabels,
           }),
           ended: () => {
-            void standIn.dispose();
+            // A route's exec server may be gone by now: the folder is left on the host, and that is logged.
+            standIn.dispose().catch((caught: unknown) => {
+              logger.info(
+                `the stand-in folder was not removed: ${caught instanceof Error ? caught.message : String(caught)}`,
+              );
+            });
           },
         },
       );
@@ -3198,7 +3251,7 @@ export function containerConnectorOf(
       logger,
       deepenStallMilliseconds: volumes.deepenStallMilliseconds,
       settings: () => volumes.bootstrapSettings(),
-      buildContext: () => volumes.buildContext(),
+      buildContext,
     };
     if (target.recovery === true) {
       // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
@@ -3226,9 +3279,21 @@ export function containerConnectorOf(
         : await resolveVolume(
             {
               ...stepPorts,
+              cloneBase: githubCloneBaseOf(process.env),
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              stageGitConfig: bootstrap =>
+                stagedGitConfig({
+                  enabled: personalizationSettingsOf(
+                    dependencies.settings().personalization,
+                    {},
+                  ).copyGitConfig,
+                  channel: execChannelOf(engine, bootstrap, 'root'),
+                  host: dependencies.hostGitConfig(),
+                  logger,
+                  cancellation,
+                }),
               startRelay: (bootstrap, node) =>
                 startBootstrapRelay(
                   {
@@ -3259,6 +3324,10 @@ export function containerConnectorOf(
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});
               },
+              externalConfiguration: url => volumes.externalConfiguration(url),
+              standInFolder: standIn.folder,
+              prepareOnHost: (request, configText) =>
+                prepareContainer(undefined, request, configText),
               prepare: prepareContainer,
             },
             payload,
@@ -3271,10 +3340,13 @@ export function containerConnectorOf(
         : failureOf(resolution.outcome, []);
     }
     const pass = hostPassOf(resolution.request, resolution.configText);
-    const connectionId = registerConnection(
-      {volumeName: resolution.volumeName, folder: target.folder},
-      {dockerPath: dockerFile, environment},
-    );
+    const connectionId =
+      route === undefined
+        ? registerConnection(
+            {volumeName: resolution.volumeName, folder: target.folder},
+            {dockerPath: dockerFile, environment},
+          )
+        : shutdownSkipped();
     const connected = await connectPrepared(
       {
         payload,
@@ -3724,7 +3796,9 @@ export function containerConnectorOf(
         const volume = volumeTargetOf(target.payload);
         if (
           route !== undefined &&
-          (volume !== undefined || 'malformed' in stored)
+          (volume === undefined
+            ? 'malformed' in stored
+            : volume.inspectVolume || dependencies.volumes === undefined)
         ) {
           return remoteEngine();
         }
@@ -3735,6 +3809,7 @@ export function containerConnectorOf(
             volume,
             controller,
             input,
+            route,
           );
           if (!('connectionToken' in result)) {
             await failShutdown();

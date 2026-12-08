@@ -7,6 +7,7 @@ import type {ReopenPorts} from '../../src/open/reopen-ports.ts';
 import {pendingOf, settled} from './pending.ts';
 import {
   CONFIG,
+  FOLDER,
   CONFIGURATION,
   linesOf,
   portsOf,
@@ -466,7 +467,10 @@ describe('Reopen in Container', () => {
         state.remoteName = 'dev-container';
       },
       state => {
-        state.remoteName = 'ssh-remote';
+        state.remoteName = 'wsl';
+      },
+      state => {
+        state.remoteName = 'attached-container';
       },
       state => {
         state.folders = [];
@@ -1292,5 +1296,94 @@ describe('Reopen in Container', () => {
         [],
       );
     });
+  });
+});
+
+describe('Reopen in Container in an SSH window', () => {
+  /** A window on the folder `FOLDER` of the SSH host `devbox`. */
+  function sshWindow(): Setup {
+    const state = setup();
+    state.remoteName = 'ssh-remote';
+    state.folders = [{scheme: 'vscode-remote', fsPath: FOLDER, path: FOLDER}];
+    return state;
+  }
+
+  it('F-1302 AC-6: the exec server is asked for before the trust check, the checks run on the host\u2019s ports, and the window reloads on the container authority with the SSH authority as its outer hop', async () => {
+    const state = sshWindow();
+    await reopened(state);
+    const parameter = state.commands[0]?.parameters[0] as
+      {authority: string; path: string} | undefined;
+    deepStrictEqual(
+      [
+        state.calls.slice(0, 3),
+        state.commands.map(each => each.command),
+        parameter?.authority.startsWith('dev-container+'),
+        parameter?.authority.endsWith('@ssh-remote+devbox'),
+      ],
+      [
+        ['hostRoute', 'ensureTrusted', 'host engine'],
+        ['vscode.openFolder'],
+        true,
+        true,
+      ],
+    );
+  });
+
+  it('F-1302 AC-6: the rebuild variants take the same route', async () => {
+    const state = sshWindow();
+    await reopened(state, {buildNoCache: false});
+    deepStrictEqual([state.calls[0], state.commands.length], ['hostRoute', 1]);
+  });
+
+  it('F-1302 AC-13: a refused exec server shows its reason in one dialog, and the window is left as it was: no trust check, no engine check, no reload', async () => {
+    const state = sshWindow();
+    state.route = {kind: 'refused', reason: 'direct mode has no exec server'};
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.shown, state.commands],
+      [
+        ['hostRoute'],
+        [
+          'error Dev Containers could not use the remote host of this window. direct mode has no exec server',
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-1302 AC-6: a window whose folder is not the one folder of the host, or that shows a workspace, does nothing after the route', async () => {
+    const twoFolders = sshWindow();
+    twoFolders.folders = [
+      ...twoFolders.folders,
+      {scheme: 'vscode-remote', fsPath: '/q', path: '/q'},
+    ];
+    const plainFile = sshWindow();
+    plainFile.folders = [{scheme: 'file', fsPath: '/w/p', path: '/w/p'}];
+    await reopened(twoFolders);
+    await reopened(plainFile);
+    deepStrictEqual(
+      [
+        twoFolders.calls,
+        plainFile.calls,
+        twoFolders.commands,
+        plainFile.commands,
+      ],
+      [['hostRoute'], ['hostRoute'], [], []],
+    );
+  });
+
+  it('F-1302 AC-6: a WSL window is not offered the command, so the route is not asked for; nor is a local window routed', async () => {
+    const wslWindow = sshWindow();
+    wslWindow.remoteName = 'wsl';
+    const plainFile = setup();
+    await reopened(wslWindow);
+    await reopened(plainFile);
+    deepStrictEqual(
+      [
+        wslWindow.calls.includes('hostRoute'),
+        plainFile.calls.includes('hostRoute'),
+      ],
+      [false, false],
+    );
   });
 });

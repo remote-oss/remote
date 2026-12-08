@@ -30,6 +30,7 @@ import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
+import {windowFileKey} from '../../../tools/window-file-key.ts';
 import {processIdsOf} from '../../../tools/process-ids.ts';
 import {runWithinWait} from './state-database.ts';
 import {
@@ -300,7 +301,7 @@ function agentFolder(): string {
 
 /** A file of a window's agent in the launch's folder: its `events` or its `commands`. */
 function agentFile(name: string, kind: 'events' | 'commands'): string {
-  return path.join(agentFolder(), `${name}.${kind}.jsonl`);
+  return path.join(agentFolder(), `${windowFileKey(name)}.${kind}.jsonl`);
 }
 
 /** The names of the windows whose agent has reported anything, in no particular order. */
@@ -308,7 +309,11 @@ export function windowNames(): string[] {
   const folder = agentFolder();
   return (existsSync(folder) ? readdirSync(folder) : [])
     .filter(file => file.endsWith('.events.jsonl'))
-    .map(file => file.slice(0, -'.events.jsonl'.length));
+    .map(file => {
+      const key = file.slice(0, -'.events.jsonl'.length);
+      const named = path.join(folder, `${key}.name`);
+      return existsSync(named) ? readFileSync(named, 'utf8') : key;
+    });
 }
 
 /** The names of the windows that are open now: those whose agent has activated more often than it has deactivated. */
@@ -1099,19 +1104,21 @@ export async function reopenStarted(name: string): Promise<void> {
 }
 
 /**
- * Does `action` in window `name`, something that reloads the window, and resolves on the window's next `activated`.
- * The window can be read from then on, and not while it reloads.
+ * Does `action` in window `name`, something that reloads the window, and resolves on the window's next `activated`,
+ * waiting up to `milliseconds` for it. The window can be read from then on, and not while it reloads.
  */
 export async function reloadingAction(
   name: string,
   what: string,
   action: () => Promise<void>,
+  milliseconds = WAIT_MILLISECONDS,
 ): Promise<void> {
   const before = countOf(name, 'activated');
   await action();
   await waitUntil(
     `window ${name} to activate again after ${what}`,
     () => countOf(name, 'activated') > before,
+    milliseconds,
   );
 }
 
@@ -1264,14 +1271,23 @@ export async function relaunch(
 /**
  * Runs the command in window `name`, Reopen in Container unless `command` says another, and resolves once the window
  * is connected to its container: the window reads its workspace folder through the container's file system, which it
- * can't before the connect is done.
+ * can't before the connect is done. The reload gets the same bound as the connect, since the checks before it read the
+ * configuration, and off Linux that read pulls an image that is not local.
  */
 export async function reopenInContainer(
   name: string,
   milliseconds = 300_000,
   command = 'remote-containers.reopenInContainer',
 ): Promise<void> {
-  await reloadingCommand(name, command);
+  await reloadingAction(
+    name,
+    command,
+    () => {
+      send(name, command, []);
+      return Promise.resolve();
+    },
+    milliseconds,
+  );
   await connectedToContainer(name, milliseconds);
 }
 
@@ -1348,9 +1364,10 @@ export async function connectedToContainer(
       milliseconds,
     );
   } catch (caught) {
+    const message = caught instanceof Error ? caught.message : String(caught);
     throw new Error(
       withLogTail(
-        caught instanceof Error ? caught.message : String(caught),
+        `${message}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
         containersLogSince(mark),
       ),
       {cause: caught},

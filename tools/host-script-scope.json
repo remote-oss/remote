@@ -1,6 +1,6 @@
 {
   "rows": {
-    "packages/lib-host/test/unit/channel-rules.test.ts": 6,
+    "packages/lib-host/test/unit/channel-rules.test.ts": 8,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
     "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 62,
     "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 25,
@@ -13,7 +13,7 @@
     "packages/lib-server/test/unit/lifecycle.test.ts": 10,
     "packages/lib-server/test/unit/local-channel-goldens.test.ts": 1,
     "packages/lib-server/test/unit/runtime.test.ts": 10,
-    "packages/lib-server/test/unit/tree-install.test.ts": 44,
+    "packages/lib-server/test/unit/tree-install.test.ts": 47,
     "packages/lib-ssh/test/unit/shared-channel-contract.test.ts": 1,
     "packages/remote-containers/test/unit/bootstrap-relay.test.ts": 1,
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
@@ -22,6 +22,7 @@
     "packages/remote-containers/test/unit/git-credentials.test.ts": 13,
     "packages/remote-containers/test/unit/git-global-helper.test.ts": 6,
     "packages/remote-containers/test/unit/gitconfig-text.test.ts": 1,
+    "packages/remote-containers/test/unit/host-files.test.ts": 2,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 8,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
     "packages/remote-containers/test/unit/wayland.test.ts": 14,

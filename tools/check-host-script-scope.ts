@@ -113,7 +113,7 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
   },
   {
     file: 'packages/remote-containers/test/unit/cli-preload.test.ts',
-    count: 3,
+    count: 4,
     issue: '#4123',
   },
   {
@@ -127,6 +127,8 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
     issue: '#4124',
   },
   {file: 'tools/acceptance-downloads.test.ts', count: 1, issue: '#4122'},
+  {file: 'tools/acceptance-keys.test.ts', count: 1, issue: '#4495'},
+  {file: 'tools/command-runner.test.ts', count: 1, issue: '#4495'},
   {file: 'tools/fetch-cli-archives.test.ts', count: 1, issue: '#4122'},
 ];
 

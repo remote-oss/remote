@@ -9,7 +9,7 @@ import {variable} from '../windows/harness.ts';
 
 /** What `wsl.exe` prints for `programArguments`, as plain text, and its status. */
 function wslAnswer(programArguments: readonly string[]): {
-  status: number;
+  status: number | null;
   text: string;
 } {
   const result = runCommand('wsl.exe', programArguments);

@@ -339,6 +339,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await reopenInContainer(name);
       const surfaces = (await sampler.stop()).flat();
       const lines = containersLogSince(mark);
+      console.log(
+        `acceptance: c68-pull: ${lines.find(line => /^Reading configuration: \d+ ms$/.test(line)) ?? 'no read time in the log'}`,
+      );
       const step = lines.indexOf('Starting container');
       const started = lines.indexOf('Container started');
       const pull = lines.findIndex(line => line.includes('Pulling from'));

@@ -79,20 +79,39 @@ describe('the command runner', () => {
     strictEqual(result.stdout, 'true');
   });
 
-  it('#4172: a command that has not ended by its timeout is killed and answers as a failure, within a bound', () => {
+  it('#4172: a command that has not ended by its timeout is killed and answers as a failure, within a bound, keeping what it wrote', () => {
     const began = Date.now();
     const result = runCommand(
       process.execPath,
-      ['-e', 'setTimeout(() => undefined, 6000)'],
+      [
+        '-e',
+        'process.stdout.write("wrote before the kill"); setTimeout(() => undefined, 6000)',
+      ],
       300,
     );
     deepStrictEqual(
       [
         result.status,
-        result.stderr.includes('ETIMEDOUT'),
+        result.timedOut,
+        result.stdout,
+        result.stderr,
         Date.now() - began < 4000,
       ],
-      [1, true, true],
+      [1, true, 'wrote before the kill', '', true],
     );
   });
+
+  (process.platform === 'linux' ? it : it.skip)(
+    '(linux) a program a signal killed answers with no status and no timeout named, keeping what it wrote',
+    () => {
+      const result = runCommand(process.execPath, [
+        '-e',
+        'process.stdout.write("wrote before the signal"); process.kill(process.pid, "SIGTERM")',
+      ]);
+      deepStrictEqual(
+        [result.status, result.timedOut, result.stdout, result.stderr],
+        [null, undefined, 'wrote before the signal', ''],
+      );
+    },
+  );
 });
