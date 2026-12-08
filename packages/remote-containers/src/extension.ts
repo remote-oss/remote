@@ -1436,6 +1436,7 @@ export async function activate(
       button: translate(STAND_DOWN_BUTTON),
     },
     standDown: standDownHost(vscode),
+    logLevelSetting: () => effectiveSetting(settings.logLevel),
     commands: identifierHost(vscode, manifest),
     channels: {
       createOutputChannel: name => {
