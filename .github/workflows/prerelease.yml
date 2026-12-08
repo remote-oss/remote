@@ -132,7 +132,7 @@ jobs:
         env:
           PRERELEASE_SHA: ${{ needs.plan.outputs.sha }}
           PRERELEASE_PACKAGES: ${{ needs.plan.outputs.packages }}
-        run: node tools/prerelease.ts pack >> "$GITHUB_OUTPUT"
+        run: node tools/prerelease-pack.ts >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prerelease-vsix

@@ -25,17 +25,6 @@
 import {spawnSync} from 'node:child_process';
 import {appendFileSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {
-  packageExtensions,
-  PRERELEASE_OUTPUT,
-  type VsceRunner,
-} from './package-extensions.ts';
-import {
-  preReleaseProblems,
-  sha256Of,
-  vsixChannelFacts,
-} from './prerelease-vsix.ts';
-import {NEXT_RELEASE_HEADING} from './release-tag.ts';
 import {isMainModule, messageOf, REPOSITORY_ROOT} from './repository.ts';
 
 /** A plain `major.minor.patch` version, by its three numbers. */
@@ -269,33 +258,6 @@ export function newestRelease(
     }
   }
   return newest;
-}
-
-/**
- * The CHANGELOG `changelog` as the pre-release `version` of `commit` ships it: its `## Next release` heading becomes
- * `## <version> (pre-release, from <sha7>)`. Right after a release there is no such section, so the heading goes above
- * the newest release's section, with "No changes since <release>." when `commit` is that release's own.
- */
-export function prereleaseChangelog(
-  changelog: string,
-  version: string,
-  commit: string,
-  release?: ReleaseTag,
-): string {
-  const heading = `## ${version} (pre-release, from ${commit.slice(0, 7)})`;
-  const lines = changelog.split('\n');
-  const next = lines.findIndex(line => line.trimEnd() === NEXT_RELEASE_HEADING);
-  if (next >= 0) {
-    lines[next] = heading;
-    return lines.join('\n');
-  }
-  const section =
-    release?.commit === commit
-      ? [heading, '', `No changes since ${release.version}.`, '']
-      : [heading, ''];
-  const first = lines.findIndex(line => line.startsWith('## '));
-  lines.splice(first < 0 ? lines.length : first, 0, ...section);
-  return lines.join('\n');
 }
 
 /** The records of a GitHub list answer `answer` under `field`, or a thrown error when it holds none. */
@@ -591,42 +553,6 @@ function lsRemoteTags(root: string): string {
 }
 
 /**
- * Packs each of the planned packages `packages` of the commit `commit` in pre-release mode into dist/prerelease/,
- * checks each VSIX's manifest, and gives their sha256 by folder; throws for a VSIX the check refuses.
- */
-export function packPlanned(
-  root: string,
-  commit: string,
-  packages: readonly Planned[],
-  vsce?: VsceRunner,
-): Record<string, string> {
-  const hashes: Record<string, string> = {};
-  for (const planned of packages) {
-    packageExtensions(root, [planned.folder], vsce, commit, {
-      version: planned.version,
-      changelog: text =>
-        prereleaseChangelog(text, planned.version, commit, planned.release),
-    });
-    const vsix = path.join(
-      root,
-      PRERELEASE_OUTPUT,
-      `${planned.name}-${planned.version}.vsix`,
-    );
-    const problems = preReleaseProblems(
-      vsixChannelFacts(vsix),
-      planned.version,
-    );
-    if (problems.length > 0) {
-      throw new Error(
-        problems.map(problem => `${planned.folder}: ${problem}`).join('\n'),
-      );
-    }
-    hashes[planned.folder] = sha256Of(readFileSync(vsix));
-  }
-  return hashes;
-}
-
-/**
  * The readers a plan uses on a runner: GitHub's API with the token `GH_TOKEN` and Open VSX's, each at its public URL
  * unless `GITHUB_API_URL` or `OPEN_VSX_URL` names another, and the release tags of the origin of the repository at
  * `root`.
@@ -655,7 +581,7 @@ export interface CommandOut {
 }
 
 /** Writes `line` to the log and, when there is one, to the step's summary. */
-function report(streams: CommandOut, line: string): void {
+export function report(streams: CommandOut, line: string): void {
   streams.note(line);
   if (streams.summary !== undefined) {
     appendFileSync(streams.summary, `- ${line}\n`);
@@ -705,22 +631,11 @@ export async function runCommand(
       streams.output(`refused=${JSON.stringify(plan.refused)}`);
       return 0;
     }
-    if (command === 'pack') {
-      const packages = JSON.parse(
-        environment.PRERELEASE_PACKAGES ?? '[]',
-      ) as Planned[];
-      const hashes = packPlanned(root, commit, packages);
-      for (const [folder, hash] of Object.entries(hashes)) {
-        report(streams, `${folder}: sha256 ${hash}`);
-      }
-      streams.output(`hashes=${JSON.stringify(hashes)}`);
-      return 0;
-    }
   } catch (error) {
     report(streams, messageOf(error));
     return 1;
   }
-  report(streams, `usage: prerelease.ts plan | pack (not ${String(command)})`);
+  report(streams, `usage: prerelease.ts plan (not ${String(command)})`);
   return 1;
 }
 

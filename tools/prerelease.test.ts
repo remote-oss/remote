@@ -1,6 +1,6 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import {spawnSync} from 'node:child_process';
-import {copyFileSync, readFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import path from 'node:path';
@@ -14,20 +14,15 @@ import {
   isDatePatch,
   newestRelease,
   openVsxReader,
-  packPlanned,
   parseVersion,
   planOf,
   type PlanContext,
   type PlanReaders,
-  prereleaseChangelog,
   prereleaseVersion,
   releaseTagsOf,
   runCommand,
   versionProblems,
 } from './prerelease.ts';
-import {sha256Of, vsixChannelFacts} from './prerelease-vsix.ts';
-import {packageExtensions} from './package-extensions.ts';
-import {writeCodelessPack} from './prerelease-fixture.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
@@ -236,43 +231,6 @@ describe('prerelease (ADR-0017)', () => {
           {version: '0.1.1', commit: '5'.repeat(40)},
           {version: '0.10.0', commit: COMMIT},
           undefined,
-        ],
-      );
-    });
-  });
-
-  describe('the CHANGELOG', () => {
-    const RELEASED =
-      "# Changelog\n\n## 0.2.0\n\n### What's in this release\n\nHosts.\n";
-
-    it('names the ## Next release section after the pre-release and its commit', () => {
-      strictEqual(
-        prereleaseChangelog(
-          `# Changelog\n\n## Next release\n\nA fix.\n\n${RELEASED.slice(13)}`,
-          '0.3.2026120306',
-          COMMIT,
-        ),
-        `# Changelog\n\n## 0.3.2026120306 (pre-release, from ccccccc)\n\nA fix.\n\n${RELEASED.slice(13)}`,
-      );
-    });
-
-    it('right after a release, puts the heading above the release with "No changes since" at the release commit only', () => {
-      deepStrictEqual(
-        [
-          prereleaseChangelog(RELEASED, '0.3.2026120306', COMMIT, {
-            version: '0.2.0',
-            commit: COMMIT,
-          }),
-          prereleaseChangelog(RELEASED, '0.3.2026120306', COMMIT, {
-            version: '0.2.0',
-            commit: EARLIER,
-          }),
-          prereleaseChangelog('# Changelog\n', '0.3.2026120306', COMMIT),
-        ],
-        [
-          "# Changelog\n\n## 0.3.2026120306 (pre-release, from ccccccc)\n\nNo changes since 0.2.0.\n\n## 0.2.0\n\n### What's in this release\n\nHosts.\n",
-          "# Changelog\n\n## 0.3.2026120306 (pre-release, from ccccccc)\n\n## 0.2.0\n\n### What's in this release\n\nHosts.\n",
-          '# Changelog\n\n## 0.3.2026120306 (pre-release, from ccccccc)\n',
         ],
       );
     });
@@ -646,32 +604,24 @@ describe('prerelease (ADR-0017)', () => {
         );
       });
 
-      it('refuses a pinned commit that is no full sha, an unknown command, and passes an error on as exit 1', async () => {
+      it('refuses a pinned commit that is no full sha, and any command but plan, pack among them (prerelease-pack.ts packs)', async () => {
         deepStrictEqual(
           [
             await invoke('plan', {PRERELEASE_SHA: 'main'}),
             await invoke('plan', {PRERELEASE_SHA: ''}),
             await invoke('other', {}),
-            await invoke('pack', {
-              PRERELEASE_PACKAGES:
-                '[{"folder":"remote-x","name":"x","version":"0.3.2026120306"}]',
-            }),
+            await invoke('pack', {}),
           ].map(([code, , notes]) => [code, notes]),
           [
             [1, ['PRERELEASE_SHA is main, not a full commit sha']],
             [1, ['PRERELEASE_SHA is unset, not a full commit sha']],
-            [1, ['usage: prerelease.ts plan | pack (not other)']],
-            [1, ['no package folder packages/remote-x']],
+            [1, ['usage: prerelease.ts plan (not other)']],
+            [1, ['usage: prerelease.ts plan (not pack)']],
           ],
         );
       });
 
-      it('pack with nothing planned packs nothing and prints empty hashes', async () => {
-        const [code, outputs] = await invoke('pack', {});
-        deepStrictEqual([code, outputs], [0, ['hashes={}']]);
-      });
-
-      it('runs from the command line: the outputs on stdout, the notes on stderr and in the step summary when there is one', () => {
+      it('runs from the command line: the notes on stderr and in the step summary when there is one', () => {
         const summary = path.join(workspace.root, 'summary.md');
         workspace.write('summary.md', '');
         const runner = Object.fromEntries(
@@ -681,123 +631,19 @@ describe('prerelease (ADR-0017)', () => {
           ),
         );
         const tool = path.join(REPOSITORY_ROOT, 'tools/prerelease.ts');
-        const packed = spawnSync(process.execPath, [tool, 'pack'], {
-          encoding: 'utf8',
-          env: {...runner, PRERELEASE_SHA: COMMIT, PRERELEASE_PACKAGES: '[]'},
-        });
         const unpinned = spawnSync(process.execPath, [tool, 'plan'], {
           encoding: 'utf8',
           env: {...runner, GITHUB_STEP_SUMMARY: summary},
         });
         deepStrictEqual(
+          [unpinned.status, unpinned.stderr, readFileSync(summary, 'utf8')],
           [
-            [packed.status, packed.stdout],
-            [unpinned.status, unpinned.stderr, readFileSync(summary, 'utf8')],
-          ],
-          [
-            [0, 'hashes={}\n'],
-            [
-              1,
-              'prerelease: PRERELEASE_SHA is unset, not a full commit sha\n',
-              '- PRERELEASE_SHA is unset, not a full commit sha\n',
-            ],
+            1,
+            'prerelease: PRERELEASE_SHA is unset, not a full commit sha\n',
+            '- PRERELEASE_SHA is unset, not a full commit sha\n',
           ],
         );
       });
-    });
-
-    it('pack packs a planned pack with the real vsce into a VSIX with the property and the version, gives its sha256, and leaves the manifest and CHANGELOG as they were', async function () {
-      this.timeout(60000);
-      writeCodelessPack(workspace);
-      const outputs: string[] = [];
-      const notes: string[] = [];
-      const code = await runCommand(
-        'pack',
-        workspace.root,
-        {
-          PRERELEASE_SHA: COMMIT,
-          PRERELEASE_PACKAGES: JSON.stringify([
-            {
-              folder: 'remote-extensionpack',
-              name: 'vscode-remote-extensionpack',
-              version: '0.3.2026120306',
-            },
-          ]),
-        },
-        {output: line => outputs.push(line), note: line => notes.push(line)},
-      );
-      const vsix = path.join(
-        workspace.root,
-        'dist/prerelease/vscode-remote-extensionpack-0.3.2026120306.vsix',
-      );
-      const hash = sha256Of(readFileSync(vsix));
-      deepStrictEqual(
-        [
-          code,
-          vsixChannelFacts(vsix),
-          outputs,
-          notes,
-          ['package.json', 'CHANGELOG.md'].map(file =>
-            readFileSync(
-              path.join(workspace.root, 'packages/remote-extensionpack', file),
-              'utf8',
-            ),
-          ),
-        ],
-        [
-          0,
-          {version: '0.3.2026120306', preRelease: 'true'},
-          [`hashes=${JSON.stringify({'remote-extensionpack': hash})}`],
-          [`remote-extensionpack: sha256 ${hash}`],
-          [
-            readFileSync(
-              path.join(
-                workspace.root,
-                'packages/remote-extensionpack/package.json',
-              ),
-              'utf8',
-            ),
-            '# Changelog\n\n## Next release\n\n- a change\n',
-          ],
-        ],
-      );
-    });
-
-    it('refuses a packed VSIX whose manifest lacks the property or has another version, naming its package', function () {
-      this.timeout(60000);
-      writeCodelessPack(workspace);
-      packageExtensions(workspace.root, ['remote-extensionpack']);
-      const releaseVsix = path.join(
-        workspace.root,
-        'dist/vscode-remote-extensionpack-0.1.0.vsix',
-      );
-      /** A vsce that lists the pack's files and packs the release VSIX, as a vsce without `--pre-release` would. */
-      function releasePacker(vsceArguments: string[]): string {
-        if (vsceArguments[0] === 'package') {
-          copyFileSync(releaseVsix, String(vsceArguments.at(-1)));
-        }
-        return 'package.json\nLICENSE\nREADME.md\n';
-      }
-      strictEqual(
-        thrownOf(() =>
-          packPlanned(
-            workspace.root,
-            COMMIT,
-            [
-              {
-                folder: 'remote-extensionpack',
-                name: 'vscode-remote-extensionpack',
-                version: '0.3.2026120306',
-              },
-            ],
-            releasePacker,
-          ),
-        ),
-        [
-          'remote-extensionpack: the manifest\'s Microsoft.VisualStudio.Code.PreRelease is missing, not "true"',
-          "remote-extensionpack: the manifest's version is 0.1.0, not 0.3.2026120306",
-        ].join('\n'),
-      );
     });
   });
 
