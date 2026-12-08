@@ -358,7 +358,7 @@ export async function firstCheckEnd(
   if (seen.outcome === 'passed') {
     return 'passed';
   }
-  if (seen.outcome === 'engineError' && dependencies.remote?.hasRemote()) {
+  if (seen.outcome === 'engineError' && false && dependencies.remote?.hasRemote()) {
     const remoteEnd = await remoteEngineErrorShown({
       ports: dependencies.remote,
       translate: dependencies.translate,
