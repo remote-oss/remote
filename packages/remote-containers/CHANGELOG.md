@@ -1,10 +1,11 @@
 # Changelog
 
-## 0.1.3
+## 0.1.4
 
 - **Cloning a repository that asks for a credential or a host-key answer works.** The program that shows the question
   was missing from the package.
 - **The installed `devcontainer` command works.** The program it runs was missing from the package.
+- **Hardened how downloaded server files are stored and reused.**
 
 ## 0.1.2
 
