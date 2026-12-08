@@ -1,5 +1,5 @@
 /**
- * @fileoverview Inspect, for a container row of the Dev Containers view, a volume row of the Dev Volumes view and the Image row of the Details view: it
+ * @fileoverview Inspect, for a container row of the Dev Containers view, a volume row of the Dev Volumes view and the Image row of the Details view, which it asks about by the id of the image the container runs, not by the image name the row shows (the tag may have been removed since): it
  * runs Docker's inspect on the view's own engine and opens the first object of the reply as an untitled JSON document,
  * indented with tabs. Every call opens a new document, and a call without such a row does nothing at all.
  */
@@ -41,8 +41,10 @@ function inspectArgumentsOf(argument: unknown): string[] | undefined {
   const imageRow = recordOf(argument);
   return imageRow?.viewItem === 'image' &&
     typeof imageRow.description === 'string' &&
-    imageRow.description !== ''
-    ? ['image', 'inspect', imageRow.description]
+    imageRow.description !== '' &&
+    typeof imageRow.imageId === 'string' &&
+    imageRow.imageId !== ''
+    ? ['image', 'inspect', imageRow.imageId]
     : undefined;
 }
 
