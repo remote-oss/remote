@@ -22,6 +22,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {resolveCliPathFromVSCodeExecutablePath} from '@vscode/test-electron';
 import {
   acceptanceConfiguration,
   type AttemptResult,
@@ -311,6 +312,21 @@ class FakeHarness implements HarnessDependencies {
     return Promise.resolve('\nHost winhost\n  HostName 127.0.0.1\n');
   };
 
+  readonly macHostBlock = (
+    environment: unknown,
+    platform: unknown,
+    knownHosts: string,
+  ): Promise<string> => {
+    this.calls.push(
+      `mac host block ${path.basename(path.dirname(knownHosts))}`,
+    );
+    return Promise.resolve('\nHost mac-self\n  HostName localhost\n');
+  };
+
+  readonly macHostLogin = (configFile: string): void => {
+    this.calls.push(`mac host login ${path.basename(configFile)}`);
+  };
+
   readonly pinnedSshClient = (): string => {
     this.calls.push('pinned ssh client built');
     return '/cache/remote-oss/openssh-10.6p2-9ae44872090c/bin/ssh';
@@ -338,6 +354,9 @@ class FakeHarness implements HarnessDependencies {
   /** Whether each start of the download host was asked for a stand-in CLI archive. */
   readonly standInAsked: boolean[] = [];
 
+  /** Whether each start of the download host was asked for the macOS server. */
+  readonly macHostAsked: boolean[] = [];
+
   readonly startDownloads = (
     ...asked: [
       root?: string,
@@ -345,11 +364,13 @@ class FakeHarness implements HarnessDependencies {
       earlier?: boolean,
       cli?: boolean,
       standIn?: boolean,
+      macHost?: boolean,
     ]
   ): Promise<RunDownloads> => {
     this.earlierAsked.push(asked[2] ?? false);
     this.cliAsked.push(asked[3] ?? false);
     this.standInAsked.push(asked[4] ?? false);
+    this.macHostAsked.push(asked[5] ?? false);
     this.calls.push('downloads started');
     return Promise.resolve({
       variables: {
@@ -598,6 +619,7 @@ const LAUNCH_ORDER = [
   'ssh-locks',
   'ssh-downloaders',
   'ssh-containers',
+  'ssh-containers-engine',
   'no-proposals',
   'ssh-standdown',
   'wsl-linux',
@@ -625,17 +647,24 @@ const LAUNCH_ORDER = [
     'containers-trust',
     'containers-nodocker',
     'containers-volume',
+    'containers-first-clone',
     'containers-volume-trust',
     'containers-config',
   ],
   'containers-explorer',
-  ...['containers-ports', 'containers-features', 'containers-shutdown'],
+  ...[
+    'containers-ports',
+    'containers-ports-ctx',
+    'containers-features',
+    'containers-shutdown',
+  ],
   ...['containers-index-broken', 'containers-index-down'],
   ...['containers-killed-23', 'containers-killed-35', 'containers-killed-43'],
   'containers-context',
   'containers-env-host',
   'containers-env-ctx',
   'containers-env-socket',
+  'containers-git',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -1753,6 +1782,7 @@ describe('acceptance', () => {
             client: 'vscodium',
           },
           containersOnly('ssh-containers'),
+          containersOnly('ssh-containers-engine'),
           {
             folder: path.join('/run', 'extensions-ssh-standdown'),
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
@@ -1791,6 +1821,7 @@ describe('acceptance', () => {
             'containers-trust',
             'containers-nodocker',
             'containers-volume',
+            'containers-first-clone',
             'containers-volume-trust',
             'containers-config',
           ].map(containersOnly),
@@ -1806,6 +1837,15 @@ describe('acceptance', () => {
           },
           {
             folder: path.join('/run', 'extensions-containers-ports'),
+            files: [
+              '/dist/remote-ssh.vsix',
+              '/run/window-agent.vsix',
+              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            ],
+            client: 'vscodium',
+          },
+          {
+            folder: path.join('/run', 'extensions-containers-ports-ctx'),
             files: [
               '/dist/remote-ssh.vsix',
               '/run/window-agent.vsix',
@@ -1887,6 +1927,7 @@ describe('acceptance', () => {
             'containers-env-host',
             'containers-env-ctx',
             'containers-env-socket',
+            'containers-git',
             'containers-ssh-engine',
             'containers-ssh-env-host',
             'containers-ssh-noclient',
@@ -2026,6 +2067,30 @@ describe('acceptance', () => {
       );
     });
 
+    it('#4112: a run with mac-host asks for the mac-self block once, for its ssh_config, a login through that file and the macOS server from the download host; a run without asks for none of them', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['local']);
+      const without = [
+        harness.calls.filter(call => call.startsWith('mac host ')),
+        [...harness.macHostAsked],
+      ];
+      await runAcceptance(workspace.root, harness, 'vscodium', ['mac-host']);
+      deepStrictEqual(
+        [
+          without,
+          harness.calls.filter(call => call.startsWith('mac host ')),
+          harness.macHostAsked.slice(1),
+        ],
+        [
+          [[], [false]],
+          [
+            `mac host block ${path.basename(harness.runFolder)}`,
+            'mac host login ssh_config',
+          ],
+          [true],
+        ],
+      );
+    });
+
     it('#2600: a run whose chosen launches ask for no pinned OpenSSH client builds none and passes no HARNESS_SSH_CLIENT', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['ssh-core']);
       deepStrictEqual(
@@ -2142,6 +2207,9 @@ describe('acceptance', () => {
 
     it('tooling-51: a run given the genuine label makes it, with VS Code downloaded once and its folder installed with VS Code’s CLI', async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', ['genuine']);
+      // The CLI's form is the resolver's on the platform: on Windows the resolved path names the current drive with
+      // it, which no fixed text can, so the row reads the form from the resolver itself.
+      const vscodeCli = resolveCliPathFromVSCodeExecutablePath('/vscode/code');
       deepStrictEqual(
         [
           harness.launched,
@@ -2149,7 +2217,7 @@ describe('acceptance', () => {
             .length,
           harness.calls.filter(
             call =>
-              call.startsWith('/vscode/bin/code ') &&
+              call.startsWith(`${vscodeCli} `) &&
               call.includes(
                 `--extensions-dir=${path.join(harness.runFolder, 'extensions-genuine')}`,
               ),
@@ -2739,6 +2807,8 @@ describe('acceptance', () => {
         prepareWslDistros: unreachable,
         pinnedSshClient: unreachable,
         windowsHostBlock: unreachable,
+        macHostBlock: unreachable,
+        macHostLogin: unreachable,
         prepareTemplates: unreachable,
       };
     }
@@ -4594,6 +4664,42 @@ describe('acceptance', () => {
           {...LAUNCH, environment: {EXTRA: '1'}},
         ).env.EXTRA,
         '1',
+      );
+    });
+
+    it('#4217: a launch that drops a variable gives its editor none of it, and a launch that drops none keeps the run’s', () => {
+      const environment = {
+        ...CONFIGURATION_ENVIRONMENT,
+        DOCKER_HOST: 'tcp://127.0.0.1:2375',
+      };
+      const dropped = vscodiumConfiguration(
+        workspace.root,
+        environment,
+        EXECUTABLE,
+        {...LAUNCH, withoutVariables: ['DOCKER_HOST']},
+      ).env;
+      const kept = vscodiumConfiguration(
+        workspace.root,
+        environment,
+        EXECUTABLE,
+        LAUNCH,
+      ).env;
+      deepStrictEqual(
+        ['DOCKER_HOST' in dropped, dropped.DOCKER_HOST, kept.DOCKER_HOST],
+        [true, undefined, 'tcp://127.0.0.1:2375'],
+      );
+    });
+
+    it('#4217: a launch that drops a variable drops the spelling of its name the run carries, as Windows writes names', () => {
+      const dropped = vscodiumConfiguration(
+        workspace.root,
+        {...CONFIGURATION_ENVIRONMENT, Docker_Host: 'tcp://127.0.0.1:2375'},
+        EXECUTABLE,
+        {...LAUNCH, withoutVariables: ['DOCKER_HOST']},
+      ).env;
+      deepStrictEqual(
+        [dropped.Docker_Host, dropped.DOCKER_HOST],
+        [undefined, undefined],
       );
     });
 

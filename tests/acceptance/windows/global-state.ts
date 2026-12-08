@@ -38,6 +38,11 @@ export function extensionState(): Promise<Record<string, unknown>> {
   );
 }
 
+/** The names of the keys of the profile's global state that start with `prefix`, sorted. */
+export function stateKeyNames(prefix: string): string[] {
+  return [...globalState().keys()].filter(key => key.startsWith(prefix)).sort();
+}
+
 /**
  * The authorities of the runtime label formatters core keeps in the profile's cache, newest first: the ones a window
  * registered once its host reported, which core registers again at the start of every later window.

@@ -240,6 +240,10 @@ describeHostScriptRuns(
       scriptFailures: ['channelClosed', 'timeout'],
       copyFailures: [],
       reachesClientFiles: false,
+      missingFolder: {
+        kind: 'notApplicable',
+        reason: 'a scripted transport: its host has no real file system',
+      },
       stage: async (scenario: ContractScenario): Promise<StagedChannel> => {
         const folder = mkdtempSync(path.join(tmpdir(), 'shared-channel-'));
         folders.push(folder);

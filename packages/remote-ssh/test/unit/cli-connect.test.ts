@@ -13,7 +13,7 @@ import {
   type Connection,
   type TransportEvent,
 } from '../../src/pipeline/connect.ts';
-import type {ConnectSteps} from '../../src/pipeline/steps.ts';
+import type {ConnectSteps, DelegatedArchive} from '../../src/pipeline/steps.ts';
 import {
   anyToken,
   type Bridged,
@@ -28,6 +28,7 @@ import {
   LINKED,
   requiringToken,
   setup,
+  steps,
   tunnelOf,
 } from './pipeline.fixture.ts';
 
@@ -215,6 +216,54 @@ describe("the connect's CLI path: the window resolves", () => {
     );
   });
 
+  /** The server archive the plan resolved, which the CLI may ask the window to download. */
+  const ARCHIVE: DelegatedArchive = {
+    address: 'https://update.example.invalid/server-linux-x64',
+    relay: () => Promise.resolve({kind: 'relayed'}),
+  };
+
+  it("F-2403 AC-25: the first serve may delegate the plan's archive to the window", async () => {
+    const {bridged} = await connectOverCli(undefined, () => ({
+      delegatedArchive: () => ARCHIVE,
+    }));
+    deepStrictEqual(bridged.archive, ARCHIVE);
+  });
+
+  it('F-2403 AC-25: the relay is told to stop once the first serve ended, and not before', async () => {
+    const signals: AbortSignal[] = [];
+    const before: boolean[] = [];
+    await connectOverCli(undefined, recording => ({
+      delegatedArchive: (input, cancellation) => {
+        signals.push(cancellation);
+        return ARCHIVE;
+      },
+      openBridge: (...given) => {
+        before.push(...signals.map(signal => signal.aborted));
+        return steps(recording).openBridge(...given);
+      },
+    }));
+    deepStrictEqual(
+      [before, signals.map(signal => signal.aborted)],
+      [[false], [true]],
+    );
+  });
+
+  it('F-2403 AC-25: a reconnection delegates no archive', async () => {
+    const {recording, options} = setup();
+    const bridged: Bridged = {controlEndings: 0};
+    await connect(
+      {...CLI_INPUT, attempt: 2, isReconnection: true},
+      cliSteps(recording, bridged, undefined, () => ({
+        delegatedArchive: () => ARCHIVE,
+      })),
+      options,
+    );
+    deepStrictEqual(
+      [recording.calls.includes('openBridge'), bridged.archive],
+      [true, undefined],
+    );
+  });
+
   it('contracts S10: no log line holds either token', async () => {
     const {messages, bridged} = await resolved();
     const secrets = [CONTROL_TOKEN, bridged.serveParams?.connectionToken ?? ''];
@@ -239,10 +288,10 @@ describe("the connect's CLI path: the window resolves", () => {
     deepStrictEqual(connection.connected.trusted, false);
   });
 
-  it('F-2408 BR-6, BR-9 (card #2844): a connect over the CLI holds the client lock until its first serve has installed the server', async () => {
+  it('F-2408 BR-6, BR-9 (card #2844, #4031): a connect over the CLI holds the client lock from after the connection opens until its first serve has installed the server', async () => {
     const {recording} = await connectOverCli();
     deepStrictEqual(recording.clientLock, [
-      'held after locateClient',
+      'held after openConnection',
       'released after firstServe',
     ]);
   });
@@ -774,7 +823,7 @@ function firstServing(
 function placingTheCli(): ReturnType<Changes> {
   return {
     installCli: (input, lease, host, plan, onPhase) => {
-      onPhase({kind: 'downloading'});
+      onPhase({kind: 'progress', step: 'download', percent: 0});
       onPhase({kind: 'installing'});
       return Promise.resolve({
         kind: 'placed',
@@ -848,7 +897,7 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
     deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
   });
 
-  it('F-3902 AC-25: a first serve whose download stalled fails the connect on the download, with the S043 reason and the stall in the log', async () => {
+  it('card #4082: a first serve whose download stalled fails the connect on the download, with the S043 reason and the stall in the log', async () => {
     const {result, messages} = await connectOverCli(
       MISSING,
       firstServing([], {kind: 'downloadStalled'}),
@@ -954,8 +1003,9 @@ async function joining(
   changes: Changes = () => ({}),
 ) {
   return connectOverCli(script, recording => ({
-    openConnection: () =>
-      Promise.resolve({
+    openConnection: () => {
+      recording.calls.push('openConnection');
+      return Promise.resolve({
         kind: 'done',
         value: {
           ...leaseOf(recording),
@@ -968,7 +1018,8 @@ async function joining(
             sharedCli: shared,
           },
         },
-      }),
+      });
+    },
     ...changes(recording),
   }));
 }
@@ -989,6 +1040,22 @@ describe("the connect's CLI path: a later window takes up the connection's progr
         bridged.serveParams?.connectionToken,
       ],
       ['connected', false, [], 'shared-server-token'],
+    );
+  });
+
+  it('ruling-3305-shared-cli-cas (#4031): a window takes up the connection’s program inside the client lock: the lock is held after the connection opens, before the take-up reaches the program, and given back after its first serve', async () => {
+    const {recording} = await joining(SHARED_CLI);
+    /** Where `call` first comes among the connect's calls. */
+    function position(call: string): number {
+      return recording.calls.indexOf(call);
+    }
+    deepStrictEqual(
+      [
+        recording.clientLock,
+        position('openConnection') < position('connectControl') &&
+          position('connectControl') < position('firstServe'),
+      ],
+      [['held after openConnection', 'released after firstServe'], true],
     );
   });
 

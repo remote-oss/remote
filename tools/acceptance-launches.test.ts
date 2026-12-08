@@ -22,6 +22,7 @@ import {
   hostCases,
   hostSetupOf,
   holderListeningCommand,
+  hostDockerConfig,
   portFreeCommand,
   type Launch,
   launchLabelled,
@@ -164,6 +165,8 @@ function labelsFromExplorer(): string[] {
     'wsl-linux-web',
     'wsl',
     'windows-host',
+    'ssh-win-bundled',
+    'mac-host',
     'containers-wsl',
     'containers-desktop',
     'wsl-linux-standdown',
@@ -209,10 +212,12 @@ const CONTAINERS_LAUNCHES = [
   'containers-trust',
   'containers-nodocker',
   'containers-volume',
+  'containers-first-clone',
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
   'containers-ports',
+  'containers-ports-ctx',
   'containers-features',
   'containers-shutdown',
   'containers-index-broken',
@@ -225,6 +230,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-host',
   'containers-env-ctx',
   'containers-env-socket',
+  'containers-git',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -293,6 +299,34 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#4300: on a Windows client every launch silences the warning about the bundled ssh unless its own settings name it; on macOS and Linux none sets it unless its own settings do', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const first = launches[0];
+    if (first === undefined) {
+      throw new Error('the table has no launch');
+    }
+    const key = 'remote.SSH.suppressWindowsSshWarning';
+    const own: Launch = {...first, settings: {[key]: false}};
+    deepStrictEqual(
+      [
+        launches.filter(
+          launch =>
+            settingsOfLaunch(launch, 'win32')[key] !== true &&
+            launch.settings?.[key] === undefined,
+        ).length,
+        settingsOfLaunch(own, 'win32')[key],
+        launches.filter(launch =>
+          ['darwin', 'linux'].some(
+            platform =>
+              settingsOfLaunch(launch, platform as NodeJS.Platform)[key] !==
+                undefined && launch.settings?.[key] === undefined,
+          ),
+        ).length,
+      ],
+      [0, false, 0],
+    );
+  });
+
   it('#3545: a launch that puts folders of its own first on its PATH keeps them first, the recording browser after them and before the run’s search path', () => {
     const search = '/usr/bin';
     const folder = browserFolderOf('/run');
@@ -322,7 +356,7 @@ describe('the launches of the VSCodium run', () => {
     deepStrictEqual(
       [
         launches.length > 5,
-        launches.some(launch => launch.label === 'containers-ports'),
+        launches.some(launch => launch.label === 'containers-desktop'),
         broken,
       ],
       [true, true, []],
@@ -474,12 +508,26 @@ describe('the launches of the VSCodium run', () => {
         'ssh-locks',
         'ssh-downloaders',
         'ssh-containers',
+        'ssh-containers-engine',
         'no-proposals',
         'ssh-standdown',
         'cli-path',
         'cli-licence',
         ...labelsFromExplorer(),
       ],
+    );
+  });
+
+  it('#4327: the ssh-containers-engine launch gives the editor the run’s ssh-only folder as its whole PATH, an empty DOCKER_HOST, and tells it it was started from a command line so that it does not put the login shell’s PATH back', () => {
+    deepStrictEqual(
+      launches.find(launch => launch.label === 'ssh-containers-engine')
+        ?.environment,
+      {
+        PATH: '<run>/ssh-only-bin',
+        HARNESS_RUN_PATH: '<path>',
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+      },
     );
   });
 
@@ -596,6 +644,12 @@ describe('the launches of the VSCodium run', () => {
         ['ssh-locks', undefined, true, undefined],
         ['ssh-downloaders', undefined, true, undefined],
         ['ssh-containers', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'ssh-containers-engine',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
         ['cli-licence', undefined, true, undefined],
@@ -603,6 +657,8 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
+        ['ssh-win-bundled', undefined, true, undefined],
+        ['mac-host', undefined, true, undefined],
         ['containers-wsl', ['remote-oss.remote-containers'], true, undefined],
         [
           'containers-desktop',
@@ -674,6 +730,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-first-clone',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-volume-trust',
           ['remote-oss.remote-containers'],
           true,
@@ -693,6 +755,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-ports',
+          ['remote-oss.remote-containers'],
+          true,
+          ['ms-vscode-remote.remote-containers'],
+        ],
+        [
+          'containers-ports-ctx',
           ['remote-oss.remote-containers'],
           true,
           ['ms-vscode-remote.remote-containers'],
@@ -769,6 +837,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['containers-git', ['remote-oss.remote-containers'], true, undefined],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -887,6 +956,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-first-clone',
+          'containers-volume',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
           'containers-volume-trust',
           'containers-volume',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
@@ -910,6 +986,13 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-ports',
           'containers-ports',
+          shared,
+          ['ms-vscode-remote.remote-containers'],
+          undefined,
+        ],
+        [
+          'containers-ports-ctx',
+          'containers-ports-ctx',
           shared,
           ['ms-vscode-remote.remote-containers'],
           undefined,
@@ -998,6 +1081,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
+        ['containers-git', 'containers-git', shared, undefined, undefined],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1084,6 +1168,7 @@ describe('the launches of the VSCodium run', () => {
       launches.filter(needsDevContainerImage).map(launch => launch.label),
       [
         'ssh-containers',
+        'ssh-containers-engine',
         'containers-wsl',
         'containers-desktop',
         ...CONTAINERS_LAUNCHES,
@@ -1315,6 +1400,8 @@ describe('the launches of the VSCodium run', () => {
         'cli-licence',
         'wsl',
         'windows-host',
+        'ssh-win-bundled',
+        'mac-host',
         'containers-wsl',
         'containers-desktop',
         'containers-podman',
@@ -1467,6 +1554,15 @@ describe('the launches of the VSCodium run', () => {
     } finally {
       workspace.remove();
     }
+  });
+
+  it('#4217: only containers-ports-ctx drops a variable of the run’s environment from its editor, and it is DOCKER_HOST', () => {
+    deepStrictEqual(
+      launchesOf(REPOSITORY_ROOT)
+        .filter(launch => launch.withoutVariables !== undefined)
+        .map(launch => [launch.label, launch.withoutVariables]),
+      [['containers-ports-ctx', ['DOCKER_HOST']]],
+    );
   });
 
   it('tooling-96: the two parts of the containers launch list disjoint files that together are exactly the containers suite’s test files, each part’s alphabetical', () => {
@@ -1681,6 +1777,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-locks',
         'ssh-downloaders',
         'ssh-containers',
+        'ssh-containers-engine',
         'ssh-standdown',
         'cli-path',
         'cli-licence',
@@ -2435,6 +2532,31 @@ describe('the run tokens (card coverage-11)', () => {
     );
   });
 
+  it('#4300: <path-without-git> is the run’s PATH without the entries under Git for Windows’ folder on Windows, and the PATH as it is elsewhere', () => {
+    const search = 'C:\\Windows\\System32;C:\\Program Files\\Git\\cmd';
+    deepStrictEqual(
+      [
+        withRunTokens(
+          '<path-without-git>',
+          '/run',
+          search,
+          'win32',
+          undefined,
+          'C:\\Program Files',
+        ),
+        withRunTokens(
+          '<path-without-git>',
+          '/run',
+          search,
+          'linux',
+          NO_DOCKER,
+          'C:\\Program Files',
+        ),
+      ],
+      ['C:\\Windows\\System32', search],
+    );
+  });
+
   it('#3611: <path-without-docker> is the run’s PATH without the folder that holds docker, and <docker-folder> that folder, per platform', () => {
     const linux = {
       exists: (file: string) => file === '/usr/bin/docker',
@@ -2732,7 +2854,22 @@ describe('the platform cases (card coverage-12)', () => {
     );
   });
 
-  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers, containers-ports and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also the run’s PATH with no docker (and the docker folder named for the rows) and the editor told it was started from a command line, so that it keeps that PATH, containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, containers-ssh-noclient a PATH of docker alone, and containers-k8s (#3773) its cluster’s KUBECONFIG and the pinned kubectl first on its PATH, and no other containers launch sets an environment', () => {
+  it('#4510: the two containers-ports launches name no PATH of their own, so the run’s browser folder, which holds the recording browser of every platform, is the first the editor finds, and the rows read its one record', () => {
+    deepStrictEqual(
+      launches
+        .filter(launch => launch.label.startsWith('containers-ports'))
+        .map(launch => [
+          launch.label,
+          launch.kind === 'plain' ? launch.environment : 'not plain',
+        ]),
+      [
+        ['containers-ports', undefined],
+        ['containers-ports-ctx', undefined],
+      ],
+    );
+  });
+
+  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also the run’s PATH with no docker (and the docker folder named for the rows) and the editor told it was started from a command line, so that it keeps that PATH, containers-volume the download host’s stand-in for GitHub’s API (#1975), containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, containers-ssh-noclient a PATH of docker alone, and containers-k8s (#3773) its cluster’s KUBECONFIG and the pinned kubectl first on its PATH, and no other containers launch sets an environment', () => {
     deepStrictEqual(
       launches
         .filter(launch => launch.label.startsWith('containers'))
@@ -2759,6 +2896,10 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         [
+          'containers-volume',
+          {REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github'},
+        ],
+        [
           'containers-config',
           {
             C112_SET: 'from-host',
@@ -2766,7 +2907,6 @@ describe('the platform cases (card coverage-12)', () => {
             REMOTE_OSS_ACCEPTANCE_RELAY_ECHO: '1',
           },
         ],
-        ['containers-ports', {PATH: '<run>/xdg-bin:<path>'}],
         [
           'containers-features',
           {
@@ -2811,6 +2951,14 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         ['containers-env-socket', {DOCKER_HOST: 'unix:///var/run/docker.sock'}],
         [
+          'containers-git',
+          {
+            HOME: '<run>/git-home',
+            XDG_CONFIG_HOME: '<run>/git-home/.config',
+            DOCKER_CONFIG: hostDockerConfig(),
+          },
+        ],
+        [
           'containers-ssh-engine',
           {
             DOCKER_CONFIG: '<run>/docker-config',
@@ -2830,6 +2978,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             DOCKER_CONFIG: '<run>/docker-config',
             PATH: '<run>/docker-only-bin',
+            HARNESS_RUN_PATH: '<path>',
           },
         ],
         [
@@ -2882,10 +3031,12 @@ describe('the platform cases (card coverage-12)', () => {
         .map(launch => launch.label),
       [
         'ssh-containers',
+        'ssh-containers-engine',
         'containers-a',
         'containers-b',
         'containers-trust',
         'containers-ports',
+        'containers-ports-ctx',
         'containers-features',
         'containers-view',
       ],
@@ -2899,6 +3050,7 @@ describe('the platform cases (card coverage-12)', () => {
         .map(launch => launch.label),
       [
         'ssh-containers',
+        'ssh-containers-engine',
         'containers-a',
         'containers-b',
         'containers-trust',

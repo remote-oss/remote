@@ -17,6 +17,7 @@ const WORKSPACE_FOLDER_TEMPLATES = {
   S407: "Workspace contains an absolute folder path '{0}'.",
   S408: "Workspace contains folder '{0}' not on the local file system.",
   S409: 'Workspace does not define any folders',
+  S415: 'You need to first save your workspace in a folder containing all its workspace folders.',
 } as const;
 
 /** What reading the workspace file gave: its text, or why it could not be read. */
@@ -127,4 +128,18 @@ export async function workspaceFoldersAccepted(
     : ports.confirmModal(
         filled(ports.translate, WORKSPACE_FOLDER_TEMPLATES.S363, [problem]),
       );
+}
+
+/** What telling the user to save an unsaved workspace needs. */
+export interface UntitledRefusalPorts {
+  /** A modal information dialog with the detail `text` and one OK button. */
+  informModal(text: string): PromiseLike<unknown>;
+  translate: Translate;
+}
+
+/** Tells the user that an unsaved multi-root workspace has to be saved in a folder holding all its folders first. */
+export async function untitledWorkspaceRefusal(
+  ports: UntitledRefusalPorts,
+): Promise<void> {
+  await ports.informModal(ports.translate(WORKSPACE_FOLDER_TEMPLATES.S415));
 }

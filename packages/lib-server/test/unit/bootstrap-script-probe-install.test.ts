@@ -3,7 +3,7 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
@@ -32,9 +32,11 @@ import {
   installFolder,
   parametersFor,
   runScript,
+  type RunOptions,
   single,
   type Stub,
 } from './fake-host.ts';
+import {downloadPercents, unpackPercents} from './progress-rows.ts';
 import {
   holdLinkLock,
   installHostHooks,
@@ -52,12 +54,75 @@ function downloadersCalled(host: FakeHost): string[] {
     .map(call => call.split(' ')[0] ?? '');
 }
 
-/** The unpack percents a run printed, in order. */
-function unpackPercents(lines: readonly string[]): number[] {
-  return lines.flatMap(line => {
-    const match = /^remote-oss-server-progress unpack (\d+)$/.exec(line);
-    return match?.[1] === undefined ? [] : [Number(match[1])];
-  });
+/** The `.response` files the fetch left in the install folder. */
+function leftoverResponses(host: FakeHost): string[] {
+  return readdirSync(installFolder(host)).filter(file =>
+    file.endsWith('.response'),
+  );
+}
+
+/** A fresh TMPDIR under the host's call-file folder, made and returned for a row's response files. */
+function fetchTmpFolder(host: FakeHost): string {
+  const tmpFolder = path.join(path.dirname(host.callsFile), 'fetch-tmp');
+  mkdirSync(tmpFolder);
+  return tmpFolder;
+}
+
+/**
+ * The run of a fetch the host answers with a 404 while its response is watched: the status and the download-status
+ * fact, with the watched response under `tmpDir` and, given, a run timeout for a row that proves a fetch cannot
+ * block.
+ */
+function fetch404Facts(
+  host: FakeHost,
+  tmpDir: string,
+  timeoutMs?: number,
+): unknown {
+  const options: RunOptions = {
+    environment: {
+      TMPDIR: tmpDir,
+      STUB_OBSERVE_RESPONSE: 'yes',
+      STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found',
+    },
+  };
+  if (timeoutMs !== undefined) {
+    options.timeoutMs = timeoutMs;
+  }
+  return statusAndFacts(
+    host,
+    single('install'),
+    parametersFor(),
+    ['server.downloadStatus'],
+    options,
+  );
+}
+
+/** The calls that stand for the response files a watched fetch wrote: the install folder's count and TMPDIR's. */
+function responseWatchCalls(host: FakeHost): string[] {
+  return callsOf(host).filter(
+    call =>
+      call.startsWith('install-folder-responses=') ||
+      call.startsWith('tmp-responses='),
+  );
+}
+
+/** The calls that stand for the response files a fetch wrote beside the archive. */
+function installFolderResponseCalls(host: FakeHost): string[] {
+  return callsOf(host).filter(call =>
+    call.startsWith('install-folder-responses='),
+  );
+}
+
+/** The names of the response files a watched fetch wrote under TMPDIR, in call order. */
+function tmpResponseNames(host: FakeHost): string[] {
+  return callsOf(host)
+    .filter(call => call.startsWith('tmp-response='))
+    .map(call => path.basename(call.slice('tmp-response='.length)));
+}
+
+/** Whether a path is still a FIFO, by its mode bits, which every host reads the same. */
+function isFifo(file: string): boolean {
+  return (statSync(file).mode & 0o170000) === 0o010000;
 }
 
 /** The smallest step between consecutive percents, ignoring the closing 100. */
@@ -97,6 +162,17 @@ function stubLink(host: FakeHost, mode: 'real' | 'taken' | 'refused'): void {
     ].join('\n'),
   );
   chmodSync(link, 0o755);
+}
+
+/**
+ * Replaces the host's `mktemp` with a stand-in that prints the given path instead of making a fresh file, so the
+ * fetch's response file becomes the item the row plants there and the guard's refusal of it is what the row tests.
+ */
+function stubMktemp(host: FakeHost, answer: string): void {
+  const mktemp = path.join(host.tools, 'mktemp');
+  unlinkSync(mktemp);
+  writeFileSync(mktemp, ['#!/bin/sh', `printf '%s\\n' '${answer}'`].join('\n'));
+  chmodSync(mktemp, 0o755);
 }
 
 describe('the POSIX bootstrap script', () => {
@@ -324,7 +400,7 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
         ['.server-data', 'bin', 'abc1230000000000000000000000000000000000'],
       ],
     ] as const) {
-      it(`F-2407 AC-7 (ruling-1277-tilde): the install root ${root} stands for the host's home folder`, () => {
+      it(`F-2407 AC-24 (ruling-1277-tilde): the install root ${root} stands for the host's home folder`, () => {
         deepStrictEqual(
           statusAndFacts(
             host,
@@ -340,7 +416,7 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       });
     }
 
-    it('F-2407 AC-7 (ruling-1277-tilde): a ~ that is not the start of the install root stays as written', () => {
+    it('F-2407 AC-24 (ruling-1277-tilde): a ~ that is not the start of the install root stays as written', () => {
       deepStrictEqual(
         statusAndFacts(
           host,
@@ -526,6 +602,283 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
               block.cliFacts,
             ]).includes('SECRET123'),
         false,
+      );
+    });
+
+    it("#4012: the install step's own fetch reports no download progress", () => {
+      const lines = runScript(host, single('install'), parametersFor(), {
+        environment: {
+          STUB_CONTENT_LENGTH: String(statSync(host.archive).size),
+          STUB_FETCH_STEPS: '4',
+        },
+      });
+      deepStrictEqual(
+        [
+          downloadPercents(lines),
+          unpackPercents(lines).length > 0,
+          leftoverResponses(host),
+        ],
+        [[], true, []],
+      );
+    });
+
+    it('#4012: while the fetch runs, its response file is in TMPDIR and not in the install folder', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const environment = {TMPDIR: tmpFolder, STUB_OBSERVE_RESPONSE: 'yes'};
+      deepStrictEqual(
+        [
+          statusOf(host, single('install'), parametersFor(), {environment}),
+          responseWatchCalls(host),
+          readdirSync(tmpFolder),
+          leftoverResponses(host),
+        ],
+        ['Ok', ['install-folder-responses=0', 'tmp-responses=1'], [], []],
+      );
+    });
+
+    it('#4012: while the fetch runs, its response file is a mode-0600 regular file under a fresh six-character name in TMPDIR, and it is gone afterwards', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      runScript(host, single('install'), parametersFor(), {
+        environment: {TMPDIR: tmpFolder, STUB_OBSERVE_RESPONSE: 'yes'},
+      });
+      const names = tmpResponseNames(host);
+      deepStrictEqual(
+        [
+          names.length,
+          names.length === 1 &&
+            /^remote-oss-fetch-response\.[A-Za-z0-9]{6}$/.test(names[0] ?? ''),
+          readdirSync(tmpFolder),
+          leftoverResponses(host),
+        ],
+        [1, true, [], []],
+      );
+    });
+
+    it('#4012: when TMPDIR is unusable, the response file falls back beside the archive and the 404 fact still comes', () => {
+      useHost(['wget']);
+      deepStrictEqual(
+        [
+          fetch404Facts(
+            host,
+            path.join(path.dirname(host.callsFile), 'no-such-folder'),
+          ),
+          installFolderResponseCalls(host),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          ['install-folder-responses=1'],
+        ],
+      );
+    });
+
+    it('#4012: with mktemp absent from the path, the response goes beside the archive and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      unlinkSync(path.join(host.tools, 'mktemp'));
+      deepStrictEqual(
+        [
+          fetch404Facts(host, tmpFolder),
+          installFolderResponseCalls(host),
+          readdirSync(tmpFolder),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          ['install-folder-responses=1'],
+          [],
+        ],
+      );
+    });
+
+    it('#4012: a symlink at the old response name is left alone, the response goes to a fresh file in TMPDIR and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const victim = path.join(path.dirname(host.callsFile), 'victim');
+      writeFileSync(victim, 'victim content');
+      const planted = path.join(tmpFolder, 'remote-oss-fetch-response');
+      symlinkSync(victim, planted);
+      deepStrictEqual(
+        [
+          fetch404Facts(host, tmpFolder),
+          readFileSync(victim, 'utf8'),
+          readlinkSync(planted),
+          responseWatchCalls(host),
+          leftoverResponses(host),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          'victim content',
+          victim,
+          ['install-folder-responses=0', 'tmp-responses=1'],
+          [],
+        ],
+      );
+    });
+
+    it('#4012: a foreign file at the old response name is left alone, the response goes to a fresh file in TMPDIR and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const planted = path.join(tmpFolder, 'remote-oss-fetch-response');
+      writeFileSync(planted, 'planted by another user');
+      deepStrictEqual(
+        [
+          fetch404Facts(host, tmpFolder),
+          readFileSync(planted, 'utf8'),
+          existsSync(planted),
+          responseWatchCalls(host),
+          leftoverResponses(host),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          'planted by another user',
+          true,
+          ['install-folder-responses=0', 'tmp-responses=1'],
+          [],
+        ],
+      );
+    });
+
+    it('#4012: a FIFO at the old response name is left alone, the fetch does not block on it and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const planted = path.join(tmpFolder, 'remote-oss-fetch-response');
+      const fifoStatus = spawnSync('mkfifo', [planted]).status;
+      deepStrictEqual(
+        [
+          fifoStatus,
+          fetch404Facts(host, tmpFolder, 30000),
+          isFifo(planted),
+          responseWatchCalls(host),
+          leftoverResponses(host),
+        ],
+        [
+          0,
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          true,
+          ['install-folder-responses=0', 'tmp-responses=1'],
+          [],
+        ],
+      );
+    });
+
+    it("#4012: a reader waiting on a FIFO at the old response name receives none of the fetch's headers", () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const planted = path.join(tmpFolder, 'remote-oss-fetch-response');
+      const captured = path.join(path.dirname(host.callsFile), 'fifo-capture');
+      writeFileSync(captured, '');
+      const fifoStatus = spawnSync('mkfifo', [planted]).status;
+      const reader = spawn(
+        'sh',
+        [
+          '-c',
+          'while :; do cat "$1" >>"$2" 2>/dev/null || sleep 1; done',
+          'sh',
+          planted,
+          captured,
+        ],
+        {detached: true, stdio: 'ignore'},
+      );
+      try {
+        deepStrictEqual(
+          [
+            fifoStatus,
+            fetch404Facts(host, tmpFolder, 30000),
+            readFileSync(captured, 'utf8'),
+            isFifo(planted),
+            responseWatchCalls(host),
+          ],
+          [
+            0,
+            {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+            '',
+            true,
+            ['install-folder-responses=0', 'tmp-responses=1'],
+          ],
+        );
+      } finally {
+        if (reader.pid !== undefined) {
+          process.kill(-reader.pid, 'SIGKILL');
+        }
+      }
+    });
+
+    it("#4012: a stand-in mktemp handing out a planted FIFO's name is refused by the guard, the response goes beside the archive, the FIFO stays unopened and the 404 fact still comes", () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const planted = path.join(tmpFolder, 'planted-fifo');
+      const fifoStatus = spawnSync('mkfifo', [planted]).status;
+      stubMktemp(host, planted);
+      deepStrictEqual(
+        [
+          fifoStatus,
+          fetch404Facts(host, tmpFolder, 30000),
+          isFifo(planted),
+          readdirSync(tmpFolder),
+          installFolderResponseCalls(host),
+          leftoverResponses(host),
+        ],
+        [
+          0,
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          true,
+          ['planted-fifo'],
+          ['install-folder-responses=1'],
+          [],
+        ],
+      );
+    });
+
+    it('#4012: a stand-in mktemp handing out a symlink to /dev/null is refused by the guard, the response goes beside the archive, the device is untouched and the 404 fact still comes', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const planted = path.join(tmpFolder, 'planted-link');
+      symlinkSync('/dev/null', planted);
+      const deviceBefore = statSync('/dev/null');
+      stubMktemp(host, planted);
+      deepStrictEqual(
+        [
+          fetch404Facts(host, tmpFolder),
+          installFolderResponseCalls(host),
+          existsSync(planted),
+          existsSync(planted) ? readlinkSync(planted) : '<gone>',
+          statSync('/dev/null').isCharacterDevice(),
+          statSync('/dev/null').rdev,
+          leftoverResponses(host),
+        ],
+        [
+          {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+          ['install-folder-responses=1'],
+          true,
+          '/dev/null',
+          true,
+          deviceBefore.rdev,
+          [],
+        ],
+      );
+    });
+
+    it('#4012: two fetches in a row make their response files under different fresh names, and neither is left behind', () => {
+      useHost(['wget']);
+      const tmpFolder = fetchTmpFolder(host);
+      const environment = {TMPDIR: tmpFolder, STUB_OBSERVE_RESPONSE: 'yes'};
+      runScript(host, single('install'), parametersFor(), {
+        environment: {...environment, STUB_FETCH_FAILS: 'yes'},
+      });
+      runScript(host, single('install'), parametersFor(), {environment});
+      const names = tmpResponseNames(host);
+      deepStrictEqual(
+        [
+          names.length,
+          names.every(name =>
+            /^remote-oss-fetch-response\.[A-Za-z0-9]{6}$/.test(name),
+          ),
+          names[0] !== names[1],
+          readdirSync(tmpFolder),
+          leftoverResponses(host),
+        ],
+        [2, true, true, [], []],
       );
     });
 
