@@ -10,7 +10,11 @@ import type {DevContainerFolder, SerializedUri} from '../authority/payload.ts';
 import type {FailedContainer} from '../connect/failures.ts';
 import type {Translate} from './engine-dialogs.ts';
 import {chosenButton, type ErrorButton, pickedItem} from './choose.ts';
-import {failureDialogOf, quickPickOf} from './failure-dialog.ts';
+import {
+  failureDialogOf,
+  quickPickOf,
+  type WindowKind,
+} from './failure-dialog.ts';
 import {sshEditKey} from '../open/pending-edit.ts';
 import {reasonText} from './failure-strings.ts';
 
@@ -88,7 +92,7 @@ export interface RecoveryPorts {
 }
 
 /**
- * The presenter over `ports`; `target`, `failedContainer` and whether the window is a clone in a volume are read each
+ * The presenter over `ports`; `target`, `failedContainer` and what kind of window it is are read each
  * time something is shown.
  */
 export function recoveryPresenterOf(
@@ -96,7 +100,7 @@ export function recoveryPresenterOf(
   target: () => DevContainerFolder | undefined,
   failedContainer: () => FailedContainer | undefined,
   translate: Translate,
-  volumeWindow: () => boolean,
+  windowKind: () => WindowKind,
   sshOuter: () => string | undefined,
 ): FailurePresenter {
   /** The log file of the attempt whose dialog shows now. */
@@ -157,7 +161,7 @@ export function recoveryPresenterOf(
       failedContainer() !== undefined &&
         (folder === undefined || (await ports.fileExists(folder.configFile))),
       translate,
-      volumeWindow(),
+      windowKind(),
       sshOuter(),
     );
     const item = await pickedItem(ports, pick);
@@ -218,7 +222,7 @@ export function recoveryPresenterOf(
         failed,
         folder,
         translate,
-        volumeWindow(),
+        windowKind(),
         sshOuter(),
       );
       // Escape chooses the close affordance, More Actions..., which the editor gives back as the choice.
