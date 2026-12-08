@@ -139,11 +139,6 @@ function isSettingsRead(script: string): boolean {
   return script.includes('echo marker:present');
 }
 
-/** The read of the settings file with no marker, which the step after the forwards makes. */
-function isUnmarkedRead(script: string): boolean {
-  return script.includes('if false; then :');
-}
-
 function isToolsProbe(script: string): boolean {
   return script.includes('for TOOL in git curl wget ssh make gcc');
 }
@@ -1822,6 +1817,10 @@ describe('the server steps write the machine settings once (card containers-73, 
     script => script.includes('Machine/settings.json.part'),
     [],
   );
+  const RECORD: ScriptAnswer = answer(
+    script => script.includes('.requireLocalPortPending.part'),
+    [],
+  );
   const SETTINGS = {'remote.otherPortsAttributes': {label: 'Other'}};
 
   it('F-1101 BR-23, F-0506 BR-9: the file is read, written and marked after the relay script and before the server starts', async () => {
@@ -1871,89 +1870,68 @@ describe('the server steps write the machine settings once (card containers-73, 
     'remote.portsAttributes': {'3000': {requireLocalPort: true}},
   };
 
-  /** The file as the connect leaves it on a first start of a folder that asks for `requireLocalPort`. */
-  const KEPT = {
-    'remote.portsAttributes': {'3000': {label: 'App', requireLocalPort: true}},
-  };
+  /** A reading of the pending record that ends with `status`. */
+  function recordRead(status: number): ScriptAnswer {
+    return answer(
+      script =>
+        script.includes("base64 < '") &&
+        script.includes('.requireLocalPortPending'),
+      [],
+      status,
+    );
+  }
 
-  /** The reading of the file, with no marker, that finds the file as `KEPT`. */
-  const KEPT_READ: ScriptAnswer = {
-    interpreter: 'posixShell',
-    matches: isUnmarkedRead,
-    lines: [Buffer.from(JSON.stringify(KEPT)).toString('base64')],
-    ending: {kind: 'exit', status: 0},
-  };
-
-  it('F-1101 AC-7: the settings the connect leaves out are written when the restoring step runs, and not before, the marker left as it is', async () => {
-    const channel = channelOf({extra: [answer(isUnmarkedRead, []), WRITE]});
+  it('F-1101 AC-7: a first start writes the pending record with the late settings after the settings file and before the marker, and the file itself has no requireLocalPort', async () => {
+    const channel = channelOf({extra: [WRITE, RECORD]});
     const {result} = await runSteps(channel, {
       machineSettings: SETTINGS,
       lateMachineSettings: LATE,
     });
-    const before = settingsTexts(channel);
-    const marks = scriptsOf(channel).filter(isSettingsMark).length;
-    await (result.kind === 'started'
-      ? result.requireLocalPort?.restore(NEVER)
-      : undefined);
-    const after = settingsTexts(channel);
+    const scripts = scriptsOf(channel);
+    const recordAt = scripts.findIndex(script =>
+      script.includes('.requireLocalPortPending.part'),
+    );
+    const record = channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('.requireLocalPortPending.part') &&
+      call.request.input.kind === 'text'
+        ? [call.request.input.text]
+        : [],
+    );
     deepStrictEqual(
       [
-        before.length,
-        before.some(text => text.includes('requireLocalPort')),
-        after.length,
-        JSON.parse(after.at(-1) ?? 'null'),
-        scriptsOf(channel).filter(isSettingsMark).length - marks,
+        result.kind === 'started'
+          ? result.requireLocalPort !== undefined
+          : false,
+        settingsTexts(channel).some(text => text.includes('requireLocalPort')),
+        scripts.findIndex(isSettingsWrite) < recordAt,
+        recordAt < scripts.findIndex(isSettingsMark),
+        record.map(text => JSON.parse(text) as unknown),
       ],
-      [1, false, 2, LATE, 0],
+      [true, false, true, true, [LATE]],
     );
   });
 
-  it('F-1101 AC-7: on a reconnect, whose marker stops the connect’s write, the clearing step removes requireLocalPort from the file and keeps every other attribute, and the restoring step puts back what the file held, the label included', async () => {
+  it('F-1101 AC-7: a request with no late settings gives no steps around the forwards and no pending record', async () => {
+    const channel = channelOf({extra: [WRITE]});
+    const {result} = await runSteps(channel, {machineSettings: SETTINGS});
+    deepStrictEqual(
+      [
+        result.kind === 'started' ? result.requireLocalPort : 'failed',
+        scriptsOf(channel).some(script =>
+          script.includes('.requireLocalPortPending'),
+        ),
+      ],
+      [undefined, false],
+    );
+  });
+
+  it('F-1101 AC-7: a clearing or restoring step that fails is logged and does not reject', async () => {
     const channel = channelOf({
       extra: [
         answer(isSettingsRead, ['marker:present']),
-        KEPT_READ,
-        WRITE,
-        answer(isUnmarkedRead, []),
-      ],
-    });
-    const {result} = await runSteps(channel, {
-      machineSettings: SETTINGS,
-      lateMachineSettings: LATE,
-    });
-    const steps =
-      result.kind === 'started' ? result.requireLocalPort : undefined;
-    await steps?.clear(NEVER);
-    const cleared = settingsTexts(channel);
-    await steps?.restore(NEVER);
-    deepStrictEqual(
-      [
-        settingsTexts(channel).length - cleared.length,
-        cleared.map(text => JSON.parse(text) as unknown),
-        JSON.parse(settingsTexts(channel).at(-1) ?? 'null'),
-      ],
-      [1, [{'remote.portsAttributes': {'3000': {label: 'App'}}}], KEPT],
-    );
-  });
-
-  it('F-1101 AC-7: a request with no late settings gives no steps around the forwards', async () => {
-    const {result} = await runSteps(channelOf({extra: [WRITE]}), {
-      machineSettings: SETTINGS,
-    });
-    deepStrictEqual(
-      result.kind === 'started' ? result.requireLocalPort : 'failed',
-      undefined,
-    );
-  });
-
-  it('F-1101 AC-7: a clearing or restoring write that fails is logged and does not reject', async () => {
-    const channel = channelOf({
-      extra: [
-        answer(isSettingsRead, ['marker:present']),
-        KEPT_READ,
-        answer(isSettingsWrite, [], 1),
-        answer(isUnmarkedRead, []),
-        answer(isSettingsWrite, [], 1),
+        recordRead(4),
+        recordRead(4),
       ],
     });
     const {result, seen} = await runSteps(channel, {
@@ -1968,8 +1946,8 @@ describe('the server steps write the machine settings once (card containers-73, 
         .map(line => line.message)
         .filter(message => message.startsWith('the port attributes')),
       [
-        'the port attributes were not cleared: settings file not written (exit 1)',
-        'the port attributes were not completed: settings file not written (exit 1)',
+        'the port attributes were not cleared: settings file not read (exit 4)',
+        'the port attributes were not completed: settings file not read (exit 4)',
       ],
     );
   });

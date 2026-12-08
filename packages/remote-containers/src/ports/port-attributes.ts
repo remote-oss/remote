@@ -134,3 +134,14 @@ export function holdsRequireLocalPort(
     JSON.stringify(cleared[OTHER_PORTS_SETTING]) !== JSON.stringify(others)
   );
 }
+
+/** The entries of the two port keys of `file` that `withoutRequireLocalPortIn` changes, as the file holds them. */
+export function requireLocalPortHeldIn(file: unknown): MachineSettings {
+  const cleared = withoutRequireLocalPortIn(file);
+  return Object.fromEntries(
+    Object.keys(cleared).map(key => [
+      key,
+      isRecord(file) ? file[key] : undefined,
+    ]),
+  );
+}

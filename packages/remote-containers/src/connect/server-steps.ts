@@ -55,12 +55,13 @@ import {
   installRelayScript,
   relayScriptPath,
 } from '../exec/relay-script.ts';
-import {isRecord} from '../extensions/extension-list.ts';
-import {withoutRequireLocalPortIn} from '../ports/port-attributes.ts';
+import {
+  clearRequireLocalPort,
+  restoreRequireLocalPort,
+} from '../ports/pending-attributes.ts';
 import {
   type MachineSettings,
   type MachineSettingsWrite,
-  updateMachineSettings,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
 import {writeMcpConfiguration} from '../settings/mcp-configuration.ts';
@@ -861,6 +862,7 @@ export async function runServerSteps(
         dependencies.translate,
       ),
     cancellation,
+    request.lateMachineSettings,
   );
   if (settingsWrite.kind === 'failed') {
     logger.info(
@@ -995,8 +997,6 @@ export async function runServerSteps(
   if (server.reused) {
     logger.info('reusing the running server');
   }
-  /** What the clearing took out of the file, which the restoring puts back; none when the file held no requireLocalPort. */
-  let removed: MachineSettings = {};
   /** Logs a write of the port attributes that failed: it never fails the connection, which holds already. */
   async function logged(
     written: Promise<MachineSettingsWrite>,
@@ -1021,35 +1021,13 @@ export async function runServerSteps(
           requireLocalPort: {
             clear: async (cancellation: AbortSignal) => {
               await logged(
-                updateMachineSettings(
-                  channel,
-                  dataFolder,
-                  current => {
-                    const cleared = withoutRequireLocalPortIn(current);
-                    removed = Object.fromEntries(
-                      Object.keys(cleared).map(key => [
-                        key,
-                        isRecord(current) ? current[key] : undefined,
-                      ]),
-                    );
-                    return cleared;
-                  },
-                  cancellation,
-                ),
+                clearRequireLocalPort(channel, dataFolder, cancellation),
                 'cleared',
               );
             },
             restore: async (cancellation: AbortSignal) => {
               await logged(
-                updateMachineSettings(
-                  channel,
-                  dataFolder,
-                  () =>
-                    Object.keys(removed).length === 0
-                      ? request.lateMachineSettings
-                      : removed,
-                  cancellation,
-                ),
+                restoreRequireLocalPort(channel, dataFolder, cancellation),
                 'completed',
               );
             },
