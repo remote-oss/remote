@@ -4,14 +4,19 @@
  */
 
 import type {ConnectInput, Failed} from 'lib-authority';
+import {readSetting} from 'lib-identifiers';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
   devContainerPayloadOf,
   type DevContainerFolder,
 } from '../../src/authority/payload.ts';
-import type {CliTarget} from '../../src/cli/cli-arguments.ts';
+import type {
+  AttachedCliTarget,
+  CliTarget,
+} from '../../src/cli/cli-arguments.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
+import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
 import type {BackgroundStage} from '../../src/lifecycle/container-lifecycle.ts';
@@ -36,9 +41,11 @@ import type {
   EngineRunOutcome,
 } from '../../src/engine/engine-host.ts';
 import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
+import {settings} from '../../src/identifiers.generated.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
 import type {BootstrapSettings} from '../../src/volumes/bootstrap.ts';
+import type {ExternalConfiguration} from '../../src/volumes/external-configuration.ts';
 import type {
   ContainerLifecycle,
   ContainerOutcome,
@@ -60,6 +67,8 @@ import {spawnedFrom} from './engine-script.fixture.ts';
 /** The extension's global storage folder of the fixture: nothing is ever created in it. */
 export const FIXTURE_STORAGE = '/storage-of-the-fixture';
 
+/** The configuration copy an attached run is given, below the fixture's storage. */
+export const ATTACH_RUN_COPY = `${FIXTURE_STORAGE}/attach-runs/copy.json`;
 /** The connection token of the fixture's server, a secret no log may hold. */
 export const SECRET_TOKEN = 'tok-s3cret';
 
@@ -137,7 +146,7 @@ interface EngineCall {
 /** The relay kind of Git credentials, as the fixture's dependencies give it. */
 export const IPC_KIND: RelayKind = {
   kind: 'ipc',
-  variable: 'REMOTE_CONTAINERS_IPC',
+  variables: path => ({REMOTE_CONTAINERS_IPC: path}),
   connect: () => Promise.reject(new Error('unused')),
 };
 
@@ -145,6 +154,8 @@ export const IPC_KIND: RelayKind = {
 export interface Scene {
   /** The path of the window's own root folder, or none. */
   windowRoot: string | undefined;
+  /** The text of the files of the host that the connector reads, by path. */
+  hostFiles: Map<string, string>;
   /** Whether the folder the payload names exists on the machine. */
   folderExists: boolean;
   /** Whether the configuration file exists on this machine. */
@@ -166,6 +177,10 @@ export interface Scene {
   intentError: Error | undefined;
   /** What the global state holds of the paused retries, and the error its reading throws, if any. */
   retryStore: unknown;
+  /** The extension's own store as the container trust record writes it, by key. */
+  trustStore: Record<string, unknown>;
+  /** What a write to the container trust record rejects with, if anything. */
+  trustWriteError: Error | undefined;
   retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
@@ -185,6 +200,14 @@ export interface Scene {
   callsBeforeBlocking: number[];
   /** The `postStartStage` flags `adopt` was called with, in order. */
   adoptedStages: boolean[];
+  /** The attach file that applies to an attached container and its text, none when it can't be read; none by default. */
+  attachConfig: {file: string; text: string | undefined} | undefined;
+  /** The bridges the lifecycles were made with, in order. */
+  lifecycleBridges: CliBridge[];
+  /** The targets of the attached lifecycle runs, in order. */
+  attachedRuns: AttachedCliTarget[];
+  /** The configuration copies the attached runs were given (`copy <text>`) and their removals (`removed`), in order. */
+  copySteps: string[];
   /** What the blocking run gives; done by default. */
   blockingResult: Awaited<ReturnType<ContainerLifecycle['runBlocking']>>;
   /** What the engine answers the inspect that reads the container's creation time and environment; `fails` for an error. */
@@ -193,8 +216,20 @@ export interface Scene {
   markersRan: boolean;
   /** The scripts the markers' root step was run with. */
   markerScripts: string[];
+  /** The scripts that wired the host's Wayland socket into the container. */
+  waylandScripts: string[];
+  /** The folder the wiring script prints, which the session's `XDG_RUNTIME_DIR` is. */
+  waylandFolder: string;
+  /** The exit status of the wiring script. */
+  waylandStatus: number;
   /** The relay kinds the connector sets up; none by default. */
   relayKinds: RelayKind[];
+  /** The `containerEnv` of each ask for the relay kinds, in order. */
+  relayKindsAsked: ContainerEnvironment[];
+  /** The display mounts a container the connector creates gets; none by default. */
+  displayMounts: string[];
+  /** Whether the engine was the machine's own, at each ask for the display mounts. */
+  displayMountsAsked: boolean[];
   /** How many random names the connector asked for. */
   names: number;
   /** The relay host requests, and how starting one ends: started with no variables by default. */
@@ -210,6 +245,8 @@ export interface Scene {
   /** What the connector's clock reads, in milliseconds. */
   clockNow: number;
   readsAtShutdown: number[];
+  /** How many engine calls had been made when each request reached the shutdown helper. */
+  engineCallsAtShutdown: number[];
   /** What `docker inspect` prints of the container's metadata label; `fails` for an engine that does not answer. */
   metadata: string;
   /** What `docker inspect` prints of the container's published ports; `fails` for an engine that does not answer. */
@@ -236,17 +273,15 @@ export interface Scene {
   /** What the settings' `inspect` answers for the two `cacheVolume` settings; nothing, when the scene leaves it absent. */
   cacheVolumeInspect:
     {globalValue?: unknown; workspaceValue?: unknown} | undefined;
-  /** The user's values of the workspace mount's consistency, of its deprecated twin and of the worktree setting. */
+  /** The effective values of the workspace mount's consistency and of the worktree setting. */
   workspaceMountConsistency: unknown;
-  legacyWorkspaceMountConsistency: unknown;
   /** The value of `dev.containers.gpuAvailability`. */
   gpuAvailability: unknown;
   mountGitWorktreeCommonDir: unknown;
-  /** The user's values of the setting for the extensions of a new container, and of its deprecated twin. */
+  /** The effective values of the settings for the features and the extensions of a new container. */
   defaultFeatures: unknown;
   lockfile: unknown;
   defaultExtensions: unknown;
-  deprecatedDefaultExtensions: unknown;
   /** The user's values of the machine settings the personalization follows. */
   personalization: LocalPersonalizationSettings;
   /** The text of the container's machine settings file, and the scripts that read it. */
@@ -312,6 +347,8 @@ export interface Scene {
   typedSource: boolean;
   /** The volumes whose recovery the user asked for. */
   recoveryPicks: string[];
+  /** The external configuration the settings give for a clone's URL, by that URL. */
+  derived: Record<string, ExternalConfiguration>;
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
   /** How placing the CLI in a custom image's bootstrap ends. */
@@ -370,6 +407,7 @@ function volumeDependenciesOf(
 ): VolumeConnectDependencies {
   return {
     fileUriText: posixPath => `file://${posixPath}`,
+    externalConfiguration: url => Promise.resolve(scene.derived[url]),
     bootstrapSettings: () => scene.bootstrapSettings,
     buildContext: () => {
       scene.volumeCalls.push('buildContext');
@@ -378,6 +416,12 @@ function volumeDependenciesOf(
         dispose: () => Promise.resolve(),
       });
     },
+    contextSources: () => ({
+      dockerfile: '/ext/Dockerfile',
+      cliFolder: '/ext/cli',
+      preload: '/ext/preload.js',
+    }),
+    rewriteFor: () => text => text,
     typed: payload => {
       scene.volumeCalls.push(`typed ${payload.slice(0, 8)}`);
       return scene.typedSource;
@@ -482,6 +526,8 @@ export function sceneOf(
     files: new MemoryFiles(),
     intentError: undefined,
     retryStore: undefined,
+    trustStore: {},
+    trustWriteError: undefined,
     retryError: undefined,
     configurationReads: [],
     serverRequests: [],
@@ -491,11 +537,21 @@ export function sceneOf(
     lifecycleRuns: [],
     callsBeforeBlocking: [],
     adoptedStages: [],
+    attachConfig: undefined,
+    lifecycleBridges: [],
+    attachedRuns: [],
+    copySteps: [],
     blockingResult: {kind: 'done'},
     markerInspect: '"2026-11-12T00:00:00.5Z"\n["PATH=/bin"]',
     markersRan: false,
     markerScripts: [],
+    waylandScripts: [],
+    waylandFolder: '/tmp/user/1000',
+    waylandStatus: 0,
     relayKinds: [],
+    relayKindsAsked: [],
+    displayMounts: [],
+    displayMountsAsked: [],
     names: 0,
     relayHostRequests: [],
     relayHostStart: {
@@ -508,6 +564,7 @@ export function sceneOf(
     registerAnswer: () => Promise.resolve(),
     clockNow: 0,
     readsAtShutdown: [],
+    engineCallsAtShutdown: [],
     metadata: '',
     published: 'null',
     sink,
@@ -515,6 +572,7 @@ export function sceneOf(
     steps: [],
     cliEvents: [],
     windowRoot: undefined,
+    hostFiles: new Map(),
     configuration: {
       kind: 'configuration',
       configuration: {name: 'Proj'},
@@ -529,13 +587,11 @@ export function sceneOf(
     dockerPath: 'docker',
     cacheVolumeInspect: undefined,
     workspaceMountConsistency: undefined,
-    legacyWorkspaceMountConsistency: undefined,
     gpuAvailability: undefined,
     mountGitWorktreeCommonDir: undefined,
     defaultFeatures: undefined,
     lockfile: undefined,
     defaultExtensions: undefined,
-    deprecatedDefaultExtensions: undefined,
     personalization: {
       copyGitConfig: undefined,
       deprecatedCopyGitConfig: undefined,
@@ -584,6 +640,7 @@ export function sceneOf(
     volumeCalls: [],
     typedSource: true,
     recoveryPicks: [],
+    derived: {},
     consentGiven: true,
     bootstrapCli: {
       kind: 'placed',
@@ -637,6 +694,12 @@ export function sceneOf(
           `${script}\n${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
         );
         process.exit(scene.globalHelperStatus);
+        return;
+      }
+      if (script.includes('WAYLAND_TARGET')) {
+        scene.waylandScripts.push(script);
+        process.print(`${scene.waylandFolder}\n`);
+        process.exit(scene.waylandStatus);
         return;
       }
       if (script.includes('git config --system')) {
@@ -794,10 +857,10 @@ export function sceneOf(
       scene.setUps.push(target.containerId);
       return Promise.resolve(scene.setUpResult);
     },
-    runAttachedUserCommands: () =>
-      Promise.reject(
-        new Error('the connector fixture runs through the lifecycle'),
-      ),
+    runAttachedUserCommands: target => {
+      scene.attachedRuns.push(target);
+      return Promise.resolve({kind: 'done'});
+    },
     applyTemplate: () =>
       Promise.reject(new Error('the connector never applies a template')),
     outdated: () =>
@@ -862,6 +925,7 @@ export function sceneOf(
       ? {}
       : {sshHosts: options.sshHosts(engine, bridge)}),
     windowRoot: () => scene.windowRoot,
+    readHostText: file => Promise.resolve(scene.hostFiles.get(file)),
     pathExists: place =>
       Promise.resolve(
         place.endsWith('.json')
@@ -873,6 +937,7 @@ export function sceneOf(
       send: request => {
         scene.shutdownSent.push(request);
         scene.readsAtShutdown.push(scene.configurationReads.length);
+        scene.engineCallsAtShutdown.push(scene.engineCalls.length);
         return request.type === 'register'
           ? scene.registerAnswer()
           : Promise.resolve();
@@ -894,6 +959,7 @@ export function sceneOf(
     },
     lifecycleFor: (lifecycleEngine, lifecycleBridge, presenter, stage) => {
       scene.backgroundStages.push(stage);
+      scene.lifecycleBridges.push(lifecycleBridge);
       return lifecycle;
     },
     ...(options.pods === undefined
@@ -916,7 +982,16 @@ export function sceneOf(
                 return Promise.resolve();
               },
             },
-            configFileOf: () => Promise.resolve(undefined),
+            configFileOf: () => Promise.resolve(scene.attachConfig?.file),
+            readConfig: () => Promise.resolve(scene.attachConfig?.text),
+            withCopyOf: text => async lifecycleRun => {
+              scene.copySteps.push(`copy ${text}`);
+              try {
+                return await lifecycleRun(ATTACH_RUN_COPY);
+              } finally {
+                scene.copySteps.push('removed');
+              }
+            },
           },
         }
       : {}),
@@ -936,15 +1011,20 @@ export function sceneOf(
       lockfile: scene.lockfile,
       cacheVolume: () =>
         cacheVolumeOf(
-          scene.cacheVolumeInspect?.globalValue,
-          scene.cacheVolumeInspect?.globalValue,
+          readSetting(
+            {
+              inspectSetting: () => ({
+                defaultValue: true,
+                ...scene.cacheVolumeInspect,
+              }),
+            },
+            settings.cacheVolume,
+          ),
         ),
       workspaceMountConsistency: scene.workspaceMountConsistency,
-      legacyWorkspaceMountConsistency: scene.legacyWorkspaceMountConsistency,
       gpuAvailability: scene.gpuAvailability,
       mountGitWorktreeCommonDir: scene.mountGitWorktreeCommonDir,
       defaultExtensions: scene.defaultExtensions,
-      deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
       personalization: scene.personalization,
     }),
     preflight: {
@@ -992,6 +1072,16 @@ export function sceneOf(
         return Promise.resolve();
       },
     },
+    trustedContainers: {
+      get: key => scene.trustStore[key],
+      update: (key, value) => {
+        if (scene.trustWriteError !== undefined) {
+          return Promise.reject(scene.trustWriteError);
+        }
+        scene.trustStore[key] = value;
+        return Promise.resolve();
+      },
+    },
     trust: {
       isTrusted: () => {
         scene.trustCalls.push('isTrusted');
@@ -1036,7 +1126,14 @@ export function sceneOf(
       scene.trustCalls.push(`reopenLocally ${hostPath}`);
       return Promise.resolve();
     },
-    relayKinds: () => scene.relayKinds,
+    relayKinds: containerEnv => {
+      scene.relayKindsAsked.push(containerEnv);
+      return scene.relayKinds;
+    },
+    displayMounts: engineLocal => {
+      scene.displayMountsAsked.push(engineLocal);
+      return scene.displayMounts;
+    },
     credentialRelayKind: () => IPC_KIND,
     randomName: () => `n${String((scene.names += 1))}`,
     hostGitConfig: () => {

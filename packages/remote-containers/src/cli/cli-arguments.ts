@@ -293,6 +293,8 @@ export interface AttachedCliTarget {
   containerId: string;
   /** The attach configuration file that applies, absolute; none when there is none. */
   configFile?: string;
+  /** A copy of that file the lifecycle runs read in its place (`--override-config`), absolute; `set-up` ignores it. */
+  overrideConfigFile?: string;
   dockerPath: string;
   logLevel: 'info' | 'debug' | 'trace';
   /** The size of the terminal the run's lifecycle commands show in, whole rows and columns of at least one. */
@@ -346,6 +348,9 @@ export function attachedUserCommandsArguments(
   return [
     'run-user-commands',
     ...attachedCommonArguments(target),
+    ...(target.overrideConfigFile === undefined
+      ? []
+      : ['--override-config', target.overrideConfigFile]),
     ...stageArguments(options),
   ];
 }

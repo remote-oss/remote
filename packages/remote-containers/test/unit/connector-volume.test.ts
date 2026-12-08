@@ -73,6 +73,26 @@ function linesOf(scene: Scene): string[] {
   return scene.engineCalls.map(call => call.argv.join(' '));
 }
 
+/** A recovery payload for the volume `r-volume`, and a scene whose user picks that volume. */
+function pickedRecoveryScene(): {
+  recovery: ReturnType<typeof volumePayloadOf>;
+  scene: Scene;
+} {
+  const recovery = volumePayloadOf({
+    kind: 'volume',
+    repositoryPath: 'https://github.com/o/r',
+    volumeName: 'r-volume',
+    folder: 'r',
+    inspectVolume: true,
+    recovery: true,
+  });
+  const scene = volumeScene(argv =>
+    ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
+  );
+  scene.recoveryPicks.push('r-volume');
+  return {recovery, scene};
+}
+
 describe('the connector of a clone in a volume (card containers-151)', () => {
   /** The account id update a clone into a volume asks for on a client of `clientPlatform`. */
   async function uidUpdateOn(clientPlatform: string): Promise<unknown[]> {
@@ -423,6 +443,21 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0410 AC-31 (card #4403): a recovery window tells the shutdown helper about its connection before its volume, its image or its container is asked of the engine, so a reload that finds the container running holds it before the old connection’s check', async () => {
+    const {recovery, scene} = pickedRecoveryScene();
+    await scene.connector.connect(inputOf(recovery));
+    const registerAt = scene.shutdownSent.findIndex(
+      request => request.type === 'register',
+    );
+    const before = scene.engineCalls
+      .slice(0, scene.engineCallsAtShutdown[registerAt])
+      .map(call => String(call.argv[0]));
+    deepStrictEqual(
+      [registerAt >= 0, before.includes('volume'), before.includes('build')],
+      [true, false, false],
+    );
+  });
+
   it('F-0410 AC-14 (ruling-2162-recovery-gate): a recovery payload for a volume the user never asked to recover is refused, with no up, no container and no engine call', async () => {
     const crafted = volumePayloadOf({
       kind: 'volume',
@@ -450,18 +485,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
   });
 
   it('F-0410 AC-16b (ruling-2162-recovery-gate): a picked recovery reconnects on a reload, and its payload is the same', async () => {
-    const recovery = volumePayloadOf({
-      kind: 'volume',
-      repositoryPath: 'https://github.com/o/r',
-      volumeName: 'r-volume',
-      folder: 'r',
-      inspectVolume: true,
-      recovery: true,
-    });
-    const scene = volumeScene(argv =>
-      ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
-    );
-    scene.recoveryPicks.push('r-volume');
+    const {recovery, scene} = pickedRecoveryScene();
     const first = await scene.connector.connect(inputOf(recovery));
     const second = await scene.connector.connect(inputOf(recovery));
     deepStrictEqual(
@@ -752,6 +776,87 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         'connectionToken' in connected,
       ],
       [['addConfiguration boot1 /workspaces/r'], true],
+    );
+  });
+
+  it('F-0102 AC-12: a clone whose payload carries a file of the host runs up on the host from that file as given, with the bootstrap removed and no picker', async () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    const scene = volumeScene(
+      plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
+    );
+    scene.derived['https://github.com/o/r'] = {
+      file,
+      text: '{"image": "external"}',
+    };
+    const connected = await scene.connector.connect(
+      inputOf(
+        volumePayloadOf({
+          kind: 'volume',
+          repositoryPath: 'https://github.com/o/r',
+          volumeName: '__UNIQUE__',
+          folder: 'r',
+          cloneInfo: {urlToClone: 'https://github.com/o/r'},
+          externalConfiguration: file,
+          inspectVolume: false,
+        }),
+      ),
+    );
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      {
+        connected: 'connectionToken' in connected,
+        prepared: scene.prepared.map(request => [
+          request.folder,
+          request.configFile,
+        ]),
+        read: scene.configurationReads.map(read => [
+          read.target.workspaceFolder,
+          read.target.configFile,
+        ]),
+        added: scene.volumeCalls.filter(call =>
+          call.startsWith('addConfiguration'),
+        ),
+        bridges: scene.volumeCalls.filter(call =>
+          call.startsWith('bootstrapBridge'),
+        ),
+        removed: linesOf(scene).some(line => line.startsWith('rm ')),
+      },
+      {
+        connected: true,
+        prepared: [['/tmp/stand-in', file]],
+        read: [['/tmp/stand-in', file]],
+        added: [],
+        bridges: [],
+        removed: true,
+      },
+    );
+  });
+
+  it('F-0102 AC-12: a clone whose payload names a file of the host that the settings do not give for its URL is not built from it: nothing is prepared on the host', async () => {
+    const scene = volumeScene(
+      plainPass(argv => (argv.includes('test') ? exited(1) : undefined)),
+    );
+    scene.derived['https://github.com/o/r'] = {
+      file: '/roots/github.com/o/r/.devcontainer/devcontainer.json',
+      text: '{"image": "external"}',
+    };
+    await scene.connector.connect(
+      inputOf(
+        volumePayloadOf({
+          kind: 'volume',
+          repositoryPath: 'https://github.com/o/r',
+          volumeName: '__UNIQUE__',
+          folder: 'r',
+          cloneInfo: {urlToClone: 'https://github.com/o/r'},
+          externalConfiguration: '/elsewhere/devcontainer.json',
+          inspectVolume: false,
+        }),
+      ),
+    );
+    await new Promise(setImmediate);
+    deepStrictEqual(
+      scene.prepared.some(request => request.configFile.startsWith('/roots')),
+      false,
     );
   });
 

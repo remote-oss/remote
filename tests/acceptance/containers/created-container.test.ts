@@ -1,9 +1,15 @@
 import {deepStrictEqual} from 'node:assert';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+import {engineMountSourceOf, userIdSyncs} from '../windows/platform-forms.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {closeWindow, runLabelArguments, variable} from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
 import {connectedWindow, docker, serverProcessesOf} from './resolve-support.ts';
+
+/** The ids of the runner's account, which are the host's the CLI syncs an account to; a host without them (Windows) gives the ids of the run's image's own `node` account, so no fixture uses an id that cannot exist. */
+const HOST_UID = process.getuid?.() ?? 1000;
+const HOST_GID = process.getgid?.() ?? 1000;
 
 /** Builds an image from the run's with a non-root `vscode` user named by its metadata label, and a label of its own; gives its tag. */
 async function imageWithUser(label: string): Promise<string> {
@@ -14,7 +20,7 @@ async function imageWithUser(label: string): Promise<string> {
     [
       `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
       // The remote user is on the host's UID, as the reference's is, so the UID update changes nothing; the run's own `node` user may hold that UID.
-      `RUN (deluser node || true) && adduser -D -u ${String(process.getuid?.())} vscode`,
+      `RUN (deluser node || true) && adduser -D -u ${String(HOST_UID)} vscode`,
       'LABEL c71.base="present"',
       `LABEL devcontainer.metadata='[{"remoteUser":"vscode"}]'`,
       '',
@@ -50,7 +56,7 @@ async function userIdOf(containerId: string, option: string): Promise<string> {
 describe('F-0403 the container Open Folder in Container creates (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-11 (c71-inspect): the created container has a random name, the folder labels and the metadata with the remote user, the base image’s labels, the folder bind and the vscode volume; the derived -uid image adds only empty layers; the remote user has the host’s UID and GID and the server runs as it, while the container runs as root', async () => {
+  it('F-0403 AC-11 (c71-inspect-part): the created container has a random name, the folder labels and the metadata with the remote user, the base image’s labels, the folder bind and the vscode volume; the derived -uid image adds only empty layers; the remote user has the host’s UID and GID and the server runs as it, while the container runs as root', async () => {
     const image = await imageWithUser('c71-uid');
     const {name, containerId, folder} = await connectedWindow('c71-inspect', {
       image,
@@ -82,6 +88,11 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
       ) as Array<{
         Config: {Labels: Record<string, string>; User: string};
       }>;
+      const baseUser = (
+        JSON.parse(await docker('inspect', image)) as Array<{
+          Config: {User: string};
+        }>
+      )[0]?.Config.User;
       const baseLayers = await layersOf(image);
       const derivedLayers = await layersOf(derived);
       const added = derivedLayers.slice(baseLayers.length);
@@ -128,19 +139,21 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
         },
         {
           randomName: true,
-          folder,
-          configFile: path.join(folder, '.devcontainer', 'devcontainer.json'),
+          folder: editorFolderOf(folder),
+          configFile: editorFolderOf(
+            path.join(folder, '.devcontainer', 'devcontainer.json'),
+          ),
           remoteUserInMetadata: true,
           inherited: 'present',
-          bind: [['bind', folder, true]],
+          bind: [['bind', engineMountSourceOf(folder), true]],
           volume: [['volume', 'vscode']],
-          derivedName: true,
+          derivedName: userIdSyncs(),
           addsOnlyEmptyLayers: true,
           derivedLabelsKept: true,
-          derivedUser: 'root',
-          userId: String(process.getuid?.()),
-          groupId: String(process.getgid?.()),
-          containerUser: 'root',
+          derivedUser: userIdSyncs() ? 'root' : baseUser,
+          userId: String(HOST_UID),
+          groupId: String(userIdSyncs() ? HOST_GID : HOST_UID),
+          containerUser: userIdSyncs() ? 'root' : '',
           serverUser: 'vscode',
         },
         `the layers of the derived image ${JSON.stringify(derivedLayers)} and of the base ${JSON.stringify(baseLayers)}`,

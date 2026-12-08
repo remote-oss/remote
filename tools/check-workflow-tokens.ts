@@ -191,7 +191,7 @@ const CLI_ARCHIVE_FILES: readonly string[] = Object.keys(CLI_ARCHIVES).map(
 const OUTSIDE_CACHE_PATHS: ReadonlyMap<string, string> = new Map([
   [
     '~/.cache/remote-oss',
-    "the pinned OpenSSH build, which tools/install-openssh writes under the runner's home",
+    "the pinned OpenSSH builds, which tools/install-openssh and tools/install-openssh-replay write under the runner's home",
   ],
   [
     '${{ steps.store.outputs.path }}',
