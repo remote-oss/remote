@@ -22,6 +22,8 @@ export const ENGINE_LINKS = {
 export const ENGINE_TEMPLATES = {
   S061: 'Check the license for details.',
   S079: "Command not found: '{0}'.",
+  S116: 'Dev Containers require Docker to run.',
+  S132: 'Do you want to install Docker in WSL?',
   S103: "Current user does not have permission to run 'docker'.",
   S134: 'Docker Compose required',
   S135: 'Docker Compose returned an error.',
@@ -38,6 +40,7 @@ export const ENGINE_TEMPLATES = {
   S226: 'Make sure the Docker daemon is running.',
   S324: 'Show Log',
   S380: "Try adding the user to the 'docker' group.",
+  Cancel: 'Cancel',
 } as const;
 
 /** What a button does when it is chosen. */
@@ -47,7 +50,9 @@ export type EngineButtonAction =
   | 'openPermission'
   | 'openCompose'
   | 'ignore'
-  | 'showLog';
+  | 'showLog'
+  | 'installInWSL'
+  | 'close';
 
 /** One button: its text, and what choosing it does. */
 export interface EngineButton {
@@ -64,7 +69,10 @@ export interface EngineDialog {
 
 /** The destination of a button that opens an address. */
 export const BUTTON_LINKS: Readonly<
-  Record<Exclude<EngineButtonAction, 'ignore' | 'showLog'>, string>
+  Record<
+    Exclude<EngineButtonAction, 'ignore' | 'showLog' | 'installInWSL' | 'close'>,
+    string
+  >
 > = {
   openInstall: ENGINE_LINKS.install,
   openLicence: ENGINE_LINKS.licence,
@@ -126,6 +134,18 @@ export function dialogOf(
         ? licenceDetail
         : `${text('S079').replace('{0}', written)} ${licenceDetail}`,
     buttons: [install, licence],
+  };
+}
+
+/** The dialog for Docker not found on a Windows where WSL can take Docker: its Install runs Install Docker in WSL. */
+export function installInWslDialogOf(translate: Translate): EngineDialog {
+  return {
+    message: translate(ENGINE_TEMPLATES.S116),
+    detail: translate(ENGINE_TEMPLATES.S132),
+    buttons: [
+      {label: translate(ENGINE_TEMPLATES.S204), action: 'installInWSL'},
+      {label: translate(ENGINE_TEMPLATES.Cancel), action: 'close'},
+    ],
   };
 }
 

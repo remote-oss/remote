@@ -9,6 +9,7 @@ import {
   composeDialogOf,
   dashHostDialogOf,
   dialogOf,
+  installInWslDialogOf,
   type EngineButton,
   type EngineDialog,
   type Translate,
@@ -91,8 +92,18 @@ export interface PreflightDependencies {
   ): Promise<string | undefined>;
   /** Starts Docker Desktop when the second check finds the daemon down; a host without it has none. */
   desktop?: DesktopPorts;
+  /** Install Docker in WSL, on a Windows that can have it; a host without it has none. */
+  wslInstall?: WslInstallPorts;
   /** The window that triggered the check, when it can have a remote: its engine error is the already-remote dialog. */
   remote?: RemoteWindowPorts;
+}
+
+/** What the missing-Docker dialog needs to offer Install Docker in WSL. */
+export interface WslInstallPorts {
+  /** Whether WSL is usable now, so that Docker can go into it. */
+  offered(cancellation: AbortSignal): Promise<boolean>;
+  /** Runs Install Docker in WSL. */
+  install(): Promise<void>;
 }
 
 /** How the first check ended for its caller: the window may go on, or it must not. */
@@ -170,6 +181,13 @@ async function chosen(
   }
   if (action === 'showLog') {
     dependencies.dialogs.revealLog();
+    return 'stopped';
+  }
+  if (action === 'close') {
+    return 'stopped';
+  }
+  if (action === 'installInWSL') {
+    await dependencies.wslInstall?.install();
     return 'stopped';
   }
   await dependencies.dialogs.openExternal(BUTTON_LINKS[action]);
@@ -369,11 +387,12 @@ export async function firstCheckEnd(
     });
     return afterDialog(remoteEnd);
   }
-  const dialog = dialogOf(
-    seen.outcome,
-    executable.written,
-    dependencies.translate,
-  );
+  const offered =
+    seen.outcome === 'notFound' &&
+    (await dependencies.wslInstall?.offered(cancellation)) === true;
+  const dialog = offered
+    ? installInWslDialogOf(dependencies.translate)
+    : dialogOf(seen.outcome, executable.written, dependencies.translate);
   return afterDialog(await shown(dependencies, dialog));
 }
 

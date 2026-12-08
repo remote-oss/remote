@@ -279,6 +279,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.installDockerInWSL",
+        "title": "%commands.installDockerInWSL.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.trySample",
         "title": "%commands.trySample.title%",
         "category": "Dev Containers"
@@ -376,6 +381,10 @@
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "remote-containers.installDockerInWSL",
+          "when": "!hideConnectCommands && isWindows && !remoteName && !virtualWorkspace && !remote-containers:standingDown"
+        },
         {
           "command": "remote-containers.reopenInContainer",
           "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
