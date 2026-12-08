@@ -168,11 +168,21 @@ describe('window-names', () => {
     strictEqual(releaseWindowName(pids, 12), true);
   });
 
-  it('tooling-91: a running process runs, the init process runs whoever may signal it, and one that ended does not', () => {
-    const ended = spawnSync('true').pid;
+  it('tooling-91: a running process runs, one that another user owns runs whoever may signal it, and one that ended does not', () => {
+    const ended = spawnSync(process.execPath, ['-e', '']).pid;
+    function refusing(code: string): () => void {
+      return () => {
+        throw Object.assign(new Error(code), {code});
+      };
+    }
     deepStrictEqual(
-      [processRuns(process.pid), processRuns(1), processRuns(ended)],
-      [true, true, false],
+      [
+        processRuns(process.pid),
+        processRuns(1, refusing('EPERM')),
+        processRuns(1, refusing('ESRCH')),
+        processRuns(ended),
+      ],
+      [true, true, false, false],
     );
   });
 });
