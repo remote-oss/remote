@@ -192,6 +192,15 @@ export function narrowedParts(
   return touchesTests ? [...parts, SMOKE_PART] : [];
 }
 
+/** The launches a part of the table makes; a part that names no launch stops the plan, naming the part. */
+function launchesOfPart(part: Part, launches: readonly Launch[]): Launch[] {
+  const made = chosenLaunches(launches, part.launches.split(','));
+  if (typeof made === 'string') {
+    throw new Error(`the part ${part.name}: ${made}`);
+  }
+  return made;
+}
+
 /** The parts of the run's table that make at least one launch of the selection, in the table's order. */
 export function selectedParts(
   selection: Selection,
@@ -199,13 +208,9 @@ export function selectedParts(
   tableParts: readonly Part[],
 ): Part[] {
   const selected = new Set(selection.labels);
-  return tableParts.filter(part => {
-    const made = chosenLaunches(launches, part.launches.split(','));
-    if (typeof made === 'string') {
-      throw new Error(`the part ${part.name}: ${made}`);
-    }
-    return made.some(launch => selected.has(launch.label));
-  });
+  return tableParts.filter(part =>
+    launchesOfPart(part, launches).some(launch => selected.has(launch.label)),
+  );
 }
 
 /**
@@ -224,7 +229,9 @@ function isLaunchTest(file: string, launches: readonly Launch[]): boolean {
  * alone, and one that reaches none runs nothing: a pull request's run is the short set, and the nightly run proves
  * every launch. With `full`, every part of the table that makes a launch the change reaches, side by side. A narrowed
  * file of a launch that runs only with others (`held`) runs in the table's part of that launch instead, so it keeps the
- * launch before it.
+ * launch before it. A pull request's parts name only the launches some part of the table makes, the Linux run's: a
+ * launch the table leaves out (a Windows or macOS client or host, WSL, the genuine group) runs in the platform workflow
+ * or the genuine job at night, so a test file only such launches run plans nothing, and reaches no smoke part.
  */
 export function planOfChange(
   changed: readonly string[],
@@ -244,8 +251,24 @@ export function planOfChange(
       ),
     };
   }
-  const tests = changed.filter(file => isLaunchTest(file, launches));
-  const narrowed = narrowedParts(tests, launches, exists);
+  const onLinux = new Set(
+    tableParts.flatMap(part =>
+      launchesOfPart(part, launches).map(launch => launch.label),
+    ),
+  );
+  function reachesLinux(paths: readonly string[]): string[] {
+    return selectLaunches(paths, launches, measured).labels.filter(label =>
+      onLinux.has(label),
+    );
+  }
+  const tests = changed.filter(
+    file => isLaunchTest(file, launches) && reachesLinux([file]).length > 0,
+  );
+  const narrowed = narrowedParts(
+    tests,
+    launches.filter(launch => onLinux.has(launch.label)),
+    exists,
+  );
   if (narrowed === undefined) {
     return {
       parts: selectedParts(
@@ -256,8 +279,7 @@ export function planOfChange(
     };
   }
   if (narrowed.length === 0) {
-    const reaches = selectLaunches(changed, launches, measured).labels;
-    return {parts: reaches.length > 0 ? [SMOKE_PART] : []};
+    return {parts: reachesLinux(changed).length > 0 ? [SMOKE_PART] : []};
   }
   const heldLabels = launches
     .filter(launch => held(launch))
