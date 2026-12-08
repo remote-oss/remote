@@ -10,6 +10,9 @@
 #   VSCodium answers on its debugging port there.
 #   The `containers-wsl` group runs the Dev Containers rows with their engine in that distro
 #   (`dev.containers.executeInWSL`), as a job of its own.
+#   A hostless launch (`wsl-absent`, `wsl-nodistro`) has a group of its own with no Linux side: its run makes no SSH
+#   host and reaches no engine. `wsl-absent`'s job uninstalls WSL first; `wsl-nodistro`'s keeps the image's WSL, which
+#   has no distro, and each goes on only once wsl.exe reports that state (#4465).
 # - macos-15-intel: the macOS client, with colima's Docker for linux/x86_64 (about 10 minutes to start).
 # - unit (windows-2025): the unit suite on the Windows client, as ci.yml's unit job runs it on Linux (#3875).
 #
@@ -66,7 +69,8 @@ jobs:
           groups_of() { if [ "$1" = none ]; then echo '[]'; else node tools/acceptance-parts.ts --platform-groups "$1" "$PLATFORM_TARGET"; fi; }
           windows=$(groups_of "$WINDOWS_TEXT")
           macos=$(groups_of "$MACOS_TEXT")
-          # Docker Desktop's engine replaces the WSL distro's in the job of containers-desktop, so it is a group of its own
+          # Docker Desktop's engine replaces the WSL distro's in the job of containers-desktop, so it is a group of its
+          # own; so is a hostless launch, which --platform-groups itself refuses beside another (#4465)
           if printf '%s' "$windows" | jq -e 'any(.[]; .launches | contains("containers-desktop") and (split(",") | length) > 1)' > /dev/null; then
             echo "containers-desktop needs a group of its own: Docker Desktop's engine replaces the WSL distro's in its job"
             exit 1
@@ -110,7 +114,35 @@ jobs:
     env:
       LAUNCHES: ${{ matrix.group.launches }}
       WSL_UTF8: '1'
+      # 'true' in a hostless launch's group, which the groups step keeps to that launch alone (#4465)
+      HOSTLESS: ${{ contains(matrix.group.launches, 'wsl-absent') || contains(matrix.group.launches, 'wsl-nodistro') }}
     steps:
+      # wsl-absent's rows read a machine without WSL: the job uninstalls it before anything else, with no restart, and
+      # goes on only once wsl.exe --status ends non-zero with the not-installed sentence. wsl.exe may print UTF-16LE, so
+      # its NULs are dropped before the sentence is looked for.
+      - name: WSL uninstalled, for the wsl-absent launch
+        if: contains(env.LAUNCHES, 'wsl-absent')
+        run: |
+          wsl.exe --uninstall
+          "wsl.exe --uninstall ended $LASTEXITCODE"
+          $status = "$(wsl.exe --status)" -replace "`0", ''
+          $statusCode = $LASTEXITCODE
+          "wsl.exe --status ended ${statusCode}: $status"
+          if ($statusCode -eq 0 -or -not $status.Contains('Windows Subsystem for Linux is not installed')) { 'WSL is still installed'; exit 1 }
+          exit 0
+      # wsl-nodistro's rows read WSL with no distro: the image's WSL as it comes. The job goes on only once wsl.exe
+      # --status ends 0 and wsl.exe -l -v says it has no installed distributions (#4464).
+      - name: WSL with no distro, for the wsl-nodistro launch
+        if: contains(env.LAUNCHES, 'wsl-nodistro')
+        run: |
+          $status = "$(wsl.exe --status)" -replace "`0", ''
+          $statusCode = $LASTEXITCODE
+          $listing = "$(wsl.exe -l -v)" -replace "`0", ''
+          $listingCode = $LASTEXITCODE
+          "wsl.exe --status ended ${statusCode}: $status"
+          "wsl.exe -l -v ended ${listingCode}: $listing"
+          if ($statusCode -ne 0 -or -not $listing.Contains('has no installed distributions')) { 'WSL is not installed with no distro'; exit 1 }
+          exit 0
       # the host images and their scripts are built in the WSL engine from this checkout, so they keep the repository's
       # LF line ends: a CRLF shell script would end the host's entrypoint at once
       - run: git config --global core.autocrlf false
@@ -118,7 +150,7 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm install --frozen-lockfile
       - name: The Linux side, an Ubuntu distro in WSL2 with its own Docker engine
-        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') }}
+        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
         timeout-minutes: 30
         run: |
           wsl --install Ubuntu-24.04 --no-launch --web-download
@@ -148,7 +180,7 @@ jobs:
       # the image's Docker CLI has no buildx plugin, and the harness builds its images with `docker build --load`; Docker
       # Desktop brings its own, which a plugin in the user's folder would shadow
       - name: Docker's buildx plugin for the Windows CLI
-        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') }}
+        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
         run: |
           $plugins = Join-Path $env:USERPROFILE '.docker\cli-plugins'
           New-Item -ItemType Directory -Force $plugins | Out-Null
@@ -217,6 +249,7 @@ jobs:
       # the run's download host listens on the Windows side's WSL adapter, where the distro's containers reach it: inbound
       # to Node on that adapter only
       - name: The download host is reached from the WSL distro
+        if: env.HOSTLESS != 'true'
         run: New-NetFirewallRule -DisplayName 'acceptance download host from WSL' -Direction Inbound -Program (Get-Command node).Source -InterfaceAlias 'vEthernet (WSL*)' -Action Allow | Out-Null
       # With Docker Desktop's engine the harness has the download host listen on the loopback only and gives the
       # containers host-gateway as its address (clientReachOf), which Desktop forwards to the client's loopback. A listener
@@ -281,6 +314,13 @@ jobs:
       # lives in this step, and the other steps use the engine's own address.
       - name: The launches
         run: |
+          # A hostless launch's run makes no host and reaches no engine, so no stand-in either (#4465)
+          if ($env:HOSTLESS -eq 'true') {
+            pnpm test:acceptance:vscodium --launches "$env:LAUNCHES"
+            $launched = $LASTEXITCODE
+            "The Windows launches ended with exit code ${launched}, with no SSH host and no engine: $env:LAUNCHES is hostless.`n" >> $env:GITHUB_STEP_SUMMARY
+            exit $launched
+          }
           # Docker Desktop's own engine for containers-desktop: no stand-in in front of it
           if ($env:LAUNCHES -like '*containers-desktop*') {
             $desktop = "$(docker context show), $(docker info --format '{{.OperatingSystem}}')"
@@ -318,9 +358,10 @@ jobs:
           "The Windows launches ended with exit code ${launched}. Their containers rows reach the engine through tools/engine-stand-in.ts, a stand-in for Docker Desktop's engine endpoint (reading-2511-desktop-stand-in), which rewrote $rewritten bind sources to the distro's /mnt paths.`n" >> $env:GITHUB_STEP_SUMMARY
           exit $launched
       # The wsl launch unregisters the two distros it imported when it ends, pass or fail, and the clean-up those of a
-      # killed run; the names come from wsl.exe, in UTF-8 since WSL_UTF8 is set.
+      # killed run; the names come from wsl.exe, in UTF-8 since WSL_UTF8 is set. A hostless group imports none, and its
+      # wsl.exe lists none and ends non-zero, so it has neither check.
       - name: The wsl launch's own distros are gone
-        if: always()
+        if: always() && env.HOSTLESS != 'true'
         run: |
           $left = @(wsl -l -q | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ -like 'acceptance-*' })
           if ($left.Count -gt 0) { "the launches left WSL distros: $($left -join ', ')"; exit 1 }
@@ -334,10 +375,11 @@ jobs:
           if (Test-Path $kept) { Copy-Item $kept (Join-Path $ssh 'sshd_config') -Force }
           Remove-Item (Join-Path $ssh 'administrators_authorized_keys') -Force -ErrorAction SilentlyContinue
           Remove-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
+      # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465)
       - if: always()
-        run: pnpm acceptance:clean
+        run: pnpm acceptance:clean${{ env.HOSTLESS == 'true' && ' --hostless' || '' }}
       - name: No acceptance distro is left after the clean-up
-        if: always()
+        if: always() && env.HOSTLESS != 'true'
         run: |
           $left = @(wsl -l -q | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ -like 'acceptance-*' })
           if ($left.Count -gt 0) { "the clean-up left WSL distros: $($left -join ', ')"; exit 1 }
