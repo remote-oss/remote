@@ -9,10 +9,13 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  readUserSettings,
+  restoreUserSettings,
   waitFor,
   windowNames,
   windowState,
 } from '../windows/harness.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -54,9 +57,12 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await rememberPage('local');
     await started('c163-stale', 'stale');
     stale = await attachedWindow('c163-stale', windowNames());
+    // With no engine to ask, the window cannot tell that the container is gone, so the editor's reconnect dialog opens.
+    const saved = readUserSettings();
+    await engineSettingsAre(saved, {'docker.host': DEAD});
     await docker('rm', '-f', 'c163-stale');
     await waitForDialog(stale, 240_000);
-    await setUserSetting(DOCKER_PATH, undefined);
+    restoreUserSettings(saved);
   });
 
   after(async () => {
