@@ -88,7 +88,7 @@ describe('the WSL commands on a machine with no WSL (card #4290, F-6101)', funct
     deepStrictEqual(await notificationCentre(EMPTY), [NOT_DETECTED]);
   });
 
-  it('F-6101 AC-16 (wsl-absent-no-failed-part): with WSL absent no notification says "Failed to run" after any command of the list', async () => {
+  it('F-6101 AC-16 (wsl-absent-no-failed): with WSL absent no notification says "Failed to run" after any command of the list', async () => {
     const shown: string[] = [];
     for (const [command] of NAMED_BY_F6202) {
       shown.push(

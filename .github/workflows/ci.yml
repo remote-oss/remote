@@ -193,8 +193,8 @@ jobs:
             fi
           elif [ -n "$LAUNCHES" ] && [ "$LAUNCHES" != all ]; then
             # the part's name goes into its job's name and its concurrency group, and a group too long for GitHub
-            # (somewhere past 335 characters: 479 launches characters made no job) leaves the job uncreated; a long
-            # list is named by its first 60 characters and how many entries follow
+            # (over 400 characters, measured on #3552: 479 launches characters made no job) leaves the job uncreated;
+            # a long list is named by its first 60 characters and how many entries follow
             parts=$(jq -cn --arg launches "$LAUNCHES" '[{
               name: (if ($launches | length) <= 100 then $launches
                 else ($launches | split(",")) as $entries

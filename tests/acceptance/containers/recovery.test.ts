@@ -717,4 +717,53 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await answerDialog(name, 'More Actions...');
     await waitForQuickPick(name, 30_000);
   });
+
+  it('F-0201 AC-23, AC-49 (c4858-clean-up-missing-docker-part): with dockerPath set to a missing executable, Clean Up Dev Containers and Clean Up Dev Volumes each show the Docker dialog with the missing command before any picker, and Cancel ends the command with no other dialog or picker', async () => {
+    const bogus = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c4858-no-such-docker',
+    );
+    const name = await open(folderOf('c4858-clean-up', {}));
+    await setUserSetting('dev.containers.dockerPath', bogus);
+    try {
+      const shown: Array<[string, string, string, boolean, boolean, boolean]> =
+        [];
+      for (const command of [
+        'remote-containers.cleanUpDevContainers',
+        'remote-containers.pruneVolumes',
+      ]) {
+        const running = inWindow(name, command);
+        running.catch(() => undefined);
+        const dialog = await waitForDialog(name, 60_000);
+        const pickedFirst = (await quickPickOf(name)) !== undefined;
+        await answerDialog(name, 'Cancel');
+        await running.catch(() => undefined);
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        shown.push([
+          command,
+          dialog.message,
+          dialog.details,
+          pickedFirst,
+          (await dialogOf(name)) !== undefined,
+          (await quickPickOf(name)) !== undefined,
+        ]);
+      }
+      deepStrictEqual(
+        shown,
+        [
+          'remote-containers.cleanUpDevContainers',
+          'remote-containers.pruneVolumes',
+        ].map(command => [
+          command,
+          'Docker version 17.12.0 or later required.',
+          `Command not found: '${bogus}'. Check the license for details.`,
+          false,
+          false,
+          false,
+        ]),
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+    }
+  });
 });

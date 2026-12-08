@@ -335,11 +335,13 @@ export function steps(
               `released after ${String(recording.calls.at(-1))}`,
             );
           },
+          takenOver: false,
         },
       });
     },
     openConnection: () =>
       Promise.resolve(note('openConnection', {kind: 'done', value: lease})),
+    openOwnConnection: () => Promise.resolve(undefined),
     probe: () => Promise.resolve(note('probe', {kind: 'probed', host: HOST})),
     planForwarding: () => Promise.resolve(NO_FORWARDING),
     linkAgent: (lease, plan) => {

@@ -16,8 +16,11 @@
     "packages/lib-server/test/unit/runtime.test.ts": 10,
     "packages/lib-server/test/unit/tree-install.test.ts": 47,
     "packages/lib-ssh/test/unit/shared-channel-contract.test.ts": 1,
+    "packages/lib-wsl/test/unit/host-channel-contract.test.ts": 1,
     "packages/remote-containers/test/unit/bootstrap-relay.test.ts": 1,
+    "packages/remote-containers/test/unit/cli-markers.test.ts": 3,
     "packages/remote-containers/test/unit/exec-server-cli-host.test.ts": 1,
+    "packages/remote-containers/test/unit/extension-cache.test.ts": 18,
     "packages/remote-containers/test/unit/git-config-copy.test.ts": 16,
     "packages/remote-containers/test/unit/git-config-sources.test.ts": 4,
     "packages/remote-containers/test/unit/git-credentials.test.ts": 13,
@@ -30,6 +33,7 @@
     "packages/remote-containers/test/unit/placed-cli.test.ts": 5,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 8,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
+    "packages/remote-containers/test/unit/remote-environment.test.ts": 1,
     "packages/remote-containers/test/unit/ssh-connect.test.ts": 4,
     "packages/remote-containers/test/unit/wayland.test.ts": 14,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
@@ -42,6 +46,12 @@
     "tools/sample-forks/sync.test.ts": 4
   },
   "posixClientPaths": {
+    "packages/remote-containers/test/unit/cli-launchers.test.ts": {
+      "rows": 3,
+      "windowsBranch": [
+        "F-1201 BR-15, BR-16: the Windows launcher, run by cmd, runs the editor’s program as a Node on the launcher program with every argument as cmd gave it"
+      ]
+    },
     "packages/remote-containers/test/unit/cli-preload.test.ts": {
       "rows": 1,
       "windowsBranch": [
