@@ -290,6 +290,33 @@ function overdueCalls(file: string, now: number): string[] {
 }
 
 /**
+ * Ends every call a hanging script recorded in `file` that still runs. A hung call is left to the row that made it:
+ * the Dev Containers view of the local window lists through the same program, and a listing that never ends holds
+ * the view's next refresh, so the welcome of a later row never shows.
+ */
+function endedCalls(file: string): void {
+  for (const {processId} of callsIn(file)) {
+    try {
+      // The call is the exec'd `sleep`. The engine check's own queries were ended at 60 s, and their numbers may belong
+      // to other processes now, so only a process that is a `sleep` is ended: `ps` names it alike on Linux and macOS.
+      const program = execFileSync('ps', [
+        '-o',
+        'comm=',
+        '-p',
+        String(processId),
+      ])
+        .toString()
+        .trim();
+      if (path.basename(program) === 'sleep') {
+        process.kill(processId, 'SIGKILL');
+      }
+    } catch {
+      // no such process any more
+    }
+  }
+}
+
+/**
  * What a hanging docker's dialog does against F-0201 AC-20's bound: the dialog that stands 29.5 s after the first
  * hung call (none is allowed before 30 s), the dialog once it shows, and the seconds from that call to the reading.
  */
@@ -754,6 +781,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       );
     } finally {
       await finish(name, folder);
+      endedCalls(calls);
     }
   });
 
@@ -795,6 +823,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
       );
     } finally {
       await finish(name, folder);
+      endedCalls(calls);
     }
   });
 
