@@ -1,39 +1,24 @@
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {
-  type AgentConnection,
   type AgentRelayDependencies,
   agentRelayKind,
   agentVariablesOf,
   hostAgentPath,
   WINDOWS_AGENT_PIPE,
 } from '../../src/relays/agent-relay.ts';
+import type {HostEnd} from '../../src/relays/relay-session.ts';
 
 const NEVER = new AbortController().signal;
 
-/** A fake agent connection that records what it was given and what ended it. */
-function connectionOf() {
-  const written: number[][] = [];
-  const state = {destroyed: 0};
-  const listeners = {
-    data: [] as Array<(bytes: Uint8Array) => void>,
-    drain: [] as Array<() => void>,
-    close: [] as Array<() => void>,
-  };
-  const connection: AgentConnection = {
-    write: bytes => {
-      written.push([...bytes]);
-      return false;
-    },
-    onData: listener => listeners.data.push(listener),
-    onDrain: listener => listeners.drain.push(listener),
-    onClose: listener => listeners.close.push(listener),
-    destroy: () => {
-      state.destroyed += 1;
-    },
-  };
-  return {connection, written, state, listeners};
-}
+/** A fake host end that is told apart by its identity. */
+const FAKE_END: HostEnd = {
+  write: () => false,
+  onData: () => undefined,
+  onDrain: () => undefined,
+  onClose: () => undefined,
+  end: () => undefined,
+};
 
 /** A host with `environment` on `platform`, the paths it was asked to connect to, and its logged lines. */
 function hostOf(
@@ -43,7 +28,6 @@ function hostOf(
 ) {
   const asked: string[] = [];
   const lines: string[] = [];
-  const fake = connectionOf();
   const dependencies: AgentRelayDependencies = {
     logger: createLogger(
       {write: line => lines.push(line.message)},
@@ -55,10 +39,10 @@ function hostOf(
       asked.push(path);
       return refuse
         ? Promise.reject(new Error('refused'))
-        : Promise.resolve(fake.connection);
+        : Promise.resolve(FAKE_END);
     },
   };
-  return {asked, lines, fake, kind: agentRelayKind(dependencies)};
+  return {asked, lines, kind: agentRelayKind(dependencies)};
 }
 
 describe('the ssh-agent relay kind (F-1003)', () => {
@@ -77,27 +61,9 @@ describe('the ssh-agent relay kind (F-1003)', () => {
     deepStrictEqual([before, host.asked], [[], ['/run/user/1000/agent.sock']]);
   });
 
-  it('pipes both ways: the stream’s bytes to the agent, the agent’s to the stream, and the end ends the connection', async () => {
+  it('gives the host end the connection made, as it is', async () => {
     const host = hostOf({SSH_AUTH_SOCK: '/agent'});
-    const end = await host.kind.connect(NEVER);
-    const received: number[][] = [];
-    const state = {drained: 0, closed: 0};
-    end.onData(bytes => received.push([...bytes]));
-    end.onDrain(() => {
-      state.drained += 1;
-    });
-    end.onClose(() => {
-      state.closed += 1;
-    });
-    const accepted = end.write(Uint8Array.of(1, 2));
-    host.fake.listeners.data[0]?.(Uint8Array.of(9));
-    host.fake.listeners.drain[0]?.();
-    host.fake.listeners.close[0]?.();
-    end.end();
-    deepStrictEqual(
-      [accepted, host.fake.written, received, state, host.fake.state.destroyed],
-      [false, [[1, 2]], [[9]], {drained: 1, closed: 1}, 1],
-    );
+    deepStrictEqual((await host.kind.connect(NEVER)) === FAKE_END, true);
   });
 
   it('fails the connect, naming no bytes, when the agent does not accept', async () => {

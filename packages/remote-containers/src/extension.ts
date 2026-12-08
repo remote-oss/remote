@@ -237,7 +237,6 @@ import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
 import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
 import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
-import {connectAgentSocket} from './relays/agent-socket.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
@@ -3871,7 +3870,8 @@ export async function activate(
           logger: served.logger,
           platform: process.platform,
           environment: process.env,
-          connect: connectAgentSocket,
+          connect: (path, cancellation) =>
+            connectToDisplay({kind: 'unix', path}, cancellation),
         }),
         hostAgentPath: hostAgentPath(process.env, process.platform),
       }),
