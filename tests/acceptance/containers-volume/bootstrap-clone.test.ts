@@ -184,6 +184,23 @@ interface Watch {
   stop(): Promise<Sighting[]>;
 }
 
+/** The commands `docker top` lists in the container, and when it was asked. */
+async function processesOf(
+  containerId: string,
+): Promise<{time: number; commands: string[]}> {
+  const time = Date.now();
+  const listing = await docker('top', containerId, '-o', 'pid,user,comm').catch(
+    () => '',
+  );
+  return {
+    time,
+    commands: listing
+      .split('\n')
+      .slice(1)
+      .map(entry => entry.trim().split(/\s+/).at(-1) ?? ''),
+  };
+}
+
 /** Starts watching the containers of the bootstrap image (and of images that derive from it). */
 function watchBootstraps(): Watch {
   const seen = new Map<string, Sighting>();
@@ -201,6 +218,8 @@ function watchBootstraps(): Watch {
       ).catch(() => [] as string[]);
       for (const line of listed) {
         const [containerId = '', stateNow = ''] = line.split(' ');
+        const sampled =
+          stateNow === 'running' ? await processesOf(containerId) : undefined;
         let sighting = seen.get(containerId);
         if (sighting === undefined) {
           sighting = {
@@ -227,23 +246,11 @@ function watchBootstraps(): Watch {
             });
         }
         sighting.lastSeen = Date.now();
+        if (sampled !== undefined) {
+          sighting.processes.push(sampled);
+        }
         if (sighting.states.at(-1) !== stateNow) {
           sighting.states.push(stateNow);
-        }
-        if (stateNow === 'running') {
-          const listing = await docker(
-            'top',
-            containerId,
-            '-o',
-            'pid,user,comm',
-          ).catch(() => '');
-          sighting.processes.push({
-            time: Date.now(),
-            commands: listing
-              .split('\n')
-              .slice(1)
-              .map(entry => entry.trim().split(/\s+/).at(-1) ?? ''),
-          });
         }
       }
       await new Promise(resolve => setTimeout(resolve, 250));
@@ -261,32 +268,59 @@ function watchBootstraps(): Watch {
 /** The image events a build leaves: the classic image store tags, the containerd image store creates or updates. */
 const BUILD_ACTIONS = new Set(['tag', 'create', 'update']);
 
-/** `docker events` on image events of the bootstrap tag, collected until stopped. */
-function watchImageEvents(): {stop(): string[]} {
-  const actions: string[] = [];
+/** An image event of the engine: its action, the name it carries and its id. */
+interface ImageEvent {
+  action: string;
+  name: string;
+  imageId: string;
+}
+
+/** Whether the event is one of the bootstrap tag, by the name it carries. */
+function isBootstrapEvent(event: ImageEvent): boolean {
+  return event.name.startsWith('vsc-volume-bootstrap');
+}
+
+/**
+ * `docker events` on every image event, collected until stopped: the daemon's own filter on the image name sees nothing
+ * on a containerd image store, so the events are read whole and the bootstrap's are picked in code.
+ */
+function watchImageEvents(): {stop(): ImageEvent[]} {
+  const collected: ImageEvent[] = [];
   const events: ChildProcess = spawn(
     'docker',
     [
       'events',
       '--filter',
       'type=image',
-      '--filter',
-      'image=vsc-volume-bootstrap',
       '--format',
-      '{{.Action}}',
+      '{{.Action}}|{{.Actor.Attributes.name}}|{{.Actor.ID}}',
     ],
     {stdio: ['ignore', 'pipe', 'ignore']},
   );
   events.stdout?.setEncoding('utf8');
   events.stdout?.on('data', (chunk: string) => {
-    actions.push(...chunk.split('\n').filter(line => line !== ''));
+    for (const line of chunk.split('\n').filter(each => each !== '')) {
+      const [action = '', name = '', imageId = ''] = line.split('|');
+      collected.push({action, name, imageId});
+    }
   });
   return {
     stop: () => {
       events.kill();
-      return actions;
+      return collected;
     },
   };
+}
+
+/** When the engine last tagged the bootstrap image, or the empty text without one: it moves with every build. */
+async function tagTimeOfBootstrap(): Promise<string> {
+  return docker(
+    'image',
+    'inspect',
+    '--format',
+    '{{.Metadata.LastTagTime}} {{.Id}}',
+    BOOTSTRAP,
+  ).catch(() => '');
 }
 
 /** A container the engine created: when (in milliseconds), its full id and the image it was made from. */
@@ -446,7 +480,9 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
   describe('the default run', () => {
     /** What one default clone of the history repository showed, from its start to its bootstrap's removal. */
     interface Run {
-      actions: string[];
+      images: ImageEvent[];
+      tagBefore: string;
+      tagAfter: string;
       creations: Creation[];
       sightings: Sighting[];
       volume: string;
@@ -461,6 +497,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
 
     /** One default clone of the history repository, read from its connected window to its bootstrap's removal. */
     async function defaultRun(first: boolean): Promise<Run> {
+      const tagBefore = await tagTimeOfBootstrap();
       const images = watchImageEvents();
       const creations = watchCreations();
       const watch = watchBootstraps();
@@ -476,7 +513,8 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       );
       const goneAt = Date.now();
       const sightings = await watch.stop();
-      const actions = images.stop();
+      const imageEvents = images.stop();
+      const tagAfter = await tagTimeOfBootstrap();
       const created = creations.stop();
       const lines = containersLog().slice(mark);
       const notices = await notificationCentre('history');
@@ -484,7 +522,9 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       const history = first ? await historyOf(volume) : {};
       await closeWindow('history');
       return {
-        actions,
+        images: imageEvents,
+        tagBefore,
+        tagAfter,
         creations: created,
         sightings,
         volume,
@@ -508,14 +548,20 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
     it('F-0704 AC-1 (c0704-build-every-run): each of two default clones builds the bootstrap tag and pulls nothing', () => {
       deepStrictEqual(
         runs.map(run => ({
-          pulls: run.actions.filter(action => action === 'pull').length,
-          built: run.actions.some(action => BUILD_ACTIONS.has(action)),
+          pulls: run.images.filter(
+            event => isBootstrapEvent(event) && event.action === 'pull',
+          ).length,
+          built:
+            run.images.some(
+              event =>
+                isBootstrapEvent(event) && BUILD_ACTIONS.has(event.action),
+            ) || run.tagAfter !== run.tagBefore,
         })),
         [
           {pulls: 0, built: true},
           {pulls: 0, built: true},
         ],
-        `the image events of the two runs: ${JSON.stringify(runs.map(run => run.actions))}`,
+        `the image events and tag times of the two runs: ${JSON.stringify(runs.map(run => ({images: run.images, tagBefore: run.tagBefore, tagAfter: run.tagAfter})))}`,
       );
     });
 
@@ -613,7 +659,15 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
         true,
         `the real container and the last samples: ${JSON.stringify({
           real,
-          samples: sightings.map(sighting => sighting.processes.slice(-6)),
+          firstSeen: sightings.map(sighting => sighting.firstSeen),
+          samples: sightings.map(sighting =>
+            sighting.processes.filter(
+              sample =>
+                real !== undefined &&
+                sample.time >= real.time - 10_000 &&
+                sample.time <= real.time + 2_000,
+            ),
+          ),
         })}`,
       );
     });
