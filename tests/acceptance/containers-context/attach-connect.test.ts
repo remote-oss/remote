@@ -3,8 +3,7 @@ import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   docker,
-  listingOnly,
-  pickedContainer,
+  pickedContainerAmong,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -53,10 +52,6 @@ describe('Attached connect (card containers-163, #2030)', function () {
         postAttachCommand: `echo run >> ${MARKS}`,
       }),
     );
-    await setUserSetting(
-      'dev.containers.dockerPath',
-      listingOnly(NAME, 'connect'),
-    );
     const before = windowNames();
     const untouched = await docker(
       'inspect',
@@ -66,7 +61,7 @@ describe('Attached connect (card containers-163, #2030)', function () {
     );
     let added: string[] = [];
     try {
-      await pickedContainer(`/${NAME}`);
+      await pickedContainerAmong(`/${NAME}`);
       await waitFor(
         'a new window',
         () => Promise.resolve(windowNames().length > before.length),

@@ -127,7 +127,7 @@
       "reopen-command.test.ts": 0.3,
       "reopen-notification.test.ts": 1.3,
       "repository-configurations.test.ts": 1.3,
-      "resolve-reload.test.ts": 2.2,
+      "resolve-reload.test.ts": 3.2,
       "reuse-more.test.ts": 1.9,
       "reuse-sweep.test.ts": 28.7,
       "reuse.test.ts": 6.3,

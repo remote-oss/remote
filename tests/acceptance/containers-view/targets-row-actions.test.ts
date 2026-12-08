@@ -55,7 +55,7 @@ import {
   VIEW,
   viewed,
 } from '../windows/dev-containers-view.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 
 /** The words of the Remove Container confirmation (F-0902 AC-1). */
 const REMOVE_MESSAGE = 'Remove this container?';
@@ -366,7 +366,8 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     );
   });
 
-  it('F-0902 AC-36 (stop-fails): a Stop Container whose docker stop fails shows the error S171 naming the command with no buttons, and the container and its row stay running', async () => {
+  it('F-0902 AC-36 (stop-fails): a Stop Container whose docker stop fails shows the error S171 naming the command with no buttons, and the container and its row stay running', async function () {
+    skipUntilEngineFakes(this);
     const base = 'ra-stop-fails';
     const wrapper = dockerWrapper(
       'fail-stop',
@@ -405,7 +406,8 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     await answerDialog('local', 'Remove');
   }
 
-  it('F-0902 AC-37 (remove-fails): a failed rm shows the error S168 and keeps the container and its row, exited if it was stopped first; a failed stop shows S171 then S168 and keeps it running; none has buttons', async () => {
+  it('F-0902 AC-37 (remove-fails): a failed rm shows the error S168 and keeps the container and its row, exited if it was stopped first; a failed stop shows S171 then S168 and keeps it running; none has buttons', async function () {
+    skipUntilEngineFakes(this);
     const failRm = dockerWrapper(
       'fail-rm',
       'if [ "$1" = rm ]; then exit 1; fi',

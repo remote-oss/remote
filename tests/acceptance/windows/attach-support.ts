@@ -126,26 +126,11 @@ async function chosenRow(label: string): Promise<void> {
   );
 }
 
-/** Runs the attach command in the window `local`, accepts the warning when it comes, and waits for the one row. */
-export async function openedPicker(): Promise<void> {
-  await startInWindow('local', ATTACH_COMMAND);
-  await waitForDialog('local', 60_000).then(
-    () => answerDialog('local', 'Got It'),
-    () => undefined,
-  );
-  await waitForQuickPick('local', 60_000);
-  await waitFor(
-    'the picker to fill',
-    async () => (await quickPickRows('local')).length === 1,
-    30_000,
-  );
-}
-
 /**
- * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, waits until
- * a row named `label` is listed (the picker lists every running container, so it is not the one row), and picks it.
+ * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, and waits
+ * until a row named `label` is listed (the picker lists every running container, so it is not the one row).
  */
-export async function pickedContainerAmong(label: string): Promise<void> {
+export async function openedPickerListing(label: string): Promise<void> {
   await startInWindow('local', ATTACH_COMMAND);
   await waitForDialog('local', 60_000).then(
     () => answerDialog('local', 'Got It'),
@@ -158,12 +143,11 @@ export async function pickedContainerAmong(label: string): Promise<void> {
       (await quickPickRows('local')).some(entry => entry.label === label),
     60_000,
   );
-  await chosenRow(label);
 }
 
-/** Opens the picker as above and picks the one row `label`. */
-export async function pickedContainer(label: string): Promise<void> {
-  await openedPicker();
+/** Opens the picker as above and picks the row `label`. */
+export async function pickedContainerAmong(label: string): Promise<void> {
+  await openedPickerListing(label);
   await chosenRow(label);
 }
 
@@ -188,7 +172,7 @@ export function attachedWindow(
   known: readonly string[] = openWindowNames(),
   opened?: (window: string) => Promise<void>,
 ): Promise<string> {
-  return attachedAfter(() => pickedContainer(`/${name}`), known, opened);
+  return attachedAfter(() => pickedContainerAmong(`/${name}`), known, opened);
 }
 
 /**
