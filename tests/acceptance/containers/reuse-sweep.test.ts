@@ -1327,16 +1327,13 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     deepStrictEqual(
       {
         ...outcome,
-        // A window opened or reloaded onto a paused container has no extension host to ask for its terminals while it fails.
+        // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
         unread: outcome.unread.filter(
           source =>
             state !== 'paused' ||
-            ![
-              'reload: terminal names',
-              'reload: terminal buffer',
-              'row Open in Container in Current Window: terminal names',
-              'row Open in Container in Current Window: terminal buffer',
-            ].includes(source),
+            !['reload: terminal names', 'reload: terminal buffer'].includes(
+              source,
+            ),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
@@ -1420,7 +1417,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and the label of its row names the state', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and its row is drawn with a label that leaves the state out', async () => {
     await everyTriggerShowsNoStateText('paused', true);
   });
 });
