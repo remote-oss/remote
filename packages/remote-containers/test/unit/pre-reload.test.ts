@@ -366,52 +366,49 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
     ]);
   });
 
-  it('F-0202 AC-31, AC-33: a check that takes two seconds shows S332, and a check dialog closes it before it shows; S283 never shows', async () => {
-    const scene = sceneOf();
-    scene.check = async dialogs => {
-      await dialogs.showError('Docker is missing', '', []);
-      return 'stopped';
-    };
-    const running = beforeReload(portsOf(scene), REQUEST);
-    await settled();
-    scene.timers[0]?.();
-    scene.hold.resolve(undefined);
-    const outcome = await running;
-    await settled();
-    deepStrictEqual(
-      [outcome.choice, scene.order, scene.timers.length],
-      [
-        {kind: 'stopped'},
-        [
-          `firstCheck ${FOLDER}`,
-          `progress shown ${STARTING}`,
-          'progress closed',
-          'check dialog Docker is missing',
-        ],
-        1,
-      ],
-    );
-  });
-
-  it('F-0201 AC-34 (card #4902): a check dialog with its own icon closes S332 before it shows too', async () => {
-    const scene = sceneOf();
-    scene.check = async dialogs => {
-      await dialogs.showModal('info', 'Docker is missing', '', []);
-      return 'stopped';
-    };
-    const running = beforeReload(portsOf(scene), REQUEST);
-    await settled();
-    scene.timers[0]?.();
-    scene.hold.resolve(undefined);
-    await running;
-    await settled();
-    deepStrictEqual(scene.order, [
-      `firstCheck ${FOLDER}`,
-      `progress shown ${STARTING}`,
-      'progress closed',
+  for (const [kind, shown, seen] of [
+    [
+      'error',
+      async (dialogs: EngineDialogPort) => {
+        await dialogs.showError('Docker is missing', '', []);
+      },
+      'check dialog Docker is missing',
+    ],
+    [
+      'info',
+      async (dialogs: EngineDialogPort) => {
+        await dialogs.showModal('info', 'Docker is missing', '', []);
+      },
       'check info dialog Docker is missing',
-    ]);
-  });
+    ],
+  ] as const) {
+    it(`F-0202 AC-31, AC-33, F-0201 AC-34: a check that takes two seconds shows S332, and a check dialog (${kind}) closes it before it shows; S283 never shows`, async () => {
+      const scene = sceneOf();
+      scene.check = async dialogs => {
+        await shown(dialogs);
+        return 'stopped';
+      };
+      const running = beforeReload(portsOf(scene), REQUEST);
+      await settled();
+      scene.timers[0]?.();
+      scene.hold.resolve(undefined);
+      const outcome = await running;
+      await settled();
+      deepStrictEqual(
+        [outcome.choice, scene.order, scene.timers.length],
+        [
+          {kind: 'stopped'},
+          [
+            `firstCheck ${FOLDER}`,
+            `progress shown ${STARTING}`,
+            'progress closed',
+            seen,
+          ],
+          1,
+        ],
+      );
+    });
+  }
 
   it('F-0202 AC-32: Cancel on S332 ends the command cancelled, aborts the check, and reads nothing, though the check had not failed', async () => {
     const scene = sceneOf();
