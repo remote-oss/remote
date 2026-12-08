@@ -10,14 +10,21 @@ const LABEL = {
   repository: 'vsch.local.repository',
   unique: 'vsch.local.repository.unique',
   branch: 'vsch.local.repository.branch',
+  pullRequestId: 'vsch.local.repository.pullRequestId',
 } as const;
 
-/** The labels of a unique volume for `source`, as `key=value`: its repository, the unique mark, and its ref if any. */
+/**
+ * The labels of a unique volume for `source`, as `key=value`: its repository, the unique mark, and its ref and the
+ * segment after `pull` of its pull request if any.
+ */
 export function uniqueVolumeLabelsOf(source: CloneSource): string[] {
   return [
     `${LABEL.repository}=${source.repositoryPath}`,
     `${LABEL.unique}=true`,
     ...(source.ref === undefined ? [] : [`${LABEL.branch}=${source.ref}`]),
+    ...(source.pullRequestId === undefined
+      ? []
+      : [`${LABEL.pullRequestId}=${source.pullRequestId}`]),
   ];
 }
 

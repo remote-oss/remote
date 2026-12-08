@@ -4,7 +4,7 @@
  * Features, the optional paths) change only that list and the initial state's defaults.
  */
 
-import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 import {decodeConfiguration} from '../config/configuration-text.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {
@@ -346,7 +346,9 @@ function composeServiceStage(ports: StagePorts): WizardStage {
       }
       const services = composeServicesOf(
         decodeConfiguration(
-          await ports.files.read(path.join(state.folder, entry)),
+          await ports.files.read(
+            hostPathOfFolder(state.folder).join(state.folder, entry),
+          ),
         ),
       );
       const answer = await askService(
