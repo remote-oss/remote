@@ -178,6 +178,7 @@ import {
   containerRequirements,
   currentContext,
   daemonFigures,
+  dockerResolves,
   firstCheck,
   imageMissingReason,
   type PreflightDependencies,
@@ -369,6 +370,9 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
+import {installDocker} from './engine/install-docker.ts';
+import {downloadInstaller} from './engine/installer-download.ts';
+import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
 import {trySample} from './volumes/try-sample.ts';
 import {exploreRowOf} from './volumes/explore-row.ts';
 import {
@@ -1553,6 +1557,81 @@ export async function activate(
           },
           logger: served.logger,
         };
+      }
+      /** Install Docker: Docker's page on Linux, the installer of Docker Desktop on Windows and macOS. */
+      async function installDockerCommand(): Promise<void> {
+        await installDocker({
+          platform: process.platform,
+          architecture: process.arch,
+          storageFolder: context.globalStorageUri.fsPath,
+          dockerResolves: () =>
+            dockerResolves(served.preflight, new AbortController().signal),
+          openExternal: address =>
+            Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
+          withProgress: (title, work) =>
+            Promise.resolve(
+              vscode.window.withProgress(
+                {
+                  location: vscode.ProgressLocation.Notification,
+                  title,
+                  cancellable: false,
+                },
+                work,
+              ),
+            ),
+          inform: message => {
+            void vscode.window.showInformationMessage(message);
+          },
+          fail: async (message, buttons) =>
+            vscode.window.showErrorMessage(message, ...buttons),
+          // The last button is the close affordance, so that core adds no Cancel of its own beside ours.
+          question: async (message, buttons) =>
+            (
+              await vscode.window.showWarningMessage(
+                message,
+                {modal: true},
+                ...buttons.map((title, index) => ({
+                  title,
+                  isCloseAffordance: index === buttons.length - 1,
+                })),
+              )
+            )?.title,
+          download: async (address, destination) => {
+            await mkdir(path.dirname(destination), {recursive: true});
+            await downloadInstaller(nodeDownloadHost(), address, destination);
+          },
+          startInstaller: file => spawnInstaller(file),
+          uniqueName: () => randomUUID(),
+          openDiskImage: async (file, taskName) => {
+            // The end is watched before the task starts, so that a task that ends at once is not missed.
+            const ended = new Promise<void>(resolve => {
+              const watching = vscode.tasks.onDidEndTaskProcess(event => {
+                if (
+                  event.execution.task.name === taskName &&
+                  event.execution.task.source === 'Dev Containers'
+                ) {
+                  watching.dispose();
+                  resolve();
+                }
+              });
+            });
+            await vscode.tasks.executeTask(
+              new vscode.Task(
+                {type: 'process'},
+                vscode.TaskScope.Global,
+                taskName,
+                'Dev Containers',
+                new vscode.ProcessExecution('open', [file]),
+              ),
+            );
+            await ended;
+          },
+          report: line => {
+            served.logger.info(line);
+          },
+          translate,
+          join: (folder, file) => path.join(folder, file),
+        });
       }
       /**
        * The input box of Clone GitHub Pull Request in Container Volume: S422 for its placeholder and S164 for its
@@ -2929,6 +3008,7 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        installDocker: {execute: () => installDockerCommand()},
         trySample: {execute: () => trySampleCommand()},
         inspectInBasicDevContainer: {
           execute: argument => exploreRow(argument),

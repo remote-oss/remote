@@ -260,6 +260,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.installDocker",
+        "title": "%commands.installDocker.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.trySample",
         "title": "%commands.trySample.title%",
         "category": "Dev Containers"
