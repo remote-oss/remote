@@ -1697,8 +1697,8 @@ export async function activate(
           platform: process.platform,
           architecture: process.arch,
           storageFolder: context.globalStorageUri.fsPath,
-          dockerResolves: () =>
-            dockerResolves(served.preflight, new AbortController().signal),
+          // MUTATION (never merged): the check reads the window's engine host's CLI, which in the SSH host has none.
+          dockerResolves: () => Promise.resolve(false),
           openExternal: address =>
             Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
           withProgress: (title, work) =>
