@@ -531,7 +531,10 @@
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
-    "ssh-containers-exec": {"explore-volume.test.ts": 1.7},
+    "ssh-containers-exec": {
+      "explore-volume.test.ts": 1.7,
+      "missing-docker.test.ts": 3
+    },
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "sharing-prompts.test.ts": 3,
@@ -714,6 +717,9 @@
     },
     "ssh-containers": {
       "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet"
+    },
+    "ssh-containers-exec": {
+      "missing-docker.test.ts": "two rows, each opening a window on the engine host and reopening twice; the engine host's server install comes first, and the first run of the proof names the minutes"
     }
   }
 }
