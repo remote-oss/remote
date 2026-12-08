@@ -6,6 +6,7 @@
 import type {ErrorButton} from './choose.ts';
 import type {RecoveryPorts} from './recovery-presenter.ts';
 import {modalArguments} from './modal-arguments.ts';
+import {reshownPickOf} from './reshown-pick.ts';
 
 /** The parts of the editor's API the adapters use; the `vscode` namespace has them. */
 export interface RecoveryEditor<Address> {
@@ -17,7 +18,7 @@ export interface RecoveryEditor<Address> {
     ): PromiseLike<ErrorButton | undefined>;
     showQuickPick(
       items: readonly string[],
-      options: {placeHolder: string},
+      options: {placeHolder: string; ignoreFocusOut?: boolean},
     ): PromiseLike<string | undefined>;
   };
   commands: {
@@ -57,8 +58,7 @@ export function recoveryPortsOf<Address>(
           ...buttons,
         )
       )?.title,
-    pick: (placeholder, labels) =>
-      editor.window.showQuickPick(labels, {placeHolder: placeholder}),
+    pick: reshownPickOf(editor.window),
     openLocally: folder =>
       editor.commands.executeCommand(
         'vscode.openFolder',

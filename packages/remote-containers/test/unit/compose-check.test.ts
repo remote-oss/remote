@@ -61,6 +61,7 @@ function sceneOf(options: {
         scene.dialogs.push([message, detail, items]);
         return Promise.resolve(options.choice);
       },
+      showModal: () => Promise.resolve(undefined),
       openExternal: address => {
         scene.opened.push(address);
         return Promise.resolve(undefined);
@@ -235,11 +236,13 @@ describe('the check of Docker Compose before a reload (F-0201 BR-4, brief-compos
       ],
       [
         {
+          icon: 'error',
           message: '<Docker Compose required>',
           detail: '',
           buttons: [{label: '<Documentation>', action: 'openCompose'}],
         },
         {
+          icon: 'error',
           message: '',
           detail: '<Docker Compose returned an error.>',
           buttons: [{label: '<Show Log>', action: 'showLog'}],

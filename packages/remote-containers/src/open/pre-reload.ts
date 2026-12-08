@@ -73,6 +73,17 @@ function closingDialogs<Dialogs extends Pick<EngineDialogPort, 'showError'>>(
   };
 }
 
+/** The check's dialogs, each of which closes `progress` before it shows. */
+function closingCheckDialogs(
+  dialogs: EngineDialogPort,
+  progress: PreReloadProgress,
+): EngineDialogPort {
+  return {
+    ...closingDialogs(dialogs, progress),
+    showModal: closing(progress, dialogs.showModal.bind(dialogs)),
+  };
+}
+
 /** The surfaces, each of which closes `progress` before it shows. */
 function closingSurfaces(
   surfaces: ConfigSurfaces,
@@ -145,7 +156,7 @@ export async function beforeReload(
       ports
         .firstCheck(
           request.folder,
-          closingDialogs(ports.dialogs, {close: noticeOver}),
+          closingCheckDialogs(ports.dialogs, {close: noticeOver}),
           signal,
         )
         .catch((caught: unknown): FirstCheckResult => {

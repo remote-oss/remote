@@ -39,6 +39,7 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
+  missingDockerReading,
   recoveryDialog,
   type DialogReading,
   recoveryButtons,
@@ -588,8 +589,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         {
           shown: MISSING_DOCKER_COMMANDS.map(command => [
             command,
-            'Docker version 17.12.0 or later required.',
-            `Command not found: '${bogus}'. Check the license for details.`,
+            missingDockerReading(bogus).message,
+            missingDockerReading(bogus).details,
             true,
           ]),
           pick: true,
@@ -627,8 +628,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         ]);
       }
       const expected = [
-        'Docker version 17.12.0 or later required.',
-        `Command not found: '${bogus}'. Check the license for details.`,
+        missingDockerReading(bogus).message,
+        missingDockerReading(bogus).details,
         'null',
         `[${name}]`,
         true,
@@ -766,8 +767,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           'remote-containers.pruneVolumes',
         ].map(command => [
           command,
-          'Docker version 17.12.0 or later required.',
-          `Command not found: '${bogus}'. Check the license for details.`,
+          missingDockerReading(bogus).message,
+          missingDockerReading(bogus).details,
           false,
           false,
           false,

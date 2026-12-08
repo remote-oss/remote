@@ -415,6 +415,7 @@ function silentDialogs() {
     revealLog: () => undefined,
     openExternal: () => Promise.resolve(undefined),
     showError: () => Promise.resolve(undefined),
+    showModal: () => Promise.resolve(undefined),
   };
 }
 
