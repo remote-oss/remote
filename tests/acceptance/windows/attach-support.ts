@@ -8,7 +8,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {newlyOpenWindows} from './new-windows.ts';
-import {chosenUntilClosed} from './pick-retry.ts';
+import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
 import {
   containersLog,
   containersLogSince,
@@ -100,11 +100,19 @@ export async function removeGroup(group: string): Promise<void> {
 /** The command that opens the picker of the running containers. */
 const ATTACH_COMMAND = 'remote-containers.attachToRunningContainer';
 
-/** Chooses the row `label` of the picker of the window `local`, again while the picker still lists it (#4802). */
+/**
+ * Chooses the row `label` of the picker of the window `local`, again while the picker still lists it and no attach has
+ * begun (#4802). Local's picker can go on listing the row after a choice that took effect, once the window it opened has
+ * the focus, so a pick that lists the row does not by itself say the Enter was lost: the choice took effect when the
+ * Dev Containers log says a window began to resolve its remote, and choosing again then opens a second window.
+ */
 async function chosenRow(label: string): Promise<void> {
+  const mark = containersLog().length;
   await chosenUntilClosed(
     () => chooseQuickPickRow('local', label),
-    async () => (await quickPickOf('local'))?.items.includes(label) ?? false,
+    async () =>
+      !resolveBegan(containersLogSince(mark)) &&
+      ((await quickPickOf('local'))?.items.includes(label) ?? false),
   );
 }
 
@@ -193,8 +201,14 @@ export async function connectedWindow(
       240_000,
     );
   } catch (caught) {
+    const remotes = await Promise.all(
+      openWindowNames().map(async each => [
+        each,
+        (await windowState(each).catch(() => undefined))?.remoteName,
+      ]),
+    );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
       {cause: caught},
     );
   }
