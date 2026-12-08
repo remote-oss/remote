@@ -601,7 +601,7 @@ export async function main(
     // The handlers are in place before the run session starts (#4334): a signal that came between the two would end
     // the command by its default action, with no cancel phase, and leave the run going on the target. A handler runs
     // on a later turn of the event loop than this one, so it always finds the session started.
-    const signals = ['SIGINT', 'SIGTERM'] as const;
+    const signals = ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const;
     for (const signal of signals) {
       process.once(signal, () => {
         endRun(

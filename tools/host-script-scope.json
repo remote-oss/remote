@@ -55,6 +55,12 @@
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
     },
+    "tools/remote-target.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "cancels on the console's Ctrl+C and Ctrl+Break (SIGINT, SIGBREAK): the run phase's session ends, the target's cancel phase ends the run, and the code is 130"
+      ]
+    },
     "tools/start-display.test.ts": {
       "rows": 5,
       "linuxRunnerJob": ".github/workflows/ci.yml#acceptance-genuine"
