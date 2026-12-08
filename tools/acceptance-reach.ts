@@ -42,10 +42,11 @@ export const PARTS_TABLE_FILE = 'tools/acceptance-parts.json';
 export const KNOWN_REDS_FILE = 'tools/known-reds.json';
 
 /**
- * Paths no launch can reach: documentation, unit tests, and the selection's own three modules (acceptance-select.ts,
- * acceptance-plan.ts, which picks a dispatch's parts, and this one), which only the plan runs: no source of the harness
- * imports them, as a row checks, so a run of the launches cannot show a change to them right or wrong. A closed list:
- * any other path runs more, never less.
+ * Paths no launch can reach: documentation, unit tests, the selection's own three modules (acceptance-select.ts,
+ * acceptance-plan.ts, which picks a dispatch's parts, and this one), which only the plan runs, and the nightly judge
+ * (nightly-judge.ts), which reads the launches' records after they ran: no source of the harness imports them, as a row
+ * checks, so a run of the launches cannot show a change to them right or wrong. A closed list: any other path runs
+ * more, never less.
  */
 export const NO_LAUNCH = [
   /^docs\//,
@@ -53,6 +54,7 @@ export const NO_LAUNCH = [
   /^packages\/[^/]+\/test\/unit\//,
   /^tools\/.*\.test\.ts$/,
   /^tools\/acceptance-(select|reach|plan)\.ts$/,
+  /^tools\/nightly-judge\.ts$/,
 ];
 
 /** A suite's own test file, directly in its folder: `[suite, file]`. */
@@ -556,7 +558,7 @@ export function withHelpersAsTests(
 }
 
 /** The extension folders whose launches install them, by the extension's id. */
-const PACKAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
+export const PACKAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
   ['remote-containers', 'remote-oss.remote-containers'],
   ['remote-explorer', 'remote-oss.remote-explorer'],
   ['remote-wsl', 'remote-oss.remote-wsl'],

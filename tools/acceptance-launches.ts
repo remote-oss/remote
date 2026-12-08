@@ -565,6 +565,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'extensions.test.ts',
   'gate.test.ts',
   'glibc-server.test.ts',
+  'help.test.ts',
   'host-requirements.test.ts',
   'image-build.test.ts',
   'initialize-input.test.ts',
@@ -679,6 +680,29 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The launches of an SSH host that is also an engine, with an editor that has no engine of its own: the PATH is the run's ssh-only folder. */
+const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
+  ...RENDERER_LAUNCH,
+  withExtensions: ['remote-oss.remote-containers'],
+  registry: true,
+  templates: true,
+  settings: {
+    ...RENDERER_LAUNCH.settings,
+    'window.dialogStyle': 'custom',
+    'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
+  },
+  // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
+  // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
+  environment: {
+    PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
+    HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+    // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
+    // runner) does not hand it to this editor, which has no engine.
+    DOCKER_HOST: '',
+    VSCODE_CLI: '1',
+  },
+};
+
 /** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
 const PATH_SEPARATOR_TOKEN = '<pathsep>';
 
@@ -743,9 +767,10 @@ export function withRunTokens<Value>(
 
 /**
  * The harness variables a launch's settings and host setup may name, as `${<name>}`: the download host's bases (a WSL
- * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
+ * distro's too), its port and its certificate file, the pinned OpenSSH client's path, and the client's commit.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_CLIENT_COMMIT',
   'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
@@ -904,12 +929,20 @@ export interface HostCaseSuite {
 }
 
 /**
- * The two ways the template catalogue fails on the download host (tooling-57): an index that does not parse and an
- * address whose connection is dropped. Each is a launch of `containers-index`, whose index address is that path.
+ * The cases of the template catalogue (tooling-57): an index on the download host that does not parse, an address on it
+ * whose connection is dropped, and an address no resolver knows, which only the `http.proxy` setting can reach. Each is a
+ * launch of `containers-index`, whose index address is that case's.
  */
 const INDEX_CASES = [
-  {label: 'broken', path: 'broken-index.json'},
-  {label: 'down', path: 'unreachable'},
+  {
+    label: 'broken',
+    address: '${HARNESS_DOWNLOADS_LOCAL}/templates/broken-index.json',
+  },
+  {label: 'down', address: '${HARNESS_DOWNLOADS_LOCAL}/templates/unreachable'},
+  {
+    label: 'proxy',
+    address: 'http://catalogue.invalid/templates/devcontainer-index.json',
+  },
 ] as const;
 
 /** The host-case suites, in the order the run makes their launches. */
@@ -1128,7 +1161,8 @@ export function withoutVariablesOf(
  * `containers-killed-43` run the same `containers-killed` suite, each naming its killed case in
  * `HARNESS_KILLED_CASE`, so that a launch runs one row and kills the launch's editor last;
  * `extensionpack` installs Dev Containers and Remote - SSH from their VSIX files and then the extension pack from its own,
- * with the editor's gallery variables pointed at a closed port, so that no gallery data is the state it starts from;
+ * with the editor's gallery variables pointed at a closed port, so that no gallery data is the state it starts from, and
+ * core's dialogs drawn in the window, so the row on the pick answers core's external-link prompt there;
  * and each case of the host-case suites (suite-ports, then suite-install) runs after every other launch,
  * with its host setup and its own script.
  */
@@ -1578,27 +1612,18 @@ export function launchesOf(root: string): Launch[] {
     // The same with an SSH host that is also an engine, and an editor whose PATH holds the SSH client and no
     // `docker`, with no DOCKER_HOST: a container that starts can only have come from the host's own engine.
     {
-      ...RENDERER_LAUNCH,
+      ...SSH_ENGINE_LAUNCH,
       label: 'ssh-containers-engine',
       suite: 'ssh-containers-engine',
-      withExtensions: ['remote-oss.remote-containers'],
-      registry: true,
-      templates: true,
-      settings: {
-        ...RENDERER_LAUNCH.settings,
-        'window.dialogStyle': 'custom',
-        'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
-      },
-      // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
-      // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
-      environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
-        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
-        // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
-        // runner) does not hand it to this editor, which has no engine.
-        DOCKER_HOST: '',
-        VSCODE_CLI: '1',
-      },
+    },
+    // The same on the CLI-source editor, so that its windows have the exec server that Explore a Volume reaches the host's
+    // Docker by. Named only, as `cli-path`: a run that names no launch needs no CLI archives' token; CI's parts make it.
+    {
+      ...SSH_ENGINE_LAUNCH,
+      label: 'ssh-containers-exec',
+      suite: 'ssh-containers-exec',
+      cliSource: true as const,
+      namedOnly: true,
     },
     {
       label: 'no-proposals',
@@ -2013,6 +2038,28 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
       },
     },
+    // What a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
+    // the second starts with no SSH_AUTH_SOCK at all, the third with one that names a socket where no agent listens.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent',
+      suite: 'containers-agent',
+      files: ['agent-reachable.test.ts'],
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-none',
+      suite: 'containers-agent',
+      files: ['agent-none.test.ts'],
+      withoutVariables: ['SSH_AUTH_SOCK'],
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-agent-dead',
+      suite: 'containers-agent',
+      files: ['agent-dead.test.ts'],
+      environment: {SSH_AUTH_SOCK: `${RUN_FOLDER_TOKEN}/dead-agent.sock`},
+    },
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume',
@@ -2080,6 +2127,25 @@ export function launchesOf(root: string): Launch[] {
     },
     {
       ...CONTAINERS_LAUNCH,
+      label: 'containers-single',
+      suite: 'containers-single',
+      withExtensions: [
+        'remote-oss.remote-containers',
+        'remote-oss.remote-explorer',
+      ],
+      // The SSH companion is a stand-in carrying Remote - SSH's id but contributing no remoteHelp, so this extension is
+      // the only contributor: the section's rows open its own links directly, as in a dev-container window (AC-15).
+      codeStandIns: ['remote-oss.remote-ssh'],
+      // The criterion's folder window is in Restricted Mode: workspace trust on and core's startup prompt off, as the
+      // other trust launches do, so the folder opens untrusted and silent.
+      workspaceTrust: true,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
       label: 'containers-ports',
       suite: 'containers-ports',
       registry: true,
@@ -2131,7 +2197,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-index',
       templates: true,
       environment: {
-        REMOTE_OSS_TEMPLATE_INDEX: `\${HARNESS_DOWNLOADS_LOCAL}/templates/${indexCase.path}`,
+        REMOTE_OSS_TEMPLATE_INDEX: indexCase.address,
         HARNESS_INDEX_CASE: indexCase.label,
       },
     })),
@@ -2276,6 +2342,11 @@ export function launchesOf(root: string): Launch[] {
         'remote-oss.remote-ssh',
         'remote-oss.vscode-remote-extensionpack',
       ],
+      // Its row answers core's external-link prompt in the window, which the renderer helpers read.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+      },
       environment: UNREACHABLE_GALLERY,
     },
     // The same, in German, with no language pack: the display language the pack's strings are read for.

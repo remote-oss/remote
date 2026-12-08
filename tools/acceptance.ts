@@ -1531,15 +1531,14 @@ async function prepare(
   if (nameProblem !== undefined) {
     throw new Error(nameProblem);
   }
-  // The CLI-source copy's commit, or the editor's own for a launch that names the earlier release's server,
-  // whose rows compare the server's commit with the client's.
+  // The CLI-source copy's commit, or the editor's own for a VSCodium run: the window's rows and the cases' host
+  // setup name it as the commit the server installs under.
   const clientCommit =
     cliEditor !== undefined
       ? commitOfEditor(cliEditor)
       : licenceEditor !== undefined
         ? commitOfEditor(licenceEditor)
-        : vscodium !== undefined &&
-            chosen.some(launch => launch.earlierServerArchive === true)
+        : vscodium !== undefined
           ? commitOfEditor(vscodium)
           : undefined;
   const vsixFiles = packagedExtensions(root);

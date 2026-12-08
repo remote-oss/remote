@@ -8,6 +8,7 @@ import {
   devContainersOf,
   inWindow,
   reopenInContainer,
+  runLabelArguments,
   runScopedName,
   variable,
   waitFor,
@@ -18,14 +19,21 @@ import {
   dialogDetailLines,
   dialogHasMessageLine,
   dialogOf,
+  pageOf,
   centreNotifications,
   notifications,
   toastDetails,
+  quickPickOf,
   rowContextMenu,
   rowMenuAction,
   statusItemText,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {
+  progressOf,
+  progressRecord,
+  watchProgress,
+} from '../windows/issue-reporter.ts';
 import {
   activations,
   clearEarlierRows,
@@ -536,7 +544,7 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     }
   });
 
-  it('F-0902 AC-56 (no-row): Start, Stop and Remove called with no row create, change and remove no container, image or volume, and show no dialog and no notification', async () => {
+  it('F-0902 AC-56 (no-row): each of the eleven commands called with no row creates, changes and removes no container, image or volume, and leaves no dialog, notification or quick input open', async () => {
     await made('ra-none-exited', ['true']);
     await made('ra-none-running', ['sleep', '600']);
     await viewed('ra-none-running');
@@ -566,17 +574,30 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
       'remote-containers.startContainer',
       'remote-containers.stopContainer',
       'remote-containers.removeContainer',
+      'remote-containers.showDetails',
+      'remote-containers.inspectDockerResource',
+      'remote-containers.showContainerLog',
+      'remote-containers.openFolderInContainerInCurrentWindow',
+      'remote-containers.openFolderInContainerInNewWindow',
+      'remote-containers.attachToContainerInCurrentWindow',
+      'remote-containers.attachToContainerInNewWindow',
+      'remote-containers.removeRecentFolder',
     ]) {
       await inWindow('local', command);
     }
     await new Promise(resolve => setTimeout(resolve, 3_000));
     deepStrictEqual(
-      [await held(), await dialogOf('local'), await notifications('local')],
-      [before, undefined, []],
+      [
+        await held(),
+        await dialogOf('local'),
+        await notifications('local'),
+        await quickPickOf('local'),
+      ],
+      [before, undefined, [], undefined],
     );
   });
 
-  it('F-0902 AC-26 (dev-row-half): after a confirmed Stop, the exited menu of a configured dev container row is Start, Show Details, Inspect, Show Container Log, the two Open in Container items and Remove', async () => {
+  it('F-0902 AC-26 (dev-row-half): after a confirmed Stop, the row shows the exited menu of the configured dev container row within 5 s of the exit, with no progress or notification', async () => {
     const base = 'ra-menu-dev';
     const folder = devContainerFolder(base, {name: 'Menu Dev'});
     const connected = await openFolderWindow(folder);
@@ -584,6 +605,8 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
       await reopenInContainer(connected);
       await closeWindow(connected);
       await viewed(base);
+      const page = await pageOf('local');
+      const progressMark = await watchProgress(page, 'local');
       await chosen(base, 'Stop Container');
       await waitForDialog('local', 30_000);
       await answerDialog('local', 'Stop Container');
@@ -593,27 +616,109 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
         async () => (await stateOf(container)) === 'exited',
         30_000,
       );
-      await iconReaches('local', base, 'vm', FOLLOW_MILLISECONDS);
+      const exitedMenu = [
+        'Start Container',
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Open in Container in Current Window',
+        'Open in Container in New Window',
+        'Remove Container',
+      ];
+      await waitFor(
+        'the exited menu within 5 s of the exit',
+        async () =>
+          (await iconOf('local', base)) === 'vm' &&
+          JSON.stringify(
+            (await rowContextMenu('local', VIEW, base)).filter(
+              label => label !== '',
+            ),
+          ) === JSON.stringify(exitedMenu),
+        FOLLOW_MILLISECONDS,
+      );
+      const recorded = await progressRecord(page, 'local', progressMark);
+      const {progress, statusProgress} = progressOf(recorded);
       deepStrictEqual(
-        (await rowContextMenu('local', VIEW, base)).filter(
-          label => label !== '',
-        ),
         [
-          'Start Container',
-          'Show Details',
-          'Inspect',
-          'Show Container Log',
-          'Open in Container in Current Window',
-          'Open in Container in New Window',
-          'Remove Container',
+          (await rowContextMenu('local', VIEW, base)).filter(
+            label => label !== '',
+          ),
+          await notifications('local'),
+          progress,
+          statusProgress,
         ],
+        [exitedMenu, [], [], ''],
       );
     } finally {
       await removeContainers(folder);
     }
   });
 
-  it('F-0902 AC-14 (own-row-half): the window’s own row offers no Stop, Start or Remove, and Show Details, Inspect and Show Container Log', async () => {
+  it('F-0902 AC-26 (plain-row-half): after a confirmed Stop, the exited plain row under Other Containers shows the menu of the two Attach items and the exited actions within 5 s of the exit, with no progress or notification', async () => {
+    const base = 'ra-menu-plain';
+    const container = runScopedName(base);
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    await docker(
+      'run',
+      '-d',
+      '--name',
+      container,
+      ...runLabelArguments(),
+      image,
+      'sleep',
+      '600',
+    );
+    try {
+      await viewed(image);
+      const page = await pageOf('local');
+      const progressMark = await watchProgress(page, 'local');
+      await chosen(image, 'Stop Container');
+      await waitForDialog('local', 30_000);
+      await answerDialog('local', 'Stop Container');
+      await waitFor(
+        'the container to exit',
+        async () => (await stateOf(container)) === 'exited',
+        30_000,
+      );
+      const exitedMenu = [
+        'Attach in Current Window',
+        'Attach in New Window',
+        'Start Container',
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Remove Container',
+      ];
+      await waitFor(
+        'the exited menu within 5 s of the exit',
+        async () =>
+          (await iconOf('local', image)) === 'vm' &&
+          JSON.stringify(
+            (await rowContextMenu('local', VIEW, image)).filter(
+              label => label !== '',
+            ),
+          ) === JSON.stringify(exitedMenu),
+        FOLLOW_MILLISECONDS,
+      );
+      const recorded = await progressRecord(page, 'local', progressMark);
+      const {progress, statusProgress} = progressOf(recorded);
+      deepStrictEqual(
+        [
+          (await rowContextMenu('local', VIEW, image)).filter(
+            label => label !== '',
+          ),
+          await notifications('local'),
+          progress,
+          statusProgress,
+        ],
+        [exitedMenu, [], [], ''],
+      );
+    } finally {
+      await docker('rm', '-f', container).catch(() => undefined);
+    }
+  });
+
+  it('F-0902 AC-14 (own-row-half): the window’s own row offers no Stop, Start, Remove or Attach in Current/New Window, and Show Details, Inspect and Show Container Log', async () => {
     const base = 'ra-menu-own';
     const folder = devContainerFolder(base, {name: 'Menu Own'});
     const connected = await openFolderWindow(folder);
@@ -631,8 +736,12 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
           ['Show Details', 'Inspect', 'Show Container Log'].filter(item =>
             menu.includes(item),
           ),
+          // Attach in Current/New Window is offered only on container-shaped rows, never on this configured one.
+          ['Attach in Current Window', 'Attach in New Window'].filter(item =>
+            menu.includes(item),
+          ),
         ],
-        [[], ['Show Details', 'Inspect', 'Show Container Log']],
+        [[], ['Show Details', 'Inspect', 'Show Container Log'], []],
       );
     } finally {
       await closeWindow(connected).catch(() => undefined);

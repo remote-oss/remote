@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {OpenFileOutcome} from '../../src/config/open-configuration-file.ts';
 import {
   isWorkspaceWindow,
@@ -8,12 +9,12 @@ import {
 
 const LOCAL: WorkspaceRoot = {
   scheme: 'file',
-  fsPath: '/w/local',
+  fsPath: path.resolve('/w/local'),
   path: '/w/local',
 };
 const OTHER: WorkspaceRoot = {
   scheme: 'file',
-  fsPath: '/w/other',
+  fsPath: path.resolve('/w/other'),
   path: '/w/other',
 };
 const VIRTUAL: WorkspaceRoot = {scheme: 'memfs', fsPath: '/', path: '/'};

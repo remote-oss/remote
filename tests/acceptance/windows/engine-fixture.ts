@@ -17,6 +17,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {downloadHostArguments} from '../../../tools/acceptance-downloads.ts';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
 import {enginePublication} from './engine-publish.ts';
@@ -673,6 +674,8 @@ export async function sshEngine(
       '--name',
       name,
       ...runLabelArguments(),
+      // The download host's names, as the harness host has them: the CLI-source editor's archive and server templates name it.
+      ...downloadHostArguments(),
       '-e',
       'DOCKER_TLS_CERTDIR=',
       '-e',

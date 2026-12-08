@@ -81,13 +81,13 @@ const OPEN_FOLDER_WHEN =
 const OPEN_FOLDER_INDICATOR_WHEN =
   '!hideConnectCommands && workspaceFolderCount == 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
 
-/** The `when` clause of the rebuild commands of a local window, or an SSH or tunnel window, with a folder. */
+/** The `when` clause of the rebuild commands of a local window, or a WSL, SSH or tunnel window, with a folder. */
 const REBUILD_REOPEN_WHEN =
-  '!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
-/** The `when` clause of the command's palette entry and menu entry. */
+/** The `when` clause of the command's palette entry and menu entry: a local window, or a WSL, SSH or tunnel window, with a folder. */
 const REOPEN_WHEN =
-  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 const STANDING_DOWN = '!remote-containers:standingDown';
 
@@ -197,7 +197,7 @@ const DETAILS_IMAGE_INSPECT = {
 const DETAILS_MOUNT_PERFORMANCE = {
   command: 'remote-containers.openInformationAboutMountPerformance',
   group: 'inline@1',
-  when: 'view == detailsContainers && viewItem == mountPerformance && !remote-containers:standingDown',
+  when: 'view == detailsContainers && viewItem == mountPerformanceInfo && !remote-containers:standingDown',
 };
 
 const TARGETS_TITLE_WHEN =
@@ -1108,7 +1108,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries, the schema bindings and the label formatters', () => {
+  it('containers-01, containers-30, #3361, containers-218: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries, the schema bindings, the label formatters and the remote help', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
@@ -1125,6 +1125,7 @@ describe('the manifest', () => {
           'viewsWelcome',
           'configuration',
           'continueEditSession',
+          'remoteHelp',
           'jsonValidation',
           'resourceLabelFormatters',
         ],
@@ -2341,13 +2342,27 @@ describe('the manifest', () => {
     );
   });
 
+  /** The nls references of the manifest's string values; a value that is a URL is data, and an encoded byte of it names no key. */
+  function nlsReferencesOf(value: unknown): Array<string | undefined> {
+    if (typeof value === 'string') {
+      return /^https?:/.test(value)
+        ? []
+        : [...value.matchAll(/%([^%"]+)%/g)].map(match => match[1]);
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap(nlsReferencesOf);
+    }
+    if (value !== null && typeof value === 'object') {
+      return Object.values(value).flatMap(nlsReferencesOf);
+    }
+    return [];
+  }
+
   it('F-1406.5: package.nls.json holds the card’s keys with their texts, every key package.json uses is one of them, and every key it holds is used', () => {
     const table = readJson('package.nls.json');
     // `%APP_SETTINGS_HOME%` is the editor's own variable in a file match, not a key.
     const used = new Set(
-      [...JSON.stringify(MANIFEST).matchAll(/%([^%"]+)%/g)]
-        .map(match => match[1])
-        .filter(key => key !== 'APP_SETTINGS_HOME'),
+      [...nlsReferencesOf(MANIFEST)].filter(key => key !== 'APP_SETTINGS_HOME'),
     );
     partialDeepStrictEqual(table, ENGLISH);
     deepStrictEqual(

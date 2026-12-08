@@ -197,6 +197,7 @@ import {
   daemonFigures,
   dockerResolves,
   firstCheck,
+  firstCheckEnd,
   imageMissingReason,
   type PreflightDependencies,
 } from './engine/preflight.ts';
@@ -337,6 +338,7 @@ import {
   standDown,
   views,
 } from './identifiers.generated.ts';
+import {helpHandlersOf} from './help/help-commands.ts';
 import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
 import {composeResolverOf} from './compose/resolver.ts';
@@ -1025,6 +1027,7 @@ function quickPickerOf<Item extends vscode.QuickPickItem>(
 ): {
   fill: (items: readonly Item[]) => void;
   chosen: Promise<Item | undefined>;
+  isOpen: () => boolean;
   reveal: () => void;
   close: () => void;
 } {
@@ -1032,18 +1035,21 @@ function quickPickerOf<Item extends vscode.QuickPickItem>(
   picker.placeholder = placeholder;
   picker.matchOnDescription = false;
   picker.busy = true;
+  const state = {open: true};
   const chosen = new Promise<Item | undefined>(resolve => {
     picker.onDidAccept(() => {
       resolve(picker.selectedItems[0]);
       picker.hide();
     });
     picker.onDidHide(() => {
+      state.open = false;
       resolve(undefined);
       picker.dispose();
     });
   });
   picker.show();
   return {
+    isOpen: () => state.open,
     fill: items => {
       picker.items = [...items];
       picker.busy = false;
@@ -1564,8 +1570,14 @@ export async function activate(
       const desktop = desktopPortsOf(process.platform);
       return {
         ...dependencies,
-        endpoint: (base, cancellation) =>
-          endpointInEffect(engineSources(), dependencies, base, cancellation),
+        endpoint: (base, cancellation, started) =>
+          endpointInEffect(
+            engineSources(),
+            dependencies,
+            base,
+            cancellation,
+            started,
+          ),
         ...(desktop === undefined ? {} : {desktop}),
       };
     },
@@ -3150,14 +3162,15 @@ export async function activate(
           recordPick: key => recordPickForNewWindow(key),
           engine: () =>
             engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
-          checks: cancellation =>
-            firstCheck(
+          checks: (cancellation, started) =>
+            firstCheckEnd(
               served.preflight,
               engineBaseOf({
                 folder: firstFolder(),
                 trusted: vscode.workspace.isTrusted,
               }),
               cancellation,
+              started,
             ),
           openPicker: () => attachPickerOf(translate),
           showModal: (message, detail, button) =>
@@ -3201,6 +3214,15 @@ export async function activate(
       }
 
       return {
+        ...helpHandlersOf({
+          openExternal: address =>
+            vscode.env.openExternal(vscode.Uri.parse(address)),
+          executeCommand: (command, ...commandArguments) =>
+            vscode.commands.executeCommand(command, ...commandArguments),
+          extensionId: context.extension.id,
+          logger: served.logger,
+          translate,
+        }),
         reopenInContainer: {execute: reopenHandler()},
         reopenLocally: {execute: reopenOrigin.reopenLocally},
         reopenInSSH: {execute: reopenOrigin.reopenInSSH},
@@ -4561,6 +4583,7 @@ export async function activate(
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
       cancellation: rowActionsStop.signal,
+      setTimer: nodeTimer,
     });
     volumeListing = listing;
     volumeEngine = () =>
@@ -4571,6 +4594,7 @@ export async function activate(
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
       confirm: confirmation => confirmedIn(vscode.window, confirmation),
+      setTimer: nodeTimer,
       listed: () => listing,
       showError: text => {
         void vscode.window.showErrorMessage(text);
@@ -4625,12 +4649,23 @@ export async function activate(
           executableOf(windowEngine.dockerPath(), undefined, process.platform)
             .written,
         cancellation: rowActionsStop.signal,
+        setTimer: nodeTimer,
       });
     cleanUp = cleanUpCommandsOf({
+      setTimer: nodeTimer,
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
+      check: cancellation =>
+        firstCheck(
+          served.preflight,
+          engineBaseOf({
+            folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+            trusted: vscode.workspace.isTrusted,
+          }),
+          cancellation,
+        ),
       pickMany: async (placeholder, items) => {
         const picked = await vscode.window.showQuickPick([...items], {
           canPickMany: true,

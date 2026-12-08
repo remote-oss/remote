@@ -4,9 +4,13 @@
  */
 
 import {execFile} from 'node:child_process';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
+import {setUserSetting} from './folder-windows.ts';
+import {activationLines, newlyOpenWindows} from './new-windows.ts';
+import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
 import {
   containersLog,
   containersLogSince,
@@ -27,8 +31,10 @@ import {
 import {
   answerDialog,
   chooseQuickPickRow,
+  pressEscape,
   pageAddresses,
   pageTitles,
+  quickPickOf,
   quickPickRows,
   rememberPage,
   rememberPageAt,
@@ -41,11 +47,18 @@ const execFileAsync = promisify(execFile);
 /** The label every container of these rows carries, so that a listing sees these alone. */
 const GROUP = 'remote-oss.c162';
 
-/** A program for the Docker setting that lists the running containers of the group `group` and nothing else. */
-export function listingOnly(name: string, group: string): string {
+/**
+ * A program for the Docker setting that lists the running containers of the group `group` and nothing else, and waits
+ * `delaySeconds` before each answer.
+ */
+export function listingOnly(
+  name: string,
+  group: string,
+  delaySeconds = 0,
+): string {
   return dockerWrapper(
     name,
-    `if [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
+    `sleep ${String(delaySeconds)}\nif [ "$1" = ps ]; then shift; exec docker ps --filter label=${GROUP}=${group} "$@"; fi`,
   );
 }
 
@@ -97,6 +110,22 @@ export async function removeGroup(group: string): Promise<void> {
 /** The command that opens the picker of the running containers. */
 const ATTACH_COMMAND = 'remote-containers.attachToRunningContainer';
 
+/**
+ * Chooses the row `label` of the picker of the window `local`, again while the picker still lists it and no attach has
+ * begun (#4802). Local's picker can go on listing the row after a choice that took effect, once the window it opened has
+ * the focus, so a pick that lists the row does not by itself say the Enter was lost: the choice took effect when the
+ * Dev Containers log says a window began to resolve its remote, and choosing again then opens a second window.
+ */
+async function chosenRow(label: string): Promise<void> {
+  const mark = containersLog().length;
+  await chosenUntilClosed(
+    () => chooseQuickPickRow('local', label),
+    async () =>
+      !resolveBegan(containersLogSince(mark)) &&
+      ((await quickPickOf('local'))?.items.includes(label) ?? false),
+  );
+}
+
 /** Runs the attach command in the window `local`, accepts the warning when it comes, and waits for the one row. */
 export async function openedPicker(): Promise<void> {
   await startInWindow('local', ATTACH_COMMAND);
@@ -129,13 +158,13 @@ export async function pickedContainerAmong(label: string): Promise<void> {
       (await quickPickRows('local')).some(entry => entry.label === label),
     60_000,
   );
-  await chooseQuickPickRow('local', label);
+  await chosenRow(label);
 }
 
 /** Opens the picker as above and picks the one row `label`. */
 export async function pickedContainer(label: string): Promise<void> {
   await openedPicker();
-  await chooseQuickPickRow('local', label);
+  await chosenRow(label);
 }
 
 /** The attach configuration file of the container `name`, in the extension's global storage of the run. */
@@ -157,8 +186,9 @@ export function attachFileOf(name: string): string {
 export function attachedWindow(
   name: string,
   known: readonly string[] = openWindowNames(),
+  opened?: (window: string) => Promise<void>,
 ): Promise<string> {
-  return attachedAfter(() => pickedContainer(`/${name}`), known);
+  return attachedAfter(() => pickedContainer(`/${name}`), known, opened);
 }
 
 /**
@@ -182,8 +212,14 @@ export async function connectedWindow(
       240_000,
     );
   } catch (caught) {
+    const remotes = await Promise.all(
+      openWindowNames().map(async each => [
+        each,
+        (await windowState(each).catch(() => undefined))?.remoteName,
+      ]),
+    );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows ${JSON.stringify(openWindowNames())}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}, the activations and deactivations of every window seen, with their times ${JSON.stringify(windowNames().flatMap(each => activationLines(each, windowEvents(each))))}, the pages now ${JSON.stringify(await pageTitles().catch((reading: unknown) => [`unreadable: ${String(reading)}`]))}`,
       {cause: caught},
     );
   }
@@ -213,20 +249,27 @@ async function missingWindowFacts(
   ].join('; ');
 }
 
-/** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
+/**
+ * Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. `opened`
+ * runs as the window appears, before its connect ends, for a record that has to cover the connect.
+ */
 export async function attachedAfter(
   attach: () => Promise<void>,
   before: readonly string[] = openWindowNames(),
+  opened?: (window: string) => Promise<void>,
 ): Promise<string> {
   const mark = containersLog().length;
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
+  const openAtStart = openWindowNames();
+  function newWindows(): string[] {
+    return newlyOpenWindows(openWindowNames(), before, openAtStart);
+  }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () =>
-        Promise.resolve(openWindowNames().some(each => !before.includes(each))),
+      () => Promise.resolve(newWindows().length > 0),
       120_000,
     );
   } catch (caught) {
@@ -235,9 +278,8 @@ export async function attachedAfter(
       {cause: caught},
     );
   }
-  const [attached = ''] = openWindowNames().filter(
-    each => !before.includes(each),
-  );
+  const [attached = ''] = newWindows();
+  await opened?.(attached);
   await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is
@@ -296,6 +338,79 @@ export async function closedWindowsBut(
     },
     300_000,
   );
+}
+
+/** The folder of the image files in the extension's global storage. */
+function imageFolder(): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    'imageConfigs',
+  );
+}
+
+/**
+ * Starts the container `name` of the group `group` with `label` as its image metadata label, writes `file` as the attach
+ * file of its image, attaches to it, and gives the window, the container's id and the image file.
+ */
+export async function attachedWithFile(
+  name: string,
+  group: string,
+  label: readonly unknown[],
+  file: Readonly<Record<string, unknown>>,
+  opened?: (window: string) => Promise<void>,
+): Promise<{window: string; containerId: string; imageFile: string}> {
+  const containerId = await started(
+    name,
+    group,
+    variable('HARNESS_DEVCONTAINER_IMAGE'),
+    [`devcontainer.metadata=${JSON.stringify(label)}`],
+  );
+  await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
+  const image = await docker('inspect', '--format', '{{.Config.Image}}', name);
+  const imageFile = path.join(
+    imageFolder(),
+    `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`,
+  );
+  mkdirSync(imageFolder(), {recursive: true});
+  writeFileSync(imageFile, JSON.stringify(file));
+  const window = await attachedWindow(name, openWindowNames(), opened);
+  return {window, containerId, imageFile};
+}
+
+/** What every row that attaches does after itself in the local window: closes what is open and gives the Docker setting back. */
+export async function leftAttachRow(): Promise<void> {
+  await pressEscape('local').catch(() => undefined);
+  await setUserSetting('dev.containers.dockerPath', undefined);
+}
+
+/** The remote user's machine settings file in the container, as the server of the profile keeps it. */
+const MACHINE_SETTINGS =
+  '/root/.vscodium-server-insiders/data/Machine/settings.json';
+
+/** The value of the setting `key` that the machine settings of the container `name` hold once they hold it. */
+export async function machineSettingOf(
+  name: string,
+  key: string,
+): Promise<unknown> {
+  let text = '';
+  await waitFor(
+    `the machine settings to hold ${key}`,
+    async () => {
+      text = await docker(
+        'exec',
+        name,
+        'sh',
+        '-c',
+        `cat ${MACHINE_SETTINGS} 2>/dev/null || true`,
+      );
+      return text.includes(key);
+    },
+    60_000,
+  );
+  return (JSON.parse(text) as Record<string, unknown>)[key];
 }
 
 /** How many terminal command files this process has named, so each call reads its own. */

@@ -794,6 +794,14 @@ function paneExpression(viewName: string): string {
   return `[...document.querySelectorAll('.pane')].find(pane => pane.querySelector('.pane-header .title')?.textContent === ${JSON.stringify(viewName)})`;
 }
 
+/**
+ * The page-side lookup of the rows of the pane in scope (`pane`) labelled `rowLabel`, an array. A sticky (pinned) copy
+ * of a row, which core draws above a scrolled list, is not the row: counting it makes two rows of one.
+ */
+function rowsLabelled(rowLabel: string): string {
+  return `[...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`;
+}
+
 /** Whether the keyboard focus of window `name` is inside the pane whose header title is `viewName`. */
 export async function paneFocused(
   name: string,
@@ -1159,7 +1167,8 @@ async function ensureRowDrawn(
  * Clicks the inline action `actionTitle` of the one row labelled `rowLabel` in view `viewName` of window `name`. The
  * action is looked for where the row is drawn, and a virtualized list keeps only the rows of its viewport in the
  * DOM, so the row is wheeled into the list's viewport first; the row's actions stay out of sight until it is
- * hovered, so the row is hovered again before each re-read until they are drawn.
+ * hovered, so the row is hovered again before each re-read until they are drawn. A sticky (pinned) copy of a row is not
+ * the row.
  */
 export async function rowAction(
   name: string,
@@ -1168,12 +1177,8 @@ export async function rowAction(
   actionTitle: string,
 ): Promise<void> {
   await ensureRowDrawn(name, viewName, rowLabel);
-  await clickAction(
-    name,
-    viewName,
-    `[...pane.querySelectorAll('[role="treeitem"]')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`,
-    actionTitle,
-    () => hoverRowIfPresent(name, viewName, rowLabel),
+  await clickAction(name, viewName, rowsLabelled(rowLabel), actionTitle, () =>
+    hoverRowIfPresent(name, viewName, rowLabel),
   );
 }
 
@@ -1186,12 +1191,16 @@ export async function rowTooltip(
   name: string,
   viewName: string,
   rowLabel: string,
+  position?: RowPosition,
 ): Promise<string> {
-  await hoverRow(name, viewName, rowLabel);
+  await hoverRow(name, viewName, rowLabel, position);
   const point = await settled(
     () =>
       `the row ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
-    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        point => point ?? undefined,
+      ),
   );
   await dispatchAt(await pageOf(name), name, [
     {
@@ -1245,7 +1254,7 @@ export async function rowActionTitles(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')].map(label => label.getAttribute('aria-label') ?? '');
@@ -1258,13 +1267,14 @@ export async function rowActionTitles(
 
 /**
  * The point of the one row labelled `rowLabel` in view `viewName` of window `name`, the centre of its box, or to the
- * corner of the window when `rowLabel` is `undefined`, so that no row is hovered; none when the view has not one.
+ * corner of the window when `rowLabel` is `undefined`, so that no row is hovered; none when the view has not one. A
+ * sticky (pinned) copy of a row is not the row.
  */
 async function rowPoint(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
-  position?: RowPosition,
+  position: RowPosition = {index: 0, count: 1},
 ): Promise<{x: number; y: number} | null> {
   return evaluate<{x: number; y: number} | null>(
     name,
@@ -1273,11 +1283,11 @@ async function rowPoint(
         return {x: 1, y: 1};
       }
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
-      if (rows.length !== ${String(position?.count ?? 1)}) {
+      const rows = ${rowsLabelled(rowLabel ?? '')};
+      if (rows.length !== ${String(position.count)}) {
         return null;
       }
-      const box = rows[${String(position?.index ?? 0)}].getBoundingClientRect();
+      const box = rows[${String(position.index)}].getBoundingClientRect();
       return {x: box.x + box.width / 2, y: box.y + box.height / 2};
     })()`,
   );
@@ -1313,7 +1323,7 @@ export async function hoverRow(
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
     () =>
       rowPoint(name, viewName, rowLabel, position).then(
-        point => point ?? undefined,
+        found => found ?? undefined,
       ),
   );
   await moveMouseTo(name, point);
@@ -1381,7 +1391,7 @@ export async function clickRowLabel(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           if (rows.length !== 1) {
             return null;
           }
@@ -1403,6 +1413,113 @@ export async function clickRowLabel(
 }
 
 /**
+ * The labels of the rows of the Remote Explorer's "Help and feedback" pane, in the order they are drawn. That pane's
+ * renderer is core's own: each row carries its text in its `.help-item-label`, and holds no standard tree row's
+ * `.label-name`. None when the window has no such pane.
+ */
+export async function helpPanelRows(
+  name: string,
+): Promise<string[] | undefined> {
+  const labels = await evaluate<string[] | null>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      if (pane === undefined) {
+        return null;
+      }
+      return [...pane.querySelectorAll('[role="treeitem"]')]
+        .map(row => row.querySelector('.help-item-label')?.textContent ?? '');
+    })()`,
+  );
+  return labels ?? undefined;
+}
+
+/**
+ * Clicks with the mouse the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`, which
+ * selects and focuses it. Its rows hold their text in `.help-item-label`, so the row is found there, where
+ * `clickRowLabel` finds no `.label-name`; it waits for the row to be drawn, like `clickRowLabel` does.
+ */
+async function clickHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<void> {
+  const point = await settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of the Help and feedback pane in window ${name}`,
+    async () => {
+      const found = await evaluate<{x: number; y: number} | null>(
+        name,
+        `(() => {
+          const pane = ${paneExpression('Help and feedback')};
+          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)});
+          if (rows.length !== 1) {
+            return null;
+          }
+          const box = rows[0].querySelector('.help-item-label').getBoundingClientRect();
+          return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+        })()`,
+      );
+      return found ?? undefined;
+    },
+  );
+  await dispatchAt(
+    await pageOf(name),
+    name,
+    ['mousePressed', 'mouseReleased'].map(type => ({
+      method: 'Input.dispatchMouseEvent',
+      params: {type, ...point, button: 'left', clickCount: 1},
+    })),
+  );
+}
+
+/**
+ * Whether the one row labelled `rowLabel` of the "Help and feedback" pane of window `name` is the one its list has
+ * selected. The pane's rows select on a click, and the selected row is what an Enter then activates.
+ */
+async function helpRowSelected(
+  name: string,
+  rowLabel: string,
+): Promise<boolean> {
+  return evaluate<boolean>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(
+        candidate =>
+          candidate.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)},
+      );
+      return row !== undefined && row.classList.contains('selected');
+    })()`,
+  );
+}
+
+/**
+ * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: the click on the row
+ * selects it and activates it at once — the activation opens the row's pick, or the row's link — so no key follows the
+ * click, and an Enter there would be the pick's own accept of the row it has focused. The list drops a click that
+ * lands while it is still settling after the pane's expansion, so a dropped click is repeated, up to five, with a
+ * short pause between the attempts, until the row is the selected one.
+ */
+export async function activateHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<void> {
+  let selected = false;
+  for (let attempt = 0; attempt < 5 && !selected; attempt += 1) {
+    await clickHelpPanelRow(name, rowLabel);
+    selected = await helpRowSelected(name, rowLabel);
+    if (!selected) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  }
+  if (!selected) {
+    throw new Error(
+      `the ${rowLabel} row of the Help and feedback pane of window ${name} never became its list's selected row`,
+    );
+  }
+}
+
+/**
  * The labels of the rows the view `viewName` of window `name` has selected; the list of a single-selection view holds
  * at most one.
  */
@@ -1414,7 +1531,7 @@ export async function selectedRows(
     name,
     `(() => {
       const pane = ${paneExpression(viewName)};
-      return [...(pane?.querySelectorAll('[role="treeitem"].selected, [role="treeitem"][aria-selected="true"]') ?? [])].map(row => row.querySelector('.label-name')?.textContent ?? '');
+      return [...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row).selected, [role="treeitem"]:not(.monaco-tree-sticky-row)[aria-selected="true"]') ?? [])].map(row => row.querySelector('.label-name')?.textContent ?? '');
     })()`,
   );
 }
@@ -1439,7 +1556,7 @@ export async function actionTooltip(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           const action = rows.length === 1 ? [...rows[0].querySelectorAll('.actions .action-label')].find(label => (label.getAttribute('aria-label') ?? '').startsWith(${JSON.stringify(actionTitle)})) : undefined;
           if (action === undefined) {
             return null;
@@ -1487,7 +1604,7 @@ export async function shownRowActionTitles(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')]
@@ -1514,7 +1631,7 @@ export async function shownRowActionIcons(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')]
@@ -1624,7 +1741,7 @@ function rowMenuScript(
 ): string {
   return `(async () => {
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const rows = ${rowsLabelled(rowLabel)};
       if (rows.length !== ${String(position.count)}) {
         return ${missing};
       }
@@ -1687,7 +1804,7 @@ export async function expandedRow(
         name,
         `(() => {
       const pane = ${paneExpression(viewName)};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const row = ${rowsLabelled(rowLabel)}[0];
       if (row === undefined || !row.hasAttribute('aria-expanded')) {
         return null;
       }
@@ -1719,7 +1836,7 @@ export async function collapsedRow(
         name,
         `(() => {
       const pane = ${paneExpression(viewName)};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const row = ${rowsLabelled(rowLabel)}[0];
       if (row === undefined || !row.hasAttribute('aria-expanded')) {
         return null;
       }
@@ -1752,7 +1869,7 @@ export async function rowInlineActions(
         name,
         `(async () => {
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const rows = ${rowsLabelled(rowLabel)};
       if (rows.length !== ${String(position.count)}) {
         return null;
       }
@@ -2400,6 +2517,86 @@ export async function issueReporterExtensions(): Promise<string[]> {
   return names;
 }
 
+/** The form of an open "Issue Reporter" window as it holds it: the source it has selected, its Extension list and its selection, and the text of its body field. */
+export interface IssueReporterForm {
+  /** The text of the source option the form has selected. */
+  source: string;
+  /** The names its Extension list holds, in the order shown, without its prompt. */
+  extensions: string[];
+  /** The text of the Extension option the form has selected; none when the list holds a selection not yet. */
+  extension: string | undefined;
+  /** The text of its body field; none when the form holds no readable body field. */
+  body: string | undefined;
+}
+
+/** The address of the open "Issue Reporter" window; it fails when no such window opens. */
+async function issueReporterAddress(): Promise<string> {
+  return settled(
+    () => 'the Issue Reporter window',
+    async () => {
+      return (await listedTargets(await debuggingPort())).find(
+        target => target.type === 'page' && target.title === 'Issue Reporter',
+      )?.webSocketDebuggerUrl;
+    },
+  );
+}
+
+/**
+ * The form of the open "Issue Reporter" window, read once as it holds it: the read changes nothing in it, and the
+ * window stays open. Its Extension list may still fill when the read comes in, so a caller that needs a selection
+ * waits for `extension` to be named.
+ */
+export async function issueReporterForm(): Promise<IssueReporterForm> {
+  const form = await evaluateAt<{
+    source: string;
+    extensions: string[];
+    extension: string | null;
+    body: string | null;
+  }>(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      const optionText = option => (option?.textContent ?? '').trim();
+      const source = [...(document.getElementById('issue-source')?.options ?? [])].find(option => option.selected);
+      const selector = document.getElementById('extension-selector');
+      const selected = [...(selector?.options ?? [])].find(option => option.selected);
+      const body = [...document.querySelectorAll('textarea')].map(textarea => textarea.value).find(text => text !== '');
+      return {
+        source: optionText(source),
+        extensions: [...(selector?.options ?? [])].map(optionText).filter(text => text !== '' && !/select extension/i.test(text)),
+        extension: selected === undefined ? null : optionText(selected),
+        body: body === undefined ? null : body,
+      };
+    })()`,
+  );
+  return {
+    source: form.source,
+    extensions: form.extensions,
+    extension: form.extension ?? undefined,
+    body: form.body ?? undefined,
+  };
+}
+
+/** How many "Issue Reporter" windows the run's editor holds open. */
+export async function issueReporterWindows(): Promise<number> {
+  const targets = await listedTargets(await debuggingPort());
+  return targets.filter(
+    target => target.type === 'page' && target.title === 'Issue Reporter',
+  ).length;
+}
+
+/** Closes the open "Issue Reporter" window, as the window's own close does; it fails when no such window opens. */
+export async function closeIssueReporter(): Promise<void> {
+  await evaluateAt(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      setTimeout(() => window.close(), 100);
+      return null;
+    })()`,
+  );
+}
+
 /** The text of the FEATURES tab of the details page open in window `name`, which the call selects. */
 export async function extensionFeaturesOf(name: string): Promise<string> {
   return evaluate<string>(
@@ -2852,7 +3049,10 @@ export interface Problem {
 /** The windows whose Problems panel `problemsOf` maximized, so that it shows many rows at once. */
 const maximizedPanels = new Set<string>();
 
-/** Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. */
+/**
+ * Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. A sticky (pinned)
+ * copy of a file's row is not a row.
+ */
 export async function problemsOf(name: string): Promise<Problem[]> {
   await paletteRun(name, 'Problems: Focus on Problems View');
   if (!maximizedPanels.has(name)) {
@@ -2864,7 +3064,7 @@ export async function problemsOf(name: string): Promise<Problem[]> {
     `(() => {
       const problems = [];
       let file = '';
-      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]')) {
+      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]:not(.monaco-tree-sticky-row)')) {
         if (row.getAttribute('aria-level') === '1') {
           const folder = row.querySelector('.label-description')?.textContent ?? '';
           const label = row.querySelector('.label-name')?.textContent ?? '';
@@ -2915,7 +3115,7 @@ export async function rowDetails(
       if (pane === undefined) {
         return null;
       }
-      return [...pane.querySelectorAll('[role="treeitem"]')].map(row => {
+      return [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].map(row => {
         const icon = row.querySelector('.custom-view-tree-node-item-icon');
         const image = icon?.style.backgroundImage.match(/([^/]+\\.svg)/)?.[1];
         const codicon = [...(icon?.classList ?? [])].find(each => each.startsWith('codicon-') && each !== 'codicon-colored');
@@ -2945,9 +3145,7 @@ export async function labelCut(
     name,
     `(() => {
       const pane = ${paneExpression(viewName)};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(
-        each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)},
-      );
+      const row = ${rowsLabelled(label)}[0];
       const container = row?.querySelector('.monaco-icon-label-container');
       return container === undefined || container === null
         ? null
@@ -2974,6 +3172,23 @@ export async function welcomeText(
       `(() => {
       const pane = ${paneExpression(viewName)};
       return pane?.querySelector('.welcome-view-content')?.innerText || null;
+    })()`,
+    )) ?? undefined
+  );
+}
+
+/** The message the tree of view `viewName` in window `name` shows above its rows (`TreeView.message`); none when it shows none. */
+export async function treeMessage(
+  name: string,
+  viewName: string,
+): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `(() => {
+      const pane = ${paneExpression(viewName)};
+      const message = pane?.querySelector('.message');
+      return message !== null && message !== undefined && message.getClientRects().length > 0 ? message.innerText || null : null;
     })()`,
     )) ?? undefined
   );
@@ -4522,6 +4737,47 @@ export async function detailedQuickPickRows(
 }
 
 /**
+ * The text of the hover that the second line of the row labelled `label` of the quick pick open in window `name`
+ * draws when the mouse rests on it, within 3 s of the mouse arriving; the mouse is then taken off the pick. Empty when
+ * the row has no second line or the hover never comes.
+ */
+export async function quickPickDetailHover(
+  name: string,
+  label: string,
+): Promise<string> {
+  const point = await evaluate<{x: number; y: number} | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const detail = row?.querySelector('.quick-input-list-label-meta .monaco-icon-label');
+      if (detail === null || detail === undefined) {
+        return null;
+      }
+      const box = detail.getBoundingClientRect();
+      return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    })()`,
+  );
+  if (point === null) {
+    return '';
+  }
+  await moveMouseTo(name, point);
+  let hover = '';
+  for (let tries = 0; tries < 30 && hover === ''; tries += 1) {
+    hover = (
+      await evaluate<string>(
+        name,
+        `(document.querySelector('.workbench-hover, .monaco-hover')?.textContent ?? '').replaceAll('\\u00a0', ' ').trim()`,
+      )
+    ).trim();
+    if (hover === '') {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  await moveMouseTo(name, {x: 1, y: 1});
+  return hover;
+}
+
+/**
  * The whole quick pick open in window `name`, in list order, however many rows its virtualized list renders at once.
  * The list reveals its rows only to the pick's arrow key (a wheel moves it not at all), so the read walks the focus
  * down to the set's `aria-setsize` and back to the row the pick opened on, keeping the focus where the next action
@@ -4639,6 +4895,18 @@ export async function pressQuickPickRowButton(
       `window ${name}: no button ${JSON.stringify(button)} on the row ${JSON.stringify(label)}`,
     );
   }
+}
+
+/** Waits until window `name` shows a quick pick, empty and busy or with items, and returns it. */
+export async function waitForOpenQuickPick(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<ShownQuickPick> {
+  return settled(
+    () => `an open quick pick in window ${name}`,
+    () => quickPickOf(name),
+    milliseconds,
+  );
 }
 
 /** Waits until window `name` shows a quick pick and returns it. */
@@ -5932,18 +6200,35 @@ export async function quickPickChecks(
   );
 }
 
-/** Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. */
+/**
+ * Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. A row the
+ * virtualized list has not drawn is revealed by the pick's arrow key, as `allQuickPickRows` reveals them, so a list
+ * of two-line rows, which draws fewer of them, meets the same call.
+ */
 export async function toggleQuickPickRow(
   name: string,
   label: string,
 ): Promise<void> {
   await evaluate<null>(
     name,
-    `(() => {
-      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
-      row.querySelector('.monaco-custom-toggle').click();
+    `{(async () => {
+      const list = document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list');
+      const rowOf = () => [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const focusOf = () => list.querySelector('.monaco-list-row.focused')?.getAttribute('aria-posinset') ?? null;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const setSize = Number(list.querySelector('.monaco-list-row')?.getAttribute('aria-setsize') ?? 0);
+      for (let guard = 0; rowOf() === undefined && guard < setSize + 20; guard += 1) {
+        const before = focusOf();
+        list.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true}));
+        for (let tick = 0; tick < 40 && focusOf() === before; tick += 1) {
+          await wait(16);
+        }
+        await wait(16);
+      }
+      rowOf().querySelector('.monaco-custom-toggle').click();
       return null;
-    })()`,
+    })()}`,
+    LONG_READ_MILLISECONDS,
   );
 }
 
