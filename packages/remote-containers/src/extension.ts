@@ -1717,10 +1717,11 @@ export async function activate(
           },
           fail: async (message, buttons) =>
             vscode.window.showErrorMessage(message, ...buttons),
-          // The last button is the close affordance, so that core adds no Cancel of its own beside ours.
+          // The last button is the close affordance, so that core adds no Cancel of its own beside ours. The question
+          // is core's modal information message, with the info icon, not a warning.
           question: async (message, buttons) =>
             (
-              await vscode.window.showWarningMessage(
+              await vscode.window.showInformationMessage(
                 message,
                 {modal: true},
                 ...buttons.map((title, index) => ({
