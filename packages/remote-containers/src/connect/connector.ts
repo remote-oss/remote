@@ -2551,12 +2551,20 @@ export function containerConnectorOf(
     cancellation: AbortSignal,
   ): Promise<void> {
     // The `known_hosts` copy needs the channel alone, so it runs beside the settings read and the relay host's start.
+    const begun = performance.now();
+    const stamp = (step: string): void => {
+      logger.info(
+        `phase-e-ms ${step} ${Math.round(performance.now() - begun)}`,
+      );
+    };
     await Promise.all([
       copyKnownHosts({
         channel: tail.channel,
         hostFile: () => dependencies.hostKnownHosts(),
         logger,
         cancellation,
+      }).then(() => {
+        stamp('known-hosts');
       }),
       (async () => {
         const personalization = await personalizationSettings(
@@ -2564,6 +2572,7 @@ export function containerConnectorOf(
           files,
           cancellation,
         );
+        stamp('settings');
         relays.personalization = personalization;
         if (tail.relayHost !== undefined) {
           await startEarlyRelays(
@@ -2572,10 +2581,13 @@ export function containerConnectorOf(
             relays,
             personalization,
             cancellation,
+            stamp,
           );
         }
+        stamp('relays-done');
       })(),
     ]);
+    stamp('all');
   }
 
   /** The connection's relay host, for the kinds this connect sets up, and the steps that need its sockets. */
@@ -2585,6 +2597,7 @@ export function containerConnectorOf(
     relays: RelayLease,
     personalization: PersonalizationSettings,
     cancellation: AbortSignal,
+    stamp: (step: string) => void,
   ): Promise<void> {
     if (tail.relayHost === undefined) {
       return;
@@ -2605,6 +2618,7 @@ export function containerConnectorOf(
       ],
       cancellation,
     });
+    stamp('relay-host-started');
     if (waylandTarget !== undefined) {
       relays.wayland = await waylandVariablesOf(
         tail.channel,
@@ -2615,6 +2629,7 @@ export function containerConnectorOf(
           logger.info(line);
         },
       );
+      stamp('wayland');
     }
     if (started.kind === 'failed') {
       logger.warn(`the relay host did not start: ${started.detail}`);
@@ -2630,6 +2645,7 @@ export function containerConnectorOf(
     }
     if (credentials && IPC_VARIABLE in started.host.variables) {
       await systemCredentialHelper(tail, files, relays, cancellation);
+      stamp('credential-helper');
     }
   }
 

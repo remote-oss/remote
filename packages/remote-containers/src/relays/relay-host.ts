@@ -151,6 +151,9 @@ export async function startRelayHost(
   if (installed.kind === 'failed') {
     return {kind: 'failed', detail: installed.detail};
   }
+  dependencies.logger.info(
+    `phase-e-ms relay-script-written ${Math.round(performance.now())}`,
+  );
   const lease = new AbortController();
   const spawned = await request.engine.spawn(
     relayHostArguments(
@@ -225,6 +228,9 @@ export async function startRelayHost(
     cancelled();
   }
   const reached = await readiness;
+  dependencies.logger.info(
+    `phase-e-ms relay-host-ready ${Math.round(performance.now())}`,
+  );
   stopTimer();
   request.cancellation.removeEventListener('abort', cancelled);
   if (reached === undefined) {
