@@ -827,11 +827,13 @@ class WorkspaceChecker {
   private checkConsumerProgram(owner: WorkspacePackage, config: string): void {
     const where = this.relative(config);
     // The config is relative to the root and run there: an absolute path would resolve the
-    // referenced project and the node_modules link through different symlinks.
+    // referenced project and the node_modules link through different symlinks. It runs in the root's real spelling:
+    // from a short `RUNNER~1` one the compiler does not match a project's files to the reference that lists them,
+    // and compiles a referenced library's sources instead of its declaration output.
     const result = spawnSync(
       process.execPath,
       [this.tscPath, '-p', where, '--listFilesOnly'],
-      {encoding: 'utf8', cwd: this.root},
+      {encoding: 'utf8', cwd: realPathOf(this.root)},
     );
     const offenders = new Set<WorkspacePackage>();
     const declarationHits = new Set<WorkspacePackage>();
