@@ -5,7 +5,13 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import {createServer, type Server} from 'node:net';
 import path from 'node:path';
 import {describePosixClientPaths} from './platform-scope.ts';
@@ -30,9 +36,11 @@ const MACHINE_PROGRAMS = [
   'bash',
   'basename',
   'cat',
+  'chmod',
   'cp',
   'grep',
   'mkdir',
+  'mktemp',
   'rm',
   'sed',
   'tail',
@@ -102,6 +110,7 @@ async function displayRun(
       START_DISPLAY_SOCKET: path.join(machine.base, 'X99'),
       START_DISPLAY_APT_SOURCES: machine.aptFolder,
       START_DISPLAY_OS_RELEASE: machine.release,
+      APT_MIRROR_TEMP: machine.base,
       STAND_IN_FAILED_UPDATES: String(failedUpdates),
       ...environment,
     });
@@ -414,15 +423,21 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
       .map(line => line.replace(/^.* in this order: /, ''));
   }
 
+  /** The folder the install made for its copies of the mirror lists, in the machine's folder. */
+  function copiesFolder(built: Machine): string {
+    return path.join(
+      built.base,
+      String(
+        readdirSync(built.base).find(entry =>
+          entry.startsWith('start-display-mirror-lists.'),
+        ),
+      ),
+    );
+  }
+
   /** The install's own copy of the machine's mirror list. */
   function mirrorCopy(built: Machine): string {
-    return path.join(
-      built.logs,
-      'start-display-apt',
-      'mirror-lists',
-      built.base,
-      'apt-mirrors.txt',
-    );
+    return path.join(copiesFolder(built), built.base, 'apt-mirrors.txt');
   }
 
   /**
@@ -553,6 +568,33 @@ describe('start-display: the mirrors a failed call stopped on (#3970)', () => {
     deepStrictEqual(
       await stoppedRun(MIRRORS, STOPPED_LOG.replace('Get:5', 'Ign:5')),
       {status: 0, orders: [FIRST_ORDER, FIRST_ORDER], copy: MIRRORS},
+    );
+  });
+
+  it("#3970: the copies of the mirror lists are in a folder of their own outside the run's temporary folder, which apt's download user may enter and read at every depth", async () => {
+    machine = mirrorMachine(MIRRORS);
+    await displayRun(machine);
+    const folder = copiesFolder(machine);
+    const parts = path.relative(folder, mirrorCopy(machine)).split(path.sep);
+    const entries = [
+      folder,
+      ...parts.map((part, index) =>
+        path.join(folder, ...parts.slice(0, index), part),
+      ),
+    ];
+    deepStrictEqual(
+      {
+        outside: path.relative(machine.logs, folder).startsWith('..'),
+        readable: entries.map(
+          entry =>
+            statSync(entry).mode &
+            (statSync(entry).isDirectory() ? 0o005 : 0o004),
+        ),
+      },
+      {
+        outside: true,
+        readable: [...entries.slice(0, -1).map(() => 0o005), 0o004],
+      },
     );
   });
 
