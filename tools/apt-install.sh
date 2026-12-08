@@ -15,7 +15,8 @@ APT_BUDGET_SECONDS=${APT_BUDGET_SECONDS:-960}
 # The pauses before the second and the third attempt, in seconds: the last comes after the sources have failed for
 # about three minutes, as the VSCodium downloads' last wait does.
 APT_PAUSES=(15 180)
-# How long a fetch may wait for its mirror's next bytes before apt gives the file up there (#3970).
+# How long a fetch may wait for its mirror's next bytes before apt gives the file up there: one wait mid-transfer, two
+# for a request the mirror never answers (#3970).
 APT_STALL_SECONDS=15
 APT_STARTED=0
 APT_CALLS=0
@@ -65,10 +66,12 @@ root_call() {
   return 1
 }
 
-# Runs one apt-get call, $1 being its command: it waits up to five minutes for the dpkg lock. A file whose mirror sends
-# nothing for APT_STALL_SECONDS is given up there and taken at once from the next mirror of its list, with no retry on
-# the same mirror: apt's own retries try a file on that mirror first, so a mirror that stalled cost each file four
-# timeouts before the next mirror (#3970). A source with a single address leaves its retries to the step's attempts.
+# Runs one apt-get call, $1 being its command: it waits up to five minutes for the dpkg lock. A file whose mirror stops
+# sending for APT_STALL_SECONDS mid-transfer is given up there and taken at once from the next mirror of its list. One
+# whose mirror never answers the request is given up after two such waits: apt's http method sends a request that got
+# no answer once more, on a new connection, and Acquire::Retries doesn't count that. apt's own retries are off, since
+# they try a file on the same mirror first, so a mirror that stalled cost each file four timeouts before the next
+# mirror (#3970). A source with a single address leaves its retries to the step's attempts.
 apt_call() {
   root_call apt-get "$1" -o DPkg::Lock::Timeout=300 -o Acquire::Retries=0 -o "Acquire::http::Timeout=$APT_STALL_SECONDS" -o "Acquire::https::Timeout=$APT_STALL_SECONDS" -o Dpkg::Use-Pty=0 "${APT_SOURCE_OPTIONS[@]}" "${@:2}"
 }
