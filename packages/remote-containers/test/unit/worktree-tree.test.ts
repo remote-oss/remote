@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert/strict';
+import path from 'node:path';
 import {mainWorktreeOf, mainMountOf} from '../../src/connect/worktree-tree.ts';
 
 describe('the tree of a worktree and its main worktree (F-0411 BR-12)', () => {
@@ -8,7 +9,7 @@ describe('the tree of a worktree and its main worktree (F-0411 BR-12)', () => {
         mainWorktreeOf('gitdir: /a/main/.git/worktrees/wt\n', '/a/wt'),
         mainWorktreeOf('gitdir:   ../main/.git/worktrees/wt  \r\n', '/a/wt'),
       ],
-      ['/a/main', '/a/main'],
+      [path.resolve('/a/main'), path.resolve('/a/main')],
     );
   });
 

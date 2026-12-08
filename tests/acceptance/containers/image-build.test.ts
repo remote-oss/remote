@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -16,12 +15,14 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {folderHashOf} from '../windows/editor-folder.ts';
 import {
   acceptQuickPick,
   dialogOf,
   editorTabs,
   notifications,
   INDICATOR_MILLISECONDS,
+  problemsOf,
   quickPickOf,
   statusItem,
   statusItemText,
@@ -29,10 +30,15 @@ import {
   waitForDialog,
   waitForDialogReading,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  containerLabel,
+  engineSuffix,
+  labelNote,
+} from '../windows/platform-forms.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
 import {userIdSyncs} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
@@ -74,7 +80,7 @@ function nameOf(folder: string): string {
 
 /** The tag the CLI gives the image it builds for `folder`, without `-uid`: its hash is of the folder as the editor names it (on Windows with a lower-case drive letter). */
 function tagOf(folder: string): string {
-  return `vsc-${nameOf(folder)}-${createHash('sha256').update(editorFolderOf(folder)).digest('hex')}`;
+  return `vsc-${nameOf(folder)}-${folderHashOf(folder)}`;
 }
 
 /** Removes the containers of `folder` and the images the CLI made for it, and `extra` ones. */
@@ -383,6 +389,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       ['c58-schema-both', {image: base(), build: {dockerfile: 'Dockerfile'}}],
     ] as const;
     const problems: string[] = [];
+    const messages: string[] = [];
     for (const [folderName, configuration] of folders) {
       const folder = devContainerFolder(folderName, {
         name: folderName,
@@ -413,11 +420,17 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         // The language service validates a moment after the editor opens the file.
         await new Promise(resolve => setTimeout(resolve, 8000));
         problems.push((await statusItem(name, 'status.problems')).text);
+        messages.push(
+          ...(await problemsOf(name)).map(
+            problem =>
+              `${folderName}: ${problem.severity} ${problem.file} ${problem.message}`,
+          ),
+        );
       } finally {
         await closeWindow(name);
       }
     }
-    deepStrictEqual(problems, ['0  0', '0  2']);
+    deepStrictEqual(problems, ['0  0', '0  2'], messages.join('\n'));
   });
 
   it('F-0412 AC-5 (i5): a target stage is built with its dependencies only, and a stage it does not depend on never runs, in the nested form and in the top-level dockerFile form', async () => {
@@ -545,11 +558,11 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const name = await openFolderWindow(folder);
         await reopenInContainer(name);
         seen.push([
-          await windowTitle(name),
+          withoutAdministratorMark(await windowTitle(name)),
           await statusItemText(
             name,
             'status.host',
-            'Dev Container: Title Name',
+            containerLabel('Title Name'),
             INDICATOR_MILLISECONDS,
           ),
         ]);
@@ -558,16 +571,14 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         await cleanUp(folder);
       }
     }
-    deepStrictEqual(seen, [
-      [
-        '[c52-title-image [Dev Container: Title Name]]',
-        'Dev Container: Title Name',
-      ],
-      [
-        '[c52-title-build [Dev Container: Title Name]]',
-        'Dev Container: Title Name',
-      ],
-    ]);
+    deepStrictEqual(
+      seen,
+      ['c52-title-image', 'c52-title-build'].map(folderName => [
+        `[${folderName} [Dev Container: Title Name${engineSuffix()}]]`,
+        containerLabel('Title Name'),
+      ]),
+      labelNote('Title Name'),
+    );
   });
 
   it('F-0412 AC-17, AC-34 (i17): the name part of the vsc- tag is the folder’s name in lower case with what Docker does not take dropped', async () => {
@@ -1007,9 +1018,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
             ),
           ),
           fullHash: lines.some(line =>
-            line.includes(
-              `-${createHash('sha256').update(folder).digest('hex')}`,
-            ),
+            line.includes(`-${folderHashOf(folder)}`),
           ),
           containers: await devContainersOf(folder),
           images: await repositoriesStarting(`vsc-${nameOf(folder)}-`),

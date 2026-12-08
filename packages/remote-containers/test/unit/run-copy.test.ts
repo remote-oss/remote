@@ -1,10 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {type RunCopyPorts, withRunCopy} from '../../src/attach/run-copy.ts';
 
 const FOLDER = '/storage/attach-runs';
-const COPY = `${FOLDER}/copy-1.json`;
+const COPY = path.join(FOLDER, 'copy-1.json');
 
 /** The file system a copy sees: what it holds, what was done to it, and the failures it is set to give. */
 interface CopyWorld {
