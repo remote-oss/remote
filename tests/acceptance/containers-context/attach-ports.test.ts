@@ -17,7 +17,6 @@ import {
 } from '../windows/renderer.ts';
 import {
   echoes,
-  ensureListening,
   listenInTerminal,
   portsOf,
   rowsWhen,
@@ -136,9 +135,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
         {portsAttributes: {[String(port)]: {onAutoForward: 'notify'}}},
       );
       const attributes = await machineSettingOf(NAME, 'remote.portsAttributes');
-      await ensureListening(containerId, port, () =>
-        listenInTerminal(window, containerId, port),
-      );
+      await listenInTerminal(window, containerId, port);
       await forwardedWhen(window, ports => ports.includes(String(port)));
       await showPorts(window);
       const rows = await rowsWhen(window, shown =>
@@ -188,14 +185,10 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       // The third port starts listening once the first two have been seen: core decides what to show for the ports it
       // detects together, and a notice for the unconfigured port that is detected with a silent one is not given.
       for (const port of [ignored, silent]) {
-        await ensureListening(containerId, port, () =>
-          listenInTerminal(window, containerId, port),
-        );
+        await listenInTerminal(window, containerId, port);
       }
       await forwardedWhen(window, ports => ports.includes(String(silent)));
-      await ensureListening(containerId, other, () =>
-        listenInTerminal(window, containerId, other),
-      );
+      await listenInTerminal(window, containerId, other);
       await forwardedWhen(window, ports =>
         [silent, other].every(port => ports.includes(String(port))),
       );
@@ -240,9 +233,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       const {window, containerId} = await attachedWithFile(NAME, 'ports', [], {
         forwardPorts: ['localhost:8123'],
       });
-      await ensureListening(containerId, 8123, () =>
-        listenInTerminal(window, containerId, 8123),
-      );
+      await listenInTerminal(window, containerId, 8123);
       await showPorts(window);
       const rows = await rowsWhen(window, shown =>
         portsOf(shown).includes('8123'),

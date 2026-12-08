@@ -227,17 +227,36 @@ async function inTerminal(
   };
 }
 
-/** Starts a listener on `port` in a terminal of the window (an echo server on every address). */
-export function listenInTerminal(
+/** How many times a listener is started in a new terminal before the start is given up. */
+const LISTENER_STARTS = 3;
+
+/**
+ * Starts a listener on `port` in a terminal of the window (an echo server on every address), and comes back once the
+ * container listens on it. Keys typed before a new terminal's shell is ready are lost, so a start that never ran is
+ * ended and made again in a new terminal; it throws when none of the starts ran.
+ */
+export async function listenInTerminal(
   window: string,
   containerId: string,
   port: number,
   address = '',
 ): Promise<() => Promise<void>> {
-  return inTerminal(
-    window,
-    containerId,
-    `nc -lk ${address === '' ? '' : `-s ${address} `}-p ${String(port)} -e cat`,
+  const command = `nc -lk ${address === '' ? '' : `-s ${address} `}-p ${String(port)} -e cat`;
+  for (let start = 1; start <= LISTENER_STARTS; start += 1) {
+    const stop = await inTerminal(window, containerId, command);
+    try {
+      await waitFor(
+        `a listener on ${String(port)}`,
+        async () => (await listeningPorts(containerId)).includes(String(port)),
+        15_000,
+      );
+      return stop;
+    } catch {
+      await stop();
+    }
+  }
+  throw new Error(
+    `the listener on ${String(port)} never ran in ${String(LISTENER_STARTS)} starts`,
   );
 }
 
@@ -278,34 +297,6 @@ export async function serverPortOf(
   ]);
   const port = stdout.trim();
   return port === '' ? undefined : port;
-}
-
-/**
- * Runs `start`, which gives the way to end the listener, until `port` is among the container's listening ports,
- * starting it again when a start never ran. Throws when it never did.
- */
-export async function ensureListening(
-  containerId: string,
-  port: number,
-  start: () => Promise<() => Promise<void>>,
-  tries = 3,
-): Promise<() => Promise<void>> {
-  for (let attempt = 1; attempt <= tries; attempt += 1) {
-    const stop = await start();
-    try {
-      await waitFor(
-        `a listener on ${String(port)}`,
-        async () => (await listeningPorts(containerId)).includes(String(port)),
-        15_000,
-      );
-      return stop;
-    } catch {
-      await stop();
-    }
-  }
-  throw new Error(
-    `the listener on ${String(port)} never ran in ${String(tries)} starts`,
-  );
 }
 
 /**
