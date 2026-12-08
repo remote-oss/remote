@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,9 @@ import {
   startInWindow,
   runLabelArguments,
   connectedToContainer,
+  readUserSettings,
+  restoreUserSettings,
+  userSettings,
   variable,
   waitFor,
   windowState,
@@ -41,9 +45,13 @@ import {
   notifications,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  recoveryDialog,
+  type DialogReading,
+  recoveryButtons,
+} from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
-import {noDaemonDocker} from './resolve-support.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {
   activations,
   openFolderWindow,
@@ -54,6 +62,22 @@ import {editorFolderOf} from '../windows/editor-folder.ts';
 import {engineMountSourceOf, engineSuffix} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** The image a container runs, from its `Config.Image`. */
+async function imageOf(containerId: string): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'inspect',
+    '-f',
+    '{{.Config.Image}}',
+    containerId,
+  ]);
+  return stdout.trim();
+}
+
+/** The SHA-256 of the folder's path as the editor names it: the hash part of the CLI's tag of BR-3. */
+function digestOf(folder: string): string {
+  return createHash('sha256').update(editorFolderOf(folder)).digest('hex');
+}
 
 /** What `docker inspect` says of a container. */
 interface Inspected {
@@ -229,12 +253,8 @@ const S034 = 'An error occurred setting up the container.';
 const S339 =
   "The 'docker' command was not found. Make sure Docker is installed.";
 
-/** F-0410's three buttons, sorted. */
-const RECOVERY_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
+/** F-0410's three buttons in the order the platform draws them. */
+const RECOVERY_BUTTONS = recoveryButtons();
 
 /** The dialog of a failed connect takes the build or the second check, after the reload. */
 const DIALOG_MILLISECONDS = 180_000;
@@ -409,19 +429,20 @@ function dialogText(dialog: ShownDialog): [string, string, string[]] {
 }
 
 /**
- * In a local window on `folder`, whose container `containerId` exists, runs Rebuild and Reopen in Container with
- * `dev.containers.dockerPath` set to `dockerPath`, answers its dialog with Cancel, and gives the dialog, the window's
+ * In a local window on `folder`, whose container `containerId` exists, runs Rebuild and Reopen in Container with the
+ * setting `setting.id` set to `setting.value`, answers its dialog with Cancel, and gives the dialog, the window's
  * remote name and the folder's containers after it.
  */
 async function rebuildCancelled(
   folder: string,
-  dockerPath: string,
+  setting: {id: string; value: string},
 ): Promise<{
   dialog: [string, string, string[]];
   remoteName: string | null;
   containers: string[];
 }> {
-  await setUserSetting('dev.containers.dockerPath', dockerPath);
+  const saved = readUserSettings();
+  await engineSettingsAre(saved, {[setting.id]: setting.value});
   try {
     const name = await openFolderWindow(folder);
     // The command waits on its dialog, so it's answered before the command is awaited.
@@ -440,7 +461,8 @@ async function rebuildCancelled(
     await closeWindow(name);
     return outcome;
   } finally {
-    await setUserSetting('dev.containers.dockerPath', undefined);
+    restoreUserSettings(saved);
+    await userSettings({});
   }
 }
 
@@ -608,15 +630,12 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
 
   it('F-0412 AC-41 (t41): the image tags of folders with odd names are the pinned CLI’s, and Docker accepts each; on Windows Docker cannot find the context of `f412end.` (#4648), which shows as the generic dialog with the build error in the log', async () => {
     const cases = [
-      {
-        folder: '.f412x-_a..b___c_.d',
-        image: /^vsc-f412x-a\.b__c_d-[0-9a-f]{64}$/,
-      },
-      {folder: 'f412end.', image: /^vsc-f412end\.[0-9a-f]{64}$/},
-      {folder: '-f412lead', image: /^vsc--f412lead-[0-9a-f]{64}$/},
+      {folder: '.f412x-_a..b___c_.d', prefix: 'vsc-f412x-a.b__c_d-'},
+      {folder: 'f412end.', prefix: 'vsc-f412end.'},
+      {folder: '-f412lead', prefix: 'vsc--f412lead-'},
     ];
     const windows = process.platform === 'win32';
-    const folders = cases.map(each => {
+    const made = cases.map(each => {
       const folder = devContainerFolder(each.folder, {
         image: undefined,
         build: {dockerfile: 'Dockerfile'},
@@ -625,15 +644,24 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         path.join(folder, '.devcontainer', 'Dockerfile'),
         `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n`,
       );
-      return folder;
+      return {
+        folder,
+        imageTag: `${each.prefix}${digestOf(folder)}`,
+        unbuildable: windows && each.folder === 'f412end.',
+      };
     });
+    const runs: Array<string | undefined> = [];
     try {
       let refused: unknown;
-      for (const [index, folder] of folders.entries()) {
-        if (windows && cases[index]?.folder === 'f412end.') {
-          refused = await refusedBuildOf(folder);
+      for (const each of made) {
+        if (each.unbuildable) {
+          refused = await refusedBuildOf(each.folder);
+          runs.push(undefined);
         } else {
-          await closeWindow(await reopened(folder));
+          const name = await reopened(each.folder);
+          const [containerId = ''] = await devContainersOf(each.folder);
+          runs.push(await imageOf(containerId));
+          await closeWindow(name);
         }
       }
       const {stdout} = await execFileAsync('docker', [
@@ -647,26 +675,28 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       );
       deepStrictEqual(
         {
-          built: cases.map(each =>
-            repositories.some(repository => each.image.test(repository)),
-          ),
+          built: made.map(each => repositories.includes(each.imageTag)),
+          runs,
           refused,
         },
-        windows
-          ? {
-              built: [true, false, true],
-              refused: {
+        {
+          built: made.map(each => !each.unbuildable),
+          runs: made.map(each =>
+            each.unbuildable ? undefined : each.imageTag,
+          ),
+          refused: windows
+            ? {
                 dialog: recoveryDialog(S034),
                 imageTag: true,
                 context: true,
                 warning: true,
-              },
-            }
-          : {built: [true, true, true], refused: undefined},
+              }
+            : undefined,
+        },
       );
     } finally {
-      for (const folder of folders) {
-        await removeContainers(folder);
+      for (const each of made) {
+        await removeContainers(each.folder);
       }
     }
   });
@@ -697,7 +727,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S034,
-          buttons: RECOVERY_BUTTONS,
+          buttons: [...RECOVERY_BUTTONS].sort(),
           containers: [],
           items: [
             'Reload Window',
@@ -762,7 +792,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
         },
         {
           details: S339,
-          buttons: RECOVERY_BUTTONS,
+          buttons: [...RECOVERY_BUTTONS].sort(),
           indicator: 'Opening Remote...',
           containers: [kept],
         },
@@ -853,15 +883,21 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     try {
       const kept = await containerLeftBy(folder);
       const missing = '/nonexistent/docker';
-      deepStrictEqual(await rebuildCancelled(folder, missing), {
-        dialog: [
-          'Docker version 17.12.0 or later required.',
-          `Command not found: '${missing}'. Check the license for details.`,
-          ['License', 'Cancel', 'Install'],
-        ],
-        remoteName: null,
-        containers: [kept],
-      });
+      deepStrictEqual(
+        await rebuildCancelled(folder, {
+          id: 'dev.containers.dockerPath',
+          value: missing,
+        }),
+        {
+          dialog: [
+            'Docker version 17.12.0 or later required.',
+            `Command not found: '${missing}'. Check the license for details.`,
+            ['License', 'Cancel', 'Install'],
+          ],
+          remoteName: null,
+          containers: [kept],
+        },
+      );
     } finally {
       await removeContainers(folder);
     }
@@ -871,16 +907,18 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     const folder = devContainerFolder('rebuild-daemon');
     try {
       const kept = await containerLeftBy(folder);
-      const wrapper = noDaemonDocker();
-      deepStrictEqual(await rebuildCancelled(folder, wrapper), {
-        dialog: [
-          'Docker returned an error.',
-          'Make sure the Docker daemon is running.',
-          ['Cancel', 'Show Log'],
-        ],
-        remoteName: null,
-        containers: [kept],
-      });
+      deepStrictEqual(
+        await rebuildCancelled(folder, {id: 'docker.host', value: DEAD}),
+        {
+          dialog: [
+            'Docker returned an error.',
+            'Make sure the Docker daemon is running.',
+            ['Cancel', 'Show Log'],
+          ],
+          remoteName: null,
+          containers: [kept],
+        },
+      );
     } finally {
       await removeContainers(folder);
     }

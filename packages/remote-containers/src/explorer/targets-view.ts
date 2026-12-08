@@ -4,6 +4,7 @@
  * on Refresh, replaces the whole tree in one change and never shows an empty one in between.
  */
 
+import {runUnderDeadline, type SetTimer} from '../engine/query-deadline.ts';
 import type {FolderHistory} from '../attach/folder-history.ts';
 import type {HeldConnection} from '../connect/connector.ts';
 import {dockerConnectionOf} from './docker-connection.ts';
@@ -125,7 +126,7 @@ export interface TargetsViewPorts extends TrackedPorts {
   exists(file: string): Promise<boolean>;
   now(): number;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
-  setTimer(milliseconds: number, callback: () => void): () => void;
+  setTimer: SetTimer;
   translate: Translate;
 }
 
@@ -222,6 +223,7 @@ export async function showTargets(
   /** The containers the engine lists, or why it can't. */
   async function listedBy(
     engine: EngineHost | undefined,
+    cancellation: AbortSignal,
   ): Promise<readonly ListedContainer[] | 'unreachable'> {
     if (engine === undefined) {
       return unreachable('no Docker program is named');
@@ -229,8 +231,12 @@ export async function showTargets(
     if ((await ports.dashHost?.()) === true) {
       return unreachable('the Docker host over ssh starts with a dash');
     }
-    const options = {cancellation: tracked.signal};
-    const listed = await engine.run(LIST_ARGUMENTS, {kind: 'none'}, options);
+    const listed = await runUnderDeadline(
+      engine,
+      LIST_ARGUMENTS,
+      ports.setTimer,
+      cancellation,
+    );
     if (listed.kind !== 'ran' || listed.status !== 0) {
       return unreachable(
         listed.kind === 'failed'
@@ -245,10 +251,11 @@ export async function showTargets(
     if (wanted.length === 0) {
       return [];
     }
-    const inspected = await engine.run(
+    const inspected = await runUnderDeadline(
+      engine,
       inspectArguments(wanted),
-      {kind: 'none'},
-      options,
+      ports.setTimer,
+      cancellation,
     );
     if (inspected.kind !== 'ran') {
       return unreachable(inspected.detail);
@@ -292,9 +299,12 @@ export async function showTargets(
   }
 
   /** Reads the engine and the window, builds the next tree and swaps it in. */
-  async function build(): Promise<TargetsTree> {
+  async function build(cancellation: AbortSignal): Promise<TargetsTree> {
     const held = dockerConnectionOf(ports.held());
-    const containers = await listedBy(engineOfWindow(ports, held));
+    const containers = await listedBy(
+      engineOfWindow(ports, held),
+      cancellation,
+    );
     const next = targetsTreeOf({
       containers,
       window: {
@@ -317,7 +327,7 @@ export async function showTargets(
       translate: ports.translate,
       platform: ports.platform,
     });
-    if (tracked.signal.aborted) {
+    if (cancellation.aborted) {
       return next;
     }
     const replaced = current !== undefined;

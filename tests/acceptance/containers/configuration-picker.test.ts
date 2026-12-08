@@ -24,6 +24,7 @@ import {
   statusItem,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
   chooseQuickPickItem,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
@@ -102,7 +103,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       120_000,
     );
     return {
-      title: await windowTitle(window),
+      title: withoutAdministratorMark(await windowTitle(window)),
       indicator: (await statusItem(window, 'status.host')).text,
     };
   }
@@ -305,7 +306,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       [
         afterOpen,
         (await windowState(window)).remoteName,
-        await windowTitle(window),
+        withoutAdministratorMark(await windowTitle(window)),
         (await notificationCentre(window)).filter(
           text => !text.startsWith(NOTICE_START),
         ),

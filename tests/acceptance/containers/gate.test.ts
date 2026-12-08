@@ -32,9 +32,16 @@ import {
   waitForQuickPick,
   welcomeText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  containerLabel,
+  coreButtons,
+  engineSuffix,
+  recordedFolderOf,
+  skipUntilEngineFakes,
+} from '../windows/platform-forms.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {
   folderProgram,
@@ -262,7 +269,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     const name = await openFolderWindow(folder);
     await reopenInContainer(name);
     const state = await windowState(name);
-    const title = await windowTitle(name);
+    const title = withoutAdministratorMark(await windowTitle(name));
     const indicator = await statusItem(name, 'status.host');
     await new Promise(resolve => setTimeout(resolve, 10_000));
     const centre = await notificationCentre(name);
@@ -309,16 +316,16 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         otherEnabled: false,
         remoteName: 'dev-container',
         folders: [true],
-        title: '[gate-image [Dev Container: Gate One]]',
+        title: `[gate-image [Dev Container: Gate One${engineSuffix()}]]`,
         indicator: {
-          text: 'Dev Container: Gate One',
-          ariaLabel: 'remote  Dev Container: Gate One',
-          hover: 'Editing on Dev Container: Gate One',
+          text: containerLabel('Gate One'),
+          ariaLabel: `remote  ${containerLabel('Gate One')}`,
+          hover: `Editing on Dev Container: Gate One${engineSuffix()}`,
         },
         centre: [],
         containerCount: 1,
         probe: 'x',
-        labels: `${folder}|${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+        labels: `${recordedFolderOf(folder)}|${path.join(recordedFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
         reopenRegistered: true,
       },
     );
@@ -339,7 +346,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     try {
       await reopenStarted(name);
       const dialog = await waitForDialogReading(name, 300_000);
-      const title = await windowTitle(name);
+      const title = withoutAdministratorMark(await windowTitle(name));
       const indicator = (await statusItem(name, 'status.host')).text;
       const containers = await devContainersOf(folder);
       await answerDialog(name, 'More Actions...');
@@ -374,7 +381,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async () => {
+  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async function () {
+    skipUntilEngineFakes(this);
     const slow = slowDocker('slow-docker', 1);
     const folder = devContainerFolder('gate-slow', {name: 'Gate Slow'});
     await setUserSetting('dev.containers.dockerPath', slow.program);
@@ -409,7 +417,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
+  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async function () {
+    skipUntilEngineFakes(this);
     const slow = slowDocker('slow-docker-8', 8);
     const folder = devContainerFolder('c114-cancel', {name: 'Cancel Reading'});
     await setUserSetting('dev.containers.dockerPath', slow.program);

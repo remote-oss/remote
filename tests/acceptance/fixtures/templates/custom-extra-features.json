@@ -1,0 +1,13 @@
+{
+  "namespace": "devcontainers-extra/features",
+  "name": "The acceptance run's own Features under a look-alike owner",
+  "repository": "https://github.com/devcontainers-extra/features",
+  "features": [
+    {
+      "id": "extra-tool",
+      "version": "1.0.0",
+      "name": "Extra Tool",
+      "description": "The acceptance run's own Feature whose owner only starts with devcontainers."
+    }
+  ]
+}

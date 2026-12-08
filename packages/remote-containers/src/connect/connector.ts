@@ -2590,14 +2590,17 @@ export function containerConnectorOf(
       return;
     }
     const credentials = personalization.credentialHelperLocation !== 'none';
+    const userAsked = credentials
+      ? remoteUserId(tail.channel, cancellation)
+      : undefined;
+    // A rejection that nothing awaits, because the relay host did not start, is not the connect's to report.
+    userAsked?.catch(() => undefined);
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
       ...target,
-      channel: tail.channel,
       remoteUser: tail.remoteUser,
       nodePath: files.nodePath,
-      dataFolder: files.dataFolder,
       kinds: [
         agent.kind,
         ...(await dependencies.relayKinds(containerEnv, cancellation)),
@@ -2628,20 +2631,28 @@ export function containerConnectorOf(
         `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
       );
     }
-    if (credentials && IPC_VARIABLE in started.host.variables) {
-      await systemCredentialHelper(tail, files, relays, cancellation);
+    if (userAsked !== undefined && IPC_VARIABLE in started.host.variables) {
+      await systemCredentialHelper(
+        tail,
+        files,
+        relays,
+        userAsked,
+        cancellation,
+      );
     }
   }
 
   /**
    * Git credentials, system level: the client goes beside the server as the remote user, the wrapper that runs it goes
    * in root's folder, and the system configuration names the wrapper, as root. A step that fails is logged at warn and
-   * never fails the connect (brief §3.6).
+   * never fails the connect (brief §3.6). The user's id and groups are read by the caller while the relay host starts,
+   * since a read needs neither it nor the client.
    */
   async function systemCredentialHelper(
     tail: ChannelTarget,
     files: ServerFiles,
     relays: RelayLease,
+    userAsked: ReturnType<typeof remoteUserId>,
     cancellation: AbortSignal,
   ): Promise<void> {
     const client = await installRelayIpcScript(
@@ -2655,7 +2666,7 @@ export function containerConnectorOf(
       );
       return;
     }
-    const user = await remoteUserId(tail.channel, cancellation);
+    const user = await userAsked;
     if (user.kind === 'failed') {
       logger.warn(`the Git credential helper was not written: ${user.detail}`);
       return;

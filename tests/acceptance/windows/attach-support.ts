@@ -4,10 +4,12 @@
  */
 
 import {execFile} from 'node:child_process';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
-import {newlyOpenWindows} from './new-windows.ts';
+import {setUserSetting} from './folder-windows.ts';
+import {activationLines, newlyOpenWindows} from './new-windows.ts';
 import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
 import {
   containersLog,
@@ -29,6 +31,7 @@ import {
 import {
   answerDialog,
   chooseQuickPickRow,
+  pressEscape,
   pageAddresses,
   pageTitles,
   quickPickOf,
@@ -123,26 +126,11 @@ async function chosenRow(label: string): Promise<void> {
   );
 }
 
-/** Runs the attach command in the window `local`, accepts the warning when it comes, and waits for the one row. */
-export async function openedPicker(): Promise<void> {
-  await startInWindow('local', ATTACH_COMMAND);
-  await waitForDialog('local', 60_000).then(
-    () => answerDialog('local', 'Got It'),
-    () => undefined,
-  );
-  await waitForQuickPick('local', 60_000);
-  await waitFor(
-    'the picker to fill',
-    async () => (await quickPickRows('local')).length === 1,
-    30_000,
-  );
-}
-
 /**
- * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, waits until
- * a row named `label` is listed (the picker lists every running container, so it is not the one row), and picks it.
+ * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, and waits
+ * until a row named `label` is listed (the picker lists every running container, so it is not the one row).
  */
-export async function pickedContainerAmong(label: string): Promise<void> {
+export async function openedPickerListing(label: string): Promise<void> {
   await startInWindow('local', ATTACH_COMMAND);
   await waitForDialog('local', 60_000).then(
     () => answerDialog('local', 'Got It'),
@@ -155,12 +143,11 @@ export async function pickedContainerAmong(label: string): Promise<void> {
       (await quickPickRows('local')).some(entry => entry.label === label),
     60_000,
   );
-  await chosenRow(label);
 }
 
-/** Opens the picker as above and picks the one row `label`. */
-export async function pickedContainer(label: string): Promise<void> {
-  await openedPicker();
+/** Opens the picker as above and picks the row `label`. */
+export async function pickedContainerAmong(label: string): Promise<void> {
+  await openedPickerListing(label);
   await chosenRow(label);
 }
 
@@ -183,8 +170,9 @@ export function attachFileOf(name: string): string {
 export function attachedWindow(
   name: string,
   known: readonly string[] = openWindowNames(),
+  opened?: (window: string) => Promise<void>,
 ): Promise<string> {
-  return attachedAfter(() => pickedContainer(`/${name}`), known);
+  return attachedAfter(() => pickedContainerAmong(`/${name}`), known, opened);
 }
 
 /**
@@ -215,7 +203,7 @@ export async function connectedWindow(
       ]),
     );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}, the activations and deactivations of every window seen, with their times ${JSON.stringify(windowNames().flatMap(each => activationLines(each, windowEvents(each))))}, the pages now ${JSON.stringify(await pageTitles().catch((reading: unknown) => [`unreadable: ${String(reading)}`]))}`,
       {cause: caught},
     );
   }
@@ -245,23 +233,27 @@ async function missingWindowFacts(
   ].join('; ');
 }
 
-/** Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. */
+/**
+ * Runs `attach`, which starts an attach from window `local`, and gives the new window once it is attached. `opened`
+ * runs as the window appears, before its connect ends, for a record that has to cover the connect.
+ */
 export async function attachedAfter(
   attach: () => Promise<void>,
   before: readonly string[] = openWindowNames(),
+  opened?: (window: string) => Promise<void>,
 ): Promise<string> {
   const mark = containersLog().length;
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
   const openAtStart = openWindowNames();
-  function opened(): string[] {
+  function newWindows(): string[] {
     return newlyOpenWindows(openWindowNames(), before, openAtStart);
   }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () => Promise.resolve(opened().length > 0),
+      () => Promise.resolve(newWindows().length > 0),
       120_000,
     );
   } catch (caught) {
@@ -270,7 +262,8 @@ export async function attachedAfter(
       {cause: caught},
     );
   }
-  const [attached = ''] = opened();
+  const [attached = ''] = newWindows();
+  await opened?.(attached);
   await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is
@@ -329,6 +322,79 @@ export async function closedWindowsBut(
     },
     300_000,
   );
+}
+
+/** The folder of the image files in the extension's global storage. */
+function imageFolder(): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    'remote-oss.remote-containers',
+    'imageConfigs',
+  );
+}
+
+/**
+ * Starts the container `name` of the group `group` with `label` as its image metadata label, writes `file` as the attach
+ * file of its image, attaches to it, and gives the window, the container's id and the image file.
+ */
+export async function attachedWithFile(
+  name: string,
+  group: string,
+  label: readonly unknown[],
+  file: Readonly<Record<string, unknown>>,
+  opened?: (window: string) => Promise<void>,
+): Promise<{window: string; containerId: string; imageFile: string}> {
+  const containerId = await started(
+    name,
+    group,
+    variable('HARNESS_DEVCONTAINER_IMAGE'),
+    [`devcontainer.metadata=${JSON.stringify(label)}`],
+  );
+  await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
+  const image = await docker('inspect', '--format', '{{.Config.Image}}', name);
+  const imageFile = path.join(
+    imageFolder(),
+    `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`,
+  );
+  mkdirSync(imageFolder(), {recursive: true});
+  writeFileSync(imageFile, JSON.stringify(file));
+  const window = await attachedWindow(name, openWindowNames(), opened);
+  return {window, containerId, imageFile};
+}
+
+/** What every row that attaches does after itself in the local window: closes what is open and gives the Docker setting back. */
+export async function leftAttachRow(): Promise<void> {
+  await pressEscape('local').catch(() => undefined);
+  await setUserSetting('dev.containers.dockerPath', undefined);
+}
+
+/** The remote user's machine settings file in the container, as the server of the profile keeps it. */
+const MACHINE_SETTINGS =
+  '/root/.vscodium-server-insiders/data/Machine/settings.json';
+
+/** The value of the setting `key` that the machine settings of the container `name` hold once they hold it. */
+export async function machineSettingOf(
+  name: string,
+  key: string,
+): Promise<unknown> {
+  let text = '';
+  await waitFor(
+    `the machine settings to hold ${key}`,
+    async () => {
+      text = await docker(
+        'exec',
+        name,
+        'sh',
+        '-c',
+        `cat ${MACHINE_SETTINGS} 2>/dev/null || true`,
+      );
+      return text.includes(key);
+    },
+    60_000,
+  );
+  return (JSON.parse(text) as Record<string, unknown>)[key];
 }
 
 /** How many terminal command files this process has named, so each call reads its own. */

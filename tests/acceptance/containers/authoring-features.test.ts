@@ -17,9 +17,11 @@ import {
 import {dockerObjects} from './resolve-support.ts';
 import {
   acceptQuickPick,
+  allQuickPickRows,
   chooseQuickPickRow,
   clickQuickPickRow,
   clearQuickPickInput,
+  type DetailedQuickPickRow,
   detailedQuickPickRows,
   dialogOf,
   notificationCentre,
@@ -28,6 +30,7 @@ import {
   pressQuickPickTitleButton,
   quickPickChecks,
   quickPickChrome,
+  quickPickDetailHover,
   quickPickFacts,
   quickPickOf,
   toggleQuickPickRow,
@@ -69,7 +72,7 @@ const FEATURES_SCREEN = {
 
 /** The labels of the rows the Select Features screen of `window` lists now. */
 async function listedLabels(window: string): Promise<string[]> {
-  return (await detailedQuickPickRows(window)).map(each => each.label);
+  return (await allQuickPickRows(window)).map(each => each.label);
 }
 
 /** Takes the focused row of each screen the wizard shows until the screen whose placeholder is `placeholder` comes. */
@@ -160,24 +163,67 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, and the run’s own Feature remote-oss-run with none', async () => {
+  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, the run’s own Feature remote-oss-run with none, a Feature of a collection that is not on github.com no owner, and one of devcontainers-extra its owner with no badge, and each shows its served description as its second line and as the hover text of that line, and a Feature with none shows neither', async () => {
+    const served = JSON.parse(
+      readFileSync(
+        path.join(
+          variable('HARNESS_RUN_FOLDER'),
+          'downloads',
+          'templates',
+          'devcontainer-index.json',
+        ),
+        'utf8',
+      ),
+    ) as {
+      collections: Array<{
+        features?: Array<{name?: string; description?: string}>;
+      }>;
+    };
+    function descriptionOf(label: string): string | undefined {
+      return served.collections
+        .flatMap(collection => collection.features ?? [])
+        .find(feature => feature.name === label)?.description;
+    }
     await withWindow('f88-owners', {}, async window => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
-      const rows = await detailedQuickPickRows(window);
+      /** Each Feature with the owner its row shows and whether the row has the badge. */
+      const shown: Array<[string, string, boolean]> = [
+        [GIT_FEATURE, 'devcontainers', true],
+        ['Add Community Tool', 'remote-oss-community', false],
+        [LAB_OPTIONS, 'remote-oss-run', false],
+        ['Elsewhere Tool', '', false],
+        ['Elsewhere Bare', '', false],
+        ['Extra Tool', 'devcontainers-extra', false],
+      ];
+      const rows: DetailedQuickPickRow[] = [];
+      const hovers: string[] = [];
+      for (const [label] of shown) {
+        await clearQuickPickInput(window);
+        await typeInQuickPick(window, label);
+        await new Promise(resolve => setTimeout(resolve, 700));
+        rows.push(...(await detailedQuickPickRows(window)));
+        hovers.push(await quickPickDetailHover(window, label));
+      }
       deepStrictEqual(
-        [GIT_FEATURE, 'Add Community Tool', LAB_OPTIONS].map(label =>
-          rows
-            .filter(each => each.label === label)
-            .map(each => [
-              each.description,
-              each.icons.includes('codicon-verified'),
-            ]),
-        ),
         [
-          [['devcontainers', true]],
-          [['remote-oss-community', false]],
-          [['remote-oss-run', false]],
+          shown.map(([label]) =>
+            rows
+              .filter(each => each.label === label)
+              .map(each => [
+                each.description,
+                each.icons.includes('codicon-verified'),
+              ]),
+          ),
+          shown.map(([label]) =>
+            rows.filter(each => each.label === label).map(each => each.detail),
+          ),
+          hovers,
+        ],
+        [
+          shown.map(([, owner, badge]) => [[owner, badge]]),
+          shown.map(([label]) => [descriptionOf(label) ?? '']),
+          shown.map(([label]) => descriptionOf(label) ?? ''),
         ],
       );
     });
@@ -253,7 +299,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once, before its first screen, the Select Features list comes from that download within 2 s of the accept and the screen makes no further request', async () => {
+  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once, before its first screen, the Select Features list is drawn from that download within 2 s of the accept and the screen makes no further request', async () => {
     await withWindow('f88-fetch', {}, async window => {
       const before = indexRequests();
       await startCommand(window);
@@ -268,19 +314,15 @@ describe('Select Features in the wizard (card containers-88)', function () {
       await new Promise(resolve => setTimeout(resolve, 1500));
       const accepted = Date.now();
       await acceptQuickPick(window);
-      let firstRead: Awaited<ReturnType<typeof detailedQuickPickRows>> = [];
       await waitFor(
-        'Select Features listing the catalogue',
-        async () => {
-          if ((await quickPickOf(window))?.placeholder !== FEATURES) {
-            return false;
-          }
-          firstRead = await detailedQuickPickRows(window);
-          return firstRead.some(each => each.label === LAB_OPTIONS);
-        },
+        'Select Features drawing the catalogue',
+        async () =>
+          (await quickPickOf(window))?.placeholder === FEATURES &&
+          (await detailedQuickPickRows(window)).length > 0,
         60_000,
       );
       const listedWithin = Date.now() - accepted < IMMEDIATE_MILLISECONDS;
+      const firstRead = await allQuickPickRows(window);
       await typeInQuickPick(window, 'Lab');
       await toggleQuickPickRow(window, LAB_OPTIONS);
       await new Promise(resolve => setTimeout(resolve, 3000));

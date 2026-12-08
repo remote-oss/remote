@@ -3,7 +3,7 @@ F-0101.AC-1	todo
 F-0101.AC-2	todo	
 F-0101.AC-3	acceptance	
 F-0101.AC-3b	acceptance	
-F-0101.AC-4	todo	
+F-0101.AC-4	acceptance	
 F-0101.AC-5	acceptance	
 F-0101.AC-6	todo	
 F-0101.AC-7	acceptance	
@@ -52,7 +52,7 @@ F-0106.AC-24	todo
 F-0106.AC-25	acceptance	
 F-0106.AC-26	todo	
 F-0106.AC-27	acceptance	
-F-0106.AC-28	todo	
+F-0106.AC-28	acceptance	
 F-0106.AC-29	core	core: the workspace wording of the Workspace Trust dialog
 F-0106.AC-30	acceptance	
 F-0106.AC-31	todo	
@@ -81,7 +81,7 @@ F-0201.AC-2	acceptance
 F-0201.AC-3	unit	
 F-0201.AC-4	acceptance	
 F-0201.AC-5	acceptance	
-F-0201.AC-6	todo	
+F-0201.AC-6	acceptance	
 F-0201.AC-7	unit	
 F-0201.AC-8	unit	
 F-0201.AC-9	todo	
@@ -94,7 +94,7 @@ F-0201.AC-15	unit
 F-0201.AC-16	unit	
 F-0201.AC-17	todo	
 F-0201.AC-18	todo	
-F-0201.AC-20	todo	
+F-0201.AC-20	open	(e20-hang-first), (e20-hang-second), (e20-slow-build), (e20-slow-pull)
 F-0201.AC-21	unit	
 F-0201.AC-22	unit	
 F-0201.AC-23	todo	
@@ -1084,7 +1084,7 @@ F-0801.AC-9	acceptance
 F-0801.AC-10	acceptance	
 F-0801.AC-11	acceptance	
 F-0801.AC-12	todo	
-F-0801.AC-13	todo	
+F-0801.AC-13	acceptance	
 F-0801.AC-14	acceptance	
 F-0801.AC-15	acceptance	
 F-0801.AC-16	acceptance	
@@ -1359,7 +1359,7 @@ F-0903.AC-10	unit
 F-0903.AC-11	todo	
 F-0903.AC-12	todo	
 F-0903.AC-13	acceptance	
-F-0903.AC-14	todo	
+F-0903.AC-14	unit	
 F-0903.AC-15	todo	
 F-0903.AC-16	todo	
 F-0903.AC-17	todo	
@@ -1381,7 +1381,7 @@ F-0903.AC-32	acceptance
 F-0903.AC-33	acceptance	
 F-0903.AC-34	unit	
 F-0903.AC-35	acceptance	
-F-0903.AC-36	todo	
+F-0903.AC-36	acceptance	
 F-0903.AC-37	todo	
 F-0906.AC-1	acceptance	
 F-0906.AC-2	todo	
