@@ -589,6 +589,26 @@ export async function rememberPage(name: string): Promise<void> {
 }
 
 /**
+ * Remembers the page at `address` for window `name`, without the page choice: the page a window's own open added to
+ * the editor's list is its own, whatever titles the list holds.
+ */
+export async function rememberPageAt(
+  name: string,
+  address: string,
+): Promise<void> {
+  const found = await pages();
+  const page = found.find(each => each.webSocketDebuggerUrl === address);
+  if (page === undefined) {
+    throw new Error(
+      `no page of the editor's list is at ${address}; the list holds ${JSON.stringify(
+        found.map(each => each.title),
+      )}`,
+    );
+  }
+  REMEMBERED_PAGES.set(name, page.id);
+}
+
+/**
  * Evaluates `expression` in window `name`'s page and returns its value; a thrown error fails with its text. A read that
  * a reload of the window meets (Retry at a connection dialog reloads it) ends with the protocol's "Inspected target
  * navigated or closed", since the page it asked is gone: it asks the page that replaces it, for as long as a wait lasts.
@@ -4013,6 +4033,19 @@ export async function dialogTextAt(
       `page ${address}`,
       `document.querySelector('${DIALOG_BOX}')?.textContent ?? null`,
     )) ?? undefined
+  );
+}
+
+/** The dialog open in the page at `address`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+export async function dialogReadingAt(
+  address: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluateAt<PageDialog | null>(
+      address,
+      `page ${address}`,
+      DIALOG_READING_EXPRESSION,
+    ),
   );
 }
 
