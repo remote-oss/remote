@@ -13,6 +13,9 @@
   It shows nothing and changes nothing.
 - **A clone's credential and host-key questions show again, and the installed CLI runs.** Their programs were left out of
   the package.
+- **An attached container's `postAttachCommand` runs in the remote user's home when the attach file's
+  `workspaceFolder` doesn't start with `/`.** The window already opened no folder for such a value; the command now runs
+  too, instead of failing on the folder, and the Dev Containers log names the ignored value.
 
 ## 0.1.2
 
