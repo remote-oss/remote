@@ -107,6 +107,8 @@ export {
   judge,
   scpProgram,
   VERSION_ARGUMENTS,
+  firstOnSearchPath,
+  windowsBundled,
 } from './client/locate.ts';
 export {
   ConnectWait,
@@ -236,6 +238,10 @@ export {
   isTerminalPrompt,
 } from './terminal/prompt-reader.ts';
 export {TerminalStream} from './terminal/terminal-stream.ts';
+export {
+  windowsWrapperCommand,
+  windowsWrapperScript,
+} from './terminal/windows-wrapper.ts';
 export {
   TerminalSessionRunner,
   type TerminalRunnerOptions,

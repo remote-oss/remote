@@ -6,6 +6,7 @@
 
 import type {Failed, FailureReason} from 'lib-authority';
 import type {ChannelFailure} from 'lib-host';
+import {unpackDetailOf} from 'lib-server';
 import type {
   PlanFailure,
   ProbeFailure,
@@ -379,7 +380,7 @@ export function ofTransfer(
     case 'verification':
       return logged('serverDownload', failure.mismatch, DOWNLOAD_FAILED);
     case 'unpack':
-      return {kind: 'serverInstall', reason: INSTALL_FAILED};
+      return logged('serverInstall', unpackDetailOf(failure), INSTALL_FAILED);
     case 'copy':
       return ofChannel(failure.failure);
     case 'copyStalled':

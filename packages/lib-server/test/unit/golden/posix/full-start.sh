@@ -98,6 +98,25 @@ lock_path() {
     echo "$DATA_DIR/bin/$1/$LOCK_PREFIX.$1"
   fi
 }
+lock_owned() {
+  [ -n "$(find -L "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]
+}
+lock_file_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ -L "$LOCK_CANDIDATE" ] || [ ! -f "$LOCK_CANDIDATE" ] || ! lock_owned "$LOCK_CANDIDATE"; then
+    LOCK_ERROR='not a file of the user alone'
+    return 1
+  fi
+}
+lock_opened_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ ! -L "$LOCK_CANDIDATE" ] && [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] && lock_owned /dev/fd/9; then
+    return 0
+  fi
+  exec 9>&-
+  LOCK_ERROR='not a file of the user alone'
+  return 1
+}
 lock_link() {
   if LOCK_ERROR=$(ln "$LOCK_CANDIDATE" "$LOCK_CANDIDATE.target" 2>&1); then
     LOCK_ERROR=''
@@ -112,7 +131,10 @@ lock_descriptor() {
     LOCK_TRIES=$((LOCK_TRIES + 1))
     if LOCK_ERROR=$(flock -n 9 2>&1); then
       LOCK_ERROR=''
-      [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && return 0
+      if [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ]; then
+        lock_opened_is_ours || return 2
+        return 0
+      fi
       LOCK_SESSION=
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
@@ -132,6 +154,10 @@ lock_take() {
       LOCK_ERROR='not a regular file'
       return 2
     fi
+    if [ -e "$LOCK_CANDIDATE" ] && ! lock_owned "$LOCK_CANDIDATE"; then
+      LOCK_ERROR='not a file of the user alone'
+      return 2
+    fi
   fi
   if [ "$(lock_method)" = flock ]; then
     LOCK_SESSION=
@@ -141,12 +167,14 @@ lock_take() {
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
       exec 9>>"$LOCK_CANDIDATE"
+      lock_opened_is_ours || return 2
     fi
     lock_descriptor || return $?
     [ -z "$LOCK_SESSION" ] || fact server.lockHeld yes
   else
     for LOCK_ATTEMPT in 1 2; do
       LOCK_ERROR=$( { true >>"$LOCK_CANDIDATE"; } 2>&1 ) || return 2
+      lock_file_is_ours || return 2
       lock_link
       LOCK_STATUS=$?
       [ "$LOCK_STATUS" = 2 ] || break
@@ -172,9 +200,13 @@ take_lock_or_finish() {
     0) ;;
     1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;
     *)
-      fact server.lockPath "$LOCK_CANDIDATE"
-      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
-      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then
+        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy
+      else
+        fact server.lockPath "$LOCK_CANDIDATE"
+        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
+        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      fi
       ;;
   esac
 }
@@ -233,12 +265,27 @@ leave() {
 }
 archive_checked() {
   [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
-  [ -n "$ARCHIVE_SHA256" ] || return 1
-  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ]
+  [ -n "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
 }
 seal_tree() {
-  chown -R -h "$(id -u):$(id -g)" "$1" || return 1
-  find "$1" ! -type l -exec chmod go-w,a+rX {} + || return 1
+  chown -R -h "$(id -u):$(id -g)" "$1" 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  rm -f "$1/.unpack-seal-err"
 }
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
@@ -266,14 +313,14 @@ ensure_install_link() {
 }
 fill_tree_staging() {
   unpack_into "$1" "$TREE_STAGING" || return 1
-  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  [ -x "$TREE_STAGING/$LAUNCHER" ] || { unpack_step launcherMissing; return 1; }
   [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"
 }
 install_tree() {
   TREE_SUFFIX=$STAGING_SUFFIX
   TREE_TRIES=1
   until mkdir "${INSTALL_TREE}_$TREE_SUFFIX" 2>/dev/null; do
-    [ "$TREE_TRIES" -lt 100 ] || return 1
+    [ "$TREE_TRIES" -lt 100 ] || { unpack_step sibling; return 1; }
     TREE_TRIES=$((TREE_TRIES + 1))
     TREE_SUFFIX=$((TREE_SUFFIX + 1))
   done
@@ -288,6 +335,7 @@ install_tree() {
   fi
   mv "$TREE_STAGING" "$INSTALL_TREE" || {
     rm -rf "$TREE_STAGING"
+    unpack_step rename
     [ -x "$INSTALL_TREE/$LAUNCHER" ]
     return
   }

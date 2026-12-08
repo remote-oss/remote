@@ -566,6 +566,26 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       return EXIT_CODES.connectionLost;
     }
     const fields = {...parsed, entry};
+    let ending: number | undefined;
+    function endRun(code: number, line: string): void {
+      if (ending === undefined) {
+        ending = code;
+        report(logFile, line);
+        runSession.kill();
+      }
+    }
+    // The handlers are in place before the run session starts (#4334): a signal that came between the two would end
+    // the command by its default action, with no cancel phase, and leave the run going on the target. A handler runs
+    // on a later turn of the event loop than this one, so it always finds the session started.
+    const signals = ['SIGINT', 'SIGTERM'] as const;
+    for (const signal of signals) {
+      process.once(signal, () => {
+        endRun(
+          EXIT_CODES.cancelled,
+          `cancelled by ${signal}: the target ends the run`,
+        );
+      });
+    }
     const runSession = spawn(
       'ssh',
       ['-F', config, SSH_ALIAS, targetCommand('run', runId, fields)],
@@ -575,23 +595,6 @@ async function main(commandArguments: readonly string[]): Promise<number> {
       stream.on('data', (chunk: Buffer) => {
         process.stdout.write(chunk);
         appendFileSync(logFile, chunk);
-      });
-    }
-    let ending: number | undefined;
-    function endRun(code: number, line: string): void {
-      if (ending === undefined) {
-        ending = code;
-        report(logFile, line);
-        runSession.kill();
-      }
-    }
-    const signals = ['SIGINT', 'SIGTERM'] as const;
-    for (const signal of signals) {
-      process.once(signal, () => {
-        endRun(
-          EXIT_CODES.cancelled,
-          `cancelled by ${signal}: the target ends the run`,
-        );
       });
     }
     const backstop = setTimeout(

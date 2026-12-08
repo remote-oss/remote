@@ -25,17 +25,16 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
-  browserOpens,
   ensureListening,
   freePort,
   listenInTerminal,
   localPortOf,
   occupy,
   portsOf,
-  recordBrowserOpens,
   rowsWhen,
   showPorts,
 } from './ports-support.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
 const NAME = 'c4348-attrs';
 const GROUP = 'attrs';
@@ -122,7 +121,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
 
   it('F-0602 AC-23 (c4348-protocol): Open in Browser on a port with protocol https opens the https scheme', async () => {
     const port = await freePort();
-    const logFile = recordBrowserOpens();
+    installBrowser();
     await attached(
       {
         forwardPorts: [port],
@@ -137,7 +136,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
         deepStrictEqual(
           {
             attributes,
-            opens: browserOpens(logFile),
+            opens: openedUrls(),
             tabs: (await editorTabs(window))
               .map(entry => entry.label)
               .filter(label => label.startsWith('localhost:')),

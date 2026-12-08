@@ -12,7 +12,7 @@ F-0101.AC-9	todo
 F-0101.AC-10	todo	
 F-0101.AC-12	todo	
 F-0101.AC-13	todo	
-F-0101.AC-14	todo	
+F-0101.AC-14	unit	
 F-0101.AC-15	acceptance	
 F-0101.AC-17	todo	
 F-0101.AC-17b	todo	
@@ -75,7 +75,7 @@ F-0106.AC-47	acceptance
 F-0106.AC-48	acceptance	
 F-0106.AC-49	acceptance	
 F-0106.AC-50	acceptance	
-F-0106.AC-51	todo	
+F-0106.AC-51	acceptance	
 F-0201.AC-1	acceptance	
 F-0201.AC-2	acceptance	
 F-0201.AC-3	unit	
@@ -217,7 +217,7 @@ F-0301.AC-15	unit
 F-0301.AC-16	acceptance	
 F-0301.AC-17	acceptance	
 F-0301.AC-18	acceptance	
-F-0301.AC-19	todo	
+F-0301.AC-19	acceptance	
 F-0301.AC-20	acceptance	
 F-0301.AC-21	acceptance	
 F-0301.AC-22	acceptance	
@@ -226,7 +226,7 @@ F-0301.AC-24	todo
 F-0301.AC-25	acceptance	
 F-0301.AC-26	unit	
 F-0301.AC-27	todo	
-F-0301.AC-28	todo	
+F-0301.AC-28	acceptance	
 F-0301.AC-29	acceptance	
 F-0301.AC-30	unit	
 F-0301.AC-31	unit	
@@ -250,14 +250,14 @@ F-0301.AC-53	todo
 F-0301.AC-54	acceptance	
 F-0301.AC-55	acceptance	
 F-0301.AC-56	acceptance	
-F-0301.AC-57	todo	
+F-0301.AC-57	acceptance	
 F-0301.AC-59	acceptance	
 F-0301.AC-60	acceptance	
 F-0301.AC-61	todo	
 F-0301.AC-62	acceptance	
 F-0301.AC-63	acceptance	
 F-0301.AC-64	todo	
-F-0301.AC-65	todo	
+F-0301.AC-65	acceptance	
 F-0301.AC-66	acceptance	
 F-0301.AC-67	todo	
 F-0301.AC-68	acceptance	
@@ -515,8 +515,8 @@ F-0410.AC-16	todo
 F-0410.AC-16a	acceptance	
 F-0410.AC-16b	acceptance	
 F-0410.AC-16c	acceptance	
-F-0410.AC-17	todo	
-F-0410.AC-18	todo	
+F-0410.AC-17	acceptance	
+F-0410.AC-18	acceptance	
 F-0410.AC-19	todo	
 F-0410.AC-20	todo	
 F-0410.AC-21	acceptance	
@@ -529,7 +529,7 @@ F-0410.AC-27	acceptance
 F-0410.AC-28	acceptance	
 F-0410.AC-29	acceptance	
 F-0410.AC-30	todo	
-F-0410.AC-31	todo	
+F-0410.AC-31	acceptance	
 F-0410.AC-32	todo	
 F-0411.AC-1	acceptance	
 F-0411.AC-2	acceptance	
@@ -762,7 +762,7 @@ F-0416.AC-47	acceptance
 F-0416.AC-48	todo	
 F-0416.AC-49	todo	
 F-0416.AC-50	todo	
-F-0416.AC-51	todo	
+F-0416.AC-51	acceptance	
 F-0416.AC-52	todo	
 F-0417.AC-1	acceptance	
 F-0417.AC-2	acceptance	
@@ -1152,7 +1152,7 @@ F-0802.AC-34	acceptance
 F-0802.AC-35	acceptance	
 F-0802.AC-36	unit	
 F-0802.AC-37	todo	
-F-0802.AC-38	todo	
+F-0802.AC-38	acceptance	
 F-0803.AC-1	acceptance	
 F-0803.AC-2	acceptance	
 F-0803.AC-3	acceptance	
@@ -1223,8 +1223,8 @@ F-0805.AC-5	acceptance
 F-0805.AC-6	acceptance	
 F-0805.AC-7	acceptance	
 F-0805.AC-8	todo	
-F-0805.AC-9	todo	
-F-0805.AC-10	todo	
+F-0805.AC-9	acceptance	
+F-0805.AC-10	acceptance	
 F-0805.AC-11	acceptance	
 F-0805.AC-12	acceptance	
 F-0805.AC-13	acceptance	
@@ -1347,7 +1347,7 @@ F-0902.AC-53	todo
 F-0902.AC-56	acceptance	
 F-0902.AC-57	acceptance	
 F-0903.AC-1	acceptance	
-F-0903.AC-2	todo	
+F-0903.AC-2	acceptance	
 F-0903.AC-3	todo	
 F-0903.AC-4	todo	
 F-0903.AC-5	todo	
@@ -1376,8 +1376,8 @@ F-0903.AC-27	acceptance
 F-0903.AC-28	acceptance	
 F-0903.AC-29	acceptance	
 F-0903.AC-30	acceptance	
-F-0903.AC-31	todo	
-F-0903.AC-32	todo	
+F-0903.AC-31	acceptance	
+F-0903.AC-32	acceptance	
 F-0903.AC-33	acceptance	
 F-0903.AC-34	unit	
 F-0903.AC-35	acceptance	
@@ -1447,6 +1447,7 @@ F-1101.AC-38	acceptance
 F-1101.AC-39	acceptance	
 F-1101.AC-40	acceptance	
 F-1101.AC-41	acceptance	
+F-1101.AC-42	acceptance	
 F-1102.AC-1	acceptance	
 F-1102.AC-2	acceptance	
 F-1102.AC-3	core	core: the auto-forward notification, its buttons and its one entry (F-1102 BR-9, BR-10; the window has core's Ports features through the key set in register-connector.test.ts 'F-1102 duty 2')

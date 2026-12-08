@@ -401,12 +401,22 @@ export function createServerSteps(
     validate: input => {
       const problem = validateTarget(sshTargetOf(input.target));
       if (problem !== undefined) {
+        const detail = textOfId(problem.reason, english, [problem.character]);
         return {
           kind: 'failed',
           failure: {
             kind: 'invalidSetting',
             reason: {id: problem.reason, values: [problem.character]},
-            logDetail: textOfId(problem.reason, english, [problem.character]),
+            logDetail: detail,
+            hints: [
+              {
+                status: 'InvalidHostName',
+                message: 'Error: InvalidHostName',
+                details: {text: detail},
+                mitigations: [],
+                resources: [],
+              },
+            ],
           },
         };
       }

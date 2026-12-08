@@ -7,7 +7,7 @@
 
 import {hostAlias} from 'lib-server';
 import {
-  enablePortsViewWhenConnected,
+  enablePortsViewAtActivation,
   type LabelFormatterHost,
   type LastResolve,
   type PortsViewHost,
@@ -132,7 +132,7 @@ export async function registerConnect(
       ? undefined
       : registerWindowLabel(assembly.connector, host.labels, host.translate);
   if (resolver !== undefined) {
-    enablePortsViewWhenConnected(resolver, host.portsView, host.logger);
+    enablePortsViewAtActivation(host.portsView, host.logger);
   }
   const connection = {
     killLocalServer: (hostString: string) =>
@@ -175,6 +175,7 @@ export async function registerConnect(
         windows: host.connectEditor,
         notice: host.notice,
         translate: host.translate,
+        logger: host.logger,
       }),
       ...maintenanceHandlers({
         editor: host.connectEditor,

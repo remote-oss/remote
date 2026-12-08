@@ -315,15 +315,40 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
     const OLD3 = '3'.repeat(40);
     const OLD4 = '4'.repeat(40);
 
-    it('F-2413.BR-9: cleanup keeps the newest installs and the current one', () => {
+    const CURRENT = 'abc1230000000000000000000000000000000000';
+
+    it('F-2413.BR-9, F-2413 AC-30: cleanup keeps the current install, which counts as one of the installs kept, and the newest old ones, whether the current one is the oldest, the newest or in between', () => {
       const parameters = parametersFor();
-      parameters.cleanup = {kind: 'keepNewest', count: 2};
+      parameters.cleanup = {kind: 'keepNewest', count: 3};
       deepStrictEqual(
-        binAfter(
-          [NEW1, NEW2, OLD3, OLD4, 'abc1230000000000000000000000000000000000'],
-          parameters,
-        ),
-        ['abc1230000000000000000000000000000000000', NEW1, NEW2].sort(),
+        [
+          [NEW1, NEW2, OLD3, OLD4, CURRENT],
+          [CURRENT, NEW1, NEW2, OLD3, OLD4],
+          [NEW1, NEW2, CURRENT, OLD3, OLD4],
+        ].map(names => {
+          const outcome = binAfter(names, parameters);
+          for (const name of outcome) {
+            rmSync(path.join(host.home, '.server-data', 'bin', name), {
+              recursive: true,
+              force: true,
+            });
+          }
+          return outcome;
+        }),
+        [
+          [CURRENT, NEW1, NEW2].sort(),
+          [CURRENT, NEW1, NEW2].sort(),
+          [CURRENT, NEW1, NEW2].sort(),
+        ],
+      );
+    });
+
+    it('F-2413 AC-30: cleanup of a data folder with no install of the current commit keeps the newest installs up to the count', () => {
+      const parameters = parametersFor();
+      parameters.cleanup = {kind: 'keepNewest', count: 3};
+      deepStrictEqual(
+        binAfter([NEW1, NEW2, OLD3, OLD4], parameters),
+        [NEW1, NEW2, OLD3].sort(),
       );
     });
 
@@ -372,7 +397,7 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
           parameters,
           OLD2,
         ),
-        ['abc1230000000000000000000000000000000000', NEW1, OLD2].sort(),
+        ['abc1230000000000000000000000000000000000', OLD2].sort(),
       );
     });
 
@@ -448,7 +473,7 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
 
     it('F-2413 6.4: cleanup leaves a leftover that was modified just now, which may be an install in progress, and does not count it', () => {
       const parameters = parametersFor();
-      parameters.cleanup = {kind: 'keepNewest', count: 1};
+      parameters.cleanup = {kind: 'keepNewest', count: 2};
       const leftover = `${'9'.repeat(40)}-1700000000`;
       deepStrictEqual(
         binAfter(

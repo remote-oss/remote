@@ -74,9 +74,9 @@ export const FORWARDING_PROHIBITED_HINT: FailureHint = {
 /**
  * Classifies the error lines of one run, in the order `ssh` wrote them. Only the lines before `Authenticated to` are
  * ssh's own diagnostics: a login's startup files run after it, and what they print is remote text. So every rule reads
- * that window; in the shared server's stream the two timeout forms are the only ones not anchored, where the exact,
- * case-sensitive timeout text counts wherever it stands in a line; in a terminal's stream only their anchored form
- * counts. The four rules for failures ssh reports after authentication (forwarding prohibited or disabled, a broken
+ * that window; in the shared server's stream the network forms are the only ones not anchored, where the exact,
+ * case-sensitive text counts wherever it stands in a line; in a terminal's stream only their anchored form counts. The network forms never read the client's own `debug1` lines, which trace each attempt and are not what ssh
+ * reports as its error. The four rules for failures ssh reports after authentication (forwarding prohibited or disabled, a broken
  * pipe, a closed connection) also read the later lines, only when ssh itself exited with 255. A run in which no
  * authentication was seen has no window to cut: all its lines count.
  */
@@ -121,7 +121,10 @@ export function classify(
   if (purpose === 'connection' && contains(FAILURE_PATTERNS.invalidHostName)) {
     return withHint('unreachable', 'InvalidHostName', {id: 'S079'});
   }
-  const network = networkRules(mode).find(rule => contains(rule.pattern));
+  const reported = window.filter(line => !isDebugLine(line));
+  const network = networkRules(mode).find(rule =>
+    reported.some(line => rule.pattern.test(line)),
+  );
   if (network !== undefined) {
     return withHint(network.kind, 'OfflineError', {id: network.reason});
   }

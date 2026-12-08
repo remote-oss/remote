@@ -16,7 +16,7 @@ import {INSTALL_MILLISECONDS} from './maintenance.ts';
 import {terminalTabsOf, terminalText} from './renderer.ts';
 
 /** The name of the terminal the table is written into. */
-const NAME = 'Remote - SSH: Session Troubleshooting';
+export const TROUBLESHOOTING_NAME = 'Remote - SSH: Session Troubleshooting';
 /** How long the terminal has, after the failure dialog, to be among the terminals: about a second, and a margin. */
 export const TERMINAL_MILLISECONDS = 5_000;
 
@@ -93,7 +93,9 @@ export function firstRowOf(table: readonly string[]): string[] {
 
 /** The terminals of window `name` that are the troubleshooting one. */
 export async function troubleshootingTabs(name: string): Promise<string[]> {
-  return (await terminalTabsOf(name)).filter(label => label.includes(NAME));
+  return (await terminalTabsOf(name)).filter(label =>
+    label.includes(TROUBLESHOOTING_NAME),
+  );
 }
 
 /**

@@ -20,7 +20,11 @@ import type {
 } from '../compose/resolver.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {ComposeMembership} from '../shutdown/protocol.ts';
-import {hasVscodeVolume, inspectedFacts} from './inspect-lines.ts';
+import {
+  hasVscodeVolume,
+  waylandTargetOfInspect,
+  inspectedFacts,
+} from './inspect-lines.ts';
 import {
   type MountSource,
   mountTargetOf,
@@ -74,6 +78,8 @@ export interface ContainerRequest {
   rebuild?: {buildNoCache: boolean};
   /** Whether a container this run creates mounts the `vscode` volume (`dev.containers.cacheVolume`). */
   cacheVolume: boolean;
+  /** `--mount` values a container this run creates gets besides the cache volume: the host's display sockets. */
+  extraMounts?: readonly string[];
   /** The consistency of the workspace mount (`dev.containers.workspaceMountConsistency`), as written. */
   workspaceMountConsistency: string;
   /** `dev.containers.gpuAvailability`, as written. */
@@ -94,8 +100,8 @@ export interface ContainerRequest {
   composeIdentified?: (membership: ComposeMembership) => void;
   /** Takes, once, the retry the failure dialog left for the paused container `containerId`; whether there was one. */
   pausedRetry: (containerId: string) => Promise<boolean>;
-  /** The default of the account's id update when the configuration names none; absent leaves the CLI's own. */
-  updateRemoteUserUidDefault?: 'off';
+  /** `never` holds off the account's id update whatever the configuration names; absent leaves the CLI its own. */
+  updateRemoteUserUidDefault?: 'never';
 }
 
 /** How the preparation ended. */
@@ -106,6 +112,8 @@ export type ContainerOutcome =
       remoteUser: string;
       remoteWorkspaceFolder: string;
       volumeMounted: boolean;
+      /** Where the container carries the host's Wayland socket, when it does. */
+      waylandTarget?: string;
       created: boolean;
       /** The Dockerfile the primary service of a Compose project builds from, absolute; none otherwise. */
       serviceDockerfile?: string;
@@ -453,10 +461,10 @@ export function containerLifecycleOf(dependencies: {
     };
   }
 
-  async function volumeMounted(
+  async function containerMounts(
     containerId: string,
     cancellation: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<{volumeMounted: boolean; waylandTarget?: string}> {
     const answer = await askEngine(
       engine,
       ['inspect', '--type', 'container', containerId],
@@ -466,9 +474,13 @@ export function containerLifecycleOf(dependencies: {
       logger.warn(
         `could not read the mounts of the container: ${answer.detail}`,
       );
-      return false;
+      return {volumeMounted: false};
     }
-    return hasVscodeVolume(answer.stdout);
+    const waylandTarget = waylandTargetOfInspect(answer.stdout);
+    return {
+      volumeMounted: hasVscodeVolume(answer.stdout),
+      ...(waylandTarget === undefined ? {} : {waylandTarget}),
+    };
   }
 
   /** Logs how a background run ended. */
@@ -826,13 +838,16 @@ export function containerLifecycleOf(dependencies: {
       mountWorkspaceGitRoot: true,
       mountGitWorktreeCommonDir: request.mountGitWorktreeCommonDir,
       features: request.features,
-      mounts: !request.cacheVolume
-        ? []
-        : [
-            composeResolution.kind === 'ready'
-              ? EXTERNAL_VOLUME_MOUNT
-              : VOLUME_MOUNT,
-          ],
+      mounts: [
+        ...(request.cacheVolume
+          ? [
+              composeResolution.kind === 'ready'
+                ? EXTERNAL_VOLUME_MOUNT
+                : VOLUME_MOUNT,
+            ]
+          : []),
+        ...(request.extraMounts ?? []),
+      ],
       logLevel: request.logLevel,
       ...(userDataFolder === undefined || request.distroFolder !== undefined
         ? {}
@@ -984,7 +999,7 @@ export function containerLifecycleOf(dependencies: {
         `the dev container CLI used ${upResult.containerId.slice(0, IDENTIFIER_LENGTH)} where ${decision.containerId.slice(0, IDENTIFIER_LENGTH)} was chosen`,
       );
     }
-    const mounted = await volumeMounted(upResult.containerId, cancellation);
+    const mounts = await containerMounts(upResult.containerId, cancellation);
     ready = {
       target,
       containerId: upResult.containerId,
@@ -997,7 +1012,10 @@ export function containerLifecycleOf(dependencies: {
       containerId: upResult.containerId,
       remoteUser: upResult.remoteUser,
       remoteWorkspaceFolder: upResult.remoteWorkspaceFolder,
-      volumeMounted: mounted,
+      volumeMounted: mounts.volumeMounted,
+      ...(mounts.waylandTarget === undefined
+        ? {}
+        : {waylandTarget: mounts.waylandTarget}),
       created: !discovery.containers.some(
         container => container.id === upResult.containerId,
       ),

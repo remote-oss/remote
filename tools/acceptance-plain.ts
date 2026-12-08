@@ -6,30 +6,37 @@
  */
 
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
+import {LAUNCH_VARIABLE} from './acceptance-file-times.ts';
 import {OUTCOME_VARIABLE, outcomeFileOf} from './known-reds.ts';
-import {spawn, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {
   cpSync,
   existsSync,
   mkdirSync,
+  lstatSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import {build} from 'esbuild';
 import {
   needsDevContainerImage,
   withHarnessBases,
   withRunTokens,
+  withoutVariablesOf,
   type Launch,
 } from './acceptance-launches.ts';
 import {withBrowserStandIn} from './browser-stand-in.ts';
 import {type CommandRunner, runCommand} from './command-runner.ts';
 import {productFileOf} from './acceptance-cli-editor.ts';
-import {resolveBinary} from './repository.ts';
+import {REPOSITORY_ROOT, resolveBinary} from './repository.ts';
 import {windowNameOf} from '../tests/acceptance/window-agent/src/window-name.ts';
+import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 /** The extensions under test that use proposed API, enabled for them on the command line. */
 const PROPOSED_API_EXTENSIONS: readonly string[] = [
@@ -520,6 +527,8 @@ export function plainTestsOf(
     ],
     environment: {
       ...environment,
+      // the launch whose entry in the parts table the reporter warns against (#4406)
+      [LAUNCH_VARIABLE]: launch.label,
       ...(measuresDisplay ? {[HARNESS_SUITE_VARIABLE]: launch.suite} : {}),
     },
   };
@@ -761,6 +770,88 @@ export interface RelaunchRequest {
   id: string;
   /** The variables to set; a `null` removes the launch's own. */
   environment: Record<string, string | null>;
+  /** The entries to write into the extension's entry of the profile's global state, between the stop and the start. */
+  globalState?: {extension: string; entries: Record<string, unknown>};
+  /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first, as the store's `stored()` holds them. */
+  history?: HostHistory[];
+}
+
+/**
+ * Writes `entries` into the entry `extension` holds in the profile's global state, `state.vscdb` under `userData`,
+ * while no editor runs: it reads the entry's JSON (or starts from none), sets the entries, and writes it back in one
+ * transaction. It fails when the launch names no user data folder or the state database is not there.
+ */
+function seedGlobalState(
+  userData: string | undefined,
+  globalState: {extension: string; entries: Record<string, unknown>},
+): void {
+  if (userData === undefined) {
+    throw new Error('the relaunch names no user data folder to seed');
+  }
+  const file = path.join(userData, 'User', 'globalStorage', 'state.vscdb');
+  if (!existsSync(file)) {
+    throw new Error(`the profile's state database ${file} is not there`);
+  }
+  const database = new DatabaseSync(file);
+  try {
+    database.exec('BEGIN');
+    try {
+      const record = database
+        .prepare('SELECT value FROM ItemTable WHERE key = ?')
+        .get(globalState.extension) as {value: string} | undefined;
+      const stored =
+        record === undefined
+          ? {}
+          : (JSON.parse(record.value) as Record<string, unknown>);
+      for (const [key, value] of Object.entries(globalState.entries)) {
+        stored[key] = value;
+      }
+      database
+        .prepare('INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)')
+        .run(globalState.extension, JSON.stringify(stored));
+      database.exec('COMMIT');
+    } catch (caught) {
+      database.exec('ROLLBACK');
+      throw caught;
+    }
+  } finally {
+    database.close();
+  }
+}
+
+/** The seed of a relaunch's folder history, run in its own process: the process that imports the product's store, which the driver must not. */
+const HISTORY_SEED_SCRIPT = path.join(
+  REPOSITORY_ROOT,
+  'tests',
+  'acceptance',
+  'windows',
+  'history-seed.ts',
+);
+
+/**
+ * Runs the seed of the companion's folder history in the relaunch's gap: the seed's own process reads the request
+ * from `folder` and writes it through the product's own store, keeping or clearing the earlier version's key as the
+ * request asks. It fails the answer with the seed's error when the seed does not stand.
+ */
+function seedFolderHistory(folder: string, userData: string | undefined): void {
+  if (userData === undefined) {
+    throw new Error(
+      'the relaunch names no user data folder to seed the history in',
+    );
+  }
+  const result = spawnSync(
+    process.execPath,
+    [HISTORY_SEED_SCRIPT, folder, userData],
+    {
+      stdio: 'pipe',
+    },
+  );
+  if (result.status !== 0) {
+    const output = String(result.stderr).trim();
+    throw new Error(
+      `the history seed failed${output === '' ? '' : `: ${output}`}`,
+    );
+  }
 }
 
 /** The harness's answer to a request. */
@@ -815,7 +906,17 @@ export async function answerRelaunch(
   try {
     const before = steps.activations(steps.ownWindow);
     await current.editor.stop();
-    current.editor = steps.start(programOf(request));
+    const program = programOf(request);
+    if (request.globalState !== undefined) {
+      seedGlobalState(
+        program.environment.HARNESS_USER_DATA,
+        request.globalState,
+      );
+    }
+    if (request.history !== undefined) {
+      seedFolderHistory(folder, program.environment.HARNESS_USER_DATA);
+    }
+    current.editor = steps.start(program);
     const activated = await waitUntil(
       () => steps.activations(steps.ownWindow) > before,
       steps.activationMilliseconds,
@@ -881,6 +982,193 @@ function ownWindowOf(launch: Launch): string {
 /** How long a relaunched editor has to activate its window again, in milliseconds. */
 const RELAUNCH_ACTIVATION_MILLISECONDS = 120_000;
 
+/** Runs the `security` tool with `home` as its home, and answers what it printed; throws when it fails. */
+export type SecurityRunner = (words: readonly string[], home: string) => string;
+
+/** The `security` tool of the machine, run with the given home so that the preferences it writes are that home's. */
+function runSecurity(words: readonly string[], home: string): string {
+  return execFileSync('security', [...words], {
+    encoding: 'utf8',
+    env: {...process.env, HOME: home},
+  });
+}
+
+/** Whether `inner` is a path under `outer`, both as real paths. */
+function isUnder(outer: string, inner: string): boolean {
+  const relative = path.relative(outer, inner);
+  return (
+    relative !== '' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    relative !== '..' &&
+    !path.isAbsolute(relative)
+  );
+}
+
+/**
+ * On macOS, gives a launch that has a home of its own a `Library` of its own: a real folder of the run, never a link
+ * to the real home's, holding a fresh keychain made for the run and unlocked for it. The editor keeps its keychain and
+ * its caches there, and with no `Library` under the launch's home its first window's commands never finish. The
+ * real account's keychain is never on the search list of the editor: `security` runs with the launch's home, and the
+ * search lists of both homes are read back, so a keychain of the run in the real account's list, or one of the real
+ * account's in the run's, stops the launch. Other platforms and a launch with no home of its own are left as they are.
+ * A launch whose home is not inside the run's folder, or whose `Library` is a link, is refused.
+ */
+export function ownEditorLibrary(options: {
+  platform: NodeJS.Platform;
+  launchHome: string | undefined;
+  runFolder: string;
+  realHome: string;
+  security?: SecurityRunner;
+  password?: string;
+}): void {
+  const {platform, launchHome, runFolder, realHome} = options;
+  if (platform !== 'darwin' || launchHome === undefined) {
+    return;
+  }
+  const security = options.security ?? runSecurity;
+  mkdirSync(launchHome, {recursive: true});
+  const runReal = realpathSync(runFolder);
+  if (!isUnder(runReal, realpathSync(launchHome))) {
+    throw new Error(
+      `the home of the launch, ${launchHome}, is not inside the run folder ${runFolder}`,
+    );
+  }
+  const library = path.join(launchHome, 'Library');
+  const found = lstatSync(library, {throwIfNoEntry: false});
+  if (found?.isSymbolicLink() === true) {
+    throw new Error(
+      `${library} is a link, and the launch's Library is its own`,
+    );
+  }
+  const keychains = path.join(library, 'Keychains');
+  mkdirSync(keychains, {recursive: true});
+  if (!isUnder(runReal, realpathSync(keychains))) {
+    throw new Error(
+      `${keychains} resolves outside the run folder ${runFolder}`,
+    );
+  }
+  const keychain = path.join(realpathSync(keychains), 'login.keychain-db');
+  /** What `default-keychain` prints for `home`; a home with no default keychain makes `security` exit 1, which reads as none. */
+  function defaultOf(home: string): string {
+    try {
+      return security(['default-keychain', '-d', 'user'], home);
+    } catch {
+      return '';
+    }
+  }
+  function listed(home: string): string[] {
+    return wordsOf(security(['list-keychains', '-d', 'user'], home));
+  }
+  function stateOf(home: string): KeychainState {
+    return {
+      list: listed(home),
+      defaultKeychain: wordsOf(defaultOf(home)),
+    };
+  }
+  const checksReal = realHome !== '' && realHome !== launchHome;
+  /** The real account's state, which must have a keychain list: an empty or unreadable one could not be put back. */
+  function realStateOf(): KeychainState {
+    let state: KeychainState;
+    try {
+      state = stateOf(realHome);
+    } catch (error) {
+      throw new Error(
+        `the real account's keychain list could not be read, and no keychain was made: ${error instanceof Error ? error.message : String(error)}`,
+        {cause: error},
+      );
+    }
+    if (state.list.length === 0) {
+      throw new Error(
+        "the real account's keychain list is empty, so it could not be put back, and no keychain was made",
+      );
+    }
+    return state;
+  }
+  if (lstatSync(keychain, {throwIfNoEntry: false}) === undefined) {
+    // Read only, before anything is made: the real account's list and default keychain are recorded, and a launch
+    // home that reads the same ones means `security` takes the user domain from the account, not from `HOME`.
+    const before = checksReal ? realStateOf() : undefined;
+    if (before !== undefined && sameState(before, stateOf(launchHome))) {
+      throw new Error(
+        'the launch home reads the same keychain list and default keychain as the real account: security does not take its user domain from HOME, and no keychain was made',
+      );
+    }
+    const password = options.password ?? randomUUID();
+    let putBack = false;
+    try {
+      security(['create-keychain', '-p', password, keychain], launchHome);
+      security(['unlock-keychain', '-p', password, keychain], launchHome);
+      // No lock after a time or on sleep: the run's keychain stays open for the whole run.
+      security(['set-keychain-settings', keychain], launchHome);
+      security(['default-keychain', '-d', 'user', '-s', keychain], launchHome);
+      security(['list-keychains', '-d', 'user', '-s', keychain], launchHome);
+    } finally {
+      // What the real account has now is read again, and put back at once when it is not what it was: also when a
+      // call above failed, so that no error between the first change and this read leaves the account's list changed.
+      // A real account with no default keychain has none to put back; its list is.
+      if (before !== undefined && !sameState(before, stateOf(realHome))) {
+        for (const name of before.defaultKeychain) {
+          security(['default-keychain', '-d', 'user', '-s', name], realHome);
+        }
+        security(
+          ['list-keychains', '-d', 'user', '-s', ...before.list],
+          realHome,
+        );
+        putBack = true;
+      }
+    }
+    if (putBack) {
+      throw new Error(
+        "making the keychain of the run changed the real account's keychain list or default keychain; both are put back",
+      );
+    }
+  }
+  const ownList = listed(launchHome).map(name => safeRealpath(name));
+  if (ownList.some(name => !isUnder(runReal, name))) {
+    throw new Error(
+      `the search list of the launch's keychains holds a keychain outside the run folder ${runFolder}`,
+    );
+  }
+  if (
+    checksReal &&
+    listed(realHome).some(name => isUnder(runReal, safeRealpath(name)))
+  ) {
+    throw new Error(
+      `the search list of the real account holds a keychain of the run folder ${runFolder}`,
+    );
+  }
+}
+
+/** The keychains `security` lists for a home, and its default one. */
+interface KeychainState {
+  list: string[];
+  defaultKeychain: string[];
+}
+
+/** The quoted paths in what `security` printed. */
+function wordsOf(output: string): string[] {
+  return [...output.matchAll(/"([^"]+)"/g)]
+    .map(match => match[1])
+    .filter((name): name is string => name !== undefined);
+}
+
+/** Whether two states hold the same keychains in the same order. */
+function sameState(first: KeychainState, second: KeychainState): boolean {
+  return (
+    first.list.join('\n') === second.list.join('\n') &&
+    first.defaultKeychain.join('\n') === second.defaultKeychain.join('\n')
+  );
+}
+
+/** The real path of a file, or the path itself when the file is not there. */
+function safeRealpath(name: string): string {
+  try {
+    return realpathSync(name);
+  } catch {
+    return name;
+  }
+}
+
 /**
  * Runs a launch with no runner: starts the editor, runs the Node tests against it, and stops the editor whatever the
  * tests' outcome. The launch has a script, record and log of its own.
@@ -892,6 +1180,10 @@ export async function runPlainLaunch(
   steps: PlainSteps,
 ): Promise<{exitCode: number; output: string}> {
   const files = launchFiles(session.runFolder, launch.label);
+  // The folder a launch names as its Program Files, when it wants Git's default place to be empty.
+  mkdirSync(path.join(session.runFolder, 'program-files-empty'), {
+    recursive: true,
+  });
   const launchEnvironment = withBrowserStandIn(
     withRunTokens(
       withHarnessBases(launch.environment, session.environment),
@@ -901,6 +1193,12 @@ export async function runPlainLaunch(
     session.runFolder,
     session.environment.PATH ?? '',
   );
+  ownEditorLibrary({
+    platform: process.platform,
+    launchHome: launchEnvironment.HOME,
+    runFolder: session.runFolder,
+    realHome: session.environment.HOME ?? '',
+  });
   const logs = editorLogsEnvironment(
     stateFolderOf(session.runFolder, launch.label),
     launchEnvironment,
@@ -939,6 +1237,7 @@ export async function runPlainLaunch(
     ),
     ...launchEnvironment,
   };
+  withoutVariablesOf(environment, launch.withoutVariables);
   // A port file an earlier attempt left would name a port nobody listens on, and its outcome would be that attempt's.
   rmSync(debuggingPortFile(session.runFolder, launch), {force: true});
   rmSync(outcomeFileOf(session.runFolder, launch.label), {force: true});

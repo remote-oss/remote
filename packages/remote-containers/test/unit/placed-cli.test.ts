@@ -32,6 +32,7 @@ import {
   placeCliFiles,
   type PlaceRequest,
 } from '../../src/cli/placed-cli.ts';
+import {COPIED_FILES} from '../../../../tools/build.ts';
 import {localHostChannel} from './local-host-channel.fixture.ts';
 import {answer, PROFILE} from './server-profile.fixture.ts';
 
@@ -87,6 +88,8 @@ function dependenciesOf(seen: Seen): ServerStepDependencies {
     downloadFolder: undefined,
     redirectHosts: undefined,
     temporaryFolder: '/tmp',
+    defaultCacheFolder: () => '/tmp/vscode-remote-containers',
+    archiveHashes: {read: () => '00', record: () => Promise.resolve()},
     store: {isAccepted: () => false, accept: () => Promise.resolve()},
     modal: {askUser: () => Promise.resolve('accept')},
     download: {download: unused, relay: unused},
@@ -102,6 +105,7 @@ function dependenciesOf(seen: Seen): ServerStepDependencies {
     },
     clock: new FakeClock(),
     newTemporaryToken: () => 'token',
+    ownFile: () => Promise.resolve(true),
     queryGallery: () => Promise.resolve(undefined),
     readText: () => Promise.resolve(undefined),
     logger: createLogger(seen.sink, {minimumLevel: () => 'info'}),
@@ -453,6 +457,30 @@ describe('the dev container CLI placed on the SSH host (card #3244)', () => {
     );
   });
 
+  it('F-0704 BR-9a, F-1402 AC-2: a host with no server whose licence the user declines ends the placement as cancelled, with nothing downloaded and the CLI not copied', async () => {
+    const seen = seenOf();
+    const channel = channelOf({installed: false});
+    const result = await placeCli(
+      {
+        ...dependenciesOf(seen),
+        profile: {...PROFILE, serverLicense: ['terms']},
+        override: {
+          value: 'https://update.code.visualstudio.com/x/${os}-${arch}.tar.gz',
+          layer: 'defaultProfileUser',
+        },
+        modal: {askUser: () => Promise.resolve('cancel')},
+      },
+      requestOf(channel, seen),
+    );
+    deepStrictEqual(
+      [
+        result.kind === 'failed' ? result.failure.kind : result.kind,
+        callsOf(channel).filter(call => call.startsWith('copy')),
+      ],
+      ['cancelled', []],
+    );
+  });
+
   it('a check, a folder, a copy and a rename that fail end the placement with the CLI not placed, say why in the log, and later steps do not run', async () => {
     const outcomes = [];
     for (const failing of ['check', 'prepare', 'copy', 'publish'] as const) {
@@ -647,6 +675,21 @@ describe('the list of hashes the extension was packaged with (card #3244)', () =
       ],
       [HASHES, ...Array.from({length: 10}, () => undefined)],
     );
+  });
+
+  it('accepts the names the build ships: the copied files and the built ones, each with a sha256', () => {
+    const remoteContainers = COPIED_FILES['remote-containers'];
+    if (remoteContainers?.hashes === undefined) {
+      throw new Error('the build no longer ships the remote-containers files');
+    }
+    const names = [
+      ...remoteContainers.files,
+      ...Object.keys(remoteContainers.hashes.built),
+    ];
+    const packaged = Object.fromEntries(
+      names.map(name => [name, sha256Of(name)]),
+    );
+    deepStrictEqual(packagedHashesOf(JSON.stringify(packaged)), packaged);
   });
 });
 
@@ -873,6 +916,72 @@ describe('the CLI folder on a host with a real shell (card #3244)', () => {
     utimesSync(path.join(host, '9.9.9.part-old'), longAgo, longAgo);
     await placedOn('1.0.0');
     deepStrictEqual(readdirSync(host).sort(), ['1.0.0', '9.9.9.part-new']);
+  });
+});
+
+describe('the version folder placeCliFiles works in (card #3316)', () => {
+  const cliFolder = '/home/dev/.remote-containers/cli';
+  const refusedFolders = [
+    `${cliFolder}/`,
+    `${cliFolder}/.`,
+    `${cliFolder}/..`,
+    `${cliFolder}/a/b`,
+    `${cliFolder}/a\\b`,
+    `${cliFolder}/a\nb`,
+    `${cliFolder}/1.0\0`,
+    `${cliFolder}/1.0/`,
+    `${cliFolder}/-1.0`,
+    `${cliFolder}/1.0 `,
+    '/elsewhere/0.80.0',
+  ];
+
+  /** What `placeCliFiles` did for `versionFolder`, on a channel that records every call it gets. */
+  async function inFolder(versionFolder: string) {
+    const seen = seenOf();
+    const channel = new RecordingChannel({
+      identity: 'c1',
+      platformHint: 'linux',
+    });
+    const failure = await placeCliFiles(
+      createLogger(seen.sink, {minimumLevel: () => 'info'}),
+      {
+        channel,
+        remoteUser: 'dev',
+        version: path.posix.basename(versionFolder),
+        client: {
+          cliFolder,
+          preload: `${cliFolder}/cli-preload.js`,
+          hashes: {},
+        },
+        newToken: () => 'tok',
+        onPhase: () => undefined,
+        onDownloadPercent: () => undefined,
+        cancellation: NEVER,
+      },
+      {cliFolder, versionFolder},
+    );
+    return {
+      kind: failure?.kind ?? 'none',
+      calls: callsOf(channel),
+      logged: loggedOf(seen),
+    };
+  }
+
+  it('a version folder that is not of its own under the CLI folder is refused, with nothing run on the channel', async () => {
+    const refused = await Promise.all(
+      refusedFolders.map(async folder => inFolder(folder)),
+    );
+    deepStrictEqual(
+      refused.map(each => [each.kind, each.calls]),
+      refusedFolders.map(() => ['cliNotPlaced', []]),
+    );
+  });
+
+  it('the refused folder is named in the log, word for word', async () => {
+    const refused = await inFolder(`${cliFolder}/`);
+    deepStrictEqual(refused.logged, [
+      `the CLI's version folder ${cliFolder}/ is not a folder of its own under ${cliFolder}: nothing is placed`,
+    ]);
   });
 });
 

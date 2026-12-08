@@ -7,6 +7,7 @@ import {readFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {type PathProbes, withoutDocker} from './docker-folder.ts';
+import {withoutGit} from './git-folder.ts';
 import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
 import type {HostBase} from './host-variants.ts';
 import {
@@ -31,6 +32,8 @@ interface LaunchCommon {
   earlierServerArchive?: boolean;
   /** Variables added to the extension host's environment for this launch only. */
   environment?: Readonly<Record<string, string>>;
+  /** Variables of the run's own environment that this launch's editor does not get. */
+  withoutVariables?: readonly string[];
   /** Whether the editor is started with the proposed API enabled for the extensions under test; true when absent. */
   proposedApi?: boolean;
   /**
@@ -508,6 +511,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
   'authoring-feature-options.test.ts',
@@ -597,6 +601,7 @@ const CONTAINERS_B_FILES: readonly string[] = [
   'switch-container.test.ts',
   'targets-menus.test.ts',
   'template-catalogue.test.ts',
+  'test-connection.test.ts',
   'transport-token.test.ts',
   'ubuntu-base.test.ts',
   'user-env.test.ts',
@@ -609,11 +614,12 @@ const CONTAINERS_B_FILES: readonly string[] = [
 export const LABEL_FORM = /^[a-z][a-z0-9-]*$/;
 
 /**
- * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
+ * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents`, `connect-pickers` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
  * ssh_config, which the harness hosts reach.
  */
 export const CONFIG_FILE_LAUNCHES: readonly string[] = [
   'ssh-agents',
+  'connect-pickers',
   'ssh-askpass',
   'ssh-askpass-env',
   'ssh-askpass-space',
@@ -665,9 +671,16 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
+const PATH_SEPARATOR_TOKEN = '<pathsep>';
+
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
+
 const DOCKER_FOLDER_TOKEN = '<docker-folder>';
+
+/** The token for the run's `PATH` without the entries under Git for Windows' folder (a Windows client). */
+const PATH_WITHOUT_GIT_TOKEN = '<path-without-git>';
 
 /** A value with `replace` applied to each string in it, at any depth; every other value is kept. */
 function withStrings<Value>(
@@ -693,8 +706,9 @@ function withStrings<Value>(
 
 /**
  * A value with the run's tokens put in: each string in it, at any depth, with the run's folder in place of `<run>`, the
- * run's `PATH` in place of `<path>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
- * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker).
+ * run's `PATH` in place of `<path>`, the separator of a `PATH` (a colon, a semicolon on Windows) in place of `<pathsep>`, that `PATH` without the folder that holds docker in place of `<path-without-docker>`
+ * and that folder in place of `<docker-folder>` (none when the `PATH` holds no docker), and, on Windows, that `PATH`
+ * without the entries under Git for Windows' folder in `programFiles` in place of `<path-without-git>`.
  */
 export function withRunTokens<Value>(
   value: Value,
@@ -702,13 +716,19 @@ export function withRunTokens<Value>(
   searchPath: string,
   platform: string = process.platform,
   probes?: PathProbes,
+  programFiles: string = process.env.ProgramFiles ?? '',
 ): Value {
   const without = withoutDocker(searchPath, platform, probes);
   return withStrings(value, text =>
     text
       .replaceAll(RUN_FOLDER_TOKEN, runFolder)
       .replaceAll(PATH_WITHOUT_DOCKER_TOKEN, without.searchPath)
+      .replaceAll(
+        PATH_WITHOUT_GIT_TOKEN,
+        withoutGit(searchPath, platform, programFiles),
+      )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
+      .replaceAll(PATH_SEPARATOR_TOKEN, platform === 'win32' ? ';' : ':')
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
 }
@@ -718,6 +738,7 @@ export function withRunTokens<Value>(
  * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
   'HARNESS_DOWNLOADS_LICENSED',
@@ -1059,6 +1080,21 @@ function forwardingLaunch(
   };
 }
 
+/** Makes the variables `names` of `environment` undefined, whatever the case of their spelling: Windows names a variable without regard to case. */
+export function withoutVariablesOf(
+  environment: Record<string, string | undefined>,
+  names: readonly string[] | undefined,
+): void {
+  for (const name of names ?? []) {
+    for (const present of Object.keys(environment)) {
+      if (present.toUpperCase() === name.toUpperCase()) {
+        environment[present] = undefined;
+      }
+    }
+    environment[name] = undefined;
+  }
+}
+
 /**
  * The launches of the VSCodium run: `local` runs suite-local in a plain window; `remote` runs suite-remote in a
  * window on `ssh-remote+harness`, where the runner is an extension of the workspace kind; `reconnect` runs
@@ -1076,7 +1112,7 @@ function forwardingLaunch(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git`, `containers-display` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -1422,6 +1458,23 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
       },
     },
+    // The host pick of Connect to Host... as the editor draws it, and the picks and the error of the rows that lead from it.
+    // The empty script makes Remote - SSH show its real pickers, in the run's own home, and core's dialogs are drawn in the
+    // window. The rows write the configuration file they name themselves.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'connect-pickers',
+      suite: 'connect-pickers',
+      settings: {
+        'window.title': '[${rootName}]${remoteName}',
+        ...PALETTE_HISTORY_OFF,
+        'window.dialogStyle': 'custom',
+      },
+      environment: {
+        HOME: '<run>/home-pickers',
+        REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+      },
+    },
     // The user's own SSH_ASKPASS program: the editor's environment names the run's stand-in askpass and puts the
     // run's ssh recorder first on the PATH, and the extension's own inputs are real, so a row sees which of the two
     // answered. The stand-ins are written into `<run>/askpass-bin` by the suite's `before` hook.
@@ -1436,7 +1489,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '<run>/askpass-bin/answer',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // The same stand-ins with the askpass variables the editor's own environment can hold otherwise: an empty
@@ -1453,7 +1506,7 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: '',
         SSH_ASKPASS_REQUIRE: 'never',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // The same again with an `SSH_ASKPASS` of a single space, which names no program.
@@ -1468,7 +1521,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
         SSH_ASKPASS: ' ',
-        PATH: '<run>/askpass-bin:<path>',
+        PATH: '<run>/askpass-bin<pathsep><path>',
       },
     },
     // A window on the SSH host whose editor is killed, one case per launch like `containers-killed-*`: the harness kills the
@@ -1510,6 +1563,31 @@ export function launchesOf(root: string): Launch[] {
         'remote.SSH.remotePlatform': {harness: 'linux'},
       },
     },
+    // The same with an SSH host that is also an engine, and an editor whose PATH holds the SSH client and no
+    // `docker`, with no DOCKER_HOST: a container that starts can only have come from the host's own engine.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-containers-engine',
+      suite: 'ssh-containers-engine',
+      withExtensions: ['remote-oss.remote-containers'],
+      registry: true,
+      templates: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
+      },
+      // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
+      // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+        // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
+        // runner) does not hand it to this editor, which has no engine.
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+      },
+    },
     {
       label: 'no-proposals',
       kind: 'plain',
@@ -1531,6 +1609,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'cli-path',
       suite: 'cli-path',
       cliSource: true as const,
+      earlierServerArchive: true,
       namedOnly: true,
       settings: {
         ...RENDERER_LAUNCH.settings,
@@ -1587,6 +1666,22 @@ export function launchesOf(root: string): Launch[] {
       namedOnly: true,
       wslDistros: true,
     },
+    // A Windows machine with WSL uninstalled: the platform workflow's Windows job of this launch runs `wsl --uninstall`
+    // first, and its rows read what the WSL commands do when the feature is not there. A folder opens in Restricted Mode.
+    {
+      ...TRUST_LAUNCH,
+      label: 'wsl-absent',
+      suite: 'wsl-absent',
+      withExtensions: ['remote-oss.remote-wsl'],
+      namedOnly: true,
+      windowsClient: true,
+      settings: {
+        ...TRUST_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+        // Core's dialogs are drawn in the window, where the rows read that none opens.
+        'window.dialogStyle': 'custom',
+      },
+    },
     // A Windows SSH host: the platform workflow's Windows job runs Windows' OpenSSH Server on 127.0.0.1, and the
     // launch's windows open it as `winhost`, its platform known so no pick is asked, or as `winhost-unknown`, with none.
     // Pseudo-terminals are permitted for the launch, so no row writes a setting the editor may read late.
@@ -1600,6 +1695,27 @@ export function launchesOf(root: string): Launch[] {
         ...RENDERER_LAUNCH.settings,
         'remote.SSH.remotePlatform': {winhost: 'windows'},
         'remote.SSH.permitPtyAllocation': true,
+      },
+    },
+    // The warning about the Windows-bundled ssh (#4300): the editor's PATH has no Git for Windows and its Program Files is an
+    // empty folder of the run, so the only client the lookup finds is the one under SystemRoot; the windows open the run's
+    // Windows SSH host. The setting is false here, where every other launch of a Windows client has it true.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-win-bundled',
+      suite: 'ssh-windows-client',
+      namedOnly: true,
+      windowsHost: true,
+      environment: {
+        PATH: PATH_WITHOUT_GIT_TOKEN,
+        ProgramFiles: `${RUN_FOLDER_TOKEN}/program-files-empty`,
+        ProgramW6432: `${RUN_FOLDER_TOKEN}/program-files-empty`,
+      },
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {winhost: 'windows'},
+        'remote.SSH.permitPtyAllocation': true,
+        'remote.SSH.suppressWindowsSshWarning': false,
       },
     },
     // A macOS SSH host: the platform workflow's macOS job gives the runner's own sshd a key, and the launch's windows open
@@ -1870,9 +1986,13 @@ export function launchesOf(root: string): Launch[] {
       // The pull request lookup of Clone GitHub Pull Request in Container Volume goes to the download host's stand-in.
       environment: {
         REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+        // The base repository of a pull request is cloned from the download host's git stand-in, by the address a container reaches.
+        REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
       },
       files: [
+        'bootstrap.test.ts',
         'clone-pull-request.test.ts',
+        'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'history.test.ts',
         'ownership.test.ts',
@@ -1881,13 +2001,21 @@ export function launchesOf(root: string): Launch[] {
         'volume.test.ts',
       ],
     },
+    // The clone warning's rows need a profile that has never given the warning, which only a launch of their own starts
+    // with: the other volume rows give it.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-first-clone',
+      suite: 'containers-volume',
+      files: ['clone-warning.test.ts'],
+    },
     // Explore a Volume opens its window in Restricted Mode, which only a launch with workspace trust on shows; the other
     // volume rows run with trust off, as a folder of theirs needs no trust question.
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-volume-trust',
       suite: 'containers-volume',
-      files: ['explore-volume.test.ts'],
+      files: ['explore-volume.test.ts', 'try-sample.test.ts'],
       workspaceTrust: true,
       settings: {
         ...CONTAINERS_LAUNCH.settings,
@@ -1920,10 +2048,18 @@ export function launchesOf(root: string): Launch[] {
       label: 'containers-ports',
       suite: 'containers-ports',
       registry: true,
-      // A recording xdg-open the rows write into the run's folder comes first on the editor's PATH, so that opening a
-      // port in the browser opens nothing on the machine.
-      environment: {PATH: '<run>/xdg-bin:<path>'},
       // The other Dev Containers, installed and disabled, as in `containers`: the Ports view's rows are core's.
+      standIns: ['ms-vscode-remote.remote-containers'],
+      disabledExtensions: ['ms-vscode-remote.remote-containers'],
+    },
+    // The rows that read a Docker context with no DOCKER_HOST set need an editor with no DOCKER_HOST, which the Windows job sets for the whole run: the editor
+    // of this launch does not get it, and the rows reach the run's engine through a Docker context they make.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-ports-ctx',
+      suite: 'containers-ports-ctx',
+      registry: true,
+      withoutVariables: ['DOCKER_HOST'],
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
     },
@@ -2026,7 +2162,9 @@ export function launchesOf(root: string): Launch[] {
       environment: {DOCKER_HOST: ENGINE_OWN_SOCKET},
     },
     // The editor starts with a home of its own, so that the host's Git configuration a connection copies is the files its
-    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`.
+    // rows write there: `HOME` and `XDG_CONFIG_HOME` are the run's `git-home`. The editor's own `git` trusts the
+    // certificate authority a row of the HTTPS clones writes to `git-ca.pem` of the run; no row writes
+    // it before it serves one, and no other row of the launch reaches an HTTPS address.
     {
       ...CONTAINERS_LAUNCH,
       label: 'containers-git',
@@ -2034,8 +2172,17 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         HOME: `${RUN_FOLDER_TOKEN}/git-home`,
         XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/git-home/.config`,
+        GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
       },
+    },
+    // The editor starts with the harness's own X display and an absolute WAYLAND_DISPLAY naming a socket the rows make before
+    // they open a folder, which is what a container made from this editor binds.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-display',
+      suite: 'containers-display',
+      environment: {WAYLAND_DISPLAY: `${RUN_FOLDER_TOKEN}/wayland-c184.sock`},
     },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the
@@ -2046,7 +2193,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-ssh-engine',
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the SSH Docker host's address as the editor's DOCKER_HOST, which its row publishes there.
@@ -2057,7 +2204,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         DOCKER_HOST: SSH_ENGINE_HOST_ADDRESS,
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-engine-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The same with the editor's PATH holding `docker` alone and no `ssh`: the engine settings' PATH is ignored, so only
@@ -2069,6 +2216,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
         PATH: `${RUN_FOLDER_TOKEN}/docker-only-bin`,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
       },
     },
     // A Kubernetes cluster of the run's own (#3773): the editor's KUBECONFIG is the cluster's, and its PATH
@@ -2247,7 +2395,14 @@ export const NO_UPDATE_CHECKS = {
  */
 const TERMINAL_RENDERER_SETTING = 'terminal.integrated.gpuAcceleration';
 
-/** The user settings a launch gets: the terminal's renderer, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
+/**
+ * The setting that silences Remote - SSH's warning about the Windows-bundled ssh client. The hosted Windows image has that
+ * client first on `PATH` (platform run 47561597107, step 3 of its probe), so the harness sets it `true` on a Windows
+ * client and only a launch about the warning names it `false` (#4300).
+ */
+const WINDOWS_WARNING_SETTING = 'remote.SSH.suppressWindowsSshWarning';
+
+/** The user settings a launch gets: the terminal's renderer, on a Windows client the silenced warning about the bundled ssh, the editor's no update checks of a plain launch, its own, the window port range of a launch of the `ssh` group that is not an exception, and the engine's `dev.containers.dockerPath` of a launch that has one. */
 export function settingsOfLaunch(
   launch: Launch,
   platform: NodeJS.Platform = process.platform,
@@ -2259,6 +2414,7 @@ export function settingsOfLaunch(
     ...(platform === 'darwin' || platform === 'win32'
       ? {[BROWSER_SETTING]: BROWSER_NAME}
       : {}),
+    ...(platform === 'win32' ? {[WINDOWS_WARNING_SETTING]: true} : {}),
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),

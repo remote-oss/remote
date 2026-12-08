@@ -564,7 +564,7 @@ describe('containerLifecycleOf', () => {
     );
   });
 
-  it('F-0416 AC-41: a request whose id update defaults to off gives up a target with that default, and one with none gives up a target without it', async () => {
+  it('F-0416 AC-41: a request that never updates the account’s ids gives up a target that says so, and one with none gives up a target without it', async () => {
     function engine(): EngineHost {
       return scriptedEngine({
         ...EMPTY_LISTING,
@@ -575,7 +575,7 @@ describe('containerLifecycleOf', () => {
     }
     const off = await prepared(engine(), fakeBridge(), undefined, {
       ...REQUEST,
-      updateRemoteUserUidDefault: 'off',
+      updateRemoteUserUidDefault: 'never',
     });
     const none = await prepared(engine());
     deepStrictEqual(
@@ -584,7 +584,7 @@ describe('containerLifecycleOf', () => {
         none.bridge.ups[0] !== undefined &&
           'updateRemoteUserUidDefault' in none.bridge.ups[0].target,
       ],
-      ['off', false],
+      ['never', false],
     );
   });
 
@@ -1451,6 +1451,74 @@ describe('containerLifecycleOf', () => {
       {...REQUEST, cacheVolume: false},
     );
     deepStrictEqual(mountings(result), [[], false]);
+  });
+
+  it('F-1008 AC-2, AC-6: the display mounts of a request go to up beside the cache volume, and with the volume off they are the only mounts', async () => {
+    const wayland =
+      'type=bind,source=/run/user/1000/wayland-0,target=/tmp/vscode-wayland-a1.sock';
+    function engine() {
+      return scriptedEngine({
+        ...EMPTY_LISTING,
+        [`inspect --type container ${NEW}`]: [
+          ran(inspected([[NEW, 'running']])),
+        ],
+      });
+    }
+    const both = await prepared(engine(), fakeBridge(), undefined, {
+      ...REQUEST,
+      extraMounts: [wayland],
+    });
+    const only = await prepared(engine(), fakeBridge(), undefined, {
+      ...REQUEST,
+      cacheVolume: false,
+      extraMounts: [wayland],
+    });
+    deepStrictEqual(
+      [mountings(both)[0], mountings(only)[0]],
+      [['type=volume,source=vscode,target=/vscode', wayland], [wayland]],
+    );
+  });
+
+  it('F-1008 AC-18, AC-19: the outcome says where the container carries the Wayland mount, and says nothing for one that has none', async () => {
+    const carrying = JSON.stringify([
+      {
+        Id: NEW,
+        Created: '2026-10-14T03:00:28.1Z',
+        State: {Status: 'running'},
+        Config: {
+          Labels: {
+            'devcontainer.local_folder': FOLDER,
+            'devcontainer.config_file': CONFIG,
+          },
+        },
+        Mounts: [
+          {Type: 'volume', Name: 'vscode', Destination: '/vscode'},
+          {Type: 'bind', Destination: '/tmp/vscode-wayland-a1.sock'},
+        ],
+      },
+    ]);
+    const withMount = await prepared(
+      scriptedEngine({
+        ...EMPTY_LISTING,
+        [`inspect --type container ${NEW}`]: [ran(carrying)],
+      }),
+    );
+    const without = await prepared(
+      scriptedEngine({
+        ...EMPTY_LISTING,
+        [`inspect --type container ${NEW}`]: [
+          ran(inspected([[NEW, 'running']])),
+        ],
+      }),
+    );
+    deepStrictEqual(
+      [withMount, without].map(result =>
+        result.outcome.kind === 'ready'
+          ? result.outcome.waylandTarget
+          : 'not ready',
+      ),
+      ['/tmp/vscode-wayland-a1.sock', undefined],
+    );
   });
 
   it('F-0419: cacheVolume true mounts the volume', async () => {
