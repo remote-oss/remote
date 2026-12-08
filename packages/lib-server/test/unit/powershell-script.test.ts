@@ -1672,23 +1672,58 @@ const COMMIT_C = 'c'.repeat(40);
 describe('the PowerShell cleanup, run under pwsh', function () {
   this.timeout(60000);
 
-  it('F-2413: keepNewest keeps the newest installs and the current one', () => {
+  it('F-2413, F-2413 AC-30: keepNewest keeps the current install, which counts as one of the installs kept, and the newest old ones, whether the current one is the oldest, the newest or in between', () => {
+    const parameters = {
+      ...parametersFor(),
+      cleanup: {kind: 'keepNewest' as const, count: 3},
+    };
+    deepStrictEqual(
+      [
+        {
+          [parameters.commit]: 400,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+        {
+          [parameters.commit]: 5,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+        {
+          [parameters.commit]: 15,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+      ].map(ages => {
+        const host = powershellHost();
+        const installs = installsAged(host, parameters, ages);
+        runOn(host, single('cleanup'), parameters);
+        return readdirSync(installs).sort();
+      }),
+      [
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+      ],
+    );
+  });
+
+  it('F-2413 AC-30: keepNewest of a data folder with no install of the current commit keeps the newest installs up to the count', () => {
     const host = powershellHost();
     const parameters = {
       ...parametersFor(),
       cleanup: {kind: 'keepNewest' as const, count: 2},
     };
     const installs = installsAged(host, parameters, {
-      [parameters.commit]: 400,
       [COMMIT_A]: 10,
       [COMMIT_B]: 20,
       [COMMIT_C]: 30,
     });
     runOn(host, single('cleanup'), parameters);
-    deepStrictEqual(
-      readdirSync(installs).sort(),
-      [COMMIT_A, COMMIT_B, parameters.commit].sort(),
-    );
+    deepStrictEqual(readdirSync(installs).sort(), [COMMIT_A, COMMIT_B].sort());
   });
 
   it('F-2413: keepNewest removes a leftover that was modified two hours ago, and one modified a minute ago stays, as does another folder', () => {
@@ -1819,6 +1854,45 @@ describe('the PowerShell CLI install, run under pwsh', function () {
         {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
         'launcher',
         false,
+      ],
+    );
+  });
+
+  it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install makes no bin folder, and a data folder that cannot be made is a write failure, named', () => {
+    const host = powershellHost();
+    const parameters = cliParameters(host, {
+      archivePath: serverArchive(host, 'codium'),
+    });
+    const installed = factsOf(runOn(host, single('installCli'), parameters), [
+      'cli.path',
+    ]);
+    const dataFolder = path.join(host.home, parameters.dataFolderName);
+    const blocked = powershellHost();
+    const blockedParameters = cliParameters(blocked, {
+      archivePath: serverArchive(blocked, 'codium'),
+    });
+    writeFileSync(
+      path.join(blocked.home, blockedParameters.dataFolderName),
+      'a file',
+    );
+    deepStrictEqual(
+      [
+        installed,
+        existsSync(path.join(dataFolder, 'bin')),
+        factsOf(runOn(blocked, single('installCli'), blockedParameters), [
+          'server.writeFailedPath',
+        ]),
+      ],
+      [
+        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
+        false,
+        {
+          status: 'CreateInstallDirFailed',
+          'server.writeFailedPath': path.join(
+            blocked.home,
+            blockedParameters.dataFolderName,
+          ),
+        },
       ],
     );
   });

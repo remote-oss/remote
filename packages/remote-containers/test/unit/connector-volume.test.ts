@@ -57,12 +57,13 @@ function plainPass(
   };
 }
 
-/** A scene with the volume dependencies, its bootstrap answering by `answer`. */
+/** A scene with the volume dependencies on a client of `clientPlatform`, its bootstrap answering by `answer`. */
 function volumeScene(
   answer = plainPass(),
   overrides: Partial<Pick<Scene, 'dockerPath'>> = {},
+  clientPlatform = 'linux',
 ): Scene {
-  const scene = sceneOf(overrides, {volumes: true});
+  const scene = sceneOf(overrides, {volumes: true, clientPlatform});
   scene.bootstrapAnswer = answer;
   return scene;
 }
@@ -72,15 +73,44 @@ function linesOf(scene: Scene): string[] {
   return scene.engineCalls.map(call => call.argv.join(' '));
 }
 
+/** A recovery payload for the volume `r-volume`, and a scene whose user picks that volume. */
+function pickedRecoveryScene(): {
+  recovery: ReturnType<typeof volumePayloadOf>;
+  scene: Scene;
+} {
+  const recovery = volumePayloadOf({
+    kind: 'volume',
+    repositoryPath: 'https://github.com/o/r',
+    volumeName: 'r-volume',
+    folder: 'r',
+    inspectVolume: true,
+    recovery: true,
+  });
+  const scene = volumeScene(argv =>
+    ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
+  );
+  scene.recoveryPicks.push('r-volume');
+  return {recovery, scene};
+}
+
 describe('the connector of a clone in a volume (card containers-151)', () => {
-  it('F-0416 AC-41: a clone into a volume asks for its container with the account id update defaulting to off', async () => {
-    const scene = volumeScene();
+  /** The account id update a clone into a volume asks for on a client of `clientPlatform`. */
+  async function uidUpdateOn(clientPlatform: string): Promise<unknown[]> {
+    const scene = volumeScene(plainPass(), {}, clientPlatform);
     await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     await new Promise(setImmediate);
     scene.backgroundStages[0]?.ended();
+    return scene.prepared.map(request => request.updateRemoteUserUidDefault);
+  }
+
+  it('F-0416 AC-41, platform table (#4107): a clone into a volume asks for no account id update at all, even when its configuration asks for one, on Windows, macOS and Linux clients alike', async () => {
     deepStrictEqual(
-      scene.prepared.map(request => request.updateRemoteUserUidDefault),
-      ['off'],
+      [
+        await uidUpdateOn('win32'),
+        await uidUpdateOn('darwin'),
+        await uidUpdateOn('linux'),
+      ],
+      [['never'], ['never'], ['never']],
     );
   });
 
@@ -413,6 +443,21 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0410 AC-31 (card #4403): a recovery window tells the shutdown helper about its connection before its volume, its image or its container is asked of the engine, so a reload that finds the container running holds it before the old connection’s check', async () => {
+    const {recovery, scene} = pickedRecoveryScene();
+    await scene.connector.connect(inputOf(recovery));
+    const registerAt = scene.shutdownSent.findIndex(
+      request => request.type === 'register',
+    );
+    const before = scene.engineCalls
+      .slice(0, scene.engineCallsAtShutdown[registerAt])
+      .map(call => String(call.argv[0]));
+    deepStrictEqual(
+      [registerAt >= 0, before.includes('volume'), before.includes('build')],
+      [true, false, false],
+    );
+  });
+
   it('F-0410 AC-14 (ruling-2162-recovery-gate): a recovery payload for a volume the user never asked to recover is refused, with no up, no container and no engine call', async () => {
     const crafted = volumePayloadOf({
       kind: 'volume',
@@ -440,18 +485,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
   });
 
   it('F-0410 AC-16b (ruling-2162-recovery-gate): a picked recovery reconnects on a reload, and its payload is the same', async () => {
-    const recovery = volumePayloadOf({
-      kind: 'volume',
-      repositoryPath: 'https://github.com/o/r',
-      volumeName: 'r-volume',
-      folder: 'r',
-      inspectVolume: true,
-      recovery: true,
-    });
-    const scene = volumeScene(argv =>
-      ['build', 'volume'].includes(String(argv[0])) ? exited(0) : undefined,
-    );
-    scene.recoveryPicks.push('r-volume');
+    const {recovery, scene} = pickedRecoveryScene();
     const first = await scene.connector.connect(inputOf(recovery));
     const second = await scene.connector.connect(inputOf(recovery));
     deepStrictEqual(
@@ -904,5 +938,33 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     const scene = sceneOf();
     const failed = await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
     deepStrictEqual('kind' in failed && failed.kind, 'malformedAuthority');
+  });
+
+  it('coverage-4387: the prepared connect supplies a channelAs that runs a script as the owner it is given, over the prepared container', async () => {
+    const scene = volumeScene();
+    scene.outcome = {...READY, volumeMounted: true};
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    scene.backgroundStages[0]?.ended();
+    const request = scene.serverRequests[0];
+    const owner = request?.channelAs?.('1000:1000');
+    const outcome = await owner?.runScript(
+      {
+        script: 'true\n',
+        interpreter: 'posixShell',
+        environment: {},
+        input: {kind: 'text', text: ''},
+        cancellation: new AbortController().signal,
+      },
+      () => undefined,
+    );
+    const spawned = scene.engineCalls.filter(call => call.argv[0] === 'exec');
+    deepStrictEqual(
+      [spawned.at(-1)?.argv.slice(0, 5), outcome],
+      [
+        ['exec', '-i', '--user', '1000:1000', 'c1c1c1c1c1c1c1c1'],
+        {kind: 'exited', status: 0},
+      ],
+    );
   });
 });

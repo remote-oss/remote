@@ -57,6 +57,7 @@ function scene(
   overrides: Record<string, EngineRunOutcome> = {},
   dismissed = false,
   picks: (keys: readonly number[]) => readonly number[] = keys => [...keys],
+  platform = 'linux',
 ): {
   world: World;
   events: string[];
@@ -107,6 +108,8 @@ function scene(
     },
     translate: template => template,
     cancellation: new AbortController().signal,
+    platform,
+    environment: {Path: 'C:\\Docker\\bin;C:\\Windows'},
   });
   return {world, events, commands};
 }
@@ -166,8 +169,26 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
     }
     deepStrictEqual(messages, [
       'Command failed: docker rm c1',
-      'spawn docker ENOENT',
+      'A system error occurred (spawn docker ENOENT)',
     ]);
+  });
+
+  it('F-0905 AC-28: on Windows a docker that cannot start because the PATH lacks it rejects with the sentence that names the PATH', async () => {
+    const {commands} = scene(
+      {'ps -a -q --no-trunc': {kind: 'failed', detail: 'spawn docker ENOENT'}},
+      false,
+      keys => [...keys],
+      'win32',
+    );
+    const message = await commands.devContainers().then(
+      () => 'resolved',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      message,
+      "Exectuable 'docker' not found on PATH 'C:\\Docker\\bin;C:\\Windows'.",
+    );
   });
 
   it('F-0905 7.E2: Clean Up Dev Volumes logs an engine that cannot be asked and shows nothing', async () => {
@@ -176,7 +197,7 @@ describe('the Clean Up commands over the engine (card containers-168)', () => {
     });
     await commands.volumes();
     deepStrictEqual(events, [
-      'log the unused volumes could not be listed: spawn docker ENOENT',
+      'log the unused volumes could not be listed: A system error occurred (spawn docker ENOENT)',
     ]);
   });
 
