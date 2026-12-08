@@ -80,6 +80,11 @@ function commandsOf(
   return {commands, asked, programs};
 }
 
+/** The commands and the addresses of the opens the setup recorded. */
+function addressOf(state: Setup): unknown[] {
+  return state.commands.map(each => [each.command, each.parameters[0]]);
+}
+
 /** The window options and the configuration file of the open the setup recorded. */
 function openedOf(state: Setup): unknown[] {
   return state.commands.map(each => each.parameters[1]);
@@ -133,7 +138,7 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     );
   });
 
-  it('F-0901 AC-37: the folder row of a Compose dev container opens the window of its container, and a folder row without a container or without the folder token does nothing', async () => {
+  it('F-0901: the folder row of a Compose dev container opens the window of its container, and a folder row without a container or without the folder token does nothing', async () => {
     const state = setup();
     const {commands, asked} = commandsOf(state, inspected(LABELS));
     const folderRow = {
@@ -176,6 +181,38 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
         true,
         [{forceNewWindow: true, forceReuseWindow: false}],
         ['handOver', 'open'],
+      ],
+    );
+  });
+
+  it('F-0409 AC-17: the sub-folder row’s Current Window and New Window open the same remote address, on the same authority and the same path, and differ only in the window options', async () => {
+    const subFolderRow = {
+      ...OPEN_ROW,
+      id: 'target/folder',
+      containerId: 'target',
+      description: '/workspaces/p/inner',
+      viewItem: 'folder devFolder openFolder',
+    };
+    const current = setup();
+    await commandsOf(current, inspected(LABELS)).commands.current(subFolderRow);
+    await settled();
+    const opened = setup();
+    await commandsOf(opened, inspected(LABELS)).commands.inNewWindow(
+      subFolderRow,
+    );
+    await settled();
+    deepStrictEqual(
+      [
+        addressOf(current),
+        openedOf(current),
+        openedOf(opened),
+        (current.commands[0]?.parameters[0] as {path: string}).path,
+      ],
+      [
+        addressOf(opened),
+        [{forceNewWindow: false, forceReuseWindow: true}],
+        [{forceNewWindow: true, forceReuseWindow: false}],
+        '/workspaces/p/inner',
       ],
     );
   });

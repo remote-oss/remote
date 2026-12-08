@@ -1,8 +1,17 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFileSync} from 'node:child_process';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
 import {idleGroupLeader} from 'lib-host/testing/idle-leader';
 import type * as vscode from 'vscode';
-import type {Invocation, TerminalEnd} from 'lib-ssh';
-import {loginTerminalsOf} from '../../src/surfaces/login-terminal.ts';
+import {type Invocation, type TerminalEnd, windowsWrapperScript} from 'lib-ssh';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
+import {
+  LOGIN_WRAPPER,
+  loginTerminalsOf,
+  nodeStatusFiles,
+  type StatusFiles,
+} from '../../src/surfaces/login-terminal.ts';
 
 const INVOCATION: Invocation = {
   program: 'ssh',
@@ -252,3 +261,146 @@ describe('loginTerminalsOf (card ssh-18 table)', () => {
     deepStrictEqual(leader.signalCode, 'SIGTERM');
   });
 });
+
+describe('the status of a login terminal’s ssh (card #3820: no exit alert)', () => {
+  /** Status files that give `/run/s/status` and hold `written` for it, and tell what was taken. */
+  function fileOf(written: number | undefined) {
+    const taken: string[] = [];
+    const files: StatusFiles = {
+      create: () => '/run/s/status',
+      take: file => {
+        taken.push(file);
+        return written;
+      },
+      wrap: (file, invocation) =>
+        nodeStatusFiles('linux').wrap(file, invocation),
+    };
+    return {files, taken};
+  }
+
+  function openedWith(files: StatusFiles) {
+    const fake = fakeEditor();
+    const session = loginTerminalsOf(fake.editor, '/home/a', files).open(
+      INVOCATION,
+      'install',
+      false,
+    );
+    const ends: TerminalEnd[] = [];
+    session.onEnd(end => ends.push(end));
+    return {...fake, ends};
+  }
+
+  it('runs ssh under a POSIX shell that writes its status to the file and exits 0, so that the editor shows no exit alert', () => {
+    const {created} = openedWith(fileOf(undefined).files);
+    deepStrictEqual(
+      [created[0]?.shellPath, created[0]?.shellArgs],
+      [
+        '/bin/sh',
+        ['-c', LOGIN_WRAPPER, 'sh', '/run/s/status', 'ssh', '-T', 'host'],
+      ],
+    );
+  });
+
+  it('ends with the status the file holds, not the shell’s own exit code', () => {
+    const {files, taken} = fileOf(255);
+    const opening = openedWith(files);
+    opening.terminal.exitStatus = {code: 0, reason: REASONS.Process};
+    opening.close();
+    deepStrictEqual(
+      [opening.ends.map(end => [end.code, end.reason]), taken],
+      [[[255, 'process']], ['/run/s/status']],
+    );
+  });
+
+  it('ends with the exit status of the terminal when the file holds none, as when the user closes the terminal, and still takes the file', () => {
+    const {files, taken} = fileOf(undefined);
+    const opening = openedWith(files);
+    opening.terminal.exitStatus = {code: undefined, reason: REASONS.User};
+    opening.close();
+    deepStrictEqual(
+      [opening.ends.map(end => [end.code, end.reason]), taken],
+      [[[undefined, 'user']], ['/run/s/status']],
+    );
+  });
+
+  it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was', () => {
+    const fake = fakeEditor();
+    const files = nodeStatusFiles('win32');
+    const status = files.create() ?? '';
+    const command = files.wrap(status, INVOCATION);
+    const argvFile = join(dirname(status), 'argv.json');
+    deepStrictEqual(
+      [
+        command.shellPath,
+        command.shellArgs.slice(0, 3),
+        Buffer.from(command.shellArgs[3] ?? '', 'base64').toString('utf16le'),
+        JSON.parse(readFileSync(argvFile, 'utf8')) as unknown,
+        command.environment,
+        fake.created,
+      ],
+      [
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
+        windowsWrapperScript(argvFile, status),
+        ['ssh', '-T', 'host'],
+        {},
+        [],
+      ],
+    );
+    files.take(status);
+  });
+
+  it('runs ssh as the terminal’s own process where the editor gives no status files', () => {
+    deepStrictEqual(opened().created[0]?.shellPath, 'ssh');
+  });
+
+  it('keeps the status in a private file of the temporary folder: written by the wrapper, read once and gone', () => {
+    const files = nodeStatusFiles('linux');
+    const file = files.create() ?? '';
+    writeFileSync(file, '255');
+    deepStrictEqual(
+      [files.take(file), existsSync(file), files.take(file)],
+      [255, false, undefined],
+    );
+  });
+
+  it('reads no status from a file that holds none or a text that is no number', () => {
+    const files = nodeStatusFiles('linux');
+    const empty = files.create() ?? '';
+    const garbled = files.create() ?? '';
+    writeFileSync(garbled, 'x');
+    deepStrictEqual(
+      [files.take(empty), files.take(garbled)],
+      [undefined, undefined],
+    );
+  });
+});
+
+describePosixClientPaths(
+  'the wrapper of a login terminal’s ssh (card #3820)',
+  () => {
+    it('runs the wrapper with the status of ssh: 255 for a failing command, 0 for a good one, the arguments unchanged', () => {
+      const files = nodeStatusFiles('linux');
+      function statusOf(program: string, programArguments: string[]) {
+        const file = files.create() ?? '';
+        execFileSync('/bin/sh', [
+          '-c',
+          LOGIN_WRAPPER,
+          'sh',
+          file,
+          program,
+          ...programArguments,
+        ]);
+        return files.take(file);
+      }
+      deepStrictEqual(
+        [
+          statusOf('/bin/sh', ['-c', 'exit 255']),
+          statusOf('/bin/sh', ['-c', 'exit "$0"', '7']),
+          statusOf('/bin/echo', ['a b', '$HOME']),
+        ],
+        [255, 7, 0],
+      );
+    });
+  },
+);

@@ -11,7 +11,7 @@ and does not re-decide it.
 | [0003](0003-coding-standards.md) | Google TypeScript style, enforced by lint and coverage gates | accepted |
 | [0004](0004-ssh-transport-native-openssh.md) | The SSH transport is the native OpenSSH client | accepted (D-51) |
 | [0005](0005-reuse-of-open-source-components.md) | Reuse existing open-source components (dev container CLI, the editor CLI) | accepted (R-76) |
-| [0006](0006-product-driven-artefact-resolution.md) | The running editor's product.json drives server and CLI resolution | accepted (decisions 3 and 8 revised 2026-11-02, D-105) |
+| [0006](0006-product-driven-artefact-resolution.md) | The running editor's product.json drives server and CLI resolution | accepted (decisions 3 and 8 revised 2026-11-02, D-105; decision 7 amended 2026-12-02, #3738) |
 | [0007](0007-editor-version-floor.md) | The editor version floor is 1.125, the recorded version stays 1.139.1, and proposed API is pinned to the floor | accepted (amended 2026-10-20, D-102; 2026-11-02, D-106) |
 | [0008](0008-public-surface-and-voice.md) | The public surface speaks as a product and carries nothing of the process | accepted (D-59, R-85) |
 | [0009](0009-dev-container-cli-bridge.md) | Drive the dev container CLI as a pinned, spawned program, and bend it without forking | accepted |

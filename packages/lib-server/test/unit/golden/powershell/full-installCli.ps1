@@ -189,7 +189,7 @@ function Enter-LockOrComplete([string]$Commit) {
     Write-Failed $script:LockCandidate $script:LockError
   }
 }
-function Save-Archive([string]$Address, [string]$Archive) {
+function Save-Archive([string]$Address, [string]$Archive, [bool]$ReportProgress = $false) {
   [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
   $Request = @{Uri = $Address; OutFile = $Archive; UseBasicParsing = $true; TimeoutSec = [int]$DOWNLOAD_SECONDS; ErrorAction = 'Stop'}
   if ($Address.StartsWith('https:') -and $env:https_proxy) {
@@ -197,14 +197,72 @@ function Save-Archive([string]$Address, [string]$Archive) {
   } elseif ($Address.StartsWith('http:') -and $env:http_proxy) {
     $Request.Proxy = $env:http_proxy
   }
+  if (-not $ReportProgress) {
+    try {
+      Invoke-WebRequest @Request
+      return 0
+    } catch {
+      $Response = $_.Exception.Response
+      if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+        Add-Fact 'server.downloadStatus' '404'
+      }
+      return 1
+    }
+  }
+  Write-StepProgress 'download' 0
+  $Total = 0
   try {
-    Invoke-WebRequest @Request
-    return 0
+    $Head = @{Uri = $Address; UseBasicParsing = $true; Method = 'Head'; TimeoutSec = [int]$DOWNLOAD_SECONDS; ErrorAction = 'Stop'}
+    if ($Address.StartsWith('https:') -and $env:https_proxy) {
+      $Head.Proxy = $env:https_proxy
+    } elseif ($Address.StartsWith('http:') -and $env:http_proxy) {
+      $Head.Proxy = $env:http_proxy
+    }
+    $Length = (Invoke-WebRequest @Head).Headers['Content-Length']
+    if ($null -ne $Length) {
+      $Total = [long]@($Length)[0]
+    }
   } catch {
-    $Response = $_.Exception.Response
-    if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+    $Total = 0
+  }
+  try {
+    $Job = Start-Job -ScriptBlock {
+      param($Download)
+      $ProgressPreference = 'SilentlyContinue'
+      try {
+        Invoke-WebRequest @Download | Out-Null
+        0
+      } catch {
+        $Response = $_.Exception.Response
+        if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+          404
+        } else {
+          1
+        }
+      }
+    } -ArgumentList $Request
+    $Last = 0
+    while ((Get-Job -Id $Job.Id).State -eq 'Running') {
+      Start-Sleep -Seconds 1
+      $Item = Get-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
+      if ($Total -gt 0 -and $null -ne $Item) {
+        $Percent = [int][math]::Floor($Item.Length * 100 / $Total)
+        if ($Percent -le 95 -and ($Percent - $Last) -ge 5) {
+          Write-StepProgress 'download' $Percent
+          $Last = $Percent
+        }
+      }
+    }
+    $Status = Receive-Job -Job $Job -Wait
+    if ($Status -eq 0) {
+      Write-StepProgress 'download' 100
+      return 0
+    }
+    if ($Status -eq 404) {
       Add-Fact 'server.downloadStatus' '404'
     }
+    return 1
+  } catch {
     return 1
   }
 }
@@ -268,9 +326,9 @@ if ($DATA_ROOT -eq '' -or $CLI_NAME -eq '') {
   Complete-Step 'CreateInstallDirFailed'
 }
 try {
-  New-Folder $INSTALL_DIR
+  New-Folder $DATA_DIR
 } catch {
-  Write-Failed $INSTALL_DIR (Get-FailureMessage $_)
+  Write-Failed $DATA_DIR (Get-FailureMessage $_)
 }
 if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {
   Add-Fact 'cli.path' $CLI_FILE
@@ -286,7 +344,7 @@ if ($ARCHIVE_PATH -ne '') {
   $Archive = $ARCHIVE_PATH
 } else {
   $Archive = $CLI_STAGING + '.archive.' + $PID
-  if ((Save-Archive $ARCHIVE_URL $Archive) -ne 0) {
+  if ((Save-Archive $ARCHIVE_URL $Archive $true) -ne 0) {
     Remove-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
     Clear-Staging
     Exit-Step 'ServerDownloadFailed'

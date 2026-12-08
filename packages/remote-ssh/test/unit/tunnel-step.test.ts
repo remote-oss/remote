@@ -11,7 +11,10 @@ import {createLogger, type Level} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {FORWARDING_PROHIBITED_HINT} from 'lib-ssh';
 import {RecordingTerminals} from 'lib-ssh/testing/recording-terminal';
-import {openTunnelStep} from '../../src/pipeline/tunnel-step.ts';
+import {
+  LISTEN_ANYWHERE_SCRIPT,
+  openTunnelStep,
+} from '../../src/pipeline/tunnel-step.ts';
 import type {ConnectionLease} from '../../src/pipeline/steps.ts';
 import {emptyRecording, INPUT, leaseOf, STARTED} from './pipeline.fixture.ts';
 
@@ -83,6 +86,8 @@ function stepWith(
   loseConnection: () => void;
   /** The ports the step asked the search to skip, one list per search. */
   searches: number[][];
+  /** The scripts the step asked the host to run. */
+  scripts: string[];
 } {
   const clock = new FakeClock();
   const local =
@@ -130,6 +135,7 @@ function stepWith(
     logger: createLogger(sink, {minimumLevel: (): Level => 'info'}),
   });
   const recording = emptyRecording();
+  const scripts: string[] = [];
   const lease = {
     ...leaseOf(recording),
     channel: {
@@ -137,6 +143,7 @@ function stepWith(
         request: {script: string},
         onLine: (line: string) => void,
       ) => {
+        scripts.push(request.script);
         if (options.listening === 'none') {
           return Promise.resolve({
             kind: 'failed' as const,
@@ -166,6 +173,7 @@ function stepWith(
     local,
     dialer,
     socksPorts,
+    scripts,
     sink,
     clock,
     loseConnection: () => {
@@ -302,6 +310,7 @@ describe('the step that opens the window tunnel', () => {
           ? 1
           : 0,
       lines: context.sink.lines.map(line => line.message),
+      scripts: [...context.scripts],
     };
     controller.abort();
     await pending;
@@ -345,6 +354,14 @@ describe('the step that opens the window tunnel', () => {
       ],
       ['failed', 0, true],
     );
+  });
+
+  it('F-2104 AC-48 (ruling-1985-forwarding-fails): the relay asks the host whether the server listens on any address, so a server on the bind host alone is told from a gone one', async () => {
+    const outcome = await refusalRun({
+      dialScript: ['closedBeforeReply'],
+      listening: 'yes',
+    });
+    deepStrictEqual(outcome.scripts, [LISTEN_ANYWHERE_SCRIPT]);
   });
 
   it('connect-106: closed probes whose check says the server does not listen go on probing, and a server that starts later opens', async () => {

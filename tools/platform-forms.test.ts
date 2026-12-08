@@ -1,20 +1,25 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   backKeybinding,
+  cliReadsImageWithoutPull,
+  closeWindowStroke,
   containerLabel,
   coreButtons,
   engineMountSourceOf,
+  sharedBindOf,
   engineSuffix,
   folderUriOf,
   ioPerformanceRows,
   isPreReloadNotice,
   posixPath,
+  recordedFolderOf,
   preReloadNoticeFor,
   largestGapOf,
   preReloadNoticeSampled,
-  readMillisecondsOf,
+  checksMillisecondsOf,
   recentPlaceholder,
   shownLabel,
+  extensionlessScriptSpawns,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -74,6 +79,34 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
+  it('#2828: a container’s local-folder label has the drive letter in lower case on Windows, and the folder as it is elsewhere and when it has no drive', () => {
+    deepStrictEqual(
+      [
+        recordedFolderOf(
+          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
+          'win32',
+        ),
+        recordedFolderOf('c:\\run\\proj', 'win32'),
+        recordedFolderOf('\\\\server\\share\\proj', 'win32'),
+        recordedFolderOf('/tmp/run/proj', 'linux'),
+        recordedFolderOf('C:\\run\\proj', 'darwin'),
+        recordedFolderOf('D:\\run\\proj', 'win32'),
+        recordedFolderOf('D:\\run\\a:b', 'win32'),
+        recordedFolderOf('\\\\server\\C:\\share', 'win32'),
+      ],
+      [
+        'c:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
+        'c:\\run\\proj',
+        '\\\\server\\share\\proj',
+        '/tmp/run/proj',
+        'C:\\run\\proj',
+        'd:\\run\\proj',
+        'd:\\run\\a:b',
+        '\\\\server\\C:\\share',
+      ],
+    );
+  });
+
   it('#2828: the engine is named after the window on Windows with a TCP engine, and not on Linux or with another engine', () => {
     deepStrictEqual(
       [
@@ -102,7 +135,7 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
       ],
     );
   });
-  it('#3535: a read of the configuration under 400 ms forbids the pre-reload notice, from 400 to 499 ms either is fine, and from 500 ms on it is expected', () => {
+  it('#3535: checks under 400 ms forbid the pre-reload notice, from 400 to 499 ms either is fine, and from 500 ms on it is expected', () => {
     deepStrictEqual(
       [0, 399, 400, 499, 500, 501, 1500, 40_943].map(milliseconds =>
         preReloadNoticeFor(milliseconds),
@@ -157,20 +190,20 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
-  it('#3535: the length of the read is the last Reading configuration line, and none when there is no such line', () => {
+  it('#3748: the length of the checks is the last the-checks-took line of the log, and none when there is no such line', () => {
     deepStrictEqual(
       [
-        readMillisecondsOf([]),
-        readMillisecondsOf(['Reading configuration']),
-        readMillisecondsOf([
-          'Reading configuration',
+        checksMillisecondsOf([]),
+        checksMillisecondsOf(['Reading configuration: 2977 ms']),
+        checksMillisecondsOf([
           'Reading configuration: 2977 ms',
+          'the checks before the reload took 3410 ms',
           'the engine check failed: x',
-          'Reading configuration: 607 ms',
+          'the checks before the reload took 607 ms',
         ]),
-        readMillisecondsOf(['Reading configuration: 12 s']),
-        readMillisecondsOf(['x Reading configuration: 12 ms']),
-        readMillisecondsOf(['Reading configuration: 12 ms later']),
+        checksMillisecondsOf(['the checks before the reload took 12 s']),
+        checksMillisecondsOf(['x the checks before the reload took 12 ms']),
+        checksMillisecondsOf(['the checks before the reload took 12 ms later']),
       ],
       [undefined, undefined, 607, undefined, undefined, undefined],
     );
@@ -223,6 +256,36 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
+  it('#4509: the bind of a shared folder names its engine path on both sides on Windows, the long form of a short name spelled out, and no C:\\ form is left in it', () => {
+    deepStrictEqual(
+      [
+        sharedBindOf(
+          'C:\\Users\\RUNNER~1\\.cache\\c133env',
+          'win32',
+          () => 'C:\\Users\\runneradmin\\.cache\\c133env',
+        ),
+        sharedBindOf('/mnt/c/Users/runneradmin/.cache/c133env', 'win32'),
+      ],
+      [
+        '/mnt/c/Users/runneradmin/.cache/c133env:/mnt/c/Users/runneradmin/.cache/c133env',
+        '/mnt/c/Users/runneradmin/.cache/c133env:/mnt/c/Users/runneradmin/.cache/c133env',
+      ],
+    );
+  });
+
+  it('#4509: the bind of a shared folder names the folder as written on both sides on Linux and macOS', () => {
+    deepStrictEqual(
+      [
+        sharedBindOf('/home/runner/.cache/c133env', 'linux'),
+        sharedBindOf('/Users/selene/.cache/c133env', 'darwin'),
+      ],
+      [
+        '/home/runner/.cache/c133env:/home/runner/.cache/c133env',
+        '/Users/selene/.cache/c133env:/Users/selene/.cache/c133env',
+      ],
+    );
+  });
+
   it('#3487: the Open Recent picker names the platform’s keys: Cmd-key and Option-key on macOS, Ctrl-key and Alt-key on the others [oss]', () => {
     deepStrictEqual(
       [
@@ -270,6 +333,37 @@ describe('backKeybinding (#3484)', () => {
   });
 });
 
+describe('closeWindowStroke (#4442)', () => {
+  it('#4442: the Close Window stroke per platform pins the chord the pinned bundle registers', () => {
+    deepStrictEqual(
+      ['win32', 'darwin', 'linux'].map(platform => closeWindowStroke(platform)),
+      [
+        {
+          key: 'W',
+          code: 'KeyW',
+          windowsVirtualKeyCode: 87,
+          nativeVirtualKeyCode: 87,
+          modifiers: 10,
+        },
+        {
+          key: 'W',
+          code: 'KeyW',
+          windowsVirtualKeyCode: 87,
+          nativeVirtualKeyCode: 87,
+          modifiers: 12,
+        },
+        {
+          key: 'W',
+          code: 'KeyW',
+          windowsVirtualKeyCode: 87,
+          nativeVirtualKeyCode: 87,
+          modifiers: 10,
+        },
+      ],
+    );
+  });
+});
+
 describe('ioPerformanceRows (#2828)', () => {
   it('#2828: the Details view adds the I/O performance hint under a bind mount on Windows only', () => {
     deepStrictEqual(
@@ -283,6 +377,26 @@ describe('userIdSyncs (#2828)', () => {
   it('#2828: the CLI syncs the account to the host ids on Linux only', () => {
     deepStrictEqual(
       ['linux', 'darwin', 'win32'].map(platform => userIdSyncs(platform)),
+      [true, false, false],
+    );
+  });
+
+  it('#4090: node spawns an extensionless shell script on Linux and macOS and not on Windows', () => {
+    deepStrictEqual(
+      ['linux', 'darwin', 'win32'].map(platform =>
+        extensionlessScriptSpawns(platform),
+      ),
+      [true, true, false],
+    );
+  });
+
+  it("#3532: the CLI reads an image's details without a pull on Linux only", () => {
+    deepStrictEqual(
+      [
+        cliReadsImageWithoutPull('linux'),
+        cliReadsImageWithoutPull('darwin'),
+        cliReadsImageWithoutPull('win32'),
+      ],
       [true, false, false],
     );
   });

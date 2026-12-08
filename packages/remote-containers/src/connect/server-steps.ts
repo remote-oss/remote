@@ -16,7 +16,9 @@ import {
   type ProductProfile,
   resolveServerArchive,
   serverDataFolderNameOrDefault,
+  userRedirectHosts,
 } from 'lib-product';
+import {settings} from '../identifiers.generated.ts';
 import {
   type AcceptanceStore,
   addressForLog,
@@ -35,6 +37,7 @@ import {
   hostLockLoopOf,
   type LicenceModal,
   type LockWait,
+  type KeptArchiveHashes,
   type Plan,
   plan,
   probe,
@@ -45,6 +48,7 @@ import {
   type ProbedHost,
   transfer,
   type TransferFailure,
+  unpackDetailOf,
 } from 'lib-server';
 import {
   folderExistsOver,
@@ -55,13 +59,16 @@ import {
   type MachineSettings,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
+import {writeMcpConfiguration} from '../settings/mcp-configuration.ts';
 import {
   cancelled,
   noServerSource,
   requirementsNotMet,
   serverFailed,
+  containerSetupFailed,
   unsupportedPlatform,
 } from './failures.ts';
+import {copilotInstructionsText} from '../settings/copilot-instructions.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {PREVIEW_TEMPLATES, previewNoteOf} from './preview-note.ts';
@@ -83,8 +90,8 @@ const DOWNLOAD_SECONDS = 30 * 60;
 const LOCK_ATTEMPTS = 30;
 const LOCK_INTERVAL_MILLISECONDS = 1000;
 
-/** The folder under the system's temporary folder that holds the archives the client downloads. */
-const DEFAULT_CACHE_FOLDER = 'vscode-remote-containers';
+/** The setting where the user adds the hosts a download may be redirected to. */
+const REDIRECT_HOSTS_KEY = settings.serverDownloadRedirectHosts.id;
 
 /** What the steps of one connect are made from. */
 export interface ServerStepDependencies {
@@ -93,8 +100,14 @@ export interface ServerStepDependencies {
   override: OverrideValue | undefined;
   /** The value of `remote.serverDownloadFolder`, whatever it is. */
   downloadFolder: unknown;
+  /** The user's own value of `remote.serverDownloadRedirectHosts`, whatever it is. */
+  redirectHosts: unknown;
   /** The system's temporary folder on the client. */
   temporaryFolder: string;
+  /** The cache folder when no setting names one: the user's own, checked; see `client-cache-folder.ts`. */
+  defaultCacheFolder: () => string;
+  /** Where the kept server archives' hashes are recorded. */
+  archiveHashes: KeptArchiveHashes;
   store: AcceptanceStore;
   modal: LicenceModal;
   download: DownloadPort;
@@ -104,6 +117,7 @@ export interface ServerStepDependencies {
   newTemporaryToken: () => string;
   /** Posts a query to the product's extension gallery and gives the answer's JSON, or undefined when it gave none. */
   queryGallery: ExtensionCachePorts['queryGallery'];
+  ownFile: ExtensionCachePorts['ownFile'];
   /** The text of a client file, or undefined when it can't be read. */
   readText: ExtensionCachePorts['readText'];
   logger: Logger;
@@ -117,13 +131,11 @@ export interface ServerFiles {
 }
 
 /** What one connect asks of the steps. */
-export interface ServerRequest {
+interface ServerRequestBase {
   channel: HostChannel;
   /** The container's channel as root, for the volume's shared folders (contracts §5.2). */
   rootChannel: HostChannel;
   remoteUser: string;
-  /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
-  volumeMounted: boolean;
   /** The extensions the server installs when it starts: the new container's list, empty for a container that is reused. */
   defaultExtensions: readonly string[];
   /** Whether this connect created the container, which is when a preview platform is told in the log. */
@@ -139,6 +151,8 @@ export interface ServerRequest {
   devPort: string;
   /** The settings to set in the container's machine settings before the server starts. */
   machineSettings: MachineSettings;
+  /** The merged MCP configuration to write to the container's User/mcp.json before the server starts. */
+  mcpConfiguration: Record<string, unknown>;
   onPhase(phase: 'installing' | 'startingServer'): void;
   /** The share of the server archive downloaded so far, from 0 to 100. */
   onDownloadPercent(percent: number): void;
@@ -149,6 +163,21 @@ export interface ServerRequest {
   beforeStart?: (server: ServerFiles) => Promise<Failed | undefined>;
   cancellation: AbortSignal;
 }
+
+/**
+ * What one connect asks of the steps: a connect whose container mounts the `vscode` volume names the container's
+ * channel as `user`, a `uid:gid`, for the owner of a tree moved aside on it (contracts §5.2); one whose container does
+ * not mount the volume has none.
+ */
+export type ServerRequest = ServerRequestBase &
+  (
+    | {
+        channelAs: (user: string) => HostChannel;
+        /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
+        volumeMounted: true;
+      }
+    | {channelAs?: undefined; volumeMounted: false}
+  );
 
 /** The server a connect started or found, and the paths the relay needs. */
 export interface StartedContainerServer {
@@ -197,6 +226,8 @@ export function transferredDetail(failure: TransferFailure): string {
       return `downloadTimeout (${failure.reason})`;
     case 'verification':
       return `verification (${failure.mismatch})`;
+    case 'unpack':
+      return unpackDetailOf(failure);
     case 'copy':
     case 'channelFailed':
       return `${failure.kind} (${failure.failure.kind}): ${failure.failure.detail}`;
@@ -382,7 +413,7 @@ function cacheRootOf(dependencies: ServerStepDependencies): string {
   const {downloadFolder} = dependencies;
   return typeof downloadFolder === 'string' && downloadFolder !== ''
     ? downloadFolder
-    : `${dependencies.temporaryFolder}/${DEFAULT_CACHE_FOLDER}`;
+    : dependencies.defaultCacheFolder();
 }
 
 /** The failure of a probe that gave no host. */
@@ -439,6 +470,17 @@ function retryLine(
  */
 function logDownloadSettings(dependencies: ServerStepDependencies): void {
   const {override, downloadFolder, logger} = dependencies;
+  const {hosts, ignored} = userRedirectHosts(dependencies.redirectHosts);
+  if (ignored.length > 0) {
+    logger.warn(
+      `${REDIRECT_HOSTS_KEY} ignores ${ignored.join(', ')}: not a host name`,
+    );
+  }
+  if (hosts.length > 0) {
+    logger.info(
+      `server download: ${REDIRECT_HOSTS_KEY} also allows redirects to ${hosts.join(', ')}`,
+    );
+  }
   if (override !== undefined) {
     logger.info(
       `remote.serverDownloadBaseUrl = ${addressForLog(override.value)}`,
@@ -505,6 +547,10 @@ async function installServerFiles(
     platform,
     policy,
     dependencies.override,
+    {
+      hosts: userRedirectHosts(dependencies.redirectHosts).hosts,
+      settingKey: REDIRECT_HOSTS_KEY,
+    },
   );
   const planned = plan({
     facts: {
@@ -598,11 +644,19 @@ async function installServerFiles(
                   treeOnly: true,
                 },
           clientFolder: dependencies.temporaryFolder,
-          cache: {kind: 'kept', archivePath: keptArchive},
+          cache: {
+            kind: 'kept',
+            archivePath: keptArchive,
+            hashes: dependencies.archiveHashes,
+          },
           downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
           temporaryToken: dependencies.newTemporaryToken(),
           verification: CONTAINERS_POLICY.verification,
-          hostFolder: host.temporaryFolder,
+          // Root stages its archive in the settled platform folder, which no other user can write, never in the user's.
+          hostFolder:
+            treeChannel === undefined
+              ? host.temporaryFolder
+              : installTree.slice(0, installTree.lastIndexOf('/')),
           cancellation,
           discardDeadlineMilliseconds: DISCARD_DEADLINE_MILLISECONDS,
         },
@@ -737,16 +791,16 @@ export async function runServerSteps(
   const volumeTree =
     cacheFolders(profile, profile.commit, platformName, request.volumeMounted)
       .serverTree ?? '';
-  const unusable =
-    volumeTree === ''
-      ? undefined
-      : await prepareVolumeFolders(
-          request.rootChannel,
-          profile,
-          platformName,
-          logger,
-          cancellation,
-        );
+  const unusable = request.volumeMounted
+    ? await prepareVolumeFolders(
+        request.rootChannel,
+        request.channelAs,
+        profile,
+        platformName,
+        logger,
+        cancellation,
+      )
+    : undefined;
   if (unusable !== undefined) {
     logger.info(
       `the server is installed in ${request.remoteUser}'s own folder, not the volume's shared tree, since ${unusable}`,
@@ -780,12 +834,29 @@ export async function runServerSteps(
     channel,
     dataFolder,
     request.machineSettings,
+    tools =>
+      copilotInstructionsText(
+        host.prettyName === '' ? host.release : host.prettyName,
+        tools,
+        dependencies.translate,
+      ),
     cancellation,
   );
   if (settingsWrite.kind === 'failed') {
     logger.info(
       `the machine settings were not written: ${settingsWrite.detail}`,
     );
+    return failedWith(containerSetupFailed());
+  }
+  const mcpWrite = await writeMcpConfiguration(
+    channel,
+    dataFolder,
+    request.mcpConfiguration,
+    cancellation,
+  );
+  if (mcpWrite.kind === 'failed') {
+    logger.info(`the MCP configuration was not written: ${mcpWrite.detail}`);
+    return failedWith(containerSetupFailed());
   }
   const files = await installServerFiles(dependencies, request, {
     platform,
@@ -803,6 +874,7 @@ export async function runServerSteps(
     queryGallery: dependencies.queryGallery,
     download: dependencies.download,
     files: dependencies.files,
+    ownFile: dependencies.ownFile,
     readText: dependencies.readText,
     channel,
     newTemporaryToken: dependencies.newTemporaryToken,

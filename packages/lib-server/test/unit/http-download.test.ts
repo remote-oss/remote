@@ -1,5 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  PLANTED_KINDS,
+  plantAt,
+  plantedStays,
+} from 'lib-host/testing/planted-paths';
 import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
@@ -136,17 +141,41 @@ describe('the download of a server archive over fetch (V4)', () => {
     );
   });
 
-  it('V4: a redirect to a host that is not allowed is refused with its name', async () => {
+  /** What the download answers when the server redirects to a host that `redirect` does not allow. */
+  async function refusalUnder(redirect?: DownloadRequest['redirect']) {
+    let answer: DownloadResult | undefined;
     await serving(
       (ignored, response) => {
         response.writeHead(302, {location: 'http://localhost:1/other'});
         response.end();
       },
       async (address, folder) => {
-        deepStrictEqual(
-          await fetchDownloadPort.download(requestFor(address, folder)),
-          {kind: 'failed', detail: 'redirected to localhost'},
+        answer = await fetchDownloadPort.download(
+          requestFor(address, folder, redirect === undefined ? {} : {redirect}),
         );
+      },
+    );
+    return answer;
+  }
+
+  it('V4: a redirect to a host that is not allowed is refused with its name', async () => {
+    deepStrictEqual(await refusalUnder(), {
+      kind: 'failed',
+      detail: 'redirected to localhost',
+    });
+  });
+
+  it('V4: a refusal names the setting where the host would be allowed, when the rule carries its key', async () => {
+    deepStrictEqual(
+      await refusalUnder({
+        kind: 'hosts',
+        hosts: ['127.0.0.1'],
+        settingKey: 'remote.serverDownloadRedirectHosts',
+      }),
+      {
+        kind: 'failed',
+        detail:
+          "redirected to localhost (not in the product's hosts or remote.serverDownloadRedirectHosts)",
       },
     );
   });
@@ -310,6 +339,30 @@ describe('the download of a server archive over fetch (V4)', () => {
       },
     );
   });
+
+  for (const kind of PLANTED_KINDS) {
+    it(`#4140 (b9f3c08): ${kind} at the destination is never written through: the download fails with the cause clientFile and leaves it as it is`, async () => {
+      await serving(
+        (ignored, response) => {
+          response.end('archive');
+        },
+        async (address, folder) => {
+          const planted = path.join(folder, 'planted');
+          plantAt(kind, planted);
+          const result = await fetchDownloadPort.download(
+            requestFor(address, folder, {destination: planted}),
+          );
+          deepStrictEqual(
+            [
+              result.kind === 'failed' ? result.cause : result.kind,
+              plantedStays(kind, planted),
+            ],
+            ['clientFile', true],
+          );
+        },
+      );
+    });
+  }
 
   it('F-2405.7.E3: a request that fails on the network has no cause of its own', async () => {
     const result = await fetchDownloadPort.download(

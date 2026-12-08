@@ -109,6 +109,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 
 - `windows`: a launch with no runner (`kind: 'plain'`). The editor is started plainly, as a user starts it, with no test run in it, a user-data folder of its own (`<run>/user-data-<label>`, so nothing an earlier launch stored reaches it) and the run's extensions folder, which holds our VSIX files and the window agent's; a Node mocha run of `windows/*.test.ts` drives and observes it. See "Several windows".
 
+- `ssh-config`: `runner/` in a local window whose `HOME` is the run's own folder `<run>/home`, with the tests of `suite-ssh-config/` bundled into `dist-ssh-config/`: the F-2203 rows that write the account's SSH configuration file, answered by the launch's own script and record (`ownScript`).
 - `config-files`: a plain launch with a `HOME` of its own, `<run>/home` (the test's rows empty it before they run), an empty `SSH_AUTH_SOCK`, and the XDG folders under `<run>/xdg/`, so the editor's own files stay out of the account's folders and the launch's `HOME`; `config-files/*.test.ts` sets `remote.SSH.configFile` through the launch's user settings and reads the back through the host pick, the connects and the log. Its `PATH` starts with `<run>/ssh-bin`, whose `ssh` the run writes before the launch: a pass-through that notes each call's argv in `<run>/ssh-bin/invocations.txt`, one argument per line and a blank line after every call, and then execs the real ssh unchanged, so a row still sees the argv of an ssh that lived only milliseconds; the rows read the notes with `invocationNotesOf` of `tools/acceptance-clients.ts`.
 
 - `secrets`: a plain launch on the Ubuntu 26.04 host (`hostBase`) with a `HOME` of its own, `<run>/home-secrets`, for
@@ -128,6 +129,8 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 - `ssh-newclient`: the same as `ssh-core` with `remote.SSH.path` naming the pinned OpenSSH client, which `tools/install-openssh` builds once per runner (OpenSSH 10.6p2, checked against its sha256) and the run passes as HARNESS_SSH_CLIENT; `ssh-newclient/*.test.ts` holds F-2109's rows for keywords newer than the runners' own client, and each runs plain `ssh` through the same path. A run that cannot build the client refuses the launch.
 - `ssh-newclient-pickers`: the same as `ssh-newclient` (the pinned OpenSSH client through `remote.SSH.path`) with the empty script, which makes Remote - SSH show its real quick picks; `ssh-newclient-pickers/*.test.ts` read their items and the focused one through the renderer: the host-key question of a maintenance command in the wording of OpenSSH 10.2 (F-2412 AC-10).
 - `windows-host`: a plain launch with the renderer helpers on a Windows client only, in the platform workflow's Windows job, which starts Windows' OpenSSH Server on 127.0.0.1 with key authentication for the job's account and Windows PowerShell as its shell, and passes its port, user and key as HARNESS_WINHOST_*; the run's ssh_config gets the alias `winhost` for it and `remote.SSH.remotePlatform` names it `windows`; `windows-host/*.test.ts` reaches that host, by plain `ssh` through the run's ssh_config for now and by windows once the product bootstraps a Windows host. A run on another client, or without the server, refuses the launch.
+- `ssh-win-bundled`: a plain launch with the renderer helpers on a Windows client only, in the platform workflow's Windows job, with the run's Windows SSH host as `windows-host` has it; its editor has a `PATH` without Git for Windows and a `ProgramFiles` (and `ProgramW6432`) that names an empty folder of the run, so the only ssh the lookup finds is the one under `SystemRoot`, and `remote.SSH.suppressWindowsSshWarning` is `false`, where every other launch of a Windows client has it `true`; `ssh-windows-client/*.test.ts` shows the warning about the bundled client with its button, none with the setting true, and none after the button (#4300).
+- `mac-host`: a plain launch with the renderer helpers on a macOS client only, in the platform workflow's macOS job, whose hosted runner already has its own sshd on port 22 with Remote Login on: the job gives the runner's account an ed25519 key and passes the account and the key as HARNESS_MACHOST_USER and HARNESS_MACHOST_IDENTITY (and the port as HARNESS_MACHOST_PORT, 22 when absent); the run's ssh_config gets the alias `mac-self` for the machine itself, `remote.SSH.remotePlatform` names it macOS, and the run's download host also serves the macOS server archive for the machine's architecture. The rows set `remote.SSH.serverDownloadUrlTemplate` to `${HARNESS_DOWNLOADS_LOCAL}/ok/${os}-${arch}/${commit}`, and read the host's processes with `ps` and `pgrep`, the host being the machine they run on; `mac-host/*.test.ts` holds F-2413 AC-27, the grace time of the started server on a macOS host.
 - `containers-wsl`: the containers launch on a Windows client only, in the platform workflow's Windows job, whose Docker Engine runs in the WSL distro `Ubuntu-24.04`; `containers-wsl/*.test.ts` shows, with `dev.containers.dockerPath` naming a missing program, that a local window without `dev.containers.executeInWSL` gets the dialog of a machine without Docker, and, with `executeInWSL` true, that a Windows folder reopens in its container from `/mnt/<drive>/...` (F-0411 AC-24, AC-25). The parts leave it out; a run names it.
 - `containers-desktop`: the containers launch on a Windows client only, in the platform workflow's Windows job, whose Docker is Docker Desktop with its WSL 2 engine (its `resources\bin` first on the editor's `PATH`, since the image's own `docker.exe` drives Windows containers); `containers-desktop/*.test.ts` reads the container's `HostConfig.Mounts` for what the product asked of the engine (F-0411 AC-15, AC-31, AC-32, AC-33). The parts leave it out; a run names it.
 - `ssh-agents`: a plain launch with the renderer helpers, AI features off, core's four agent-host keys at their defaults and a home of the run's own (`<run>/home-agents`); `ssh-agents/*.test.ts` writes the SSH files of that home and shows Remote - SSH beside core's own SSH agent hosts from outside, F-2008's rows. It may set `remote.SSH.configFile` itself.
@@ -135,6 +138,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 - `ssh-askpass`: a plain launch with the renderer helpers, `SSH_ASKPASS` naming the run's own program (`<run>/askpass-bin/answer`, which answers from rules a row writes and records its calls) and the run's `ssh` stand-in first on `PATH`; `ssh-askpass/*.test.ts` opens windows on the password hosts and shows what the extension does with the user's askpass program, F-2309's rows. It may set `remote.SSH.configFile` itself.
 
 - `ssh-containers`: a plain launch with the renderer helpers, Dev Containers installed beside Remote - SSH, and the run's registry and templates; `ssh-containers/*.test.ts` opens windows on the SSH host and runs Dev Containers' commands in them, which edit a configuration where it lives (F-0807's rows). It is in the `containers` group.
+- `ssh-containers-engine`: the same launch with an SSH host that is also an engine (`sshEngineHost()`, the run's `engine-host` alias) and an editor whose `PATH` holds the SSH client and no `docker` and which has no `DOCKER_HOST`; each row asserts that first (`editorEngine()`), so a container that starts can only have come from the host's own engine (card #4327).
 
 - `no-proposals`: the same without the proposed API.
 
@@ -149,7 +153,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 - `trust` and `trust-terminal`: plain launches with workspace trust on and a debugging port, and no extension of their own (see "Trust" under "Launches"); `trust-terminal` turns `remote.SSH.useLocalServer` off and names the host's platform.
 
 - `web-ui` and `web-ui-trust`: plain launches with a debugging port and a recording `xdg-open` first on the editor's PATH; the suite writes it into `<run>/browser-bin` and reads the addresses it was asked to open from `<run>/browser-urls` (`windows/web-ui-support.ts`), for the rows of Open Web UI. `web-ui-trust` has workspace trust on and core's startup trust prompt off, so a window opens in Restricted Mode and silent. A terminal-mode connect in it (`remote.SSH.useLocalServer` off) waits on core's trust question before its login terminal starts, and fails when nothing answers within the connect timeout, so its rows connect only through the local server.
-- `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-nodocker`, `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-podman`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-index-broken` and `containers-index-down`: plain launches with Dev Containers installed in an extensions folder of their own and a debugging port (see "Dev containers" under "Launches"); `containers-standdown` has a stand-in carrying the other Dev Containers extension's id, `containers-no-proposals` starts without the proposed API, and `containers-trust` starts with workspace trust on and core's startup trust prompt off, so a folder opens untrusted and silent, `containers-explorer` also installs the Remote Explorer, for the rows on the two extensions' views side by side, and `containers-ports`, as `containers` is, is for the rows that read core's Ports view, `containers-features`, as `containers` is, for the rows of a build with Features (F-0414), which use the run's own Features and so run on the Alpine image the harness's server needs (the rows of `build-ghcr.test.ts` pull `java`, `node` and `python` from ghcr.io, so they are the only rows of the suite that need the network at row time, and run on the glibc image), and `containers-shutdown`, as `containers` is, for the rows of the shutdown helper that stops a container after its windows close, `containers-view`, as `containers` is, for the rows of the Dev Containers view, which empty the run's daemon of its containers, the run's host and registry included, so it is the table's last launch and a selection that names it runs it last, and `containers-killed-23`, `containers-killed-35` and `containers-killed-43` run the same `containers-killed` suite, each naming its killed case in `HARNESS_KILLED_CASE`, so that a launch runs one row and kills the launch's editor last; `extensionpack` is, as `containers` is, a plain launch with Dev Containers installed, and Remote - SSH, and then the extension pack, each from its VSIX, with `VSCODE_GALLERY_SERVICE_URL` and its siblings pointed at a closed port, so that the Extensions view has no gallery data (a search there answers "Error while fetching extensions"); `extensionpack-partial` installs the pack and Remote - SSH without Dev Containers, for the row on a pack with a member that is not installed and no gallery to fetch it from; `extensionpack-german` is the same launch started with `--locale=de` and no language pack, for the row on the pack's strings in a display language it has no translation for `extensionpack-lp-de` and `extensionpack-lp-hu` start it in German and in Hungarian with a fixture language pack of the suite (`tests/acceptance/extensionpack-language/fixtures`: an extension of publisher `remote-oss-test` that contributes the language and translates nothing, packaged at preparation and registered the way a running editor registers one), for the row on the pack's strings under an active language pack; no Microsoft language pack is installed; the two `containers-index-…` launches, as `containers` is, are for the wizard's rows when the template catalogue cannot be had: their `REMOTE_OSS_TEMPLATE_INDEX` names the download host's `broken-index.json` (an index that does not parse) or `unreachable` (a connection dropped before any answer), through the launch's own `environment`, which resolves `${HARNESS_DOWNLOADS_LOCAL}` as the settings do.
+- `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-nodocker`, `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-podman`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-ports-ctx`, `containers-git`, `containers-display`, `containers-index-broken`, `containers-index-down` and `containers-index-proxy`: plain launches with Dev Containers installed in an extensions folder of their own and a debugging port (see "Dev containers" under "Launches"); `containers-git` has a home of its own (`HOME` and `XDG_CONFIG_HOME` are the run's `git-home`), where its rows write the host's Git configuration that a connection copies into the container; `containers-standdown` has a stand-in carrying the other Dev Containers extension's id, `containers-no-proposals` starts without the proposed API, and `containers-trust` starts with workspace trust on and core's startup trust prompt off, so a folder opens untrusted and silent, `containers-explorer` also installs the Remote Explorer, for the rows on the two extensions' views side by side, and `containers-ports`, as `containers` is, is for the rows that read core's Ports view, `containers-features`, as `containers` is, for the rows of a build with Features (F-0414), which use the run's own Features and so run on the Alpine image the harness's server needs (the rows of `build-ghcr.test.ts` pull `java`, `node` and `python` from ghcr.io, so they are the only rows of the suite that need the network at row time, and run on the glibc image), and `containers-shutdown`, as `containers` is, for the rows of the shutdown helper that stops a container after its windows close, `containers-view`, as `containers` is, for the rows of the Dev Containers view, which empty the run's daemon of its containers, the run's host and registry included, so it is the table's last launch and a selection that names it runs it last, and `containers-killed-23`, `containers-killed-35` and `containers-killed-43` run the same `containers-killed` suite, each naming its killed case in `HARNESS_KILLED_CASE`, so that a launch runs one row and kills the launch's editor last; `extensionpack` is, as `containers` is, a plain launch with Dev Containers installed, and Remote - SSH, and then the extension pack, each from its VSIX, with `VSCODE_GALLERY_SERVICE_URL` and its siblings pointed at a closed port, so that the Extensions view has no gallery data (a search there answers "Error while fetching extensions"), and, its row on the pick answering core's external-link prompt in the window, core's dialogs drawn in the window (`window.dialogStyle: 'custom'`); `extensionpack-partial` installs the pack and Remote - SSH without Dev Containers, for the row on a pack with a member that is not installed and no gallery to fetch it from; `extensionpack-german` is the same launch started with `--locale=de` and no language pack, for the row on the pack's strings in a display language it has no translation for `extensionpack-lp-de` and `extensionpack-lp-hu` start it in German and in Hungarian with a fixture language pack of the suite (`tests/acceptance/extensionpack-language/fixtures`: an extension of publisher `remote-oss-test` that contributes the language and translates nothing, packaged at preparation and registered the way a running editor registers one), for the row on the pack's strings under an active language pack; no Microsoft language pack is installed; the three `containers-index-…` launches, as `containers` is, are for the wizard's rows when the template catalogue cannot be had: their `REMOTE_OSS_TEMPLATE_INDEX` names the download host's `broken-index.json` (an index that does not parse) or `unreachable` (a connection dropped before any answer), through the launch's own `environment`, which resolves `${HARNESS_DOWNLOADS_LOCAL}` as the settings do; `containers-index-proxy` names `http://catalogue.invalid/templates/devcontainer-index.json`, an address no resolver knows, so that its rows show whether the download follows the `http.proxy` setting: they run a proxy of their own that tunnels a `CONNECT` for that host to the download host.
 
 Every label runs even when an earlier one fails, and the run fails when any does. The tests run in the window's
 local extension host, also in a window on `ssh-remote`: they see the host through the editor API and `onHost`, and
@@ -398,6 +402,15 @@ archive's file was run from the server folder under its commit-keyed name: the s
 the case's outcome is `any`. Where a run also
 names the `cli-path` launch, whose pins give real CLI archives for the host's downloader, the copy's template names the host's own base (`downloads`) and the host serves those archives for the platforms they cover.
 
+The `cli-licence` launch starts a licence copy of the editor in a folder of its own (`<run>/licence-editor`): the CLI-source
+copy that also lists licence lines of the run's own (`serverLicense`, a placeholder that says it is no publisher's) and names
+their terms on the download host (`serverLicenseUrl`, the run's `/licence/terms` page), with the client's loopback as its base
+and no CLI archive ever asked for. Its script is empty, so the licence dialog is the real one, drawn in the window, and its row
+answers it with Accept and Continue as a user does; a server the setting sends to the download host is then one whose terms
+the user must accept first (rule 11 (ii)). The launch marker `fixtureLicence` is what lets that suite accept the licence
+outside the genuine group (the gate of D-104), and no launch may carry it beside `publisherDownloads`, the VS Code client or a
+genuine launch. The `cli-path` copy has no licence lines and its suite never accepts one.
+
 A case that keeps what an earlier connect left (`keepServer`, `keepFiles`) names a primer in `needs`: the case listed right
 before it with `primer: true`, whose connect makes that state. The primer's launch is `named only` and a part of the
 case's launch, so a selection that names the case runs the primer right before it, and none runs the primer alone; the
@@ -476,10 +489,11 @@ repository, which gives the owner a Feature list shows).
     when `REMOTE_OSS_ACCEPTANCE` is `1`;
   - `REMOTE_OSS_CONTROL_MANIFEST` is the run's control manifest on the download host, beside it, for the product's own
     copy (card containers-94). The dev container CLI reads `control-manifest.json` from its cache folder
-    (`<temporary folder>/devcontainercli-<user name>`) while the file is under five minutes old, so a row that needs the
-    run's manifest in the CLI calls `seedControlManifest()` (`windows/control-manifest.ts`) and `removeControlManifest()`
-    after. The manifest is `tools/acceptance-control-manifest.ts`: a disallowed Feature with a documentation address
-    and one without, and an advisory for `lab-advised` 1.0.0 fixed in 1.0.1.
+    (`<temporary folder>/devcontainercli-<user name>` on Linux, `<temporary folder>/devcontainercli` elsewhere) while
+    the file is under five minutes old, so a row that needs the run's manifest in the CLI calls
+    `seedControlManifest()` (`windows/control-manifest.ts`) and `removeControlManifest()` after. The manifest is
+    `tools/acceptance-control-manifest.ts`: a disallowed Feature with a documentation address and one without, and an
+    advisory for `lab-advised` 1.0.0 fixed in 1.0.1.
 - **A row's clean-up removes the registry** with every other container of the run (`clearEarlierRows`), so the Dev
   Containers views of later rows list no container but their own. A row that needs the templates calls
   `runTemplatesReady()` (`windows/run-templates.ts`) first. It starts the registry again on the same port, which the
@@ -707,6 +721,21 @@ literal `docker`. At its end the run removes its Podman containers (by the run's
 volume made after the run began; `pnpm acceptance:clean` removes the containers and the image of a run on a machine
 with a working Podman, and leaves the volume.
 
+## Kubernetes launch
+
+`containers-k8s` is the `containers` launch with a Kubernetes cluster of the run's own (`kubernetes: true`), for the
+rows of a pod window (F-0501). Before the launches, a run that makes it starts a kind cluster in the run's Docker
+(`tools/acceptance-kubernetes.ts`): kind and kubectl at pinned versions, downloaded into
+`.vscode-test/downloads/kubernetes/` and checked against their sha256, the node image by digest, and the cluster named
+`remote-oss-` and 12 hexadecimal digits of the run id's sha256. The run loads its dev container image into the node and
+applies the pod of `K8S_POD` (`tools/acceptance-launches.ts`): the pod `pod-window` in the namespace `acceptance`,
+which the kubeconfig's context has as its current one, whose one container `main` runs the dev container image doing
+nothing. The launch's editor has `KUBECONFIG` set to `<run>/kubernetes/kubeconfig` and `<run>/kubernetes/bin`, which
+holds the pinned `kubectl`, first on its `PATH`. kind and kubectl are pinned for Linux on x64 and arm64, and a run on
+another machine refuses the launch. The run deletes the cluster at its end; kind labels the cluster's node containers
+with the cluster's name, not the run's label, so `pnpm acceptance:clean` removes the run's nodes by that name, and the
+opening sweep removes another run's nodes older than two hours.
+
 ## Genuine VS Code launch
 
 The `genuine` launch starts VS Code at the recorded version of ADR-0007 as amended (`EDITOR_VERSION`, 1.139.1, downloaded under `.vscode-test/` on
@@ -802,6 +831,7 @@ Besides `harness`, the host image has fifteen users, and the run's `ssh_config` 
 | `pty-force`, `pty-yes`, `pty-no` | `harness` | the run's key with `RequestTTY force`, `yes` or `no` in the entry (F-2106) |
 | `changedkey` | `harness` | the run's key against its own `known_hosts_changedkey`, which pins another key under `HostKeyAlias changedkey`, with `StrictHostKeyChecking no`: ssh finds the host key changed, connects, and disables password and keyboard-interactive login and every forward ("Port forwarding is disabled to avoid man-in-the-middle attacks.") |
 | `fwd-busy`, `fwd-busy-exit`, `fwd-static`, `fwd-gateway`, `fwd-remote`, `fwd-dynamic`, `fwd-open`, `fwd-noopen`, `fwd-clearall`, `fwd-exit`, `fwd-dynamic-exit` | `harness` | the run's key; each adds forwards to the client's configuration: `LocalForward 13020 127.0.0.1:8660` (`fwd-busy`, and `fwd-busy-exit` with `ExitOnForwardFailure yes`), `LocalForward 13010 127.0.0.1:8657` (`fwd-static`), `GatewayPorts yes` with `LocalForward 13001 127.0.0.1:8661` (`fwd-gateway`), `RemoteForward 19000 127.0.0.1:19101` (`fwd-remote`), `DynamicForward 11080` (`fwd-dynamic`) and a dynamic `RemoteForward` with `PermitRemoteOpen any` (`fwd-open`, port 19201) or `none` (`fwd-noopen`, port 19200), `ClearAllForwardings yes` (`fwd-clearall`), `ExitOnForwardFailure yes` alone (`fwd-exit`) and `DynamicForward 13030` with `ExitOnForwardFailure yes` (`fwd-dynamic-exit`) |
+| `fwd-bind-wait`, `fwd-bind-host` | `harness` | the run's key and nothing else, under names no other row opens, so the editor holds no label of them when a row reads a first connect's (F-2502 BR-2) |
 | `i686` | `harness-i686` | the run's key; its `~/.profile` puts a folder first on `PATH` whose `uname -m` prints `i686` (the connect's shell is a login shell) |
 | `readonly` | `harness-ro` | the run's key; its `.vscodium-server-insiders` and `bin` folders exist, are owned by root and cannot be written by the user |
 | `mute` | `harness-mute` | the run's key; the login shell `/usr/local/bin/mute-shell` runs a command given with `-c` and otherwise never answers |
@@ -856,6 +886,129 @@ launch gets `SSH_AUTH_SOCK` and `HARNESS_AGENT_SOCKET` naming it. It starts empt
 
 `server/host-accounts.test.ts` shows each account does what it is for.
 
+## A Git repository over SSH
+
+`gitSshServer()` (`windows/git-ssh-server.ts`, card #4665) starts a Git-over-SSH repository server on the run's own
+engine, on its default network, which dev containers and the bootstrap container of a clone in a volume also use. A
+row reaches it at `urlFor(name)` (`ssh://git@<address>:22/srv/git/<name>.git`) or `scpUrlFor(name)`, after
+`repository(name, files)` has made the repository with one commit on `main`. The server's one account, `git`, accepts
+only `clientKeyFile`. A row that wants a clone to get through runs it inside `withClientKey(server, body)`, which adds
+that key to the run's agent and removes it after, so the agent stays empty for the other rows. Host keys
+are checked strictly with `knownHostsLine`, and no row turns that off. A compose dev container is on its project's
+network, which Docker keeps apart from the default one, so it doesn't reach the server.
+`containers-git/git-ssh-server.test.ts` shows the three outcomes: listed with the key, `Permission denied (publickey)`
+without it, and the host key refused when it isn't known.
+
 ## Relaunching the editor
 
 A row of a plain launch can restart the launch's editor with a changed environment: `relaunch(name, {environment})` in `windows/harness.ts`. The row writes a request to `request.json` in the folder `REMOTE_OSS_ACCEPTANCE_RELAUNCH` names (`<run>/<label>/relaunch/`); the harness, which started the editor, stops it (after the grace its group is killed), starts it again with the launch's own arguments and the environment merged with the request's, waits for the launch's own window to activate, and answers in `response.json`. The row then opens window `name` again from that window, on the folder or workspace file it showed, and waits for its agent to activate. A launch of the runner has no such variable, so `relaunch` fails there with `relaunch is for plain launches`. `environmentOf(name, variable)` reads a variable from a window's extension host.
+
+## A remote Windows or macOS target
+
+`node tools/remote-target.ts --target <name> --commit <sha> --launches <entry>[,<entry>...]` runs the VSCodium launches
+at a commit of the public repository on a Windows or macOS machine over SSH, in the desktop session of its account, and
+copies the run's logs back. **These runs are for iterating only: the evidence for a merge stays the hosted Actions runs.**
+
+The targets file is `REMOTE_TARGET_FILE`, else `~/.config/remote-target/targets.json`. It never lives in the
+repository, and nothing in the repository names a target's address or keys:
+
+```json
+{
+  "targets": {
+    "<name>": {
+      "system": "windows",
+      "host": "<address>",
+      "user": "<account>",
+      "hostKey": "ssh-ed25519 <base64>",
+      "identity": "<private key file>",
+      "bundle": "C:\\<folder>",
+      "imageVersionFile": "C:\\<file>",
+      "minutes": 90
+    }
+  }
+}
+```
+
+`system` is `windows` (the default) or `macos`; a macOS target has no `bundle`, and its `imageVersionFile` is an
+absolute path. A macOS target may name `engineImageSums`, the absolute path of its image's `SHA256SUMS` file, whose line
+for colima's cache pins the engine's disk image. The bundle folder is on the Windows target's image: `SHA256SUMS`, `ubuntu-24.04.rootfs.tar.gz`, `debs\` with Docker's engine
+and its dependencies, and `win\` with `docker.exe`, `docker-compose.exe` and the buildx release platform.yml pins.
+
+**Before any SSH,** the command refuses:
+- an environment with `GH_TOKEN`, `GITHUB_TOKEN` or any `*_TOKEN`;
+- a launch with a field a target does not set up yet: `needsDevContainerImage`, `runner-remote`, `wslDistros`,
+  `windowsHost`, `windowsClient`, `sshClient`, `engine` or `registry`;
+- a commit that is neither a tip on the public repository nor an ancestor of its main branch.
+
+**SSH** runs with a config file of the run's own: the target's pinned host key alone, batch mode, its key only, no agent,
+no forwarding and no environment sent. A changed host key is refused, and so is an account with no desktop: on Windows
+one with no Active console session (`query user`), on macOS one that does not own the console (`/dev/console` is
+root's at the login window).
+
+**On a Windows target** (`tools/remote-target/windows.ps1`):
+- **One run at a time:** `%USERPROFILE%\remote-target\run.lock` names the holding run's commit and start. A run whose
+  holder is gone is a crashed one, and the next run ends its process tree, scheduled task and distro first. A run also
+  removes every other run's leftover task, distro and copy of the script before it starts.
+- **The bundle's files** are checked against `SHA256SUMS`, and buildx against platform.yml's pin.
+- **The commit** is fetched into the account's clone with no credentials, and checked out detached. A file whose
+  working copy has CRLF where the repository has LF is checked out again, since a CRLF entrypoint ends the host
+  container at once; the run is refused if one remains.
+- **The launches run in the account's desktop session:**
+  - They run in a scheduled task of the run's own, made from an XML and read back: the account's interactive token with
+    no stored password, no power condition, the run's minutes as its limit, and one instance.
+  - The task imports a fresh WSL distro from the bundle, and installs its packages from the bundle's files with no apt
+    source.
+  - It starts the distro's engine on its private address (NAT mode only), and puts `tools/engine-stand-in.ts` in front
+    of it, as platform.yml does.
+  - It installs the repository's pnpm into the run's folder, prints the fidelity block, and runs
+    `pnpm test:acceptance:vscodium`.
+  - It keeps the logs of each container the run starts: a reader follows them from the engine's start event, since the
+    harness removes its containers with their logs, and the die event records the container's exit code.
+- **The run's end:** the task writes its exit code to a file, the run's SSH session streams its console until that file
+  appears, and the task and the distro are removed when the run ends, cancelled or not. Cancel and timeout end the
+  task's whole process tree, from the pid it writes. A cancel first ends the run's own phase on the target, from the pid
+  and start time in `run.lock`, so that a cancel during the fetch or the bundle check leaves no task behind.
+
+**On a macOS target** (`tools/remote-target/macos.sh`, for the system's own bash 3.2):
+- **One run at a time,** with `~/remote-target/run.lock` as on Windows. A crashed run's job, LaunchAgent and engine are
+  ended before the next run starts, and so is every other run's leftover LaunchAgent and copy of the script.
+- **The commit** is fetched into `~/remote-target/remote` with no credentials, checked out detached and cleaned.
+- **The launches run in the account's desktop session:**
+  - They run in a LaunchAgent of the run's own, written into the run's folder (never `~/Library/LaunchAgents`, which
+    loads again at login), bootstrapped into the account's `gui/<uid>` domain and read back: the Aqua session, started
+    at load and never again, no stored credential.
+  - With `engineImageSums`, the engine's disk image is checked against its pin twice, by the command before it copies
+    anything and by the job before colima starts, and the run is refused on a mismatch. After the start, the run is
+    refused if colima took any other disk image.
+  - The job starts colima's default engine afresh with the hosted macOS job's mounts (the home folder and `/tmp/colima`,
+    writable), and refuses the run when the engine does not see a file written under `/tmp/colima`, the harness's run
+    base.
+  - It installs the repository's pnpm into the run's folder, prints the fidelity block (with the engine's disk image's
+    digest, and its pin or `unpinned (downloaded)`), and runs `pnpm test:acceptance:vscodium` with
+    `HARNESS_RUN_BASE=/tmp/colima`.
+  - It keeps the logs of each container the run starts, as on Windows.
+- **The run's end:** the job writes its exit code to a file, the run's SSH session streams its console until that file
+  appears, and the LaunchAgent and the engine are removed when the run ends, cancelled or not. So is any job the editor
+  submitted to launchd from the clone, such as its updater's ShipIt, which launchd would start again after a kill, with
+  the update it would install. Cancel and timeout end the job's process tree from the pid and start time it writes, then
+  the editor, node, docker and git processes of the account that started after the run did and that launchd adopted;
+  the login session's own processes are older. A cancel first ends the run's own phase, as on Windows.
+
+**The logs** come back into `<runs>/<target>/<sha8>-<UTC time>/` (`REMOTE_TARGET_RUNS`, else `~/remote-target/runs`):
+`remote-target.log`, and `target/` with the run's `console.log`, `engine.log`, `engine-stand-in.log` and `task.xml`
+on Windows or `job.plist` on macOS, and `containers/` with each container's output and error logs (`died.txt` names each container that ended, with its exit
+code, and `watch.log` each one started).
+
+**Exit codes:** 0 when the launches passed, else one of these. The target never passes on the launches' own code, a
+count of failures, since it could read as one of the others.
+
+| Code | When |
+| --- | --- |
+| 1 | the launches failed, or the target's task or job failed before they ended |
+| 2 | refused before SSH, or for the host key or the session |
+| 65 | the target refused: its environment, its bundle, its clone, its task or job, its engine's disk image or its mounts |
+| 75 | another run holds `run.lock` |
+| 124 | the run passed its minutes |
+| 125 | the SSH session was lost |
+| 126 | the task or the job ended with no exit file |
+| 130 | cancelled here |

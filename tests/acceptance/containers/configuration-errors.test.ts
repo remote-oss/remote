@@ -13,6 +13,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  dialogHasMessageLine,
   dialogOf,
   editorGroups,
   editorTabs,
@@ -90,7 +91,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
   /** The configuration of a folder whose `image` is a number, which the connect rejects before the CLI runs. */
   const NUMBER_IMAGE = {name: 'Bad', image: 42};
 
-  it('F-0301 AC-9, AC-53 (e1): an empty configuration file shows the read-failure dialog with the file open behind it, and Show Log closes the dialog and leaves the file open and the window local', async () => {
+  it('F-0301 AC-9 (e1): an empty configuration file shows the read-failure dialog with the file open behind it, and Show Log closes the dialog and leaves the file open and the window local', async () => {
     const folder = configFolder('c50-empty', {
       '.devcontainer/devcontainer.json': '',
     });
@@ -102,6 +103,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
       30_000,
     );
     const behind = await editorTabs(shown.window);
+    const messageLine = await dialogHasMessageLine(shown.window);
     await answerDialog(shown.window, 'Show Log');
     await shown.running.catch(() => undefined);
     deepStrictEqual(
@@ -110,6 +112,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
           details:
             "Failed to read Dev Container configuration '.devcontainer/devcontainer.json' file.",
           buttons: ['Cancel', 'Show Log'],
+          messageLine,
         },
         behind: behind.map(entry => [entry.label, entry.active, entry.preview]),
         after: [
@@ -123,7 +126,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
         ],
       },
       {
-        dialog: sayingOf(shown.dialog),
+        dialog: {...sayingOf(shown.dialog), messageLine: false},
         behind: [['devcontainer', true, true]],
         after: [undefined, [['devcontainer', true]], null, []],
       },

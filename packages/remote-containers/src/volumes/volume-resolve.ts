@@ -1,12 +1,13 @@
 /**
  * @fileoverview The resolve of a clone in a volume, up to its dev container: the source read again from the payload,
- * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the clone; and
- * `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
+ * as one from a link unless our record says it was typed; the volume and a checked bootstrap container; the CLI placed
+ * in it when its image is a custom one; the clone; and `up` with the CLI inside the bootstrap. A failure removes the bootstrap at once; a container that is ready leaves it
  * to the caller, who removes it once connected.
  */
 
 import type {Failed} from 'lib-authority';
-import type {Logger} from 'lib-log';
+import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
+import {BUILT_IN_BOOTSTRAP_CLI, type PlacedCli} from '../cli/cli-paths.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import {
   bootstrapToolMissing,
@@ -16,18 +17,26 @@ import {
   volumeLeft,
 } from '../connect/failures.ts';
 import type {ContainerOutcome} from '../lifecycle/container-lifecycle.ts';
-import {volumeIdLabels} from '../lifecycle/labels.ts';
+import {formerVolumeIdLabels, volumeIdLabels} from '../lifecycle/labels.ts';
 import {
   type BootstrapSettings,
   bootstrapRemoveArguments,
   mountFieldOf,
 } from './bootstrap.ts';
 import {type BuildContext, startBootstrap} from './bootstrap-start.ts';
+import type {BootstrapRelay} from './bootstrap-relay.ts';
 import {bootstrapFilesOf} from './bootstrap-files.ts';
-import {cloneSourceOf} from './clone-source.ts';
-import {cloneIntoVolume, configurationIn, VOLUME_ROOT} from './clone-steps.ts';
+import {type CloneSource, sourceOfTarget} from './clone-source.ts';
+import {
+  type CloneStepPorts,
+  cloneIntoVolume,
+  configurationIn,
+  VOLUME_ROOT,
+} from './clone-steps.ts';
+import type {ExternalConfiguration} from './external-configuration.ts';
 import {uniqueVolumeLabelsOf} from './clone-volume.ts';
-import {type EngineStepPorts, stepOf} from './engine-step.ts';
+import {stepOf} from './engine-step.ts';
+import {PULL_REQUESTS_EXTENSION} from './pull-request-head.ts';
 import {type DevContainerVolume, UNIQUE_VOLUME} from './volume-payload.ts';
 import {uniqueVolumeName} from './volume-name.ts';
 
@@ -39,17 +48,41 @@ export interface VolumeContainerRequest {
   folder: string;
   configFile: string;
   idLabels: readonly string[];
+  /** The configuration file is a file of the host, which the CLI on the host is given as it is. */
+  hostConfigFile?: true;
+  /** The labels Dev Containers 0.1.0 found the same container by; none for a container that never had them. */
+  formerIdLabels?: readonly string[];
   workspace: VolumeWorkspace;
 }
 
+/** The bootstrap container `up` runs in, and the CLI placed there. */
+export interface BootstrapPass {
+  container: string;
+  placedCli: PlacedCli;
+}
+
 /** What the resolve needs of the engine, the editor and the lifecycle. */
-export interface VolumeResolvePorts extends EngineStepPorts {
-  logger: Logger;
+export interface VolumeResolvePorts extends CloneStepPorts {
   /** The bootstrap settings, read for this start. */
   settings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
+  /**
+   * Starts the credential relay in the bootstrap container `bootstrap` for the clone's git calls, run on the program
+   * `node` there; none when it did not start, which the port has logged.
+   */
+  startRelay(
+    bootstrap: string,
+    node: string,
+  ): Promise<BootstrapRelay | undefined>;
+  /**
+   * Stages the host's Git configuration into the bootstrap container `bootstrap`, as `root`, before the clone, as
+   * `dev.containers.copyGitConfig` allows. It never rejects: a step that fails is logged, and the clone goes on.
+   */
+  stageGitConfig(bootstrap: string): Promise<void>;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
+  /** The text of the editor's file URI of the POSIX path `posixPath`. */
+  fileUriText(posixPath: string): string;
   clearTyped(payload: string): Promise<void>;
   /** Told when the volume and the clone begin. */
   onCloning(): void;
@@ -61,9 +94,28 @@ export interface VolumeResolvePorts extends EngineStepPorts {
     bootstrap: string,
     folder: string,
   ): Promise<'written' | 'left'>;
-  /** Finds or creates the dev container, with the CLI in the bootstrap container `bootstrap`; `configText` is the file's. */
+  /**
+   * Places the CLI in the bootstrap container `bootstrap` of a custom image, whose tool check found a `node` or not,
+   * before the clone.
+   */
+  bootstrapCli(bootstrap: string, nodeFound: boolean): Promise<BootstrapCli>;
+  /**
+   * The configuration the user's current `repositoryConfigurationPaths` give for the clone of `url`, none when they give
+   * none. The payload's own file is never read: only this derivation is trusted.
+   */
+  externalConfiguration(
+    url: string,
+  ): Promise<ExternalConfiguration | undefined>;
+  /** The neutral folder on the host that the CLI is given as its workspace folder. */
+  standInFolder: string;
+  /** Finds or creates the dev container with the CLI on the host; `configText` is the external file's. */
+  prepareOnHost(
+    request: VolumeContainerRequest,
+    configText: string,
+  ): Promise<ContainerOutcome>;
+  /** Finds or creates the dev container, with `bootstrap.placedCli` in its bootstrap container; `configText` is the file's. */
   prepare(
-    bootstrap: string,
+    bootstrap: BootstrapPass,
     request: VolumeContainerRequest,
     configText: string,
   ): Promise<ContainerOutcome>;
@@ -127,6 +179,60 @@ async function addedConfiguration(
   );
 }
 
+/**
+ * The container of a clone whose configuration is the file `external` under a root of the user's: the bootstrap is
+ * removed, the volume stays, and the CLI on the host builds from the file where it is, with the volume as the
+ * workspace mount.
+ */
+async function externalContainer(
+  ports: VolumeResolvePorts,
+  bootstrap: string,
+  external: ExternalConfiguration,
+  clone: {
+    volumeName: string;
+    source: CloneSource;
+    folder: string;
+    shallow: boolean;
+  },
+): Promise<VolumeResolution> {
+  ports.logger.info(
+    `the clone holds no dev container configuration: building from ${external.file}`,
+  );
+  await removeBootstrap(ports, bootstrap);
+  const folder = `${VOLUME_ROOT}/${clone.folder}`;
+  const identity = {
+    repositoryPath: clone.source.repositoryPath,
+    volumeName: clone.volumeName,
+    folder: clone.folder,
+    configFile: external.file,
+  };
+  const request: VolumeContainerRequest = {
+    volumeName: clone.volumeName,
+    folder: ports.standInFolder,
+    configFile: external.file,
+    hostConfigFile: true,
+    idLabels: volumeIdLabels(identity, ports.fileUriText(external.file)),
+    formerIdLabels: formerVolumeIdLabels(identity),
+    workspace: {
+      workspaceMount: `type=volume,${mountFieldOf('source', clone.volumeName)},target=${VOLUME_ROOT}`,
+      workspaceFolder: folder,
+    },
+  };
+  const outcome = await ports.prepareOnHost(request, external.text);
+  if (outcome.kind !== 'ready') {
+    return {kind: 'notReady', outcome};
+  }
+  return {
+    kind: 'prepared',
+    outcome,
+    bootstrap: undefined,
+    volumeName: clone.volumeName,
+    request,
+    configText: external.text,
+    shallow: clone.shallow,
+  };
+}
+
 /** Resolves the volume target `target` of `payload` up to a ready dev container, or why it can't be. */
 export async function resolveVolume(
   ports: VolumeResolvePorts,
@@ -139,8 +245,11 @@ export async function resolveVolume(
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const origin = ports.typed(payload) ? 'typed' : 'link';
-  const source = cloneSourceOf(target.repositoryPath, origin);
+  const origin =
+    target.cloneInfo?.pullRequestId === undefined && ports.typed(payload)
+      ? 'typed'
+      : 'link';
+  const source = sourceOfTarget(target, origin);
   if ('refused' in source || !plainFolder(target.folder)) {
     ports.logger.info(
       `the window's source can't be cloned: ${'refused' in source ? source.refused : 'folder'}`,
@@ -150,10 +259,11 @@ export async function resolveVolume(
   const unique = target.volumeName === UNIQUE_VOLUME;
   const volumeName = unique ? uniqueVolumeName(source) : target.volumeName;
   ports.onCloning();
+  const settings = ports.settings();
   const started = await startBootstrap(
     ports,
     {name: volumeName, labels: unique ? uniqueVolumeLabelsOf(source) : []},
-    ports.settings(),
+    settings,
   );
   if (started.kind === 'missingTool') {
     return {kind: 'failed', failure: bootstrapToolMissing(started.reason)};
@@ -165,13 +275,29 @@ export async function resolveVolume(
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   const bootstrap = started.container;
-  const cloned = await cloneIntoVolume(
-    ports,
-    bootstrap,
-    source,
-    origin,
-    target.folder,
-  );
+  const placed: BootstrapCli =
+    settings.image === ''
+      ? {kind: 'placed', placedCli: BUILT_IN_BOOTSTRAP_CLI}
+      : await ports.bootstrapCli(bootstrap, started.found.has('node'));
+  if (placed.kind === 'failed') {
+    await removeBootstrap(ports, bootstrap);
+    return {kind: 'failed', failure: placed.failure};
+  }
+  await ports.stageGitConfig(bootstrap);
+  const relay = await ports.startRelay(bootstrap, placed.placedCli.node);
+  let cloned: Awaited<ReturnType<typeof cloneIntoVolume>>;
+  try {
+    cloned = await cloneIntoVolume(
+      ports,
+      bootstrap,
+      source,
+      origin,
+      target.folder,
+      relay,
+    );
+  } finally {
+    relay?.dispose();
+  }
   if (cloned.kind !== 'ready') {
     await removeBootstrap(ports, bootstrap);
     return {
@@ -183,6 +309,23 @@ export async function resolveVolume(
     };
   }
   await ports.clearTyped(payload);
+  if (
+    cloned.configuration === undefined &&
+    target.externalConfiguration !== undefined
+  ) {
+    const derived = await ports.externalConfiguration(source.urlToClone);
+    if (derived?.file === target.externalConfiguration) {
+      return externalContainer(ports, bootstrap, derived, {
+        volumeName,
+        source,
+        folder: target.folder,
+        shallow: cloned.shallow,
+      });
+    }
+    ports.logger.info(
+      'the clone holds no dev container configuration, and the settings give no matching external one: none is used',
+    );
+  }
   const folder = `${VOLUME_ROOT}/${target.folder}`;
   const configuration =
     cloned.configuration ??
@@ -192,25 +335,34 @@ export async function resolveVolume(
     return {kind: 'failed', failure: configuration};
   }
   const configFile = `${folder}/${configuration}`;
+  const identity = {
+    repositoryPath: source.repositoryPath,
+    volumeName,
+    folder: target.folder,
+    configFile,
+  };
   const request: VolumeContainerRequest = {
     volumeName,
     folder,
     configFile,
-    idLabels: volumeIdLabels({
-      repositoryPath: source.repositoryPath,
-      volumeName,
-      folder: target.folder,
-      configFile,
-    }),
+    idLabels: volumeIdLabels(identity, ports.fileUriText(configFile)),
+    formerIdLabels: formerVolumeIdLabels(identity),
     workspace: {
       workspaceMount: `type=volume,${mountFieldOf('source', volumeName)},target=${VOLUME_ROOT}`,
       workspaceFolder: folder,
+      ...(source.pullRequestId === undefined
+        ? {}
+        : {forcedExtensions: [PULL_REQUESTS_EXTENSION]}),
     },
   };
   const configText = await bootstrapFilesOf(ports, bootstrap)
     .readText(configFile)
     .catch(() => '');
-  const outcome = await ports.prepare(bootstrap, request, configText);
+  const outcome = await ports.prepare(
+    {container: bootstrap, placedCli: placed.placedCli},
+    request,
+    configText,
+  );
   if (outcome.kind !== 'ready') {
     await removeBootstrap(ports, bootstrap);
     return {kind: 'notReady', outcome};
@@ -222,6 +374,6 @@ export async function resolveVolume(
     volumeName,
     request,
     configText,
-    shallow: cloned.cloned && !cloned.deepened,
+    shallow: cloned.shallow,
   };
 }

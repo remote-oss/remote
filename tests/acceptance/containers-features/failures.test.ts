@@ -137,7 +137,7 @@ describe('what a failed build with Features says (card containers-94)', function
 
   const {build, closeNow} = featureBuilds();
 
-  before(seedControlManifest);
+  beforeEach(seedControlManifest);
   after(removeControlManifest);
 
   const windows: string[] = [];

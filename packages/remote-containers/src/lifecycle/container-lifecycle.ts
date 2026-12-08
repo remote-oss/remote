@@ -20,7 +20,11 @@ import type {
 } from '../compose/resolver.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {ComposeMembership} from '../shutdown/protocol.ts';
-import {hasVscodeVolume, inspectedFacts} from './inspect-lines.ts';
+import {
+  hasVscodeVolume,
+  waylandTargetOfInspect,
+  inspectedFacts,
+} from './inspect-lines.ts';
 import {
   type MountSource,
   mountTargetOf,
@@ -56,16 +60,26 @@ export type ContainerStep =
 
 /** What a connection asks for. */
 export interface ContainerRequest {
+  /** The folder the container's labels name, and the folder the CLI is given unless `distroFolder` is. */
   folder: string;
   configFile: string;
+  /**
+   * The folder as the CLI in a WSL distro reads it. The CLI there keeps its data where it chooses, as this machine's
+   * data folder is no path in the distro.
+   */
+  distroFolder?: string;
   /** The labels that find and name the container instead of the folder's, for a clone in a volume. */
   idLabels?: readonly string[];
+  /** The labels an earlier release found the same container by, tried when none carries `idLabels`. */
+  formerIdLabels?: readonly string[];
   dockerPath: string;
   logLevel: 'info' | 'debug' | 'trace';
   /** Set when the window asked for a rebuild: the existing container is replaced, whatever its state. */
   rebuild?: {buildNoCache: boolean};
   /** Whether a container this run creates mounts the `vscode` volume (`dev.containers.cacheVolume`). */
   cacheVolume: boolean;
+  /** `--mount` values a container this run creates gets besides the cache volume: the host's display sockets. */
+  extraMounts?: readonly string[];
   /** The consistency of the workspace mount (`dev.containers.workspaceMountConsistency`), as written. */
   workspaceMountConsistency: string;
   /** `dev.containers.gpuAvailability`, as written. */
@@ -86,6 +100,8 @@ export interface ContainerRequest {
   composeIdentified?: (membership: ComposeMembership) => void;
   /** Takes, once, the retry the failure dialog left for the paused container `containerId`; whether there was one. */
   pausedRetry: (containerId: string) => Promise<boolean>;
+  /** `never` holds off the account's id update whatever the configuration names; absent leaves the CLI its own. */
+  updateRemoteUserUidDefault?: 'never';
 }
 
 /** How the preparation ended. */
@@ -96,6 +112,8 @@ export type ContainerOutcome =
       remoteUser: string;
       remoteWorkspaceFolder: string;
       volumeMounted: boolean;
+      /** Where the container carries the host's Wayland socket, when it does. */
+      waylandTarget?: string;
       created: boolean;
       /** The Dockerfile the primary service of a Compose project builds from, absolute; none otherwise. */
       serviceDockerfile?: string;
@@ -111,12 +129,18 @@ export type ContainerOutcome =
       foundContainerId?: string;
     });
 
+/**
+ * Where a background run's output shows: `terminal` in the "Configuring..." terminal, for a container `prepare` made;
+ * `logOnly` in the Dev Containers log alone, for an adopted (attached) container, whose output opens and reveals nothing.
+ */
+export type BackgroundDisplay = 'terminal' | 'logOnly';
+
 /** What C7 shows of a run's lifecycle commands; C10 hands it in, and `extension.ts` implements it over the editor. */
 export interface LifecyclePresenter {
-  /** One event of channel `postCreate`, in order; the first `raw` or `start` opens the terminal. */
+  /** One event of channel `postCreate`, in order; the first `raw` or `start` opens the terminal, unless the run is `logOnly`. */
   output(event: Extract<CliEvent, {kind: 'log'}>, runStart: number): void;
-  /** `run-user-commands` has started; the progress entry shows on the first `output` after it. */
-  backgroundStarted(): void;
+  /** `run-user-commands` has started, shown as `display` says; the progress entry shows on the first `output` after it. */
+  backgroundStarted(display: BackgroundDisplay): void;
   /** The run has ended: the progress entry hides, and an open terminal writes its last line and closes on the next key. */
   ended(): void;
   /**
@@ -149,7 +173,7 @@ export interface ContainerLifecycle {
   ): Promise<ContainerOutcome>;
   /**
    * Takes a running container that `prepare` did not make as the ready one, with the target its runs are told and where
-   * their events go.
+   * their events go. Its background run is `logOnly`: the progress entry shows, and its output reaches only the log.
    */
   adopt(
     containerId: string,
@@ -334,6 +358,8 @@ interface ReadyContainer {
   onCliEvent: (event: CliEvent) => void;
   /** Whether the configuration has a post-start or post-attach command, so the second `run-user-commands` runs. */
   postStartStage: boolean;
+  /** Where its background run's output shows. */
+  display: BackgroundDisplay;
 }
 
 /** The lifecycle over an engine and the CLI. */
@@ -443,10 +469,10 @@ export function containerLifecycleOf(dependencies: {
     };
   }
 
-  async function volumeMounted(
+  async function containerMounts(
     containerId: string,
     cancellation: AbortSignal,
-  ): Promise<boolean> {
+  ): Promise<{volumeMounted: boolean; waylandTarget?: string}> {
     const answer = await askEngine(
       engine,
       ['inspect', '--type', 'container', containerId],
@@ -456,9 +482,13 @@ export function containerLifecycleOf(dependencies: {
       logger.warn(
         `could not read the mounts of the container: ${answer.detail}`,
       );
-      return false;
+      return {volumeMounted: false};
     }
-    return hasVscodeVolume(answer.stdout);
+    const waylandTarget = waylandTargetOfInspect(answer.stdout);
+    return {
+      volumeMounted: hasVscodeVolume(answer.stdout),
+      ...(waylandTarget === undefined ? {} : {waylandTarget}),
+    };
   }
 
   /** Logs how a background run ended. */
@@ -512,7 +542,7 @@ export function containerLifecycleOf(dependencies: {
     const own = new AbortController();
     background = own;
     stage = 'running';
-    presenter.backgroundStarted();
+    presenter.backgroundStarted(on.display);
     void (async () => {
       const first = await runCommands(
         on,
@@ -549,9 +579,15 @@ export function containerLifecycleOf(dependencies: {
         composeDiscoveryArguments(resolution.projectName, resolution.service),
       ];
     }
-    return request.idLabels === undefined
-      ? folderQueries(request.folder)
-      : [labelsDiscoveryArguments(request.idLabels)];
+    if (request.idLabels === undefined) {
+      return folderQueries(request.folder);
+    }
+    return [
+      labelsDiscoveryArguments(request.idLabels),
+      ...(request.formerIdLabels === undefined
+        ? []
+        : [labelsDiscoveryArguments(request.formerIdLabels)]),
+    ];
   }
 
   /** The choice among the containers found: by the Compose labels for a Compose project, else by the folder's. */
@@ -565,7 +601,7 @@ export function containerLifecycleOf(dependencies: {
     }
     return request.idLabels === undefined
       ? decide(request.folder, request.configFile, containers)
-      : decideByLabels(request.idLabels, containers);
+      : decideByLabels(request.idLabels, containers, request.formerIdLabels);
   }
 
   /** The container the engine holds for the folder after a failed `up`, found again: one the connect kept, or made. */
@@ -803,22 +839,30 @@ export function containerLifecycleOf(dependencies: {
         ? decision.idLabels
         : [...ownLabels];
     const target: CliTarget = {
-      workspaceFolder: folder,
+      workspaceFolder: request.distroFolder ?? folder,
       configFile,
       dockerPath: request.dockerPath,
       idLabels: targetIdLabels,
       mountWorkspaceGitRoot: true,
       mountGitWorktreeCommonDir: request.mountGitWorktreeCommonDir,
       features: request.features,
-      mounts: !request.cacheVolume
-        ? []
-        : [
-            composeResolution.kind === 'ready'
-              ? EXTERNAL_VOLUME_MOUNT
-              : VOLUME_MOUNT,
-          ],
+      mounts: [
+        ...(request.cacheVolume
+          ? [
+              composeResolution.kind === 'ready'
+                ? EXTERNAL_VOLUME_MOUNT
+                : VOLUME_MOUNT,
+            ]
+          : []),
+        ...(request.extraMounts ?? []),
+      ],
       logLevel: request.logLevel,
-      ...(userDataFolder === undefined ? {} : {userDataFolder}),
+      ...(userDataFolder === undefined || request.distroFolder !== undefined
+        ? {}
+        : {userDataFolder}),
+      ...(request.updateRemoteUserUidDefault === undefined
+        ? {}
+        : {updateRemoteUserUidDefault: request.updateRemoteUserUidDefault}),
       ...(composeResolution.kind === 'ready'
         ? {environment: {COMPOSE_PROJECT_NAME: composeResolution.projectName}}
         : {}),
@@ -963,12 +1007,13 @@ export function containerLifecycleOf(dependencies: {
         `the dev container CLI used ${upResult.containerId.slice(0, IDENTIFIER_LENGTH)} where ${decision.containerId.slice(0, IDENTIFIER_LENGTH)} was chosen`,
       );
     }
-    const mounted = await volumeMounted(upResult.containerId, cancellation);
+    const mounts = await containerMounts(upResult.containerId, cancellation);
     ready = {
       target,
       containerId: upResult.containerId,
       onCliEvent: relayEvent,
       postStartStage: hasPostStartStage(upResult.mergedConfiguration),
+      display: 'terminal',
     };
     onStep('containerReady');
     return {
@@ -976,7 +1021,10 @@ export function containerLifecycleOf(dependencies: {
       containerId: upResult.containerId,
       remoteUser: upResult.remoteUser,
       remoteWorkspaceFolder: upResult.remoteWorkspaceFolder,
-      volumeMounted: mounted,
+      volumeMounted: mounts.volumeMounted,
+      ...(mounts.waylandTarget === undefined
+        ? {}
+        : {waylandTarget: mounts.waylandTarget}),
       created: !discovery.containers.some(
         container => container.id === upResult.containerId,
       ),
@@ -996,7 +1044,13 @@ export function containerLifecycleOf(dependencies: {
   return {
     prepare,
     adopt: (containerId, target, onCliEvent, postStartStage) => {
-      ready = {target, containerId, onCliEvent, postStartStage};
+      ready = {
+        target,
+        containerId,
+        onCliEvent: relayed(onCliEvent),
+        postStartStage,
+        display: 'logOnly',
+      };
     },
     runBlocking,
     startBackground,

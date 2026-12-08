@@ -10,7 +10,12 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
-import {answerDialog, dialogOf, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  dialogOf,
+  waitForDialogReading,
+} from '../windows/renderer.ts';
+import type {DialogReading} from '../windows/dialog-reading.ts';
 import {
   composeContainersOfRun,
   composeFolder,
@@ -28,20 +33,47 @@ const DOCKER_PATH = 'dev.containers.dockerPath';
 const COMPOSE_PATH = 'dev.containers.dockerComposePath';
 
 /** Runs Reopen in Container in window `name`, reads the dialog it shows, and answers Cancel. */
-async function dialogOfReopen(
-  name: string,
-): Promise<{message: string; details: string; buttons: string[]}> {
+async function dialogOfReopen(name: string): Promise<DialogReading> {
   const running = inWindow(name, 'remote-containers.reopenInContainer');
   running.catch(() => undefined);
-  const dialog = await waitForDialog(name, 60_000);
-  const shown = {
-    message: dialog.message,
-    details: dialog.details,
-    buttons: dialog.buttons,
-  };
+  const shown = await waitForDialogReading(name, 60_000);
   await answerDialog(name, 'Cancel');
   await running.catch(() => undefined);
   return shown;
+}
+
+/**
+ * With the setting `key` naming a standalone Compose that would leave a marker if it ran, a Compose project on a Docker
+ * that has the plugin connects with the plugin, the project, its containers and its volume named after `base`, and the
+ * setting's program never runs.
+ */
+async function pluginIsUsedAndTheSettingNeverRuns(
+  key: string,
+  base: string,
+): Promise<void> {
+  const marker = path.join(variable('HARNESS_RUN_FOLDER'), `${base}-marker`);
+  await setUserSetting(key, standaloneCompose('dc-unused', '1.29.0', marker));
+  const folder = composeFolder({
+    name: base,
+    place: 'devcontainer',
+    namedVolume: 'data',
+  });
+  const {name, project} = await openedCompose(folder);
+  const result = {
+    project,
+    containers: await containerNamesOf(project),
+    volumes: (await volumeNamesOf(project)).filter(each =>
+      each.endsWith('_data'),
+    ),
+    settingRun: existsSync(marker),
+  };
+  await closeWindow(name);
+  deepStrictEqual(result, {
+    project: `${base}_devcontainer`,
+    containers: [`${base}_devcontainer-app-1`, `${base}_devcontainer-db-1`],
+    volumes: [`${base}_devcontainer_data`],
+    settingRun: false,
+  });
 }
 
 describe('the Compose that a connect runs with (card containers-143, part B)', function () {
@@ -50,42 +82,22 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
   afterEach(async () => {
     await setUserSetting(DOCKER_PATH, undefined);
     await setUserSetting(COMPOSE_PATH, undefined);
+    await setUserSetting('remote.containers.dockerComposePath', undefined);
     await removeComposeContainers();
   });
 
   it('F-0201 AC-5 (c143-plugin): the Docker plugin is used and the setting’s program is never run; the project, its container and its volume are named after the folder', async () => {
-    const marker = path.join(variable('HARNESS_RUN_FOLDER'), 'c143-marker');
-    await setUserSetting(
-      COMPOSE_PATH,
-      standaloneCompose('dc-unused', '1.29.0', marker),
-    );
-    const folder = composeFolder({
-      name: 'c143-plugin',
-      place: 'devcontainer',
-      namedVolume: 'data',
-    });
-    const {name, project} = await openedCompose(folder);
-    const result = {
-      project,
-      containers: await containerNamesOf(project),
-      volumes: (await volumeNamesOf(project)).filter(each =>
-        each.endsWith('_data'),
-      ),
-      settingRun: existsSync(marker),
-    };
-    await closeWindow(name);
-    deepStrictEqual(result, {
-      project: 'c143-plugin_devcontainer',
-      containers: [
-        'c143-plugin_devcontainer-app-1',
-        'c143-plugin_devcontainer-db-1',
-      ],
-      volumes: ['c143-plugin_devcontainer_data'],
-      settingRun: false,
-    });
+    await pluginIsUsedAndTheSettingNeverRuns(COMPOSE_PATH, 'c143-plugin');
   });
 
-  it('F-0201 AC-44, AC-6, AC-45, AC-51 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async () => {
+  it('F-0102 AC-10, F-0201 AC-5 (c143-plugin-legacy): a remote.containers.dockerComposePath naming a program that would leave a marker is never run either: the plugin connects the Compose container with no error', async () => {
+    await pluginIsUsedAndTheSettingNeverRuns(
+      'remote.containers.dockerComposePath',
+      'c143-legacy',
+    );
+  });
+
+  it('F-0201 AC-44, AC-45, AC-51 (c143-dialogs): with no plugin, the default program missing shows the single line, another missing program is named as written, one that cannot run shows S135, and no container, volume or window change follows', async () => {
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     const folder = composeFolder({name: 'c143-dialogs', place: 'devcontainer'});
     const name = await openFolderWindow(folder);
@@ -94,7 +106,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
       'c143-plain-file',
     );
     writeFileSync(notExecutable, 'not a program');
-    const shown: Array<[string, string, string, string[]]> = [];
+    const shown: DialogReading[] = [];
     for (const value of [
       undefined,
       '/nowhere/dc',
@@ -105,13 +117,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
       'dc-only-in-the-folder',
     ]) {
       await setUserSetting(COMPOSE_PATH, value);
-      const dialog = await dialogOfReopen(name);
-      shown.push([
-        String(value),
-        dialog.message,
-        dialog.details,
-        dialog.buttons,
-      ]);
+      shown.push(await dialogOfReopen(name));
     }
     const afterwards = {
       remote: (await windowState(name).catch(() => undefined))?.remoteName,
@@ -120,27 +126,40 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
     await closeWindow(name);
     deepStrictEqual(
       [
-        shown.map(([, message, details, buttons]) => [
+        shown.map(({message, details, buttons, primary}) => [
           [message, details].filter(line => line !== ''),
           buttons,
+          primary,
         ]),
         afterwards,
+        shown[0]?.kind,
       ],
       [
         [
-          [['Docker Compose required'], ['Cancel', 'Documentation']],
+          [
+            ['Docker Compose required'],
+            ['Cancel', 'Documentation'],
+            'Documentation',
+          ],
           [
             ['Docker Compose required', "Command not found: '/nowhere/dc'."],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
-          [['Docker Compose returned an error.'], ['Cancel', 'Show Log']],
+          [
+            ['Docker Compose returned an error.'],
+            ['Cancel', 'Show Log'],
+            'Show Log',
+          ],
           [
             ['Docker Compose required', "Command not found: '~/bin/dc'."],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
           [
             ['Docker Compose required', "Command not found: '$HOME/bin/dc'."],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
           [
             [
@@ -148,6 +167,7 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
               `Command not found: '${notExecutable} --verbose'.`,
             ],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
           [
             [
@@ -155,9 +175,11 @@ describe('the Compose that a connect runs with (card containers-143, part B)', f
               "Command not found: 'dc-only-in-the-folder'.",
             ],
             ['Cancel', 'Documentation'],
+            'Documentation',
           ],
         ],
         {remote: null, containers: []},
+        'error',
       ],
     );
   });

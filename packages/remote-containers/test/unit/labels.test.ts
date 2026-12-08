@@ -15,6 +15,7 @@ import {
   legacyIdLabels,
   configFileOf,
   localFolderOf,
+  formerVolumeIdLabels,
   volumeIdLabels,
 } from '../../src/lifecycle/labels.ts';
 
@@ -134,10 +135,45 @@ describe('how a folder is labelled and its container chosen', () => {
     );
   });
 
-  it('F-0409 BR-2: a container with the folder label only is used', () => {
+  it('F-0409 AC-1, BR-2: a container with the folder label only is used, found by that label alone, so that the CLI finds it and makes no second one', () => {
     deepStrictEqual(
       decide(FOLDER, CONFIG, [container('c1', 'exited', EARLIER, null)]),
-      {kind: 'use', containerId: 'c1', status: 'exited', idLabels: STANDARD},
+      {
+        kind: 'use',
+        containerId: 'c1',
+        status: 'exited',
+        idLabels: [`devcontainer.local_folder=${FOLDER}`],
+      },
+    );
+  });
+
+  it('F-0409 AC-1, BR-2: with a container of another configuration of the folder about, the folder-only container is used with the pair, since the folder label alone would find either', () => {
+    deepStrictEqual(
+      decide(FOLDER, CONFIG, [
+        container('folder-only', 'exited', EARLIER, null),
+        container('other', 'running', LATER, '/w/a b/other.json'),
+      ]),
+      {
+        kind: 'use',
+        containerId: 'folder-only',
+        status: 'exited',
+        idLabels: STANDARD,
+      },
+    );
+  });
+
+  it('F-0409 AC-1, BR-2: a container of another configuration that is being removed does not keep the pair', () => {
+    deepStrictEqual(
+      decide(FOLDER, CONFIG, [
+        container('folder-only', 'exited', EARLIER, null),
+        container('other', 'removing', LATER, '/w/a b/other.json'),
+      ]),
+      {
+        kind: 'use',
+        containerId: 'folder-only',
+        status: 'exited',
+        idLabels: [`devcontainer.local_folder=${FOLDER}`],
+      },
     );
   });
 
@@ -338,7 +374,7 @@ describe('how a folder is labelled and its container chosen', () => {
     );
   });
 
-  it('F-0901 AC-30, AC-31, AC-32 (6.14): the folder labels make a dev container, the repository one included, and the volume labels do not', () => {
+  it('F-0901 AC-30, AC-31 (6.14): the folder labels make a dev container, the repository one included, and the volume labels do not', () => {
     const cases: Array<Record<string, string>> = [
       {'devcontainer.local_folder': '/w/a'},
       {'vsch.local.folder': '/w/b'},
@@ -448,12 +484,17 @@ describe('the lookup of a Compose project’s container (F-0413 6.6, 6.9)', () =
 });
 
 describe('the labels of a clone in a volume (card containers-151)', () => {
-  const LABELS = volumeIdLabels({
+  const IDENTITY = {
     repositoryPath: 'https://github.com/o/r/tree/a=b',
     volumeName: 'r-1',
     folder: 'r',
     configFile: '/workspaces/r/.devcontainer.json',
-  });
+  };
+  const LABELS = volumeIdLabels(
+    IDENTITY,
+    'file:///workspaces/r/.devcontainer.json',
+  );
+  const FORMER = formerVolumeIdLabels(IDENTITY);
 
   /** A container with `labels`, in `status`, created at `created`. */
   function labelled(
@@ -469,6 +510,10 @@ describe('the labels of a clone in a volume (card containers-151)', () => {
     'vsch.local.repository': 'https://github.com/o/r/tree/a=b',
     'vsch.local.repository.volume': 'r-1',
     'vsch.local.repository.folder': 'r',
+    'devcontainer.config_file': 'file:///workspaces/r/.devcontainer.json',
+  };
+  const EVERY_FORMER_LABEL = {
+    ...EVERY_LABEL,
     'devcontainer.config_file': '/workspaces/r/.devcontainer.json',
   };
 
@@ -480,7 +525,7 @@ describe('the labels of a clone in a volume (card containers-151)', () => {
           'vsch.local.repository=https://github.com/o/r/tree/a=b',
           'vsch.local.repository.volume=r-1',
           'vsch.local.repository.folder=r',
-          'devcontainer.config_file=/workspaces/r/.devcontainer.json',
+          'devcontainer.config_file=file:///workspaces/r/.devcontainer.json',
         ],
         [
           'ps',
@@ -514,6 +559,59 @@ describe('the labels of a clone in a volume (card containers-151)', () => {
         {kind: 'use', containerId: 'b', status: 'running', idLabels: LABELS},
         {kind: 'create'},
       ],
+    );
+  });
+
+  it('F-0302 AC-16: a clone in a volume names its configuration by the URI it is given, and the 0.1.0 labels by the plain path', () => {
+    deepStrictEqual(
+      [
+        LABELS[3],
+        FORMER[3],
+        JSON.stringify(LABELS.slice(0, 3)) ===
+          JSON.stringify(FORMER.slice(0, 3)),
+      ],
+      [
+        'devcontainer.config_file=file:///workspaces/r/.devcontainer.json',
+        'devcontainer.config_file=/workspaces/r/.devcontainer.json',
+        true,
+      ],
+    );
+  });
+
+  it('F-0302 AC-16: a container that has only the former labels is used with the former labels', () => {
+    deepStrictEqual(
+      decideByLabels(
+        LABELS,
+        [labelled('f', 'exited', '2026-11-03T01:00:00Z', EVERY_FORMER_LABEL)],
+        FORMER,
+      ),
+      {kind: 'use', containerId: 'f', status: 'exited', idLabels: FORMER},
+    );
+  });
+
+  it('F-0302 AC-16: with a current and a former container the current one is used with the current labels, whatever their ages', () => {
+    deepStrictEqual(
+      decideByLabels(
+        LABELS,
+        [
+          labelled('n', 'exited', '2026-11-03T01:00:00Z', EVERY_LABEL),
+          labelled('f', 'running', '2026-11-03T05:00:00Z', EVERY_FORMER_LABEL),
+        ],
+        FORMER,
+      ),
+      {kind: 'use', containerId: 'n', status: 'exited', idLabels: LABELS},
+    );
+  });
+
+  it('F-0302 AC-16: with neither form, or without former labels to try, a container made the old way is not found', () => {
+    deepStrictEqual(
+      [
+        decideByLabels(LABELS, [], FORMER),
+        decideByLabels(LABELS, [
+          labelled('f', 'running', '2026-11-03T05:00:00Z', EVERY_FORMER_LABEL),
+        ]),
+      ],
+      [{kind: 'create'}, {kind: 'create'}],
     );
   });
 });

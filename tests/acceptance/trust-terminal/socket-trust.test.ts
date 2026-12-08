@@ -20,6 +20,7 @@ import {
 } from '../windows/harness.ts';
 import {cachedLabelAuthorities} from '../windows/global-state.ts';
 import {INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
+import {workbenchSettled} from '../windows/workbench-settle.ts';
 import {
   answerDialog,
   dialogOf,
@@ -243,7 +244,7 @@ describe('the connect of a folder that is not trusted, with the server on a sock
       ],
       [
         ['Could not establish connection to "nosocket": Connection closed.'],
-        'Disconnected from SSH: nosocket',
+        'Disconnected from SSH',
       ],
     );
   });
@@ -299,6 +300,8 @@ describe('the connect of a folder that is not trusted, with the server on a sock
     await waitForDialog(window, 120_000);
     await answerDialog(window, 'Trust Folder & Continue');
     await connectedWithin(window, INSTALL_MILLISECONDS);
+    // Core shows "Cannot reconnect" only when the connection ends after its last workbench phase (card #3762).
+    await workbenchSettled();
     const mark = recordLines().length;
     await inWindow(window, 'opensshremotes.cleanCurrentRemoteServer');
     const dialog = await waitForDialog(window, 120_000);

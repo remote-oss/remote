@@ -11,6 +11,7 @@ import {
 } from 'lib-host/testing/recording-channel';
 import {
   type ArchiveCache,
+  type KeptArchiveHashes,
   type DownloadBounds,
   type DownloadPlan,
   type DownloadRequest,
@@ -79,6 +80,30 @@ const KEPT =
   '/client/cache/abc1230000000000000000000000000000000000/server.tar.gz';
 
 const TEMPORARY = `${KEPT}_1700000000000-${TOKEN}`;
+
+/** The hashes of a store that has recorded the empty digest, which the stand-in files give every file, for the kept archive. */
+const KEPT_HASHES: KeptArchiveHashes = {
+  read: () => '',
+  record: () => Promise.resolve(),
+};
+
+/** A store of hashes that starts with `recorded` and notes each record it is given. */
+function hashesRecording(recorded: Record<string, string>): {
+  hashes: KeptArchiveHashes;
+  records: string[];
+} {
+  const records: string[] = [];
+  return {
+    records,
+    hashes: {
+      read: archivePath => recorded[archivePath],
+      record: (archivePath, sha256) => {
+        records.push(`${archivePath} ${sha256}`);
+        return Promise.resolve();
+      },
+    },
+  };
+}
 
 const CHANNEL_CLOSED: ChannelFailure = {
   kind: 'channelClosed',
@@ -161,6 +186,8 @@ interface Setup {
   token?: string;
   /** Replaces the commit of the script parameters. */
   commit?: string;
+  /** Makes the install a tree-only one into a tree. */
+  treeOnly?: boolean;
   bounds?: DownloadBounds;
   /** Makes the download port take the request and never answer. */
   downloadNever?: boolean;
@@ -219,6 +246,9 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
       parameters: {
         ...parametersFor(),
         ...(setup.commit === undefined ? {} : {commit: setup.commit}),
+        ...(setup.treeOnly === true
+          ? {installTree: '/v/bin/linux-x64/abc', treeOnly: true}
+          : {}),
       },
       clientFolder: CLIENT_FOLDER,
       downloadBounds: setup.bounds ?? BOUNDS,
@@ -246,6 +276,7 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
         },
       },
       download: {
+        relay: () => Promise.reject(new Error('not relayed')),
         download: request => {
           downloads.push(request);
           if (setup.downloadNever === true) {
@@ -634,6 +665,39 @@ describe('the fallback from the host to the client (F-2405.BR-2, BR-4)', () => {
     deepStrictEqual(failureOf(outcome), {kind: 'unpack'});
   });
 
+  it('F-0503 7.E2 (card #4322): an unpack failure maps the facts the install script wrote, and drops the ones that are not integers', async () => {
+    const outcomes = await Promise.all(
+      [
+        block(
+          'UnpackFailed',
+          'install.unpackStep=extract',
+          'install.unpackStatus=2',
+          'install.unpackFree=18432',
+          'install.unpackError=gzip: stdin: unexpected end of file',
+        ),
+        block(
+          'UnpackFailed',
+          'install.unpackStatus=abc',
+          'install.unpackFree=18.5',
+        ),
+        block('UnpackFailed'),
+      ].map(async answers =>
+        failureOf((await runTransfer({installs: [answers]})).outcome),
+      ),
+    );
+    deepStrictEqual(outcomes, [
+      {
+        kind: 'unpack',
+        step: 'extract',
+        status: 2,
+        freeKilobytes: 18432,
+        error: 'gzip: stdin: unexpected end of file',
+      },
+      {kind: 'unpack'},
+      {kind: 'unpack'},
+    ]);
+  });
+
   it('F-2405.AC-1: the phases of a fallback are downloading, downloading locally, copying, installing', async () => {
     const {phases} = await runTransfer({
       plan: FALLBACK,
@@ -740,6 +804,27 @@ describe('a download on the client (F-2405.BR-3, BR-5)', () => {
     deepStrictEqual(
       scriptsOf(channel).map(script => script.includes("ARCHIVE_PATH=''")),
       [false],
+    );
+  });
+
+  it('#3700: a tree-only install is given the client’s SHA-256 of the file it copied, and another install is given none', async () => {
+    const digest = 'd'.repeat(64);
+    const treeOnly = await runTransfer({
+      plan: CLIENT,
+      treeOnly: true,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    const plain = await runTransfer({
+      plan: CLIENT,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    deepStrictEqual(
+      [treeOnly.channel, plain.channel].map(channel =>
+        installsOf(channel).map(script =>
+          script.includes(`ARCHIVE_SHA256='${digest}'`),
+        ),
+      ),
+      [[true], [false]],
     );
   });
 
@@ -1236,7 +1321,7 @@ describe('the copy left on the host is deleted (V4)', () => {
 describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
 
   it('F-6301.BR-5: the download goes to a temporary name beside the cache entry', async () => {
@@ -1265,6 +1350,48 @@ describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
   it('F-6301.BR-4: an entry already in the cache is used without a download', async () => {
     const {downloads} = await runTransfer({...KEEP, existing: [KEPT]});
     deepStrictEqual(downloads, []);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache with no recorded hash is not used: it is deleted and the archive is downloaded', async () => {
+    const {hashes} = hashesRecording({});
+    const {downloads, removed} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+    });
+    deepStrictEqual([downloads.length, removed.includes(KEPT)], [1, true]);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache whose digest is not the recorded one is not used: it is deleted and the archive is downloaded', async () => {
+    const {hashes} = hashesRecording({[KEPT]: 'aaaa'});
+    const {downloads, removed} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+      digests: {[KEPT]: 'bbbb'},
+    });
+    deepStrictEqual([downloads.length, removed.includes(KEPT)], [1, true]);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache whose digest is the recorded one is used without a download', async () => {
+    const {hashes} = hashesRecording({[KEPT]: 'aaaa'});
+    const {downloads} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+      digests: {[KEPT]: 'aaaa'},
+    });
+    deepStrictEqual(downloads, []);
+  });
+
+  it('#4140 (b9f3c08): a download that is kept records the digest it had when it passed its checks', async () => {
+    const {hashes, records} = hashesRecording({});
+    await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      digests: {[TEMPORARY]: 'cccc'},
+    });
+    deepStrictEqual(records, [`${KEPT} cccc`]);
   });
 
   it('containers-130: an entry already in the cache is told in the outcome, and a download is not', async () => {
@@ -1326,7 +1453,7 @@ describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
 describe('the check of a download (F-6301.BR-6)', () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
   const ANNOUNCED = 'ab12';
 
@@ -1797,7 +1924,7 @@ describe('the host of the final response (contracts V4, redirects)', () => {
 describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
   const FOUND: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
     existing: [KEPT],
     copies: [
       {matches: () => true, ending: {kind: 'copied'}},
@@ -1851,7 +1978,7 @@ describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
   it('V4: a download of this run that the host cannot unpack is not downloaded again', async () => {
     const {downloads} = await runTransfer({
       plan: {where: 'client'},
-      cache: {kind: 'kept', archivePath: KEPT},
+      cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
       installs: [block('UnpackFailed')],
     });
     deepStrictEqual(downloads.length, 1);
@@ -1861,7 +1988,7 @@ describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
 describe("the names of the transfer's files (F-6301.BR-14)", () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
 
   async function destinationFor(token: string): Promise<string[]> {

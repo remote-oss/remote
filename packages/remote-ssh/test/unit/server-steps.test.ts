@@ -10,7 +10,10 @@ import {
 import type {ConnectInput} from '../../src/pipeline/steps.ts';
 import {
   type ProbedHost,
+  type RelayRequest,
+  type RelaySink,
   type ServerPolicyRecord,
+  SSH_POLICY,
   sshPolicyFor,
 } from 'lib-server';
 import {
@@ -56,6 +59,15 @@ function targetFailure(
       kind: 'invalidSetting',
       reason: {id: stringId, values: [character]},
       logDetail: `${TARGET_MESSAGES[stringId]} ${character}`,
+      hints: [
+        {
+          status: 'InvalidHostName',
+          message: 'Error: InvalidHostName',
+          details: {text: `${TARGET_MESSAGES[stringId]} ${character}`},
+          mitigations: [],
+          resources: [],
+        },
+      ],
     },
   };
 }
@@ -256,6 +268,72 @@ describe('the server steps: the default extensions', () => {
   });
 });
 
+describe('the server steps: the archive the CLI may delegate (F-2403 AC-25)', () => {
+  const SINK: RelaySink = {start: () => undefined, write: () => undefined};
+
+  it('F-2403 AC-25: before a plan, and after a plan that resolved no source, there is no archive', () => {
+    const steps = createServerSteps(dependencies({override: undefined}));
+    const before = steps.delegatedArchive(INPUT, NEVER_CANCELLED);
+    steps.plan(INPUT, HOST);
+    deepStrictEqual(
+      [before, steps.delegatedArchive(INPUT, NEVER_CANCELLED)],
+      [undefined, undefined],
+    );
+  });
+
+  it("F-2403 AC-25: the archive is the plan's address, relayed with its redirect rule and the client download's bounds", async () => {
+    const requests: RelayRequest[] = [];
+    const sinks: RelaySink[] = [];
+    const percents: number[] = [];
+    const steps = createServerSteps(
+      dependencies({
+        download: {
+          download: () => Promise.reject(new Error('not downloaded')),
+          relay: (request, sink) => {
+            requests.push(request);
+            sinks.push(sink);
+            request.onPercent(100);
+            return Promise.resolve({kind: 'relayed'});
+          },
+        },
+      }),
+    );
+    steps.plan(INPUT, HOST);
+    const archive = steps.delegatedArchive(INPUT, NEVER_CANCELLED);
+    const outcome = await archive?.relay(SINK, percent => {
+      percents.push(percent);
+    });
+    deepStrictEqual(
+      [
+        archive?.address,
+        outcome,
+        requests.map(request => [
+          request.address,
+          request.redirect,
+          request.deadlineMilliseconds,
+          request.stallMilliseconds,
+        ]),
+        sinks,
+        percents,
+      ],
+      [
+        'https://example.invalid/server-linux-x64-abc123.tar.gz',
+        {kind: 'relayed'},
+        [
+          [
+            'https://example.invalid/server-linux-x64-abc123.tar.gz',
+            {kind: 'any'},
+            60_000,
+            SSH_POLICY.downloadStallMilliseconds,
+          ],
+        ],
+        [SINK],
+        [100],
+      ],
+    );
+  });
+});
+
 describe('the server steps: plan', () => {
   it('downloads from the address the override gives, for the host platform', () => {
     const steps = createServerSteps(dependencies());
@@ -288,7 +366,71 @@ describe('the server steps: plan', () => {
       'plan' in result && result.plan.kind === 'download'
         ? result.plan.redirect
         : result,
-      {kind: 'hosts', hosts: ['product.invalid', 'cdn.product.invalid']},
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'cdn.product.invalid'],
+        settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+      },
+    );
+  });
+
+  it('card #3738: the user’s redirect hosts join the rule of a product template, the table and the override stays any', () => {
+    const templated = {
+      ...PROFILE,
+      serverDownloadUrlTemplate:
+        'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
+    };
+    const redirects = [
+      dependencies({
+        override: undefined,
+        profile: templated,
+        redirectHosts: ['Mirror.Example.net', 'https://bad.example.net'],
+      }),
+      dependencies({redirectHosts: ['mirror.example.net']}),
+    ].map(each => {
+      const result = createServerSteps(each).plan(INPUT, HOST);
+      return 'plan' in result && result.plan.kind === 'download'
+        ? result.plan.redirect
+        : result;
+    });
+    deepStrictEqual(redirects, [
+      {
+        kind: 'hosts',
+        hosts: ['product.invalid', 'mirror.example.net'],
+        settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+      },
+      {kind: 'any'},
+    ]);
+  });
+
+  it('card #3738: the plan logs the hosts the list adds and warns once of an entry that is no host name', () => {
+    const sink = new MemorySink();
+    createServerSteps(
+      dependencies({
+        override: undefined,
+        profile: {
+          ...PROFILE,
+          serverDownloadUrlTemplate:
+            'https://product.invalid/${os}-${arch}-${commit}.tar.gz',
+        },
+        redirectHosts: ['mirror.example.net', 'https://bad.example.net'],
+        logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      }),
+    ).plan(INPUT, HOST);
+    deepStrictEqual(
+      sink.lines
+        .filter(line => line.message.includes('serverDownloadRedirectHosts'))
+        .map(line => [line.level, line.message]),
+      [
+        [
+          'warn',
+          'remote.SSH.serverDownloadRedirectHosts ignores https://bad.example.net: not a host name',
+        ],
+        [
+          'info',
+          'server download: remote.SSH.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
+        ],
+      ],
     );
   });
 
@@ -570,10 +712,21 @@ describe("the server steps: the CLI's install and start", () => {
     'https://example.invalid/cli-${os}-${arch}-${version}.tar.gz';
 
   /** The steps for a product with a CLI template, and the CLI plan they make for HOST. */
-  function cliSteps() {
+  function cliSteps(
+    changes: {
+      override?: undefined;
+      serverDownloadUrlTemplate?: string;
+    } = {},
+  ) {
+    const {serverDownloadUrlTemplate = '', ...rest} = changes;
     const steps = createServerSteps(
       dependencies({
-        profile: {...PROFILE, cliDownloadUrlTemplate: CLI_TEMPLATE},
+        ...rest,
+        profile: {
+          ...PROFILE,
+          cliDownloadUrlTemplate: CLI_TEMPLATE,
+          serverDownloadUrlTemplate,
+        },
       }),
     );
     const result = steps.plan(INPUT, HOST);
@@ -600,6 +753,7 @@ describe("the server steps: the CLI's install and start", () => {
           serverDownloadRedirectHosts: ['cdn.example.invalid'],
         },
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             requests.push(request);
             return Promise.resolve({kind: 'failed', detail: 'stop here'});
@@ -621,7 +775,13 @@ describe("the server steps: the CLI's install and start", () => {
     );
     deepStrictEqual(
       requests.map(request => request.redirect),
-      [{kind: 'hosts', hosts: ['example.invalid', 'cdn.example.invalid']}],
+      [
+        {
+          kind: 'hosts',
+          hosts: ['example.invalid', 'cdn.example.invalid'],
+          settingKey: 'remote.SSH.serverDownloadRedirectHosts',
+        },
+      ],
     );
   });
 
@@ -665,8 +825,8 @@ describe("the server steps: the CLI's install and start", () => {
   });
 
   /** The scripts of a start with the control token `control-token-1`. */
-  async function startScripts() {
-    const {steps, cliPlan} = cliSteps();
+  async function startScripts(changes?: Parameters<typeof cliSteps>[0]) {
+    const {steps, cliPlan} = cliSteps(changes);
     const channel = channelAnswering(
       lines(
         'Ok',
@@ -686,10 +846,34 @@ describe("the server steps: the CLI's install and start", () => {
     return scriptsOf(channel);
   }
 
-  it('contracts S10: the CLI is started with the control token in its environment', async () => {
+  it('contracts S10: the CLI is started with the control token in its environment, and the source of the override', async () => {
     deepStrictEqual((await startScripts())[0]?.environment, {
       VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1',
+      VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE:
+        'https://example.invalid/server-${os}-${arch}-abc123.tar.gz',
+      VSCODE_CLI_COMMIT: 'abc123',
+      VSCODE_CLI_QUALITY: 'stable',
     });
+  });
+
+  it("F-3902 rule 5 (i): the CLI is told the product's template when no override applies", async () => {
+    deepStrictEqual(
+      (
+        await startScripts({
+          override: undefined,
+          serverDownloadUrlTemplate:
+            'https://product.invalid/${os}-${arch}-${quality}-${commit}.tar.gz',
+        })
+      )[0]?.environment.VSCODE_CLI_SERVER_DOWNLOAD_URL_TEMPLATE,
+      'https://product.invalid/${os}-${arch}-stable-abc123.tar.gz',
+    );
+  });
+
+  it('F-3902 rule 5 (i): a CLI planned where no source resolves is told only its token', async () => {
+    deepStrictEqual(
+      (await startScripts({override: undefined}))[0]?.environment,
+      {VSCODE_CLI_REQUIRE_TOKEN: 'control-token-1'},
+    );
   });
 
   it('contracts S10: the control token is in no script text', async () => {
@@ -1444,6 +1628,7 @@ describe('the host download that is refused with local download off (card connec
       {
         policy,
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1523,6 +1708,7 @@ describe('the hints of an install folder the host cannot create and a download t
     await transferWith(
       {
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1569,6 +1755,7 @@ describe('the hints of an install folder the host cannot create and a download t
       {
         policy: sshPolicyFor('always'),
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: () =>
             Promise.resolve({kind: 'failed' as const, detail: 'offline'}),
         },
@@ -1643,6 +1830,44 @@ describe('the hint of a host the server’s requirements check refused (card #28
   });
 });
 
+describe('the hint of a server start that failed with STR:S135 (card #3878)', () => {
+  /** How many times `onServerStartFailed` was told when the start failed with the facts `facts`, under `useExecServer`. */
+  async function told(
+    useExecServer: boolean,
+    ...facts: string[]
+  ): Promise<number> {
+    let count = 0;
+    const steps = createServerSteps(
+      dependencies({
+        useExecServer,
+        onServerStartFailed: () => {
+          count += 1;
+        },
+      }),
+    );
+    await steps.start(
+      INPUT,
+      leaseOn(channelAnswering(lines('ServerFailedToStart', ...facts))),
+      HOST,
+      false,
+      NEVER_CANCELLED,
+    );
+    return count;
+  }
+
+  it('F-2409 AC-18 (c3878-told): a failed start tells the hint when its reason is STR:S135, with the exec server off or with no free port, and not for the CVE cause or with the exec server on and no cause', async () => {
+    deepStrictEqual(
+      [
+        await told(false),
+        await told(true, 'server.failure=noFreePort'),
+        await told(false, 'server.failure=cveTerminated'),
+        await told(true),
+      ],
+      [1, 1, 0, 0],
+    );
+  });
+});
+
 describe('the stall bounds of the transfer (card connect-122)', () => {
   /** The stall bound the client download is asked with under `policy`. */
   async function downloadStallUnder(
@@ -1653,6 +1878,7 @@ describe('the stall bounds of the transfer (card connect-122)', () => {
       {
         policy,
         download: {
+          relay: () => Promise.reject(new Error('not relayed')),
           download: request => {
             asked.push(request.stallMilliseconds);
             return Promise.resolve({

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   descendantRootOf,
   processStatOf,
+  psTableOf,
   processTreeOf,
   refusedTargets,
   treeOf,
@@ -160,6 +161,35 @@ describe('the process tree read from stat lines', () => {
   });
 });
 
+describe('a parent cycle in a table of Windows processes (#3561)', () => {
+  it('#3561: the walk to the root of a process that is in a parent cycle fails and ends', () => {
+    const cycle = new Map<number, ProcessStat>([
+      [1, {processId: 1, parent: 2, group: 0}],
+      [2, {processId: 2, parent: 1, group: 0}],
+    ]);
+    throws(
+      () => descendantRootOf(cycle, 1, 99),
+      /the process 1 never comes under 99/,
+    );
+  });
+
+  it('#3561: the ancestors of the harness in a parent cycle are each listed once, and the walk ends', () => {
+    const cycle = new Map<number, ProcessStat>([
+      [100, {processId: 100, parent: 200, group: 0}],
+      [200, {processId: 200, parent: 300, group: 0}],
+      [300, {processId: 300, parent: 200, group: 0}],
+    ]);
+    deepStrictEqual(
+      refusedTargets(
+        cycle,
+        {processId: 100, group: 0},
+        {kind: 'processes', processIds: [300, 400]},
+      ),
+      ['the process 300 is the harness itself or one of its ancestors'],
+    );
+  });
+});
+
 describe('the victims a kill must refuse (tooling-67)', () => {
   /** One entry of a tree, by its id, parent and group. */
   function entry(
@@ -270,5 +300,59 @@ describe('the victims a kill must refuse (tooling-67)', () => {
         'the process 10 is the harness itself or one of its ancestors',
       ],
     );
+  });
+});
+
+describe('the process table listed by ps', () => {
+  it('reads the id, the parent and the group of every line, in the spaces ps leaves between the columns', () => {
+    const table = psTableOf(
+      [
+        '    1     1     1',
+        '  100     1   100',
+        '  200   100   200',
+        '  300   200   200',
+      ].join('\n'),
+    );
+    deepStrictEqual(
+      [...table.values()].map(stat => [
+        stat.processId,
+        stat.parent,
+        stat.group,
+      ]),
+      [
+        [1, 1, 1],
+        [100, 1, 100],
+        [200, 100, 200],
+        [300, 200, 200],
+      ],
+    );
+  });
+
+  it('leaves out a line that is not exactly three whole numbers', () => {
+    const table = psTableOf(
+      [
+        '  100     1   100',
+        '',
+        '  200  not-a-number   200',
+        '  300   200',
+        '  400 0.5     400',
+        '  500   100   500   7',
+        '  600   100   not-a-number',
+      ].join('\n'),
+    );
+    deepStrictEqual([...table.keys()], [100]);
+  });
+
+  it('leaves out a pid that is not a positive whole number', () => {
+    const table = psTableOf(
+      ['     0     0     0', '   -5     1     5', '  1.5     1     1'].join(
+        '\n',
+      ),
+    );
+    deepStrictEqual([...table.keys()], []);
+  });
+
+  it('holds nothing for an empty listing', () => {
+    deepStrictEqual([...psTableOf('').keys()], []);
   });
 });

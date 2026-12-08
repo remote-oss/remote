@@ -61,6 +61,7 @@ const PROBE_BODY: readonly string[] = [
   "Add-Fact 'host.libc' 'unknown'",
   "Add-Fact 'host.kernel' ([System.Environment]::OSVersion.Version.ToString())",
   "Add-Fact 'host.release' 'windows'",
+  "Add-Fact 'host.prettyName' ''",
   "foreach ($Tool in @('wget', 'curl', 'tar', 'unzip', 'flock', 'gzip')) {",
   "  if (Test-Program ($Tool + '.exe')) {",
   "    Add-Fact ('host.tool.' + $Tool) 'yes'",
@@ -363,8 +364,9 @@ const UNINSTALL_BODY: readonly string[] = [
 ];
 
 /**
- * Cleanup: the installs under `bin/`, newest first, removed by the policy's kind; the current commit is always kept,
- * and an install whose lock another step holds is left. Of the policy that keeps the newest, only the commits are ranked
+ * Cleanup: the installs under `bin/`, newest first, removed by the policy's kind; the current commit is always kept and
+ * counts as one of the installs the policy that keeps the newest keeps, and an install whose lock another step holds is
+ * left. Of the policy that keeps the newest, only the commits are ranked
  * and kept, a leftover is removed only when it has not been modified for an hour (it may be an install in progress),
  * and any other folder is left alone.
  */
@@ -375,14 +377,18 @@ const CLEANUP_BODY: readonly string[] = [
   "  Complete-Step 'Ok'",
   '}',
   '$Index = 0',
+  '# The current install is always kept and is one of the installs the policy keeps, whenever it was modified.',
+  "if (($CLEANUP_KIND -eq 'keepNewest') -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($BinFolder, $COMMIT)) -PathType Container)) {",
+  '  $Index = 1',
+  '}',
   'foreach ($Folder in @(Get-ChildItem -LiteralPath $BinFolder -Force | Sort-Object -Property LastWriteTime -Descending)) {',
   '  $Name = $Folder.Name',
+  '  if ($Name -eq $COMMIT) {',
+  '    continue',
+  '  }',
   '  $Kind = Get-FolderKind $Name',
   "  if (($CLEANUP_KIND -eq 'keepNewest') -and ($Kind -eq 'commit')) {",
   '    $Index++',
-  '  }',
-  '  if ($Name -eq $COMMIT) {',
-  '    continue',
   '  }',
   '  switch ($CLEANUP_KIND) {',
   "    'keepNewest' {",
@@ -427,9 +433,9 @@ const INSTALL_CLI_BODY: readonly string[] = [
   "  Complete-Step 'CreateInstallDirFailed'",
   '}',
   'try {',
-  '  New-Folder $INSTALL_DIR',
+  '  New-Folder $DATA_DIR',
   '} catch {',
-  '  Write-Failed $INSTALL_DIR (Get-FailureMessage $_)',
+  '  Write-Failed $DATA_DIR (Get-FailureMessage $_)',
   '}',
   'if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {',
   "  Add-Fact 'cli.path' $CLI_FILE",
@@ -445,7 +451,7 @@ const INSTALL_CLI_BODY: readonly string[] = [
   '  $Archive = $ARCHIVE_PATH',
   '} else {',
   "  $Archive = $CLI_STAGING + '.archive.' + $PID",
-  '  if ((Save-Archive $ARCHIVE_URL $Archive) -ne 0) {',
+  '  if ((Save-Archive $ARCHIVE_URL $Archive $true) -ne 0) {',
   '    Remove-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue',
   '    Clear-Staging',
   "    Exit-Step 'ServerDownloadFailed'",

@@ -52,7 +52,7 @@ async function consistencyOf(folder: string, target: string): Promise<string> {
 describe('Dev Containers on Docker Desktop for Windows (card #3172)', function () {
   this.timeout(900_000);
 
-  it('F-0411 AC-33, AC-15 (c3020-consistency-values): the default workspace mount shows cached, then consistent, then delegated, each after a rebuild with no window restart', async () => {
+  it('F-0411 AC-14, AC-15, AC-33 (c3020-consistency-values): the default workspace mount shows cached, then consistent, then delegated, each after a rebuild with no window restart', async () => {
     const folder = devContainerFolder('c3020-consistency', {
       name: 'c3020-consistency',
     });
@@ -104,7 +104,7 @@ describe('Dev Containers on Docker Desktop for Windows (card #3172)', function (
     }
   });
 
-  it('F-0411 AC-23 (c3020-local-drive): a folder on a local drive is mounted with no S356, and its content is at the mount target (the executeInWSL half waits for #3072)', async () => {
+  it('F-0411 AC-23 (c3020-local-drive-part): a folder on a local drive is mounted with no S356, and its content is at the mount target (the executeInWSL half waits for #3072)', async () => {
     const folder = devContainerFolder('c3020-drive', {name: 'c3020-drive'});
     writeFileSync(path.join(folder, 'probe.txt'), 'c3020 probe');
     let name: string | undefined;
