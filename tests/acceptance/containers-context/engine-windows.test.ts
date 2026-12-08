@@ -245,7 +245,7 @@ describe('the windows of a dev container opened through the engine settings (car
           listsSecond: false,
           rebuiltOnA: true,
           nothingOnSecondYet: 0,
-          dialog: recoveryButtons(),
+          dialog: [...recoveryButtons()].sort(),
           last: true,
           onSecond: 1,
         },

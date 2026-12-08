@@ -76,7 +76,7 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
           seen: {
             message: '',
             details: 'An error occurred setting up the container.',
-            buttons: recoveryButtons(),
+            buttons: [...recoveryButtons()].sort(),
             primary: 'Retry',
           },
           pick: {

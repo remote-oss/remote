@@ -267,7 +267,7 @@ describe('Host requirements rows (card containers-202, F-0206)', function () {
         containers: 0,
         message: '',
         details: 'An error occurred setting up the container.',
-        buttons: recoveryButtons(),
+        buttons: [...recoveryButtons()].sort(),
       });
     } finally {
       await removeContainers(folder);

@@ -244,7 +244,7 @@ async function terminalUserOf(name: string): Promise<string> {
 const S034 = 'An error occurred setting up the container.';
 
 /** F-0410's three buttons, sorted. */
-const RECOVERY_BUTTONS = recoveryButtons();
+const RECOVERY_BUTTONS = [...recoveryButtons()].sort();
 
 /** How long a connect that ends in a dialog takes: the build, the start and the failed step. */
 const DIALOG_MILLISECONDS = 180_000;

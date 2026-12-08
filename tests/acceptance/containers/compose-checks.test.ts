@@ -267,7 +267,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
         cases.map(([label]) => [
           label,
           {text: GENERIC_DIALOG, messageLine: false},
-          recoveryButtons(),
+          [...recoveryButtons()].sort(),
           [],
         ]),
         [],

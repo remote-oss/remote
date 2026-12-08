@@ -459,7 +459,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           dialogAfter: await dialogOf(name),
         },
         {
-          dialog: [FAILED_SETUP, recoveryButtons()],
+          dialog: [FAILED_SETUP, [...recoveryButtons()].sort()],
           remoteName: null,
           activeTab: 'devcontainer',
           placeholder: true,

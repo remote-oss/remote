@@ -735,7 +735,7 @@ async function damagedCacheConnect(
           later: await stateOf(containerId),
         },
         {
-          dialog: [S034, recoveryButtons()],
+          dialog: [S034, [...recoveryButtons()].sort()],
           serverStarted: false,
           archiveRemoved: true,
           status: 'running',
@@ -1751,7 +1751,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         {
           keptAtFirstFailure: true,
           requestedFromCache: true,
-          dialog: [S034, recoveryButtons()],
+          dialog: [S034, [...recoveryButtons()].sort()],
           withinThirtySeconds: true,
           goneAtDialog: true,
           statusAtFailure: 'running',
