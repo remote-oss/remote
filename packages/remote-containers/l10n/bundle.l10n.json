@@ -323,6 +323,7 @@
   "Dev Containers could not use the remote host of this window.": "Dev Containers could not use the remote host of this window.",
   "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.": "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.",
   "none found": "none found",
+  "For bug reports please include the complete log output. (In the VS Code window: `F1` > `Dev Containers: Show Container Log`.)": "For bug reports please include the complete log output. (In the VS Code window: `F1` > `Dev Containers: Show Container Log`.)",
   "Could not connect to {0} on {1} host ({2}). Make sure the service is running.": "Could not connect to {0} on {1} host ({2}). Make sure the service is running.",
   "Dismiss": "Dismiss",
   "X11 display": "X11 display",
