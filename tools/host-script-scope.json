@@ -1,6 +1,6 @@
 {
   "rows": {
-    "packages/lib-host/test/unit/channel-rules.test.ts": 6,
+    "packages/lib-host/test/unit/channel-rules.test.ts": 8,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
     "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 62,
     "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 25,
@@ -24,14 +24,18 @@
     "packages/remote-containers/test/unit/git-global-helper.test.ts": 6,
     "packages/remote-containers/test/unit/gitconfig-text.test.ts": 1,
     "packages/remote-containers/test/unit/host-files.test.ts": 2,
+    "packages/remote-containers/test/unit/host-folder.test.ts": 5,
     "packages/remote-containers/test/unit/relay-host-script.test.ts": 8,
     "packages/remote-containers/test/unit/relay-ipc-script.test.ts": 4,
+    "packages/remote-containers/test/unit/ssh-connect.test.ts": 4,
     "packages/remote-containers/test/unit/wayland.test.ts": 14,
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
     "packages/remote-ssh/test/unit/link-command.test.ts": 7,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
     "tools/acceptance-clients.test.ts": 27,
-    "tools/apt-fetch.test.ts": 8
+    "tools/acceptance-downloads.test.ts": 2,
+    "tools/apt-fetch.test.ts": 8,
+    "tools/sample-forks/sync.test.ts": 4
   },
   "posixClientPaths": {
     "packages/remote-ssh/test/unit/login-terminal.test.ts": {

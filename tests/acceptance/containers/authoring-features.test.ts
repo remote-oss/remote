@@ -134,7 +134,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-2 (owners): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, and the run’s own Feature remote-oss-run with none', async () => {
+  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, and the run’s own Feature remote-oss-run with none', async () => {
     await withWindow('f88-owners', {}, async window => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);
@@ -200,7 +200,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-17 (defaults-unchecked): dev.containers.defaultFeatures naming a Feature pre-checks nothing', async () => {
+  it('F-0804 AC-17 (defaults-unchecked-part): dev.containers.defaultFeatures naming a Feature pre-checks nothing', async () => {
     await setUserSetting('dev.containers.defaultFeatures', {
       'ghcr.io/devcontainers/features/git:1': {},
     });
@@ -232,7 +232,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-24 (one-fetch): a run of the wizard asks the download host for the index once', async () => {
+  it('F-0804 AC-24 (one-fetch-part): a run of the wizard asks the download host for the index once', async () => {
     await withWindow('f88-fetch', {}, async window => {
       const before = indexRequests();
       await startedWith(window, 'bare-lab');
@@ -268,7 +268,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-16 (escape): Escape on Select Features ends the wizard and writes nothing', async () => {
+  it('F-0804 AC-16 (escape-part): Escape on Select Features ends the wizard and writes nothing', async () => {
     await withWindow('f88-escape', {}, async (window, folder) => {
       await startedWith(window, 'bare-lab');
       await screenWith(window, FEATURES);

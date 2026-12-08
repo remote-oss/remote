@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   type BrokenRepository,
@@ -167,6 +168,12 @@ async function mountsOf(container: string): Promise<{
   };
 }
 
+/**
+ * How the clone's own configuration file ends in the path the window agent reports for it: the agent is a UI extension,
+ * so on a Windows client the path has that platform's separators.
+ */
+const CONFIGURATION_END = `${path.sep}${path.join('.devcontainer', 'devcontainer.json')}`;
+
 describe('The recovery container (card containers-160, part A)', function () {
   this.timeout(2_400_000);
   let repository: BrokenRepository;
@@ -284,7 +291,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     deepStrictEqual(
       [
         tabs.map(each => each[0]),
-        tabs.map(each => each[1]?.endsWith('/.devcontainer/devcontainer.json')),
+        tabs.map(each => each[1]?.endsWith(CONFIGURATION_END)),
         tabs.map(each => each[1]?.includes('recovery-volume')),
       ],
       [
@@ -292,6 +299,7 @@ describe('The recovery container (card containers-160, part A)', function () {
         tabs.map(() => true),
         tabs.map(() => false),
       ],
+      `the active editors' paths of the four entry points: ${JSON.stringify(tabs.map(each => each[1]))}`,
     );
   });
 
@@ -417,7 +425,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     await closeWindow(FIRST);
   });
 
-  it('F-0410 AC-16 (concurrency): two windows recovering two volumes at once each get a container that mounts only its own volume', async () => {
+  it('F-0410 AC-16 (concurrency-part): two windows recovering two volumes at once each get a container that mounts only its own volume', async () => {
     await removeClone(repository.url);
     await removeClone(repository.otherUrl);
     // The editor reuses a window already open on the in-memory folder, so each clone runs up to its dialog, which leaves
@@ -452,7 +460,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     await closeWindow(SECOND);
   });
 
-  it('F-0410 AC-16, F-0704 AC-25 (c4403-identity): the recovery window is labelled Recovery Container, opens the configuration in a preview tab and shows the notice with Reopen in Container first', async () => {
+  it('F-0410 AC-16, F-0704 AC-25 (c4403-identity-part): the recovery window is labelled Recovery Container, opens the configuration in a preview tab and shows the notice with Reopen in Container first', async () => {
     await removeClone(repository.url);
     await reachRecovery(repository.url, FIRST);
     const buttons = await shownNotice(FIRST);

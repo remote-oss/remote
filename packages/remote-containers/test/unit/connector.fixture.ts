@@ -416,6 +416,12 @@ function volumeDependenciesOf(
         dispose: () => Promise.resolve(),
       });
     },
+    contextSources: () => ({
+      dockerfile: '/ext/Dockerfile',
+      cliFolder: '/ext/cli',
+      preload: '/ext/preload.js',
+    }),
+    rewriteFor: () => text => text,
     typed: payload => {
       scene.volumeCalls.push(`typed ${payload.slice(0, 8)}`);
       return scene.typedSource;

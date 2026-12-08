@@ -302,6 +302,9 @@ jobs:
           }
           if ($address -notmatch '^tcp://127\.0\.0\.1:\d+$') { "no stand-in address in $addressFile`: '$address' (the stand-in exited: $($standIn.HasExited))"; Get-Content $standInLog, "$standInLog.err" -ErrorAction SilentlyContinue; exit 1 }
           $engine = $env:DOCKER_HOST
+          # the distro's own address, where the harness publishes an engine it starts in the distro: through WSL2's
+          # forwarding of 127.0.0.1, an exec's attached stdin does not arrive (#4613)
+          $env:HARNESS_ENGINE_DISTRO_ADDRESS = ([uri]$engine).Host
           $env:DOCKER_HOST = $address
           "the engine stand-in: $env:DOCKER_HOST, in front of $engine"
           docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'

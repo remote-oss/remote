@@ -66,7 +66,7 @@ describe('the dialogs of an attach that failed (card containers-163, part A)', (
     );
   });
 
-  it('F-0503 AC-46 (c163-requirements-dialog): a container that does not meet the server’s requirements has S346 as its message, Learn More first, and the same first item in the picker', () => {
+  it('F-0503 AC-46 (c163-requirements-dialog-part): a container that does not meet the server’s requirements has S346 as its message, Learn More first, and the same first item in the picker', () => {
     const failed = requirementsNotMet('no libstdc++');
     const dialog = attachDialogOf(failed, translate);
     deepStrictEqual(
