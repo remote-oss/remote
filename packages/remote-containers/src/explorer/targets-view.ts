@@ -75,6 +75,8 @@ export interface TreeItemSpec {
   label: string;
   description: string | undefined;
   tooltip: string | readonly TooltipLine[] | undefined;
+  /** Whether a string tooltip is shown as a markdown text of the same words, so that the row's accessibility label stays its label and description. */
+  tooltipAsText?: true;
   contextValue: string | undefined;
   /** Whether the node starts expanded; a node with nothing under it never does. */
   expanded: boolean;
@@ -157,6 +159,7 @@ export function specOf(node: TargetsNode): TreeItemSpec {
     label: node.label,
     description: node.description,
     tooltip: node.tooltip,
+    tooltipAsText: true,
     contextValue: node.viewItem,
     expanded: node.children.length > 0,
     icon: iconOf(node.icon),

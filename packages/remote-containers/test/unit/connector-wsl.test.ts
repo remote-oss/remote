@@ -405,6 +405,19 @@ describe('the connector’s engine host per command (card containers-203, F-0207
     );
   });
 
+  it('F-0411 AC-10 (#4421), F-0207 BR-17: a trusted container recorded for a folder under a refused distro gives its paths with no local path nothing, since its engine cannot be asked', async () => {
+    const {scene} = wslScene({
+      executeInWSL: true,
+      executeInWSLDistro: 'Arch',
+    });
+    scene.windowRoot = '/workspaces/proj';
+    scene.trustStore = {trustedContainers: {c1c1c1c1c1c1c1c1: PAYLOAD}};
+    deepStrictEqual(
+      await scene.connector.canonicalPathOf(`dev-container+${PAYLOAD}`, '/tmp'),
+      undefined,
+    );
+  });
+
   it('F-0207 BR-17: no default distro and a list that cannot be had are refused with their own reasons', async () => {
     const reasons: boolean[] = [];
     for (const [decide, reason] of [

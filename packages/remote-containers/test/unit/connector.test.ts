@@ -13,6 +13,7 @@ import {
 } from '../../src/authority/payload.ts';
 import {
   FIXTURE_STORAGE,
+  AGENT_KIND,
   IPC_KIND,
   FOLDER,
   containerReadsFail,
@@ -27,6 +28,7 @@ import {
   type Scene,
 } from './connector.fixture.ts';
 import {noEngineProgramOf} from '../../src/connect/connector.ts';
+import type {ContainerCanonical} from '../../src/connect/container-trust.ts';
 import type {CliEvent} from '../../src/cli/cli-lines.ts';
 import type {RelayKind} from '../../src/relays/relay-host.ts';
 import {storePausedRetry} from '../../src/state/paused-retry.ts';
@@ -1227,27 +1229,15 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(scene.prepared[0]?.cacheVolume, true);
   });
 
-  it('F-0411 BR-7: the consistency reaches the container request, the current key over the deprecated one, and unset is cached', async () => {
-    const requests: Array<[unknown, unknown]> = [
-      [undefined, undefined],
-      [undefined, 'delegated'],
-      ['consistent', 'delegated'],
-      ['fast', undefined],
-    ];
+  it('F-0411 BR-7: the effective consistency reaches the container request, and unset is cached', async () => {
     const consistencies: string[] = [];
-    for (const [current, legacy] of requests) {
+    for (const effective of [undefined, 'consistent', 'fast']) {
       const scene = sceneOf();
-      scene.workspaceMountConsistency = current;
-      scene.legacyWorkspaceMountConsistency = legacy;
+      scene.workspaceMountConsistency = effective;
       await connected(scene);
       consistencies.push(String(scene.prepared[0]?.workspaceMountConsistency));
     }
-    deepStrictEqual(consistencies, [
-      'cached',
-      'delegated',
-      'consistent',
-      'fast',
-    ]);
+    deepStrictEqual(consistencies, ['cached', 'consistent', 'fast']);
   });
 
   it('F-0411 AC-37: the worktree setting reaches the container request and both reads of the configuration, for the boolean and for the string', async () => {
@@ -1563,16 +1553,6 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(
       scene.serverRequests.map(request => request.defaultExtensions),
       [['c.d']],
-    );
-  });
-
-  it('F-0505 AC-27: the deprecated setting is used when the new one is unset', async () => {
-    const scene = sceneOf();
-    scene.deprecatedDefaultExtensions = ['x.y'];
-    await connected(scene);
-    deepStrictEqual(
-      scene.serverRequests.map(request => request.defaultExtensions),
-      [['x.y']],
     );
   });
 
@@ -2733,13 +2713,99 @@ describe('the container connector: the canonical path (card containers-22)', () 
     scene: Scene,
     paths: readonly string[],
     authority = AUTHORITY,
-  ): Promise<Array<string | undefined>> {
-    const answers: Array<string | undefined> = [];
+  ): Promise<unknown[]> {
+    const answers: unknown[] = [];
     for (const path of paths) {
       answers.push(await scene.connector.canonicalPathOf(authority, path));
     }
     return answers;
   }
+
+  /** The canonical URI of the extension's own scheme for `path` in the fixture's container. */
+  function trustedUri(path: string): unknown {
+    return {
+      scheme: 'dev-container-trust',
+      authority: READY.containerId,
+      path,
+    };
+  }
+
+  it('F-0411 AC-10 (#4421): a window the user trusted over its local folder records its container, and a path of it with no local path then names the container in the extension’s own scheme, while a mapped path keeps its local path', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/workspaces/proj';
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.trustStore,
+        await pathsOf(scene, [
+          '/tmp',
+          '/workspaces/main',
+          '/workspaces/proj/a',
+        ]),
+      ],
+      [
+        {trustedContainers: {[READY.containerId]: PAYLOAD}},
+        [trustedUri('/tmp'), trustedUri('/workspaces/main'), '/work/proj/a'],
+      ],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a record the store refuses to write leaves the connect connected, with one warning, and the container’s paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/workspaces/proj';
+    scene.trustWriteError = new Error('store gone');
+    const result = await connected(scene);
+    await Promise.resolve();
+    deepStrictEqual(
+      [
+        result.address.port,
+        messages(scene).filter(line =>
+          line.startsWith('the trusted container could not be recorded'),
+        ),
+        await pathsOf(scene, ['/tmp']),
+      ],
+      [
+        41000,
+        ['the trusted container could not be recorded: store gone'],
+        [undefined],
+      ],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a window whose folder has no local path records nothing, and its paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/tmp';
+    await connected(scene);
+    deepStrictEqual(
+      [scene.trustStore, await pathsOf(scene, ['/tmp'])],
+      [{}, [undefined]],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a window that starts untrusted drops its container’s record and keeps the others, and the container’s paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.trustStore = {
+      trustedContainers: {[READY.containerId]: PAYLOAD, other: 'elsewhere'},
+    };
+    scene.trusted = false;
+    scene.trustAnswer = false;
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [scene.trustStore, await pathsOf(scene, ['/tmp'])],
+      [{trustedContainers: {other: 'elsewhere'}}, [undefined]],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a recorded container the engine no longer has, or an engine that doesn’t answer, gives nothing', async () => {
+    const answers: unknown[] = [];
+    for (const answer of ['missing', 'unreachable'] as const) {
+      const scene = sceneOf();
+      scene.trustStore = {trustedContainers: {[READY.containerId]: PAYLOAD}};
+      scene.inspect = {answer};
+      answers.push(...(await pathsOf(scene, ['/tmp'])));
+    }
+    deepStrictEqual(answers, [undefined, undefined]);
+  });
 
   it('F-0106 6.11: the workspace folder and a file under it map to the local folder; a sibling and a path outside don’t', async () => {
     const scene = sceneOf();
@@ -2753,6 +2819,85 @@ describe('the container connector: the canonical path (card containers-22)', () 
       ]),
       ['/work/proj', '/work/proj/src/a.ts', undefined, undefined],
     );
+  });
+
+  it('F-0411 BR-12: with the common dir mounted, the .git of the main worktree and what is under it have their host paths, and nothing else of the folder that holds both does, not even the main worktree’s folder', async () => {
+    const scene = sceneOf();
+    scene.mountGitWorktreeCommonDir = true;
+    scene.hostFiles.set(
+      path.join('/work/proj', '.git'),
+      'gitdir: /work/main/.git/worktrees/proj\n',
+    );
+    const mainGit = path.join(path.resolve('/work/main'), '.git');
+    await connected(scene);
+    deepStrictEqual(
+      await pathsOf(scene, [
+        '/workspaces/main',
+        '/workspaces/main/.git',
+        '/workspaces/main/.git/worktrees/proj/HEAD',
+        '/workspaces/main/',
+        '/workspaces/main/src/a.ts',
+        '/workspaces/proj/src/a.ts',
+        '/workspaces/main-other',
+        '/etc/hosts',
+      ]),
+      [
+        undefined,
+        mainGit,
+        `${mainGit}/worktrees/proj/HEAD`,
+        undefined,
+        undefined,
+        '/work/proj/src/a.ts',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
+  it('F-0411 BR-12: a main worktree in another branch of the tree is placed through the nearest folder that holds both', async () => {
+    const scene = sceneOf();
+    scene.mountGitWorktreeCommonDir = true;
+    scene.outcome = {...READY, remoteWorkspaceFolder: '/workspaces/work/proj'};
+    scene.hostFiles.set(
+      path.join('/work/proj', '.git'),
+      'gitdir: ../../other/main/.git/worktrees/proj\n',
+    );
+    await connected(scene);
+    deepStrictEqual(
+      await pathsOf(scene, [
+        '/workspaces/other/main',
+        '/workspaces/other/main/.git',
+        '/workspaces/work/proj/a.ts',
+      ]),
+      [
+        undefined,
+        path.join(path.resolve('/other/main'), '.git'),
+        '/work/proj/a.ts',
+      ],
+    );
+  });
+
+  it('F-0411 BR-12: without the setting, or for a folder whose .git is no worktree’s or cannot be read, the main worktree has no canonical path', async () => {
+    const answers: Array<string | ContainerCanonical | undefined> = [];
+    for (const [setting, text] of [
+      [false, 'gitdir: /work/main/.git/worktrees/proj\n'],
+      [true, 'not a git file'],
+      [true, undefined],
+    ] as const) {
+      const scene = sceneOf();
+      scene.mountGitWorktreeCommonDir = setting;
+      if (text !== undefined) {
+        scene.hostFiles.set(path.join('/work/proj', '.git'), text);
+      }
+      await connected(scene);
+      answers.push(
+        await scene.connector.canonicalPathOf(
+          AUTHORITY,
+          '/workspaces/main/.git',
+        ),
+      );
+    }
+    deepStrictEqual(answers, [undefined, undefined, undefined]);
   });
 
   it('F-0106 6.11, F-0411 AC-4: a workspace folder written with a trailing slash maps the folder, written with or without it, and a file under it', async () => {
@@ -3158,10 +3303,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
       forwardPorts: [3000, 'side:4000'],
       portsAttributes: {'3000': {label: 'web'}},
       otherPortsAttributes: {onAutoForward: 'silent'},
-      attributeSettings: {
-        'remote.portsAttributes': {'3000': {label: 'web'}},
-        'remote.otherPortsAttributes': {onAutoForward: 'silent'},
-      },
     });
   });
 
@@ -3187,7 +3328,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
           forwardPorts: undefined,
           portsAttributes: undefined,
           otherPortsAttributes: undefined,
-          attributeSettings: {},
         },
       ],
     );
@@ -3396,7 +3536,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
     const scene = sceneOf();
     const echo: RelayKind = {
       kind: 'echo',
-      variable: 'ECHO_SOCK',
+      variables: path => ({ECHO_SOCK: path}),
       connect: () => Promise.reject(new Error('unused')),
     };
     scene.relayKinds = [echo];
@@ -3411,7 +3551,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
         request?.dataFolder,
       ],
       [
-        [echo, IPC_KIND],
+        [AGENT_KIND, echo, IPC_KIND],
         'c1c1c1c1c1c1c1c1',
         'node',
         '/home/node/.server/bin/abc/node',
@@ -3448,7 +3588,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
       scenes.map(scene =>
         scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
       ),
-      [['ipc'], [], []],
+      [['ssh-agent', 'ipc'], ['ssh-agent'], ['ssh-agent']],
     );
   });
 
@@ -3725,6 +3865,91 @@ describe('the container connector: the extensions cache after the start (#1810)'
     ]);
   });
 
+  /** A scene whose relay host started with the agent relay's socket, and whose machine has an agent at `hostAgentPath`. */
+  function withAgentRelay(hostAgentPath: string | undefined): Scene {
+    const scene = sceneOf();
+    scene.hostAgentPath = hostAgentPath;
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {
+          SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        dispose: () => undefined,
+      },
+    };
+    return scene;
+  }
+
+  it('F-1003 AC-1, AC-20, 5.0 steps 3 and 5: with a host agent the relay path is SSH_AUTH_SOCK and the first of REMOTE_CONTAINERS_SOCKETS, in the lifecycle runs and the extension host, and the log says what it forwards to', async () => {
+    const scene = withAgentRelay('/run/user/1000/agent.sock');
+    const result = await connected(scene);
+    const variables =
+      '{"REMOTE_CONTAINERS_SOCKETS":"[\\"/tmp/remote-oss-abc123/ssh-agent.sock\\"]","SSH_AUTH_SOCK":"/tmp/remote-oss-abc123/ssh-agent.sock"}';
+    deepStrictEqual(
+      [
+        result.extensionHostEnv,
+        scene.lifecycleRuns.filter(entry => entry.startsWith('blocking')),
+        scene.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('ssh-agent:')),
+      ],
+      [
+        {
+          ALPHA: 'probe',
+          BRAVO: 'probe',
+          SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        [`blocking ${variables}`],
+        [
+          'ssh-agent: SSH_AUTH_SOCK in container (/tmp/remote-oss-abc123/ssh-agent.sock) forwarded to local host (/run/user/1000/agent.sock).',
+        ],
+      ],
+    );
+  });
+
+  it('F-1003 AC-4, AC-8, 6.1 step 3: with no host agent SSH_AUTH_SOCK is not given, the socket is still listed first in REMOTE_CONTAINERS_SOCKETS, and nothing says it forwards', async () => {
+    const scene = withAgentRelay(undefined);
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        result.extensionHostEnv,
+        scene.sink.lines.filter(line => line.message.startsWith('ssh-agent:')),
+      ],
+      [
+        {
+          ALPHA: 'probe',
+          BRAVO: 'probe',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        [],
+      ],
+    );
+  });
+
+  it('F-1003 AC-15, AC-16, 5.0 step 4: a machine with a known_hosts file has it copied once, whatever the agent, and one with none runs no copy', async () => {
+    const withFile = sceneOf();
+    withFile.hostKnownHosts = Buffer.from('host key\n');
+    const without = sceneOf();
+    await connected(withFile);
+    await connected(without);
+    deepStrictEqual(
+      [
+        withFile.knownHostsScripts.length,
+        withFile.knownHostsScripts[0]?.includes(
+          Buffer.from('host key\n').toString('base64'),
+        ),
+        without.knownHostsScripts.length,
+      ],
+      [1, true, 0],
+    );
+  });
+
   /** The info lines of a connect, which say the Git credential helper is not enabled. */
   function notEnabledLines(scene: Scene): string[] {
     return scene.sink.lines
@@ -3821,6 +4046,122 @@ describe('the container connector: the extensions cache after the start (#1810)'
     deepStrictEqual(
       [failing.relayHostsEnded, whileHeld, held.relayHostsEnded],
       [1, 0, 1],
+    );
+  });
+});
+
+describe('the connector and display forwarding (card containers-184)', () => {
+  /** The configuration of a window whose `devcontainer.json` holds `own`. */
+  function configurationWith(
+    own: Record<string, unknown>,
+  ): Scene['configuration'] {
+    return {
+      kind: 'configuration',
+      configuration: {name: 'Proj', ...own},
+      workspaceFolder: '/workspaces/proj',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+  }
+
+  it('F-1008 AC-7, AC-28: the relay kinds are asked for with the containerEnv of the window’s configuration', async () => {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({
+      containerEnv: {DISPLAY: ':5', OTHER: 'x'},
+    });
+    await connected(scene);
+    deepStrictEqual(scene.relayKindsAsked, [{DISPLAY: ':5', OTHER: 'x'}]);
+  });
+
+  it('F-1008 AC-1: a configuration that sets no containerEnv asks for the kinds with none', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    deepStrictEqual(scene.relayKindsAsked, [{}]);
+  });
+
+  it('F-1008 AC-2, AC-14: a container the connect creates gets the display mounts, asked for with whether the engine is the machine’s own', async () => {
+    const own = sceneOf();
+    own.displayMounts = [
+      'type=bind,source=/run/w,target=/tmp/vscode-wayland-a.sock',
+    ];
+    await connected(own);
+    const remote = sceneOf();
+    await remote.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, host: 'tcp://10.0.0.5:2375'})),
+    );
+    deepStrictEqual(
+      [
+        own.prepared.map(request => request.extraMounts),
+        own.displayMountsAsked,
+        remote.displayMountsAsked,
+      ],
+      [[own.displayMounts], [true], [false]],
+    );
+  });
+
+  it('F-1008 AC-2, AC-18: a container that carries the Wayland mount gets the wiring: the lifecycle commands and the extension host see WAYLAND_DISPLAY and XDG_RUNTIME_DIR', async () => {
+    const scene = sceneOf();
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.lifecycleRuns.find(entry => entry.startsWith('blocking ')),
+        result.extensionHostEnv.WAYLAND_DISPLAY,
+        result.extensionHostEnv.XDG_RUNTIME_DIR,
+        scene.waylandScripts.length,
+      ],
+      [
+        'blocking {"WAYLAND_DISPLAY":"vscode-wayland-ab.sock","XDG_RUNTIME_DIR":"/tmp/user/1000"}',
+        'vscode-wayland-ab.sock',
+        '/tmp/user/1000',
+        1,
+      ],
+    );
+  });
+
+  it('F-1008 AC-8: a configuration that names its own WAYLAND_DISPLAY gets no wiring, though the container carries the mount', async () => {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({
+      containerEnv: {WAYLAND_DISPLAY: 'mine'},
+    });
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+        'XDG_RUNTIME_DIR' in result.extensionHostEnv,
+      ],
+      [0, false, false],
+    );
+  });
+
+  it('F-1008 AC-20, AC-4: a container without the Wayland mount gets no wiring', async () => {
+    const scene = sceneOf();
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+      ],
+      [0, false],
+    );
+  });
+
+  it('F-1008 AC-33: a wiring script that fails leaves the session with no Wayland variables, and the connect goes on', async () => {
+    const scene = sceneOf();
+    scene.waylandStatus = 5;
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+      ],
+      [1, false],
     );
   });
 });

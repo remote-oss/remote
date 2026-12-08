@@ -214,7 +214,7 @@ describe('the clean-up of old server installs in the legacy mode (card #2651, F-
     ]);
   });
 
-  it('F-2413 AC-30 (c2651-clean-current-oldest): with a running server and the current install the least recently modified of six, a reload deletes nothing and the window connects', async () => {
+  it('F-2413 AC-30 (c2651-clean-current-oldest): with a running server and the current install the least recently modified of six, a reload keeps the current install, deletes the least recently modified old one, leaves five and the window connects', async () => {
     await freshCurrent();
     await openConnected('cu-oldest', 180_000);
     for (let index = 1; index <= 5; index += 1) {
@@ -229,7 +229,6 @@ describe('the clean-up of old server installs in the legacy mode (card #2651, F-
     await reloadWindow('cu-oldest');
     await connectedWithin('cu-oldest', 180_000);
     deepStrictEqual(await installsIn(DATA_FOLDER), [
-      '01',
       '02',
       '03',
       '04',
