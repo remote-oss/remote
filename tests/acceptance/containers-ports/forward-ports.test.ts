@@ -27,12 +27,15 @@ import {
   folderOf,
   freePort,
   localPortOf,
+  NO_PROMPTS,
   occupy,
   portsOf,
   portsWindows,
+  promptsSince,
   reloaded,
   rowsWhen,
   showPorts,
+  watchPrompts,
 } from './ports-support.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
@@ -396,23 +399,40 @@ describe('the declared forwardPorts (card containers-72)', function () {
       // The host binds every port here, so the condition cannot be made.
       this.skip();
     }
-    const window = await connectedWith('c73b-ac9', {
-      forwardPorts: [81],
-      portsAttributes: {'81': {elevateIfNeeded: true}},
-      otherPortsAttributes: {elevateIfNeeded: true},
-    });
+    let mark = 0;
+    const window = await connectedWith(
+      'c73b-ac9',
+      {
+        forwardPorts: [81],
+        portsAttributes: {'81': {elevateIfNeeded: true}},
+        otherPortsAttributes: {elevateIfNeeded: true},
+      },
+      async opened => {
+        mark = await watchPrompts(opened);
+      },
+    );
     await showPorts(window);
     await rowsWhen(window, shown => shown.length > 0);
+    // The manual forward answers its box with keys that would close a dialog the declared batch left open.
+    const declaredBatch = await promptsSince(window, mark);
     await forwardByHand(window, 82);
     await rowsWhen(window, shown => shown.length > 1);
     deepStrictEqual(
       [
+        declaredBatch,
         (await localPortOf(window, 81)) >= unprivileged,
         (await localPortOf(window, 82)) >= unprivileged,
-        await dialogOf(window),
+        await promptsSince(window, mark),
         (await portsRows(window)).map(shown => shown.origin).sort(),
       ],
-      [true, true, undefined, ['Dev Containers', 'User Forwarded']],
+      [
+        NO_PROMPTS,
+        true,
+        true,
+        // The one quick input is the Forward a Port box that the manual forward itself opens.
+        {...NO_PROMPTS, quickInputs: ['']},
+        ['Dev Containers', 'User Forwarded'],
+      ],
     );
   });
 
