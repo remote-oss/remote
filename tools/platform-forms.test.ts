@@ -20,7 +20,9 @@ import {
   checksMillisecondsOf,
   recentPlaceholder,
   shownLabel,
+  engineFakesSkipped,
   extensionlessScriptSpawns,
+  skipUntilEngineFakes,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
 
@@ -417,6 +419,38 @@ describe('userIdSyncs (#2828)', () => {
         cliReadsImageWithoutPull('win32'),
       ],
       [true, false, false],
+    );
+  });
+
+  it('#4507: a row that fakes how the engine answers with a program at dockerPath skips on Windows alone, until card #3421', () => {
+    const skipped: string[] = [];
+    const context = {
+      skip: (): never => {
+        skipped.push('skipped');
+        throw new Error('skip');
+      },
+    };
+    const outcomes = ['linux', 'darwin', 'win32'].map(platform => {
+      try {
+        skipUntilEngineFakes(context, platform);
+        return 'ran';
+      } catch {
+        return 'skipped';
+      }
+    });
+    deepStrictEqual(
+      {
+        outcomes,
+        calls: skipped,
+        predicate: ['linux', 'darwin', 'win32'].map(platform =>
+          engineFakesSkipped(platform),
+        ),
+      },
+      {
+        outcomes: ['ran', 'ran', 'skipped'],
+        calls: ['skipped'],
+        predicate: [false, false, true],
+      },
     );
   });
 });

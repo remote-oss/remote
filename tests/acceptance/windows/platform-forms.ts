@@ -352,6 +352,30 @@ export function extensionlessScriptSpawns(
   return platform !== 'win32';
 }
 
+/** Whether the rows that fake how the engine answers with a program at `dockerPath` skip on `platform`. */
+export function engineFakesSkipped(
+  platform: string = process.platform,
+): boolean {
+  return platform === 'win32';
+}
+
+/**
+ * Skips the row on Windows, naming card #3421: the row fakes how the engine answers with a program at
+ * `dev.containers.dockerPath`, which the engine address of `tools/engine-stand-in.ts` takes over on every client
+ * (reading-2828-engine-fakes). `context` is the row's or the hook's `this`.
+ */
+export function skipUntilEngineFakes(
+  context: {skip(): never},
+  platform: string = process.platform,
+): void {
+  if (engineFakesSkipped(platform)) {
+    console.log(
+      'skipped on Windows until card #3421 gives the row an engine address in place of a program at dockerPath; the Linux and macOS runs cover the row',
+    );
+    context.skip();
+  }
+}
+
 /**
  * Whether the dev container CLI reads an image's details from the registry without pulling it: it looks for the
  * manifest of the host's own platform, which a Linux image's index holds only on a Linux host. On a darwin or

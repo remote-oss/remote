@@ -21,6 +21,9 @@ import {
   startInWindow,
   runLabelArguments,
   connectedToContainer,
+  readUserSettings,
+  restoreUserSettings,
+  userSettings,
   variable,
   waitFor,
   windowState,
@@ -48,7 +51,7 @@ import {
   recoveryButtons,
 } from '../windows/dialog-reading.ts';
 import {paletteItems} from '../windows/palette.ts';
-import {noDaemonDocker} from './resolve-support.ts';
+import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
 import {
   activations,
   openFolderWindow,
@@ -426,19 +429,20 @@ function dialogText(dialog: ShownDialog): [string, string, string[]] {
 }
 
 /**
- * In a local window on `folder`, whose container `containerId` exists, runs Rebuild and Reopen in Container with
- * `dev.containers.dockerPath` set to `dockerPath`, answers its dialog with Cancel, and gives the dialog, the window's
+ * In a local window on `folder`, whose container `containerId` exists, runs Rebuild and Reopen in Container with the
+ * setting `setting.id` set to `setting.value`, answers its dialog with Cancel, and gives the dialog, the window's
  * remote name and the folder's containers after it.
  */
 async function rebuildCancelled(
   folder: string,
-  dockerPath: string,
+  setting: {id: string; value: string},
 ): Promise<{
   dialog: [string, string, string[]];
   remoteName: string | null;
   containers: string[];
 }> {
-  await setUserSetting('dev.containers.dockerPath', dockerPath);
+  const saved = readUserSettings();
+  await engineSettingsAre(saved, {[setting.id]: setting.value});
   try {
     const name = await openFolderWindow(folder);
     // The command waits on its dialog, so it's answered before the command is awaited.
@@ -457,7 +461,8 @@ async function rebuildCancelled(
     await closeWindow(name);
     return outcome;
   } finally {
-    await setUserSetting('dev.containers.dockerPath', undefined);
+    restoreUserSettings(saved);
+    await userSettings({});
   }
 }
 
@@ -878,15 +883,21 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     try {
       const kept = await containerLeftBy(folder);
       const missing = '/nonexistent/docker';
-      deepStrictEqual(await rebuildCancelled(folder, missing), {
-        dialog: [
-          'Docker version 17.12.0 or later required.',
-          `Command not found: '${missing}'. Check the license for details.`,
-          ['License', 'Cancel', 'Install'],
-        ],
-        remoteName: null,
-        containers: [kept],
-      });
+      deepStrictEqual(
+        await rebuildCancelled(folder, {
+          id: 'dev.containers.dockerPath',
+          value: missing,
+        }),
+        {
+          dialog: [
+            'Docker version 17.12.0 or later required.',
+            `Command not found: '${missing}'. Check the license for details.`,
+            ['License', 'Cancel', 'Install'],
+          ],
+          remoteName: null,
+          containers: [kept],
+        },
+      );
     } finally {
       await removeContainers(folder);
     }
@@ -896,16 +907,18 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
     const folder = devContainerFolder('rebuild-daemon');
     try {
       const kept = await containerLeftBy(folder);
-      const wrapper = noDaemonDocker();
-      deepStrictEqual(await rebuildCancelled(folder, wrapper), {
-        dialog: [
-          'Docker returned an error.',
-          'Make sure the Docker daemon is running.',
-          ['Cancel', 'Show Log'],
-        ],
-        remoteName: null,
-        containers: [kept],
-      });
+      deepStrictEqual(
+        await rebuildCancelled(folder, {id: 'docker.host', value: DEAD}),
+        {
+          dialog: [
+            'Docker returned an error.',
+            'Make sure the Docker daemon is running.',
+            ['Cancel', 'Show Log'],
+          ],
+          remoteName: null,
+          containers: [kept],
+        },
+      );
     } finally {
       await removeContainers(folder);
     }

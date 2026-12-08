@@ -24,6 +24,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {dockerWrapper, rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
+import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -119,7 +120,8 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
     await closeWindow(name);
   });
 
-  it('F-0901 AC-1 (gate-row-15-part): with no container and a folder open, the view shows the welcome text, and its reopen link starts Reopen in Container', async () => {
+  it('F-0901 AC-1 (gate-row-15-part): with no container and a folder open, the view shows the welcome text, and its reopen link starts Reopen in Container', async function () {
+    skipUntilEngineFakes(this);
     const folder = devContainerFolder('view-empty', {name: 'View Empty'});
     await setUserSetting('dev.containers.dockerPath', noContainersDocker());
     try {
@@ -150,7 +152,8 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
     }
   });
 
-  it('F-0901 AC-2 (gate-row-15b): with no container and no folder open, the view shows the welcome text without the reopen clause and the sample link, and no title action', async () => {
+  it('F-0901 AC-2 (gate-row-15b): with no container and no folder open, the view shows the welcome text without the reopen clause and the sample link, and no title action', async function () {
+    skipUntilEngineFakes(this);
     await setUserSetting('dev.containers.dockerPath', noContainersDocker());
     try {
       await inWindow('local', 'workbench.view.remote');

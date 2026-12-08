@@ -46,7 +46,11 @@ import {
   viewed,
   VIEW,
 } from '../windows/dev-containers-view.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  coreButtons,
+  engineFakesSkipped,
+  skipUntilEngineFakes,
+} from '../windows/platform-forms.ts';
 import {readStateDatabase} from '../windows/state-database.ts';
 
 const LOCAL = 'local';
@@ -281,13 +285,17 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
   this.timeout(600_000);
   const volumes: string[] = [];
 
-  before(async () => {
+  before(async function () {
+    skipUntilEngineFakes(this);
     await rememberPage(LOCAL);
     mkdirSync(path.join(variable('HARNESS_RUN_FOLDER')), {recursive: true});
     await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
   });
 
   after(async () => {
+    if (engineFakesSkipped()) {
+      return;
+    }
     await setUserSetting('dev.containers.dockerPath', undefined);
     await removeMade(volumes);
   });

@@ -40,6 +40,7 @@ import {
   coreButtons,
   engineSuffix,
   recordedFolderOf,
+  skipUntilEngineFakes,
 } from '../windows/platform-forms.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
@@ -327,7 +328,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async () => {
+  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async function () {
+    skipUntilEngineFakes(this);
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker');
     writeFileSync(
       wrapper,
@@ -367,7 +369,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
+  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async function () {
+    skipUntilEngineFakes(this);
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker-8');
     writeFileSync(
       wrapper,
