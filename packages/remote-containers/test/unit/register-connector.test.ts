@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   type ConnectPhase,
   type Connected,
+  type DecodedTarget,
   encodeAuthority,
   type Failed,
   type ProgressRequest,
@@ -85,6 +86,8 @@ async function registered(
   const suffixesAtConnect: string[][] = [];
   const disposed: string[] = [];
   const recentAdded: string[] = [];
+  /** What the recovery window was asked to do, in order. */
+  const recoveryCalls: string[] = [];
   const commands = new Map<string, () => unknown>();
   const recording = recordingResolverEditor(events);
   const listeners: Array<(phase: ConnectPhase) => void> = [];
@@ -194,6 +197,22 @@ async function registered(
           return Promise.resolve();
         },
       },
+      recovery: {
+        global: {get: () => undefined, update: () => Promise.resolve()},
+        show: (message, buttons) => {
+          recoveryCalls.push(`show ${message} | ${buttons.join(' | ')}`);
+          return Promise.resolve(undefined);
+        },
+        reopen: () => Promise.resolve(),
+        exists: address => {
+          recoveryCalls.push(`exists ${address}`);
+          return Promise.resolve(false);
+        },
+        wait: () => Promise.resolve(),
+        openPreview: () => Promise.resolve(),
+        translate: template => template,
+        logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+      },
       presenter: inertRecoveryPorts({
         storePausedRetry: containerId => {
           stored.push(containerId);
@@ -267,6 +286,7 @@ async function registered(
     memento,
     stored,
     recentAdded,
+    recoveryCalls,
     identify: (next: typeof identity) => {
       identity = next;
     },
@@ -309,6 +329,16 @@ async function settledResolve(
 function suffixesOf(seen: Awaited<ReturnType<typeof registered>>): string[] {
   return seen.formatters.map(formatter => formatter.formatting.workspaceSuffix);
 }
+
+/** The profile's record of a folder it connected as `Proj`. */
+const KNOWN_PROJ = {
+  'remote-oss.remote-containers.connectedNames': {
+    '/w#/w/.devcontainer/devcontainer.json': {
+      name: 'Proj',
+      context: undefined,
+    },
+  },
+};
 
 describe('the registration of the container connector (card containers-08)', () => {
   it('F-0601 AC-1 (c163-dev-container-decodes): the dev-container authority decodes only its own payloads: one that reads as an attached container is malformed, and the connector is never reached', async () => {
@@ -545,6 +575,123 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
+  it('F-0705 AC-30 (card #4638): an exploring window whose connect failed and whose dialog is left by More Actions... drops its Inspect Volume label, and nothing is registered in its place', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [suffixesOf(seen), seen.disposed],
+      [['Inspect Volume'], ['label']],
+    );
+  });
+
+  it('F-0705 AC-7, AC-30 (card #4638): a Retry of such a window registers Inspect Volume again', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(true));
+    deepStrictEqual(
+      [suffixesOf(seen), seen.disposed],
+      [
+        ['Inspect Volume', 'Inspect Volume'],
+        ['label', 'label'],
+      ],
+    );
+  });
+
+  /** The authority of the recovery window of the volume `data`, or of an exploring one. */
+  function recoveryAuthorityOf(recovery: boolean): string {
+    const payload = volumePayloadOf({
+      kind: 'volume',
+      repositoryPath: 'https://github.com/o/r',
+      volumeName: 'data',
+      folder: 'r',
+      inspectVolume: true,
+      ...(recovery ? {recovery: true as const} : {}),
+    });
+    return encodeAuthority({
+      family: 'dev-container',
+      target: {payload},
+      rawHostString: payload,
+    });
+  }
+
+  it('F-0410 AC-16 (c4403-part): a recovery window is labelled Recovery Container when its resolve begins and again when it connects, and an exploring window keeps Inspect Volume', async () => {
+    const recovery = await registered({
+      identity: {name: 'Proj', context: undefined},
+    });
+    await settledResolve(recovery, 1, recoveryAuthorityOf(true));
+    const exploring = await registered({
+      identity: {name: 'Proj', context: undefined},
+    });
+    await settledResolve(exploring, 1, recoveryAuthorityOf(false));
+    deepStrictEqual(
+      [
+        recovery.suffixesAtConnect,
+        suffixesOf(recovery),
+        exploring.suffixesAtConnect,
+        suffixesOf(exploring),
+      ],
+      [
+        [['Recovery Container']],
+        ['Recovery Container', 'Recovery Container'],
+        [['Inspect Volume']],
+        ['Inspect Volume', 'Dev Container: Proj'],
+      ],
+    );
+  });
+
+  /** What a window that connected as an exploring window shows after a second resolve, of an exploring authority or not, fails. */
+  async function afterConnectedThenFailed(
+    secondExplores: boolean,
+  ): Promise<[string[], string[]]> {
+    const seen = await registered({
+      answers: [CONNECTED, containerSetupFailed()],
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(true));
+    await settledResolve(seen, 2, volumeAuthorityOf(secondExplores));
+    return [suffixesOf(seen), seen.disposed];
+  }
+
+  it('F-0705 AC-30 (card #4638): a label that a connected resolve put in place of the explored one stays when a later settle fails', async () => {
+    deepStrictEqual(await afterConnectedThenFailed(false), [
+      ['Inspect Volume', 'Dev Container'],
+      ['label'],
+    ]);
+  });
+
+  it('F-0705 AC-38 (card #4638): an exploring window that connected keeps Inspect Volume when core’s reconnect resolves it again and the resolve fails', async () => {
+    deepStrictEqual(await afterConnectedThenFailed(true), [
+      ['Inspect Volume', 'Dev Container', 'Inspect Volume'],
+      ['label', 'label'],
+    ]);
+  });
+
+  it('F-0705 AC-30 (card #4638): a volume window that does not explore registers no label either, and disposes none, so the manifest formatter titles it', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: {button: 'More Actions...'},
+    });
+    await settledResolve(seen, 1, volumeAuthorityOf(false));
+    deepStrictEqual([suffixesOf(seen), seen.disposed], [[], []]);
+  });
+
+  it('F-0410 AC-16 (c4403-part): a recovery window that connects opens its configuration and shows the notice; any other window does neither', async () => {
+    const recovery = await registered();
+    await settledResolve(recovery, 1, recoveryAuthorityOf(true));
+    const folder = await registered();
+    await settledResolve(folder, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(
+      [recovery.recoveryCalls.length > 0, folder.recoveryCalls],
+      [true, []],
+    );
+  });
+
   it('F-0504 AC-3: a connection with no name gets the plain suffix', async () => {
     const seen = await registered();
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
@@ -632,6 +779,40 @@ describe('the registration of the container connector (card containers-08)', () 
     ]);
   });
 
+  it('F-0202 AC-27: a failed connect of a folder reached through an SSH host shows Edit in SSH in Edit Locally’s place, and one reached through another outer hop does not', async () => {
+    function nested(outer: DecodedTarget): string {
+      return encodeAuthority({
+        family: 'dev-container',
+        target: {payload: FOLDER_PAYLOAD, outer},
+        rawHostString: FOLDER_PAYLOAD,
+      });
+    }
+    const shown: string[][] = [];
+    for (const outer of [
+      {
+        family: 'ssh-remote',
+        target: {kind: 'plain', text: 'devbox'},
+        rawHostString: 'devbox',
+      },
+      {
+        family: 'wsl',
+        target: {distro: 'Ubuntu'},
+        rawHostString: 'Ubuntu',
+      },
+    ] as const satisfies readonly DecodedTarget[]) {
+      const seen = await registered({failure: containerSetupFailed()});
+      await seen.recording
+        .registered()
+        ?.resolve(nested(outer), {resolveAttempt: 1})
+        .catch(() => undefined);
+      shown.push(...seen.shown);
+    }
+    deepStrictEqual(shown, [
+      ['Retry', 'Edit devcontainer.json in SSH', 'More Actions...'],
+      ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
+    ]);
+  });
+
   it('F-0410: a failed connect of an authority that names no folder shows the dialog without Edit', async () => {
     const seen = await registered({failure: containerSetupFailed()});
     await seen.recording
@@ -641,31 +822,44 @@ describe('the registration of the container connector (card containers-08)', () 
     deepStrictEqual(seen.shown, [['Retry', 'More Actions...']]);
   });
 
-  it('F-0410 5.0 step 4: a window whose dialog is left by More Actions... registers the unnamed label, so it is titled Dev Container', async () => {
+  it('F-0410 5.0 step 4, F-0409 BR-9 (card #4397): a window whose dialog is left by More Actions... with no name known registers no label, so the manifest’s formatter titles it Dev Container and the editor keeps none for the next window', async () => {
     const seen = await registered({
       failure: containerSetupFailed(),
       dialog: {button: 'More Actions...'},
     });
     await settledResolve(seen, 1);
-    deepStrictEqual(
-      [
-        seen.formatters.map(formatter => formatter.authority),
-        suffixesOf(seen),
-        seen.disposed,
-      ],
-      [['dev-container+7b7d'], ['Dev Container'], []],
-    );
+    deepStrictEqual([seen.formatters, seen.disposed], [[], []]);
+  });
+
+  it('F-0409 BR-9, F-0501 BR-2a (card #4397): a nameless failed attempt that carries a Docker context registers the plain suffix with the context', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: 'escape',
+      attemptIdentity: {name: undefined, context: 'remote'},
+    });
+    await settledResolve(seen, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(suffixesOf(seen), ['Dev Container @ remote']);
+  });
+
+  it('F-0409 BR-9 (card #4397): a known folder whose known identity has an empty name and no context registers no label', async () => {
+    const seen = await registered({
+      failure: containerSetupFailed(),
+      dialog: 'escape',
+      known: {
+        'remote-oss.remote-containers.connectedNames': {
+          '/w#/w/.devcontainer/devcontainer.json': {
+            name: '',
+            context: undefined,
+          },
+        },
+      },
+    });
+    await settledResolve(seen, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(seen.formatters, []);
   });
 
   it('F-0409 BR-9: a folder this profile connected before keeps its name when the connect fails, and one it never connected is bare', async () => {
-    const known = {
-      'remote-oss.remote-containers.connectedNames': {
-        '/w#/w/.devcontainer/devcontainer.json': {
-          name: 'Proj',
-          context: undefined,
-        },
-      },
-    };
+    const known = KNOWN_PROJ;
     const knownFolder = await registered({
       failure: containerSetupFailed(),
       dialog: 'escape',
@@ -679,19 +873,12 @@ describe('the registration of the container connector (card containers-08)', () 
     await settledResolve(otherFolder, 1, FOLDER_AUTHORITY);
     deepStrictEqual(
       [suffixesOf(knownFolder), suffixesOf(otherFolder)],
-      [['Dev Container: Proj'], ['Dev Container']],
+      [['Dev Container: Proj'], []],
     );
   });
 
   it('F-0503 AC-15: the name the failed attempt read names the disconnected label, and a read that gives none falls back to the known name', async () => {
-    const known = {
-      'remote-oss.remote-containers.connectedNames': {
-        '/w#/w/.devcontainer/devcontainer.json': {
-          name: 'Proj',
-          context: undefined,
-        },
-      },
-    };
+    const known = KNOWN_PROJ;
     async function settled(options?: Parameters<typeof registered>[0]) {
       const seen = await registered({
         failure: containerSetupFailed(),
@@ -774,22 +961,27 @@ describe('the registration of the container connector (card containers-08)', () 
     const seen = await registered({
       failure: containerSetupFailed(),
       dialog: 'escape',
+      known: KNOWN_PROJ,
     });
-    await settledResolve(seen, 1);
-    deepStrictEqual(suffixesOf(seen), ['Dev Container']);
+    await settledResolve(seen, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(suffixesOf(seen), ['Dev Container: Proj']);
   });
 
   it('F-0410 5.0 steps 2 and 4, AC-1: while the dialog is open there is no label, and it comes when the user leaves the dialog', async () => {
     const seen = await registered({
       failure: containerSetupFailed(),
       dialog: 'open',
+      known: KNOWN_PROJ,
     });
-    const running = settledResolve(seen, 1);
+    const running = settledResolve(seen, 1, FOLDER_AUTHORITY);
     await new Promise(resolve => setImmediate(resolve));
     const whileOpen = suffixesOf(seen);
     seen.closeDialog('More Actions...');
     await running;
-    deepStrictEqual([whileOpen, suffixesOf(seen)], [[], ['Dev Container']]);
+    deepStrictEqual(
+      [whileOpen, suffixesOf(seen)],
+      [[], ['Dev Container: Proj']],
+    );
   });
 
   it('F-0410 5.0 step 4: Retry reloads the window, so no label is registered', async () => {
@@ -827,24 +1019,26 @@ describe('the registration of the container connector (card containers-08)', () 
     const seen = await registered({
       failure: {...containerSetupFailed(), silent: true},
       dialog: 'open',
+      known: KNOWN_PROJ,
     });
-    await settledResolve(seen, 1);
-    deepStrictEqual(suffixesOf(seen), ['Dev Container']);
+    await settledResolve(seen, 1, FOLDER_AUTHORITY);
+    deepStrictEqual(suffixesOf(seen), ['Dev Container: Proj']);
   });
 
   it('F-0410 5.0 step 4: a later failure leaves the label that is there, and a later connect replaces it with the named one', async () => {
     const seen = await registered({
       answers: [containerSetupFailed(), containerSetupFailed(), CONNECTED],
       dialog: {button: 'More Actions...'},
+      known: KNOWN_PROJ,
     });
-    await settledResolve(seen, 1);
-    await settledResolve(seen, 2);
+    await settledResolve(seen, 1, FOLDER_AUTHORITY);
+    await settledResolve(seen, 2, FOLDER_AUTHORITY);
     const afterFailures = seen.formatters.length;
-    seen.identify({name: 'Proj', context: undefined});
-    await settledResolve(seen, 3);
+    seen.identify({name: 'Renamed', context: undefined});
+    await settledResolve(seen, 3, FOLDER_AUTHORITY);
     deepStrictEqual(
       [afterFailures, suffixesOf(seen), seen.disposed],
-      [1, ['Dev Container', 'Dev Container: Proj'], ['label']],
+      [1, ['Dev Container: Proj', 'Dev Container: Renamed'], ['label']],
     );
   });
 

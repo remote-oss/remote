@@ -14,7 +14,6 @@ import type {SessionCheck, SharedRecord} from 'lib-ssh';
 import {
   type CliControl,
   insideSessionLine,
-  type Plan,
   type ProbedHost,
   type StartedServer,
   type TransferPhase,
@@ -80,8 +79,8 @@ export interface ConnectOptions {
    * whose record holds it. Nothing before it means the host was reached.
    */
   onHostReported?: () => void;
-  /** Called once the plan of the install is made, with its kind: the CLI path (`cli`), a download, or a reuse. */
-  onPlanned?: (kind: Plan['kind']) => void;
+  /** Called once the window's local port to the host's program is open, on the CLI path, before the server is served. */
+  onWindowPortOpen?: () => void;
   /** The value of `remote.SSH.maxReconnectionAttempts`, as the user wrote it. */
   maximumReconnectionAttempts: unknown;
   /** How long the pre-connection script may take, with its question to the user. */
@@ -462,7 +461,7 @@ async function runSteps(
     if (connection.kind === 'failed') {
       return {failed: connection.failure};
     }
-    const opened = connection.value;
+    let opened = connection.value;
     held.lease = opened;
     options.onHostReported?.();
     if (opened.storedRecord === undefined) {
@@ -470,6 +469,7 @@ async function runSteps(
       // the title alone. A reuse stays quiet, so that a reload of a connected window shows no progress.
       options.onPhase({kind: 'opened'});
     }
+    const waitsOfLease = waits === undefined;
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
@@ -488,6 +488,28 @@ async function runSteps(
         return {ended: failure(clientLock.failure)};
       }
       held.clientLock = clientLock.value;
+      if (clientLock.value.takenOver) {
+        const own = await steps.openOwnConnection(
+          input,
+          attemptTerms,
+          cancellation,
+        );
+        if (own !== undefined) {
+          opened.release();
+          held.lease = undefined;
+          if (own.kind === 'failed') {
+            return {failed: own.failure};
+          }
+          options.logger.info(
+            'the client lock was taken over: this connect uses a connection of its own',
+          );
+          opened = own.value;
+          held.lease = opened;
+          if (waitsOfLease && opened.waits !== undefined) {
+            waits = opened.waits;
+          }
+        }
+      }
     }
     const dropped = cancelled();
     if (dropped !== undefined) {
@@ -752,7 +774,6 @@ async function runSteps(
   if ('failure' in planned) {
     return failure(ofPlan(planned.failure));
   }
-  options.onPlanned?.(planned.plan.kind);
   const gate = await steps.gate(input, cancellation);
   const stopped = cancelled();
   if (stopped !== undefined) {
@@ -803,6 +824,9 @@ async function runSteps(
       serve: options.serve,
       useExecServer: options.useExecServer,
       failedOf: detail => failedWith(detail, contextOf(input, options, detail)),
+      onWindowPortOpen: () => {
+        options.onWindowPortOpen?.();
+      },
       onServerPhase: options.onPhase,
       takeUpMilliseconds: options.cliTakeUpMilliseconds,
       cancellation,

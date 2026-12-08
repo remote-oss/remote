@@ -1,11 +1,16 @@
 import {deepStrictEqual} from 'node:assert';
-import {type ChannelFailure} from 'lib-host';
 import {
-  RecordingChannel,
+  type RecordingChannel,
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
 import {withGeneratedInstructions} from '../../src/settings/copilot-instructions.ts';
-import {reading} from './machine-file.fixture.ts';
+import {
+  MARKED,
+  channelOf,
+  failing,
+  reading,
+  ranOf,
+} from './machine-file.fixture.ts';
 import {
   machineSettingsText,
   type MachineSettingsWrite,
@@ -17,14 +22,6 @@ const NEVER = new AbortController().signal;
 const FOLDER = '/home/node/.vscodium-server';
 const FILE = `${FOLDER}/data/Machine/settings.json`;
 const MARKER = `${FOLDER}/data/Machine/.writeMachineSettingsMarker`;
-
-/** The reading's answer for a folder whose marker is there. */
-const MARKED: ScriptAnswer = {
-  interpreter: 'posixShell',
-  matches: script => script.includes('base64 <'),
-  lines: ['marker:present'],
-  ending: {kind: 'exit', status: 0},
-};
 
 /** An answer to the script that tells the tools on the PATH: the names of `tools`. */
 function toolsOn(tools: readonly string[], status = 0): ScriptAnswer {
@@ -66,26 +63,6 @@ function marking(status = 0): ScriptAnswer {
     matches: script => script.includes('.writeMachineSettingsMarker.part'),
     lines: [],
     ending: {kind: 'exit', status},
-  };
-}
-
-function channelOf(...scripts: ScriptAnswer[]): RecordingChannel {
-  return new RecordingChannel({identity: 'c1', platformHint: 'linux', scripts});
-}
-
-/** The scripts the channel runs, and the text the writing script was given. */
-function ranOf(channel: RecordingChannel): {
-  scripts: string[];
-  texts: string[];
-} {
-  const requests = channel.calls.flatMap(call =>
-    call.operation === 'runScript' ? [call.request] : [],
-  );
-  return {
-    scripts: requests.map(request => request.script),
-    texts: requests.map(request =>
-      request.input.kind === 'text' ? request.input.text : '',
-    ),
   };
 }
 
@@ -318,15 +295,6 @@ describe('the machine settings write, once for each server-data folder (card con
   });
 
   it('F-1101 BR-23, F-0506 BR-7, BR-13: a channel that fails on the reading, the probe, the writing or the marker gives its detail', async () => {
-    const failure: ChannelFailure = {kind: 'spawnFailed', detail: 'no exec'};
-    function failing(matches: (script: string) => boolean): ScriptAnswer {
-      return {
-        interpreter: 'posixShell',
-        matches,
-        lines: [],
-        ending: {kind: 'fail', failure},
-      };
-    }
     const outcomes = [
       await written(channelOf(failing(script => script.includes('base64 <')))),
       await written(

@@ -49,6 +49,7 @@ import {
   checkedResult,
   type CommandResult,
   type CommandRunner,
+  linuxDaemonAnswers,
   runCommand,
 } from './command-runner.ts';
 import {HOST_BASE_VARIANTS} from './host-variants.ts';
@@ -725,7 +726,7 @@ describe('the run network (card tooling-47)', () => {
   it("the network age format is one the daemon formats, and its creation time reads back as now's", function () {
     // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
     this.timeout(60_000);
-    if (runCommand('docker', ['info', '--format', '{{.ID}}']).status !== 0) {
+    if (!linuxDaemonAnswers()) {
       this.skip();
     }
     const name = `remote-oss-acceptance-format-${String(process.pid)}`;
@@ -758,7 +759,7 @@ describe('the run network (card tooling-47)', () => {
   it("tooling-76: on the daemon the sweep removes a plain container that another run left, from the container's own inspect line", function () {
     // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
     this.timeout(60_000);
-    if (runCommand('docker', ['info', '--format', '{{.ID}}']).status !== 0) {
+    if (!linuxDaemonAnswers()) {
       this.skip();
     }
     const folder = mkdtempSync(path.join(tmpdir(), 'acceptance-sweep-'));

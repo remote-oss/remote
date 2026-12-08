@@ -7,9 +7,13 @@
 
 import {harnessUrlOf} from '../acceptance-switch.ts';
 import {recordOf} from '../json-record.ts';
+import {headOf, type PullRequestCheckout} from './pull-request-head.ts';
 
 /** The variable that names the harness's stand-in for GitHub's API while the harness's switch is on. */
 const API_VARIABLE = 'REMOTE_OSS_GITHUB_API';
+
+/** The variable that names the harness's own git host, which only the acceptance switch honours. */
+const CLONE_VARIABLE = 'REMOTE_OSS_GITHUB_CLONE';
 
 /** GitHub's REST API. */
 const GITHUB_API = 'https://api.github.com';
@@ -33,11 +37,8 @@ export interface PullRequestLookupPorts {
   signIn(): Promise<string>;
 }
 
-/** The pull request a lookup resolved. */
-interface FoundPullRequest {
-  /** The pull request's own number, which may differ from the segment typed (`1abc` is pull request 1). */
-  number: number;
-}
+/** The pull request a lookup resolved: its own number, which may differ from the segment typed (`1abc` is pull request 1). */
+type FoundPullRequest = PullRequestCheckout;
 
 /** How the lookup ended. */
 export type PullRequestLookup =
@@ -57,18 +58,36 @@ export function githubApiOf(
   return harnessUrlOf(environment, API_VARIABLE, GITHUB_API);
 }
 
+/** The base the base repository is cloned from: the harness's own while its switch is on and it names one, else GitHub. */
+export function githubCloneBaseOf(
+  environment: Readonly<Record<string, string | undefined>>,
+): string {
+  return harnessUrlOf(environment, CLONE_VARIABLE, 'https://github.com');
+}
+
 /** The pull request a response body describes, with the address of its head repository when it has one. */
 function pullRequestOf(
   body: unknown,
-): {number: number; headRepository: string | undefined} | undefined {
+  typed: {owner: string; name: string},
+): {found: FoundPullRequest; headRepository: string | undefined} | undefined {
   const record = recordOf(body);
   const head = recordOf(record?.head);
   const repository = recordOf(head?.repo);
   if (typeof record?.number !== 'number' || head === undefined) {
     return undefined;
   }
+  const base = recordOf(recordOf(record.base)?.repo);
+  const baseOwner = recordOf(base?.owner)?.login;
+  const baseName = base?.name;
+  const owner = typeof baseOwner === 'string' ? baseOwner : typed.owner;
+  const name = typeof baseName === 'string' ? baseName : typed.name;
   return {
-    number: record.number,
+    found: {
+      number: record.number,
+      baseOwner: owner,
+      baseName: name,
+      head: headOf(head, `${owner}/${name}`),
+    },
     headRepository:
       typeof repository?.full_name === 'string'
         ? repository.full_name
@@ -91,6 +110,7 @@ function boundedBy(
 async function lookupWith(
   ports: PullRequestLookupPorts,
   path: string,
+  typed: {owner: string; name: string},
   token: string | undefined,
   cancellation: AbortSignal,
 ): Promise<PullRequestLookup> {
@@ -100,7 +120,7 @@ async function lookupWith(
     boundedBy(ports, cancellation),
   );
   const pullRequest =
-    answer.status === 200 ? pullRequestOf(answer.body) : undefined;
+    answer.status === 200 ? pullRequestOf(answer.body, typed) : undefined;
   if (pullRequest === undefined) {
     return {kind: 'notFound'};
   }
@@ -114,7 +134,7 @@ async function lookupWith(
       return {kind: 'headInaccessible'};
     }
   }
-  return {kind: 'found', pullRequest: {number: pullRequest.number}};
+  return {kind: 'found', pullRequest: pullRequest.found};
 }
 
 /**
@@ -129,9 +149,21 @@ export async function lookupPullRequest(
   cancellation: AbortSignal,
 ): Promise<PullRequestLookup> {
   const path = `${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}/pulls/${encodeURIComponent(segment)}`;
-  const anonymous = await lookupWith(ports, path, undefined, cancellation);
+  const anonymous = await lookupWith(
+    ports,
+    path,
+    repository,
+    undefined,
+    cancellation,
+  );
   if (anonymous.kind === 'found') {
     return anonymous;
   }
-  return lookupWith(ports, path, await ports.signIn(), cancellation);
+  return lookupWith(
+    ports,
+    path,
+    repository,
+    await ports.signIn(),
+    cancellation,
+  );
 }
