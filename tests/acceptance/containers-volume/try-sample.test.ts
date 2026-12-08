@@ -1,7 +1,7 @@
 /**
  * @fileoverview Try a Dev Container Sample (card containers-158, part B's first rows): the palette command, the picker
  * of the eight samples, and the question a window in Restricted Mode is asked before anything is cloned. Rows are
- * prefixed `c158-`. The rows that clone wait for the sample repositories, which a local git server serves.
+ * prefixed `c158-`. The rows that clone take the sample repositories from GitHub.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -391,6 +391,8 @@ describe('Try a Dev Container Sample (card containers-158)', function () {
           'exec',
           String(containers[0]),
           'git',
+          '-c',
+          'safe.directory=*',
           '-C',
           `/workspaces/${NODE_FOLDER}`,
           'rev-parse',
