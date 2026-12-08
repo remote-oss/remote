@@ -1110,7 +1110,7 @@ export function withoutVariablesOf(
  * Explorer extension's id; `trust` and `trust-terminal` do the same with workspace trust on and no extension of their own, the
  * first with core's startup trust prompt on, the second with core's defaults and `remote.SSH.useLocalServer` off;
  * `containers`, `containers-standdown`, `containers-no-proposals`, `containers-trust`, `containers-volume`,
- * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
+ * `containers-explorer`, `containers-ports`, `containers-features`, `containers-shutdown`, `containers-view`, `containers-context`, `containers-env-host`, `containers-env-ctx`, `containers-env-socket`, `containers-git`, `containers-display` and the two `containers-index-…` launches do the same with Dev Containers installed, the second with a stand-in carrying the other Dev
  * Containers extension's id, the third without the proposed API, the fourth with workspace trust on and core's startup
  * prompt off, the fifth for the rows that clear the `vscode` volume's server folder and the sixth with the Remote
  * Explorer installed beside it, and the seventh for the rows that read core's Ports view, with the other Dev Containers
@@ -2154,6 +2154,14 @@ export function launchesOf(root: string): Launch[] {
         GIT_SSL_CAINFO: `${RUN_FOLDER_TOKEN}/git-ca.pem`,
         DOCKER_CONFIG: hostDockerConfig(),
       },
+    },
+    // The editor starts with the harness's own X display and an absolute WAYLAND_DISPLAY naming a socket the rows make before
+    // they open a folder, which is what a container made from this editor binds.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-display',
+      suite: 'containers-display',
+      environment: {WAYLAND_DISPLAY: `${RUN_FOLDER_TOKEN}/wayland-c184.sock`},
     },
     // A Docker daemon reached over SSH (tooling-123): a Docker configuration of its own for the contexts its rows make,
     // and the run's own `ssh` first on the editor's PATH, which reads the run's ssh_config and known hosts file, never the

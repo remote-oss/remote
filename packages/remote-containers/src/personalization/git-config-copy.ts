@@ -73,7 +73,8 @@ const PROBE_SCRIPT = [
  * The write: each file of the input (a line `main|xdgFile|allowList <base64>`) goes to its target, made beside it and
  * linked into place so that a file that is there is never replaced, mode 644 under umask 022, with the folders made as
  * 755. The allow-list file goes only when a gitconfig file was written, `ssh` is there and the target was free; the
- * global key then names it. A line `wrote <name>` for each file written.
+ * global key then names it. A line `wrote <name>` for each file written, and `skipped allowList <folder>` when the
+ * allow-list file could not be made in its folder.
  */
 const WRITE_SCRIPT = [
   'umask 022',
@@ -100,9 +101,13 @@ const WRITE_SCRIPT = [
   '  esac',
   'done',
   'if [ -n "$copied" ] && [ -n "$allow" ] && [ -n "$REMOTE_OSS_ALLOW_TARGET" ] && command -v ssh >/dev/null 2>&1; then',
-  '  if put "$REMOTE_OSS_ALLOW_TARGET" "$allow"; then',
+  '  if [ -e "$REMOTE_OSS_ALLOW_TARGET" ] || [ -L "$REMOTE_OSS_ALLOW_TARGET" ]; then',
+  '    :',
+  '  elif put "$REMOTE_OSS_ALLOW_TARGET" "$allow"; then',
   '    echo "wrote allowList"',
   '    git config --global gpg.ssh.allowedSignersFile "$REMOTE_OSS_ALLOW_TARGET" 2>/dev/null',
+  '  else',
+  '    echo "skipped allowList ${REMOTE_OSS_ALLOW_TARGET%/*}"',
   '  fi',
   'fi',
 ].join('\n');
@@ -204,10 +209,20 @@ export async function copyGitConfig(
     logger.warn(
       `the Git configuration was not copied: ${written.kind === 'failed' ? written.detail : `exit ${String(written.status)}`}`,
     );
-  } else if (written.lines.length > 0) {
-    logger.info(
-      `the Git configuration was copied: ${written.lines.map(line => line.replace('wrote ', '')).join(', ')}`,
-    );
+  } else {
+    const copied = written.lines.filter(line => line.startsWith('wrote '));
+    if (copied.length > 0) {
+      logger.info(
+        `the Git configuration was copied: ${copied.map(line => line.replace('wrote ', '')).join(', ')}`,
+      );
+    }
+    for (const line of written.lines) {
+      if (line.startsWith('skipped allowList ')) {
+        logger.info(
+          `the allow-list file was not copied: ${line.slice('skipped allowList '.length)} is not writable`,
+        );
+      }
+    }
   }
   return {helperAllowed: !unreadableXdg};
 }
