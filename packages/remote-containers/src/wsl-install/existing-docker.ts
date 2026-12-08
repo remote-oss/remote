@@ -30,7 +30,7 @@ const EXISTING_DOCKER_TEMPLATES = {
 } as const;
 
 /** The distro installed when WSL has none: the name `wsl.exe --install -d` takes. */
-export const DISTRO_TO_INSTALL = 'Ubuntu';
+const DISTRO_TO_INSTALL = 'Ubuntu';
 
 /** The `ID` words of `/etc/os-release` whose distros Docker's apt repository serves. */
 const SUPPORTED_IDS: readonly string[] = ['ubuntu', 'debian'];
@@ -53,13 +53,13 @@ export interface DistroStepsPorts {
 }
 
 /** A run that could not give its result, or a program that ended in failure. */
-export interface StepFailed {
+interface StepFailed {
   readonly kind: 'failed';
   readonly detail: string;
 }
 
 /** A stop with the text to show. */
-export interface StepStopped {
+interface StepStopped {
   readonly kind: 'stopped';
   readonly message: string;
 }
