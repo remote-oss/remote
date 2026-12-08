@@ -1,8 +1,9 @@
 /**
  * @fileoverview gate-local: the step before review (athena on #3874). It runs the `checks` job's pnpm steps as ci.yml
- * lists them, the unit suite, coverage, and the acceptance launches the change reaches, then prints a digest an author
- * quotes in the pull request, with the rows the change adds, each to be given its mutation. A local machine is not the
- * hosted runner, so the digest is never evidence for a merge: the release train is.
+ * lists them, lint and the unit suite whole where their jobs run them in shards (#4706), coverage, and the acceptance
+ * launches the change reaches, then prints a digest an author quotes in the pull request, with the rows the change adds,
+ * each to be given its mutation. A local machine is not the hosted runner, so the digest is never evidence for a merge:
+ * the release train is.
  *
  *     pnpm gate:local                   every step, and the launches the change reaches
  *     pnpm gate:local --no-acceptance   every step but the launches
@@ -67,18 +68,20 @@ export function addedRows(diffText: string): string[] {
   });
 }
 
-/** The steps of the gate: the checks job's scripts, the unit suite, coverage, then the launches when there are any. */
+/**
+ * The steps of the gate: the checks job's scripts, lint and the unit suite whole, as their jobs' shards run them
+ * together (#4706), coverage, then the launches when there are any.
+ */
 export function gateSteps(
   scripts: readonly string[],
   launches: string,
 ): GateStep[] {
   return [
-    ...scripts.map(script => ({
+    ...[...scripts, 'lint', 'test:unit'].map(script => ({
       label: `pnpm ${script}`,
       program: 'pnpm',
       arguments: ['-s', script],
     })),
-    {label: 'pnpm test:unit', program: 'pnpm', arguments: ['-s', 'test:unit']},
     {
       label: 'node tools/coverage.ts',
       program: 'node',

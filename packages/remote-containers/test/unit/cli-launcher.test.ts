@@ -242,7 +242,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-49: open with a second positional argument prints the help after "Unknown argument", exits 1 and launches nothing; --help and a missing --config value are told too', async () => {
+  it('F-1201 AC-49: open with a second positional argument prints "Unknown argument" and then the help, exits 1 and launches nothing; --help and a missing --config value are told too', async () => {
     const session = launcherOf({[CONFIG]: '{}'}, [PROJECT]);
     const statuses = [
       await runLauncher(['open', 'proj', 'trail'], session.ports),
@@ -254,12 +254,21 @@ describe('the launcher’s commands (card containers-211)', () => {
       [
         [1, 0, 1],
         [
-          `${OPEN_HELP_TEXT}\nUnknown argument: trail\n`,
+          `Unknown argument: trail\n${OPEN_HELP_TEXT}`,
           `${OPEN_HELP_TEXT}\nNot enough arguments following: config\n`,
         ],
         [OPEN_HELP_TEXT],
         [],
       ],
+    );
+  });
+
+  it('F-1201 AC-49: open with an unknown option, not a second argument, keeps the help first and then Unknown argument, exits 1 and launches nothing', async () => {
+    const session = launcherOf({[CONFIG]: '{}'}, [PROJECT]);
+    const status = await runLauncher(['open', 'proj', '--foo'], session.ports);
+    deepStrictEqual(
+      [status, session.complaints, session.launched],
+      [1, [`${OPEN_HELP_TEXT}\nUnknown argument: foo\n`], []],
     );
   });
 

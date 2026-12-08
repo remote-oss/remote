@@ -381,21 +381,48 @@ describe('the connection step', () => {
     );
   });
 
-  it('#2598 (F-2109 AC-12): the window logs a LocalCommand’s lines as the helper sends them, apart from ssh’s own, and not after the connection is given back', async () => {
+  /**
+   * The window's log lines that match `shown`, once the helper sent `lines` of `type` and ssh's `Warning: x` during the
+   * connect, and `lines` again after the connection was given back.
+   */
+  async function loggedAroundRelease(
+    type: 'localCommandLines' | 'profileLines',
+    line: string,
+    shown: RegExp,
+  ): Promise<string[]> {
     const ready = fixture('acquired', undefined, 'info');
     const pending = ready.connecting();
     await settled();
-    ready.lease.emit({type: 'localCommandLines', lines: ['out-marker']});
+    ready.lease.emit({type, lines: [line]});
     ready.lease.emit({type: 'sshLines', lines: ['Warning: x']});
     ready.lease.emit({type: 'connected', socksPort: 41000});
     const connected = await pending;
     if (connected.kind === 'done') {
       connected.value.release();
     }
-    ready.lease.emit({type: 'localCommandLines', lines: ['after the release']});
+    ready.lease.emit({type, lines: ['after the release']});
+    return ready.logged().filter(entry => shown.test(entry));
+  }
+
+  it('#2598 (F-2109 AC-12): the window logs a LocalCommand’s lines as the helper sends them, apart from ssh’s own, and not after the connection is given back', async () => {
     deepStrictEqual(
-      ready.logged().filter(line => /^\[(?:local command|ssh)\] /.test(line)),
+      await loggedAroundRelease(
+        'localCommandLines',
+        'out-marker',
+        /^\[(?:local command|ssh)\] /,
+      ),
       ['[local command] out-marker', '[ssh] Warning: x'],
+    );
+  });
+
+  it('F-2704 BR-5: the window logs the profile’s lines as `> <text>`, apart from ssh’s own and the LocalCommand’s, and not after the connection is given back', async () => {
+    deepStrictEqual(
+      await loggedAroundRelease(
+        'profileLines',
+        'f2704-marker-line',
+        /^(?:> |\[ssh\] )/,
+      ),
+      ['> f2704-marker-line', '[ssh] Warning: x'],
     );
   });
 

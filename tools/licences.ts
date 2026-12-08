@@ -142,11 +142,17 @@ export function dependencyChain(node: DependentNode): string {
   return node.depField === undefined ? label : `${label} (${node.depField})`;
 }
 
+/** Whether pnpm is started through a shell on `platform`: on Windows it is a `.cmd` file, which no program starts directly. */
+export function pnpmNeedsShell(platform: NodeJS.Platform): boolean {
+  return platform === 'win32';
+}
+
 /** Runs pnpm from the repository root and returns its standard output; throws when pnpm fails. */
 export function runPnpm(pnpmArguments: string[]): string {
   const result = spawnSync('pnpm', pnpmArguments, {
     cwd: REPOSITORY_ROOT,
     encoding: 'utf8',
+    shell: pnpmNeedsShell(process.platform),
   });
   if (result.status !== 0) {
     throw new Error(

@@ -106,6 +106,61 @@ describe("the control protocol's frames", () => {
     );
   });
 
+  it('takes a string at its limit, and throws at one longer than the codec takes', async () => {
+    deepStrictEqual(
+      [
+        await allFrames([encode({text: 'a'.repeat(65536)})]),
+        (
+          await rejection(() => allFrames([encode({text: 'a'.repeat(65537)})]))
+        ).includes('maxStrLength'),
+      ],
+      [[{text: 'a'.repeat(65536)}], true],
+    );
+  });
+
+  it('takes a list at its limit, and throws at one longer than the codec takes', async () => {
+    const atLimit = Array(4096).fill(0);
+    deepStrictEqual(
+      [
+        await allFrames([encode({list: atLimit})]),
+        (
+          await rejection(() =>
+            allFrames([encode({list: Array(4097).fill(0)})]),
+          )
+        ).includes('maxArrayLength'),
+      ],
+      [[{list: atLimit}], true],
+    );
+  });
+
+  it('takes a frame with as many keys as the codec takes, and throws at one with more', async () => {
+    function keysOf(count: number) {
+      const frame: Record<string, number> = {};
+      for (let key = 0; key < count; key += 1) {
+        frame[`k${String(key)}`] = 1;
+      }
+      return frame;
+    }
+    deepStrictEqual(
+      [
+        await allFrames([encode(keysOf(64))]),
+        (await rejection(() => allFrames([encode(keysOf(65))]))).includes(
+          'maxMapLength',
+        ),
+      ],
+      [[keysOf(64)], true],
+    );
+  });
+
+  it('throws at a frame that carries an extension, which the codec never takes', async () => {
+    deepStrictEqual(
+      (await rejection(() => allFrames([encode({time: new Date()})]))).includes(
+        'maxExtLength',
+      ),
+      true,
+    );
+  });
+
   it('throws at a value that is not a map, at bytes, and at bytes that are not MessagePack', async () => {
     deepStrictEqual(
       [

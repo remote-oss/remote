@@ -113,6 +113,10 @@ const IMPOSED_PROPERTY_KEYS = [
   // The volume payload of a dev-container authority: the `ref` of its clone request, a member name kept verbatim so an
   // earlier session's Open Recent entry still reads.
   'ref',
+  // Remote - Tunnels: the `run` of the command row its activation registers, and the `log` of the editor's
+  // output-channel options (the package's channel is a log channel).
+  'run',
+  'log',
 ];
 
 // Phrases that address a reader of a conversation rather than of the code (ADR-0003, comments). An entry with an
