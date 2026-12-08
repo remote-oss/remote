@@ -304,18 +304,22 @@ function overdueCalls(file: string, now: number): string[] {
  */
 function endedCalls(file: string): void {
   for (const {processId} of callsIn(file)) {
-    const program = `/proc/${String(processId)}/comm`;
-    if (
-      existsSync(program) &&
-      readFileSync(program, 'utf8').trim() !== 'sleep'
-    ) {
-      // the number belongs to another process now
-      continue;
-    }
     try {
-      process.kill(processId, 'SIGKILL');
+      // The call is the exec'd `sleep`. The engine check's own queries were ended at 60 s, and their numbers may belong
+      // to other processes now, so only a process that is a `sleep` is ended: `ps` names it alike on Linux and macOS.
+      const program = execFileSync('ps', [
+        '-o',
+        'comm=',
+        '-p',
+        String(processId),
+      ])
+        .toString()
+        .trim();
+      if (path.basename(program) === 'sleep') {
+        process.kill(processId, 'SIGKILL');
+      }
     } catch {
-      // the call ended already
+      // no such process any more
     }
   }
 }
