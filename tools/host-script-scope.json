@@ -98,7 +98,7 @@
       ]
     },
     "tools/start-display.test.ts": {
-      "rows": 5,
+      "rows": 6,
       "linuxRunnerJob": ".github/workflows/ci.yml#acceptance-genuine"
     }
   }
