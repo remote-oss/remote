@@ -105,7 +105,8 @@ function quietConnector(): Record<string, () => unknown> {
   for (const name of [
     'leaveShutdown',
     'canonicalPathOf',
-    'completePortAttributes',
+    'clearRequireLocalPort',
+    'restoreRequireLocalPort',
   ]) {
     members[name] = () => Promise.resolve(undefined);
   }

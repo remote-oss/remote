@@ -332,7 +332,7 @@ describe('the machine settings write, once for each server-data folder (card con
 describe('the machine settings update after the declared forwards (card #4544, F-1101 AC-7)', () => {
   /** What an update of `FOLDER` ends as. */
   function updated(channel: RecordingChannel): Promise<MachineSettingsWrite> {
-    return updateMachineSettings(channel, FOLDER, SETTINGS, NEVER);
+    return updateMachineSettings(channel, FOLDER, () => SETTINGS, NEVER);
   }
 
   it('F-1101 AC-7: the file is read whatever the marker says, the keys are set with the other keys and comments kept, and no marker is made', async () => {
@@ -398,5 +398,21 @@ describe('the machine settings update after the declared forwards (card #4544, F
         {kind: 'failed', detail: 'settings file not written (exit 1)'},
       ],
     );
+  });
+
+  it('F-1101 AC-7: the change is given what the file holds as a value, with comments and trailing commas read, and nothing for a missing file', async () => {
+    const seen: unknown[] = [];
+    for (const text of ['{\n  // keep\n  "kept": 1,\n}\n', undefined]) {
+      await updateMachineSettings(
+        channelOf(reading(text), writing()),
+        FOLDER,
+        current => {
+          seen.push(current);
+          return {};
+        },
+        NEVER,
+      );
+    }
+    deepStrictEqual(seen, [{kept: 1}, undefined]);
   });
 });

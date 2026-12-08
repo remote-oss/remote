@@ -1867,19 +1867,33 @@ describe('the server steps write the machine settings once (card containers-73, 
     );
   }
 
-  it('F-1101 AC-7: the settings the connect leaves out are written when the step after the forwards runs, and not before, the marker left as it is', async () => {
+  const LATE = {
+    'remote.portsAttributes': {'3000': {requireLocalPort: true}},
+  };
+
+  /** The file as the connect leaves it on a first start of a folder that asks for `requireLocalPort`. */
+  const KEPT = {
+    'remote.portsAttributes': {'3000': {label: 'App', requireLocalPort: true}},
+  };
+
+  /** The reading of the file, with no marker, that finds the file as `KEPT`. */
+  const KEPT_READ: ScriptAnswer = {
+    interpreter: 'posixShell',
+    matches: isUnmarkedRead,
+    lines: [Buffer.from(JSON.stringify(KEPT)).toString('base64')],
+    ending: {kind: 'exit', status: 0},
+  };
+
+  it('F-1101 AC-7: the settings the connect leaves out are written when the restoring step runs, and not before, the marker left as it is', async () => {
     const channel = channelOf({extra: [answer(isUnmarkedRead, []), WRITE]});
-    const late = {
-      'remote.portsAttributes': {'3000': {requireLocalPort: true}},
-    };
     const {result} = await runSteps(channel, {
       machineSettings: SETTINGS,
-      lateMachineSettings: late,
+      lateMachineSettings: LATE,
     });
     const before = settingsTexts(channel);
     const marks = scriptsOf(channel).filter(isSettingsMark).length;
     await (result.kind === 'started'
-      ? result.afterForwards?.(NEVER)
+      ? result.requireLocalPort?.restore(NEVER)
       : undefined);
     const after = settingsTexts(channel);
     deepStrictEqual(
@@ -1890,41 +1904,71 @@ describe('the server steps write the machine settings once (card containers-73, 
         JSON.parse(after.at(-1) ?? 'null'),
         scriptsOf(channel).filter(isSettingsMark).length - marks,
       ],
-      [1, false, 2, late, 0],
+      [1, false, 2, LATE, 0],
     );
   });
 
-  it('F-1101 AC-7: a request with no late settings gives no step after the forwards', async () => {
+  it('F-1101 AC-7: on a reconnect, whose marker stops the connect’s write, the clearing step removes requireLocalPort from the file and keeps every other attribute, and the restoring step puts back what the file held, the label included', async () => {
+    const channel = channelOf({
+      extra: [
+        answer(isSettingsRead, ['marker:present']),
+        KEPT_READ,
+        WRITE,
+        answer(isUnmarkedRead, []),
+      ],
+    });
+    const {result} = await runSteps(channel, {
+      machineSettings: SETTINGS,
+      lateMachineSettings: LATE,
+    });
+    const steps =
+      result.kind === 'started' ? result.requireLocalPort : undefined;
+    await steps?.clear(NEVER);
+    const cleared = settingsTexts(channel);
+    await steps?.restore(NEVER);
+    deepStrictEqual(
+      [
+        settingsTexts(channel).length - cleared.length,
+        cleared.map(text => JSON.parse(text) as unknown),
+        JSON.parse(settingsTexts(channel).at(-1) ?? 'null'),
+      ],
+      [1, [{'remote.portsAttributes': {'3000': {label: 'App'}}}], KEPT],
+    );
+  });
+
+  it('F-1101 AC-7: a request with no late settings gives no steps around the forwards', async () => {
     const {result} = await runSteps(channelOf({extra: [WRITE]}), {
       machineSettings: SETTINGS,
     });
     deepStrictEqual(
-      result.kind === 'started' ? result.afterForwards : 'failed',
+      result.kind === 'started' ? result.requireLocalPort : 'failed',
       undefined,
     );
   });
 
-  it('F-1101 AC-7: a late write that fails is logged and does not reject', async () => {
+  it('F-1101 AC-7: a clearing or restoring write that fails is logged and does not reject', async () => {
     const channel = channelOf({
       extra: [
         answer(isSettingsRead, ['marker:present']),
+        KEPT_READ,
+        answer(isSettingsWrite, [], 1),
         answer(isUnmarkedRead, []),
         answer(isSettingsWrite, [], 1),
       ],
     });
     const {result, seen} = await runSteps(channel, {
-      lateMachineSettings: {
-        'remote.portsAttributes': {'3000': {requireLocalPort: true}},
-      },
+      lateMachineSettings: LATE,
     });
-    await (result.kind === 'started'
-      ? result.afterForwards?.(NEVER)
-      : undefined);
+    const steps =
+      result.kind === 'started' ? result.requireLocalPort : undefined;
+    await steps?.clear(NEVER);
+    await steps?.restore(NEVER);
     deepStrictEqual(
       seen.sink.lines
         .map(line => line.message)
         .filter(message => message.startsWith('the port attributes')),
       [
+        'the port attributes were not cleared: settings file not written (exit 1)',
         'the port attributes were not completed: settings file not written (exit 1)',
       ],
     );

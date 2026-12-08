@@ -1,8 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  holdsRequireLocalPort,
   portAttributeSettings,
   requireLocalPortSettings,
   withoutRequireLocalPort,
+  withoutRequireLocalPortIn,
 } from '../../src/ports/port-attributes.ts';
 
 /** A merged configuration with the given declared-level attributes and customizations layers. */
@@ -192,6 +194,51 @@ describe('the port attributes as machine settings (card containers-73)', () => {
         {},
         {},
       ],
+    );
+  });
+
+  it('F-1101 AC-7: the removal from the file names the two keys that held requireLocalPort, each without it and with every other attribute and every other entry', () => {
+    deepStrictEqual(
+      [
+        withoutRequireLocalPortIn({
+          'editor.tabSize': 2,
+          'remote.portsAttributes': {
+            '3000': {label: 'App', requireLocalPort: true},
+            '4000': {label: 'Other'},
+          },
+          'remote.otherPortsAttributes': {requireLocalPort: false},
+        }),
+        withoutRequireLocalPortIn({
+          'remote.portsAttributes': {'3000': {label: 'App'}},
+          'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+        }),
+        withoutRequireLocalPortIn({'editor.tabSize': 2}),
+        withoutRequireLocalPortIn(undefined),
+      ],
+      [
+        {
+          'remote.portsAttributes': {
+            '3000': {label: 'App'},
+            '4000': {label: 'Other'},
+          },
+          'remote.otherPortsAttributes': {},
+        },
+        {},
+        {},
+        {},
+      ],
+    );
+  });
+
+  it('F-1101 AC-7: the window holds requireLocalPort when a named entry or the other ports’ entry has it', () => {
+    deepStrictEqual(
+      [
+        holdsRequireLocalPort({'3000': {requireLocalPort: true}}, undefined),
+        holdsRequireLocalPort(undefined, {requireLocalPort: false}),
+        holdsRequireLocalPort({'3000': {label: 'App'}}, {label: 'Other'}),
+        holdsRequireLocalPort(undefined, undefined),
+      ],
+      [true, true, false, false],
     );
   });
 });

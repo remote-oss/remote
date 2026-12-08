@@ -98,3 +98,39 @@ export function requireLocalPortSettings(merged: unknown): MachineSettings {
     ? {}
     : full;
 }
+
+/**
+ * The change of the machine settings file that removes `requireLocalPort` from its port attributes: the two keys the
+ * file holds with it, each without it; no key when the file holds none.
+ */
+export function withoutRequireLocalPortIn(file: unknown): MachineSettings {
+  if (!isRecord(file)) {
+    return {};
+  }
+  const held = Object.fromEntries(
+    [PORTS_SETTING, OTHER_PORTS_SETTING]
+      .filter(key => key in file)
+      .map(key => [key, file[key]]),
+  );
+  const cleared = withoutRequireLocalPort(held);
+  return Object.fromEntries(
+    Object.entries(cleared).filter(
+      ([key, value]) => JSON.stringify(value) !== JSON.stringify(held[key]),
+    ),
+  );
+}
+
+/** Whether `requireLocalPort` is in a named port's entry of `ports`, or in the other ports' entry `others`. */
+export function holdsRequireLocalPort(
+  ports: unknown,
+  others: unknown,
+): boolean {
+  const cleared = withoutRequireLocalPort({
+    [PORTS_SETTING]: ports,
+    [OTHER_PORTS_SETTING]: others,
+  });
+  return (
+    JSON.stringify(cleared[PORTS_SETTING]) !== JSON.stringify(ports) ||
+    JSON.stringify(cleared[OTHER_PORTS_SETTING]) !== JSON.stringify(others)
+  );
+}

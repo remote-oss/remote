@@ -387,6 +387,7 @@ import {helperLogFileOf} from './shutdown/helper-log.ts';
 import {handOverChosen} from './open/reload.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
+import {holdsRequireLocalPort} from './ports/port-attributes.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
 import type {
@@ -4199,6 +4200,18 @@ export async function activate(
         showError: text => vscode.window.showErrorMessage(text),
         logger,
         translate,
+        windowHoldsRequireLocalPort: () => {
+          const configuration = vscode.workspace.getConfiguration('remote');
+          return holdsRequireLocalPort(
+            configuration.get('portsAttributes'),
+            configuration.get('otherPortsAttributes'),
+          );
+        },
+        clock: () => Date.now(),
+        pause: milliseconds =>
+          new Promise(resolve => {
+            setTimeout(resolve, milliseconds);
+          }),
       }),
     };
     const registrationServed = {

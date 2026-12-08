@@ -125,8 +125,12 @@ async function registered(
     heldIdentity: () => identity,
     attemptIdentity: () => options.attemptIdentity,
     heldPorts: () => options.ports,
-    completePortAttributes: () => {
-      afterForwards.push('port attributes completed');
+    clearRequireLocalPort: () => {
+      afterForwards.push('requireLocalPort cleared');
+      return Promise.resolve();
+    },
+    restoreRequireLocalPort: () => {
+      afterForwards.push('requireLocalPort restored');
       return Promise.resolve();
     },
     canonicalPathOf: options.canonical ?? (() => Promise.resolve(undefined)),
@@ -240,10 +244,11 @@ async function registered(
       }),
       translate: template => template,
       forwarder: {
-        forward: async declared => {
+        forward: async (declared, attributes) => {
           forwarded.push(declared);
-          await Promise.resolve();
+          await attributes.clear();
           afterForwards.push('forwards settled');
+          await attributes.restore();
         },
       },
       portsView: {
@@ -399,7 +404,7 @@ describe('the registration of the container connector (card containers-08)', () 
     deepStrictEqual(seen.forwarded, [ports, ports]);
   });
 
-  it('F-1101 AC-7: the port attributes the connect left out are completed after the declared forwards settle, once for each resolve', async () => {
+  it('F-1101 AC-7: the connection’s requireLocalPort is cleared before the declared forwards and restored after them, once for each resolve', async () => {
     const seen = await registered({
       ports: {
         forwardPorts: [3000],
@@ -411,10 +416,12 @@ describe('the registration of the container connector (card containers-08)', () 
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 2});
     await new Promise(resolve => setTimeout(resolve, 0));
     deepStrictEqual(seen.afterForwards, [
+      'requireLocalPort cleared',
       'forwards settled',
-      'port attributes completed',
+      'requireLocalPort restored',
+      'requireLocalPort cleared',
       'forwards settled',
-      'port attributes completed',
+      'requireLocalPort restored',
     ]);
   });
 

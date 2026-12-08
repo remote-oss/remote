@@ -1,10 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   devContainersOf,
+  editorProduct,
   listenIn,
   reopenInContainer,
   runLabelArguments,
@@ -332,6 +334,58 @@ describe('the declared forwardPorts (card containers-72)', function () {
           status.ariaLabel,
         ],
         [false, undefined, [], `Forwarded Ports: ${String(port)}`],
+      );
+    } finally {
+      await release();
+    }
+  });
+
+  it('F-1101 AC-7 (declared-taken-reload): a reload whose declared forward is made after core’s 10 s, with the port still taken, shows no dialog and no notification, once the first connect has put requireLocalPort back', async () => {
+    const port = await freePort();
+    const release = await occupy(port);
+    const slowed = path.join(variable('HARNESS_RUN_FOLDER'), 'c73b-ac7-slow');
+    rmSync(slowed, {force: true});
+    try {
+      const window = await connectedWith('c73b-ac7-reload', {
+        forwardPorts: [port],
+        portsAttributes: {[String(port)]: {requireLocalPort: true}},
+        initializeCommand: [
+          process.execPath,
+          '-e',
+          `if (require('fs').existsSync(${JSON.stringify(slowed)})) { setTimeout(() => undefined, 12000); }`,
+        ],
+      });
+      const [containerId = ''] = await devContainersOf(
+        folderOf('c73b-ac7-reload'),
+      );
+      await waitFor(
+        'the machine settings to hold requireLocalPort again',
+        async () =>
+          (
+            await execFileAsync('docker', [
+              'exec',
+              containerId,
+              'sh',
+              '-c',
+              `cat /root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`,
+            ])
+          ).stdout.includes('requireLocalPort'),
+        60_000,
+      );
+      writeFileSync(slowed, '');
+      await reloaded(window);
+      await showPorts(window);
+      await rowsWhen(window, shown => shown.length > 0);
+      const local = await localPortOf(window, port);
+      deepStrictEqual(
+        [
+          local === port,
+          await dialogOf(window),
+          (await notificationCentre(window)).filter(text =>
+            text.includes(String(port)),
+          ),
+        ],
+        [false, undefined, []],
       );
     } finally {
       await release();

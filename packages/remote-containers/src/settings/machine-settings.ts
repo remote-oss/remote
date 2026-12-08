@@ -4,7 +4,7 @@
  * the marker that says it was written.
  */
 
-import {applyEdits, modify} from 'jsonc-parser';
+import {applyEdits, modify, parse} from 'jsonc-parser';
 import {type HostChannel, posixQuote} from 'lib-host';
 import {writeHostFile} from '../exec/host-file.ts';
 import {runScriptLines} from '../exec/script-lines.ts';
@@ -215,13 +215,14 @@ export async function writeMachineSettings(
 }
 
 /**
- * Sets `settings` in the machine settings file under `dataFolder` whatever the folder's marker says: the file is read
- * (a missing one is empty) and written with `settings` set when its text changes. The marker is not touched.
+ * Changes the machine settings file under `dataFolder` whatever the folder's marker says: the file is read (a missing
+ * one is empty), `change` is given what it holds (its JSONC as a value, none for an empty file) and returns the keys to
+ * set, and the file is written when its text changes. The marker is not touched.
  */
 export async function updateMachineSettings(
   channel: HostChannel,
   dataFolder: string,
-  settings: MachineSettings,
+  change: (current: unknown) => MachineSettings,
   cancellation: AbortSignal,
 ): Promise<MachineSettingsWrite> {
   const file = settingsFileOf(dataFolder);
@@ -229,7 +230,10 @@ export async function updateMachineSettings(
   if (current.kind !== 'read') {
     return current.kind === 'failed' ? current : {kind: 'unchanged'};
   }
-  const text = machineSettingsText(current.text, settings);
+  const text = machineSettingsText(
+    current.text,
+    change(parse(current.text, [], {allowTrailingComma: true})),
+  );
   return text === current.text
     ? {kind: 'unchanged'}
     : writeFileOver(

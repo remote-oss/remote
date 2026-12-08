@@ -381,11 +381,16 @@ export interface ContainerConnector extends Connector {
   /** The ports the connection the window holds declared; nothing before the first connect. */
   heldPorts(): DeclaredPorts | undefined;
   /**
-   * Sets the port attributes the connect left out, `requireLocalPort` among them, in the container's machine settings,
-   * once the connection's declared forwards have settled: core then applies them to the ports forwarded after. Nothing
-   * when the window holds no connection or the configuration has none to set; it never rejects.
+   * Removes `requireLocalPort` from the container's machine settings, when they hold it: the first step of the
+   * declared forwards on every connect, since core applies it when it forwards a port. It never rejects.
    */
-  completePortAttributes(): Promise<void>;
+  clearRequireLocalPort(): Promise<void>;
+  /**
+   * Sets the port attributes the connect left out, `requireLocalPort` among them, in the container's machine settings,
+   * once the connection's declared forwards have settled. Nothing when the window holds no connection or the
+   * configuration has none to set; it never rejects.
+   */
+  restoreRequireLocalPort(): Promise<void>;
   /** The connection the window holds; nothing before the first connect, and nothing once it is given back. */
   heldConnection(): HeldConnection | undefined;
   /** Calls the listener when the connection the window holds is made or given back; gives the way to stop listening. */
@@ -4008,9 +4013,13 @@ export function containerConnectorOf(
     heldIdentity: () => held?.identity,
     attemptIdentity: () => attemptIdentity,
     heldPorts: () => held?.ports,
-    completePortAttributes: async () => {
+    clearRequireLocalPort: async () => {
       const current = held;
-      await current?.server.afterForwards?.(current.lifetime.signal);
+      await current?.server.requireLocalPort?.clear(current.lifetime.signal);
+    },
+    restoreRequireLocalPort: async () => {
+      const current = held;
+      await current?.server.requireLocalPort?.restore(current.lifetime.signal);
     },
     heldConnection: () =>
       held === undefined

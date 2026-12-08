@@ -55,8 +55,11 @@ import {
   installRelayScript,
   relayScriptPath,
 } from '../exec/relay-script.ts';
+import {isRecord} from '../extensions/extension-list.ts';
+import {withoutRequireLocalPortIn} from '../ports/port-attributes.ts';
 import {
   type MachineSettings,
+  type MachineSettingsWrite,
   updateMachineSettings,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
@@ -198,16 +201,25 @@ export interface StartedContainerServer {
    */
   afterReady?: (lifetime: AbortSignal) => Promise<void>;
   /**
-   * Sets the request's `lateMachineSettings` in the container's machine settings; the connector runs it once the
-   * declared forwards have settled. None when the request has none.
+   * The steps that keep `requireLocalPort` from core while the declared forwards open; the connector runs them around
+   * the forwards, each connect: the restoring puts back what the clearing took out, or, when the file held none, the
+   * request's late settings. None when the request has no late settings.
    */
-  afterForwards?: (cancellation: AbortSignal) => Promise<void>;
+  requireLocalPort?: RequireLocalPortSteps;
 }
 
 /** The steps that ended in a failure. */
 interface FailedResult {
   kind: 'failed';
   failure: Failed;
+}
+
+/** The two writes around the declared forwards: the removal of `requireLocalPort` before them, the full entries after. */
+interface RequireLocalPortSteps {
+  /** Removes `requireLocalPort` from the port attributes of the machine settings file, when it holds any. */
+  clear(cancellation: AbortSignal): Promise<void>;
+  /** Sets the request's `lateMachineSettings` in the file. */
+  restore(cancellation: AbortSignal): Promise<void>;
 }
 
 /** How the steps ended. */
@@ -983,6 +995,18 @@ export async function runServerSteps(
   if (server.reused) {
     logger.info('reusing the running server');
   }
+  /** What the clearing took out of the file, which the restoring puts back; none when the file held no requireLocalPort. */
+  let removed: MachineSettings = {};
+  /** Logs a write of the port attributes that failed: it never fails the connection, which holds already. */
+  async function logged(
+    written: Promise<MachineSettingsWrite>,
+    done: string,
+  ): Promise<void> {
+    const outcome = await written;
+    if (outcome.kind === 'failed') {
+      logger.info(`the port attributes were not ${done}: ${outcome.detail}`);
+    }
+  }
   return {
     kind: 'started',
     port: server.endpoint.port,
@@ -994,18 +1018,41 @@ export async function runServerSteps(
     ...(Object.keys(request.lateMachineSettings).length === 0
       ? {}
       : {
-          afterForwards: async (cancellation: AbortSignal) => {
-            const written = await updateMachineSettings(
-              channel,
-              dataFolder,
-              request.lateMachineSettings,
-              cancellation,
-            );
-            if (written.kind === 'failed') {
-              logger.info(
-                `the port attributes were not completed: ${written.detail}`,
+          requireLocalPort: {
+            clear: async (cancellation: AbortSignal) => {
+              await logged(
+                updateMachineSettings(
+                  channel,
+                  dataFolder,
+                  current => {
+                    const cleared = withoutRequireLocalPortIn(current);
+                    removed = Object.fromEntries(
+                      Object.keys(cleared).map(key => [
+                        key,
+                        isRecord(current) ? current[key] : undefined,
+                      ]),
+                    );
+                    return cleared;
+                  },
+                  cancellation,
+                ),
+                'cleared',
               );
-            }
+            },
+            restore: async (cancellation: AbortSignal) => {
+              await logged(
+                updateMachineSettings(
+                  channel,
+                  dataFolder,
+                  () =>
+                    Object.keys(removed).length === 0
+                      ? request.lateMachineSettings
+                      : removed,
+                  cancellation,
+                ),
+                'completed',
+              );
+            },
           },
         }),
     ...(extensionPlan.pending.length === 0
