@@ -29,7 +29,6 @@ import {
   dockerLines,
   removeClone,
 } from './volume-clones.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
 import {
   commitFiles,
   FIXTURE_CONFIGURATION,
