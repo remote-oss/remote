@@ -1,13 +1,13 @@
 /**
  * @fileoverview F-0704 AC-19 with no `docker` on the editor's PATH (card #4185): a clone into a volume starts no
- * bootstrap: no `vsc-volume-bootstrap` image is built and no bootstrap container runs. The clone command's own answer
+ * bootstrap: no `vsc-volume-bootstrap` image is tagged and no bootstrap container is created, as `docker events` reports
+ * them from before the command to after the dialog. The clone command's own answer
  * is the missing-Docker dialog (F-0201 AC-15's), which Cancel closes. Windows has its own dialog for an absent Docker
  * (7.E10), so this row runs on Linux and macOS.
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
 import {closeWindow, startInWindow, windowState} from '../windows/harness.ts';
 import {openMemoryWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
@@ -16,8 +16,6 @@ import {
   putDockerBack,
 } from '../windows/docker-on-path.ts';
 
-const execFileAsync = promisify(execFile);
-
 /** The missing-Docker dialog's message (S146). */
 const MESSAGE = 'Docker version 17.12.0 or later required.';
 
@@ -25,24 +23,38 @@ const MESSAGE = 'Docker version 17.12.0 or later required.';
 const CLONE_WARNING =
   'Cloning a repository in a Dev Container may execute arbitrary code.';
 
-/** The ids `docker` prints for `argv`, one per line. */
-async function idsOf(...argv: string[]): Promise<string[]> {
-  const {stdout} = await execFileAsync('docker', argv);
-  return stdout.split('\n').filter(line => line !== '');
-}
-
-/** What the engine holds of the bootstrap: the images of its tag and the containers that run from it, by id. */
-async function bootstrapObjects(): Promise<string[][]> {
-  return [
-    await idsOf('images', '-q', '--no-trunc', 'vsc-volume-bootstrap'),
-    await idsOf(
-      'ps',
-      '-a',
-      '-q',
+/** What the engine did with the bootstrap while a watch ran: the tags its image got and the containers made from it. */
+function watchBootstrap(): {stop(): string[]} {
+  const events: string[] = [];
+  const watching = spawn(
+    'docker',
+    [
+      'events',
       '--filter',
-      'ancestor=vsc-volume-bootstrap:latest',
-    ),
-  ];
+      'image=vsc-volume-bootstrap',
+      '--filter',
+      'type=image',
+      '--filter',
+      'type=container',
+      '--filter',
+      'event=tag',
+      '--filter',
+      'event=create',
+      '--format',
+      '{{.Type}} {{.Action}}',
+    ],
+    {stdio: ['ignore', 'pipe', 'ignore']},
+  );
+  watching.stdout.setEncoding('utf8');
+  watching.stdout.on('data', (chunk: string) => {
+    events.push(...chunk.split('\n').filter(line => line !== ''));
+  });
+  return {
+    stop: () => {
+      watching.kill();
+      return events;
+    },
+  };
 }
 
 describe('a clone into a volume with no docker on the PATH (card #4185, F-0704 AC-19)', function () {
@@ -55,7 +67,7 @@ describe('a clone into a volume with no docker on the PATH (card #4185, F-0704 A
     // This process needs the folder to read what Docker holds.
     putDockerBack();
     await setUserSetting('dev.containers.dockerPath', undefined);
-    const before = await bootstrapObjects();
+    const watch = watchBootstrap();
     const name = await openMemoryWindow();
     try {
       const onPath = await dockerFolderInWindow(name);
@@ -74,9 +86,9 @@ describe('a clone into a volume with no docker on the PATH (card #4185, F-0704 A
           onPath,
           missing: dialog.message === MESSAGE,
           remoteName: (await windowState(name)).remoteName,
-          objects: await bootstrapObjects(),
+          events: watch.stop(),
         },
-        {onPath: undefined, missing: true, remoteName: null, objects: before},
+        {onPath: undefined, missing: true, remoteName: null, events: []},
       );
     } finally {
       await closeWindow(name).catch(() => undefined);

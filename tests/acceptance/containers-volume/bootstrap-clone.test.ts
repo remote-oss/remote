@@ -1,7 +1,8 @@
 /**
- * @fileoverview F-0704, the bootstrap container of a clone into a volume, on a Linux engine (card #4185): the rows that
- * need no product change. The fixture images derive from the built-in bootstrap image and the repositories are served
- * from a container of the run, so nothing is pulled from a registry but `c0704-glibc` is not needed by these rows.
+ * @fileoverview F-0704, the bootstrap container of a clone into a volume, on a Linux engine (card #4185, part C of
+ * #4182): the rows read the Linux button order and the daemon host's `/tmp`, so they run on Linux only; the platforms'
+ * forms are part D's. The fixture images derive from the built-in bootstrap image and the repositories are served from
+ * a container of the run, so nothing is pulled from a registry.
  */
 
 import {deepStrictEqual, strictEqual} from 'node:assert';
@@ -36,11 +37,12 @@ import {
   answerDialog,
   chooseQuickPickRow,
   dialogOf,
+  notificationCentre,
   pressEscape,
+  primaryButtonOf,
   quickPickOf,
   quickPickRows,
   rememberPage,
-  toastsOfPages,
   typeInQuickPick,
   waitForDialog,
   waitForQuickPick,
@@ -63,6 +65,11 @@ const S344 =
 const S345 =
   'The bootstrap container image does not include a Git CLI. Please use an image that has Git installed.';
 const S034 = 'An error occurred setting up the container.';
+
+/** The placeholder of the pick that More Actions... and Escape open (S272), and of the template pick. */
+const S272 = 'Pick an action to help resolve the problem.';
+const TEMPLATE_PLACEHOLDER =
+  'Select a container configuration template or enter a custom template id';
 
 /** The offer of the recovery container. */
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
@@ -168,6 +175,8 @@ interface Sighting {
   lastSeen: number;
   states: string[];
   mounts: Array<{source: string; destination: string}>;
+  /** The commands `docker top` listed in the container, with the time of each read. */
+  processes: Array<{time: number; commands: string[]}>;
 }
 
 /** A watch over the bootstrap containers: the containers `docker ps -a` listed every 250 ms, with their states. */
@@ -175,8 +184,8 @@ interface Watch {
   stop(): Promise<Sighting[]>;
 }
 
-/** Starts watching the containers of `image` (and of images that derive from it). */
-function watchBootstraps(image: string = BOOTSTRAP): Watch {
+/** Starts watching the containers of the bootstrap image (and of images that derive from it). */
+function watchBootstraps(): Watch {
   const seen = new Map<string, Sighting>();
   const state = {stopped: false};
   const running = (async () => {
@@ -186,7 +195,7 @@ function watchBootstraps(image: string = BOOTSTRAP): Watch {
         '-a',
         '--no-trunc',
         '--filter',
-        `ancestor=${image}`,
+        `ancestor=${BOOTSTRAP}`,
         '--format',
         '{{.ID}} {{.State}}',
       ).catch(() => [] as string[]);
@@ -200,6 +209,7 @@ function watchBootstraps(image: string = BOOTSTRAP): Watch {
             lastSeen: Date.now(),
             states: [],
             mounts: [],
+            processes: [],
           };
           seen.set(containerId, sighting);
           const inspected = await docker(
@@ -219,6 +229,21 @@ function watchBootstraps(image: string = BOOTSTRAP): Watch {
         sighting.lastSeen = Date.now();
         if (sighting.states.at(-1) !== stateNow) {
           sighting.states.push(stateNow);
+        }
+        if (stateNow === 'running') {
+          const listing = await docker(
+            'top',
+            containerId,
+            '-o',
+            'pid,user,comm',
+          ).catch(() => '');
+          sighting.processes.push({
+            time: Date.now(),
+            commands: listing
+              .split('\n')
+              .slice(1)
+              .map(entry => entry.trim().split(/\s+/).at(-1) ?? ''),
+          });
         }
       }
       await new Promise(resolve => setTimeout(resolve, 250));
@@ -261,12 +286,76 @@ function watchImageEvents(): {stop(): string[]} {
   };
 }
 
-/** The label of the pick's rows, and the label of the row core has focused. */
+/** What `docker ps` prints on stderr in a throwaway container of the bootstrap image whose socket is the missing path. */
+async function daemonError(): Promise<string> {
+  try {
+    await docker(
+      'run',
+      '--rm',
+      '--volume',
+      `${MISSING}:/var/run/docker.sock`,
+      '--entrypoint',
+      'docker',
+      BOOTSTRAP,
+      'ps',
+    );
+    return '';
+  } catch (caught) {
+    return caught instanceof Error && 'stderr' in caught
+      ? String(caught.stderr)
+      : '';
+  }
+}
+
+/** A container the engine created: when (in milliseconds), its full id and the image it was made from. */
+interface Creation {
+  time: number;
+  id: string;
+  image: string;
+}
+
+/** `docker events` on the creation of containers, whatever their image, collected until stopped. */
+function watchCreations(): {stop(): Creation[]} {
+  const created: Creation[] = [];
+  const events: ChildProcess = spawn(
+    'docker',
+    [
+      'events',
+      '--filter',
+      'type=container',
+      '--filter',
+      'event=create',
+      '--format',
+      '{{.TimeNano}} {{.Actor.ID}} {{.Actor.Attributes.image}}',
+    ],
+    {stdio: ['ignore', 'pipe', 'ignore']},
+  );
+  events.stdout?.setEncoding('utf8');
+  events.stdout?.on('data', (chunk: string) => {
+    for (const line of chunk.split('\n').filter(each => each !== '')) {
+      const [nano = '', containerId = '', image = ''] = line.split(' ');
+      created.push({
+        time: Number(nano.slice(0, -6)),
+        id: containerId,
+        image,
+      });
+    }
+  });
+  return {
+    stop: () => {
+      events.kill();
+      return created;
+    },
+  };
+}
+
+/** The placeholder of the pick, the label of its rows, and the label of the row core has focused. */
 async function pickOf(
   name: string,
-): Promise<{labels: string[]; first: string}> {
+): Promise<{placeholder: string; labels: string[]; first: string}> {
   const rows = await quickPickRows(name);
   return {
+    placeholder: (await quickPickOf(name))?.placeholder ?? '',
     labels: rows.map(entry => entry.label),
     first: rows.find(entry => entry.focused)?.label ?? '',
   };
@@ -313,6 +402,11 @@ async function historyOf(volume: string): Promise<Record<string, string>> {
 
 describe('The bootstrap container of a clone into a volume (card #4185, F-0704)', function () {
   this.timeout(2_400_000);
+  before(function () {
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
+  });
   let repositories: BrokenRepository;
   let settingsBefore: string | undefined;
   let kept: string[] = [];
@@ -351,30 +445,27 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
     }
     await repositories.stop();
     rmSync(SOCKET_FOLDER, {recursive: true, force: true});
-    rmSync(MISSING.replace(/\/docker\.sock$/, ''), {
-      recursive: true,
-      force: true,
-    });
+    await docker(
+      'run',
+      '--rm',
+      '--volume',
+      '/tmp:/t',
+      '--entrypoint',
+      'rm',
+      BOOTSTRAP,
+      '-rf',
+      `/t/${MISSING.split('/')[2] ?? 'c0704-missing'}`,
+    );
     for (const name of Object.keys(FIXTURE_IMAGES)) {
       await docker('rmi', '--force', name).catch(() => undefined);
     }
   });
 
   describe('the default run', () => {
-    let facts: {
+    /** What one default clone of the history repository showed, from its start to its bootstrap's removal. */
+    interface Run {
       actions: string[];
-      sightings: Sighting[][];
-      volume: string;
-      title: string;
-      lines: string[];
-      connectedAt: number;
-      goneAt: number;
-      history: Record<string, string>;
-      notices: string[];
-    };
-
-    /** The facts of one default clone of the history repository, read from its connected window to its bootstrap's removal. */
-    async function defaultRun(first: boolean): Promise<{
+      creations: Creation[];
       sightings: Sighting[];
       volume: string;
       title: string;
@@ -383,14 +474,19 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       goneAt: number;
       history: Record<string, string>;
       notices: string[];
-    }> {
+    }
+    let runs: [Run, Run];
+
+    /** One default clone of the history repository, read from its connected window to its bootstrap's removal. */
+    async function defaultRun(first: boolean): Promise<Run> {
+      const images = watchImageEvents();
+      const creations = watchCreations();
       const watch = watchBootstraps();
       const mark = containersLog().length;
       await startClone(repositories.historyUrl);
       await connectedToContainer('history', 900_000);
       const connectedAt = Date.now();
       const title = await windowTitle('history');
-      const notices = await toastsOfPages();
       await waitFor(
         'the bootstrap container to go',
         async () => (await bootstrapsOf(BOOTSTRAP)).length === 0,
@@ -398,11 +494,16 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       );
       const goneAt = Date.now();
       const sightings = await watch.stop();
+      const actions = images.stop();
+      const created = creations.stop();
       const lines = containersLog().slice(mark);
+      const notices = await notificationCentre('history');
       const volume = await volumeOf(repositories.historyUrl);
       const history = first ? await historyOf(volume) : {};
       await closeWindow('history');
       return {
+        actions,
+        creations: created,
         sightings,
         volume,
         title,
@@ -415,41 +516,29 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
     }
 
     before(async () => {
-      const events = watchImageEvents();
-      const first = await defaultRun(true);
-      const second = await defaultRun(false);
-      facts = {
-        actions: events.stop(),
-        sightings: [first.sightings, second.sightings],
-        volume: first.volume,
-        title: second.title,
-        lines: second.lines,
-        connectedAt: second.connectedAt,
-        goneAt: second.goneAt,
-        history: first.history,
-        notices: first.notices,
-      };
+      runs = [await defaultRun(true), await defaultRun(false)];
     });
 
     after(async () => {
       await removeClone(repositories.historyUrl);
     });
 
-    it('F-0704 AC-1 (c0704-build-every-run): two default clones build the bootstrap tag each time and pull nothing', () => {
+    it('F-0704 AC-1 (c0704-build-every-run): each of two default clones builds the bootstrap tag and pulls nothing', () => {
       deepStrictEqual(
-        {
-          pulls: facts.actions.filter(action => action === 'pull').length,
-          builtTwice:
-            facts.actions.filter(action => action === 'tag').length >= 2,
-        },
-        {pulls: 0, builtTwice: true},
+        runs.map(run => ({
+          pulls: run.actions.filter(action => action === 'pull').length,
+          built: run.actions.includes('tag'),
+        })),
+        [
+          {pulls: 0, built: true},
+          {pulls: 0, built: true},
+        ],
       );
     });
 
     it('F-0704 AC-3 (c0704-default-socket): the default socket is bound at /var/run/docker.sock', () => {
-      const [first = []] = facts.sightings;
       deepStrictEqual(
-        first.flatMap(sighting =>
+        runs[0].sightings.flatMap(sighting =>
           sighting.mounts.filter(
             mount => mount.destination === '/var/run/docker.sock',
           ),
@@ -461,18 +550,18 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
     it('F-0704 AC-11 (c0704-gone-after-title): the bootstrap container is gone within 20 s of the dev container title', () => {
       deepStrictEqual(
         [
-          facts.title.includes('[Dev Container'),
-          facts.goneAt - facts.connectedAt <= 20_000,
+          runs[1].title.includes('[Dev Container'),
+          runs[1].goneAt - runs[1].connectedAt <= 20_000,
         ],
         [true, true],
       );
     });
 
-    it('F-0704 AC-15 (c0704-history): the clone has its whole history and tags, with no history warning', () => {
+    it('F-0704 AC-15 (c0704-history): the clone has its whole history and tags, with no history warning in the notification centre', () => {
       deepStrictEqual(
         {
-          history: facts.history,
-          warned: facts.notices.some(text => /history/i.test(text)),
+          history: runs[0].history,
+          warned: runs[0].notices.some(text => /history/i.test(text)),
         },
         {
           history: {shallow: 'false', commits: '5', tags: 'annotated light'},
@@ -482,35 +571,63 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
     });
 
     it('F-0704 AC-20 (c0704-tools-line): the tool line lists all five found, and no server install comes before the clone', () => {
-      const toolLine = facts.lines.findIndex(line =>
+      const {lines} = runs[0];
+      const toolLine = lines.findIndex(line =>
         line.includes(
           "the bootstrap container's tools: docker found, git found, node found, ssh found, git-lfs found",
         ),
       );
-      const install = facts.lines.findIndex(line =>
+      const cloneStart = lines.findIndex(line =>
+        line.includes('the relay host listens for ipc'),
+      );
+      const install = lines.findIndex(line =>
         line.includes('Installing VS Code Server'),
       );
       deepStrictEqual(
-        [toolLine >= 0, install === -1 || install > toolLine],
-        [true, true],
+        [
+          toolLine >= 0,
+          cloneStart > toolLine,
+          install === -1 || install > cloneStart,
+        ],
+        [true, true, true],
       );
     });
 
     it('F-0704 AC-21 (c0704-running-throughout): the connecting pass has one bootstrap container, mounting the volume at /workspaces, running from its start to its removal', () => {
-      const sightings = facts.sightings.at(-1) ?? [];
+      const sightings = runs[1].sightings;
       const last = sightings.at(-1);
       deepStrictEqual(
         {
           volume: last?.mounts.some(
             mount =>
               mount.destination === '/workspaces' &&
-              mount.source.includes(facts.volume),
+              mount.source.includes(runs[1].volume),
           ),
           states: last?.states.filter(
             state => !['removing', 'dead', 'created'].includes(state),
           ),
         },
         {volume: true, states: ['running']},
+      );
+    });
+
+    it('F-0704 AC-23 (c0704-top-node): as the real container is created, docker top lists Node.js running Docker in the bootstrap container', () => {
+      const [{sightings, creations}] = runs;
+      const bootstraps = new Set(sightings.map(sighting => sighting.id));
+      const real = creations.find(created => !bootstraps.has(created.id));
+      deepStrictEqual(
+        real !== undefined &&
+          sightings.some(sighting =>
+            sighting.processes.some(
+              sample =>
+                sample.time <= real.time &&
+                sample.time >= real.time - 10_000 &&
+                ['node', 'docker'].every(command =>
+                  sample.commands.includes(command),
+                ),
+            ),
+          ),
+        true,
       );
     });
   });
@@ -523,18 +640,40 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
   ): Promise<{
     detail: string;
     buttons: string[];
+    primary: string | undefined;
     shownAt: number;
     volume: string;
   }> {
     await userSettings({'dev.containers.bootstrapImage': image});
     await startClone(source);
     const dialog = await waitForDialog(folder, 900_000);
+    const shownAt = Date.now();
     return {
       detail: `${dialog.message} ${dialog.details}`,
       buttons: dialog.buttons,
-      shownAt: Date.now(),
+      primary: await primaryButtonOf(folder),
+      shownAt,
       volume: await volumeOf(source),
     };
+  }
+
+  /** The milliseconds from `shownAt` until no container of `image` is left, which the wait gives up on after 30 s. */
+  async function millisecondsToGo(
+    image: string,
+    shownAt: number,
+  ): Promise<number> {
+    await waitFor(
+      'the bootstrap container to go',
+      async () => (await bootstrapsOf(image)).length === 0,
+      30_000,
+    );
+    return Date.now() - shownAt;
+  }
+
+  /** The placeholder of the pick that Escape opens over the failure dialog of window `folder`. */
+  async function escapePlaceholder(folder: string): Promise<string> {
+    await pressEscape(folder);
+    return (await waitForQuickPick(folder, 30_000)).placeholder;
   }
 
   describe('a bootstrap image without a tool', () => {
@@ -549,38 +688,49 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       await removeClone(repositories.historyUrl);
     });
 
-    it('F-0704 AC-6, AC-22 (c0704-no-docker): an image with no Docker CLI shows S344 with four buttons, the container goes within 10 s, and the volume is left empty', async () => {
+    it('F-0704 AC-6 (c0704-no-docker): an image with no Docker CLI shows S344 with four buttons, Retry primary, the container goes within 10 s of the dialog, the volume is left empty, and Escape is More Actions...', async () => {
       const shown = await failedCheck('c0704-no-docker');
-      await waitFor(
-        'the bootstrap container to go',
-        async () => (await bootstrapsOf('c0704-no-docker')).length === 0,
-        10_000,
-      );
+      const toGo = await millisecondsToGo('c0704-no-docker', shown.shownAt);
       deepStrictEqual(
         {
           detail: shown.detail,
           buttons: shown.buttons,
-          gone: (await bootstrapsOf('c0704-no-docker')).length,
+          primary: shown.primary,
+          goneInTime: toGo <= 10_000,
           volume: await folderOfVolume(shown.volume, '.'),
+          escape: await escapePlaceholder('history'),
         },
-        {detail: ` ${S344}`, buttons: FOUR_BUTTONS, gone: 0, volume: ''},
+        {
+          detail: ` ${S344}`,
+          buttons: FOUR_BUTTONS,
+          primary: 'Retry',
+          goneInTime: true,
+          volume: '',
+          escape: S272,
+        },
       );
     });
 
-    it('F-0704 AC-7 (c0704-no-git): an image with no Git shows S345 with the same buttons, the container goes within 10 s, and the volume is left empty', async () => {
+    it('F-0704 AC-7 (c0704-no-git): an image with no Git shows S345 with the same buttons, Retry primary, the container goes within 10 s of the dialog, the volume is left empty, and Escape is More Actions...', async () => {
       const shown = await failedCheck('c0704-no-git');
-      await waitFor(
-        'the bootstrap container to go',
-        async () => (await bootstrapsOf('c0704-no-git')).length === 0,
-        10_000,
-      );
+      const toGo = await millisecondsToGo('c0704-no-git', shown.shownAt);
       deepStrictEqual(
         {
           detail: shown.detail,
           buttons: shown.buttons,
+          primary: shown.primary,
+          goneInTime: toGo <= 10_000,
           volume: await folderOfVolume(shown.volume, '.'),
+          escape: await escapePlaceholder('history'),
         },
-        {detail: ` ${S345}`, buttons: FOUR_BUTTONS, volume: ''},
+        {
+          detail: ` ${S345}`,
+          buttons: FOUR_BUTTONS,
+          primary: 'Retry',
+          goneInTime: true,
+          volume: '',
+          escape: S272,
+        },
       );
     });
 
@@ -593,6 +743,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
         30_000,
       );
       deepStrictEqual(await pickOf('history'), {
+        placeholder: S272,
         labels: MORE_ACTIONS,
         first: MORE_ACTIONS[0],
       });
@@ -646,62 +797,97 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       await removeClone(repositories.historyUrl);
     });
 
-    it('F-0704 AC-14 (c0704-absent-image): an image that cannot be found shows S034 with four buttons, no container ever appears, and the volume is left', async () => {
-      const image = '127.0.0.1:9/c0704-absent:1';
-      const watch = watchBootstraps(image);
-      const shown = await failedCheck(image);
-      const sightings = await watch.stop();
+    it('F-0704 AC-14 (c0704-absent-image): an image that cannot be found shows S034 with four buttons, no container is created from the command to the dialog, and the volume is left', async () => {
+      const creations = watchCreations();
+      const shown = await failedCheck('127.0.0.1:9/c0704-absent:1');
       deepStrictEqual(
         {
           detail: shown.detail,
           buttons: shown.buttons,
-          containers: sightings.length,
+          created: creations.stop().map(created => created.image),
           volumes: (await clonedVolumes(repositories.historyUrl)).length,
         },
-        {detail: ` ${S034}`, buttons: FOUR_BUTTONS, containers: 0, volumes: 1},
+        {detail: ` ${S034}`, buttons: FOUR_BUTTONS, created: [], volumes: 1},
       );
     });
 
-    it('F-0704 AC-10, AC-23, AC-28 (c0704-missing-socket): a missing socket path clones, leaves an empty directory there, and shows S034 naming the default socket, with the container gone and the clone in the volume', async () => {
-      await userSettings({'dev.containers.dockerSocketPath': MISSING});
-      const mark = containersLog().length;
-      await startClone(repositories.historyUrl);
-      const dialog = await waitForDialog('history', 900_000);
-      const lines = containersLog().slice(mark);
-      await waitFor(
-        'the bootstrap container to go',
-        async () => (await bootstrapsOf(BOOTSTRAP)).length === 0,
-        10_000,
-      );
-      const volume = await volumeOf(repositories.historyUrl);
-      deepStrictEqual(
-        {
+    describe('a socket path that is missing', () => {
+      let shown: {
+        detail: string;
+        lines: string[];
+        sightings: Sighting[];
+        volume: string;
+      };
+
+      before(async () => {
+        await userSettings({'dev.containers.dockerSocketPath': MISSING});
+        const watch = watchBootstraps();
+        const mark = containersLog().length;
+        await startClone(repositories.historyUrl);
+        const dialog = await waitForDialog('history', 900_000);
+        const lines = containersLog().slice(mark);
+        await waitFor(
+          'the bootstrap container to go',
+          async () => (await bootstrapsOf(BOOTSTRAP)).length === 0,
+          10_000,
+        );
+        shown = {
           detail: `${dialog.message} ${dialog.details}`,
-          docker: lines.some(line => line.includes('docker found')),
-          error: lines.some(line =>
-            line.includes('unix:///var/run/docker.sock'),
-          ),
-          directory: await docker(
-            'run',
-            '--rm',
-            '--volume',
-            '/tmp:/t',
-            '--entrypoint',
-            'sh',
-            BOOTSTRAP,
-            '-c',
-            `[ -d /t/${MISSING.split('/')[2] ?? ''}/docker.sock ] && echo directory`,
-          ),
-          clone: (await folderOfVolume(volume, 'history')).includes('history'),
-        },
-        {
-          detail: ` ${S034}`,
-          docker: true,
-          error: true,
-          directory: 'directory',
-          clone: true,
-        },
-      );
+          lines,
+          sightings: await watch.stop(),
+          volume: await volumeOf(repositories.historyUrl),
+        };
+      });
+
+      it('F-0704 AC-10, AC-28 (c0704-missing-socket): the clone leaves an empty directory at the path, S034 shows and not S344 or S345, and the container is gone with the full clone in the volume', async () => {
+        deepStrictEqual(
+          {
+            detail: shown.detail,
+            docker: shown.lines.some(line => line.includes('docker found')),
+            directory: await docker(
+              'run',
+              '--rm',
+              '--volume',
+              '/tmp:/t',
+              '--entrypoint',
+              'sh',
+              BOOTSTRAP,
+              '-c',
+              'if [ -d "/t/$0" ] && [ -z "$(ls -A "/t/$0")" ]; then echo empty-directory; else echo not-empty-directory; fi',
+              MISSING.replace('/tmp/', ''),
+            ),
+            history: await historyOf(shown.volume),
+          },
+          {
+            detail: ` ${S034}`,
+            docker: true,
+            directory: 'empty-directory',
+            history: {
+              shallow: 'false',
+              commits: '5',
+              tags: 'annotated light',
+            },
+          },
+        );
+      });
+
+      it('F-0704 AC-23 (c0704-socket-error): the bootstrap container binds the missing path at /var/run/docker.sock, the log names the failed docker command, and the daemon-connection error there refers to unix:///var/run/docker.sock', async () => {
+        deepStrictEqual(
+          {
+            bound: shown.sightings
+              .flatMap(sighting => sighting.mounts)
+              .find(mount => mount.destination === '/var/run/docker.sock')
+              ?.source,
+            failed: shown.lines.some(line =>
+              line.includes('Command failed: docker ps'),
+            ),
+            error: (await daemonError()).includes(
+              'unix:///var/run/docker.sock',
+            ),
+          },
+          {bound: MISSING, failed: true, error: true},
+        );
+      });
     });
 
     it('F-0704 AC-3, AC-17 (c0704-socket-symlink): a socket path that is a symlink is the bind source unchanged', async () => {
@@ -738,11 +924,18 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       await closeWindow('root-config');
     });
 
-    it('F-0704 AC-16, AC-31 (c0704-no-config): a repository with no configuration opens the template picker while the bootstrap container runs, the same container stays through the pickers, and it is removed after the connection', async () => {
+    it('F-0704 AC-16, AC-31 (c0704-no-config): a repository with no configuration opens the template picker while the one bootstrap container runs, it stays running through the pickers, and it is removed after the connection', async () => {
       const watch = watchBootstraps();
       await startClone(repositories.noConfigUrl);
-      await waitForQuickPick('no-config', 900_000);
-      const duringPick = await bootstrapsOf(BOOTSTRAP);
+      const pick = await waitForQuickPick('no-config', 900_000);
+      const duringPick = await dockerLines(
+        'ps',
+        '-q',
+        '--filter',
+        'status=running',
+        '--filter',
+        `ancestor=${BOOTSTRAP}`,
+      );
       await chooseQuickPickRow('no-config', 'Alpine');
       await takeOptionScreen('no-config', ALPINE_OPTION);
       await takeFeatureScreen('no-config');
@@ -755,10 +948,19 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
       const sightings = await watch.stop();
       deepStrictEqual(
         {
+          placeholder: pick.placeholder,
           duringPick: duringPick.length,
-          sameContainer: sightings.length,
+          containers: sightings.length,
+          states: sightings[0]?.states.filter(
+            state => !['removing', 'dead', 'created'].includes(state),
+          ),
         },
-        {duringPick: 1, sameContainer: 1},
+        {
+          placeholder: TEMPLATE_PLACEHOLDER,
+          duringPick: 1,
+          containers: 1,
+          states: ['running'],
+        },
       );
       await closeWindow('no-config');
     });
