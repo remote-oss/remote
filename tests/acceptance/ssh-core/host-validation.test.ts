@@ -23,11 +23,16 @@ import {
   windowEvents,
 } from '../windows/harness.ts';
 import {
+  indicatorDisconnects,
   pageAddresses,
+  rememberPage,
   rememberPageAt,
   statusBarText,
   titledPagesAt,
+  windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {tableShown} from '../windows/troubleshooting-support.ts';
 import {
   closeAllButLocal,
   dismissals,
@@ -93,9 +98,9 @@ async function pageAddedBy(
 async function reject(host: string): Promise<string> {
   const name = nextEmptyName();
   appendScript([hostAnswer('local', {typed: host}), ...dismissals(name)]);
-  // The new folder-less window carries the local window's `[]` title, and at the front of a launch no
-  // page is remembered, so the page choice cannot tell the two apart; the page this open added is the
-  // window's own, and the row waits for the list to show it and remembers it by its address.
+  // The new folder-less window carries the local window's `[]` title, so the page choice cannot tell the
+  // two apart; the page this open added is the window's own, and the row waits for the list to show it and
+  // remembers it by its address.
   const pagesBefore = await pageAddresses();
   await nextEmptyWindow(() =>
     inWindow('local', 'opensshremotes.openEmptyWindow'),
@@ -144,6 +149,9 @@ function failureDialog(name: string): {
 
 describe('host and user name validation (card coverage-120)', function () {
   this.timeout(900_000);
+  // The first row opens a folder-less window at the front of the launch, while the local window may still be loading:
+  // its page settles, titled `[]`, and is remembered before any row takes its snapshot of the page list.
+  before(() => rememberPage('local'));
   beforeEach(closeAllButLocal);
 
   it('F-2205 AC-1, AC-2, AC-3 (c120-dash-host): typing -oProxyCommand=x into the connect pick accepts Enter, and the new window refuses it with the host-name dialog, no helper, disconnected', async () => {
@@ -151,6 +159,7 @@ describe('host and user name validation (card coverage-120)', function () {
     const name = await reject('-oProxyCommand=x');
     try {
       const dialog = failureDialog(name);
+      await indicatorDisconnects(name);
       deepStrictEqual(
         [
           dialog.detail,
@@ -270,6 +279,54 @@ describe('host and user name validation (card coverage-120)', function () {
         failureDialog(name).detail,
         'Could not establish connection to "a;b": Hostname contains invalid characters.',
       );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-2205 AC-35, F-2605 AC-28 (c120-terminal-host): a host name the extension rejects opens the troubleshooting terminal with the one InvalidHostName row, whose message gives the dialog’s reason', async () => {
+    const name = await reject('-oProxyCommand=x');
+    try {
+      const shown = await tableShown(name);
+      deepStrictEqual(
+        [
+          shown.header,
+          shown.first,
+          withoutAdministratorMark(await windowTitle(name)),
+        ],
+        [
+          ['Status', 'Message'],
+          [
+            'InvalidHostName',
+            'Error: InvalidHostName (SSH host name cannot begin with -)',
+          ],
+          '[]',
+        ],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-2605 AC-28 (c120-terminal-user): a user name the extension rejects gives the same row with the user-name reason', async () => {
+    const name = await reject('-u@h.invalid');
+    try {
+      deepStrictEqual((await tableShown(name)).first, [
+        'InvalidHostName',
+        'Error: InvalidHostName (SSH user name cannot begin with -)',
+      ]);
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('F-2605 AC-28 (c120-terminal-ssh): a name ssh itself rejects gives the same row with ssh’s own reason', async () => {
+    const name = await reject('a;b');
+    try {
+      deepStrictEqual((await tableShown(name)).first, [
+        'InvalidHostName',
+        'Error: InvalidHostName (Hostname contains invalid characters)',
+      ]);
     } finally {
       await closeWindow(name).catch(() => undefined);
     }

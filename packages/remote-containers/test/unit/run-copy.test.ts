@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
@@ -8,7 +9,7 @@ import {
 } from '../../src/attach/run-copy.ts';
 
 const FOLDER = '/storage/attach-runs';
-const COPY = `${FOLDER}/copy-1.json`;
+const COPY = path.join(FOLDER, 'copy-1.json');
 const CLOCK = 1_800_000_000_000;
 const HOUR = 60 * 60 * 1000;
 

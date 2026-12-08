@@ -73,6 +73,19 @@ export class PlatformProbeReader {
     this.nonce = nonce;
   }
 
+  /**
+   * Whether `line` carries the probe's marks, as one of its answers or as its echo by a shell that echoes its input, and
+   * not only what the host's startup files wrote. Only the host's shell can print a mark, since nothing before the
+   * session knows the nonce.
+   */
+  isAnswer(line: string): boolean {
+    const bare = bareLine(line);
+    return (
+      bare.includes(probeMark(this.nonce)) ||
+      bare.includes(homeMark(this.nonce))
+    );
+  }
+
   /** One output line; the outcome once the answers ended, nothing before. */
   hear(line: string): ProbeOutcome | undefined {
     const bare = bareLine(line);

@@ -21,7 +21,6 @@ import {
 import {
   dialogOf,
   noticesOnceSettled,
-  notificationCentre,
   statusItem,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -565,7 +564,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
           '{{.State.Running}}',
           containerId,
         ),
-        notices: await notificationCentre(mcpName),
+        notices: await noticesOnceSettled(mcpName),
         marker: await inContainer(
           containerId,
           `test -e '${mcpMarker()}' && echo made || echo none`,
@@ -857,7 +856,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       await reopenInContainer(name);
       await onlyContainerOf(folder);
       await new Promise(resolve => setTimeout(resolve, 10_000));
-      deepStrictEqual(await notificationCentre(name), []);
+      deepStrictEqual(await noticesOnceSettled(name), []);
     } finally {
       await closeWindow(name);
       await removeContainers(folder);

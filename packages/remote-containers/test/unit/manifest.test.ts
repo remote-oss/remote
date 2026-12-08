@@ -81,13 +81,13 @@ const OPEN_FOLDER_WHEN =
 const OPEN_FOLDER_INDICATOR_WHEN =
   '!hideConnectCommands && workspaceFolderCount == 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
 
-/** The `when` clause of the rebuild commands of a local window. */
+/** The `when` clause of the rebuild commands of a local window, or an SSH or tunnel window, with a folder. */
 const REBUILD_REOPEN_WHEN =
-  '!hideRebuildCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 /** The `when` clause of the command's palette entry and menu entry. */
 const REOPEN_WHEN =
-  '!hideConnectCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 const STANDING_DOWN = '!remote-containers:standingDown';
 
@@ -95,8 +95,12 @@ const STANDING_DOWN = '!remote-containers:standingDown';
 const WELCOME_TEXTS = {
   'viewsWelcome.targetsContainers.needsDockerStartOrInstall': {
     message:
-      'Get started with containers by installing Docker or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
-    comment: ["{Locked='](command:remote-containers.explorerTargetsRefresh)'}"],
+      'Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the [help view](command:~remote.helpPanel.focus). [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
+    comment: [
+      "{Locked='](command:remote-containers.installDocker)'}",
+      "{Locked='](command:~remote.helpPanel.focus)'}",
+      "{Locked='](command:remote-containers.explorerTargetsRefresh)'}",
+    ],
   },
   'viewsWelcome.targetsContainers.needsSSHCredentials': {
     message:
@@ -1902,7 +1906,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local window with a folder, and in no other menu', () => {
+  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local, SSH or tunnel window with a folder, and in no other menu', () => {
     deepStrictEqual(
       menusOf([
         'remote-containers.rebuildAndReopenInContainer',
@@ -1964,7 +1968,11 @@ describe('the manifest', () => {
   });
 
   it('#960 link rule: every link of a welcome text names a command the package registers, and the words of the links to others stay as plain words', () => {
-    const registered = VIEW_PARTS.commands.map(entry => entry.command);
+    // The help view's focus command is the editor's own, whose view is the Remote Explorer's help panel.
+    const registered = [
+      ...VIEW_PARTS.commands.map(entry => entry.command),
+      '~remote.helpPanel.focus',
+    ];
     const linked = VIEW_PARTS.viewsWelcome.flatMap(welcome =>
       [
         ...englishEntry(
@@ -1983,9 +1991,11 @@ describe('the manifest', () => {
         [
           'remote-containers.explorerTargetsRefresh',
           'remote-containers.explorerTargetsRefresh',
+          'remote-containers.installDocker',
           'remote-containers.openFolder',
           'remote-containers.openFolder',
           'remote-containers.reopenInContainer',
+          '~remote.helpPanel.focus',
         ],
         [
           'targetsContainers',
