@@ -45,8 +45,8 @@ export interface RelaySessionPorts {
   resumeInput(): void;
   /** Ends the relay host's process. */
   endHost(): void;
-  /** Every socket of the relay host listens, in `directory`: told once, at its first `ready` frame. */
-  ready(directory: string): void;
+  /** Every socket of the relay host listens: told once, at its first `ready` frame, with the frame's payload. */
+  ready(payload: string): void;
   /** Calls `callback` after `milliseconds`; the result stops the wait. */
   setTimer(milliseconds: number, callback: () => void): () => void;
   logLine(line: string): void;

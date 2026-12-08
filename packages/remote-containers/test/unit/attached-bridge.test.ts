@@ -17,65 +17,75 @@ const ATTACHED_BASE: AttachedCliTarget = {
   logLevel: 'info',
 };
 
+/** One call of the attached run: the target, the options, the event sink, the cancellation and the input. */
+type AttachedCall = [
+  AttachedCliTarget,
+  RunUserCommandsOptions,
+  (event: CliEvent) => void,
+  AbortSignal,
+  StdinOf | undefined,
+];
+
+const DONE_RESULT = {kind: 'done'} as const;
+
+/** A bridge whose attached runs are recorded in `calls` and done; it answers nothing else. */
+function recordingBridge(calls: AttachedCall[]): CliBridge {
+  return {
+    // eslint-disable-next-line id-length -- the bridge's method is named up
+    up: () => Promise.reject(new Error('the row never runs up')),
+    runUserCommands: () =>
+      Promise.reject(new Error('the wrapped bridge is never asked directly')),
+    readConfiguration: () =>
+      Promise.reject(new Error('the row never reads a configuration')),
+    setUp: () => Promise.reject(new Error('the row never sets up')),
+    runAttachedUserCommands: (
+      target,
+      options,
+      onEvent,
+      cancellation,
+      onStdin,
+    ) => {
+      calls.push([target, options, onEvent, cancellation, onStdin]);
+      return Promise.resolve(DONE_RESULT);
+    },
+    applyTemplate: () =>
+      Promise.reject(new Error('the row never applies a template')),
+    outdated: () => Promise.reject(new Error('the row never checks versions')),
+    templateMetadata: () =>
+      Promise.reject(new Error('the row never reads template metadata')),
+  };
+}
+
+/** The target the lifecycle holds for the attached container. */
+const READY_TARGET: CliTarget = {
+  workspaceFolder: '',
+  configFile: '/dev/container/.devcontainer/devcontainer.json',
+  dockerPath: '/usr/local/bin/docker',
+  idLabels: [],
+  mountWorkspaceGitRoot: false,
+  mountGitWorktreeCommonDir: false,
+  features: {defaultFeatures: {}, lockfile: false},
+  mounts: [],
+  logLevel: 'info',
+};
+
+function onEvent(): void {
+  void 0;
+}
+
+function onStdin(): void {
+  void 0;
+}
+
 describe('the attached form of a lifecycle run (card 4387)', () => {
   it('coverage-4387: the bridge answers run-user-commands with the attached target naming the asked container, the terminal size only when the target has one, and the result of the attached run', async () => {
-    const calls: Array<
-      [
-        AttachedCliTarget,
-        RunUserCommandsOptions,
-        (event: CliEvent) => void,
-        AbortSignal,
-        StdinOf | undefined,
-      ]
-    > = [];
-    const doneResult = {kind: 'done'} as const;
-    const bridge: CliBridge = {
-      // eslint-disable-next-line id-length -- the bridge's method is named up
-      up: () => Promise.reject(new Error('the row never runs up')),
-      runUserCommands: () =>
-        Promise.reject(new Error('the wrapped bridge is never asked directly')),
-      readConfiguration: () =>
-        Promise.reject(new Error('the row never reads a configuration')),
-      setUp: () => Promise.reject(new Error('the row never sets up')),
-      runAttachedUserCommands: (
-        target,
-        options,
-        onEvent,
-        cancellation,
-        onStdin,
-      ) => {
-        calls.push([target, options, onEvent, cancellation, onStdin]);
-        return Promise.resolve(doneResult);
-      },
-      applyTemplate: () =>
-        Promise.reject(new Error('the row never applies a template')),
-      outdated: () =>
-        Promise.reject(new Error('the row never checks versions')),
-      templateMetadata: () =>
-        Promise.reject(new Error('the row never reads template metadata')),
-    };
+    const calls: AttachedCall[] = [];
+    const bridge = recordingBridge(calls);
     const attached = attachedRunsBridge(bridge, ATTACHED_BASE);
-    const readyTarget: CliTarget = {
-      workspaceFolder: '',
-      configFile: '/dev/container/.devcontainer/devcontainer.json',
-      dockerPath: '/usr/local/bin/docker',
-      idLabels: [],
-      mountWorkspaceGitRoot: false,
-      mountGitWorktreeCommonDir: false,
-      features: {defaultFeatures: {}, lockfile: false},
-      mounts: [],
-      logLevel: 'info',
-    };
-    function onEvent(): void {
-      void 0;
-    }
     const cancellation = new AbortController().signal;
-    function onStdin(): void {
-      void 0;
-    }
     const options: RunUserCommandsOptions = {stopForPersonalization: true};
     const withTerminal = await attached.runUserCommands(
-      {...readyTarget, terminalSize: {rows: 24, columns: 80}},
+      {...READY_TARGET, terminalSize: {rows: 24, columns: 80}},
       'asked-container',
       onEvent,
       cancellation,
@@ -83,7 +93,7 @@ describe('the attached form of a lifecycle run (card 4387)', () => {
       options,
     );
     const withoutTerminal = await attached.runUserCommands(
-      readyTarget,
+      READY_TARGET,
       'asked-container',
       onEvent,
       cancellation,
@@ -91,8 +101,8 @@ describe('the attached form of a lifecycle run (card 4387)', () => {
     deepStrictEqual(
       [withTerminal, withoutTerminal, calls, attached.up === bridge.up],
       [
-        doneResult,
-        doneResult,
+        DONE_RESULT,
+        DONE_RESULT,
         [
           [
             {
@@ -114,6 +124,51 @@ describe('the attached form of a lifecycle run (card 4387)', () => {
           ],
         ],
         true,
+      ],
+    );
+  });
+
+  it("F-0602 AC-40 (c4505-bridge-copy): with a copy, each run reads the copy it is given in place of the attach file, inside the copy's life, and a run given no copy names none", async () => {
+    const calls: AttachedCall[] = [];
+    const events: string[] = [];
+    const copies = ['/storage/attach-runs/first.json', undefined];
+    const attached = attachedRunsBridge(
+      recordingBridge(calls),
+      ATTACHED_BASE,
+      async lifecycleRun => {
+        const copy = copies.shift();
+        events.push(`made ${String(copy)}`);
+        const result = await lifecycleRun(copy);
+        events.push(`removed ${String(copy)} after ${String(calls.length)}`);
+        return result;
+      },
+    );
+    const cancellation = new AbortController().signal;
+    for (let runs = 0; runs < 2; runs += 1) {
+      await attached.runUserCommands(
+        READY_TARGET,
+        'asked-container',
+        onEvent,
+        cancellation,
+      );
+    }
+    deepStrictEqual(
+      [calls.map(([target]) => target), events],
+      [
+        [
+          {
+            ...ATTACHED_BASE,
+            containerId: 'asked-container',
+            overrideConfigFile: '/storage/attach-runs/first.json',
+          },
+          {...ATTACHED_BASE, containerId: 'asked-container'},
+        ],
+        [
+          'made /storage/attach-runs/first.json',
+          'removed /storage/attach-runs/first.json after 1',
+          'made undefined',
+          'removed undefined after 2',
+        ],
       ],
     );
   });

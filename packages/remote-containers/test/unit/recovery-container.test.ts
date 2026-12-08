@@ -53,7 +53,10 @@ function pullRequestSource(text: string): CloneSource {
   if (named === undefined) {
     throw new Error(`the text is no pull request address: ${text}`);
   }
-  const base = cloneSourceOf(named.urlToClone, 'link');
+  const base = cloneSourceOf(
+    `https://github.com/${named.owner}/${named.repository}`,
+    'link',
+  );
   if ('refused' in base) {
     throw new Error(`the base is refused: ${base.refused}`);
   }

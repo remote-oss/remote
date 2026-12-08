@@ -2,7 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {rmSync} from 'node:fs';
 import path from 'node:path';
 import {packageFolders, REPOSITORY_ROOT} from './repository.ts';
-import {checkStringTables} from './string-tables.ts';
+import {checkStringTables, type TranslatedFiles} from './string-tables.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 const LOCALES = [
@@ -395,6 +395,20 @@ describe('string-tables', () => {
       deepStrictEqual(problems(), NEVER_TRANSLATED);
     });
 
+    it("#4392: checks that share their parsed files take a library's strings from them, and don't read its file again", () => {
+      remove('src/base.ts');
+      source('src/texts.ts', "l10n.t('Label');\n");
+      library('lib-a', [], ['Text']);
+      dependOn('lib-a');
+      const parsed: TranslatedFiles = new Map();
+      checkStringTables(workspace.root, 'remote-x', parsed);
+      library('lib-a', [], []);
+      deepStrictEqual(
+        checkStringTables(workspace.root, 'remote-x', parsed),
+        [],
+      );
+    });
+
     it('does not take a dependency that is no workspace package for a library', () => {
       remove('src/base.ts');
       source('src/texts.ts', "l10n.t('Label');\n");
@@ -412,10 +426,14 @@ describe('string-tables', () => {
     });
   });
 
-  it('#680: the packages of the repository translate nothing their bundle lacks, and their bundles hold nothing no code translates', () => {
+  it('#680: the packages of the repository translate nothing their bundle lacks, and their bundles hold nothing no code translates', function () {
+    // It parses every package's sources, so its cost grows with the repository: 1.0 s alone and 4.4 s under the
+    // coverage step's c8, against mocha's 10 s (#4392).
+    this.timeout(30_000);
+    const parsed: TranslatedFiles = new Map();
     deepStrictEqual(
       packageFolders(REPOSITORY_ROOT).flatMap(folder =>
-        checkStringTables(REPOSITORY_ROOT, folder),
+        checkStringTables(REPOSITORY_ROOT, folder, parsed),
       ),
       [],
     );

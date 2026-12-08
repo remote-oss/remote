@@ -193,7 +193,8 @@ function clientAddress(): string {
 }
 
 /** Whether the engine's bridge is out of the client's reach, so that the daemon is published on a port. */
-const PUBLISHED = process.platform === 'win32' || process.platform === 'darwin';
+export const PUBLISHED =
+  process.platform === 'win32' || process.platform === 'darwin';
 
 /**
  * Where the repositories of the container `name` are served from, as the host's `git` and a container both reach it:
@@ -201,12 +202,15 @@ const PUBLISHED = process.platform === 'win32' || process.platform === 'darwin';
  * address of the client's side with the port the daemon is published on: the engine host's address on Windows, the
  * client's own on macOS.
  */
-async function serverAddressOf(name: string): Promise<string> {
+export async function serverAddressOf(
+  name: string,
+  containerPort = DAEMON_PORT,
+): Promise<string> {
   if (PUBLISHED) {
     const {stdout} = await execFileAsync('docker', [
       'port',
       name,
-      `${DAEMON_PORT}/tcp`,
+      `${containerPort}/tcp`,
     ]);
     const port = stdout.trim().split('\n')[0]?.split(':').at(-1) ?? '';
     const address =

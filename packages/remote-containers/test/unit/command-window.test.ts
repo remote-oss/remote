@@ -3,6 +3,7 @@ import {
   admitsWindow,
   type WindowManifest,
 } from '../../src/open/command-window.ts';
+import {SHIPPED_MANIFEST} from './shipped-manifest.ts';
 
 /** A manifest whose one command, `command`, has the palette clause `when`. */
 function manifestOf(when: string | undefined): WindowManifest {
@@ -119,6 +120,49 @@ describe('which windows a command is offered in', () => {
         [true, true, true, true, true, true],
         [true, true, true, true, true, true],
         [true, true, true, true, true, true],
+        [true, true, true, true, true, true],
+      ],
+    );
+  });
+});
+
+describe('the windows the shipped manifest offers each command in', () => {
+  /** Where each command is offered, by the windows tried: local, SSH, tunnel, WSL, dev container, attached container. */
+  function offeredIn(commandId: string): boolean[] {
+    return WINDOWS.map(name => admitsWindow(SHIPPED_MANIFEST, commandId, name));
+  }
+
+  it('offers the commands that start a dev container in a local window, an SSH window and a tunnel window, and no other of the windows tried', () => {
+    deepStrictEqual(
+      [
+        'remote-containers.reopenInContainer',
+        'remote-containers.rebuildAndReopenInContainer',
+        'remote-containers.rebuildNoCacheAndReopenInContainer',
+      ].map(offeredIn),
+      [
+        [true, true, true, false, false, false],
+        [true, true, true, false, false, false],
+        [true, true, true, false, false, false],
+      ],
+    );
+  });
+
+  it('offers the other commands of the family as they are until their own parts widen them: the file wizard and Open Folder in a local and a dev container window, the features in a dev container window too, the rebuilds only in a dev container window', () => {
+    deepStrictEqual(
+      [
+        'remote-containers.createDevContainerFile',
+        'remote-containers.configureContainerFeatures',
+        'remote-containers.openFolder',
+        'remote-containers.rebuildContainer',
+        'remote-containers.rebuildContainerNoCache',
+        'remote-containers.openRepositoryInUniqueVolume',
+      ].map(offeredIn),
+      [
+        [true, false, false, false, true, false],
+        [true, true, true, true, true, false],
+        [true, false, false, false, true, false],
+        [false, false, false, false, true, false],
+        [false, false, false, false, true, false],
         [true, true, true, true, true, true],
       ],
     );
