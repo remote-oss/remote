@@ -11,7 +11,12 @@ import {
   connectedToContainer,
   waitFor,
 } from '../windows/harness.ts';
-import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {closedWindowsBut} from '../windows/attach-support.ts';
+import {
+  openFolderWindow,
+  removeContainers,
+  setUserSetting,
+} from '../windows/folder-windows.ts';
 import {
   dialogOf,
   statusBarText,
@@ -51,6 +56,19 @@ function matching(lines: readonly string[], pattern: RegExp): string[] {
 function resolvedMilliseconds(lines: readonly string[]): number {
   const last = matching(lines, /^Resolving Remote: \d+ ms$/).at(-1) ?? '';
   return Number(/\d+/.exec(last)?.[0]);
+}
+
+/**
+ * resolvedMilliseconds of `lines`, after printing each of their "Resolving Remote: N ms" times on the job log as
+ * `<label>: reload resolve ms: N[, N]...`, on a pass as on a failure, so a run's reload times can be read and compared
+ * with main's (#4813).
+ */
+function reportedResolve(label: string, lines: readonly string[]): number {
+  const times = matching(lines, /^Resolving Remote: \d+ ms$/).map(
+    line => /\d+/.exec(line)?.[0],
+  );
+  console.log(`${label}: reload resolve ms: ${times.join(', ') || 'none'}`);
+  return resolvedMilliseconds(lines);
 }
 
 /** A folder `label` of the run whose only configuration is the image's, in `file` below the folder. */
@@ -138,7 +156,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         reused: lines.includes('reusing the running server'),
         alreadyRunning: matching(lines, ALREADY_RUNNING).length,
         newlyStarted: matching(lines, NEWLY_STARTED).length,
-        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        underTwoSeconds: reportedResolve('c43-reload', lines) < 2000,
         title: (await windowTitle(name)).startsWith(
           '[c43-reload [Dev Container: c43-reload]]',
         ),
@@ -156,6 +174,36 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       });
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0502 AC-31 (c180-reload-none): with the Git credential location none, so that the agent relay is the connect’s only relay kind, Reload Window still reuses the running server on the same port within 2 s', async () => {
+    await closedWindowsBut(['local']);
+    await setUserSetting(
+      'dev.containers.gitCredentialHelperConfigLocation',
+      'none',
+    );
+    const connectMark = containersLog().length;
+    const {name, folder} = await connectedWindow('c180-reload-none');
+    try {
+      const firstPorts = serverPortsOf(logSince(connectMark));
+      const logMark = containersLog().length;
+      await reloadWindow(name);
+      await connectedToContainer(name);
+      const lines = logSince(logMark);
+      const state = {
+        ports: [...new Set([...firstPorts, ...serverPortsOf(lines)])].length,
+        reused: lines.includes('reusing the running server'),
+        underTwoSeconds: reportedResolve('c180-reload-none', lines) < 2000,
+      };
+      await closeWindow(name);
+      deepStrictEqual(state, {ports: 1, reused: true, underTwoSeconds: true});
+    } finally {
+      await removeContainers(folder);
+      await setUserSetting(
+        'dev.containers.gitCredentialHelperConfigLocation',
+        undefined,
+      );
     }
   });
 
@@ -197,7 +245,7 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
       const lines = logSince(logMark);
       const state = {
         labels: await labelsOf(containerId, folder),
-        underTwoSeconds: resolvedMilliseconds(lines) < 2000,
+        underTwoSeconds: reportedResolve('c43-oncreate-once', lines) < 2000,
       };
       await closeWindow(name);
       deepStrictEqual(state, {labels: ['onCreate'], underTwoSeconds: true});

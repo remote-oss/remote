@@ -4,6 +4,7 @@
  * package stands down.
  */
 
+import {logLevelOf} from './logging/log-level.ts';
 import type {SetupPorts, SetupRun} from 'lib-authority';
 import {runSetup} from 'lib-authority';
 import {
@@ -74,6 +75,8 @@ export interface ContainersActivationInputs<
   /** A second sink for the log's lines, which get it after they are masked, as the channel's do. */
   alsoLogTo: Sink;
   clock: () => number;
+  /** The value of `dev.containers.logLevel` now, read for every line. */
+  logLevelSetting(): unknown;
   banner: BannerFacts;
   /** The surroundings of the Docker CLI checks, made once the log is open. */
   preflight(logger: Logger): PreflightDependencies;
@@ -131,7 +134,7 @@ export async function activateContainers<
       },
     },
     {
-      minimumLevel: () => 'info',
+      minimumLevel: () => logLevelOf(inputs.logLevelSetting()),
       clock: inputs.clock,
     },
   );

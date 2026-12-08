@@ -25,7 +25,7 @@ const FILE = 'packages/lib-server/test/unit/sample.test.ts';
 const RUNNER_IMPORT = "import {runScript} from './fake-host.ts';\n";
 
 const RUNNER_LIST =
-  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, tools/acceptance-clients.ts, tools/script-machine.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT) through process.execPath';
+  'runScript, shellChannel, localChannel, localProcesses, localExecServer, localExecServer, nodeProcessSpawner, localHostChannel, tools/acceptance-clients.ts, tools/script-machine.ts) and starts no shell (sh, /bin/sh, bash) through node:child_process, nor a host script of the product (RELAY_HOST_SCRIPT, RELAY_IPC_SCRIPT) through process.execPath';
 
 /** A scope of `file` with the fields `fields` changes. */
 function scopeWith(fields: Partial<FileScope>, file = FILE): FileScope {

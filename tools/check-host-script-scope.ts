@@ -62,6 +62,11 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
   },
   {module: 'lib-server/testing/local-exec-server', name: 'localExecServer'},
   {module: 'packages/lib-ssh/src/index.ts', name: 'nodeProcessSpawner'},
+  {
+    module:
+      'packages/remote-containers/test/unit/local-host-channel.fixture.ts',
+    name: 'localHostChannel',
+  },
   {module: 'tools/acceptance-clients.ts'},
   {module: 'tools/script-machine.ts'},
 ];
@@ -86,6 +91,10 @@ export const NODE_HOST_SCRIPTS: ReadonlyArray<Required<ShellRunner>> = [
     module: 'packages/remote-containers/src/relays/relay-host-script.ts',
     name: 'RELAY_HOST_SCRIPT',
   },
+  {
+    module: 'packages/remote-containers/src/relays/relay-ipc-script.ts',
+    name: 'RELAY_IPC_SCRIPT',
+  },
 ];
 
 /** A file that skips on a Windows client in another way, the count of its forms, and the issue that keeps them. */
@@ -109,7 +118,7 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
   },
   {
     file: 'packages/remote-containers/test/unit/cli-preload.test.ts',
-    count: 3,
+    count: 4,
     issue: '#4123',
   },
   {
@@ -123,6 +132,8 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
     issue: '#4124',
   },
   {file: 'tools/acceptance-downloads.test.ts', count: 1, issue: '#4122'},
+  {file: 'tools/acceptance-keys.test.ts', count: 1, issue: '#4495'},
+  {file: 'tools/command-runner.test.ts', count: 1, issue: '#4495'},
   {file: 'tools/fetch-cli-archives.test.ts', count: 1, issue: '#4122'},
 ];
 

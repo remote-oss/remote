@@ -7,6 +7,8 @@
 import {applyEdits, modify} from 'jsonc-parser';
 import {type HostChannel, posixQuote} from 'lib-host';
 import {writeHostFile} from '../exec/host-file.ts';
+import {runScriptLines} from '../exec/script-lines.ts';
+import {PATH_TOOLS, withGeneratedInstructions} from './copilot-instructions.ts';
 
 /** The settings this extension writes into the container's machine settings, by key. */
 export type MachineSettings = Readonly<Record<string, unknown>>;
@@ -37,7 +39,7 @@ export type MachineSettingsWrite =
   {kind: 'unchanged'} | {kind: 'written'} | {kind: 'failed'; detail: string};
 
 /** The file, in the server's data folder as the editor's server reads it. */
-function settingsFileOf(dataFolder: string): string {
+export function settingsFileOf(dataFolder: string): string {
   return `${dataFolder}/data/Machine/settings.json`;
 }
 
@@ -57,51 +59,83 @@ const NOT_A_FILE = 3;
 
 /**
  * Reads the file as the lines of its base64, which survive the line-by-line output; a missing file gives none, and a
- * folder whose marker is there gives no text at all.
+ * folder whose `marker` is there gives no text at all (with no marker given, the file is read whatever the folder holds).
  */
-async function readSettingsFile(
+export async function readMarkedFile(
   channel: HostChannel,
   file: string,
-  marker: string,
+  marker: string | undefined,
   cancellation: AbortSignal,
 ): Promise<
   | {kind: 'marked'}
   | {kind: 'read'; text: string}
   | {kind: 'failed'; detail: string}
 > {
-  const lines: string[] = [];
-  const outcome = await channel.runScript(
-    {
-      script: [
-        'umask 022',
-        `if [ -e ${posixQuote(marker)} ]; then echo ${MARKED}`,
-        `elif [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}`,
-        `elif [ -e ${posixQuote(file)} ]; then exit ${String(NOT_A_FILE)}; fi`,
-      ].join('\n'),
-      interpreter: 'posixShell',
-      environment: {},
-      input: {kind: 'text', text: ''},
-      cancellation,
-    },
-    line => lines.push(line),
-  );
-  if (outcome.kind === 'failed') {
-    return {kind: 'failed', detail: outcome.failure.detail};
+  const ended = await runScriptLines(channel, {
+    script: [
+      'umask 022',
+      marker === undefined
+        ? 'if false; then :'
+        : `if [ -e ${posixQuote(marker)} ]; then echo ${MARKED}`,
+      `elif [ -f ${posixQuote(file)} ]; then base64 < ${posixQuote(file)}`,
+      `elif [ -e ${posixQuote(file)} ]; then exit ${String(NOT_A_FILE)}; fi`,
+    ].join('\n'),
+    interpreter: 'posixShell',
+    environment: {},
+    input: {kind: 'text', text: ''},
+    cancellation,
+  });
+  if (ended.kind === 'failed') {
+    return ended;
   }
-  if (outcome.status !== 0) {
+  if (ended.status !== 0) {
     return {
       kind: 'failed',
       detail:
-        outcome.status === NOT_A_FILE
+        ended.status === NOT_A_FILE
           ? `${file} is not a file`
-          : `settings file not read (exit ${String(outcome.status)})`,
+          : `settings file not read (exit ${String(ended.status)})`,
     };
   }
-  return lines[0] === MARKED
+  return ended.lines[0] === MARKED
     ? {kind: 'marked'}
     : {
         kind: 'read',
-        text: Buffer.from(lines.join(''), 'base64').toString('utf8'),
+        text: Buffer.from(ended.lines.join(''), 'base64').toString('utf8'),
+      };
+}
+
+/** The script that prints the name of each of the tools that the container's PATH holds, one a line. */
+const TOOLS_SCRIPT = [
+  'umask 022',
+  `for TOOL in ${PATH_TOOLS.join(' ')}; do`,
+  '  command -v "$TOOL" >/dev/null 2>&1 && printf \'%s\\n\' "$TOOL"',
+  'done',
+  'exit 0',
+].join('\n');
+
+/** The tools of `PATH_TOOLS` that the container's PATH holds, or why they could not be told. */
+async function toolsOnPath(
+  channel: HostChannel,
+  cancellation: AbortSignal,
+): Promise<
+  {kind: 'found'; tools: string[]} | {kind: 'failed'; detail: string}
+> {
+  const ended = await runScriptLines(channel, {
+    script: TOOLS_SCRIPT,
+    interpreter: 'posixShell',
+    environment: {},
+    input: {kind: 'text', text: ''},
+    cancellation,
+  });
+  if (ended.kind === 'failed') {
+    return ended;
+  }
+  return ended.status === 0
+    ? {kind: 'found', tools: ended.lines.filter(line => line !== '')}
+    : {
+        kind: 'failed',
+        detail: `the tools on the PATH were not read (exit ${String(ended.status)})`,
       };
 }
 
@@ -109,7 +143,7 @@ async function readSettingsFile(
  * Writes `text` to `file` beside it and moves it over, as the channel's user, with the editor's mode; `refusal` names
  * what failed when the script ends with a failing status.
  */
-async function writeFileOver(
+export async function writeFileOver(
   channel: HostChannel,
   file: string,
   text: string,
@@ -130,23 +164,32 @@ async function writeFileOver(
 
 /**
  * Sets `settings` in the machine settings file under `dataFolder` once for that folder: a folder whose marker is there
- * is left as it is; otherwise the file is read (a missing one is empty), written when its text changes (an empty file
- * becomes `{}`, so the folder always gets one), and then the marker is created. A failure creates no marker, so the
+ * is left as it is; otherwise the file is read (a missing one is empty), the tools on the PATH are told, the file is
+ * written with `settings` and the generated Copilot instructions entry `generated` makes of those tools, when its text
+ * changes (an empty file becomes `{}`, so the folder always gets one), and then the marker is created. A failure creates no marker, so the
  * next connect tries again.
  */
 export async function writeMachineSettings(
   channel: HostChannel,
   dataFolder: string,
   settings: MachineSettings,
+  generated: (tools: readonly string[]) => string,
   cancellation: AbortSignal,
 ): Promise<MachineSettingsWrite> {
   const file = settingsFileOf(dataFolder);
   const marker = markerOf(dataFolder);
-  const current = await readSettingsFile(channel, file, marker, cancellation);
+  const current = await readMarkedFile(channel, file, marker, cancellation);
   if (current.kind !== 'read') {
     return current.kind === 'marked' ? {kind: 'unchanged'} : current;
   }
-  const text = machineSettingsText(current.text, settings);
+  const found = await toolsOnPath(channel, cancellation);
+  if (found.kind === 'failed') {
+    return found;
+  }
+  const text = machineSettingsText(
+    current.text,
+    withGeneratedInstructions(settings, generated(found.tools)),
+  );
   if (text !== current.text) {
     const written = await writeFileOver(
       channel,

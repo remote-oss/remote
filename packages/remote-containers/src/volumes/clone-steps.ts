@@ -9,12 +9,18 @@ import type {EngineHost} from '../engine/engine-host.ts';
 import type {CloneOrigin} from './clone-source.ts';
 import {type EngineStepPorts, stepOf} from './engine-step.ts';
 import {
+  type CloneRelay,
   type CloneRequest,
   cloneArguments,
   commitCheckoutArguments,
   commitFetchArguments,
+  configSetArguments,
   deepenArguments,
+  headCheckoutArguments,
+  headFetchArguments,
+  remoteAddArguments,
 } from './git-arguments.ts';
+import {ownerNumberOf, type PullRequestCheckout} from './pull-request-head.ts';
 
 /** Where the volume is mounted in the bootstrap container and in the dev container. */
 export const VOLUME_ROOT = '/workspaces';
@@ -30,6 +36,8 @@ export interface CloneStepPorts extends EngineStepPorts {
   engine: Pick<EngineHost, 'run' | 'spawn'>;
   deepenStallMilliseconds: number;
   logger: Logger;
+  /** Where GitHub's repositories are cloned from: GitHub's address, or the harness's own. */
+  cloneBase: string;
 }
 
 /**
@@ -127,11 +135,13 @@ function failureReasonOf(errorText: string): string {
 async function deepenedHistory(
   ports: CloneStepPorts,
   container: string,
+  remoteUrl: string,
   origin: CloneOrigin,
   folder: string,
+  relay: CloneRelay | undefined,
 ): Promise<{succeeded: true} | {succeeded: false; detail: string}> {
   const spawned = await ports.engine.spawn(
-    deepenArguments(container, origin, folder),
+    deepenArguments(container, remoteUrl, origin, folder, relay),
     ports.options,
   );
   if (spawned.kind === 'failed') {
@@ -177,10 +187,19 @@ async function deepenedHistory(
 async function deepened(
   ports: CloneStepPorts,
   container: string,
+  remoteUrl: string,
   origin: CloneOrigin,
   folder: string,
+  relay: CloneRelay | undefined,
 ): Promise<boolean> {
-  const fetched = await deepenedHistory(ports, container, origin, folder);
+  const fetched = await deepenedHistory(
+    ports,
+    container,
+    remoteUrl,
+    origin,
+    folder,
+    relay,
+  );
   if (!fetched.succeeded) {
     ports.logger.info(
       `the whole history could not be fetched: ${fetched.detail}`,
@@ -214,13 +233,22 @@ export async function configurationIn(
 async function checkedOutCommit(
   ports: CloneStepPorts,
   container: string,
+  remoteUrl: string,
   commitSha: string,
   origin: CloneOrigin,
   folder: string,
+  relay: CloneRelay | undefined,
 ): Promise<boolean> {
   const fetched = await stepOf(
     ports,
-    commitFetchArguments(container, commitSha, origin, folder),
+    commitFetchArguments(
+      container,
+      remoteUrl,
+      commitSha,
+      origin,
+      folder,
+      relay,
+    ),
   );
   const checkedOut = fetched.succeeded
     ? await stepOf(ports, commitCheckoutArguments(container, commitSha, folder))
@@ -235,6 +263,104 @@ async function checkedOutCommit(
   return false;
 }
 
+/** The address a fork is cloned from: GitHub's own, or under `cloneBase` when the harness names one. */
+function cloneUrlOf(cloneUrl: string, cloneBase: string): string {
+  const github = 'https://github.com';
+  return cloneUrl.startsWith(`${github}/`)
+    ? `${cloneBase}${cloneUrl.slice(github.length)}`
+    : cloneUrl;
+}
+
+/** The steps of a head branch, in order, each an engine call: none for a head that is gone. */
+function headStepsOf(
+  container: string,
+  checkout: PullRequestCheckout,
+  origin: CloneOrigin,
+  folder: string,
+  cloneBase: string,
+  segment: string,
+): string[][] | undefined {
+  const {head} = checkout;
+  function ownerNumber(branch: string): string[] {
+    return configSetArguments(
+      container,
+      `branch.${branch}.github-pr-owner-number`,
+      ownerNumberOf(checkout, segment),
+      folder,
+    );
+  }
+  if (head.kind === 'missing') {
+    return [];
+  }
+  if (head.kind === 'same') {
+    return [
+      headCheckoutArguments(container, 'origin', head.branch, folder),
+      ownerNumber(head.branch),
+    ];
+  }
+  if (head.kind === 'unusable') {
+    return undefined;
+  }
+  return [
+    remoteAddArguments(
+      container,
+      head.login,
+      cloneUrlOf(head.cloneUrl, cloneBase),
+      folder,
+    ),
+    headFetchArguments(container, origin, head.login, head.branch, folder),
+    headCheckoutArguments(container, head.login, head.branch, folder),
+    configSetArguments(
+      container,
+      `remote.${head.login}.github-pr-remote`,
+      'true',
+      folder,
+    ),
+    ownerNumber(head.branch),
+  ];
+}
+
+/**
+ * Puts the head branch of a pull request in the clone: a fork as a second remote with its branch checked out, the
+ * base repository's own branch checked out tracking `origin`, nothing for a head that no longer exists. The clone is
+ * left as it is when a step fails, so a retry opens the base repository's default branch.
+ */
+async function headCheckedOut(
+  ports: CloneStepPorts,
+  container: string,
+  checkout: PullRequestCheckout,
+  origin: CloneOrigin,
+  folder: string,
+  segment: string | undefined,
+): Promise<boolean> {
+  if (segment === undefined) {
+    ports.logger.info('the pull request has no segment to record');
+    return false;
+  }
+  const steps = headStepsOf(
+    container,
+    checkout,
+    origin,
+    folder,
+    ports.cloneBase,
+    segment,
+  );
+  if (steps === undefined) {
+    ports.logger.info('the head of the pull request cannot be checked out');
+    return false;
+  }
+  for (const step of steps) {
+    const done = await stepOf(ports, step);
+    if (!done.succeeded) {
+      ports.logger.info(
+        `the head branch could not be checked out: ${done.detail}`,
+      );
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Clones `request` into `/workspaces/<name>` of the bootstrap container, unless that folder holds files already. */
 export async function cloneIntoVolume(
   ports: CloneStepPorts,
@@ -242,6 +368,7 @@ export async function cloneIntoVolume(
   request: CloneRequest,
   origin: CloneOrigin,
   name: string,
+  relay?: CloneRelay,
 ): Promise<CloneOutcome> {
   const folder = `${VOLUME_ROOT}/${name}`;
   if (
@@ -263,12 +390,24 @@ export async function cloneIntoVolume(
       kind: 'ready',
       cloned: false,
       configuration,
-      shallow: wasShallow && (await deepened(ports, container, origin, folder)),
+      shallow:
+        wasShallow &&
+        (await deepened(
+          ports,
+          container,
+          request.urlToClone,
+          origin,
+          folder,
+          relay,
+        )),
     };
   }
   const made = await stepOf(ports, folderMakeArguments(container, folder));
   const cloned = made.succeeded
-    ? await stepOf(ports, cloneArguments(container, request, origin, folder))
+    ? await stepOf(
+        ports,
+        cloneArguments(container, request, origin, folder, relay),
+      )
     : made;
   if (!cloned.succeeded) {
     return {kind: 'cloneFailed', detail: cloned.detail};
@@ -278,9 +417,24 @@ export async function cloneIntoVolume(
     !(await checkedOutCommit(
       ports,
       container,
+      request.urlToClone,
       String(request.ref),
       origin,
       folder,
+      relay,
+    ))
+  ) {
+    return {kind: 'checkoutFailed'};
+  }
+  if (
+    request.pullRequestCheckout !== undefined &&
+    !(await headCheckedOut(
+      ports,
+      container,
+      request.pullRequestCheckout,
+      origin,
+      folder,
+      request.pullRequestId,
     ))
   ) {
     return {kind: 'checkoutFailed'};
@@ -290,6 +444,13 @@ export async function cloneIntoVolume(
     kind: 'ready',
     cloned: true,
     configuration,
-    shallow: await deepened(ports, container, origin, folder),
+    shallow: await deepened(
+      ports,
+      container,
+      request.urlToClone,
+      origin,
+      folder,
+      relay,
+    ),
   };
 }

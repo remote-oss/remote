@@ -5,6 +5,9 @@
  * after the one before it unless a part ends between them; the launches the table keeps together never part. The
  * same table always gives the same parts.
  *
+ *     node tools/acceptance-parts.ts --check [<log>...]    what the table lacks: a test file with no minutes; with
+ *                                                          job logs, also an entry they measure at more than twice
+ *                                                          its minutes (#4406)
  *     node tools/acceptance-parts.ts --matrix              every part, as the VSCodium job's matrix takes them
  *     node tools/acceptance-parts.ts --refresh <log>...    the table again from runs' job logs
  *
@@ -15,15 +18,13 @@
 import {readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {format, resolveConfig} from 'prettier';
+import {hostlessRun} from './acceptance-hostless.ts';
+import {chosenLaunches} from './acceptance.ts';
 import {type Launch, launchesOf, launchGroupOf} from './acceptance-launches.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
+import {drifted, PARTS_TABLE} from './acceptance-weights.ts';
 
-/** Where the measured minutes live. */
-export const PARTS_TABLE = path.join(
-  REPOSITORY_ROOT,
-  'tools',
-  'acceptance-parts.json',
-);
+export {PARTS_TABLE};
 
 /** The measured minutes: per launch, a number for the whole launch, or the minutes of each of its test files. */
 export interface PartsTable {
@@ -31,6 +32,8 @@ export interface PartsTable {
   targetMinutes: number;
   /** Per launch label, its minutes, or per test file of it, the file's minutes. */
   minutes: Record<string, number | Record<string, number>>;
+  /** Per launch label, the test files whose minutes are an upper bound and not yet measured, each with its reason. */
+  bounds?: Record<string, Record<string, string>>;
   /** Launches that run in one part, in the table's order: each needs what the one before it leaves on the host. */
   together?: string[][];
 }
@@ -47,9 +50,6 @@ export interface Part {
 
 /** The minutes a launch the table has not measured is counted as. */
 export const UNMEASURED_LAUNCH_MINUTES = 5;
-
-/** The minutes each test file the table has not measured is counted as, in the part those files get. */
-export const UNMEASURED_FILE_MINUTES = 3;
 
 /** The time limit of a part of `minutes` measured minutes. */
 export function limitOf(minutes: number): number {
@@ -94,7 +94,7 @@ function runsOf<Item>(
 
 /**
  * The test files of a plain launch the table measures by file, in their order cut into runs of at most `limit`
- * minutes, a file the table has not measured counted as `UNMEASURED_FILE_MINUTES`; none for any other launch.
+ * minutes; none for any other launch. A file without minutes stops the planning, as `--check` does (#4406).
  */
 function fileRunsOf(
   launch: Launch,
@@ -109,9 +109,54 @@ function fileRunsOf(
   const fileMinutes: Readonly<Record<string, number>> = measured;
   return runsOf(
     launch.files ?? suiteFiles(launch.suite),
-    file => fileMinutes[file] ?? UNMEASURED_FILE_MINUTES,
+    file => {
+      const minutes = fileMinutes[file];
+      if (minutes === undefined) {
+        throw new Error(unmeasuredLine(launch.label, launch.suite, file));
+      }
+      return minutes;
+    },
     limit,
   );
+}
+
+/** The line that names a test file without minutes, and what its entry is. */
+function unmeasuredLine(label: string, suite: string, file: string): string {
+  return `tests/acceptance/${suite}/${file} has no minutes under minutes.${label} in tools/acceptance-parts.json: give it its measured minutes, or an upper bound with its reason under bounds.${label}`;
+}
+
+/**
+ * What the table lacks, one line each: a test file of a plain launch the table measures by file with no minutes, a
+ * bound on a file with no minutes to bound, and a bound with no reason (#4406).
+ */
+export function tableProblemsOf(
+  launches: readonly Launch[],
+  table: PartsTable,
+  suiteFiles: (suite: string) => string[],
+): string[] {
+  const unmeasured = launches.flatMap(launch => {
+    const measured = table.minutes[launch.label];
+    if (typeof measured !== 'object' || launch.kind !== 'plain') {
+      return [];
+    }
+    return (launch.files ?? suiteFiles(launch.suite))
+      .filter(file => measured[file] === undefined)
+      .map(file => unmeasuredLine(launch.label, launch.suite, file));
+  });
+  const bounds = Object.entries(table.bounds ?? {}).flatMap(([label, files]) =>
+    Object.entries(files).flatMap(([file, reason]) => {
+      const measured = table.minutes[label];
+      return [
+        ...(typeof measured === 'object' && measured[file] !== undefined
+          ? []
+          : [`bounds.${label} names ${file}, which has no minutes to bound`]),
+        ...(reason.trim() === ''
+          ? [`bounds.${label} gives ${file} no reason`]
+          : []),
+      ];
+    }),
+  );
+  return [...unmeasured, ...bounds];
 }
 
 /** The entries of one launch: the whole launch, or its test files in their order cut into runs of the target. */
@@ -273,6 +318,36 @@ export function platformGroupsOf(
     });
 }
 
+/**
+ * What is wrong with the platform groups of `text`: each group whose launches, as a run's selection makes them (a
+ * `<label>:<file>` entry, an `@<group>` and a `!` entry included), hold a hostless launch beside another launch. A
+ * hostless launch's job has no engine for the host another launch's run makes, and each of them sets up its machine
+ * its own way, so it needs a group of its own (#4465). None when every hostless launch has one; a group with an unknown
+ * entry is the run's own error.
+ */
+export function hostlessGroupProblem(
+  text: string,
+  launches: readonly Launch[],
+): string | undefined {
+  const mixed = text
+    .split(';')
+    .map(group => group.replace(/\s/gu, ''))
+    .filter(group => {
+      const chosen = chosenLaunches(
+        launches,
+        group.split(',').filter(entry => entry !== ''),
+      );
+      return (
+        typeof chosen !== 'string' &&
+        chosen.length > 1 &&
+        chosen.some(launch => hostlessRun([launch]))
+      );
+    });
+  return mixed.length === 0
+    ? undefined
+    : `a hostless launch needs a group of its own: ${mixed.join('; ')}`;
+}
+
 /** The test files directly in a suite's folder, by name. */
 export function suiteFilesIn(root: string): (suite: string) => string[] {
   return suite =>
@@ -287,13 +362,14 @@ const STAMPED = /(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z (.*)$/;
 /**
  * The table again from job logs: each plain launch whose run printed file lines gets its files' minutes, each other
  * launch its minutes from its `acceptance: launch` line to the next one or the end of the rows. Labels the logs do not
- * name keep what they had.
+ * name keep what they had. A file the logs give seconds for loses its bound (#4406).
  */
 export function refreshedTable(
   table: PartsTable,
   logs: readonly string[],
 ): PartsTable {
   const minutes: PartsTable['minutes'] = {...table.minutes};
+  const measuredNow = new Set<string>();
   for (const logText of logs) {
     let current: {label: string; started: number} | undefined;
     const files: Record<string, Record<string, number>> = {};
@@ -321,6 +397,7 @@ export function refreshedTable(
         finish(stamp);
         current = {label: String(launchLine[1]), started: stamp};
       } else if (fileLine !== null && current !== undefined) {
+        measuredNow.add(`${current.label}/${String(fileLine[1])}`);
         files[current.label] = {
           ...files[current.label],
           [String(fileLine[1])]:
@@ -334,34 +411,138 @@ export function refreshedTable(
       }
     }
   }
-  return {...table, minutes};
+  if (table.bounds === undefined) {
+    return {...table, minutes};
+  }
+  const bounds = Object.fromEntries(
+    Object.entries(table.bounds)
+      .map(
+        ([label, files]) =>
+          [
+            label,
+            Object.fromEntries(
+              Object.entries(files).filter(
+                ([file]) => !measuredNow.has(`${label}/${file}`),
+              ),
+            ),
+          ] as const,
+      )
+      .filter(([, files]) => Object.keys(files).length > 0),
+  );
+  return {...table, minutes, bounds};
+}
+
+/** Minutes to one decimal, as the table holds them. */
+function tenthsOf(minutes: number): number {
+  return Math.round(minutes * 10) / 10;
+}
+
+/** An entry's minutes in all: a launch's own, or the sum of its files'. */
+function totalOf(entry: number | Readonly<Record<string, number>>): number {
+  return typeof entry === 'number'
+    ? entry
+    : tenthsOf(
+        Object.values(entry).reduce((total, minutes) => total + minutes, 0),
+      );
+}
+
+/** The line that names an entry job logs measure as drift. */
+function driftLine(where: string, stated: number, measured: number): string {
+  return `${where} in tools/acceptance-parts.json is ${String(stated)} minutes, and the logs measure ${String(measured)}, more than twice its entry: refresh it from the same logs (--refresh)`;
+}
+
+/**
+ * Each entry job logs measure as drift, one line each: a test file of a launch the table measures by file, against
+ * its own minutes, and any other launch the logs time, against its minutes in all. A file the table lacks is left to
+ * `tableProblemsOf` (#4406).
+ */
+export function driftOf(table: PartsTable, logs: readonly string[]): string[] {
+  return Object.entries(refreshedTable(table, logs).minutes).flatMap(
+    ([label, measured]) => {
+      const stated = table.minutes[label];
+      if (stated === undefined || measured === stated) {
+        return [];
+      }
+      if (typeof stated === 'object' && typeof measured === 'object') {
+        return Object.entries(measured).flatMap(([file, minutes]) => {
+          const entry = stated[file];
+          return entry !== undefined && drifted(entry, minutes)
+            ? [driftLine(`minutes.${label}["${file}"]`, entry, minutes)]
+            : [];
+        });
+      }
+      return drifted(totalOf(stated), totalOf(measured))
+        ? [driftLine(`minutes.${label}`, totalOf(stated), totalOf(measured))]
+        : [];
+    },
+  );
 }
 
 const USAGE =
-  'usage: node tools/acceptance-parts.ts --matrix | --platform-groups <groups> [<target minutes>] | --refresh <job log>...';
+  'usage: node tools/acceptance-parts.ts --check [<job log>...] | --matrix | --platform-groups <groups> [<target minutes>] | --refresh <job log>...';
+
+/** Prints what the table lacks, and says whether it lacks anything; a run that plans parts from such a table fails. */
+function refused(table: PartsTable): boolean {
+  const problems = tableProblemsOf(
+    launchesOf(REPOSITORY_ROOT),
+    table,
+    suiteFilesIn(REPOSITORY_ROOT),
+  );
+  for (const problem of problems) {
+    console.error(`acceptance-parts: ${problem}`);
+  }
+  if (problems.length > 0) {
+    process.exitCode = 1;
+  }
+  return problems.length > 0;
+}
 
 if (isMainModule(import.meta.url)) {
   const commandArguments = process.argv.slice(2);
   const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
-  if (commandArguments.length === 1 && commandArguments[0] === '--matrix') {
-    console.log(
-      JSON.stringify(
-        partsOfTable(
-          launchesOf(REPOSITORY_ROOT),
-          table,
-          suiteFilesIn(REPOSITORY_ROOT),
-        ),
-      ),
+  if (commandArguments[0] === '--check') {
+    const lacking = refused(table);
+    const drift = driftOf(
+      table,
+      commandArguments.slice(1).map(logFile => readFileSync(logFile, 'utf8')),
     );
+    for (const line of drift) {
+      console.error(`acceptance-parts: ${line}`);
+    }
+    if (lacking || drift.length > 0) {
+      process.exitCode = 1;
+    }
+  } else if (
+    commandArguments.length === 1 &&
+    commandArguments[0] === '--matrix'
+  ) {
+    if (!refused(table)) {
+      console.log(
+        JSON.stringify(
+          partsOfTable(
+            launchesOf(REPOSITORY_ROOT),
+            table,
+            suiteFilesIn(REPOSITORY_ROOT),
+          ),
+        ),
+      );
+    }
   } else if (
     (commandArguments.length === 2 || commandArguments.length === 3) &&
     commandArguments[0] === '--platform-groups'
   ) {
     const target = platformTargetOf(commandArguments[2] ?? '');
+    const hostless = hostlessGroupProblem(
+      String(commandArguments[1]),
+      launchesOf(REPOSITORY_ROOT),
+    );
     if (typeof target === 'string') {
       console.error(`acceptance-parts: ${target}`);
       process.exitCode = 2;
-    } else {
+    } else if (hostless !== undefined) {
+      console.error(`acceptance-parts: ${hostless}`);
+      process.exitCode = 1;
+    } else if (!refused(table)) {
       console.log(
         JSON.stringify(
           platformGroupsOf(

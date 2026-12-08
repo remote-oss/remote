@@ -7,6 +7,11 @@ import {deepStrictEqual, partialDeepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {views} from '../../src/identifiers.generated.ts';
+import {
+  detailsTreeOf,
+  type DetailsRow,
+} from '../../src/explorer/details-model.ts';
+import {whenHolds} from './when-clause.ts';
 import {pseudoLocalize} from '../../../../tools/pseudo-locale.ts';
 import {englishEntry} from '../../../../tools/locale-tables.ts';
 
@@ -49,6 +54,21 @@ const REBUILD_COMMANDS = [
   },
 ];
 
+/** Orders menu entries by the number after the `@` of their group. */
+function byGroupOrder(
+  first: {group?: string},
+  second: {group?: string},
+): number {
+  return (
+    Number(first.group?.split('@')[1]) - Number(second.group?.split('@')[1])
+  );
+}
+
+/** The labels of `rows` and everything below them. */
+function flatLabels(rows: readonly DetailsRow[]): string[] {
+  return rows.flatMap(entry => [entry.label, ...flatLabels(entry.children)]);
+}
+
 /** The `when` clause of the in-container rebuild commands. */
 const REBUILD_WHEN =
   '!hideRebuildCommands && remoteName =~ /^dev-container$/ && !remote-containers:standingDown';
@@ -61,13 +81,13 @@ const OPEN_FOLDER_WHEN =
 const OPEN_FOLDER_INDICATOR_WHEN =
   '!hideConnectCommands && workspaceFolderCount == 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
 
-/** The `when` clause of the rebuild commands of a local window. */
+/** The `when` clause of the rebuild commands of a local window, or an SSH or tunnel window, with a folder. */
 const REBUILD_REOPEN_WHEN =
-  '!hideRebuildCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 /** The `when` clause of the command's palette entry and menu entry. */
 const REOPEN_WHEN =
-  '!hideConnectCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown';
+  '!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown';
 
 const STANDING_DOWN = '!remote-containers:standingDown';
 
@@ -75,8 +95,12 @@ const STANDING_DOWN = '!remote-containers:standingDown';
 const WELCOME_TEXTS = {
   'viewsWelcome.targetsContainers.needsDockerStartOrInstall': {
     message:
-      'Get started with containers by installing Docker or by visiting the help view. [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
-    comment: ["{Locked='](command:remote-containers.explorerTargetsRefresh)'}"],
+      'Get started with containers by [installing Docker](command:remote-containers.installDocker) or by visiting the [help view](command:~remote.helpPanel.focus). [Refresh](command:remote-containers.explorerTargetsRefresh) after installation and startup.',
+    comment: [
+      "{Locked='](command:remote-containers.installDocker)'}",
+      "{Locked='](command:~remote.helpPanel.focus)'}",
+      "{Locked='](command:remote-containers.explorerTargetsRefresh)'}",
+    ],
   },
   'viewsWelcome.targetsContainers.needsSSHCredentials': {
     message:
@@ -276,6 +300,11 @@ const ENGLISH = {
     'Configures the list of features to always install while creating a container.',
   'setting.Lockfile.description':
     'Controls whether a devcontainer-lock.json should be written.',
+  'resourceLabelFormatters.dev-container.workspaceSuffix': 'Dev Container',
+  'resourceLabelFormatters.attached-container.workspaceSuffix': 'Container',
+  'resourceLabelFormatters.exec.workspaceSuffix': 'Exec',
+  'resourceLabelFormatters.k8s-container.workspaceSuffix': 'Kubernetes',
+  'resourceLabelFormatters.apple-container.workspaceSuffix': 'Apple Container',
 };
 
 const FEATURE_SETTINGS = {
@@ -317,9 +346,33 @@ const MOUNT_SETTINGS = {
     type: 'boolean',
     default: false,
     scope: 'application',
-    description: '%setting.MountGitWorktreeCommonDir.description%',
+    tags: ['experimental'],
+    markdownDescription: '%setting.MountGitWorktreeCommonDir.description%',
   },
 };
+
+/** The twins whose `dev.containers.*` side the extension already read (card #3827), with the replacement the twin names. */
+const LEGACY_TWINS = [
+  ['dockerPath', 'DockerPath'],
+  ['dockerComposePath', 'DockerComposePath'],
+  ['repositoryConfigurationPaths', 'RepositoryConfigurationPaths'],
+] as const;
+
+/** The palette clause of Open Container Configuration File: F-0812 BR-1's three situations, and no stand-down. */
+const OPEN_FILE_WHEN =
+  '(workspaceFolderCount != 0 && !remoteName && !virtualWorkspace || workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)$/ || remoteName =~ /^(dev|attached)-container$/) && !remote-containers:standingDown';
+
+/** The activation events F-0101 AC-14 requires, in the order the manifest lists them. */
+const ACTIVATION_EVENTS: readonly string[] = [
+  'onStartupFinished',
+  'workspaceContains:.devcontainer/devcontainer.json',
+  'workspaceContains:.devcontainer.json',
+  'onResolveRemoteAuthority:dev-container',
+  'onResolveRemoteAuthority:attached-container',
+  'onResolveRemoteAuthority:k8s-container',
+  'onResolveRemoteAuthority:apple-container',
+  'onDebugResolve:extensionHost',
+];
 
 describe('the manifest', () => {
   it('F-0101 AC-4: the identity is ours, field by field, and the contributions the card lists are contributed with their values', () => {
@@ -355,18 +408,12 @@ describe('the manifest', () => {
           description: '%capabilities.untrustedWorkspaces.description%',
         },
       },
-      activationEvents: [
-        'onResolveRemoteAuthority:dev-container',
-        'onResolveRemoteAuthority:attached-container',
-        'onResolveRemoteAuthority:k8s-container',
-        'onStartupFinished',
-      ],
+      activationEvents: ACTIVATION_EVENTS,
       enabledApiProposals: [
         'resolvers',
         'tunnels',
         'workspaceTrust',
         'terminalDimensions',
-        'contribEditSessions',
         'contribViewsRemote',
         'contribRemoteHelp',
       ],
@@ -412,6 +459,11 @@ describe('the manifest', () => {
           {
             command: 'remote-containers.showReopenInContainerNotificationReset',
             title: '%commands.Showreopenincontainernotificationreset.title%',
+            category: 'Dev Containers',
+          },
+          {
+            command: 'remote-containers.showRecoveryContainerNotificationReset',
+            title: '%commands.showRecoveryContainerNotificationReset.title%',
             category: 'Dev Containers',
           },
           {
@@ -569,7 +621,7 @@ describe('the manifest', () => {
             },
             {
               command: 'remote-containers.rebuildContainer',
-              group: 'navigation@6',
+              group: 'navigation@3',
               when: DETAILS_REBUILD_WHEN,
             },
             {
@@ -781,9 +833,33 @@ describe('the manifest', () => {
     deepStrictEqual(MANIFEST.extensionKind, ['ui']);
   });
 
-  it('F-0101.BR-8: the seven proposals are declared, as a set', () => {
+  it('F-0501 3.3, BR-5 (card #4397): the five label formatters of the vscode-remote scheme, one per authority family, with the one shape and their suffixes from the string table', () => {
+    const contributes = MANIFEST.contributes as {
+      resourceLabelFormatters: unknown;
+    };
+    deepStrictEqual(
+      contributes.resourceLabelFormatters,
+      [
+        'dev-container',
+        'attached-container',
+        'exec',
+        'k8s-container',
+        'apple-container',
+      ].map(family => ({
+        scheme: 'vscode-remote',
+        authority: `${family}+*`,
+        formatting: {
+          label: '${path}',
+          separator: '/',
+          tildify: true,
+          workspaceSuffix: `%resourceLabelFormatters.${family}.workspaceSuffix%`,
+        },
+      })),
+    );
+  });
+
+  it('F-0101.AC-14 (the proposals), BR-9, F-0707 BR-8: the six proposals of our route are declared, as a set, and contribEditSessions, which the reference’s seven include, is not', () => {
     deepStrictEqual([...(MANIFEST.enabledApiProposals as string[])].sort(), [
-      'contribEditSessions',
       'contribRemoteHelp',
       'contribViewsRemote',
       'resolvers',
@@ -852,6 +928,30 @@ describe('the manifest', () => {
       ],
     );
   });
+  it('F-0104 AC-18 (card #4817): the log level is contributed as an application string of info, debug and trace, debug by default, with the spec’s English text', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, unknown>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        properties['dev.containers.logLevel'],
+        readJson('package.nls.json')['setting.LogLevel.description'],
+      ],
+      [
+        {
+          type: 'string',
+          default: 'debug',
+          enum: ['info', 'debug', 'trace'],
+          scope: 'application',
+          description: '%setting.LogLevel.description%',
+        },
+        'The log level for the extension.',
+      ],
+    );
+  });
+
   it('F-0411 3.2, F-0102 3.2: the two mount settings and the deprecated consistency key are contributed with their shapes, and nothing else', () => {
     const properties = (
       MANIFEST.contributes as {
@@ -861,6 +961,58 @@ describe('the manifest', () => {
     deepStrictEqual(
       Object.keys(MOUNT_SETTINGS).map(key => properties[key]),
       Object.values(MOUNT_SETTINGS),
+    );
+  });
+
+  it('F-0102 3.2, BR-1: each legacy twin of the docker program, the Compose program and the repository roots has the one shape the spec gives, naming its replacement, and its English texts', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, unknown>};
+      }
+    ).configuration.properties;
+    const english = readJson('package.nls.json');
+    deepStrictEqual(
+      LEGACY_TWINS.map(([name, message]) => [
+        properties[`remote.containers.${name}`],
+        english[`setting.${message}.deprecationMessage`],
+        english[`setting.${message}.markdownDeprecationMessage`],
+      ]),
+      LEGACY_TWINS.map(([name, message]) => [
+        {
+          scope: 'application',
+          deprecationMessage: `%setting.${message}.deprecationMessage%`,
+          markdownDeprecationMessage: `%setting.${message}.markdownDeprecationMessage%`,
+        },
+        `Use 'dev.containers.${name}' instead.`,
+        `Use \`#dev.containers.${name}#\` instead.`,
+      ]),
+    );
+  });
+
+  it('F-0102 3.2: the repository roots setting describes itself in markdown with the reference text, and the experimental worktree setting is tagged', () => {
+    const properties = (
+      MANIFEST.contributes as {
+        configuration: {properties: Record<string, Record<string, unknown>>};
+      }
+    ).configuration.properties;
+    deepStrictEqual(
+      [
+        properties['dev.containers.repositoryConfigurationPaths'],
+        readJson('package.nls.json')[
+          'setting.RepositoryConfigurationPaths.description'
+        ],
+      ],
+      [
+        {
+          type: 'array',
+          default: [],
+          scope: 'application',
+          items: {type: 'string'},
+          markdownDescription:
+            '%setting.RepositoryConfigurationPaths.description%',
+        },
+        'List of additional paths to search for [repository configurations](https://code.visualstudio.com/docs/devcontainers/create-dev-container#_alternative-repository-configuration-folders).',
+      ],
     );
   });
 
@@ -925,16 +1077,38 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0501 3.x (athena on #2197): the activation events are the resolve of the dev-container, attached-container and k8s-container authorities and the end of the startup', () => {
-    deepStrictEqual(MANIFEST.activationEvents, [
-      'onResolveRemoteAuthority:dev-container',
-      'onResolveRemoteAuthority:attached-container',
-      'onResolveRemoteAuthority:k8s-container',
-      'onStartupFinished',
-    ]);
+  it('F-0101.AC-14: the manifest declares the eight activation events (athena, decisions 17344ac), extensionKind ui, the virtual workspaces and limited untrusted workspaces capabilities and the six enabled API proposals, and not contribEditSessions', () => {
+    deepStrictEqual(
+      [
+        [...(MANIFEST.activationEvents as string[])].sort(),
+        MANIFEST.extensionKind,
+        (MANIFEST.capabilities as {virtualWorkspaces: boolean})
+          .virtualWorkspaces,
+        (
+          MANIFEST.capabilities as {
+            untrustedWorkspaces: {supported: string};
+          }
+        ).untrustedWorkspaces.supported,
+        [...(MANIFEST.enabledApiProposals as string[])].sort(),
+      ],
+      [
+        [...ACTIVATION_EVENTS].sort(),
+        ['ui'],
+        true,
+        'limited',
+        [
+          'contribRemoteHelp',
+          'contribViewsRemote',
+          'resolvers',
+          'terminalDimensions',
+          'tunnels',
+          'workspaceTrust',
+        ],
+      ],
+    );
   });
 
-  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings and the two edit-session entries', () => {
+  it('containers-01, containers-30, #3361: the manifest has no browser entry, its icon is icon.png, and it contributes the commands, their menus, the view with its welcome texts, the settings, the two edit-session entries, the schema bindings and the label formatters', () => {
     deepStrictEqual(
       [
         'browser' in MANIFEST,
@@ -951,6 +1125,8 @@ describe('the manifest', () => {
           'viewsWelcome',
           'configuration',
           'continueEditSession',
+          'jsonValidation',
+          'resourceLabelFormatters',
         ],
       ],
     );
@@ -977,6 +1153,44 @@ describe('the manifest', () => {
         },
         'Reopen in Container',
         undefined,
+      ],
+    );
+  });
+
+  it('F-0705 AC-9: Explore in Dev Container is in no palette and sits on the dev volume and unique dev volume rows of the Dev Volumes view', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+    };
+    const command = 'remote-containers.inspectInBasicDevContainer';
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')[
+          'commands.inspectInBasicDevContainer.title'
+        ],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        contributes.menus['view/item/context']?.filter(
+          entry => entry.command === command,
+        ),
+      ],
+      [
+        {
+          command,
+          title: '%commands.inspectInBasicDevContainer.title%',
+          category: 'Dev Containers',
+        },
+        'Explore in Dev Container',
+        {command, when: 'false'},
+        [
+          {
+            command,
+            group: '1_volume@2',
+            when: 'view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown',
+          },
+        ],
       ],
     );
   });
@@ -1117,7 +1331,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0707 BR-3, BR-4, AC-1, AC-8: the two continueEditSession entries are declared with their groups, name and conditions, and no proposal for them is requested beyond the reference’s seven', () => {
+  it('F-0707 BR-3, BR-4, AC-1, AC-8: the two continueEditSession entries are declared with their groups, name and conditions, and contribEditSessions is not among the declared proposals', () => {
     const contributes = MANIFEST.contributes as {
       continueEditSession: Array<Record<string, unknown>>;
     };
@@ -1134,6 +1348,9 @@ describe('the manifest', () => {
       [
         contributes.continueEditSession,
         readJson('package.nls.json')['continueEditSession.qualifiedName'],
+        (MANIFEST.enabledApiProposals as string[]).includes(
+          'contribEditSessions',
+        ),
       ],
       [
         [
@@ -1147,6 +1364,30 @@ describe('the manifest', () => {
           ),
         ],
         'Continue Working in Container Volume',
+        false,
+      ],
+    );
+  });
+
+  it('F-0410 AC-18 (card #4403): the recovery notice’s reset command is contributed under Dev Containers, with no entry in the palette that hides it and its title in the translation', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<{command: string; title: string}>;
+      menus: {commandPalette: Array<{command: string}>};
+    };
+    const command = 'remote-containers.showRecoveryContainerNotificationReset';
+    const entry = contributes.commands.find(each => each.command === command);
+    deepStrictEqual(
+      [
+        entry?.title,
+        contributes.menus.commandPalette.some(each => each.command === command),
+        readJson('package.nls.json')[
+          'commands.showRecoveryContainerNotificationReset.title'
+        ],
+      ],
+      [
+        '%commands.showRecoveryContainerNotificationReset.title%',
+        false,
+        "Reset Don't Show Recovery Container Notification",
       ],
     );
   });
@@ -1177,6 +1418,30 @@ describe('the manifest', () => {
         },
         false,
       ],
+    );
+  });
+
+  it('F-1202 AC-14: Test Connection is offered in dev-container and attached-container windows only, and not while standing down', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: {commandPalette: Array<{command: string; when: string}>};
+    };
+    const when = contributes.menus.commandPalette.find(
+      entry => entry.command === 'remote-containers.testConnection',
+    )?.when;
+    const pattern = /remoteName =~ \/(.*)\/ /.exec(`${when ?? ''} `)?.[1] ?? '';
+    deepStrictEqual(
+      [
+        when?.endsWith(' && !remote-containers:standingDown'),
+        ...[
+          'dev-container',
+          'attached-container',
+          'k8s-container',
+          'apple-container',
+          'exec',
+          '',
+        ].map(name => new RegExp(pattern).test(name)),
+      ],
+      [true, true, true, false, false, false, false],
     );
   });
 
@@ -1255,6 +1520,302 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0602 3.1, 3.3, AC-11, AC-22 (c3829-manifest): the three configuration file commands have their titles under Dev Containers, the by-name command is in the palette of an attached window alone, Open Container Configuration File is in the palette of the three situations of F-0812 and first in the remote indicator of every window, the picker is in the palette of every window kind, and the two folders of files are bound to the schema', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+      jsonValidation: unknown;
+    };
+    const commandIds = [
+      'remote-containers.openAttachConfigByNameFile',
+      'remote-containers.openAttachDevContainerFile',
+      'remote-containers.openDevContainerFile',
+    ];
+    function titleKey(command: string): string {
+      return `commands.${command.replace('remote-containers.', '')}.title`;
+    }
+    const titles = readJson('package.nls.json');
+    deepStrictEqual(
+      [
+        commandIds.map(command =>
+          contributes.commands.find(entry => entry.command === command),
+        ),
+        commandIds.map(command => titles[titleKey(command)]),
+        contributes.menus.commandPalette?.filter(entry =>
+          commandIds.includes(String(entry.command)),
+        ),
+        contributes.menus['statusBar/remoteIndicator']?.filter(entry =>
+          commandIds.includes(String(entry.command)),
+        ),
+        contributes.jsonValidation,
+      ],
+      [
+        commandIds.map(command => ({
+          command,
+          title: `%${titleKey(command)}%`,
+          category: 'Dev Containers',
+          ...(command === 'remote-containers.openDevContainerFile'
+            ? {icon: '$(gear)'}
+            : {}),
+        })),
+        [
+          'Open Named Container Configuration File',
+          'Open Attached Container Configuration File...',
+          'Open Container Configuration File',
+        ],
+        [
+          {
+            command: commandIds[0],
+            when: 'remoteName == attached-container && !remote-containers:standingDown',
+          },
+          {
+            command: commandIds[1],
+            when: 'remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown',
+          },
+          {command: commandIds[2], when: OPEN_FILE_WHEN},
+        ],
+        [
+          {
+            command: commandIds[2],
+            group: 'remote_30_dev-container_2_actions@0',
+            when: '!remote-containers:standingDown',
+          },
+        ],
+        ['imageConfigs', 'nameConfigs'].map(folder => ({
+          fileMatch: `%APP_SETTINGS_HOME%/globalStorage/remote-oss.remote-containers/${folder}/*.json`,
+          url: './resources/attach-config.schema.json',
+        })),
+      ],
+    );
+  });
+
+  it('F-0812 AC-19, AC-20 (c4295-manifest-when): the palette (BR-1) offers Open Container Configuration File in a local window with a folder, in a WSL, SSH or tunnel window with a folder and in every dev-container and attached-container window, and in no Kubernetes, Apple container, exec, empty local, virtual-folder or stood-down window; the remote indicator lists it first everywhere but when stood down, and a Kubernetes window has no Details (Containers) view', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: Record<string, Array<{command: string; when?: string}>>;
+      views: {remote: Array<{id: string; remoteName?: string[]}>};
+    };
+    const command = 'remote-containers.openDevContainerFile';
+    function clauseOf(menu: string): string {
+      return (
+        contributes.menus[menu]?.find(entry => entry.command === command)
+          ?.when ?? 'false'
+      );
+    }
+    const windows: Array<[string, Record<string, string | number | boolean>]> =
+      [
+        ['local with a folder', {workspaceFolderCount: 1}],
+        ['local, no folder', {workspaceFolderCount: 0}],
+        [
+          'local, virtual folder',
+          {workspaceFolderCount: 1, virtualWorkspace: 'vscode-vfs'},
+        ],
+        ['wsl with a folder', {remoteName: 'wsl', workspaceFolderCount: 1}],
+        ['wsl, no folder', {remoteName: 'wsl'}],
+        [
+          'ssh-remote with a folder',
+          {remoteName: 'ssh-remote', workspaceFolderCount: 1},
+        ],
+        ['ssh-remote, no folder', {remoteName: 'ssh-remote'}],
+        [
+          'tunnel with a folder',
+          {remoteName: 'tunnel', workspaceFolderCount: 1},
+        ],
+        ['tunnel, no folder', {remoteName: 'tunnel'}],
+        [
+          'dev-container with a folder',
+          {remoteName: 'dev-container', workspaceFolderCount: 1},
+        ],
+        ['dev-container, no folder', {remoteName: 'dev-container'}],
+        [
+          'attached-container with a folder',
+          {remoteName: 'attached-container', workspaceFolderCount: 1},
+        ],
+        ['attached-container, no folder', {remoteName: 'attached-container'}],
+        [
+          'k8s-container with a folder',
+          {remoteName: 'k8s-container', workspaceFolderCount: 1},
+        ],
+        ['k8s-container, no folder', {remoteName: 'k8s-container'}],
+        ['apple-container, no folder', {remoteName: 'apple-container'}],
+        ['exec, no folder', {remoteName: 'exec'}],
+      ];
+    function offered(
+      menu: string,
+      keys: Record<string, string | number | boolean>,
+    ): Array<[string, boolean]> {
+      return windows.map(([name, window]) => [
+        name,
+        whenHolds(clauseOf(menu), {
+          workspaceFolderCount: 0,
+          ...window,
+          ...keys,
+        }),
+      ]);
+    }
+    deepStrictEqual(
+      {
+        palette: offered('commandPalette', {}),
+        standingDown: [
+          whenHolds(clauseOf('commandPalette'), {
+            remoteName: 'attached-container',
+            'remote-containers:standingDown': true,
+          }),
+          whenHolds(clauseOf('statusBar/remoteIndicator'), {
+            'remote-containers:standingDown': true,
+          }),
+        ],
+        indicator: offered('statusBar/remoteIndicator', {}).every(
+          ([, listed]) => listed,
+        ),
+        first: contributes.menus['statusBar/remoteIndicator']
+          ?.filter(entry => entry.command === command)
+          .map(entry => (entry as {group?: string}).group),
+        k8sViews: contributes.views.remote
+          .filter(view => view.remoteName?.includes('k8s-container'))
+          .map(view => view.id),
+      },
+      {
+        palette: [
+          ['local with a folder', true],
+          ['local, no folder', false],
+          ['local, virtual folder', false],
+          ['wsl with a folder', true],
+          ['wsl, no folder', false],
+          ['ssh-remote with a folder', true],
+          ['ssh-remote, no folder', false],
+          ['tunnel with a folder', true],
+          ['tunnel, no folder', false],
+          ['dev-container with a folder', true],
+          ['dev-container, no folder', true],
+          ['attached-container with a folder', true],
+          ['attached-container, no folder', true],
+          ['k8s-container with a folder', false],
+          ['k8s-container, no folder', false],
+          ['apple-container, no folder', false],
+          ['exec, no folder', false],
+        ],
+        standingDown: [false, false],
+        indicator: true,
+        first: ['remote_30_dev-container_2_actions@0'],
+        k8sViews: ['targetsContainers'],
+      },
+    );
+  });
+
+  it('F-0812 AC-26 (c4295-empty-window-part): a local window with no folder and no remote is not offered the command in the palette, and the remote indicator lists it, alone at the first position of the Dev Containers group; that it is the focused entry is core’s', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: Record<
+        string,
+        Array<{command: string; group?: string; when?: string}>
+      >;
+    };
+    const keys = {workspaceFolderCount: 0};
+    const command = 'remote-containers.openDevContainerFile';
+    const palette = contributes.menus.commandPalette?.find(
+      entry => entry.command === command,
+    );
+    const first = contributes.menus['statusBar/remoteIndicator']?.filter(
+      entry =>
+        entry.group === 'remote_30_dev-container_2_actions@0' &&
+        whenHolds(entry.when ?? 'true', keys),
+    );
+    deepStrictEqual(
+      [
+        whenHolds(palette?.when ?? 'false', keys),
+        first?.map(entry => entry.command),
+      ],
+      [false, [command]],
+    );
+  });
+
+  it('F-0812 AC-8, AC-9 (c4295-attached-details): in a window attached to a container the Command Palette offers Open Container Configuration File with no folder, the Details toolbar has Attach in New Window, Open Container Configuration File and Refresh with no Rebuild Container, and a container with no configuration label has a Details tree with no Configuration row, titled with its image', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: Record<
+        string,
+        Array<{command: string; group?: string; when?: string}>
+      >;
+    };
+    const keys = {
+      remoteName: 'attached-container',
+      view: 'detailsContainers',
+      workspaceFolderCount: 0,
+    };
+    const toolbar = contributes.menus['view/title']
+      ?.filter(
+        entry =>
+          entry.group?.startsWith('navigation@') === true &&
+          whenHolds(entry.when ?? 'true', keys) &&
+          entry.when?.includes('detailsContainers') === true,
+      )
+      .sort(byGroupOrder)
+      .map(entry => entry.command);
+    const palette = contributes.menus.commandPalette?.find(
+      entry => entry.command === 'remote-containers.openDevContainerFile',
+    );
+    const tree = detailsTreeOf(
+      {
+        id: 'b'.repeat(64),
+        name: '/web',
+        image: 'alpine:latest',
+        labels: {},
+        mounts: [],
+      },
+      template => template,
+      false,
+      'linux',
+    );
+    deepStrictEqual(
+      [
+        whenHolds(palette?.when ?? 'false', keys),
+        toolbar,
+        tree.title,
+        flatLabels(tree.sections).includes('Configuration'),
+      ],
+      [
+        true,
+        [
+          'remote-containers.attachToContainerInNewWindow',
+          'remote-containers.openDevContainerFile',
+          'remote-containers.explorerDetailsRefresh',
+        ],
+        'alpine:latest',
+        false,
+      ],
+    );
+  });
+
+  it('F-0906 AC-21 (c4295-apple-window-part): in a window attached to an Apple container the remote indicator lists Open Container Configuration File first and Attach to Running Container... after it, and the Remote Explorer has the targets view and no Details (Containers) view; New Dev Container... (card #1979) joins the list when it lands', () => {
+    const contributes = MANIFEST.contributes as {
+      menus: Record<
+        string,
+        Array<{command: string; group?: string; when?: string}>
+      >;
+      views: {remote: Array<{id: string; remoteName?: string[]}>};
+    };
+    const keys = {remoteName: 'apple-container'};
+    const listed = contributes.menus['statusBar/remoteIndicator']
+      ?.filter(
+        entry =>
+          entry.group?.startsWith('remote_30_dev-container_2_actions@') ===
+            true && whenHolds(entry.when ?? 'true', keys),
+      )
+      .sort(byGroupOrder)
+      .map(entry => entry.command);
+    const viewIds = contributes.views.remote
+      .filter(view => view.remoteName?.includes('apple-container') === true)
+      .map(view => view.id);
+    deepStrictEqual(
+      {listed, viewIds},
+      {
+        listed: [
+          'remote-containers.openDevContainerFile',
+          'remote-containers.attachToRunningContainer',
+        ],
+        viewIds: ['targetsContainers'],
+      },
+    );
+  });
+
   it('F-0401 AC-5: the palette and the remote indicator list the command with the local clause of the reference, which has no workspace-trust term, so Restricted Mode lists it (PRE-7, AC-21)', () => {
     deepStrictEqual(menusOf(['remote-containers.reopenInContainer']), {
       commandPalette: [
@@ -1296,7 +1857,7 @@ describe('the manifest', () => {
         'view/title': [
           {
             command: 'remote-containers.rebuildContainer',
-            group: 'navigation@6',
+            group: 'navigation@3',
             when: DETAILS_REBUILD_WHEN,
           },
         ],
@@ -1369,7 +1930,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local window with a folder, and in no other menu', () => {
+  it('F-0405 3.1: the and-reopen rebuild commands are in the palette for a local, SSH or tunnel window with a folder, and in no other menu', () => {
     deepStrictEqual(
       menusOf([
         'remote-containers.rebuildAndReopenInContainer',
@@ -1430,8 +1991,91 @@ describe('the manifest', () => {
     );
   });
 
+  it('F-0904 3.1, 3.3, F-0906 AC-2: the Dev Volumes view is in the remote container below the details with no reference to the targets, its welcome has the key and the one link, its three title buttons are in the order of the spec, its row menu has Explore, Inspect and Remove for both kinds, and Refresh and Remove are out of the palette', () => {
+    function own(entry: {when: string}): boolean {
+      return entry.when.includes('view == devVolumes');
+    }
+    deepStrictEqual(
+      [
+        VIEW_PARTS.views.remote?.find(entry => entry.id === 'devVolumes'),
+        VIEW_PARTS.viewsWelcome.filter(
+          welcome => welcome.view === 'devVolumes',
+        ),
+        englishEntry(
+          readJson('package.nls.json')['viewsWelcome.devVolumes.noDevVolumes'],
+        ).text,
+        (VIEW_PARTS.menus['view/title'] ?? []).filter(own),
+        (VIEW_PARTS.menus['view/item/context'] ?? []).filter(own),
+        VIEW_PARTS.menus.commandPalette
+          ?.filter(entry =>
+            [
+              'remote-containers.explorerVolumesRefresh',
+              'remote-containers.removeVolume',
+            ].includes(entry.command),
+          )
+          .map(entry => entry.when),
+      ],
+      [
+        {
+          id: 'devVolumes',
+          name: '%views.devVolumes.name%',
+          group: 'details@2',
+          when: '!hideConnectCommands',
+          remoteName: ['dev-container', 'attached-container'],
+        },
+        [
+          {
+            view: 'devVolumes',
+            contents: '%viewsWelcome.devVolumes.noDevVolumes%',
+            when: 'remote-containers:noDevVolumes && !remote-containers:standingDown',
+          },
+        ],
+        "If there's a repository you want to work with you can clone that directly in a container volume. [Clone Repository in Container Volume](command:remote-containers.openRepositoryInUniqueVolume)",
+        [
+          {
+            command: 'remote-containers.openRepositoryInUniqueVolume',
+            group: 'navigation@1',
+            when: 'view == devVolumes && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.pruneVolumes',
+            group: 'navigation@2',
+            when: 'view == devVolumes && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.explorerVolumesRefresh',
+            group: 'navigation@3',
+            when: 'view == devVolumes && !remote-containers:standingDown',
+          },
+        ],
+        [
+          {
+            command: 'remote-containers.inspectInBasicDevContainer',
+            group: '1_volume@2',
+            when: 'view == devVolumes && viewItem =~ /(^| )(devVolume|uniqueDevVolume)( |$)/ && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.inspectDockerResource',
+            group: '2_volumes@2',
+            when: 'view == devVolumes && viewItem =~ /^(devVolume|uniqueDevVolume)$/ && !remote-containers:standingDown',
+          },
+          {
+            command: 'remote-containers.removeVolume',
+            group: '3_volumes-destructive@1',
+            when: 'view == devVolumes && viewItem =~ /^(devVolume|uniqueDevVolume)$/ && !remote-containers:standingDown',
+          },
+        ],
+        ['false', 'false'],
+      ],
+    );
+  });
+
   it('#960 link rule: every link of a welcome text names a command the package registers, and the words of the links to others stay as plain words', () => {
-    const registered = VIEW_PARTS.commands.map(entry => entry.command);
+    // The help view's focus command is the editor's own, whose view is the Remote Explorer's help panel.
+    const registered = [
+      ...VIEW_PARTS.commands.map(entry => entry.command),
+      '~remote.helpPanel.focus',
+    ];
     const linked = VIEW_PARTS.viewsWelcome.flatMap(welcome =>
       [
         ...englishEntry(
@@ -1450,11 +2094,15 @@ describe('the manifest', () => {
         [
           'remote-containers.explorerTargetsRefresh',
           'remote-containers.explorerTargetsRefresh',
+          'remote-containers.installDocker',
           'remote-containers.openFolder',
           'remote-containers.openFolder',
+          'remote-containers.openRepositoryInUniqueVolume',
           'remote-containers.reopenInContainer',
+          '~remote.helpPanel.focus',
         ],
         [
+          'devVolumes',
           'targetsContainers',
           'targetsContainers',
           'targetsContainers',
@@ -1476,7 +2124,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [35, true, false],
+      [44, true, false],
     );
   });
 
@@ -1557,7 +2205,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Rebuild, Refresh and Attach in New Window with the stand-down clause', () => {
+  it('F-0903 3.3: the Details view is in the remote container with the reference group, clause and remote names and no stand-down clause, its Refresh is out of the palette, and the toolbar has Attach in New Window, Open Container Configuration File, Rebuild and Refresh in that order, with the stand-down clause', () => {
     deepStrictEqual(
       [
         views.detailsContainers,
@@ -1565,7 +2213,9 @@ describe('the manifest', () => {
         VIEW_PARTS.menus.commandPalette?.find(
           entry => entry.command === 'remote-containers.explorerDetailsRefresh',
         ),
-        VIEW_PARTS.menus['view/title']?.slice(2),
+        VIEW_PARTS.menus['view/title']
+          ?.filter(entry => !entry.when.includes('devVolumes'))
+          .slice(2),
         ENGLISH['views.detailsContainers.name'],
       ],
       [
@@ -1580,18 +2230,23 @@ describe('the manifest', () => {
         {command: 'remote-containers.explorerDetailsRefresh', when: 'false'},
         [
           {
+            command: 'remote-containers.attachToContainerInNewWindow',
+            group: 'navigation@1',
+            when: DETAILS_TITLE_WHEN,
+          },
+          {
+            command: 'remote-containers.openDevContainerFile',
+            group: 'navigation@2',
+            when: DETAILS_TITLE_WHEN,
+          },
+          {
             command: 'remote-containers.rebuildContainer',
-            group: 'navigation@6',
+            group: 'navigation@3',
             when: DETAILS_REBUILD_WHEN,
           },
           {
             command: 'remote-containers.explorerDetailsRefresh',
             group: 'navigation@4',
-            when: DETAILS_TITLE_WHEN,
-          },
-          {
-            command: 'remote-containers.attachToContainerInNewWindow',
-            group: 'navigation@5',
             when: DETAILS_TITLE_WHEN,
           },
         ],
@@ -1618,7 +2273,9 @@ describe('the manifest', () => {
   it('F-0902 3.1, 3.3: Start, Stop and Remove are out of the palette; the row menu and the inline bar carry the actions of the tokens in the groups of the reference, and the three commands of containers-104 stay shut with false', () => {
     deepStrictEqual(
       [
-        VIEW_PARTS.menus['view/item/context']?.slice(2, -3),
+        VIEW_PARTS.menus['view/item/context']
+          ?.filter(entry => !entry.when.includes('devVolumes'))
+          .slice(2, -4),
         VIEW_PARTS.commands
           .map(entry => entry.command)
           .filter(command =>
@@ -1659,7 +2316,7 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0902 3.1, containers-104: Show Details, Inspect and Show Container Log are registered, are in the row menu and the Image row, are out of the palette, and no menu entry is staged', () => {
+  it('F-0902 3.1, containers-104: Show Details, Inspect and Show Container Log are registered, are in the row menu, the Image row and the Dev Volumes row of Inspect, are out of the palette, and no menu entry is staged', () => {
     const names = [
       'remote-containers.showDetails',
       'remote-containers.inspectDockerResource',
@@ -1680,16 +2337,17 @@ describe('the manifest', () => {
         menu.filter(entry => / && false\b/.test(entry.when)),
         palette.map(entry => entry.when),
       ],
-      [names, 4, [], ['false', 'false', 'false']],
+      [names, 5, [], ['false', 'false', 'false']],
     );
   });
 
   it('F-1406.5: package.nls.json holds the card’s keys with their texts, every key package.json uses is one of them, and every key it holds is used', () => {
     const table = readJson('package.nls.json');
+    // `%APP_SETTINGS_HOME%` is the editor's own variable in a file match, not a key.
     const used = new Set(
-      [...JSON.stringify(MANIFEST).matchAll(/%([^%"]+)%/g)].map(
-        match => match[1],
-      ),
+      [...JSON.stringify(MANIFEST).matchAll(/%([^%"]+)%/g)]
+        .map(match => match[1])
+        .filter(key => key !== 'APP_SETTINGS_HOME'),
     );
     partialDeepStrictEqual(table, ENGLISH);
     deepStrictEqual(
@@ -1857,6 +2515,11 @@ describe('the manifest', () => {
           legacy: 'remote.containers.workspaceMountConsistency',
           winner: 'current',
         },
+        ...LEGACY_TWINS.map(([name]) => ({
+          current: `dev.containers.${name}`,
+          legacy: `remote.containers.${name}`,
+          winner: 'current',
+        })),
       ],
       ungated: [],
     });
@@ -1911,6 +2574,53 @@ describe('where Configure Container Features is offered (F-0807 AC-1 to AC-5)', 
     deepStrictEqual(
       [remoteNamesAllowedBy(entry?.when ?? ''), entry?.group],
       [['dev-container'], 'remote_30_dev-container_2_actions@4'],
+    );
+  });
+});
+
+describe('where Try a Dev Container Sample is offered (card containers-158)', () => {
+  const contributes = MANIFEST.contributes as {
+    menus: {
+      'statusBar/remoteIndicator': Array<{command: string}>;
+      commandPalette: Array<{when: string; command: string}>;
+    };
+    commands: Array<{category: string; command: string; title: string}>;
+  };
+  const COMMAND = 'remote-containers.trySample';
+
+  it('F-0808 AC-11 (try-sample-palette): the palette offers it in a local, a WSL, an SSH and a tunnel window, in no dev container window and for no window whose roots are all virtual, and the remote indicator does not list it', () => {
+    const entry = contributes.menus.commandPalette.find(
+      each => each.command === COMMAND,
+    );
+    const pattern = /remoteName =~ \/(.*?)\//.exec(entry?.when ?? '')?.[1];
+    deepStrictEqual(
+      [
+        [
+          '',
+          'dev-container',
+          'attached-container',
+          'wsl',
+          'ssh-remote',
+          'tunnel',
+        ].filter(name => new RegExp(pattern ?? '').test(name)),
+        (entry?.when ?? '').includes('!virtualWorkspace'),
+        (entry?.when ?? '').includes('!remote-containers:standingDown'),
+        contributes.menus['statusBar/remoteIndicator'].some(
+          each => each.command === COMMAND,
+        ),
+        contributes.commands.find(each => each.command === COMMAND),
+      ],
+      [
+        ['', 'wsl', 'ssh-remote', 'tunnel'],
+        true,
+        true,
+        false,
+        {
+          command: COMMAND,
+          title: '%commands.trySample.title%',
+          category: 'Dev Containers',
+        },
+      ],
     );
   });
 });
@@ -1983,6 +2693,56 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
           'string',
           undefined,
         ],
+      ],
+    );
+  });
+
+  it('F-0605 AC-1, AC-12: the Apple container command is in the palette alone, while its experimental setting is on, and the setting is off by default', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+      configuration: {properties: Record<string, unknown>};
+    };
+    const command = 'remote-containers.attachToAppleContainer';
+    const inMenus = Object.entries(contributes.menus)
+      .filter(([, entries]) => entries.some(entry => entry.command === command))
+      .map(([menu]) => menu);
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')['commands.attachToAppleContainer.title'],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        inMenus,
+        contributes.configuration.properties[
+          'dev.containers.experimentalAppleContainerSupport'
+        ],
+        readJson('package.nls.json')[
+          'setting.ExperimentalAppleContainerSupport.description'
+        ],
+      ],
+      [
+        {
+          command,
+          title: '%commands.attachToAppleContainer.title%',
+          category: 'Dev Containers',
+        },
+        'Attach to Running Apple Container...',
+        {
+          command,
+          when: '!hideConnectCommands && config.dev.containers.experimentalAppleContainerSupport && remoteName =~ /^(dev-container|attached-container|exec|k8s-container|apple-container|wsl|ssh-remote|tunnel)?$/ && !remote-containers:standingDown',
+        },
+        ['commandPalette'],
+        {
+          type: 'boolean',
+          default: false,
+          scope: 'application',
+          tags: ['experimental'],
+          markdownDescription:
+            '%setting.ExperimentalAppleContainerSupport.description%',
+        },
+        '**Experimental:** Enable support for attaching to Apple Containerization containers. Requires the `container` command to be available on macOS.',
       ],
     );
   });

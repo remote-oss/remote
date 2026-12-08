@@ -283,6 +283,52 @@ describe("the connect's CLI path: the window resolves", () => {
     );
   });
 
+  /** A connect over the CLI path that records the moment it tells the window's port to the program is open. */
+  async function toldPortOpen(script?: CliScript, changes?: Changes) {
+    const {recording, options} = setup();
+    const result = await connect(
+      CLI_INPUT,
+      cliSteps(recording, {controlEndings: 0}, script, changes),
+      {
+        ...options,
+        onWindowPortOpen: () => {
+          recording.calls.push('port told');
+        },
+      },
+    );
+    return {recording, result};
+  }
+
+  it('F-2502 BR-2: the connect tells the window’s port to the program is open once the program runs and the bridge is open, before the first serve', async () => {
+    const {recording} = await toldPortOpen();
+    deepStrictEqual(
+      recording.calls.filter(call =>
+        ['connectControl', 'openBridge', 'port told', 'firstServe'].includes(
+          call,
+        ),
+      ),
+      ['connectControl', 'openBridge', 'port told', 'firstServe'],
+    );
+  });
+
+  it('F-2502 BR-2, 7.E1: a connect whose program cannot be installed or started, whose bridge has no port or whose range is busy never tells the port is open', async () => {
+    const told = await Promise.all([
+      toldPortOpen(undefined, failing('installCli', DOWNLOAD_404)),
+      toldPortOpen(undefined, failing('startCli', NO_READY_LINE)),
+      toldPortOpen(undefined, () => ({
+        openBridge: () => Promise.resolve(undefined),
+      })),
+      toldPortOpen(undefined, () => ({
+        openBridge: () =>
+          Promise.resolve({busyRange: {first: 41060, last: 41061}}),
+      })),
+    ]);
+    deepStrictEqual(
+      told.map(({recording}) => recording.calls.includes('port told')),
+      [false, false, false, false],
+    );
+  });
+
   it('F-2103 5.0 step 5: the window is not trusted by the CLI path', async () => {
     const {connection} = await resolved();
     deepStrictEqual(connection.connected.trusted, false);
@@ -823,7 +869,7 @@ function firstServing(
 function placingTheCli(): ReturnType<Changes> {
   return {
     installCli: (input, lease, host, plan, onPhase) => {
-      onPhase({kind: 'downloading'});
+      onPhase({kind: 'progress', step: 'download', percent: 0});
       onPhase({kind: 'installing'});
       return Promise.resolve({
         kind: 'placed',

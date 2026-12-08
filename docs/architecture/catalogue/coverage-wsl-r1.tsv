@@ -10,7 +10,7 @@ F-6001.AC-8	todo
 F-6001.AC-9	core	core: the trust dialog a terminal launch in an untrusted folder raises
 F-6001.AC-10	core	core: the trust dialog's Trust Folder & Continue ending Restricted Mode without a reload
 F-6001.AC-11	core	core: the terminal process failure notification when the trust dialog is cancelled
-F-6001.AC-12	todo	
+F-6001.AC-12	acceptance	
 F-6001.AC-13	acceptance	
 F-6001.AC-14	acceptance	
 F-6001.AC-15	todo	
@@ -142,6 +142,27 @@ F-6005.AC-11	todo
 F-6005.AC-12	todo	
 F-6005.AC-13	todo	
 F-6005.AC-14	todo	
+F-6101.AC-1	acceptance	
+F-6101.AC-2	todo	
+F-6101.AC-3	todo	
+F-6101.AC-4	todo	
+F-6101.AC-5	todo	
+F-6101.AC-6	todo	
+F-6101.AC-7	todo	
+F-6101.AC-8	todo	
+F-6101.AC-9	todo	
+F-6101.AC-10	acceptance	
+F-6101.AC-11	acceptance	
+F-6101.AC-12	todo	
+F-6101.AC-13	acceptance	
+F-6101.AC-14	acceptance	
+F-6101.AC-15	acceptance	
+F-6101.AC-16	acceptance	
+F-6101.AC-17	todo	
+F-6101.AC-18	todo	
+F-6101.AC-19	acceptance	
+F-6101.AC-20	todo	
+F-6101.AC-21	todo	
 F-6102.AC-1	todo	
 F-6102.AC-2	todo	
 F-6102.AC-3	todo	
@@ -206,6 +227,29 @@ F-6201.AC-30	todo
 F-6201.AC-31	todo	
 F-6201.AC-32	todo	
 F-6201.AC-33	todo	
+F-6202.AC-1	todo	
+F-6202.AC-2	todo	
+F-6202.AC-3	todo	
+F-6202.AC-4	todo	
+F-6202.AC-5	todo	
+F-6202.AC-6	todo	
+F-6202.AC-7	todo	
+F-6202.AC-8	todo	
+F-6202.AC-9	todo	
+F-6202.AC-10	todo	
+F-6202.AC-11	todo	
+F-6202.AC-12	todo	
+F-6202.AC-13	todo	
+F-6202.AC-14	todo	
+F-6202.AC-15	todo	
+F-6202.AC-16	todo	
+F-6202.AC-17	todo	
+F-6202.AC-18	acceptance	
+F-6202.AC-19	todo	
+F-6202.AC-20	todo	
+F-6202.AC-21	todo	
+F-6202.AC-22	todo	
+F-6202.AC-23	todo	
 F-6203.AC-1	todo	
 F-6203.AC-2	todo	
 F-6203.AC-3	todo	
@@ -356,7 +400,7 @@ F-6208.AC-9	todo
 F-6208.AC-10	todo	
 F-6208.AC-11	todo	
 F-6208.AC-12	todo	
-F-6208.AC-13	todo	
+F-6208.AC-13	acceptance	
 F-6208.AC-14	todo	
 F-6208.AC-15	todo	
 F-6208.AC-16	todo	
@@ -555,6 +599,39 @@ F-6402.AC-31	core	core: the invalid remote authority notification
 F-6402.AC-32	core	core: the folder-uri scheme requirement
 F-6402.AC-33	core	core: the launcher's slash-prefixed relative path
 F-6402.AC-35	core	core: the dialog's Open Workspace quick input
+F-6501.AC-1	todo	
+F-6501.AC-2	todo	
+F-6501.AC-3	todo	
+F-6501.AC-4	todo	
+F-6501.AC-5	todo	
+F-6501.AC-6	todo	
+F-6501.AC-7	todo	
+F-6501.AC-8	todo	
+F-6501.AC-9	todo	
+F-6501.AC-10	todo	
+F-6501.AC-11	todo	
+F-6501.AC-12	todo	
+F-6501.AC-13	todo	
+F-6501.AC-14	todo	
+F-6501.AC-15	todo	
+F-6501.AC-16	todo	
+F-6501.AC-17	todo	
+F-6501.AC-18	todo	
+F-6502.AC-1	todo	
+F-6502.AC-2	todo	
+F-6502.AC-3	todo	
+F-6502.AC-4	todo	
+F-6502.AC-5	todo	
+F-6502.AC-6	todo	
+F-6502.AC-7	todo	
+F-6502.AC-8	todo	
+F-6502.AC-9	todo	
+F-6502.AC-10	todo	
+F-6502.AC-11	todo	
+F-6502.AC-12	todo	
+F-6502.AC-13	todo	
+F-6502.AC-14	todo	
+F-6502.AC-15	todo	
 F-6503.AC-1	todo	
 F-6503.AC-2	todo	
 F-6503.AC-3	todo	
