@@ -1,4 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
+import {
+  cliNotPlaced,
+  relayFailed,
+  requirementsNotMet,
+  serverFailed,
+} from '../../src/connect/failures.ts';
 import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
@@ -138,6 +144,27 @@ describe('the connector of an attached container (card containers-163, #2030)', 
         engineCalls: [],
       },
     );
+  });
+
+  it('F-0601 AC-63, AC-17: a server that cannot be installed ends an attach in the attach failure, and a requirements failure keeps its own', async () => {
+    const kinds: Array<string | undefined> = [];
+    for (const failed of [
+      serverFailed(),
+      relayFailed(),
+      cliNotPlaced(),
+      requirementsNotMet('too old'),
+    ]) {
+      const scene = attachedScene('running');
+      scene.server = () => Promise.resolve({kind: 'failed', failure: failed});
+      const result = await scene.connector.connect(inputOf(PAYLOAD));
+      kinds.push('kind' in result ? result.kind : undefined);
+    }
+    deepStrictEqual(kinds, [
+      'attachFailed',
+      'attachFailed',
+      'attachFailed',
+      'requirementsNotMet',
+    ]);
   });
 
   it('F-0601 AC-12, F-0602 7.E5 (c163-connector-user): without a merged remote user the container’s own user is the one, and a user the container does not have ends in the set-up failure with nothing installed', async () => {

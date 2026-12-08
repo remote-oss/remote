@@ -255,6 +255,13 @@ import {
   staticForwards,
 } from '../ports/static-forwards.ts';
 
+/** The kinds of failure that, once the container is set up, say the attach failed: the server, the CLI or the relay. */
+const SERVER_SIDE_FAILURES: ReadonlySet<string> = new Set([
+  'serverFailed',
+  'cliNotPlaced',
+  'relayFailed',
+]);
+
 /** The relay variables the lifecycle commands and the extension host get; the relays add theirs. */
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
@@ -3399,8 +3406,11 @@ export function containerConnectorOf(
     );
     if ('connectionToken' in connected) {
       await attached.record.write(payload, container.id);
+      return connected;
     }
-    return connected;
+    return SERVER_SIDE_FAILURES.has(connected.kind)
+      ? attachFailed()
+      : connected;
   }
 
   /**
