@@ -39,58 +39,41 @@ import {
   failureOf,
 } from './progress-rows.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
+import {
+  CLI_NAME,
+  CLI_PROPERTY,
+  cliArchive,
+  cliParameters,
+  dataFolder,
+  placed,
+} from './cli-stand-in.fixture.ts';
 
-/** The name of the CLI parameters' property, which the card fixes and is shorter than the identifier floor. */
-const CLI_PROPERTY = 'cli';
-
-const CLI_NAME = 'codium-insiders-abc1230000000000000000000000000000000000';
-
-/** The CLI stand-in: it prints its ready line unless told to fail, records its environment, and stays up. */
-const STAND_IN_CLI = [
-  '#!/bin/sh',
-  'echo "$*" >"$CLI_ARGUMENTS"',
-  'echo "${VSCODE_CLI_REQUIRE_TOKEN:-}" >"$CLI_TOKEN"',
-  '[ -z "$CLI_PID_FILE" ] || echo $$ >"$CLI_PID_FILE"',
-  '[ -z "$CLI_EXIT" ] || exit "$CLI_EXIT"',
-  '[ -z "$CLI_NOISE" ] || echo "$CLI_NOISE"',
-  '[ "$CLI_SILENT" = yes ] || echo "Listening on 127.0.0.1:${CLI_PORT:-41234}"',
-  'sleep 20',
-].join('\n');
-
-function cliParameters(host: FakeHost): ScriptParameters {
-  const parameters = parametersFor();
-  parameters.launcher = 'codium-insiders';
-  return {
-    ...parameters,
-    [CLI_PROPERTY]: {
-      name: CLI_NAME,
-      dataFolder: path.join(host.home, '.server-data', 'cli'),
+/**
+ * Runs a CLI install against a downloader stub that reports its progress in `steps` steps of a second, and returns
+ * the run's lines: the stub is given the archive's length as its Content-Length, plus `extra`'s own environment.
+ */
+function progressLines(
+  host: FakeHost,
+  steps: string,
+  extra: Record<string, string> = {},
+): string[] {
+  const archive = cliArchive(host);
+  writeFileSync(host.environment.STUB_ARCHIVE ?? '', readFileSync(archive));
+  return runScript(
+    host,
+    single('installCli'),
+    {
+      ...cliParameters(host),
+      archiveUrl: 'https://example.invalid/cli.tar.gz',
     },
-  };
-}
-
-/** An archive that holds the stand-in CLI as its one file. */
-function cliArchive(host: FakeHost, name = 'codium-insiders'): string {
-  const folder = path.join(path.dirname(host.archive), 'cli-source');
-  mkdirSync(folder, {recursive: true});
-  writeFileSync(path.join(folder, name), `${STAND_IN_CLI}\n`);
-  chmodSync(path.join(folder, name), 0o644);
-  const archive = path.join(path.dirname(host.archive), 'cli.tar.gz');
-  spawnSync('tar', ['-czf', archive, '-C', folder, name]);
-  return archive;
-}
-
-function dataFolder(host: FakeHost): string {
-  return path.join(host.home, '.server-data');
-}
-
-function placed(host: FakeHost, archive?: string): ScriptParameters {
-  const parameters = {
-    ...cliParameters(host),
-    archivePath: archive ?? cliArchive(host),
-  };
-  runScript(host, single('installCli'), parameters);
-  return parameters;
+    {
+      environment: {
+        ...extra,
+        STUB_CONTENT_LENGTH: String(statSync(archive).size),
+        STUB_FETCH_STEPS: steps,
+      },
+    },
+  );
 }
 
 describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', () => {
@@ -632,26 +615,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
     for (const [name, stubs, extra] of PROGRESS_DOWNLOADERS) {
       it(`#4012: a ${name} CLI download reports its progress from 0 to 100`, () => {
         const variant = fakeHost(stubs);
-        const archive = cliArchive(variant);
-        writeFileSync(
-          variant.environment.STUB_ARCHIVE ?? '',
-          readFileSync(archive),
-        );
-        const lines = runScript(
-          variant,
-          single('installCli'),
-          {
-            ...cliParameters(variant),
-            archiveUrl: 'https://example.invalid/cli.tar.gz',
-          },
-          {
-            environment: {
-              ...extra,
-              STUB_CONTENT_LENGTH: String(statSync(archive).size),
-              STUB_FETCH_STEPS: '4',
-            },
-          },
-        );
+        const lines = progressLines(variant, '4', extra);
         deepStrictEqual(
           [
             ...downloadShape(downloadPercents(lines)),
@@ -660,6 +624,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
             existsSync(path.join(dataFolder(variant), CLI_NAME)),
           ],
           [0, 100, true, true, true, true, 'Ok', undefined, true],
+          `percents: ${downloadPercents(lines).join(' ')}`,
         );
       });
     }
@@ -683,31 +648,22 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
 
     it('#4012: the CLI download percents stay five apart on a download that advances under five points a second', function () {
       this.timeout(60000);
-      writeFileSync(
-        host.environment.STUB_ARCHIVE ?? '',
-        readFileSync(cliArchive(host)),
+      const lines = progressLines(host, '25');
+      deepStrictEqual(
+        downloadShape(downloadPercents(lines)),
+        [0, 100, true, true, true],
+        `percents: ${downloadPercents(lines).join(' ')}`,
       );
-      const lines = runScript(
-        host,
-        single('installCli'),
-        {
-          ...cliParameters(host),
-          archiveUrl: 'https://example.invalid/cli.tar.gz',
-        },
-        {
-          environment: {
-            STUB_CONTENT_LENGTH: String(statSync(cliArchive(host)).size),
-            STUB_FETCH_STEPS: '25',
-          },
-        },
+    });
+
+    it('#4012: a download that holds at 97 percent reports every step five points or more, the closing 100 included', () => {
+      const variant = fakeHost(['wget']);
+      const lines = progressLines(variant, '4', {STUB_FETCH_HOLD_AT: '97'});
+      deepStrictEqual(
+        downloadShape(downloadPercents(lines)),
+        [0, 100, true, true, true],
+        `percents: ${downloadPercents(lines).join(' ')}`,
       );
-      deepStrictEqual(downloadShape(downloadPercents(lines)), [
-        0,
-        100,
-        true,
-        true,
-        true,
-      ]);
     });
 
     it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', () => {

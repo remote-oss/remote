@@ -181,6 +181,7 @@ export async function copyGitConfig(
     lines.push(lineOf('xdgFile', sources.xdgFile.bytes));
   }
   let allowTarget = '';
+  // The write script's own `command -v ssh` is the check that decides; this one only keeps the host's file unread.
   if (!unreadableXdg && found.hasSsh && lines.length > 0) {
     const target = await allowListOf(host, found.home, cancellation, lines);
     allowTarget = target ?? '';

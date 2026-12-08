@@ -55,6 +55,7 @@
   "A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.": "A mount config is invalid. Make sure it has the right format and a source folder that exists on the machine where the Docker daemon is running.",
   "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.": "A port the container is setup to bind to is already in use. See the Dev Containers terminal for details.",
   "Edit {0} Locally": "Edit {0} Locally",
+  "Edit {0} in SSH": "Edit {0} in SSH",
   "Learn More": "Learn More",
   "More Actions...": "More Actions...",
   "Open Documentation": "Open Documentation",
@@ -296,10 +297,11 @@
   "{0} in the configuration is not an array, so the extension was not added.": "{0} in the configuration is not an array, so the extension was not added.",
   "The extension could not be added: {0}": "The extension could not be added: {0}",
   "it is not an extension id": "it is not an extension id",
+  "Select a sample repository to clone in a container volume": "Select a sample repository to clone in a container volume",
+  "Do you want to continue with trying a sample Dev Container?": "Do you want to continue with trying a sample Dev Container?",
   "Named configurations are only available for Docker containers.": "Named configurations are only available for Docker containers.",
   "Choose a configuration file": "Choose a configuration file",
   "No configuration found.": "No configuration found.",
-  "'Dev Containers: Open Container Configuration File' is not possible in the current context.": "'Dev Containers: Open Container Configuration File' is not possible in the current context.",
   "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.": "This workspace runs in a dev container on {0}. Command-line tools on its PATH: {1}.",
   "none found": "none found"
 }
