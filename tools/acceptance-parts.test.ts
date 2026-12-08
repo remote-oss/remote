@@ -11,7 +11,7 @@ import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
   driftOf,
   heldTogether,
-  limitOf,
+  partLimitOf,
   PARTS_TABLE,
   type PartsTable,
   PLATFORM_TARGET_MINUTES,
@@ -78,7 +78,10 @@ function staleEntriesOf(
 
 describe('acceptance-parts (card tooling-159)', () => {
   it('tooling-159: the time limit is twice the minutes and ten more, at least thirty', () => {
-    deepStrictEqual([0, 9, 10, 14.2, 49.2].map(limitOf), [30, 30, 30, 39, 109]);
+    deepStrictEqual(
+      [0, 9, 10, 14.2, 49.2].map(partLimitOf),
+      [30, 30, 30, 39, 109],
+    );
   });
 
   it('tooling-159: a launch over the target runs as its files in their order, cut at the target; the entries are cut into parts in the table order, group by group, and genuine is left out', () => {
@@ -101,20 +104,20 @@ describe('acceptance-parts (card tooling-159)', () => {
       {
         name: 'ssh 1/4',
         launches: 'local,second',
-        minutes: limitOf(9 + UNMEASURED_LAUNCH_MINUTES),
+        minutes: partLimitOf(9 + UNMEASURED_LAUNCH_MINUTES),
       },
-      {name: 'ssh 2/4', launches: 'long:l1.test.ts', minutes: limitOf(12)},
+      {name: 'ssh 2/4', launches: 'long:l1.test.ts', minutes: partLimitOf(12)},
       {
         name: 'ssh 3/4',
         launches: 'long:l2.test.ts+l3.test.ts',
-        minutes: limitOf(15),
+        minutes: partLimitOf(15),
       },
       {
         name: 'ssh 4/4',
         launches: 'long:l4.test.ts+new.test.ts',
-        minutes: limitOf(4 + 3),
+        minutes: partLimitOf(4 + 3),
       },
-      {name: 'containers 1/1', launches: 'boxes', minutes: limitOf(20)},
+      {name: 'containers 1/1', launches: 'boxes', minutes: partLimitOf(20)},
     ]);
   });
 
@@ -137,12 +140,12 @@ describe('acceptance-parts (card tooling-159)', () => {
       {
         name: 'ssh 1/2',
         launches: 'local,second',
-        minutes: limitOf(5 + UNMEASURED_LAUNCH_MINUTES),
+        minutes: partLimitOf(5 + UNMEASURED_LAUNCH_MINUTES),
       },
       {
         name: 'ssh 2/2',
         launches: 'long',
-        minutes: limitOf(6),
+        minutes: partLimitOf(6),
       },
       {name: 'containers 1/1', launches: 'boxes', minutes: 30},
     ]);
@@ -165,8 +168,12 @@ describe('acceptance-parts (card tooling-159)', () => {
         suiteFiles,
       ),
       [
-        {name: 'ssh 1/2', launches: 'pin-one,pin-two', minutes: limitOf(20)},
-        {name: 'ssh 2/2', launches: 'loose', minutes: limitOf(2)},
+        {
+          name: 'ssh 1/2',
+          launches: 'pin-one,pin-two',
+          minutes: partLimitOf(20),
+        },
+        {name: 'ssh 2/2', launches: 'loose', minutes: partLimitOf(2)},
       ],
     );
   });
@@ -201,13 +208,13 @@ describe('acceptance-parts (card tooling-159)', () => {
         suiteFiles,
       ),
       [
-        {name: 'hosts 1/2', launches: 'case-one', minutes: limitOf(14)},
+        {name: 'hosts 1/2', launches: 'case-one', minutes: partLimitOf(14)},
         {
           name: 'hosts 2/2',
           launches: 'case-two-prime,case-two',
-          minutes: limitOf(15),
+          minutes: partLimitOf(15),
         },
-        {name: 'ssh 1/1', launches: 'cli-copy', minutes: limitOf(1)},
+        {name: 'ssh 1/1', launches: 'cli-copy', minutes: partLimitOf(1)},
       ],
     );
   });
