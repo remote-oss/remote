@@ -1256,6 +1256,10 @@ export async function activate(
         {
           ...cliPathsOf(context.extensionPath, vscode.env.appRoot),
           node: process.execPath,
+          compileCache: path.join(
+            context.globalStorageUri.fsPath,
+            'cli-compile-cache',
+          ),
         },
         environment,
         systemCliPorts,
