@@ -6,6 +6,7 @@
 import type {ErrorButton} from './choose.ts';
 import type {RecoveryPorts} from './recovery-presenter.ts';
 import {modalArguments} from './modal-arguments.ts';
+import {reshownPickOf} from './reshown-pick.ts';
 
 /** The parts of the editor's API the adapters use; the `vscode` namespace has them. */
 export interface RecoveryEditor<Address> {
@@ -57,13 +58,7 @@ export function recoveryPortsOf<Address>(
           ...buttons,
         )
       )?.title,
-    // The More Actions pick is re-shown after the external open, so it stays open
-    // across the focus the open takes.
-    pick: (placeholder, labels) =>
-      editor.window.showQuickPick(labels, {
-        placeHolder: placeholder,
-        ignoreFocusOut: true,
-      }),
+    pick: reshownPickOf(editor.window),
     openLocally: folder =>
       editor.commands.executeCommand(
         'vscode.openFolder',

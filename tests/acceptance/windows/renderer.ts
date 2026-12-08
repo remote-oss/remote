@@ -45,6 +45,7 @@ import {
   drive,
   windowsOf,
   type ActivationOutcome,
+  type KeyDriver,
   type WindowCandidate,
   type WindowInstant,
 } from './display.ts';
@@ -685,13 +686,17 @@ export interface FocusReads {
  * The reads of a focus wait over the harness's own display and pages. The activation reads the display through the
  * key driver, and Windows and macOS have no X display and no key driver, as `displayStepFor` says: there the
  * activation is inert — no window the manager holds and no confirmation — and the wait ends on the page's own
- * report of the focus, as it does everywhere else.
+ * report of the focus, as it does everywhere else. The platform and the key driver are parameters, so a unit row can
+ * stand each in for the row's own.
  */
-export function harnessFocusReads(): FocusReads {
+export function harnessFocusReads(
+  platform: string = process.platform,
+  driver: KeyDriver = drive,
+): FocusReads {
   return {
     activate: name =>
-      process.platform === 'linux'
-        ? activateWindowWithin(name, drive)
+      platform === 'linux'
+        ? activateWindowWithin(name, driver)
         : Promise.resolve({
             windowId: undefined,
             confirmed: false,

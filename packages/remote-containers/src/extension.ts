@@ -449,6 +449,7 @@ import {
   type TerminalPort,
 } from './surfaces/lifecycle-terminal.ts';
 import {recoveryPortsOf} from './surfaces/recovery-editor.ts';
+import {reshownPickOf} from './surfaces/reshown-pick.ts';
 import {ensureTrusted} from './trust/trust-gate.ts';
 import {openOwnSettings} from './settings/settings-command.ts';
 
@@ -1561,15 +1562,7 @@ export async function activate(
             vscode.commands.executeCommand('workbench.action.remote.close'),
           openRecent: () =>
             vscode.commands.executeCommand('workbench.action.openRecent'),
-          // The pick is re-shown after the documentation open, so it stays open
-          // across the focus the open takes.
-          pick: (placeholder, labels) =>
-            Promise.resolve(
-              vscode.window.showQuickPick(labels, {
-                placeHolder: placeholder,
-                ignoreFocusOut: true,
-              }),
-            ),
+          pick: reshownPickOf(vscode.window),
         },
       };
       const desktop = desktopPortsOf(process.platform);
