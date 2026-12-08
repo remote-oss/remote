@@ -42,16 +42,17 @@ export const PARTS_TABLE_FILE = 'tools/acceptance-parts.json';
 export const KNOWN_REDS_FILE = 'tools/known-reds.json';
 
 /**
- * Paths no launch can reach: documentation, unit tests, and the selection's own two modules (acceptance-select.ts and
- * this one), which only the plan runs: no source of the harness imports them, as a row checks, so a run of the
- * launches cannot show a change to them right or wrong. A closed list: any other path runs more, never less.
+ * Paths no launch can reach: documentation, unit tests, and the selection's own three modules (acceptance-select.ts,
+ * acceptance-plan.ts, which picks a dispatch's parts, and this one), which only the plan runs: no source of the harness
+ * imports them, as a row checks, so a run of the launches cannot show a change to them right or wrong. A closed list:
+ * any other path runs more, never less.
  */
 export const NO_LAUNCH = [
   /^docs\//,
   /\.md$/,
   /^packages\/[^/]+\/test\/unit\//,
   /^tools\/.*\.test\.ts$/,
-  /^tools\/acceptance-(select|reach)\.ts$/,
+  /^tools\/acceptance-(select|reach|plan)\.ts$/,
 ];
 
 /** A suite's own test file, directly in its folder: `[suite, file]`. */
@@ -337,27 +338,47 @@ export async function labelsChangedSince(
  * the installed packages, the build outputs and the hidden folders (the type checker's `.tsc`).
  */
 function sourcesUnder(root: string, folder: string): string[] {
-  const absolute = path.join(root, folder);
-  if (!existsSync(absolute)) {
-    return [];
+  const found: string[] = [];
+  function visit(relative: string): void {
+    const absolute = path.join(root, relative);
+    if (!existsSync(absolute)) {
+      return;
+    }
+    for (const entry of readdirSync(absolute, {withFileTypes: true})) {
+      const child = path.posix.join(relative, entry.name);
+      if (entry.isDirectory()) {
+        if (!SKIPPED_FOLDER.test(entry.name)) {
+          visit(child);
+        }
+      } else if (entry.isFile() && SCRIPT_FILE.test(entry.name)) {
+        found.push(child);
+      }
+    }
   }
-  return readdirSync(absolute, {withFileTypes: true, recursive: true})
-    .filter(entry => entry.isFile())
-    .map(entry => path.relative(root, path.join(entry.parentPath, entry.name)))
-    .filter(isScriptSource);
+  visit(folder);
+  return found;
 }
+
+/** The folders no source is read from: the installed packages, the build outputs and the hidden folders. */
+const SKIPPED_FOLDER = /^(node_modules|dist.*|\..+)$/;
+
+/** The files a source file could import. */
+const SCRIPT_FILE = /\.(ts|mts|cts|js|mjs|cjs)$/;
 
 /** Whether a path (relative to the root) is a source a file could import: a script outside installed packages, build outputs and hidden folders. */
 function isScriptSource(file: string): boolean {
   return (
-    /\.(ts|mts|cts|js|mjs|cjs)$/.test(file) &&
-    !/(^|\/)(node_modules|dist[^/]*|\.[^/]+)(\/|$)/.test(path.dirname(file))
+    SCRIPT_FILE.test(file) &&
+    !path
+      .dirname(file)
+      .split(/[\\/]/)
+      .some(segment => SKIPPED_FOLDER.test(segment))
   );
 }
 
 /** A path without its script extension. */
 function stem(file: string): string {
-  return file.replace(/\.(ts|mts|cts|js|mjs|cjs)$/, '');
+  return file.replace(SCRIPT_FILE, '');
 }
 
 /** The modules a source's text names by a string: imports, re-exports, side-effect and dynamic imports, requires. */
@@ -382,12 +403,16 @@ function importersOf(
 ): string[] {
   const own = stem(target);
   const names =
-    path.basename(own) === 'index' ? [own, path.dirname(own)] : [own];
+    path.posix.basename(own) === 'index'
+      ? [own, path.posix.dirname(own)]
+      : [own];
   return sources.filter(source =>
     specifiersOf(read(source)).some(
       specifier =>
         isRelative(specifier) &&
-        names.includes(stem(path.join(path.dirname(source), specifier))),
+        names.includes(
+          stem(path.posix.join(path.posix.dirname(source), specifier)),
+        ),
     ),
   );
 }
@@ -401,7 +426,7 @@ export function testsOfHelper(
   helper: string,
   outside: readonly string[] = ['tests', 'tools', 'packages'],
 ): string[] | undefined {
-  const folder = path.dirname(helper);
+  const folder = path.posix.dirname(helper);
   const sources = outside.flatMap(each => sourcesUnder(root, each));
   const tests = new Set<string>();
   const seen = new Set<string>();
@@ -415,7 +440,7 @@ export function testsOfHelper(
     for (const importer of importersOf(sources, current, source =>
       readFileSync(path.join(root, source), 'utf8'),
     )) {
-      if (path.dirname(importer) !== folder) {
+      if (path.posix.dirname(importer) !== folder) {
         return undefined;
       }
       if (importer.endsWith('.test.ts')) {
@@ -463,8 +488,9 @@ export function withDeletedAsImporters(
         ) {
           return [file];
         }
-        const own = path.basename(stem(file));
-        const name = own === 'index' ? path.basename(path.dirname(file)) : own;
+        const own = path.posix.basename(stem(file));
+        const name =
+          own === 'index' ? path.posix.basename(path.posix.dirname(file)) : own;
         const named = gitOutput(root, [
           'grep',
           '-l',
@@ -518,7 +544,7 @@ export function withHelpersAsTests(
         if (
           !SUITE_HELPER.test(file) ||
           file.endsWith('.test.ts') ||
-          !suites.has(path.basename(path.dirname(file)))
+          !suites.has(path.posix.basename(path.posix.dirname(file)))
         ) {
           return [file];
         }
@@ -647,7 +673,7 @@ export function sourceGraph(root: string): SourceGraph | undefined {
       readFileSync(path.join(root, source), 'utf8'),
     )) {
       const target = isRelative(specifier)
-        ? path.join(path.dirname(source), specifier)
+        ? path.posix.join(path.posix.dirname(source), specifier)
         : undefined;
       if (target !== undefined) {
         addTo(graph.importers, stem(target), source);
@@ -701,8 +727,8 @@ function testReach(
     const own = stem(current);
     const importers = [
       ...(graph.importers.get(own) ?? []),
-      ...(path.basename(own) === 'index'
-        ? (graph.importers.get(path.dirname(own)) ?? [])
+      ...(path.posix.basename(own) === 'index'
+        ? (graph.importers.get(path.posix.dirname(own)) ?? [])
         : []),
     ];
     if (importers.some(importer => !isInside(ACCEPTANCE, importer))) {
@@ -752,7 +778,7 @@ export function packageReach(
       continue;
     }
     seen.add(current);
-    const name = path.basename(current);
+    const name = path.posix.basename(current);
     const extension = PACKAGE_EXTENSIONS.get(name);
     if (extension !== undefined) {
       for (const label of labelsWhere(launches, launch =>
@@ -783,17 +809,17 @@ export function packageReach(
   }
   if (labels.size === 0) {
     // A service runs on its own, so no launch shows it; anything else that no launch shows reaches every launch.
-    return isServiceFolder(path.basename(folder)) ? [] : undefined;
+    return isServiceFolder(path.posix.basename(folder)) ? [] : undefined;
   }
   return labelsWhere(launches, launch => labels.has(launch.label));
 }
 
 /**
  * The folders of the acceptance tests that no launch has as its suite and that a job of its own runs on every pull
- * request that changes them, each with the package script that job runs: the server tests (`acceptance (server
- * lifecycle)`), the shared suite's (`acceptance (slice 1)`, whose VS Code run takes that suite's bundle) and the
- * dev container CLI's (`acceptance (containers-cli)`). A folder that no job runs
- * is not one, so a change to its tests still reaches every launch.
+ * request that changes them, each with the package script that job runs, or whose files its shards run through
+ * `tools/mocha-shard.ts` (#4706): the server tests (`acceptance (server lifecycle)`, in shards), the shared suite's
+ * (`acceptance (slice 1)`, whose VS Code run takes that suite's bundle) and the dev container CLI's (`acceptance
+ * (containers-cli)`). A folder that no job runs is not one, so a change to its tests still reaches every launch.
  */
 export const OWN_JOB_FOLDERS: ReadonlyMap<string, string> = new Map([
   ['server', 'test:acceptance:server'],
@@ -831,7 +857,7 @@ export const MAIN_ONLY_LAUNCH_JOBS: ReadonlySet<string> = new Set([
  * action only sets a job up (pnpm and Node), and a change to its own file reaches every launch by its path.
  */
 export const LAUNCH_MARKER =
-  /test:acceptance:vscodium|acceptance-select|acceptance-parts|"uses":"\.\/\.github\/workflows\//;
+  /test:acceptance:vscodium|acceptance-select|acceptance-parts|acceptance-plan|"uses":"\.\/\.github\/workflows\//;
 
 /** A workflow as the reach compares it: its jobs by name, and the text of everything else. */
 interface Workflow {
@@ -1068,9 +1094,14 @@ export function measuredPaths(
   return measured;
 }
 
-/** The key that names an entry's row: its launch, file and title. */
+/** The key that names an entry's row on its platform: its launch, file, title and platform. */
 function knownRedKey(entry: Record<string, unknown>): string {
-  return JSON.stringify([entry.launch, entry.file, entry.title]);
+  return JSON.stringify([
+    entry.launch,
+    entry.file,
+    entry.title,
+    entry.platform,
+  ]);
 }
 
 /** The entries of a known-red list's text, or undefined when it is not a list of entries that each name a launch. */
@@ -1097,8 +1128,10 @@ function knownRedEntries(
 /**
  * What a change of the known-red list from the text `before` to `after` reaches. The list changes no row: it only
  * excuses a listed row's red on a pull request's run. So an entry that is only added reaches no launch, and an entry
- * removed or changed reaches its launch, so that the change's own run shows the row it no longer excuses. A side that
- * is not a list of entries, or an entry whose launch is not one of `launches`, reaches every launch (undefined).
+ * removed or changed reaches its launch, so that the change's own run shows the row it no longer excuses. An entry
+ * whose platform is not linux reaches nothing: the pull request gate runs on Linux, so it changes no gate launch's
+ * verdict. A side that is not a list of entries, or an entry whose launch is not one of `launches`, reaches every
+ * launch (undefined).
  */
 export function knownRedsEditReach(
   before: string,
@@ -1116,7 +1149,10 @@ export function knownRedsEditReach(
   const labels = new Set(launches.map(launch => launch.label));
   const reached = new Set<string>();
   for (const entry of earlier) {
-    if (laterByKey.get(knownRedKey(entry)) === JSON.stringify(entry)) {
+    if (
+      entry.platform !== 'linux' ||
+      laterByKey.get(knownRedKey(entry)) === JSON.stringify(entry)
+    ) {
       continue;
     }
     const label = String(entry.launch);
@@ -1229,7 +1265,8 @@ function namesImportedFrom(
       specifier !== undefined &&
       typescript.isStringLiteral(specifier) &&
       isRelative(specifier.text) &&
-      stem(path.join(path.dirname(source), specifier.text)) === stem(target)
+      stem(path.posix.join(path.posix.dirname(source), specifier.text)) ===
+        stem(target)
     );
   }
   const taken: {names: string[]; every: boolean} = {names: [], every: false};

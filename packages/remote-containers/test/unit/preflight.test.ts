@@ -13,6 +13,7 @@ import {
   contextState,
   currentContext,
   daemonFigures,
+  dockerResolves,
   type EngineDialogPort,
   firstCheck,
   type PreflightDependencies,
@@ -66,6 +67,8 @@ function sceneOf(
     environmentSecret?: string;
     /** The endpoint in effect, when the scene has one. */
     endpoint?: string;
+    /** Whether the endpoint lookup never ends until its cancellation aborts. */
+    endpointHangs?: boolean;
   } = {},
 ): Scene {
   const sink = new MemorySink();
@@ -131,9 +134,19 @@ function sceneOf(
     clock: () => 0,
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
     searchPath: () => '/usr/bin:/bin',
-    ...(options.endpoint === undefined
-      ? {}
-      : {endpoint: () => Promise.resolve(options.endpoint)}),
+    ...(options.endpointHangs === true
+      ? {
+          endpoint: (base: string | undefined, cancellation: AbortSignal) =>
+            new Promise<string | undefined>(resolve => {
+              cancellation.addEventListener('abort', () => {
+                scene.aborted.push(true);
+                resolve(undefined);
+              });
+            }),
+        }
+      : options.endpoint === undefined
+        ? {}
+        : {endpoint: () => Promise.resolve(options.endpoint)}),
   };
   Object.defineProperty(scene, 'lines', {
     get: () => sink.lines.map(line => `${line.level}: ${line.message}`),
@@ -363,6 +376,66 @@ describe('the first check', () => {
       [before, scene.timers[0]?.milliseconds, scene.aborted, scene.dialogs],
       [[0, 0], 60_000, [true], [ERROR_DIALOG]],
     );
+  });
+
+  it('F-0201 AC-20, BR-14: a context lookup that never ends is cut at 60 000 ms and the check shows the engine error with no query run', async () => {
+    const scene = sceneOf({}, {endpointHangs: true});
+    const checking = firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    await Promise.resolve();
+    scene.timers[0]?.callback();
+    deepStrictEqual(
+      [
+        await checking,
+        scene.timers[0]?.milliseconds,
+        scene.argvs,
+        scene.aborted,
+        scene.dialogs,
+      ],
+      ['stopped', 60_000, [], [true], [ERROR_DIALOG]],
+    );
+  });
+
+  it('F-0201 BR-14: a lookup that ends in time stops its deadline, and the queries run with their own timers', async () => {
+    const scene = sceneOf(PASSING, {endpoint: 'unix:///var/run/docker.sock'});
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.timers.map(timer => timer.stopped),
+        scene.argvs,
+      ],
+      ['proceed', [true, true, true], [VERSION, STRUCTURED]],
+    );
+  });
+
+  /** What a check cancelled while its lookup hangs gives: the result, the dialogs and the lookup-cut-off lines; the deadline fires too when `deadlineFires`. */
+  async function cancelledInLookup(
+    deadlineFires: boolean,
+  ): Promise<[string, unknown[], string[]]> {
+    const scene = sceneOf({}, {endpointHangs: true});
+    const cancelled = new AbortController();
+    const checking = firstCheck(
+      scene.dependencies,
+      undefined,
+      cancelled.signal,
+    );
+    await Promise.resolve();
+    cancelled.abort();
+    if (deadlineFires) {
+      scene.timers[0]?.callback();
+    }
+    return [
+      await checking,
+      scene.dialogs,
+      scene.lines.filter(line => line.includes('did not finish')),
+    ];
+  }
+
+  it('F-0201 AC-20: a check cancelled during the lookup is stopped with no dialog', async () => {
+    deepStrictEqual(await cancelledInLookup(false), ['stopped', [], []]);
+  });
+
+  it('F-0201 AC-20: a check cancelled as the lookup deadline fires is stopped with no dialog and no warning of a lookup cut off', async () => {
+    deepStrictEqual(await cancelledInLookup(true), ['stopped', [], []]);
   });
 
   it('F-0201 AC-22: the setting is read at every call', async () => {
@@ -1284,5 +1357,177 @@ describe('the key of the effective engine (card containers-142)', () => {
         [undefined, undefined],
       );
     });
+  });
+});
+
+describe('whether the Docker CLI resolves (card containers-201)', () => {
+  it('F-0203 AC-32: a program that runs resolves, whatever its reply and exit', async () => {
+    const scene = sceneOf({'--version': finished(1, '', 'broken')});
+    deepStrictEqual(
+      [await dockerResolves(scene.dependencies, NEVER_ABORTED), scene.argvs],
+      [true, [['--version']]],
+    );
+  });
+
+  it('F-0203 AC-40: a name that cannot be started does not resolve', async () => {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn nowhere ENOENT'}},
+      {values: ['nowhere']},
+    );
+    deepStrictEqual(
+      await dockerResolves(scene.dependencies, NEVER_ABORTED),
+      false,
+    );
+  });
+
+  it('F-0203 AC-40: a relative value names no program, so none is started', async () => {
+    const scene = sceneOf({}, {values: ['bin/docker']});
+    deepStrictEqual(
+      [await dockerResolves(scene.dependencies, NEVER_ABORTED), scene.argvs],
+      [false, []],
+    );
+  });
+});
+
+describe('the first check in a window that has a remote (F-0705 AC-16b, card #3991)', () => {
+  const DOWN: Record<string, Answer> = {
+    '--version': finished(0),
+    [STRUCTURED.join(' ')]: finished(
+      1,
+      '',
+      'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?',
+    ),
+  };
+  const REMOTE_DIALOG: [string, string, readonly string[]] = [
+    '',
+    'Docker returned an error. Make sure the Docker daemon is running and select an option how to proceed.',
+    ['Retry', 'Close Remote', 'More Actions...'],
+  ];
+
+  /** A scene whose window has a remote iff `hasRemote`, whose pick answers `picks`, and the calls its remote saw. */
+  function remoteSceneOf(
+    hasRemote: boolean,
+    choices: Array<string | undefined>,
+    picks: Array<string | undefined> = [],
+  ): Scene & {
+    calls: string[];
+    picked: Array<[string, readonly string[]]>;
+    closeAffordances: string[][];
+  } {
+    const scene = sceneOf(DOWN, {choices});
+    const calls: string[] = [];
+    const picked: Array<[string, readonly string[]]> = [];
+    const closeAffordances: string[][] = [];
+    scene.dependencies = {
+      ...scene.dependencies,
+      remote: {
+        hasRemote: () => hasRemote,
+        showError: (message, detail, buttons) => {
+          scene.dialogs.push([
+            message,
+            detail,
+            buttons.map(button => button.title),
+          ]);
+          closeAffordances.push(
+            buttons
+              .filter(button => button.isCloseAffordance)
+              .map(button => button.title),
+          );
+          return Promise.resolve(choices.shift());
+        },
+        closeRemote: () => {
+          calls.push('closeRemote');
+          return Promise.resolve();
+        },
+        openRecent: () => {
+          calls.push('openRecent');
+          return Promise.resolve();
+        },
+        pick: (...parameters) => {
+          picked.push([parameters[0], parameters[1]]);
+          return Promise.resolve(picks.shift());
+        },
+      },
+    };
+    return Object.assign(scene, {calls, picked, closeAffordances});
+  }
+
+  it('AC-16b: the daemon down shows the already-remote dialog with Retry, Close Remote and More Actions..., no Cancel, and Escape stops', async () => {
+    const scene = remoteSceneOf(true, [undefined]);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.dialogs,
+        scene.closeAffordances,
+      ],
+      ['stopped', [REMOTE_DIALOG], [['More Actions...']]],
+    );
+  });
+
+  it('AC-16: a window with no remote keeps the local dialog', async () => {
+    const scene = remoteSceneOf(false, [undefined]);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(scene.dialogs, [ERROR_DIALOG]);
+  });
+
+  it('AC-16b: Retry checks again and shows the same dialog while the daemon is still down', async () => {
+    const scene = remoteSceneOf(true, ['Retry', 'Retry', undefined]);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(scene.dialogs, [
+      REMOTE_DIALOG,
+      REMOTE_DIALOG,
+      REMOTE_DIALOG,
+    ]);
+  });
+
+  it('AC-16b: Close Remote closes the remote and stops', async () => {
+    const scene = remoteSceneOf(true, ['Close Remote']);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.calls,
+      ],
+      ['stopped', ['closeRemote']],
+    );
+  });
+
+  it('AC-16b: More Actions... picks among Retry, Open Recent... and Open Documentation; Open Documentation shows the pick again, Open Recent... opens the recent list, Retry checks again, and Escape stops', async () => {
+    const scene = remoteSceneOf(
+      true,
+      [
+        'More Actions...',
+        'More Actions...',
+        'More Actions...',
+        'More Actions...',
+      ],
+      ['Open Documentation', 'Open Recent...', undefined, 'Retry'],
+    );
+    const results = [];
+    for (let round = 0; round < 3; round += 1) {
+      results.push(
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+      );
+    }
+    deepStrictEqual(
+      [
+        results,
+        scene.calls,
+        scene.opened,
+        scene.picked.length,
+        scene.picked[0],
+      ],
+      [
+        ['stopped', 'stopped', 'stopped'],
+        ['openRecent'],
+        [
+          'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up',
+        ],
+        5,
+        [
+          'Pick an action to help resolve the problem.',
+          ['Retry', 'Open Recent...', 'Open Documentation'],
+        ],
+      ],
+    );
   });
 });

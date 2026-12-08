@@ -25,7 +25,6 @@ import {
 import {
   folderOf,
   freePort,
-  browserOpens,
   ensureListening,
   isFree,
   listenInTerminal,
@@ -34,10 +33,10 @@ import {
   portsOf,
   portsWindows,
   reloaded,
-  recordBrowserOpens,
   rowsWhen,
   showPorts,
 } from './ports-support.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
 
 const execFileAsync = promisify(execFile);
@@ -641,12 +640,20 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       await bigPort(),
       await bigPort(),
     ];
-    const logFile = recordBrowserOpens();
+    installBrowser();
     const browserWindow = await connectedWith('c73b-ac14a', {
       forwardPorts: [browserDecl],
       portsAttributes: {[String(browserDecl)]: {onAutoForward: 'openBrowser'}},
       otherPortsAttributes: {onAutoForward: 'openBrowser'},
     });
+    // Core forwards a port it detects while this forward is still opening as a second row of the same port.
+    await showPorts(browserWindow);
+    await rowsWhen(browserWindow, shown =>
+      shown.some(
+        each =>
+          each.port === String(browserDecl) && each.origin === 'Dev Containers',
+      ),
+    );
     const [browserContainer = ''] = await devContainersOf(
       folderOf('c73b-ac14a'),
     );
@@ -664,6 +671,15 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       },
       otherPortsAttributes: {onAutoForward: 'openPreview'},
     });
+    await showPorts(previewWindow);
+    await rowsWhen(previewWindow, shown =>
+      [previewDecl, ignored].every(port =>
+        shown.some(
+          each =>
+            each.port === String(port) && each.origin === 'Dev Containers',
+        ),
+      ),
+    );
     const [previewContainer = ''] = await devContainersOf(
       folderOf('c73b-ac14b'),
     );
@@ -711,7 +727,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
               .map(entry => entry.label)
               .filter(label => label.startsWith('localhost:')),
           ],
-          browser: browserOpens(logFile),
+          browser: openedUrls(),
           notices: [
             (await notificationCentre(browserWindow)).filter(text =>
               [browserDecl, browserDet].some(port =>
@@ -769,7 +785,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
     while (port === 9229 || !(await isFree(port))) {
       port -= 1;
     }
-    const logFile = recordBrowserOpens();
+    installBrowser();
     const window = await connectedWith('c73b-ac14p', {
       forwardPorts: [port],
       portsAttributes: {[String(port)]: {onAutoForward: 'openPreview'}},
@@ -827,7 +843,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
           notice: (await notificationCentre(window)).filter(text =>
             text.includes(String(port)),
           ),
-          browser: browserOpens(logFile),
+          browser: openedUrls(),
         },
         {
           tabOpened: true,

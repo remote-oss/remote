@@ -5,9 +5,11 @@ import {
   rejects,
   strictEqual,
 } from 'node:assert';
-import {spawnSync} from 'node:child_process';
+import {execFile, execFileSync, spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {createHash, X509Certificate} from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -19,10 +21,13 @@ import {
 import {request as httpRequest} from 'node:http';
 import {request as httpsRequest} from 'node:https';
 import {connect, createSecureContext} from 'node:tls';
+import {FIXTURE_LICENCE_LINES} from './acceptance-cli-editor.ts';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   bridgeGateway,
+  brokenCliArchiveOf,
+  CLI_MODE_PATH,
   BROKEN_INDEX_TEXT,
   clientReachOf,
   CLI_ARCHIVES,
@@ -36,6 +41,7 @@ import {
   forwardSlashes,
   EARLIER_SERVER_ARCHIVE,
   DROP_HUNG_PATH,
+  clientCacheFolderOf,
   makeCertificate,
   type PinnedCliArchive,
   removeStaleClientArchives,
@@ -55,6 +61,7 @@ import {
   STAND_IN_CLI_SCRIPT,
 } from './acceptance-cli-editor.ts';
 import {type CommandResult, runCommand} from './command-runner.ts';
+import {describeHostScriptRuns, KEEPS_MODES} from './platform-scope.ts';
 
 /** What a request got: the status, the declared length, the body received, and whether the connection broke. */
 interface Received {
@@ -143,6 +150,17 @@ function get(
   });
 }
 
+/** The folders the download host serves its stand-ins from, all under `folder`. */
+function servedFoldersOf(folder: string) {
+  return {
+    templatesFolder: path.join(folder, 'templates'),
+    controlFolder: path.join(folder, 'control'),
+    featuresFolder: path.join(folder, 'features'),
+    githubFolder: path.join(folder, 'github'),
+    gitFolder: path.join(folder, 'git'),
+  };
+}
+
 describe('the download host', function () {
   this.timeout(30000);
   let folder = '';
@@ -160,6 +178,7 @@ describe('the download host', function () {
     writeFileSync(path.join(folder, 'glibc.tar.gz'), glibcArchive);
     writeFileSync(path.join(folder, 'earlier-glibc.tar.gz'), 'earlier glibc');
     writeFileSync(path.join(folder, 'cli-glibc.tar.gz'), 'cli glibc');
+    writeFileSync(path.join(folder, 'cli-broken.tar.gz'), 'cli broken');
     logFile = path.join(folder, 'requests.log');
     tlsLogFile = path.join(folder, 'tls.log');
     writeFileSync(logFile, '');
@@ -177,13 +196,13 @@ describe('the download host', function () {
       cliArchiveFiles: {
         'linux-x64': path.join(folder, 'cli-glibc.tar.gz'),
       },
+      brokenCliArchiveFile: path.join(folder, 'cli-broken.tar.gz'),
       defaultPlatform: 'alpine-x64',
       ...certificate,
       logFile,
       tlsLogFile,
-      templatesFolder: path.join(folder, 'templates'),
-      controlFolder: path.join(folder, 'control'),
-      featuresFolder: path.join(folder, 'features'),
+      ...servedFoldersOf(folder),
+      servedFolder: path.join(folder, 'served'),
     });
   });
 
@@ -307,6 +326,57 @@ describe('the download host', function () {
     ]);
   });
 
+  it('F-3902 AC-21, AC-22: a request to the CLI mode path sets what /cli/ answers, an empty 404 for `missing` and the broken archive for `broken`, the run’s own for `run`; any other mode is a 404 that changes nothing', async () => {
+    async function asked(): Promise<Array<number | string>> {
+      const received = await get(
+        'http',
+        host.httpPort,
+        '/cli/linux-x64/cli-linux-x64.tar.gz',
+      );
+      return [received.status, received.body.toString()];
+    }
+    async function setTo(mode: string): Promise<number> {
+      return (await get('http', host.httpPort, `${CLI_MODE_PATH}${mode}`))
+        .status;
+    }
+    try {
+      const outcomes = [await asked()];
+      for (const mode of ['missing', 'broken', 'sideways', 'run']) {
+        outcomes.push([await setTo(mode), ...(await asked())]);
+      }
+      deepStrictEqual(outcomes, [
+        [200, 'cli glibc'],
+        [204, 404, ''],
+        [204, 200, 'cli broken'],
+        [404, 200, 'cli broken'],
+        [204, 200, 'cli glibc'],
+      ]);
+    } finally {
+      await setTo('run');
+    }
+  });
+
+  it('F-3902 AC-22: the broken CLI archive is a gzipped tar of one file under the CLI’s name whose bytes are every byte value, in the run folder', () => {
+    const {runFolder} = temporaryRun();
+    try {
+      const archive = brokenCliArchiveOf(runCommand, runFolder);
+      const listed = runCommand('tar', ['-tzvf', archive]).stdout.trim();
+      const content = runCommand('tar', ['-xzOf', archive, STAND_IN_CLI_NAME]);
+      deepStrictEqual(
+        [
+          archive.startsWith(runFolder),
+          listed.split('\n').length,
+          listed.endsWith(` ${STAND_IN_CLI_NAME}`),
+          content.status,
+          Buffer.byteLength(content.stdout, 'latin1') >= 256,
+        ],
+        [true, 1, true, 0, true],
+      );
+    } finally {
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
   it('tooling-68: a path that names no platform gets the Alpine archive, as before', async () => {
     const received = await get('http', host.httpPort, '/ok/size/check');
     strictEqual(received.body.equals(archive), true);
@@ -332,6 +402,36 @@ describe('the download host', function () {
       }),
     );
     deepStrictEqual(answers, ['glibc', 'glibc', 'glibc', 'alpine', 404, 404]);
+  });
+
+  it('card #4207 (serve): under /serve/<name>/, the run’s own archive of that name is served whole with its length, whatever platform follows, and a name with no file, or that is not a plain file name, gives 404', async () => {
+    mkdirSync(path.join(folder, 'served'), {recursive: true});
+    const own = Buffer.alloc(1234, 'o');
+    writeFileSync(path.join(folder, 'served', 'own.tar.gz'), own);
+    writeFileSync(path.join(folder, 'secret.txt'), 'secret');
+    const answers = await Promise.all(
+      [
+        '/serve/own.tar.gz/linux-x64/abc',
+        '/serve/own.tar.gz/alpine-x64/abc',
+        '/serve/absent.tar.gz/linux-x64/abc',
+        '/serve/..%2Fsecret.txt/linux-x64/abc',
+        '/serve/.hidden/linux-x64/abc',
+        '/serve/../linux-x64/abc',
+        '/serve',
+      ].map(async pathName => {
+        const received = await get('http', host.httpPort, pathName);
+        return [received.status, received.length, received.body.equals(own)];
+      }),
+    );
+    deepStrictEqual(answers, [
+      [200, own.length, true],
+      [200, own.length, true],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+      [404, 0, false],
+    ]);
   });
 
   it('tooling-68: a platform the run serves no archive for gives 404, from ok, cut and slow alike', async () => {
@@ -419,6 +519,14 @@ describe('the download host', function () {
     );
   });
 
+  it('#3902 AC-23: the licence page gives the run’s own placeholder terms as text, and says so', async () => {
+    const received = await get('http', host.httpPort, '/licence/terms');
+    deepStrictEqual(
+      [received.status, received.body.toString('utf8')],
+      [200, `${FIXTURE_LICENCE_LINES.join('\n')}\n`],
+    );
+  });
+
   it('tooling-27: junk gives 64 KiB that are not the archive', async () => {
     const received = await get('http', host.httpPort, '/junk/x');
     deepStrictEqual(
@@ -460,6 +568,140 @@ describe('the download host', function () {
         outside.status,
       ],
       [200, true, 404, 404, 404],
+    );
+  });
+
+  it('#1975: the GitHub stand-in answers a pull request by the leading digits of its segment, a repository by its file, and anything else 404', async () => {
+    const pulls = path.join(folder, 'github', 'repos', 'o', 'r', 'pulls');
+    mkdirSync(pulls, {recursive: true});
+    writeFileSync(path.join(pulls, '1.json'), '{"number":1}');
+    writeFileSync(
+      path.join(folder, 'github', 'repos', 'o', 'r', 'repository.json'),
+      '{"full_name":"o/r"}',
+    );
+    const paths = [
+      '/github/repos/o/r/pulls/1',
+      '/github/repos/o/r/pulls/1abc',
+      '/github/repos/o/r/pulls/1.5',
+      '/github/repos/o/r/pulls/abc',
+      '/github/repos/o/r/pulls/0',
+      '/github/repos/o/r/pulls/-1',
+      '/github/repos/o/r/pulls/123456789012345678901234567890',
+      '/github/repos/o/r/pulls/2',
+      '/github/repos/o/r',
+      '/github/repos/o/other',
+      '/github/repos/o/r/pulls/1%2F..%2F..',
+      '/github/repos/..%2F../r/pulls/1',
+    ];
+    const answers = await Promise.all(
+      paths.map(pathName => get('https', host.httpsPort, pathName)),
+    );
+    deepStrictEqual(
+      answers.map(answer => [answer.status, answer.body.toString()]),
+      [
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"full_name":"o/r"}'],
+        [404, '{"message":"Not Found"}'],
+        [200, '{"number":1}'],
+        [404, '{"message":"Not Found"}'],
+      ],
+    );
+  });
+
+  it('#1975: the git stand-in serves a bare repository of its folder to a real clone by smart HTTP, and any other repository or path is 404', async () => {
+    const source = path.join(folder, 'git-work');
+    const bare = path.join(folder, 'git', 'o', 'r.git');
+    mkdirSync(path.dirname(bare), {recursive: true});
+    function gitRun(...gitArguments: string[]): string {
+      return execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@t', ...gitArguments],
+        {encoding: 'utf8'},
+      );
+    }
+    gitRun('init', '-q', '-b', 'main', source);
+    writeFileSync(path.join(source, 'file.txt'), 'served');
+    gitRun('-C', source, 'add', '-A');
+    gitRun('-C', source, 'commit', '-q', '-m', 'one');
+    gitRun('clone', '-q', '--bare', source, bare);
+    gitRun('clone', '-q', '--bare', source, path.join(folder, 'outside.git'));
+    gitRun(
+      'clone',
+      '-q',
+      '--bare',
+      source,
+      path.join(folder, 'git', 'lone.git'),
+    );
+    const cloned = path.join(folder, 'git-cloned');
+    await promisify(execFile)('git', [
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r`,
+      cloned,
+    ]);
+    const clonedWithSuffix = path.join(folder, 'git-cloned-suffix');
+    await promisify(execFile)('git', [
+      'clone',
+      '-q',
+      `http://127.0.0.1:${String(host.httpPort)}/git/o/r.git`,
+      clonedWithSuffix,
+    ]);
+    const answers = await Promise.all(
+      [
+        '/git/o/other/info/refs?service=git-upload-pack',
+        '/git/o',
+        '/git/..%2F/r/info/refs',
+        '/git/../outside/info/refs?service=git-upload-pack',
+        '/git/./lone/info/refs?service=git-upload-pack',
+        '/git/o/../info/refs?service=git-upload-pack',
+      ].map(pathName => get('http', host.httpPort, pathName)),
+    );
+    deepStrictEqual(
+      [
+        readFileSync(path.join(cloned, 'file.txt'), 'utf8'),
+        readFileSync(path.join(clonedWithSuffix, 'file.txt'), 'utf8'),
+        answers.map(answer => answer.status),
+      ],
+      ['served', 'served', [404, 404, 404, 404, 404, 404]],
+    );
+  });
+
+  it('#1975: the request log marks a request that carries an Authorization header, never its value', async () => {
+    const before = readFileSync(logFile, 'utf8').split('\n').length;
+    await new Promise<void>((resolve, reject) => {
+      const outgoing = httpRequest(
+        {
+          host: '127.0.0.1',
+          port: host.httpPort,
+          path: '/github/repos/o/r',
+          headers: {authorization: 'Bearer secret-token', 'user-agent': 'unit'},
+        },
+        response => {
+          response.resume();
+          response.on('end', resolve);
+        },
+      );
+      outgoing.on('error', reject);
+      outgoing.end();
+    });
+    const lines = readFileSync(logFile, 'utf8')
+      .split('\n')
+      .slice(before - 1);
+    deepStrictEqual(
+      [
+        lines.some(line =>
+          line.endsWith('/github/repos/o/r unit [authorization]'),
+        ),
+        lines.some(line => line.includes('secret-token')),
+      ],
+      [true, false],
     );
   });
 
@@ -662,9 +904,13 @@ describe('the download host', function () {
   });
 
   it('tooling-27: the key file is readable by its owner only', () => {
-    strictEqual(
-      statSync(path.join(folder, 'downloads-key.pem')).mode & 0o777,
-      0o600,
+    deepStrictEqual(
+      [
+        KEEPS_MODES
+          ? statSync(path.join(folder, 'downloads-key.pem')).mode & 0o777
+          : undefined,
+      ],
+      [KEEPS_MODES ? 0o600 : undefined],
     );
   });
 });
@@ -682,9 +928,7 @@ describe('startDownloadHost', () => {
           ...certificate,
           logFile: path.join(folder, 'log'),
           tlsLogFile: path.join(folder, 'tls-log'),
-          templatesFolder: path.join(folder, 'templates'),
-          controlFolder: path.join(folder, 'control'),
-          featuresFolder: path.join(folder, 'features'),
+          ...servedFoldersOf(folder),
         }),
       );
     } finally {
@@ -711,7 +955,7 @@ describe('startPinnedHost', () => {
     writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
     const logFile = path.join(folder, 'requests.log');
     const host = await startPinnedHost({
-      address: '127.0.0.1',
+      addresses: ['127.0.0.1'],
       port: 0,
       archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
       logFile,
@@ -776,15 +1020,51 @@ describe('startPinnedHost', () => {
     deepStrictEqual(logged, ['GET /a/b row', 'POST /x row']);
   });
 
-  it('#3767: an address it cannot listen on fails the start', async () => {
+  it('#3785: every address serves on the one port the first takes', async () => {
+    writeFileSync(path.join(folder, 'archive.tar.gz'), 'the archive');
+    const host = await startPinnedHost({
+      addresses: ['127.0.0.1', '127.0.0.2'],
+      port: 0,
+      archives: {'/a/b': path.join(folder, 'archive.tar.gz')},
+      logFile: path.join(folder, 'log'),
+    });
+    try {
+      const bodies: string[] = [];
+      for (const address of ['127.0.0.1', '127.0.0.2']) {
+        const response = await fetch(
+          `http://${address}:${String(host.port)}/a/b`,
+        );
+        bodies.push(await response.text());
+      }
+      deepStrictEqual(bodies, ['the archive', 'the archive']);
+    } finally {
+      await host.stop();
+    }
+  });
+
+  it('#3767, #3785: an address it cannot listen on fails the start and leaves the others closed', async () => {
+    const taken = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: 0,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await taken.stop();
     await rejects(
       startPinnedHost({
-        address: '192.0.2.1',
-        port: 0,
+        addresses: ['127.0.0.1', '192.0.2.1'],
+        port: taken.port,
         archives: {},
         logFile: path.join(folder, 'log'),
       }),
     );
+    const again = await startPinnedHost({
+      addresses: ['127.0.0.1'],
+      port: taken.port,
+      archives: {},
+      logFile: path.join(folder, 'log'),
+    });
+    await again.stop();
   });
 });
 
@@ -1018,6 +1298,25 @@ describe('serverArchiveOf', () => {
   }
 });
 
+describe('clientCacheFolderOf (card #4140)', () => {
+  it('names the folder with the user’s number where the machine has numbers, and plainly on Windows or with none', () => {
+    deepStrictEqual(
+      [
+        clientCacheFolderOf('/tmp', 'linux', 1000),
+        clientCacheFolderOf('/tmp', 'darwin', 0),
+        clientCacheFolderOf('/tmp', 'linux', undefined),
+        clientCacheFolderOf('/tmp', 'win32', 1000),
+      ],
+      [
+        path.join('/tmp', 'vscode-remote-containers-1000'),
+        path.join('/tmp', 'vscode-remote-containers-0'),
+        path.join('/tmp', 'vscode-remote-containers'),
+        path.join('/tmp', 'vscode-remote-containers'),
+      ],
+    );
+  });
+});
+
 describe('removeStaleClientArchives (card tooling-101)', () => {
   const GLIBC = 'glibc bytes';
   const MUSL = 'musl bytes';
@@ -1230,6 +1529,9 @@ function cachedX64ServerArchives(cache: string): Record<string, string> {
   };
 }
 
+/** The macOS server's archive, as the run names it for arm64. */
+const macHostPlatformArchive = serverArchiveName('darwin-arm64');
+
 /** The checksums an arm64 run pins for its two server archives, and the bytes the fake download answers for each. */
 function armServerArchives(): {
   pinned: Record<string, string>;
@@ -1256,6 +1558,7 @@ function armServerArchives(): {
 async function servedCliOf(
   pins: Record<string, PinnedCliArchive> | undefined,
   platforms: readonly string[],
+  archivesFolder?: string,
 ): Promise<{served: string[]; cliAsked: string[]}> {
   const {root, runFolder} = temporaryRun();
   const cliAsked: string[] = [];
@@ -1281,8 +1584,9 @@ async function servedCliOf(
               cliAsked.push(address);
               return Promise.resolve(Buffer.from('cli'));
             },
+            archivesFolder,
           },
-      process.platform,
+      'linux',
       true,
     );
     const port = Number(
@@ -1320,18 +1624,84 @@ async function servedCliOf(
   }
 }
 
+/** A download that notes each file's name in `asked` and answers `answers` for it, else `fallback` for a macOS archive and nothing. */
+function recordedDownload(
+  answers: Record<string, string>,
+  asked: string[],
+  macos = '',
+): (address: string) => Promise<Uint8Array> {
+  return address => {
+    asked.push(path.basename(address));
+    return Promise.resolve(
+      Buffer.from(
+        answers[path.basename(address)] ??
+          (address.includes('darwin') ? macos : ''),
+      ),
+    );
+  };
+}
+
 describe('the download host in the run', () => {
+  it('#4112: a run with a macOS SSH host also serves the macOS server for its architecture, fetched like the others, and a run without fetches none', async () => {
+    const {root, runFolder} = temporaryRun();
+    try {
+      const {pinned, answers} = armServerArchives();
+      const archives = {
+        ...pinned,
+        'darwin-arm64': createHash('sha256').update('macos').digest('hex'),
+      };
+      const asked: string[] = [];
+      const download = recordedDownload(answers, asked, 'macos');
+      const without = await startRunDownloads(
+        gateway,
+        download,
+        root,
+        runFolder,
+        'arm64',
+        archives,
+        undefined,
+        undefined,
+        'linux',
+      );
+      await without.stop();
+      const withoutAsked = [...asked];
+      asked.length = 0;
+      const downloads = await startRunDownloads(
+        gateway,
+        download,
+        root,
+        runFolder,
+        'arm64',
+        archives,
+        undefined,
+        undefined,
+        'linux',
+        false,
+        true,
+      );
+      const port = Number(
+        /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
+      );
+      const served = (
+        await getFrom('127.0.0.1', port, '/ok/darwin-arm64/0123')
+      ).toString();
+      await downloads.stop();
+      deepStrictEqual(
+        [withoutAsked.includes(macHostPlatformArchive), asked, served],
+        [false, [macHostPlatformArchive], 'macos'],
+      );
+    } finally {
+      rmSync(root, {recursive: true, force: true});
+      rmSync(runFolder, {recursive: true, force: true});
+    }
+  });
+
   it('tooling-111: a run given CLI pins serves the pinned platform under /cli/, and one given none downloads no CLI', async () => {
     const {root, runFolder} = temporaryRun();
     try {
       const {pinned, answers} = armServerArchives();
       const asked: string[] = [];
-      function download(address: string): Promise<Uint8Array> {
-        asked.push(path.basename(address));
-        return Promise.resolve(
-          Buffer.from(answers[path.basename(address)] ?? ''),
-        );
-      }
+      const download = recordedDownload(answers, asked);
       const downloads = await startRunDownloads(
         gateway,
         download,
@@ -1352,6 +1722,7 @@ describe('the download host in the run', () => {
             return Promise.resolve(Buffer.from('cli'));
           },
         },
+        'linux',
       );
       const port = Number(
         /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
@@ -1377,6 +1748,9 @@ describe('the download host in the run', () => {
         runFolder,
         'arm64',
         pinned,
+        undefined,
+        undefined,
+        'linux',
       );
       await plain.stop();
       deepStrictEqual(
@@ -1426,6 +1800,41 @@ describe('the download host in the run', () => {
     );
   });
 
+  it('#3900: a run given a folder of pinned archives serves the platform its archive, copied from the folder, and asks for no download', function () {
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    const folder = mkdtempSync(path.join(tmpdir(), 'cli-archives-dir-'));
+    writeFileSync(path.join(folder, 'cli-linux-arm64.tar.gz'), 'cli', {
+      mode: 0o444,
+    });
+    chmodSync(folder, 0o555);
+    return servedCliOf(
+      {
+        'linux-arm64': {
+          assetId: 42,
+          sha256: createHash('sha256').update('cli').digest('hex'),
+        },
+      },
+      ['linux-arm64', 'alpine-arm64'],
+      folder,
+    ).then(
+      outcome => {
+        chmodSync(folder, 0o755);
+        rmSync(folder, {recursive: true, force: true});
+        deepStrictEqual(outcome, {
+          served: ['cli', STAND_IN_CLI_SCRIPT],
+          cliAsked: [],
+        });
+      },
+      (caught: unknown) => {
+        chmodSync(folder, 0o755);
+        rmSync(folder, {recursive: true, force: true});
+        throw caught;
+      },
+    );
+  });
+
   it('#2735: the stand-in CLI archive of a platform is a gzipped tar of one executable script named after the product’s application, in the run folder', () => {
     const {runFolder} = temporaryRun();
     try {
@@ -1436,10 +1845,10 @@ describe('the download host in the run', () => {
           archive.startsWith(runFolder),
           path.basename(archive),
           listed.split('\n').length,
-          listed.startsWith('-rwx'),
+          KEEPS_MODES ? listed.startsWith('-rwx') : undefined,
           listed.endsWith(` ${STAND_IN_CLI_NAME}`),
         ],
-        [true, 'cli-linux-x64.tar.gz', 1, true, true],
+        [true, 'cli-linux-x64.tar.gz', 1, KEEPS_MODES ? true : undefined, true],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -1562,6 +1971,9 @@ describe('the download host in the run', () => {
           'alpine-arm64': createHash('sha256').update('cached').digest('hex'),
           'linux-arm64': createHash('sha256').update('glibc').digest('hex'),
         },
+        undefined,
+        undefined,
+        'linux',
       );
       const port = Number(
         /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
@@ -1648,6 +2060,8 @@ describe('the download host in the run', () => {
         'arm64',
         pinned,
         release,
+        undefined,
+        'linux',
       );
       const port = Number(
         /:(\d+)$/.exec(downloads.variables.HARNESS_DOWNLOADS_LOCAL ?? '')?.[1],
@@ -1667,6 +2081,9 @@ describe('the download host in the run', () => {
         runFolder,
         'arm64',
         pinned,
+        undefined,
+        undefined,
+        'linux',
       );
       const plainVariables = Object.keys(plain.variables);
       await plain.stop();
@@ -1739,6 +2156,22 @@ describe('the download host in the run', () => {
     });
   });
 
+  it('#1975: a container address adds the base a container reaches the host at by its address, and no other variable changes', () => {
+    const baseArguments = [
+      {httpPort: 8080, httpsPort: 8443},
+      '/run/requests.log',
+      '/run/downloads-tls.log',
+      '/run/downloads/downloads-certificate.pem',
+    ] as const;
+    deepStrictEqual(
+      downloadVariables(...baseArguments, undefined, undefined, '172.17.0.1'),
+      {
+        ...downloadVariables(...baseArguments),
+        HARNESS_DOWNLOADS_BRIDGE: 'http://172.17.0.1:8080',
+      },
+    );
+  });
+
   it('tooling-200: a Windows path is carried with forward slashes, and a path that has none is unchanged', () => {
     deepStrictEqual(
       [
@@ -1792,7 +2225,11 @@ describe('the download host in the run', () => {
         asked.map(each => each[0]),
       ],
       [
-        {listen: ['127.0.0.1', '172.17.0.1'], containerAddress: 'host-gateway'},
+        {
+          listen: ['127.0.0.1', '172.17.0.1'],
+          containerAddress: 'host-gateway',
+          containerNumber: '172.17.0.1',
+        },
         ['docker'],
       ],
     );
@@ -1819,7 +2256,11 @@ describe('the download host in the run', () => {
         asked[0]?.slice(-3),
       ],
       [
-        {listen: ['127.0.0.1'], containerAddress: '192.168.5.2'},
+        {
+          listen: ['127.0.0.1'],
+          containerAddress: '192.168.5.2',
+          containerNumber: '192.168.5.2',
+        },
         ['getent', 'hosts', 'host.lima.internal'],
       ],
     );
@@ -1850,6 +2291,7 @@ describe('the download host in the run', () => {
           listen: ['127.0.0.1', '172.29.32.1'],
           containerAddress: '172.29.32.1',
           distroAddress: '172.29.32.1',
+          containerNumber: '172.29.32.1',
         },
         [
           ['docker', 'info', '--format', '{{.OperatingSystem}}'],
@@ -1956,88 +2398,93 @@ describe('the download host in the run', () => {
   });
 });
 
-describe('the update service pin on the harness host (card tooling-99)', () => {
-  const HOSTS =
-    '127.0.0.1\tlocalhost\n' +
-    '172.17.0.1\tdownloads\n' +
-    '172.17.0.1\tupdate.code.visualstudio.com\n' +
-    '10.0.0.9\tmirror.update.code.visualstudio.com\n';
+describeHostScriptRuns(
+  'the update service pin on the harness host (card tooling-99)',
+  () => {
+    const HOSTS =
+      '127.0.0.1\tlocalhost\n' +
+      '172.17.0.1\tdownloads\n' +
+      '172.17.0.1\tupdate.code.visualstudio.com\n' +
+      '10.0.0.9\tmirror.update.code.visualstudio.com\n';
 
-  /** A hosts file of its own with `text`, in a folder the row removes. */
-  function hostsFile(text: string): {file: string; remove: () => void} {
-    const folder = mkdtempSync(path.join(tmpdir(), 'update-pin-'));
-    const file = path.join(folder, 'hosts');
-    writeFileSync(file, text);
-    return {
-      file,
-      remove: () => {
-        rmSync(folder, {recursive: true, force: true});
-      },
-    };
-  }
-
-  /** The exit status of `script` in `sh -c`. */
-  function shell(script: string): number | null {
-    return spawnSync('sh', ['-c', script]).status;
-  }
-
-  it('unpinning drops the service’s own line in place and keeps the others, and pinning puts it back', () => {
-    const {file, remove} = hostsFile(HOSTS);
-    try {
-      const inode = statSync(file).ino;
-      const unpinned = shell(updateServicePinCommand(false, file));
-      const afterUnpin = readFileSync(file, 'utf8');
-      const kept = readFileSync(`${file}.update-service`, 'utf8');
-      const pinned = shell(updateServicePinCommand(true, file));
-      deepStrictEqual(
-        [
-          unpinned,
-          afterUnpin,
-          kept,
-          pinned,
-          readFileSync(file, 'utf8')
-            .split('\n')
-            .filter(line => line !== '')
-            .sort(),
-          existsSync(`${file}.update-service`),
-          existsSync(`${file}.next`),
-          statSync(file).ino,
-        ],
-        [
-          0,
-          '127.0.0.1\tlocalhost\n' +
-            '172.17.0.1\tdownloads\n' +
-            '10.0.0.9\tmirror.update.code.visualstudio.com\n',
-          '172.17.0.1\tupdate.code.visualstudio.com\n',
-          0,
-          HOSTS.split('\n')
-            .filter(line => line !== '')
-            .sort(),
-          false,
-          false,
-          inode,
-        ],
-      );
-    } finally {
-      remove();
+    /** A hosts file of its own with `text`, in a folder the row removes. */
+    function hostsFile(text: string): {file: string; remove: () => void} {
+      const folder = mkdtempSync(path.join(tmpdir(), 'update-pin-'));
+      const file = path.join(folder, 'hosts');
+      writeFileSync(file, text);
+      return {
+        file,
+        remove: () => {
+          rmSync(folder, {recursive: true, force: true});
+        },
+      };
     }
-  });
 
-  it('unpinning a hosts file with no line for the service fails and leaves the file as it was', () => {
-    const {file, remove} = hostsFile('127.0.0.1\tlocalhost\n');
-    try {
-      deepStrictEqual(
-        [
-          shell(updateServicePinCommand(false, file)) !== 0,
-          readFileSync(file, 'utf8'),
-        ],
-        [true, '127.0.0.1\tlocalhost\n'],
-      );
-    } finally {
-      remove();
+    /** The exit status of `script` in `sh -c`. */
+    function shell(script: string): number | null {
+      return spawnSync('sh', ['-c', script]).status;
     }
-  });
 
+    it('unpinning drops the service’s own line in place and keeps the others, and pinning puts it back', () => {
+      const {file, remove} = hostsFile(HOSTS);
+      try {
+        const inode = statSync(file).ino;
+        const unpinned = shell(updateServicePinCommand(false, file));
+        const afterUnpin = readFileSync(file, 'utf8');
+        const kept = readFileSync(`${file}.update-service`, 'utf8');
+        const pinned = shell(updateServicePinCommand(true, file));
+        deepStrictEqual(
+          [
+            unpinned,
+            afterUnpin,
+            kept,
+            pinned,
+            readFileSync(file, 'utf8')
+              .split('\n')
+              .filter(line => line !== '')
+              .sort(),
+            existsSync(`${file}.update-service`),
+            existsSync(`${file}.next`),
+            statSync(file).ino,
+          ],
+          [
+            0,
+            '127.0.0.1\tlocalhost\n' +
+              '172.17.0.1\tdownloads\n' +
+              '10.0.0.9\tmirror.update.code.visualstudio.com\n',
+            '172.17.0.1\tupdate.code.visualstudio.com\n',
+            0,
+            HOSTS.split('\n')
+              .filter(line => line !== '')
+              .sort(),
+            false,
+            false,
+            inode,
+          ],
+        );
+      } finally {
+        remove();
+      }
+    });
+
+    it('unpinning a hosts file with no line for the service fails and leaves the file as it was', () => {
+      const {file, remove} = hostsFile('127.0.0.1\tlocalhost\n');
+      try {
+        deepStrictEqual(
+          [
+            shell(updateServicePinCommand(false, file)) !== 0,
+            readFileSync(file, 'utf8'),
+          ],
+          [true, '127.0.0.1\tlocalhost\n'],
+        );
+      } finally {
+        remove();
+      }
+    });
+  },
+);
+
+describe('the update service pin text (card tooling-99)', () => {
   it('pins /etc/hosts when no file is named', () => {
     deepStrictEqual(
       updateServicePinCommand(true),

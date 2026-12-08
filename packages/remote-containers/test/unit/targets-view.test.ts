@@ -24,6 +24,7 @@ import {
 } from '../../src/explorer/when-registered.ts';
 import type {TargetRow} from '../../src/explorer/targets-model.ts';
 import {fakeEngine, type FakeEngine} from './fake-engine.ts';
+import {fakeTreeView} from './fake-tree-view.ts';
 import {pendingOf, settled} from './pending.ts';
 
 const CLOCK = Date.parse('2026-10-14T12:00:00Z');
@@ -204,25 +205,15 @@ function portsOf(scene: Scene): TargetsViewPorts {
         const subscription = provider.onDidChangeTreeData(() => {
           scene.changes += 1;
         });
-        return {
-          onDidChangeVisibility: listener => {
-            scene.visibility.push(listener);
-            return {
-              dispose: () => {
-                scene.disposed.push('visibility');
-              },
-            };
-          },
-          dispose: () => {
-            scene.disposed.push('view');
-            subscription.dispose();
-          },
-        };
+        return fakeTreeView(scene, 'view', () => {
+          subscription.dispose();
+        });
       },
     },
     held: () => scene.held,
     dockerPath: () => scene.dockerPath,
     folders: () => scene.folders,
+    folderHistory: () => Promise.resolve({}),
     engineFor: file => {
       scene.engineFiles.push(file);
       return engineOf(scene, 'setting');
@@ -327,6 +318,8 @@ function connectionOf(scene: Scene, containerId: string): HeldConnection {
     hostPath: FOLDER,
     remoteWorkspaceFolder: '/workspaces/proj',
     engine: engineOf(scene, 'held'),
+    shell: engineOf(scene, 'held'),
+    remoteUser: 'vscode',
     configFile: `${FOLDER}/.devcontainer/devcontainer.json`,
     created: false,
   };
@@ -551,6 +544,24 @@ describe('the Dev Containers view (card containers-30)', () => {
         scene.docker.setting?.processes.map(each => each.killed),
       ],
       [0, ['events'], [true], [true, true]],
+    );
+  });
+
+  it('F-0901 §16, 6.7: a view disposed while a rebuild runs does not start the events process when the rebuild ends', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OTHER)];
+    const {view} = await populatedAndVisible(scene);
+    const hold = pendingOf<EngineRunOutcome>();
+    scene.listing = () => hold.promise;
+    const refreshing = view.refresh();
+    await settled();
+    view.dispose();
+    hold.resolve({kind: 'ran', status: 0, stdout: '', stderr: ''});
+    await refreshing;
+    await settled();
+    deepStrictEqual(
+      scene.docker.setting?.processes.map(each => each.killed),
+      [true],
     );
   });
 
@@ -854,6 +865,16 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual([subscribed, scene.pathSubscriptions], [1, 0]);
   });
 
+  it('F-0901 AC-6 (c3769-tooltip): a row’s tooltip is shown as a markdown text of the same words, and a header has none', () => {
+    deepStrictEqual(
+      [
+        specOf(rowOf({})).tooltipAsText,
+        specOf(groupOf('Group x')).tooltipAsText,
+      ],
+      [true, undefined],
+    );
+  });
+
   it('F-0901 3.3, BR-13: a header is expanded and bare, and a row carries its id, texts and token string, and is expanded only with children under it', () => {
     const child = rowOf({id: 'child'});
     deepStrictEqual(
@@ -877,6 +898,7 @@ describe('the Dev Containers view (card containers-30)', () => {
           label: 'Label',
           description: 'name',
           tooltip: 'Label (name) Running',
+          tooltipAsText: true,
           contextValue: 'container dev running',
           expanded: false,
           icon: {kind: 'theme', id: 'vm-running'},
@@ -900,13 +922,13 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
-  it('F-0901 AC-37: the folder row of a Compose dev container has the codicon folder, and the package icon folder-active while it is the window’s own', () => {
+  it('F-0901 AC-38, AC-13 (c165-recent-icon-part): the folder row that is not the window’s own, a recent folder of an attached container or the folder of a Compose dev container, has the package icon folder.svg, and the package icon folder-active.svg while it is the window’s own', () => {
     deepStrictEqual(
       (['folder', 'folderActive'] as const).map(
         icon => specOf(rowOf({icon})).icon,
       ),
       [
-        {kind: 'theme', id: 'folder'},
+        {kind: 'resource', file: 'folder.svg'},
         {kind: 'resource', file: 'folder-active.svg'},
       ],
     );
@@ -993,6 +1015,42 @@ describe('the Dev Containers view (card containers-30)', () => {
     hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
     await refreshes;
     deepStrictEqual(scene.runs, ['setting ps', 'setting inspect']);
+  });
+
+  it('F-0901 AC-13 (c165-changed-registered-part): a change before core registers the view reads nothing, and once it is registered the change reads the list again', async () => {
+    const scene = sceneOf();
+    scene.commands = [];
+    const view = showTargetsWhenRegistered(portsOf(scene));
+    await settled();
+    await view.changed();
+    const before = [...scene.runs];
+    scene.commands = [`${views.targetsContainers}.focus`];
+    scene.timers[0]?.callback();
+    await settled();
+    scene.runs.length = 0;
+    await view.changed();
+    view.dispose();
+    deepStrictEqual([before, scene.runs], [[], ['setting ps']]);
+  });
+
+  it('F-0901 AC-13 (c165-changed-part): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
+    const scene = sceneOf();
+    const {view, hold} = await populatedThenHeld(scene);
+    scene.runs.length = 0;
+    const during = Promise.all([view.refresh(), view.changed()]);
+    await settled();
+    hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
+    await during;
+    const afterChange = [...scene.runs];
+    scene.runs.length = 0;
+    await view.changed();
+    deepStrictEqual(
+      [afterChange, scene.runs],
+      [
+        ['setting ps', 'setting inspect', 'setting ps', 'setting inspect'],
+        ['setting ps', 'setting inspect'],
+      ],
+    );
   });
 
   it('F-0901 7.E1: each welcome key is set for its welcome, and no key for a tree with containers', async () => {

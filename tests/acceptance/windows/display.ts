@@ -569,3 +569,27 @@ export interface DisplayStep {
    */
   liveTitles(): Promise<string[] | undefined>;
 }
+
+/**
+ * The step of a platform with no X display for the key driver to read, as Windows is: it sees no window, so that a
+ * leftover close reaches only the windows whose agents are open and never asks a driver that is not there.
+ */
+export const INERT_DISPLAY_STEP: DisplayStep = {
+  windows: () => Promise.resolve([]),
+  pidOf: () => Promise.resolve(undefined),
+  editorPid: () => Promise.resolve(undefined),
+  mayClose: () => Promise.resolve(false),
+  close: () => Promise.resolve(),
+  liveTitles: () => Promise.resolve([]),
+};
+
+/**
+ * The display step of `platform`: `x11Step`'s on Linux, where the launch has an X display and a key driver, and the
+ * inert one everywhere else, as on Windows and macOS, which have neither.
+ */
+export function displayStepFor(
+  platform: NodeJS.Platform,
+  x11Step: () => DisplayStep,
+): DisplayStep {
+  return platform === 'linux' ? x11Step() : INERT_DISPLAY_STEP;
+}

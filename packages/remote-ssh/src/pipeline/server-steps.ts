@@ -15,6 +15,7 @@ import {
   type LicenceFacts,
   type OverrideValue,
   type ProductProfile,
+  type RedirectRule,
   type RedirectSetting,
   resolveServerArchive,
   userRedirectHosts,
@@ -27,6 +28,7 @@ import {
   classifyServerLicence,
   cleanup,
   type ClientFilePort,
+  type CliServerSource,
   type CredentialsPort,
   type DirectReason,
   type DownloadBounds,
@@ -44,6 +46,7 @@ import {
   type PlanInput,
   probe,
   type ProbedHost,
+  relayArchive,
   type ScriptParameters,
   type ServerPolicyRecord,
   startCli,
@@ -68,7 +71,7 @@ import {
 import {english, textOfId} from '../surfaces/failure-strings.ts';
 import type {ConnectSteps} from './steps.ts';
 import {proxyProblem, type ProxyProblem} from './proxy-check.ts';
-import {localDownloadValue} from './failure.ts';
+import {localDownloadValue, startReason} from './failure.ts';
 
 /** What the server steps of one connect are made from. */
 export interface ServerStepDependencies {
@@ -112,6 +115,8 @@ export interface ServerStepDependencies {
   onPrerequisitesMissing: () => void;
   /** Keeps the hint of an install that stopped for a program the host does not have, `program` being `tar` or `gzip`. */
   onCommandMissing: (program: string) => void;
+  /** Keeps the hint of a server start that failed with STR:S135, for the troubleshooting view. */
+  onServerStartFailed: () => void;
   /** Keeps the hint of a download the client could not make, `value` being the reason the dialog gives. */
   onLocalDownloadFailed: (value: string) => void;
   /** Where a manual bootstrap reads the user's server archive on the client. */
@@ -181,6 +186,7 @@ type ServerStepNames =
   | 'maintain'
   | 'heldServer'
   | 'certainlyDirect'
+  | 'delegatedArchive'
   | 'installExtensions'
   | 'stopCliScript';
 
@@ -261,6 +267,18 @@ export function createServerSteps(
   let licenceFacts: LicenceFacts = {...noLicenceFacts, step: 'reuse'};
   /** The CLI archive's address for this connect's host, once the plan has read it. */
   let cliAddress: string | undefined;
+  /** The server the CLI is told to install, once the plan has resolved the source. */
+  let cliServerSource: CliServerSource | undefined;
+  /** The server archive the plan resolved, which the CLI may ask the window to download. */
+  let serverArchive: {address: string; redirect: RedirectRule} | undefined;
+
+  /** The bounds of a download from the client: the policy's stall time over the product's bounds. */
+  function clientDownloadBounds(): DownloadBounds {
+    return {
+      ...dependencies.downloadBounds,
+      stallMilliseconds: dependencies.policy.downloadStallMilliseconds,
+    };
+  }
 
   function parametersFor(
     changes: Partial<ParameterInput>,
@@ -279,6 +297,15 @@ export function createServerSteps(
     });
   }
 
+  /** Whether the failed start's reason is STR:S135. */
+  function startsWithS135(
+    failure: Extract<StartFailure, {kind: 'serverStart'}>,
+    useExecServer: boolean,
+  ): boolean {
+    const reason = startReason(failure, useExecServer);
+    return reason !== undefined && 'id' in reason && reason.id === 'S135';
+  }
+
   /**
    * Keeps the hint of a failure that has one: an install folder the host could not create, a program the host lacks
    * for the unpack, a host the server's requirements check refused, or a download the client could not make.
@@ -291,6 +318,11 @@ export function createServerSteps(
       dependencies.onInstallFolderRefused();
     } else if (failure.kind === 'unpack' && failure.missing !== undefined) {
       dependencies.onCommandMissing(failure.missing);
+    } else if (
+      failure.kind === 'serverStart' &&
+      startsWithS135(failure, dependencies.useExecServer)
+    ) {
+      dependencies.onServerStartFailed();
     } else if (failure.kind === 'prerequisitesMissing') {
       dependencies.onPrerequisitesMissing();
     } else if (failure.kind === 'localDownload') {
@@ -385,12 +417,22 @@ export function createServerSteps(
     validate: input => {
       const problem = validateTarget(sshTargetOf(input.target));
       if (problem !== undefined) {
+        const detail = textOfId(problem.reason, english, [problem.character]);
         return {
           kind: 'failed',
           failure: {
             kind: 'invalidSetting',
             reason: {id: problem.reason, values: [problem.character]},
-            logDetail: textOfId(problem.reason, english, [problem.character]),
+            logDetail: detail,
+            hints: [
+              {
+                status: 'InvalidHostName',
+                message: 'Error: InvalidHostName',
+                details: {text: detail},
+                mitigations: [],
+                resources: [],
+              },
+            ],
           },
         };
       }
@@ -462,6 +504,18 @@ export function createServerSteps(
         redirectSetting(),
       );
       logRedirectHosts();
+      cliServerSource =
+        resolution.kind === 'resolved'
+          ? {
+              template: resolution.cliServerTemplate,
+              commit: names.commit,
+              quality: profile.quality,
+            }
+          : undefined;
+      serverArchive =
+        resolution.kind === 'resolved'
+          ? {address: resolution.address, redirect: resolution.redirect}
+          : undefined;
       const cliSource = cliAddressOf(profile, platform);
       if (cliSource.kind === 'unusable') {
         dependencies.logger.info(
@@ -578,10 +632,7 @@ export function createServerSteps(
           }),
           clientFolder: dependencies.clientFolder,
           cache: dependencies.archiveCache,
-          downloadBounds: {
-            ...dependencies.downloadBounds,
-            stallMilliseconds: dependencies.policy.downloadStallMilliseconds,
-          },
+          downloadBounds: clientDownloadBounds(),
           ...(dependencies.policy.transferStallMilliseconds === undefined
             ? {}
             : {
@@ -672,10 +723,7 @@ export function createServerSteps(
           transfer: {
             clientFolder: dependencies.clientFolder,
             cache: dependencies.archiveCache,
-            downloadBounds: {
-              ...dependencies.downloadBounds,
-              stallMilliseconds: dependencies.policy.downloadStallMilliseconds,
-            },
+            downloadBounds: clientDownloadBounds(),
             temporaryToken: dependencies.newTemporaryToken(),
             verification: dependencies.policy.verification,
             hostFolder: host.temporaryFolder,
@@ -693,11 +741,31 @@ export function createServerSteps(
         },
         cancellation,
       ),
+    delegatedArchive: (input, cancellation) => {
+      const archive = serverArchive;
+      return archive === undefined
+        ? undefined
+        : {
+            address: archive.address,
+            relay: (sink, onPercent) =>
+              relayArchive(
+                {
+                  ...archive,
+                  downloadBounds: clientDownloadBounds(),
+                  cancellation,
+                },
+                dependencies,
+                sink,
+                onPercent,
+              ),
+          };
+    },
     startCli: async (input, lease, host, cliPlan, controlToken, cancellation) =>
       startCli(
         lease.channel,
         cliParametersFor(cliPlan, host),
         controlToken,
+        cliServerSource,
         cancellation,
       ),
     stopCli: async (input, lease, host, cliPlan, processId, cancellation) => {

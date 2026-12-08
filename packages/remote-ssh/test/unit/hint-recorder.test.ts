@@ -1,5 +1,6 @@
 import type {DiagnosticStringId} from 'lib-ssh';
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import type {FailureHint} from 'lib-ssh';
 import {hintRecorderOf} from '../../src/diagnostics/hint-recorder.ts';
 import {installPathHint} from '../../src/diagnostics/install-path-hint.ts';
@@ -377,6 +378,20 @@ describe('the hint recorder (card connect-119)', () => {
     deepStrictEqual(
       stored.value.records[0]?.hints.map(hint => hint.kind),
       ['environment', 'environment', 'log', 'error'],
+    );
+  });
+
+  it('F-2605.AC-27: every file the recorder and the clear write is in the hint folder of the editor’s profile', async () => {
+    const {recorder, files, events} = recording(['2026-11-02T00:00:00Z']);
+    attempt(recorder, [HINT]);
+    await settled();
+    await events.clear('2026-11-02T00:00:30.000Z');
+    await settled();
+    deepStrictEqual(
+      [...files.files.keys()].filter(
+        file => !file.startsWith(path.join(HINT_FOLDER, path.sep)),
+      ),
+      [],
     );
   });
 

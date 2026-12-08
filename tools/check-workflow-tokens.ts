@@ -9,10 +9,10 @@
  * token to the repository's default.
  *
  * Each confined secret reaches one kind of step only, which holds it in its own `env`: the secret that reads the CLI
- * archives' repository reaches the step that fetches them, and the Open VSX token reaches the steps that run `ovsx`. A
- * job that calls a workflow may pass one there by name; no job passes every secret (`secrets: inherit`), and no workflow
- * or job `env` holds one, so the acceptance step, which starts the editor, the hosts and the containers with its
- * environment, never sees it.
+ * archives' repository reaches the step that fetches them, the Open VSX token reaches the steps that run `ovsx`, and
+ * the sample forks' App id and key reach their sync step (#3971). A job that calls a workflow may pass one there by
+ * name; no job passes every secret (`secrets: inherit`), and no workflow or job `env` holds one, so the acceptance
+ * step, which starts the editor, the hosts and the containers with its environment, never sees it.
  *
  * No cache holds the CLI archives either: a cache saved on main can be restored by a fork's pull request. A cache path
  * inside the checkout that names one of them in the run's download cache, or a folder they are in, fails the check,
@@ -76,8 +76,8 @@ interface ConfinedSecret {
 }
 
 /**
- * The confined secrets: the CLI archives' token, for their fetch, and the Open VSX token, for the publish and verify
- * steps of the release workflow.
+ * The confined secrets: the CLI archives' token, for their fetch; the Open VSX token, for the publish and verify steps
+ * of the release workflow; and the sample forks' App id and key, for their sync step (#3971).
  */
 const CONFINED_SECRETS: readonly ConfinedSecret[] = [
   {
@@ -89,6 +89,16 @@ const CONFINED_SECRETS: readonly ConfinedSecret[] = [
     name: 'OVSX_PAT',
     command: 'tools/publish/node_modules/.bin/ovsx ',
     stepName: 'the steps that run ovsx',
+  },
+  {
+    name: 'SAMPLE_SYNC_APP_ID',
+    command: 'node tools/sample-forks/sync.ts',
+    stepName: "the sample forks' sync step",
+  },
+  {
+    name: 'SAMPLE_SYNC_PRIVATE_KEY',
+    command: 'node tools/sample-forks/sync.ts',
+    stepName: "the sample forks' sync step",
   },
 ];
 
@@ -181,15 +191,11 @@ const CLI_ARCHIVE_FILES: readonly string[] = Object.keys(CLI_ARCHIVES).map(
 const OUTSIDE_CACHE_PATHS: ReadonlyMap<string, string> = new Map([
   [
     '~/.cache/remote-oss',
-    "the pinned OpenSSH build, which tools/install-openssh writes under the runner's home",
+    "the pinned OpenSSH builds, which tools/install-openssh and tools/install-openssh-replay write under the runner's home",
   ],
   [
     '${{ steps.store.outputs.path }}',
     'the pnpm store, as `pnpm store path` gives it in the setup-pnpm action, outside the checkout',
-  ],
-  [
-    '${{ runner.temp }}/display-packages',
-    "the .deb files of the display's packages from the Ubuntu archive, which tools/start-display keeps in the job's temporary folder",
   ],
 ]);
 

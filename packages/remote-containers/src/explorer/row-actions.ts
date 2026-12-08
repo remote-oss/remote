@@ -14,6 +14,14 @@ import {
   recordOf,
 } from './listed-containers.ts';
 import type {TargetRow} from './targets-model.ts';
+import type {ListedContainer} from './listed-containers.ts';
+import type {ListedVolume} from './listed-volumes.ts';
+import type {Confirmation} from './confirmation.ts';
+import {
+  chainedVolumeOf,
+  failureTextOf,
+  VOLUME_TEMPLATES,
+} from './volume-actions.ts';
 
 /** The English template of each text of the actions, by its string id. */
 const ACTION_TEMPLATES = {
@@ -24,6 +32,8 @@ const ACTION_TEMPLATES = {
   S335: 'Stop Container',
   S337: 'Stop {0}?',
   S369: 'This action is not reversible and deletes the container permanently.',
+  S133: 'Do you want to remove the volume and the data it contains?',
+  S347: 'The container is using a volume with a cloned repository.',
   S373: "This is the last container using '{0}'.",
   /** The Remove button of the confirmation; it has no string id of its own. */
   remove: 'Remove',
@@ -31,15 +41,6 @@ const ACTION_TEMPLATES = {
 
 /** The named volume that holds the server and is shared by every container, so it is never "the last" of anything. */
 const SHARED_VOLUME = 'vscode';
-
-/** A modal warning with one button besides Cancel. */
-export interface Confirmation {
-  /** The first line; empty for a dialog that has only a detail. */
-  message: string;
-  detail: string;
-  /** The text of the button that confirms. */
-  accept: string;
-}
 
 /** What the actions need of their surroundings. */
 export interface RowActionPorts {
@@ -49,6 +50,11 @@ export interface RowActionPorts {
   program(): string;
   /** Shows the dialog and says whether the button that confirms was chosen. */
   confirm(confirmation: Confirmation): Promise<boolean>;
+  /** The engine's containers and volumes, which decide whether Remove offers to remove a volume too. */
+  listed(): {
+    containers(): Promise<ListedContainer[]>;
+    volumes(): Promise<ListedVolume[]>;
+  };
   /** Shows an error notification with no buttons. */
   showError(text: string): void;
   /** Reads the engine again and rebuilds the view. */
@@ -60,6 +66,8 @@ export interface RowActionPorts {
 /** The three actions, each over the target the command was given. */
 export interface RowActions {
   start(argument: unknown): Promise<void>;
+  /** The same as `start`, and whether the container is started: a failure is reported to the user as `start` does. */
+  started(argument: unknown): Promise<boolean>;
   stop(argument: unknown): Promise<void>;
   remove(argument: unknown): Promise<void>;
 }
@@ -135,7 +143,7 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
 
   /** The text a failed Docker command is reported as. */
   function failureText(argv: readonly string[]): string {
-    return `Command failed: ${[ports.program(), ...argv].join(' ')}`;
+    return failureTextOf(ports.program(), argv);
   }
 
   /** Runs `argv` on the engine; what the user is told when it did not exit with 0, else none. */
@@ -183,17 +191,49 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
     ports.showError(filled(translate, template, [failureText(argv)]));
   }
 
+  /** The volume the user agreed to remove with the container, after the dialog that asks; none for none. */
+  async function volumeAgreed(
+    containerId: string,
+  ): Promise<string | undefined> {
+    const listed = ports.listed();
+    const volume = await Promise.all([
+      listed.containers(),
+      listed.volumes(),
+    ]).then(
+      ([containers, volumes]) =>
+        chainedVolumeOf(containerId, containers, volumes),
+      () => undefined,
+    );
+    return volume !== undefined &&
+      (await ports.confirm({
+        message: translate(ACTION_TEMPLATES.S347),
+        detail: translate(ACTION_TEMPLATES.S133),
+        accept: translate(ACTION_TEMPLATES.remove),
+        severity: 'info',
+      }))
+      ? volume
+      : undefined;
+  }
+
+  /** Starts the container of the target, and says whether it is started. */
+  async function started(argument: unknown): Promise<boolean> {
+    const target = containerRowOf(argument);
+    if (target === undefined) {
+      return false;
+    }
+    const argv = ['start', target.id];
+    if ((await attempt(argv)) === undefined) {
+      return true;
+    }
+    reportFailure(ACTION_TEMPLATES.S170, argv);
+    return false;
+  }
+
   return {
     start: async argument => {
-      const target = containerRowOf(argument);
-      if (target === undefined) {
-        return;
-      }
-      const argv = ['start', target.id];
-      if ((await attempt(argv)) !== undefined) {
-        reportFailure(ACTION_TEMPLATES.S170, argv);
-      }
+      await started(argument);
     },
+    started,
     stop: async argument => {
       const target = containerRowOf(argument);
       if (target === undefined) {
@@ -223,6 +263,7 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
       if (!confirmed) {
         return;
       }
+      const volume = await volumeAgreed(target.id);
       if (target.viewItem.split(' ').includes('running')) {
         const stopping = ['stop', target.id];
         if ((await attempt(stopping)) !== undefined) {
@@ -234,6 +275,12 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
       const removing = ['rm', target.id];
       if ((await attempt(removing)) !== undefined) {
         reportFailure(ACTION_TEMPLATES.S168, removing);
+        await ports.refresh();
+        return;
+      }
+      const dropping = ['volume', 'rm', volume ?? ''];
+      if (volume !== undefined && (await attempt(dropping)) !== undefined) {
+        reportFailure(VOLUME_TEMPLATES.S169, dropping);
         await ports.refresh();
       }
     },

@@ -1,14 +1,19 @@
 import {deepStrictEqual, doesNotThrow, strictEqual, throws} from 'node:assert';
+import {spawnSync} from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {runInNewContext} from 'node:vm';
 import {
   activationsIn,
   answerRelaunch,
@@ -18,41 +23,52 @@ import {
   extensionsFolderOf,
   homeArgvFileOf,
   launchFiles,
+  ownEditorLibrary,
   languagePackVsixOf,
   packageLanguagePack,
   packageWindowAgent,
   preSeedArgv,
   preSeedHomeArgv,
   type RelaunchRequest,
+  type SecurityRunner,
   registerLanguagePack,
   type PlainSteps,
   plainEditorOf,
   plainTestsOf,
   type Program,
   runPlainLaunch,
+  type Started,
+  type StopTiming,
   startDetached,
+  type WindowsTree,
+  windowsTreeOver,
   stateFolderOf,
   userDataFolderOf,
   writeStandIns,
 } from './acceptance-plain.ts';
 import {HARNESS_SUITE_VARIABLE} from './acceptance-display-reporter.ts';
+import {LAUNCH_VARIABLE} from './acceptance-file-times.ts';
 import {
   launchesOf,
   launchLabelled,
   type PlainLaunch,
 } from './acceptance-launches.ts';
 import {acceptanceRunId} from './acceptance-run.ts';
+import {HAS_PROCESS_GROUPS} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
+import {HISTORY_FOLDER} from '../tests/acceptance/windows/stored-history.ts';
+import {enumOptionsPageOf} from '../tests/acceptance/windows/settings-reader.ts';
+import type {HostHistory} from '../packages/lib-companion/src/payloads.ts';
 
 const LAUNCH: PlainLaunch = {label: 'windows', kind: 'plain', suite: 'windows'};
 
 describe('the editor arguments of a run', () => {
   it('D-85, tooling-33: they name the run’s own user-data, shared-data and extensions folders', () => {
     deepStrictEqual(editorArguments('/run').slice(0, 3), [
-      '--user-data-dir=/run/user-data',
-      '--shared-data-dir=/run/shared-data',
-      '--extensions-dir=/run/extensions',
+      `--user-data-dir=${path.join('/run', 'user-data')}`,
+      `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+      `--extensions-dir=${path.join('/run', 'extensions')}`,
     ]);
   });
 
@@ -62,7 +78,7 @@ describe('the editor arguments of a run', () => {
       [undefined, ...launches].filter(
         launch =>
           !editorArguments('/run', true, launch).includes(
-            '--shared-data-dir=/run/shared-data',
+            `--shared-data-dir=${path.join('/run', 'shared-data')}`,
           ),
       ),
       [],
@@ -70,12 +86,432 @@ describe('the editor arguments of a run', () => {
   });
 
   it('D-85: they enable the proposed API of remote-ssh and of the window agent, and skip the trust prompt', () => {
-    deepStrictEqual(editorArguments('/run').slice(3), [
-      '--enable-proposed-api=remote-oss.remote-ssh',
-      '--enable-proposed-api=remote-oss.acceptance-window-agent',
-      '--disable-workspace-trust',
-      '--disable-crash-reporter',
-    ]);
+    deepStrictEqual(
+      editorArguments('/run', true, undefined, 'linux').slice(3),
+      [
+        '--enable-proposed-api=remote-oss.remote-ssh',
+        '--enable-proposed-api=remote-oss.acceptance-window-agent',
+        '--disable-workspace-trust',
+        '--disable-crash-reporter',
+      ],
+    );
+  });
+});
+
+describe('the editor arguments on macOS (card #4002)', () => {
+  it('a run on macOS keeps the windows another window covers from being backgrounded, and one elsewhere adds nothing', () => {
+    deepStrictEqual(
+      ['darwin', 'linux'].map(platform =>
+        editorArguments('/run', true, undefined, platform).filter(argument =>
+          /backgrounding|throttling/.test(argument),
+        ),
+      ),
+      [
+        [
+          '--disable-renderer-backgrounding',
+          '--disable-backgrounding-occluded-windows',
+          '--disable-background-timer-throttling',
+        ],
+        [],
+      ],
+    );
+  });
+});
+
+describe('the home of a launch on macOS (card #4280)', () => {
+  /**
+   * A `security` that keeps a search list and a default keychain per home, starting with the real account's login
+   * keychain in the real home, and makes the file of a keychain it is told to create. `leak` adds a keychain to what a
+   * home reads, `ignoreHome` answers every home as the real one, and `spill` lets what a launch's home writes reach the
+   * real account's too.
+   */
+  function fakeSecurity(
+    workspace: TemporaryWorkspace,
+    calls: string[],
+    options: {
+      leak?: {home: string; keychain: string};
+      ignoreHome?: boolean;
+      spill?: boolean;
+      realList?: 'fails' | 'empty';
+      failListSet?: boolean;
+    } = {},
+  ): SecurityRunner {
+    const real = path.join(workspace.root, 'real');
+    const login = path.join(real, 'Library', 'Keychains', 'login.keychain-db');
+    const states = new Map<
+      string,
+      {list: string[]; defaultKeychain: string[]}
+    >();
+    function stateOf(home: string): {
+      list: string[];
+      defaultKeychain: string[];
+    } {
+      const key = options.ignoreHome === true ? real : home;
+      const found = states.get(key) ?? {
+        list: key === real && options.realList !== 'empty' ? [login] : [],
+        defaultKeychain: key === real ? [login] : [],
+      };
+      states.set(key, found);
+      return found;
+    }
+    return (words, home) => {
+      calls.push(`${home}: ${words.join(' ')}`);
+      const [command, , , option] = words;
+      const written =
+        options.spill === true && home !== real
+          ? [stateOf(home), stateOf(real)]
+          : [stateOf(home)];
+      for (const state of written) {
+        if (command === 'create-keychain') {
+          writeFileSync(words[3] ?? '', '');
+          state.list = [...state.list, words[3] ?? ''];
+        }
+        if (command === 'list-keychains' && option === '-s') {
+          state.list = words.slice(4);
+        }
+        if (command === 'default-keychain' && option === '-s') {
+          state.defaultKeychain = words.slice(4);
+        }
+      }
+      if (
+        options.failListSet === true &&
+        command === 'list-keychains' &&
+        option === '-s' &&
+        home !== real
+      ) {
+        throw new Error('security: list-keychains -s failed');
+      }
+      function shown(names: string[]): string {
+        return names.map(name => `    "${name}"\n`).join('');
+      }
+      if (command === 'list-keychains' && words.length === 3) {
+        if (options.realList === 'fails' && home === real) {
+          throw new Error('security: list-keychains failed');
+        }
+        return shown([
+          ...stateOf(home).list,
+          ...(options.leak?.home === home ? [options.leak.keychain] : []),
+        ]);
+      }
+      if (command === 'default-keychain' && words.length === 3) {
+        // As the real tool: a home with no default keychain makes it exit 1.
+        if (stateOf(home).defaultKeychain.length === 0) {
+          throw new Error(
+            'security: SecKeychainCopyDomainDefault user: A default keychain could not be found.',
+          );
+        }
+        return shown(stateOf(home).defaultKeychain);
+      }
+      return '';
+    };
+  }
+
+  /** The run's folder with the real account's home, which holds a Library and a login keychain. */
+  function layout(workspace: TemporaryWorkspace): {
+    runFolder: string;
+    own: string;
+    real: string;
+  } {
+    const runFolder = path.join(workspace.root, 'run');
+    const real = path.join(workspace.root, 'real');
+    mkdirSync(path.join(real, 'Library', 'Keychains'), {recursive: true});
+    writeFileSync(
+      path.join(real, 'Library', 'Keychains', 'login.keychain-db'),
+      '',
+    );
+    mkdirSync(runFolder, {recursive: true});
+    return {runFolder, own: path.join(runFolder, 'git-home'), real};
+  }
+
+  /** Every link under `folder`. */
+  function linksUnder(folder: string): string[] {
+    return readdirSync(folder, {recursive: true, withFileTypes: true})
+      .filter(entry => entry.isSymbolicLink())
+      .map(entry => path.join(entry.parentPath, entry.name));
+  }
+
+  /** Runs the launch's Library on macOS with the given `security`, on the layout of `workspace`. */
+  function own(
+    workspace: TemporaryWorkspace,
+    launchHome: string | undefined,
+    security: SecurityRunner,
+    platform: NodeJS.Platform = 'darwin',
+  ): void {
+    const {runFolder, real} = layout(workspace);
+    ownEditorLibrary({
+      platform,
+      launchHome,
+      runFolder: runFolder,
+      realHome: real,
+      security,
+      password: 'run-password',
+    });
+  }
+
+  /** Runs `check` with a fresh workspace, and removes the workspace. */
+  function inWorkspace(check: (workspace: TemporaryWorkspace) => void): void {
+    const workspace = new TemporaryWorkspace('library-own');
+    try {
+      check(workspace);
+    } finally {
+      workspace.remove();
+    }
+  }
+
+  it('#4280: a launch with a home of its own on macOS gets a Library that is a folder of the run with a keychain in it', () => {
+    inWorkspace(workspace => {
+      own(
+        workspace,
+        path.join(workspace.root, 'run', 'git-home'),
+        fakeSecurity(workspace, []),
+      );
+      const library = path.join(workspace.root, 'run', 'git-home', 'Library');
+      deepStrictEqual(
+        [
+          lstatSync(library).isDirectory(),
+          lstatSync(library).isSymbolicLink(),
+          existsSync(path.join(library, 'Keychains', 'login.keychain-db')),
+        ],
+        [true, false, true],
+      );
+    });
+  });
+
+  it('#4280: no path under the home of the launch is a link', () => {
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      own(workspace, launchHome, fakeSecurity(workspace, []));
+      deepStrictEqual(linksUnder(launchHome), []);
+    });
+  });
+
+  it('#4280: the real account’s list and default keychain are read first, then the keychain is made and set with the launch’s home, then the real account’s are read again', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      own(workspace, launchHome, fakeSecurity(workspace, calls));
+      const real = path.join(workspace.root, 'real');
+      deepStrictEqual(
+        calls.map(call =>
+          call
+            .replace(`${launchHome}: `, 'own: ')
+            .replace(`${real}: `, 'real: ')
+            .replace(/ -p .*/, '')
+            .replace(/ -d user -s .*/, ' set')
+            .replace(/ -d user$/, ' read')
+            // the keychain's path follows the verb: `/…` on a POSIX client, `C:\…` on a Windows one
+            .replace(/ (?:\/|[A-Za-z]:[\\/]).*/, ''),
+        ),
+        [
+          'real: list-keychains read',
+          'real: default-keychain read',
+          'own: list-keychains read',
+          'own: default-keychain read',
+          'own: create-keychain',
+          'own: unlock-keychain',
+          'own: set-keychain-settings',
+          'own: default-keychain set',
+          'own: list-keychains set',
+          'real: list-keychains read',
+          'real: default-keychain read',
+          'own: list-keychains read',
+          'real: list-keychains read',
+        ],
+      );
+    });
+  });
+
+  /** What `own` throws, or an empty text. */
+  function refusal(attempt: () => void): string {
+    try {
+      attempt();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return '';
+  }
+
+  /** What a launch home is refused with before anything is made or set, and the calls that made or set anything. */
+  function refusedBefore(
+    options: Parameters<typeof fakeSecurity>[2],
+  ): [string, string[]] {
+    let result: [string, string[]] = ['', []];
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const message = refusal(() => {
+        own(
+          workspace,
+          path.join(workspace.root, 'run', 'git-home'),
+          fakeSecurity(workspace, calls, options),
+        );
+      });
+      result = [
+        message,
+        calls.filter(call => /create-keychain|unlock| -s /.test(call)),
+      ];
+    });
+    return result;
+  }
+
+  it('#4280: a security that reads the real account’s lists for the launch home is refused before anything is made or set', () => {
+    const [message, made] = refusedBefore({ignoreHome: true});
+    deepStrictEqual(
+      [message.includes('does not take its user domain from HOME'), made],
+      [true, []],
+    );
+  });
+
+  it('#4280: a real account whose keychain list cannot be read is refused before anything is made or set', () => {
+    const [message, made] = refusedBefore({realList: 'fails'});
+    deepStrictEqual([message.includes('could not be read'), made], [true, []]);
+  });
+
+  it('#4280: a real account whose keychain list is empty is refused before anything is made or set', () => {
+    const [message, made] = refusedBefore({realList: 'empty'});
+    deepStrictEqual([message.includes('list is empty'), made], [true, []]);
+  });
+
+  /** What a launch is refused with when it spills into the real account's lists, those lists after, and what they held. */
+  function spilled(options: Parameters<typeof fakeSecurity>[2]): string[] {
+    let result: string[] = [];
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const security = fakeSecurity(workspace, [], {spill: true, ...options});
+      const real = path.join(workspace.root, 'real');
+      const message = refusal(() => {
+        own(workspace, launchHome, security);
+      });
+      const login = path.join(
+        real,
+        'Library',
+        'Keychains',
+        'login.keychain-db',
+      );
+      result = [
+        message,
+        security(['list-keychains', '-d', 'user'], real),
+        security(['default-keychain', '-d', 'user'], real),
+        `    "${login}"\n`,
+      ];
+    });
+    return result;
+  }
+
+  it('#4280: a security that lets the launch change the real account’s lists has them put back at once', () => {
+    const [message = '', list, defaultKeychain, login] = spilled({});
+    deepStrictEqual(
+      [message.includes('are put back'), list, defaultKeychain],
+      [true, login, login],
+    );
+  });
+
+  it('#4280: a call that fails after the launch changed the real account’s lists has them put back too', () => {
+    const [message = '', list, defaultKeychain, login] = spilled({
+      failListSet: true,
+    });
+    deepStrictEqual(
+      [message.includes('list-keychains -s failed'), list, defaultKeychain],
+      [true, login, login],
+    );
+  });
+
+  it('#4280: another platform gets nothing', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const other = path.join(workspace.root, 'run', 'other');
+      own(workspace, other, fakeSecurity(workspace, calls), 'linux');
+      deepStrictEqual([existsSync(other), calls], [false, []]);
+    });
+  });
+
+  it('#4280: a launch with no home of its own gets nothing', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      own(workspace, undefined, fakeSecurity(workspace, calls));
+      deepStrictEqual(calls, []);
+    });
+  });
+
+  it('#4280: a second call leaves the keychain the first made', () => {
+    inWorkspace(workspace => {
+      const calls: string[] = [];
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const security = fakeSecurity(workspace, calls);
+      own(workspace, launchHome, security);
+      const made = calls.length;
+      own(workspace, launchHome, security);
+      deepStrictEqual(
+        calls.slice(made).filter(call => call.includes('create-keychain')),
+        [],
+      );
+    });
+  });
+
+  it('#4280: a home outside the run is refused', () => {
+    inWorkspace(workspace => {
+      throws(() => {
+        own(
+          workspace,
+          path.join(workspace.root, 'elsewhere'),
+          fakeSecurity(workspace, []),
+        );
+      }, /not inside/);
+    });
+  });
+
+  it('#4280: a Library that is a link is refused', () => {
+    inWorkspace(workspace => {
+      const {runFolder, real} = layout(workspace);
+      const linked = path.join(runFolder, 'linked');
+      mkdirSync(linked);
+      symlinkSync(path.join(real, 'Library'), path.join(linked, 'Library'));
+      throws(() => {
+        ownEditorLibrary({
+          platform: 'darwin',
+          launchHome: linked,
+          runFolder: runFolder,
+          realHome: real,
+          security: fakeSecurity(workspace, []),
+        });
+      }, /is a link/);
+    });
+  });
+
+  it('#4280: a keychain list of the launch that holds one of the real account’s stops the launch', () => {
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const leak = {
+        home: launchHome,
+        keychain: path.join(
+          workspace.root,
+          'real',
+          'Library',
+          'Keychains',
+          'login.keychain-db',
+        ),
+      };
+      throws(() => {
+        own(workspace, launchHome, fakeSecurity(workspace, [], {leak}));
+      }, /outside the run folder/);
+    });
+  });
+
+  it('#4280: a keychain of the run in the real account’s list stops the launch', () => {
+    inWorkspace(workspace => {
+      const launchHome = path.join(workspace.root, 'run', 'git-home');
+      const leak = {
+        home: path.join(workspace.root, 'real'),
+        keychain: path.join(
+          launchHome,
+          'Library',
+          'Keychains',
+          'login.keychain-db',
+        ),
+      };
+      throws(() => {
+        own(workspace, launchHome, fakeSecurity(workspace, [], {leak}));
+      }, /real account/);
+    });
   });
 });
 
@@ -115,12 +551,12 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
       ),
       [
         [
-          '--extensions-dir=/run/extensions',
+          `--extensions-dir=${path.join('/run', 'extensions')}`,
           '--enable-proposed-api=remote-oss.remote-ssh',
           '--enable-proposed-api=remote-oss.acceptance-window-agent',
         ],
         [
-          '--extensions-dir=/run/extensions',
+          `--extensions-dir=${path.join('/run', 'extensions')}`,
           '--enable-proposed-api=remote-oss.remote-ssh',
           '--enable-proposed-api=remote-oss.acceptance-window-agent',
         ],
@@ -136,7 +572,7 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
           argument.startsWith('--enable-proposed-api'),
       ),
       [
-        '--extensions-dir=/run/extensions-explorer',
+        `--extensions-dir=${path.join('/run', 'extensions-explorer')}`,
         '--enable-proposed-api=remote-oss.remote-ssh',
         '--enable-proposed-api=remote-oss.acceptance-window-agent',
         '--enable-proposed-api=remote-oss.remote-explorer',
@@ -155,7 +591,9 @@ describe('the explorer and trust launches (cards tooling-30, tooling-33)', () =>
           argument.startsWith('--extensions-dir') ||
           argument.startsWith('--enable-proposed-api'),
       ),
-      ['--extensions-dir=/run/extensions-explorer-no-proposals'],
+      [
+        `--extensions-dir=${path.join('/run', 'extensions-explorer-no-proposals')}`,
+      ],
     );
   });
 
@@ -250,7 +688,11 @@ describe('the user-data folder of a launch', () => {
         }),
         userDataFolderOf('/run'),
       ],
-      ['/run/user-data-windows', '/run/user-data', '/run/user-data'],
+      [
+        path.join('/run', 'user-data-windows'),
+        path.join('/run', 'user-data'),
+        path.join('/run', 'user-data'),
+      ],
     );
   });
 
@@ -267,7 +709,10 @@ describe('the user-data folder of a launch', () => {
       ),
     );
     deepStrictEqual(
-      [folders.size, folders.has('--user-data-dir=/run/user-data')],
+      [
+        folders.size,
+        folders.has(`--user-data-dir=${path.join('/run', 'user-data')}`),
+      ],
       [plainCount + 1, true],
     );
   });
@@ -295,10 +740,10 @@ describe('the user-data folder of a launch', () => {
 describe('the files of a launch', () => {
   it('D-85: a launch has a script, a record and a log of its own, named by its label', () => {
     deepStrictEqual(launchFiles('/run', 'windows'), {
-      script: '/run/windows-script.json',
-      record: '/run/windows-record.jsonl',
-      logFile: '/run/windows-log.txt',
-      containersLogFile: '/run/windows-containers-log.txt',
+      script: path.join('/run', 'windows-script.json'),
+      record: path.join('/run', 'windows-record.jsonl'),
+      logFile: path.join('/run', 'windows-log.txt'),
+      containersLogFile: path.join('/run', 'windows-containers-log.txt'),
     });
   });
 });
@@ -309,48 +754,53 @@ describe('the state folder of a launch (card tooling-79)', () => {
       [
         stateFolderOf('/run', 'windows'),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'linux',
         ),
-        editorLogsEnvironment('/run/windows/state', {}, '/run/ud', 'linux'),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
+          {},
+          path.join('/run', 'ud'),
+          'linux',
+        ),
+        editorLogsEnvironment(
+          path.join('/run', 'windows', 'state'),
           {XDG_STATE_HOME: '/mine'},
-          '/run/ud',
+          path.join('/run', 'ud'),
           'linux',
         ),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'win32',
         ),
         editorLogsEnvironment(
-          '/run/windows/state',
+          path.join('/run', 'windows', 'state'),
           undefined,
-          '/run/ud',
+          path.join('/run', 'ud'),
           'darwin',
         ),
       ],
       [
-        '/run/windows/state',
+        path.join('/run', 'windows', 'state'),
         {
-          XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
+          HARNESS_EDITOR_LOGS: path.join('/run', 'windows', 'state'),
         },
         {
-          XDG_STATE_HOME: '/run/windows/state',
-          HARNESS_EDITOR_LOGS: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
+          HARNESS_EDITOR_LOGS: path.join('/run', 'windows', 'state'),
         },
         {XDG_STATE_HOME: '/mine', HARNESS_EDITOR_LOGS: '/mine'},
         {
-          XDG_STATE_HOME: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
         },
         {
-          XDG_STATE_HOME: '/run/windows/state',
+          XDG_STATE_HOME: path.join('/run', 'windows', 'state'),
           HARNESS_EDITOR_LOGS: path.join('/run/ud', 'logs'),
         },
       ],
@@ -440,9 +890,9 @@ describe('the plain editor of a launch', () => {
         {},
       ).programArguments.slice(0, 3),
       [
-        '--user-data-dir=/run/user-data-windows',
-        '--shared-data-dir=/run/shared-data',
-        '--extensions-dir=/run/extensions',
+        `--user-data-dir=${path.join('/run', 'user-data-windows')}`,
+        `--shared-data-dir=${path.join('/run', 'shared-data')}`,
+        `--extensions-dir=${path.join('/run', 'extensions')}`,
       ],
     );
   });
@@ -464,6 +914,13 @@ describe('the Node tests of a plain launch', () => {
       '--spec',
       path.join('/repo', 'tests', 'acceptance', 'windows', '*.test.ts'),
     ]);
+  });
+
+  it('#4406: they name their launch to the reporter, for its entry in the parts table', () => {
+    strictEqual(
+      plainTestsOf('/repo', LAUNCH, {}).environment[LAUNCH_VARIABLE],
+      LAUNCH.label,
+    );
   });
 
   it('#3534: a Dev Containers launch requires the root hooks that close a failed row’s windows, before its specs, and no other launch does', () => {
@@ -532,6 +989,7 @@ describe('the Node tests of a plain launch', () => {
       plainTestsOf('/repo', LAUNCH, {EXTRA_VARIABLE: '1'}).environment,
       {
         EXTRA_VARIABLE: '1',
+        [LAUNCH_VARIABLE]: 'windows',
       },
     );
   });
@@ -549,7 +1007,7 @@ describe('the Node tests of a plain launch', () => {
           '--reporter',
           path.join('/repo', 'tools', 'acceptance-display-reporter.ts'),
         ],
-        {[HARNESS_SUITE_VARIABLE]: 'ssh-core'},
+        {[LAUNCH_VARIABLE]: 'ssh-core', [HARNESS_SUITE_VARIABLE]: 'ssh-core'},
       ],
     );
   });
@@ -580,6 +1038,13 @@ describe('runPlainLaunch', () => {
   afterEach(() => {
     workspace.remove();
   });
+
+  /** Where the rows read the logs of the launch `LAUNCH`: its state folder on Linux, its user-data folder's `logs` elsewhere. */
+  function editorLogsOf(stateFolder: string): string {
+    return process.platform === 'linux'
+      ? stateFolder
+      : path.join(userDataFolderOf(runFolder, LAUNCH), 'logs');
+  }
 
   /** Steps that record what happened, with tests that end as `outcome` says. */
   function recordingSteps(outcome: 'pass' | 'fail' | 'throw') {
@@ -622,7 +1087,48 @@ describe('runPlainLaunch', () => {
     await runPlainLaunch('/repo', plainRun, LAUNCH, steps);
     deepStrictEqual(
       programs.map(program => program.environment.HARNESS_USER_DATA),
-      [`${runFolder}/user-data-windows`, `${runFolder}/user-data-windows`],
+      [
+        path.join(runFolder, 'user-data-windows'),
+        path.join(runFolder, 'user-data-windows'),
+      ],
+    );
+  });
+
+  it('#4217: a launch that drops a variable gives neither its editor nor its tests any spelling of it, and one that drops none keeps the run’s', async () => {
+    const withHost = {
+      ...plainRun,
+      environment: {
+        ...plainRun.environment,
+        DOCKER_HOST: 'tcp://127.0.0.1:2375',
+        Docker_Host: 'tcp://127.0.0.1:2375',
+      },
+    };
+    const dropping = recordingSteps('pass');
+    await runPlainLaunch(
+      '/repo',
+      withHost,
+      {...LAUNCH, withoutVariables: ['DOCKER_HOST']},
+      dropping.steps,
+    );
+    const keeping = recordingSteps('pass');
+    await runPlainLaunch('/repo', withHost, LAUNCH, keeping.steps);
+    deepStrictEqual(
+      [dropping.programs, keeping.programs].map(programs =>
+        programs.map(program => [
+          program.environment.DOCKER_HOST,
+          program.environment.Docker_Host,
+        ]),
+      ),
+      [
+        [
+          [undefined, undefined],
+          [undefined, undefined],
+        ],
+        [
+          ['tcp://127.0.0.1:2375', 'tcp://127.0.0.1:2375'],
+          ['tcp://127.0.0.1:2375', 'tcp://127.0.0.1:2375'],
+        ],
+      ],
     );
   });
 
@@ -642,10 +1148,10 @@ describe('runPlainLaunch', () => {
     deepStrictEqual(
       programs.map(program => program.environment.HARNESS_EXTENSIONS_FOLDER),
       [
-        `${runFolder}/extensions`,
-        `${runFolder}/extensions`,
-        `${runFolder}/extensions-containers-a`,
-        `${runFolder}/extensions-containers-a`,
+        path.join(runFolder, 'extensions'),
+        path.join(runFolder, 'extensions'),
+        path.join(runFolder, 'extensions-containers-a'),
+        path.join(runFolder, 'extensions-containers-a'),
       ],
     );
   });
@@ -659,8 +1165,14 @@ describe('runPlainLaunch', () => {
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
-        [`${runFolder}/windows/state`, `${runFolder}/windows/state`],
+        [
+          path.join(runFolder, 'windows', 'state'),
+          editorLogsOf(path.join(runFolder, 'windows', 'state')),
+        ],
+        [
+          path.join(runFolder, 'windows', 'state'),
+          editorLogsOf(path.join(runFolder, 'windows', 'state')),
+        ],
       ],
     );
   });
@@ -679,8 +1191,8 @@ describe('runPlainLaunch', () => {
         program.environment.HARNESS_EDITOR_LOGS,
       ]),
       [
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
-        [`${runFolder}/xdg/state`, `${runFolder}/xdg/state`],
+        [`${runFolder}/xdg/state`, editorLogsOf(`${runFolder}/xdg/state`)],
+        [`${runFolder}/xdg/state`, editorLogsOf(`${runFolder}/xdg/state`)],
       ],
     );
   });
@@ -775,8 +1287,8 @@ describe('runPlainLaunch', () => {
     deepStrictEqual(
       programs.map(program => program.environment.REMOTE_OSS_ACCEPTANCE_RECORD),
       [
-        `${runFolder}/windows-record.jsonl`,
-        `${runFolder}/windows-record.jsonl`,
+        path.join(runFolder, 'windows-record.jsonl'),
+        path.join(runFolder, 'windows-record.jsonl'),
       ],
     );
   });
@@ -788,7 +1300,10 @@ describe('runPlainLaunch', () => {
       programs.map(
         program => program.environment.REMOTE_OSS_ACCEPTANCE_WINDOWS,
       ),
-      [`${runFolder}/windows/agent/pids`, `${runFolder}/windows/agent/pids`],
+      [
+        path.join(runFolder, 'windows', 'agent', 'pids'),
+        path.join(runFolder, 'windows', 'agent', 'pids'),
+      ],
     );
   });
 
@@ -823,8 +1338,8 @@ describe('runPlainLaunch', () => {
         program => program.environment.REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG,
       ),
       [
-        `${runFolder}/windows-containers-log.txt`,
-        `${runFolder}/windows-containers-log.txt`,
+        path.join(runFolder, 'windows-containers-log.txt'),
+        path.join(runFolder, 'windows-containers-log.txt'),
       ],
     );
   });
@@ -993,7 +1508,10 @@ describe('runPlainLaunch', () => {
   });
 });
 
-describe('startDetached', () => {
+describe('startDetached', function () {
+  // The Windows stop lists the tree twice, about 3 s each on a busy runner, past mocha's 10 s.
+  this.timeout(60_000);
+
   let workspace: TemporaryWorkspace;
 
   beforeEach(() => {
@@ -1021,18 +1539,48 @@ describe('startDetached', () => {
     return new Promise(resolve => setTimeout(resolve, milliseconds));
   }
 
-  it('D-85: a started program runs until it is stopped', async () => {
+  /** The windowless writer of `file`, started with `timing` and `tree` and given `milliseconds` to run. */
+  async function runningWriter(
+    milliseconds: number,
+    timing: StopTiming = QUICK,
+    tree?: WindowsTree,
+  ) {
     const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file));
-    await pause(400);
+    const started = startDetached(writer(file), timing, tree);
+    await pause(milliseconds);
+    return {file, started};
+  }
+
+  /** How a stop that the force did not finish went: whether it ended within the bound, and what it wrote on stderr. */
+  async function stopWritten(
+    started: Started,
+  ): Promise<[boolean, number, boolean | undefined]> {
+    const written: string[] = [];
+    const original = console.error;
+    console.error = (message: unknown) => {
+      written.push(String(message));
+    };
+    const began = Date.now();
+    try {
+      await started.stop();
+    } finally {
+      console.error = original;
+    }
+    return [
+      Date.now() - began < 3000,
+      written.length,
+      written[0]?.includes('still there after SIGKILL'),
+    ];
+  }
+
+  it('D-85: a started program runs until it is stopped', async () => {
+    const {file, started} = await runningWriter(400);
     await started.stop();
     strictEqual(existsSync(file), true);
   });
 
   it('D-85: stopping a program ends it', async () => {
-    const file = path.join(workspace.root, 'ticks');
-    const started = startDetached(writer(file));
-    await pause(400);
+    const {file, started} = await runningWriter(400);
     await started.stop();
     const before = statSync(file).size;
     await pause(300);
@@ -1051,8 +1599,7 @@ describe('startDetached', () => {
   });
 
   it('D-85: stopping a program twice is harmless', async () => {
-    const started = startDetached(writer(path.join(workspace.root, 'ticks')));
-    await pause(200);
+    const {started} = await runningWriter(200);
     await started.stop();
     await started.stop();
   });
@@ -1099,15 +1646,22 @@ describe('startDetached', () => {
       .filter(line => line !== '');
   }
 
-  /** Whether the process `processId` still runs: a zombie waiting for a parent to reap it doesn't. */
+  /**
+   * Whether the process `processId` still runs: a zombie waiting for a parent to reap it doesn't, where the system says
+   * so, and a process the system knows no more does not either.
+   */
   function alive(processId: number): boolean {
     try {
-      return !/^\d+ \(.*\) Z /.test(
-        readFileSync(`/proc/${String(processId)}/stat`, 'utf8'),
-      );
+      process.kill(processId, 0);
     } catch {
       return false;
     }
+    return !(
+      HAS_PROCESS_GROUPS &&
+      /^\d+ \(.*\) Z /.test(
+        readFileSync(`/proc/${String(processId)}/stat`, 'utf8'),
+      )
+    );
   }
 
   const QUICK = {
@@ -1132,7 +1686,11 @@ describe('startDetached', () => {
     const lines = readFileSync(file, 'utf8')
       .split('\n')
       .filter(line => line !== '');
-    deepStrictEqual([lines.slice(1), alive(child)], [['exited'], false]);
+    // Where there are no signals the program is not told to exit, and the tree is ended for it.
+    deepStrictEqual(
+      [lines.slice(1), alive(child)],
+      [HAS_PROCESS_GROUPS ? ['exited'] : [], false],
+    );
   });
 
   it('tooling-51: a program that ignores SIGTERM has its group killed once the grace has passed, and not before', async () => {
@@ -1143,36 +1701,193 @@ describe('startDetached', () => {
     await started.stop();
     const took = Date.now() - began;
     deepStrictEqual(
-      [alive(child), took >= 400, took < 3000],
+      [alive(child), took >= 400, took < (HAS_PROCESS_GROUPS ? 3000 : 20_000)],
       [false, true, true],
     );
   });
 
-  it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async () => {
-    const started = startDetached(writer(path.join(workspace.root, 'ticks')), {
+  /** A program whose child leaves its group: the child writes its pid to `file` and runs on. */
+  function leaver(file: string): Program {
+    const childScript = [
+      "const fs = require('node:fs');",
+      `fs.appendFileSync(${JSON.stringify(file)}, 'child ' + process.pid + '\\n');`,
+      'setInterval(() => undefined, 1000);',
+    ].join(' ');
+    return {
+      file: process.execPath,
+      programArguments: [
+        '-e',
+        [
+          `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(childScript)}], {detached: true, stdio: 'ignore'}).unref();`,
+          'setInterval(() => undefined, 1000);',
+        ].join(' '),
+      ],
+      environment: {},
+    };
+  }
+
+  it("tooling-51: a child that left the program's group outlives the stop where a group is the means, and is ended where the tree is", async () => {
+    const file = path.join(workspace.root, 'leaver');
+    const started = startDetached(leaver(file), QUICK);
+    const child = Number((await linesOnceStarted(file))[0]?.split(' ')[1]);
+    try {
+      await started.stop();
+      strictEqual(alive(child), HAS_PROCESS_GROUPS);
+    } finally {
+      try {
+        process.kill(child, 'SIGKILL');
+      } catch {
+        // It is already gone.
+      }
+    }
+  });
+
+  /**
+   * A Windows tree whose processes below the program are the ids 901 and 902, which the fake ends as `scenario` says;
+   * the program itself is a real process and ends for real when it is asked to or ended.
+   */
+  function fakeTree(
+    scenario: 'quits' | 'stays' | 'never',
+    reads: number[][] = [[901, 902]],
+  ): {
+    tree: WindowsTree;
+    calls: Array<[number | string, boolean]>;
+  } {
+    const calls: Array<[number | string, boolean]> = [];
+    const alive = new Set([901, 902]);
+    let read = 0;
+    return {
+      calls,
+      tree: {
+        descendants: () => {
+          read += 1;
+          return reads[Math.min(read, reads.length) - 1] ?? [];
+        },
+        end: (processId, force) => {
+          calls.push([
+            processId === 901 || processId === 902 ? processId : 'program',
+            force,
+          ]);
+          if (processId !== 901 && processId !== 902) {
+            try {
+              process.kill(processId, 'SIGTERM');
+            } catch {
+              // The program is already gone.
+            }
+          }
+          if (scenario === 'quits' || (scenario === 'stays' && force)) {
+            alive.delete(processId);
+            if (processId !== 901 && processId !== 902) {
+              alive.clear();
+            }
+          }
+        },
+        alive: processId => scenario === 'never' || alive.has(processId),
+      },
+    };
+  }
+
+  it('tooling-51: on Windows the program is asked to end alone, and a tree that has gone with it is not ended again', async () => {
+    const {tree, calls} = fakeTree('quits');
+    const {started} = await runningWriter(200, QUICK, tree);
+    await started.stop();
+    deepStrictEqual(calls, [['program', false]]);
+  });
+
+  it('tooling-51: on Windows a tree still there after the grace is ended by force, the program first and then each process below it', async () => {
+    const {tree, calls} = fakeTree('stays');
+    const {started} = await runningWriter(200, QUICK, tree);
+    await started.stop();
+    deepStrictEqual(calls, [
+      ['program', false],
+      ['program', true],
+      [901, true],
+      [902, true],
+    ]);
+  });
+
+  it('tooling-51: on Windows only a process found below the program both when it was stopped and before the force is ended: a number the system gave to another process is left alone', async () => {
+    const {tree, calls} = fakeTree('stays', [[901, 902], [901]]);
+    const {started} = await runningWriter(200, QUICK, tree);
+    await started.stop();
+    deepStrictEqual(calls, [
+      ['program', false],
+      ['program', true],
+      [901, true],
+    ]);
+  });
+
+  it('tooling-51: on Windows a tree that is still there after the force ends the wait after its bound, with a line on stderr', async () => {
+    const {tree} = fakeTree('never');
+    const {started} = await runningWriter(200, QUICK, tree);
+    deepStrictEqual(await stopWritten(started), [true, 1, true]);
+  });
+
+  /** A tree over a runner that records the programs it is asked to run and answers them with `answer`. */
+  function recordedTree(
+    listing: string,
+    answer: {status: number; stderr: string} = {status: 0, stderr: ''},
+  ) {
+    const asked: string[][] = [];
+    const tree = windowsTreeOver((program, programArguments) => {
+      asked.push([program, ...programArguments]);
+      return {...answer, stdout: listing};
+    });
+    return {tree, asked};
+  }
+
+  it('tooling-51: the Windows tree reads every process below the program from the listing, parents before their children, and leaves the rest', () => {
+    const {tree, asked} = recordedTree(
+      '100 1\r\n101 100\r\n\r\n102 101\r\nnot a line\r\n103 1\r\n104 102\r\n105 100\r\n',
+    );
+    deepStrictEqual(
+      [tree.descendants(100), tree.descendants(999), asked[0]?.slice(0, 3)],
+      [[101, 105, 102, 104], [], ['powershell', '-NoProfile', '-Command']],
+    );
+  });
+
+  it('tooling-51: the Windows tree names the program only once when a listing is cyclic or repeats a process, and takes no line that is no number as a process', () => {
+    const {tree} = recordedTree(
+      '101 100\r\n100 101\r\n101 100\r\nabc 101\r\n102 101\r\n',
+    );
+    deepStrictEqual(tree.descendants(100), [101, 102]);
+  });
+
+  it('tooling-51: the Windows tree fails with the listing’s own error when PowerShell cannot list the processes', () => {
+    const {tree} = recordedTree('', {status: 1, stderr: 'Access denied\r\n'});
+    throws(() => tree.descendants(100), {
+      message: 'the process listing failed (1): Access denied',
+    });
+  });
+
+  it('tooling-51: the Windows tree asks taskkill to close a process, and with /F to end it', () => {
+    const {tree, asked} = recordedTree('');
+    tree.end(7, false);
+    tree.end(8, true);
+    deepStrictEqual(asked, [
+      ['taskkill', '/PID', '7'],
+      ['taskkill', '/PID', '8', '/F'],
+    ]);
+  });
+
+  it('tooling-51: the Windows tree says a process is alive while there is one, and not once it has ended', () => {
+    const {tree} = recordedTree('');
+    const ended = spawnSync(process.execPath, ['-e', '0']).pid;
+    deepStrictEqual(
+      [tree.alive(process.pid), tree.alive(ended)],
+      [true, false],
+    );
+  });
+
+  it('tooling-51: a group still there after SIGKILL ends the wait after its bound, with a line on stderr', async function () {
+    if (!HAS_PROCESS_GROUPS) {
+      this.skip();
+    }
+    const {started} = await runningWriter(100, {
       ...QUICK,
       groupAlive: () => true,
     });
-    await pause(100);
-    const written: string[] = [];
-    const original = console.error;
-    console.error = (message: unknown) => {
-      written.push(String(message));
-    };
-    const began = Date.now();
-    try {
-      await started.stop();
-    } finally {
-      console.error = original;
-    }
-    deepStrictEqual(
-      [
-        Date.now() - began < 3000,
-        written.length,
-        written[0]?.includes('still there after SIGKILL'),
-      ],
-      [true, 1, true],
-    );
+    deepStrictEqual(await stopWritten(started), [true, 1, true]);
   });
 });
 
@@ -1665,6 +2380,689 @@ describe('answerRelaunch (card tooling-88)', () => {
       ],
       [2, 0],
     );
+  });
+
+  it('tooling-88: a window of a name over 200 bytes has its events file under its key, which a file name can hold', () => {
+    mkdirSync(workspace.root, {recursive: true});
+    writeFileSync(
+      path.join(
+        workspace.root,
+        `${'w'.repeat(180)}~67460a0f88beb83d.events.jsonl`,
+      ),
+      '{"event":"activated"}\n{"event":"activated"}\n',
+    );
+    deepStrictEqual(activationsIn(workspace.root, 'w'.repeat(300)), 2);
+  });
+});
+
+/** The user data folder of the workspace: where the relaunch's profile stands. */
+function userDataOf(workspace: TemporaryWorkspace): string {
+  return path.join(workspace.root, 'user-data');
+}
+
+/** Makes the profile's state database under `userData`, with `rows` stored, and gives back its path. */
+function makeStateDatabase(
+  userData: string,
+  rows: Record<string, string>,
+): string {
+  const file = path.join(userData, 'User', 'globalStorage', 'state.vscdb');
+  mkdirSync(path.dirname(file), {recursive: true});
+  const database = new DatabaseSync(file);
+  database.exec(
+    'CREATE TABLE IF NOT EXISTS ItemTable (key TEXT NOT NULL PRIMARY KEY, value BLOB)',
+  );
+  for (const [key, value] of Object.entries(rows)) {
+    database
+      .prepare('INSERT OR REPLACE INTO ItemTable (key, value) VALUES (?, ?)')
+      .run(key, value);
+  }
+  database.close();
+  return file;
+}
+
+/** The entry stored under `key` in the profile's state database under `userData`, or undefined when it has no row or the database does not open. */
+function stateEntryOf(userData: string, key: string): unknown {
+  const file = path.join(userData, 'User', 'globalStorage', 'state.vscdb');
+  let database: DatabaseSync;
+  try {
+    database = new DatabaseSync(file);
+  } catch {
+    return undefined;
+  }
+  try {
+    const record = database
+      .prepare('SELECT value FROM ItemTable WHERE key = ?')
+      .get(key) as {value: string} | undefined;
+    return record === undefined ? undefined : JSON.parse(record.value);
+  } finally {
+    database.close();
+  }
+}
+
+/**
+ * Runs one answer of a relaunch with scripted stop and start, `observe` reading the profile at each phase:
+ * what happened, what `observe` saw at each, and the answer's text.
+ */
+async function observedAnswer(
+  workspace: TemporaryWorkspace,
+  request: {
+    globalState?: {extension: string; entries: Record<string, unknown>};
+    history?: HostHistory[];
+  },
+  observe: (userData: string, phase: 'stop' | 'start') => unknown,
+  programEnvironment: Record<string, string> | undefined,
+): Promise<{
+  happened: string[];
+  atStop: unknown;
+  atStart: unknown;
+  answer: string | undefined;
+}> {
+  const userData = userDataOf(workspace);
+  const happened: string[] = [];
+  let atStop: unknown;
+  let atStart: unknown;
+  let activations = 0;
+  let newEditor: {stop: () => Promise<void>} | undefined;
+  const program: Program = {
+    file: '/editor',
+    programArguments: [],
+    environment: programEnvironment ?? {HARNESS_USER_DATA: userData},
+  };
+  writeFileSync(
+    path.join(workspace.root, 'request.json'),
+    JSON.stringify({id: 'seed', environment: {}, ...request}),
+  );
+  const current = {
+    editor: {
+      stop: () => {
+        happened.push('stop');
+        atStop = observe(userData, 'stop');
+        return Promise.resolve();
+      },
+    },
+  };
+  await answerRelaunch(
+    workspace.root,
+    current,
+    () => program,
+    {
+      start: () => {
+        atStart = observe(userData, 'start');
+        happened.push('start');
+        activations += 1;
+        newEditor = {
+          stop: () => {
+            happened.push('stop new');
+            return Promise.resolve();
+          },
+        };
+        return newEditor;
+      },
+      ownWindow: 'local',
+      activations: () => activations,
+      activationMilliseconds: 50,
+      pollMilliseconds: 5,
+    },
+    new Set(),
+  );
+  if (newEditor !== undefined) {
+    await newEditor.stop();
+  }
+  const answerFile = path.join(workspace.root, 'response.json');
+  return {
+    happened,
+    atStop,
+    atStart,
+    answer: existsSync(answerFile)
+      ? readFileSync(answerFile, 'utf8')
+      : undefined,
+  };
+}
+
+describe('the global-state seed of a relaunch (card coverage-122)', () => {
+  const SEED = {
+    extension: 'remote-oss.remote-ssh',
+    entries: {'folder.history.v1': {hosts: []}},
+  };
+  let workspace: TemporaryWorkspace;
+  let stateFile: string;
+
+  beforeEach(() => {
+    workspace = new TemporaryWorkspace('seed');
+  });
+
+  afterEach(() => {
+    workspace.remove();
+  });
+
+  /** Makes the profile's state database under the user data folder, with `rows` stored, and holds the file's path. */
+  function stateDatabase(rows: Record<string, string>): void {
+    stateFile = makeStateDatabase(userDataOf(workspace), rows);
+  }
+
+  /** The entry stored under `key`, or undefined when it has no row or the database does not open. */
+  function stored(key: string): unknown {
+    return stateEntryOf(userDataOf(workspace), key);
+  }
+
+  /** Runs one answer that seeds, with scripted stop and start that read the database: the steps, the stored entry at each and the answer's text. */
+  async function seededAnswer(request: {
+    globalState?: {extension: string; entries: Record<string, unknown>};
+  }): Promise<{
+    happened: string[];
+    atStop: unknown;
+    atStart: unknown;
+    answer: string | undefined;
+  }> {
+    return observedAnswer(
+      workspace,
+      request,
+      data => stateEntryOf(data, SEED.extension),
+      undefined,
+    );
+  }
+
+  it('coverage-122: the seed is applied between stop and start, and the answer succeeds', async () => {
+    stateDatabase({'remote-oss.remote-ssh': '{"legacy":true}'});
+    const outcome = await seededAnswer({globalState: SEED});
+    deepStrictEqual(
+      [outcome.happened, outcome.atStop, outcome.atStart, outcome.answer],
+      [
+        ['stop', 'start', 'stop new'],
+        {legacy: true},
+        {legacy: true, 'folder.history.v1': {hosts: []}},
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: an existing entry of the extension keeps its other keys', async () => {
+    stateDatabase({
+      'remote-oss.remote-ssh': JSON.stringify({
+        'folder.history.v1': {hosts: [{hostKey: 'old'}]},
+        'sibling.key': {held: 'yes'},
+      }),
+    });
+    const outcome = await seededAnswer({globalState: SEED});
+    deepStrictEqual(outcome.atStart, {
+      'folder.history.v1': {hosts: []},
+      'sibling.key': {held: 'yes'},
+    });
+  });
+
+  it('coverage-122: no row of the extension yet works, and the other extensions stay untouched', async () => {
+    stateDatabase({'other.extension': '{"kept":true}'});
+    const outcome = await seededAnswer({globalState: SEED});
+    deepStrictEqual(
+      [outcome.atStop, stored(SEED.extension), stored('other.extension')],
+      [undefined, SEED.entries, {kept: true}],
+    );
+  });
+
+  it('coverage-122: a request with no globalState touches no file', async () => {
+    stateDatabase({'remote-oss.remote-ssh': '{"legacy":true}'});
+    const bytesBefore = readFileSync(stateFile);
+    const outcome = await seededAnswer({});
+    deepStrictEqual(
+      [
+        outcome.happened,
+        outcome.atStop,
+        readFileSync(stateFile).equals(bytesBefore),
+        outcome.answer,
+      ],
+      [
+        ['stop', 'start', 'stop new'],
+        {legacy: true},
+        true,
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: a state file that does not open fails the answer with the error', async () => {
+    stateFile = path.join(
+      workspace.root,
+      'user-data',
+      'User',
+      'globalStorage',
+      'state.vscdb',
+    );
+    mkdirSync(stateFile, {recursive: true});
+    const outcome = await seededAnswer({globalState: SEED});
+    deepStrictEqual(outcome, {
+      happened: ['stop'],
+      atStop: undefined,
+      atStart: undefined,
+      answer: JSON.stringify({
+        id: 'seed',
+        succeeded: false,
+        own: 'local',
+        message: 'Error: unable to open database file',
+      }),
+    });
+  });
+});
+
+describe('the page script of the settings reader (card coverage-122)', () => {
+  /** What the page script answers: the options it read, or the rows it left for the caller to name. */
+  interface PageAnswer {
+    options: Array<{label: string; description: string}> | null;
+    readout: string;
+    control: string;
+  }
+
+  /** A row of the settings editor the page script stands on: its key, the keyed elements it holds, its title and its control. */
+  class StubSettingRow {
+    readonly className = 'setting-item';
+    readonly innerHTML = 'the control';
+    private readonly title: {textContent: string};
+    private readonly rowKey: string | null;
+    private readonly keyed: readonly StubSettingRow[];
+
+    constructor(
+      rowKey: string | null,
+      keyed: readonly StubSettingRow[],
+      label: string,
+    ) {
+      this.rowKey = rowKey;
+      this.keyed = keyed;
+      this.title = {textContent: label};
+    }
+
+    getAttribute(name: string): string | null {
+      return name === 'data-key' ? this.rowKey : null;
+    }
+
+    querySelectorAll(selector: string): readonly StubSettingRow[] {
+      return selector === '[data-key]' ? this.keyed : [];
+    }
+
+    querySelector(selector: string): unknown {
+      // As on the editor's page, an unquoted attribute value may hold no characters it cannot name.
+      if (selector.startsWith('[data-key=')) {
+        const value = selector.slice('[data-key='.length, -1);
+        const unquoted = !value.startsWith('"') && !value.startsWith("'");
+        if (unquoted && !/^[A-Za-z0-9_-]+$/.test(value)) {
+          throw new SyntaxError(
+            `Failed to execute 'querySelector' on 'Element': '${selector}' is not a valid selector`,
+          );
+        }
+      }
+      if (selector === '.setting-item-title') {
+        return this.title;
+      }
+      if (selector === '.setting-item-control') {
+        return this;
+      }
+      return null;
+    }
+  }
+
+  /** The document the page script runs on, listing the settings editor's rows. */
+  function settingsPage(rows: readonly StubSettingRow[]): {
+    querySelectorAll(selector: string): readonly StubSettingRow[];
+    querySelector(selector: string): unknown;
+  } {
+    return {
+      querySelectorAll: selector =>
+        selector === '.settings-editor .setting-item' ? rows : [],
+      querySelector: () => null,
+    };
+  }
+
+  /** What the page script of `settingId` answers on the stub editor listing `rows`. */
+  function pageAnswerOf(
+    settingId: string,
+    rows: readonly StubSettingRow[],
+  ): Promise<PageAnswer> {
+    // The page script is the expression the editor evaluates, so it stands as the whole script.
+    const source = enumOptionsPageOf(settingId);
+    const answered = runInNewContext(source, {
+      document: settingsPage(rows),
+    }) as Promise<PageAnswer>;
+    // The answer crosses out of the context, so the rows compare a stand in their own realm.
+    return answered.then(pageAnswer => structuredClone(pageAnswer));
+  }
+
+  it('coverage-122: a setting keyed on the contents element the row holds is found by the row, with the control of the row', async () => {
+    const sort = new StubSettingRow(
+      null,
+      [new StubSettingRow('remote-explorer.foldersSortOrder', [], '')],
+      'Remote-explorer: Folders Sort Order',
+    );
+    const collapse = new StubSettingRow(
+      null,
+      [],
+      'Remote-explorer: Collapse Recent Folders',
+    );
+    const answer = await pageAnswerOf('remote-explorer.foldersSortOrder', [
+      sort,
+      collapse,
+    ]);
+    deepStrictEqual(answer, {
+      options: null,
+      readout: JSON.stringify([
+        {
+          class: 'setting-item',
+          key: '',
+          keyed: ['remote-explorer.foldersSortOrder'],
+          title: 'Remote-explorer: Folders Sort Order',
+          hasSelect: false,
+        },
+      ]),
+      control: 'the control',
+    });
+  });
+
+  it('coverage-122: a setting keyed on the row itself is found without a contents element', async () => {
+    const sort = new StubSettingRow(
+      'remote-explorer.foldersSortOrder',
+      [],
+      'Remote-explorer: Folders Sort Order',
+    );
+    const answer = await pageAnswerOf('remote-explorer.foldersSortOrder', [
+      sort,
+    ]);
+    deepStrictEqual(answer, {
+      options: null,
+      readout: JSON.stringify([
+        {
+          class: 'setting-item',
+          key: 'remote-explorer.foldersSortOrder',
+          keyed: [],
+          title: 'Remote-explorer: Folders Sort Order',
+          hasSelect: false,
+        },
+      ]),
+      control: 'the control',
+    });
+  });
+
+  it('coverage-122: no row holding the key leaves the readout of every row it saw', async () => {
+    const sort = new StubSettingRow(
+      null,
+      [],
+      'Remote-explorer: Folders Sort Order',
+    );
+    const other = new StubSettingRow(
+      'other.extension.setting',
+      [],
+      'Other Extension Setting',
+    );
+    const answer = await pageAnswerOf('remote-explorer.foldersSortOrder', [
+      sort,
+      other,
+    ]);
+    deepStrictEqual(answer, {
+      options: null,
+      readout: JSON.stringify([
+        {
+          class: 'setting-item',
+          key: '',
+          keyed: [],
+          title: 'Remote-explorer: Folders Sort Order',
+          hasSelect: false,
+        },
+        {
+          class: 'setting-item',
+          key: 'other.extension.setting',
+          keyed: [],
+          title: 'Other Extension Setting',
+          hasSelect: false,
+        },
+      ]),
+      control: '',
+    });
+  });
+});
+
+describe('the folder-history seed of a relaunch (card coverage-122)', () => {
+  const COMPANION = 'remote-oss.remote-ssh';
+  const SEED_HOSTS: HostHistory[] = [
+    {
+      hostKey: 'a-alias',
+      entries: [
+        {path: '/a2', kind: 'folder'},
+        {path: '/a1', kind: 'workspace'},
+      ],
+    },
+  ];
+  let workspace: TemporaryWorkspace;
+  let userData: string;
+  let historyFolder: string;
+
+  beforeEach(() => {
+    workspace = new TemporaryWorkspace('history-seed');
+    userData = path.join(workspace.root, 'user-data');
+    historyFolder = path.join(userData, ...HISTORY_FOLDER);
+  });
+
+  afterEach(() => {
+    workspace.remove();
+  });
+
+  /** Makes the profile's state database under the user data folder, with `rows` stored. */
+  function stateDatabase(rows: Record<string, string>): void {
+    makeStateDatabase(userData, rows);
+  }
+
+  /** The entry stored under `key`, or undefined when it has no row or the database does not open. */
+  function stateEntry(key: string): unknown {
+    return stateEntryOf(userData, key);
+  }
+
+  /** Runs one answer that seeds, with scripted stop and start that read the history folder: what happened, the folder's names at the start and the answer's text. */
+  async function seededAnswer(
+    request: {
+      globalState?: {extension: string; entries: Record<string, unknown>};
+      history?: HostHistory[];
+    },
+    programEnvironment: Record<string, string> | undefined = {
+      HARNESS_USER_DATA: userData,
+    },
+  ): Promise<{
+    happened: string[];
+    namesAtStart: string[];
+    answer: string | undefined;
+  }> {
+    const observed = await observedAnswer(
+      workspace,
+      request,
+      (data, phase) =>
+        phase === 'start' && data === userData
+          ? existsSync(historyFolder)
+            ? readdirSync(historyFolder)
+            : []
+          : undefined,
+      programEnvironment,
+    );
+    const names = observed.atStart;
+    return {
+      happened: observed.happened,
+      namesAtStart: Array.isArray(names) ? (names as string[]) : [],
+      answer: observed.answer,
+    };
+  }
+
+  /** The only name in `names`: a seed that stands no file, or two, is a test failure on its own. */
+  function onlyOf(names: string[]): string {
+    deepStrictEqual(names.length, 1);
+    const [only] = names;
+    if (only === undefined) {
+      throw new Error('the seed stood no file of its own');
+    }
+    return only;
+  }
+
+  it('coverage-122: the seed removes the earlier files and stands its own before the start', async () => {
+    const fixture = await seededAnswer({
+      history: [
+        {hostKey: 'earlier', entries: [{path: '/earlier', kind: 'folder'}]},
+      ],
+    });
+    const earlierFile = onlyOf(fixture.namesAtStart);
+    const outcome = await seededAnswer({history: SEED_HOSTS});
+    deepStrictEqual(
+      [
+        fixture.happened,
+        outcome.happened,
+        outcome.namesAtStart.length,
+        outcome.namesAtStart.includes(earlierFile),
+        outcome.answer,
+      ],
+      [
+        ['stop', 'start', 'stop new'],
+        ['stop', 'start', 'stop new'],
+        1,
+        false,
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: the order comes back as requested through the store, hosts in order and each most recent first', async () => {
+    const seed: HostHistory[] = [
+      {hostKey: 'b-alias', entries: [{path: '/b', kind: 'folder'}]},
+      {
+        hostKey: 'a-alias',
+        entries: [
+          {path: '/a2', kind: 'folder'},
+          {path: '/a1', kind: 'workspace'},
+        ],
+      },
+    ];
+    const outcome = await seededAnswer({history: seed});
+    deepStrictEqual(
+      [outcome.happened, outcome.namesAtStart.length, outcome.answer],
+      [
+        ['stop', 'start', 'stop new'],
+        1,
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: a path listed twice under a host stands once, the most recent of the two, and the seed stands', async () => {
+    const outcome = await seededAnswer({
+      history: [
+        {
+          hostKey: 'a-alias',
+          entries: [
+            {path: '/a2', kind: 'folder'},
+            {path: '/a2', kind: 'workspace'},
+          ],
+        },
+      ],
+    });
+    const file = path.join(historyFolder, onlyOf(outcome.namesAtStart));
+    const stored = JSON.parse(readFileSync(file, 'utf8')) as {
+      events: Array<{
+        host: string;
+        entry: {path: string; kind: string};
+        kind: string;
+        time: number;
+      }>;
+    };
+    // The store's internal clock interleaves its fold's own now() with each event's, so the stored times are the
+    // store's, not the seed's; the invariant is the one surviving entry, the most recent of the two, under its host.
+    const withoutTimes = stored.events.map(event => ({
+      host: event.host,
+      entry: event.entry,
+      kind: event.kind,
+    }));
+    deepStrictEqual(
+      [outcome.happened, outcome.answer, withoutTimes],
+      [
+        ['stop', 'start', 'stop new'],
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+        [
+          {
+            host: 'a-alias',
+            entry: {path: '/a2', kind: 'folder'},
+            kind: 'opened',
+          },
+        ],
+      ],
+    );
+  });
+
+  it('coverage-122: the legacy key is cleared, and the entry keeps its other keys', async () => {
+    stateDatabase({
+      [COMPANION]: JSON.stringify({
+        'folder.history.v1': {hosts: [{hostKey: 'old'}]},
+        'sibling.key': {held: 'yes'},
+      }),
+    });
+    const outcome = await seededAnswer({history: SEED_HOSTS});
+    deepStrictEqual(
+      [outcome.happened, stateEntry(COMPANION)],
+      [['stop', 'start', 'stop new'], {'sibling.key': {held: 'yes'}}],
+    );
+  });
+
+  it('coverage-122: the legacy key stands when the row asks for it, and the seed writes its own files', async () => {
+    stateDatabase({});
+    const legacy = {
+      hosts: [
+        {hostKey: 'legacy-alias', entries: [{path: '/legacy', kind: 'folder'}]},
+      ],
+    };
+    const outcome = await seededAnswer({
+      history: SEED_HOSTS,
+      globalState: {
+        extension: COMPANION,
+        entries: {'folder.history.v1': legacy},
+      },
+    });
+    deepStrictEqual(
+      [
+        outcome.happened,
+        outcome.namesAtStart.length,
+        stateEntry(COMPANION),
+        outcome.answer,
+      ],
+      [
+        ['stop', 'start', 'stop new'],
+        1,
+        {'folder.history.v1': legacy},
+        JSON.stringify({id: 'seed', succeeded: true, own: 'local'}),
+      ],
+    );
+  });
+
+  it('coverage-122: a request without history leaves the history files and the legacy key alone', async () => {
+    const fixture = await seededAnswer({
+      history: [
+        {hostKey: 'earlier', entries: [{path: '/earlier', kind: 'folder'}]},
+      ],
+    });
+    stateDatabase({
+      [COMPANION]: JSON.stringify({'folder.history.v1': {hosts: []}}),
+    });
+    const outcome = await seededAnswer({});
+    deepStrictEqual(
+      [outcome.happened, readdirSync(historyFolder), stateEntry(COMPANION)],
+      [
+        ['stop', 'start', 'stop new'],
+        [onlyOf(fixture.namesAtStart)],
+        {'folder.history.v1': {hosts: []}},
+      ],
+    );
+  });
+
+  it('coverage-122: a seed without a user data folder fails the answer', async () => {
+    const outcome = await seededAnswer({history: SEED_HOSTS}, {});
+    deepStrictEqual(outcome, {
+      happened: ['stop'],
+      namesAtStart: [],
+      answer: JSON.stringify({
+        id: 'seed',
+        succeeded: false,
+        own: 'local',
+        message:
+          'Error: the relaunch names no user data folder to seed the history in',
+      }),
+    });
   });
 });
 
