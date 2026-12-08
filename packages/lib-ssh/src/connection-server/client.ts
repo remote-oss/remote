@@ -120,6 +120,8 @@ export type ConnectionNotice =
   | {type: 'sshLines'; lines: string[]}
   /** Lines a `LocalCommand` wrote to ssh's standard output, for the window's log alone. */
   | {type: 'localCommandLines'; lines: string[]}
+  /** Lines the host's login shell wrote to its standard output after ssh entered the session, for the window's log alone. */
+  | {type: 'profileLines'; lines: string[]}
   | {type: 'helperGone'};
 
 /** Why the connection is not there. */
@@ -694,6 +696,7 @@ export class SharedConnection {
       case 'transportLost':
       case 'sshLines':
       case 'localCommandLines':
+      case 'profileLines':
         this.notify(event);
         break;
       default:

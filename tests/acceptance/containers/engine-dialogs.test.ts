@@ -30,21 +30,25 @@ import {
   reloadingCommand,
   reopenInContainer,
   reopenStarted,
+  runLabelArguments,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
+  chooseQuickPickItem,
   type DialogKind,
   dialogKindOf,
   dialogOf,
   primaryButtonOf,
+  quickPickFacts,
   statusItem,
   waitForDialog,
+  waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   activations,
@@ -52,6 +56,13 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {
+  composeFolder,
+  dockerWithoutPlugin,
+  removeComposeContainers,
+  scriptAt,
+  standaloneLines,
+} from '../windows/compose-support.ts';
 import {dockerObjects} from './resolve-support.ts';
 
 /** Whether the run's host can start a shell script as `dev.containers.dockerPath`. */
@@ -655,7 +666,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-second): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
+  it('F-0201 AC-20 (e20-hang-second-part): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
     const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-pid');
@@ -693,7 +704,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-slow-build): a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+  it('F-0201 AC-20 (e20-slow-build-part): a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-slow-build', {
       image: undefined,
@@ -726,6 +737,497 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
         {slowedFor: true, remoteName: 'dev-container', dialog: undefined},
       );
     } finally {
+      await finish(name, folder);
+    }
+  });
+});
+
+/** The links the buttons of the engine dialogs open: the vendor's own pages (F-0201 BR-16), never a Microsoft short link. */
+const LINKS = {
+  install: 'https://docs.docker.com/engine/install/',
+  licence:
+    'https://www.docker.com/legal/docker-subscription-service-agreement/',
+  permission: 'https://docs.docker.com/engine/install/linux-postinstall/',
+};
+
+/**
+ * Triggers Reopen in Container in window `name`, answers the dialog it shows with `button`, and answers core's question
+ * about opening another site with Open when the button opens a page; gives the addresses the recording browser was
+ * given since.
+ */
+async function pressed(name: string, button: string): Promise<string[]> {
+  const before = openedUrls().length;
+  const running = inWindow(name, 'remote-containers.reopenInContainer');
+  running.catch(() => undefined);
+  await dialogFacts(name);
+  await answerDialog(name, button);
+  if (button !== 'Cancel') {
+    await waitForDialog(name, 30_000);
+    await answerDialog(name, 'Open');
+    await waitFor(
+      `the page of ${button} to be opened`,
+      () => Promise.resolve(openedUrls().length > before),
+      30_000,
+    );
+  }
+  await running.catch(() => undefined);
+  return openedUrls().slice(before);
+}
+
+describe('the answers to the dialogs of the engine checks (card #3645, F-0201)', function () {
+  this.timeout(900_000);
+
+  /** Skips the row where no script can be the engine's program. */
+  function needsScripts(context: Mocha.Context): void {
+    if (!RUNS_SCRIPTS) {
+      context.skip();
+    }
+  }
+
+  afterEach(async () => {
+    await setUserSetting('dev.containers.dockerComposePath', undefined);
+    await removeComposeContainers();
+  });
+
+  it('F-0201 AC-3 (e3-answers): in the missing-Docker dialog Install and License open the vendor’s own pages, never Microsoft’s short links, and Cancel opens nothing, and the window stays local with nothing made after each', async function () {
+    // The criterion is for Linux; the dialog of a missing program on Windows names no value (7.E10).
+    if (process.platform === 'win32') {
+      this.skip();
+    }
+    installBrowser();
+    const {name, folder} = await windowOf('e3-answers');
+    const value = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'e3-no-such-docker',
+    );
+    try {
+      await setUserSetting(DOCKER_PATH, value);
+      const before = await dockerHolds(folder);
+      const activated = activations(name);
+      const answers: Record<string, string[]> = {};
+      for (const button of ['Install', 'License', 'Cancel']) {
+        answers[button] = await pressed(name, button);
+      }
+      deepStrictEqual(
+        {
+          answers,
+          microsoft: openedUrls().some(url => /aka\.ms|microsoft/i.test(url)),
+          remoteName: (await windowState(name)).remoteName,
+          reloaded: activations(name) !== activated,
+          untouched:
+            JSON.stringify(await dockerHolds(folder)) ===
+            JSON.stringify(before),
+        },
+        {
+          answers: {
+            Install: [LINKS.install],
+            License: [LINKS.licence],
+            Cancel: [],
+          },
+          microsoft: false,
+          remoteName: null,
+          reloaded: false,
+          untouched: true,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-7 (e7-permission): a docker that fails with the permission text shows the permission dialog with Documentation primary, Documentation opens the vendor’s page, never Microsoft’s short link, and Cancel closes it with the window local and nothing made, again on a second trigger', async function () {
+    needsScripts(this);
+    installBrowser();
+    const {name, folder} = await windowOf('e7-permission');
+    const program = failingScript(
+      'e7-denied',
+      'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock',
+    );
+    const dialog: DialogFacts = {
+      message: "Current user does not have permission to run 'docker'.",
+      details: "Try adding the user to the 'docker' group.",
+      buttons: coreButtons(['Cancel', 'Documentation']),
+      primary: 'Documentation',
+      kind: 'error',
+    };
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      const before = await dockerHolds(folder);
+      const activated = activations(name);
+      const asked: DialogFacts[] = [];
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      asked.push(await dialogFacts(name));
+      await answerDialog(name, 'Documentation');
+      await waitForDialog(name, 30_000);
+      await answerDialog(name, 'Open');
+      await running.catch(() => undefined);
+      const pages = openedUrls().slice();
+      const again = await triggered(name, 'Cancel');
+      deepStrictEqual(
+        {
+          asked,
+          pages,
+          microsoft: openedUrls().some(url =>
+            /go\.microsoft|aka\.ms/i.test(url),
+          ),
+          again,
+          remoteName: (await windowState(name)).remoteName,
+          reloaded: activations(name) !== activated,
+          untouched:
+            JSON.stringify(await dockerHolds(folder)) ===
+            JSON.stringify(before),
+        },
+        {
+          asked: [dialog],
+          pages: [LINKS.permission],
+          microsoft: false,
+          again: dialog,
+          remoteName: null,
+          reloaded: false,
+          untouched: true,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-12 (e12-no-compose-part): dismissing the no-Compose dialog with the same setting twice shows it again each time, with the window local and no container, volume or image made', async function () {
+    needsScripts(this);
+    await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
+    await setUserSetting('dev.containers.dockerComposePath', '/nowhere/dc');
+    const folder = composeFolder({
+      name: 'e12-no-compose',
+      place: 'devcontainer',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const before = await dockerHolds(folder);
+      const shown: DialogFacts[] = [];
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        shown.push(await triggered(name, 'Cancel'));
+      }
+      const expected: DialogFacts = {
+        message: 'Docker Compose required',
+        details: "Command not found: '/nowhere/dc'.",
+        buttons: coreButtons(['Cancel', 'Documentation']),
+        primary: 'Documentation',
+        kind: 'error',
+      };
+      deepStrictEqual(
+        {
+          shown,
+          remoteName: (await windowState(name)).remoteName,
+          untouched:
+            JSON.stringify(await dockerHolds(folder)) ===
+            JSON.stringify(before),
+        },
+        {shown: [expected, expected], remoteName: null, untouched: true},
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-36 (e36-rebuild): Rebuild Container in a window connected to a container, with a docker that fails the second check with the permission text, shows the three-button dialog in the reloaded window, whose title and indicator are still the container’s and whose container was not touched', async function () {
+    needsScripts(this);
+    const {name, folder} = await windowOf('e36-rebuild');
+    const program = scriptOf('e36-rebuild-docker', [
+      `if [ $# -eq 1 ] && [ "$1" = version ] && [ -f ${path.join(variable('HARNESS_RUN_FOLDER'), 'e36-rebuild-fails')} ]; then echo 'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1; fi`,
+      'exec docker "$@"',
+    ]);
+    try {
+      await setUserSetting(DOCKER_PATH, program);
+      await reopenInContainer(name);
+      const before = await devContainersOf(folder);
+      writeFileSync(
+        path.join(variable('HARNESS_RUN_FOLDER'), 'e36-rebuild-fails'),
+        '',
+      );
+      await reloadingCommand(name, 'remote-containers.rebuildContainer');
+      const dialog = await dialogFacts(name, 180_000);
+      deepStrictEqual(
+        {
+          dialog,
+          title: await windowTitle(name),
+          indicator: (await statusItem(name, 'status.host')).text,
+          containers: await devContainersOf(folder),
+          before: before.length,
+        },
+        {
+          dialog: {
+            message: '',
+            details:
+              "Current user does not have permission to run 'docker'. Try adding the user to the 'docker' group.",
+            buttons: SECOND_CHECK_BUTTONS,
+            primary: 'Retry',
+            kind: 'error',
+          },
+          title: `[e36-rebuild [Dev Container: e36-rebuild]]`,
+          indicator: 'Opening Remote...',
+          containers: before,
+          before: 1,
+        },
+      );
+    } finally {
+      rmSync(path.join(variable('HARNESS_RUN_FOLDER'), 'e36-rebuild-fails'), {
+        force: true,
+      });
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-30 (e30-restart): after the no-Compose dialog, Compose made to work without changing the setting and the window restarted, Reopen in Container resolves Compose and the window connects', async function () {
+    needsScripts(this);
+    await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
+    const later = path.join(variable('HARNESS_RUN_FOLDER'), 'e30-later', 'dc');
+    await setUserSetting('dev.containers.dockerComposePath', later);
+    const folder = composeFolder({name: 'e30-restart', place: 'devcontainer'});
+    const first = await openFolderWindow(folder);
+    let second: string | undefined;
+    try {
+      const asked = await triggered(first, 'Cancel');
+      scriptAt(later, standaloneLines('1.29.0'));
+      await closeWindow(first);
+      second = await openFolderWindow(folder);
+      await reopenInContainer(second);
+      deepStrictEqual(
+        {
+          asked: asked.details,
+          remoteName: (await windowState(second)).remoteName,
+          containers: (await devContainersOf(folder)).length > 0,
+          dialog: await dialogOf(second),
+        },
+        {
+          asked: `Command not found: '${later}'.`,
+          remoteName: 'dev-container',
+          containers: true,
+          dialog: undefined,
+        },
+      );
+    } finally {
+      await closeWindow(first).catch(() => undefined);
+      await finish(second ?? first, folder);
+    }
+  });
+});
+
+/** F-0202's dialog for an executable that could not be spawned at the second check (S339). */
+const NOT_SPAWNED =
+  "The 'docker' command was not found. Make sure Docker is installed.";
+
+describe('the engine checks of a rebuilt or switched container and of Compose files (card #3798, F-0201)', function () {
+  this.timeout(900_000);
+
+  /** Skips the row where no script can be the engine's program. */
+  function needsScripts(context: Mocha.Context): void {
+    if (!RUNS_SCRIPTS) {
+      context.skip();
+    }
+  }
+
+  afterEach(async () => {
+    await setUserSetting(DOCKER_PATH, undefined);
+    await setUserSetting('dev.containers.dockerComposePath', undefined);
+    await removeComposeContainers();
+  });
+
+  /** What the reloading window of a rebuild or a switch shows when the program cannot be spawned (the window's name carries the run's engine where it is a named endpoint, as on the Windows job). */
+  function notSpawned(
+    label: string,
+    container = label,
+  ): {
+    dialog: DialogFacts;
+    title: string;
+    indicator: string;
+  } {
+    return {
+      dialog: {
+        message: '',
+        details: NOT_SPAWNED,
+        buttons: SECOND_CHECK_BUTTONS,
+        primary: 'Retry',
+        kind: 'error',
+      },
+      title: `[${label} [Dev Container: ${container}${engineSuffix()}]]`,
+      indicator: 'Opening Remote...',
+    };
+  }
+
+  /** A window connected to the container of a folder, with its folder. */
+  async function connectedWindow(
+    label: string,
+    configuration: Readonly<Record<string, unknown>> = {},
+  ): Promise<{name: string; folder: string}> {
+    const opened = await windowOf(label, configuration);
+    await reopenInContainer(opened.name);
+    return opened;
+  }
+
+  it('F-0201 AC-50 (e50-nocache): in a window connected to a container, with the program changed to a missing one, Rebuild Container Without Cache shows the three-button dialog of S339 in the reloaded window, with the container’s title and Opening Remote...', async () => {
+    // No script runs here, so Windows runs it too: any failed spawn at the second check is S339 (BR-3), with Retry first there.
+    const {name, folder} = await connectedWindow('e50-nocache');
+    try {
+      await setUserSetting(
+        DOCKER_PATH,
+        path.join(variable('HARNESS_RUN_FOLDER'), 'e50-no-such-docker'),
+      );
+      await reloadingCommand(name, 'remote-containers.rebuildContainerNoCache');
+      const dialog = await dialogFacts(name, 180_000);
+      deepStrictEqual(
+        {
+          dialog,
+          title: await windowTitle(name),
+          indicator: (await statusItem(name, 'status.host')).text,
+        },
+        notSpawned('e50-nocache'),
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-50 (e50-switch): in the same state, Switch Container in a folder with two configurations asks its pick first, and after a pick the reloaded window shows the same dialog of S339', async () => {
+    // No script runs here, so Windows runs it too: the reload's own check shows S339 for any failed spawn (7.E14).
+
+    const folder = devContainerFolder('e50-switch', {name: 'Main'});
+    const other = path.join(
+      folder,
+      '.devcontainer',
+      'other',
+      'devcontainer.json',
+    );
+    mkdirSync(path.dirname(other), {recursive: true});
+    writeFileSync(
+      other,
+      JSON.stringify({
+        name: 'Other',
+        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runArgs: runLabelArguments(),
+      }),
+    );
+    const name = await openFolderWindow(folder);
+    try {
+      const connecting = inWindow(name, 'remote-containers.reopenInContainer');
+      await waitForQuickPick(name, 60_000);
+      await chooseQuickPickItem(name, 'Main');
+      await connecting.catch(() => undefined);
+      await connectedToContainer(name, 300_000);
+      await setUserSetting(
+        DOCKER_PATH,
+        path.join(variable('HARNESS_RUN_FOLDER'), 'e50-no-such-docker'),
+      );
+      const switching = inWindow(name, 'remote-containers.switchContainer');
+      switching.catch(() => undefined);
+      await waitForQuickPick(name, 60_000);
+      const asked = (await quickPickFacts(name))?.placeholder;
+      await chooseQuickPickItem(name, 'Other');
+      const dialog = await dialogFacts(name, 180_000);
+      // The title is not asserted: the reload opens another configuration's authority, and the spec says nothing of the
+      // title the window has meanwhile (only Rebuild's, which keeps the container's).
+      const expected = notSpawned('e50-switch');
+      deepStrictEqual(
+        {
+          asked,
+          dialog,
+          indicator: (await statusItem(name, 'status.host')).text,
+        },
+        {
+          asked: 'Select a devcontainer.json file.',
+          dialog: expected.dialog,
+          indicator: expected.indicator,
+        },
+      );
+    } finally {
+      await finish(name, folder);
+    }
+  });
+
+  it('F-0201 AC-51 (e51-compose-path): a Compose file named tools/dc or ./tools/dc in the folder runs the Compose calls and the window connects; ~/bin/<name>, $HOME/bin/<name>, an absolute path with an argument and a bare name whose file is only in the folder show the no-Compose dialog with the value as written, and none of the files runs', async function () {
+    needsScripts(this);
+    await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
+    const marker = path.join(variable('HARNESS_RUN_FOLDER'), 'e51-called');
+    const connected: Array<[string, string | null, boolean]> = [];
+    for (const value of ['tools/dc', './tools/dc']) {
+      rmSync(marker, {force: true});
+      const folder = composeFolder({
+        name: `e51-relative-${String(connected.length)}`,
+        place: 'devcontainer',
+      });
+      scriptAt(
+        path.join(folder, 'tools', 'dc'),
+        standaloneLines('1.29.0', marker),
+      );
+      await setUserSetting('dev.containers.dockerComposePath', value);
+      const name = await openFolderWindow(folder);
+      try {
+        await reopenInContainer(name);
+        connected.push([
+          value,
+          (await windowState(name)).remoteName,
+          existsSync(marker),
+        ]);
+      } finally {
+        await closeWindow(name).catch(() => undefined);
+        await removeComposeContainers();
+      }
+    }
+    rmSync(marker, {force: true});
+    const unique = `acceptance-e51-${String(process.pid)}`;
+    const homeBin = path.join(os.homedir(), 'bin');
+    const madeHomeBin = !existsSync(homeBin);
+    const inHome = scriptAt(
+      path.join(homeBin, unique),
+      standaloneLines('1.29.0', marker),
+    );
+    const plain = scriptAt(
+      path.join(variable('HARNESS_RUN_FOLDER'), 'e51-absolute', 'dc'),
+      standaloneLines('1.29.0', marker),
+    );
+    const folder = composeFolder({name: 'e51-refused', place: 'devcontainer'});
+    scriptAt(path.join(folder, 'dc-bare'), standaloneLines('1.29.0', marker));
+    const values = [
+      `~/bin/${unique}`,
+      `$HOME/bin/${unique}`,
+      `${plain} --verbose`,
+      'dc-bare',
+    ];
+    const name = await openFolderWindow(folder);
+    try {
+      const shown: DialogFacts[] = [];
+      for (const value of values) {
+        await setUserSetting('dev.containers.dockerComposePath', value);
+        shown.push(await triggered(name, 'Cancel'));
+      }
+      deepStrictEqual(
+        {
+          connected,
+          shown,
+          started: existsSync(marker),
+          remoteName: (await windowState(name)).remoteName,
+        },
+        {
+          connected: [
+            ['tools/dc', 'dev-container', true],
+            ['./tools/dc', 'dev-container', true],
+          ],
+          shown: values.map(value => ({
+            message: 'Docker Compose required',
+            details: `Command not found: '${value}'.`,
+            buttons: coreButtons(['Cancel', 'Documentation']),
+            primary: 'Documentation',
+            kind: 'error',
+          })),
+          started: false,
+          remoteName: null,
+        },
+      );
+    } finally {
+      rmSync(inHome, {force: true});
+      if (madeHomeBin) {
+        rmSync(homeBin, {recursive: true, force: true});
+      }
       await finish(name, folder);
     }
   });

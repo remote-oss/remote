@@ -34,6 +34,7 @@ import {
   single,
 } from './fake-host.ts';
 import {shellChannel} from './shell-channel.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const NEVER_CANCELLED = new AbortController().signal;
 
@@ -60,6 +61,7 @@ const LINUX_FACTS = [
   'host.arch=arm64',
   'host.libc=musl',
   'host.release=alpine',
+  'host.prettyName=Alpine Linux v3.22',
   'host.home=/home/dev',
   'host.tmp=/tmp',
   'host.shell=/bin/ash',
@@ -298,6 +300,26 @@ describe('probe (V2)', () => {
     );
   });
 
+  it('F-1404: the pretty name of the host is read from its facts, and is empty when the host reports none', async () => {
+    async function prettyNameOf(...facts: string[]): Promise<string> {
+      const outcome = await probe(
+        recording(block('Ok', ...facts)),
+        parametersFor(),
+        NEVER_CANCELLED,
+      );
+      return outcome.kind === 'probed' ? outcome.host.prettyName : outcome.kind;
+    }
+    deepStrictEqual(
+      [
+        await prettyNameOf(...LINUX_FACTS),
+        await prettyNameOf(
+          ...LINUX_FACTS.filter(fact => !fact.startsWith('host.prettyName=')),
+        ),
+      ],
+      ['Alpine Linux v3.22', ''],
+    );
+  });
+
   it('F-2402: the tools the host has are read, and the BusyBox wget', async () => {
     const outcome = await probe(
       recording(block('Ok', ...LINUX_FACTS)),
@@ -492,6 +514,7 @@ describe('probe (V2)', () => {
         architecture: 'arm64',
         libc,
         release: '',
+        prettyName: '',
         home: '/home/u',
         temporaryFolder: '/tmp',
         loginShell: '/bin/sh',
@@ -634,7 +657,7 @@ describe('probe (V2)', () => {
   });
 });
 
-describe('the lifecycle over a real shell', () => {
+describeHostScriptRuns('the lifecycle over a real shell', () => {
   let host: FakeHost;
 
   beforeEach(() => {
@@ -777,7 +800,7 @@ describe('the lifecycle over a real shell', () => {
     });
   });
 
-  it('F-2413 6.4 step 3, POST-4: cleanup removes nothing when the current install is the oldest of six', async () => {
+  it('F-2413 AC-30, 6.4 step 3, POST-4: cleanup keeps the current install when it is the oldest of six, deletes the oldest old one and leaves five', async () => {
     runScript(host, single('install'), parametersFor());
     for (let index = 1; index <= 5; index += 1) {
       makeInstall(oldCommit(index), index);
@@ -786,7 +809,7 @@ describe('the lifecycle over a real shell', () => {
     const when = new Date(Date.now() - 30 * 86_400_000);
     utimesSync(current, when, when);
     await maintained(cleanup);
-    deepStrictEqual(left().installs, ['01', '02', '03', '04', '05', 'ab']);
+    deepStrictEqual(left().installs, ['01', '02', '03', '04', 'ab']);
   });
 
   it('F-2413 6.4 step 4: cleanup removes an install that has no log file', async () => {

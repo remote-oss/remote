@@ -4,7 +4,7 @@
  * and never starts a container: each caller goes on from its outcome.
  */
 
-import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 import {applyEdits, modify} from 'jsonc-parser';
 import {fetchCatalogue, showCatalogueFailure} from './catalogue.ts';
 import {readFolderFacts} from './folder-facts.ts';
@@ -96,7 +96,7 @@ async function referToEntry(
   entry: string,
   ports: WizardPorts,
 ): Promise<void> {
-  const file = path.join(folder, CONFIGURATION_FILE);
+  const file = hostPathOfFolder(folder).join(folder, CONFIGURATION_FILE);
   const wanted = `../${entry}`;
   const text = decodeConfiguration(await ports.files.read(file));
   const parsed = parseConfiguration(text);
@@ -139,7 +139,7 @@ async function referToCompose(
   service: string,
   ports: WizardPorts,
 ): Promise<void> {
-  const file = path.join(folder, CONFIGURATION_FILE);
+  const file = hostPathOfFolder(folder).join(folder, CONFIGURATION_FILE);
   const text = decodeConfiguration(await ports.files.read(file));
   const base = parseConfiguration(text) === undefined ? '{}' : text;
   const configuration = edited(
@@ -148,7 +148,10 @@ async function referToCompose(
     service,
   );
   await ports.files.write(file, new TextEncoder().encode(configuration));
-  const composeFile = path.join(folder, GENERATED_COMPOSE_FILE);
+  const composeFile = hostPathOfFolder(folder).join(
+    folder,
+    GENERATED_COMPOSE_FILE,
+  );
   const compose = decodeConfiguration(await ports.files.read(composeFile));
   await ports.files.write(
     composeFile,
@@ -238,7 +241,7 @@ export async function runWizard(
         ? {}
         : {
             displayPath: (relative: string) =>
-              tildePath(path.join(folder, relative), home),
+              tildePath(hostPathOfFolder(folder).join(folder, relative), home),
           }),
       ...(entry === undefined
         ? {}

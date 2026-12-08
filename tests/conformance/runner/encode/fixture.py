@@ -115,7 +115,7 @@ REBUILT = f"{FIXTURES}/CATALOG.rebuilt.json"
 def put_entry(entry, replace_pin=None):
     """Add a built fixture to the catalogue. An entry of the same kind, name, version and platform with ANOTHER sha256 is
     a pin cases are bound to: it is kept, the new build goes to CATALOG.rebuilt.json beside it, and the build fails
-    with both hashes (2026-10-12, dirty side: an editor fixture is a capture of a live profile and an engine fixture
+    with both hashes (an editor fixture is a capture of a live profile and an engine fixture
     carries data-root metadata, so a rebuild from the definition does not reproduce them byte for byte; the cases need
     the archived tarball). replace_pin (fixture.py build --replace-pin, or KIT_REPLACE_PIN=1) overwrites it on purpose."""
     if replace_pin is None:
@@ -532,12 +532,23 @@ def editor_members(slot_dir, d):
     return sorted(members)
 
 
-def install_extensions(slot_dir, ids, remote=None):
-    """Install extensions BY ID (id@version) into a slot profile; returns `code --list-extensions --show-versions`."""
+def install_extensions(slot_dir, ids, remote=None, alone=(), keep=()):
+    """Install extensions BY ID (id@version) into a slot profile; returns `code --list-extensions --show-versions`.
+    `alone` (a profile's extension under test alone, F-2007): those install first, by themselves, and every extension
+    then listed whose id is not in `keep` (what their install brought along: an extension pack's members) is uninstalled
+    before the rest of `ids` installs. An extension the editor refuses to uninstall (one depends on it) stops the run."""
     base = [CODE, "--user-data-dir", f"{slot_dir}/user-data", "--extensions-dir", f"{slot_dir}/extensions"]
     sh = lambda c: run(c, timeout=600)  # noqa: E731
+    if alone:
+        for ext in alone:
+            sh(base + ["--install-extension", ext])
+        kept = {k.lower() for k in keep}
+        for item in sh(base + ["--list-extensions"]).stdout.split():
+            if item.lower() not in kept:
+                sh(base + ["--uninstall-extension", item])
     for ext in ids:
-        sh(base + ["--install-extension", ext])
+        if ext not in alone:
+            sh(base + ["--install-extension", ext])
     listed = sh(base + ["--list-extensions", "--show-versions"]).stdout.split()
     return listed
 
@@ -917,6 +928,12 @@ def pin(paths, platform=None):
     platform = platform or default_platform()
     for p in paths:
         case = caselib.load_yaml(p)
+        if not isinstance(case, dict):
+            # a feature folder's glob also takes files that are lists, not cases: they pin nothing
+            print(f"{os.path.relpath(p, caselib.ROOT)}: not a case, skipped")
+            continue
+        if not case.get("profile"):
+            raise SystemExit(f"{p}: a case with no profile; nothing to pin")
         # the profile's CURRENT version (profiles get bumped, e.g. 2026-10-01 to the public editor fixture)
         pname, pver = caselib.parse_profile_ref(case["profile"])
         prof = caselib.load_yaml(f"{caselib.PROFILES}/{pname}.yaml")

@@ -103,7 +103,7 @@ describe('the Dev Containers view follows Docker (card containers-31)', function
 
   beforeEach(clearEarlierRows);
 
-  it('F-0901 AC-56 (gate-row-14): a container started from the command line gets its row, and one removed loses it, each within 5 s and with no Refresh', async () => {
+  it('F-0901 AC-56 (gate-row-14-part): a container started from the command line gets its row, and one removed loses it, each within 5 s and with no Refresh', async () => {
     const started = runScopedName('events-one-c');
     const name = await windowWithRows('events-one');
     await runContainer(started);

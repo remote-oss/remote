@@ -85,6 +85,17 @@ describe('Configure Container Features in a window on an SSH host (card containe
     const file = `${folder}/.devcontainer/devcontainer.json`;
     await openWindow('harness', 'c150-ssh-pick');
     try {
+      // The window's file system provider registers after its agent activates; a command sent before then finds no
+      // configuration, and its dialog holds the agent.
+      await waitFor(
+        'the window to read its folder',
+        () =>
+          inWindow('c150-ssh-pick', 'acceptance.agent.statFolder').then(
+            () => true,
+            () => false,
+          ),
+        60_000,
+      );
       inWindow('c150-ssh-pick', COMMAND).catch(() => undefined);
       await screenWith('c150-ssh-pick', FEATURES_PLACEHOLDER);
       const facts = await quickPickFacts('c150-ssh-pick');

@@ -171,7 +171,7 @@
   "label": "spec:reviewed",
   "title": "Remotes (Tunnels/SSH) view: registration, groups, refresh and empty states",
   "epic": "E51",
-  "acCount": 44,
+  "acCount": 37,
   "surfaces": {
    "commands": [
     "remote-explorer.refresh"
@@ -260,7 +260,7 @@
   "label": "spec:reviewed",
   "title": "SSH group: hosts from the SSH configuration, Open SSH Config File and New Remote",
   "epic": "E51",
-  "acCount": 54,
+  "acCount": 53,
   "surfaces": {
    "commands": [
     "remote-explorer.configureSsh",
@@ -345,7 +345,7 @@
   "label": "spec:reviewed",
   "title": "Connect to a remote target in the current or a new window",
   "epic": "E51",
-  "acCount": 40,
+  "acCount": 41,
   "surfaces": {
    "commands": [
     "remote-explorer.connectToRemoteInNewWindow",
@@ -423,7 +423,7 @@
   "label": "spec:reviewed",
   "title": "Recent folders under a target: list, sort, collapse, open, remove",
   "epic": "E51",
-  "acCount": 52,
+  "acCount": 53,
   "surfaces": {
    "commands": [
     "remote-explorer.connectToFolderInCurrentWindow",
@@ -594,7 +594,7 @@
   "label": "spec:reviewed",
   "title": "Tunnel machines: states, unregister and WSL distros on a tunnel machine",
   "epic": "E52",
-  "acCount": 47,
+  "acCount": 48,
   "surfaces": {
    "commands": [
     "remote-explorer.unregisterTunnel",

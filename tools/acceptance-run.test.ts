@@ -48,9 +48,11 @@ import {
   checkedResult,
   type CommandResult,
   type CommandRunner,
+  linuxDaemonAnswers,
   runCommand,
 } from './command-runner.ts';
 import {HOST_BASE_VARIANTS} from './host-variants.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 
 const RUN_ID = '77-2';
 
@@ -373,6 +375,8 @@ describe('startHostContainer (card tooling-10)', () => {
               'NET_ADMIN',
               '--sysctl',
               'net.ipv4.ip_local_port_range=47000 60999',
+              '--tmpfs',
+              '/mnt/small:rw,exec,size=150m,mode=1777',
               '--publish',
               '127.0.0.1::22',
               'remote-oss-acceptance-host:77-2',
@@ -596,10 +600,10 @@ describe('the one-time-code secret of the start (card tooling-34)', () => {
       deepStrictEqual(
         [
           /^[A-Z2-7]{32}$/.test(secret),
-          statSync(first.totpFile).mode & 0o777,
+          KEEPS_MODES ? statSync(first.totpFile).mode & 0o777 : undefined,
           readFileSync(second.totpFile, 'utf8'),
         ],
-        [true, 0o600, secret],
+        [true, KEEPS_MODES ? 0o600 : undefined, secret],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -655,10 +659,12 @@ describe('the password of the start (card tooling-17)', () => {
     try {
       deepStrictEqual(
         [
-          statSync(host.passwordFile).mode & 0o777,
-          statSync(path.join(runFolder, 'host.env')).mode & 0o777,
+          KEEPS_MODES ? statSync(host.passwordFile).mode & 0o777 : undefined,
+          KEEPS_MODES
+            ? statSync(path.join(runFolder, 'host.env')).mode & 0o777
+            : undefined,
         ],
-        [0o600, 0o600],
+        [KEEPS_MODES ? 0o600 : undefined, KEEPS_MODES ? 0o600 : undefined],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -719,7 +725,7 @@ describe('the run network (card tooling-47)', () => {
   it("the network age format is one the daemon formats, and its creation time reads back as now's", function () {
     // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
     this.timeout(60_000);
-    if (runCommand('docker', ['info', '--format', '{{.ID}}']).status !== 0) {
+    if (!linuxDaemonAnswers()) {
       this.skip();
     }
     const name = `remote-oss-acceptance-format-${String(process.pid)}`;
@@ -752,7 +758,7 @@ describe('the run network (card tooling-47)', () => {
   it("tooling-76: on the daemon the sweep removes a plain container that another run left, from the container's own inspect line", function () {
     // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
     this.timeout(60_000);
-    if (runCommand('docker', ['info', '--format', '{{.ID}}']).status !== 0) {
+    if (!linuxDaemonAnswers()) {
       this.skip();
     }
     const folder = mkdtempSync(path.join(tmpdir(), 'acceptance-sweep-'));

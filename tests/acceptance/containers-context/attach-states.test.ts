@@ -1,5 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  attachedWindow,
   docker,
   listingOnly,
   openedPicker,
@@ -14,10 +15,14 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {
+  answerDialog,
   chooseQuickPickRow,
+  dialogOf,
+  pageAddresses,
   pressEscape,
   rememberPage,
   answerDialogAt,
+  waitForDialog,
   waitForDialogElsewhere,
 } from '../windows/renderer.ts';
 
@@ -43,7 +48,26 @@ async function closedSince(before: readonly string[]): Promise<void> {
 describe('Attached containers that changed after the pick (card containers-163, #2030)', function () {
   this.timeout(600_000);
 
-  before(() => rememberPage('local'));
+  /** An attached window whose container is gone, so that the editor's own reconnect dialog is open while the rows run. */
+  let stale = '';
+
+  before(async () => {
+    await rememberPage('local');
+    await started('c163-stale', 'stale');
+    await setUserSetting(DOCKER_PATH, listingOnly('c163-stale', 'stale'));
+    stale = await attachedWindow('c163-stale', windowNames());
+    await docker('rm', '-f', 'c163-stale');
+    await waitForDialog(stale, 240_000);
+    await setUserSetting(DOCKER_PATH, undefined);
+  });
+
+  after(async () => {
+    if ((await dialogOf(stale).catch(() => undefined)) !== undefined) {
+      await answerDialog(stale, 'Cancel').catch(() => undefined);
+    }
+    await closeWindow(stale).catch(() => undefined);
+    await removeGroup('stale');
+  });
 
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
@@ -54,6 +78,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await started('c163-stopped', 'stopped');
     await setUserSetting(DOCKER_PATH, listingOnly('c163-stopped', 'stopped'));
     const before = windowNames();
+    const earlierPages = await pageAddresses();
     try {
       await pickedAfter('/c163-stopped', () =>
         docker('stop', '-t', '0', 'c163-stopped'),
@@ -64,7 +89,11 @@ describe('Attached containers that changed after the pick (card containers-163, 
         '{{.Config.Image}}',
         'c163-stopped',
       );
-      const {dialog, address} = await waitForDialogElsewhere('local', 120_000);
+      const {dialog, address} = await waitForDialogElsewhere(
+        'local',
+        120_000,
+        earlierPages,
+      );
       await answerDialogAt(address, 'Start Container');
       await waitFor(
         'the window to attach after Start Container',
@@ -113,11 +142,16 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await started('c163-removed', 'removed');
     await setUserSetting(DOCKER_PATH, listingOnly('c163-removed', 'removed'));
     const before = windowNames();
+    const earlierPages = await pageAddresses();
     try {
       await pickedAfter('/c163-removed', () =>
         docker('rm', '-f', 'c163-removed'),
       );
-      const {dialog, address} = await waitForDialogElsewhere('local', 120_000);
+      const {dialog, address} = await waitForDialogElsewhere(
+        'local',
+        120_000,
+        earlierPages,
+      );
       await answerDialogAt(address, 'Close Remote');
       deepStrictEqual(
         [dialog.details, dialog.buttons],
@@ -129,6 +163,42 @@ describe('Attached containers that changed after the pick (card containers-163, 
     } finally {
       await closedSince(before);
       await removeGroup('removed');
+    }
+  });
+
+  it('F-0601 AC-63 (c4396-read-only): a container with a read-only root file system and no writable mount gives the attach error dialog in the new window, not the set-up error', async () => {
+    await started(
+      'c4396-read-only',
+      'read-only',
+      undefined,
+      [],
+      [],
+      ['--read-only'],
+    );
+    await setUserSetting(
+      DOCKER_PATH,
+      listingOnly('c4396-read-only', 'read-only'),
+    );
+    const before = windowNames();
+    const earlierPages = await pageAddresses();
+    try {
+      await pickedAfter('/c4396-read-only', () => Promise.resolve());
+      const {dialog, address} = await waitForDialogElsewhere(
+        'local',
+        240_000,
+        earlierPages,
+      );
+      await answerDialogAt(address, 'Close Remote');
+      deepStrictEqual(
+        [dialog.details, dialog.buttons],
+        [
+          'An error occurred attaching to the container.',
+          ['Close Remote', 'More Actions...', 'Retry'],
+        ],
+      );
+    } finally {
+      await closedSince(before);
+      await removeGroup('read-only');
     }
   });
 });

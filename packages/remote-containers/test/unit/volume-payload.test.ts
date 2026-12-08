@@ -1,10 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
+import {encodeAuthority} from 'lib-authority';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {
   type DevContainerVolume,
   UNIQUE_VOLUME,
   volumePayloadOf,
   volumeTargetOf,
+  windowExplores,
 } from '../../src/volumes/volume-payload.ts';
 
 /** The JSON text a payload holds. */
@@ -34,6 +36,35 @@ describe('the volume payload (card containers-151)', () => {
     );
   });
 
+  it('F-0102 AC-12: the file of the host a clone builds from is a member of the payload, after the clone request, and reads back; one that is empty or no text makes the payload unreadable', () => {
+    const file = '/roots/github.com/o/r/.devcontainer/devcontainer.json';
+    const carried: DevContainerVolume = {...CLONE, externalConfiguration: file};
+    const written = JSON.parse(textOf(volumePayloadOf(carried))) as object;
+    deepStrictEqual(
+      [
+        Object.keys(written),
+        volumeTargetOf(volumePayloadOf(carried)),
+        volumeTargetOf(hexOf({...written, externalConfiguration: ''})),
+        volumeTargetOf(hexOf({...written, externalConfiguration: 7})),
+        textOf(volumePayloadOf(CLONE)).includes('externalConfiguration'),
+      ],
+      [
+        [
+          'repositoryPath',
+          'volumeName',
+          'folder',
+          'cloneInfo',
+          'externalConfiguration',
+          'inspectVolume',
+        ],
+        carried,
+        undefined,
+        undefined,
+        false,
+      ],
+    );
+  });
+
   it('F-0205 BR-19: a pinned engine joins as settings, and the payload reads back to the same target', () => {
     const pinned: DevContainerVolume = {...CLONE, context: 'ctx1'};
     deepStrictEqual(
@@ -54,6 +85,71 @@ describe('the volume payload (card containers-151)', () => {
       cloneInfo: {urlToClone: 'https://github.com/o/r'},
     };
     deepStrictEqual(volumeTargetOf(volumePayloadOf(plain)), plain);
+  });
+
+  it('F-0703 BR-2: a pull request’s segment, as typed, is part of the clone request and reads back', () => {
+    const pull: DevContainerVolume = {
+      ...CLONE,
+      repositoryPath: 'github.com/o/r/pull/1abc',
+      cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: '1abc'},
+    };
+    deepStrictEqual(
+      [
+        textOf(volumePayloadOf(pull)).includes(
+          '"cloneInfo":{"urlToClone":"https://github.com/o/r","pullRequestId":"1abc"}',
+        ),
+        volumeTargetOf(volumePayloadOf(pull)),
+        volumeTargetOf(
+          hexOf({
+            ...pull,
+            cloneInfo: {
+              urlToClone: 'https://github.com/o/r',
+              pullRequestId: '',
+            },
+          }),
+        ),
+        volumeTargetOf(
+          hexOf({
+            ...pull,
+            cloneInfo: {urlToClone: 'https://github.com/o/r', pullRequestId: 1},
+          }),
+        ),
+      ],
+      [true, pull, undefined, undefined],
+    );
+  });
+
+  it('F-0703 BR-4: a pull request’s checkout reads back, and one that is wrong or has no segment beside it makes the payload unreadable', () => {
+    const checkout = {
+      number: 7,
+      baseOwner: 'o',
+      baseName: 'r',
+      head: {kind: 'same', branch: 'topic'},
+    } as const;
+    const pull: DevContainerVolume = {
+      ...CLONE,
+      repositoryPath: 'github.com/o/r/pull/7',
+      cloneInfo: {
+        urlToClone: 'https://github.com/o/r',
+        pullRequestId: '7',
+        pullRequest: checkout,
+      },
+    };
+    function withInfo(cloneInfo: object): DevContainerVolume | undefined {
+      return volumeTargetOf(hexOf({...pull, cloneInfo}));
+    }
+    deepStrictEqual(
+      [
+        volumeTargetOf(volumePayloadOf(pull)),
+        withInfo({urlToClone: 'https://github.com/o/r', pullRequest: checkout}),
+        withInfo({
+          urlToClone: 'https://github.com/o/r',
+          pullRequestId: '7',
+          pullRequest: {...checkout, head: {kind: 'same', branch: '-x'}},
+        }),
+      ],
+      [pull, undefined, undefined],
+    );
   });
 
   it('an explored volume carries no clone request', () => {
@@ -90,5 +186,39 @@ describe('the volume payload (card containers-151)', () => {
     deepStrictEqual(devContainerTargetOf(volumePayloadOf(CLONE)), {
       malformed: 'shape',
     });
+  });
+
+  it('F-0705 AC-28 (card #3988): only a dev-container authority whose payload is an explored volume explores', () => {
+    function authorityOf(
+      family: 'dev-container' | 'attached-container',
+      payload: string,
+    ): string {
+      return encodeAuthority({
+        family,
+        target: {payload},
+        rawHostString: payload,
+      });
+    }
+    deepStrictEqual(
+      [
+        windowExplores(
+          authorityOf(
+            'dev-container',
+            volumePayloadOf({...CLONE, inspectVolume: true}),
+          ),
+        ),
+        windowExplores(authorityOf('dev-container', volumePayloadOf(CLONE))),
+        windowExplores(
+          authorityOf(
+            'attached-container',
+            volumePayloadOf({...CLONE, inspectVolume: true}),
+          ),
+        ),
+        windowExplores(authorityOf('dev-container', '7b7d')),
+        windowExplores('not an authority'),
+        windowExplores(undefined),
+      ],
+      [true, false, false, false, false, false],
+    );
   });
 });
