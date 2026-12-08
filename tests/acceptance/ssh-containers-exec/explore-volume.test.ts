@@ -177,7 +177,14 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
         () => Promise.resolve(openWindowNames().includes(EXPLORED)),
         120_000,
       );
-      await connectedToContainer(EXPLORED, 600_000);
+      await connectedToContainer(EXPLORED, 600_000).catch(
+        async (caught: unknown) => {
+          throw new Error(
+            `${String(caught)}; the window reads ${JSON.stringify(await windowState(EXPLORED))}`,
+            {cause: caught},
+          );
+        },
+      );
       const state = await windowState(EXPLORED);
       deepStrictEqual(
         {
