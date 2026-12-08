@@ -225,7 +225,7 @@ import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
 import {clonePullRequestInUniqueVolume} from './volumes/clone-pull-request.ts';
-import {githubApiOf} from './volumes/pull-request-lookup.ts';
+import {githubApiOf, githubCloneBaseOf} from './volumes/pull-request-lookup.ts';
 import {passesLiveShape} from './volumes/pull-request-url.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
@@ -1678,6 +1678,7 @@ export async function activate(
             await clonePullRequestInUniqueVolume(
               {
                 trust: ports.trust,
+                cloneBase: githubCloneBaseOf(process.env),
                 engineReady: () => ports.engineReady(),
                 askUrl: askPullRequestUrl,
                 invalidUrl: async text => {

@@ -1,9 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
+import {createHash} from 'node:crypto';
 import {mkdirSync, realpathSync, rmSync, symlinkSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   editorFolderOf,
+  folderHashOf,
   harnessFolderOf,
 } from '../tests/acceptance/windows/editor-folder.ts';
 
@@ -12,7 +14,7 @@ describe('a folder as the editor names it in a container label (card #2511)', ()
     deepStrictEqual(
       [
         editorFolderOf('C:\\Users\\RUNNER~1\\Temp\\c202-continue'),
-        editorFolderOf('d:/work/run'),
+        editorFolderOf('D:/work/run'),
         editorFolderOf('/home/runner/work/run'),
         editorFolderOf('run\\folder'),
       ],
@@ -21,6 +23,28 @@ describe('a folder as the editor names it in a container label (card #2511)', ()
         'd:/work/run',
         '/home/runner/work/run',
         'run\\folder',
+      ],
+    );
+  });
+});
+
+describe('the hash in the tag of the image the CLI builds (#4576)', () => {
+  /** The sha256 of `text`. */
+  function sha256Of(text: string): string {
+    return createHash('sha256').update(text).digest('hex');
+  }
+
+  it('#4576: a drive path hashes as its lower-case form, with either slash, and any other path as itself', () => {
+    deepStrictEqual(
+      [
+        folderHashOf('C:\\Users\\RUNNER~1\\Temp\\gate-both'),
+        folderHashOf('D:/work/run'),
+        folderHashOf('/home/runner/work/run'),
+      ],
+      [
+        sha256Of('c:\\Users\\RUNNER~1\\Temp\\gate-both'),
+        sha256Of('d:/work/run'),
+        sha256Of('/home/runner/work/run'),
       ],
     );
   });

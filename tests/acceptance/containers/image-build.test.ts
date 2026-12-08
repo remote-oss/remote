@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -16,6 +15,7 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {folderHashOf} from '../windows/editor-folder.ts';
 import {
   acceptQuickPick,
   dialogOf,
@@ -32,7 +32,6 @@ import {
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
 import {userIdSyncs} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
@@ -74,7 +73,7 @@ function nameOf(folder: string): string {
 
 /** The tag the CLI gives the image it builds for `folder`, without `-uid`: its hash is of the folder as the editor names it (on Windows with a lower-case drive letter). */
 function tagOf(folder: string): string {
-  return `vsc-${nameOf(folder)}-${createHash('sha256').update(editorFolderOf(folder)).digest('hex')}`;
+  return `vsc-${nameOf(folder)}-${folderHashOf(folder)}`;
 }
 
 /** Removes the containers of `folder` and the images the CLI made for it, and `extra` ones. */
@@ -1007,9 +1006,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
             ),
           ),
           fullHash: lines.some(line =>
-            line.includes(
-              `-${createHash('sha256').update(folder).digest('hex')}`,
-            ),
+            line.includes(`-${folderHashOf(folder)}`),
           ),
           containers: await devContainersOf(folder),
           images: await repositoriesStarting(`vsc-${nameOf(folder)}-`),
