@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdirSync, readdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -36,7 +36,13 @@ import {
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
-import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
+import {
+  folderProgram,
+  NOT_RECORDED,
+  RECORDS_CALLS,
+  recordedCalls,
+} from '../windows/folder-wrapper.ts';
+import {dockerExeStandIn} from '../windows/docker-exe-stand-in.ts';
 import {
   activations,
   openFolderWindow,
@@ -45,6 +51,53 @@ import {
 } from '../windows/folder-windows.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** A program for `dev.containers.dockerPath` that answers late, and what a row does to start the delay. */
+interface SlowDocker {
+  program: string;
+  /** Starts the delay once the engine checks have gone through, as the script does by passing them on at once. */
+  slowOnceChecked(): Promise<void>;
+  remove(): void;
+}
+
+/**
+ * A docker that passes the version queries of the engine checks on at once and every other call on after `seconds`.
+ * On Linux and macOS it is a shell script; on Windows, which starts no script without a shell, the docker.exe stand-in
+ * of the run, which delays every call, so the delay is steered on only when the checks' last query, the plain
+ * `version`, has come.
+ */
+function slowDocker(name: string, seconds: number): SlowDocker {
+  const location = path.join(variable('HARNESS_RUN_FOLDER'), name);
+  if (process.platform === 'win32') {
+    const standIn = dockerExeStandIn(location);
+    return {
+      program: standIn.program,
+      slowOnceChecked: async () => {
+        await waitFor(
+          `the engine checks of ${name}`,
+          () => standIn.calls().some(call => call.text === 'version'),
+          60_000,
+        );
+        standIn.steer({delay: String(seconds)});
+      },
+      remove: () => {
+        standIn.remove();
+      },
+    };
+  }
+  writeFileSync(
+    location,
+    `#!/bin/sh\ncase "$1" in --version|version) exec docker "$@";; esac\nsleep ${String(seconds)}\nexec docker "$@"\n`,
+    {mode: 0o755},
+  );
+  return {
+    program: location,
+    slowOnceChecked: () => Promise.resolve(),
+    remove: () => {
+      rmSync(location, {force: true});
+    },
+  };
+}
 
 /** What `/tmp/created` holds in container `containerId`, written by the configuration's postCreateCommand. */
 async function markerOf(containerId: string): Promise<string> {
@@ -322,20 +375,14 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
   });
 
   it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async () => {
-    const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker');
-    writeFileSync(
-      wrapper,
-      '#!/bin/sh\ncase "$1" in --version|version) exec docker "$@";; esac\nsleep 1\nexec docker "$@"\n',
-      {
-        mode: 0o755,
-      },
-    );
+    const slow = slowDocker('slow-docker', 1);
     const folder = devContainerFolder('gate-slow', {name: 'Gate Slow'});
-    await setUserSetting('dev.containers.dockerPath', wrapper);
+    await setUserSetting('dev.containers.dockerPath', slow.program);
     try {
       const name = await openFolderWindow(folder);
       await Promise.all([
         reopenInContainer(name),
+        slow.slowOnceChecked(),
         waitFor(
           `the toast ${PRE_RELOAD_TOAST} before the reload`,
           async () => {
@@ -358,26 +405,21 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
+      slow.remove();
     }
   });
 
   it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
-    const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker-8');
-    writeFileSync(
-      wrapper,
-      '#!/bin/sh\ncase "$1" in --version|version) exec docker "$@";; esac\nsleep 8\nexec docker "$@"\n',
-      {
-        mode: 0o755,
-      },
-    );
+    const slow = slowDocker('slow-docker-8', 8);
     const folder = devContainerFolder('c114-cancel', {name: 'Cancel Reading'});
-    await setUserSetting('dev.containers.dockerPath', wrapper);
+    await setUserSetting('dev.containers.dockerPath', slow.program);
     try {
       const name = await openFolderWindow(folder);
       await new Promise(resolve => setTimeout(resolve, 3000));
       await inWindow(name, 'notifications.clearAll');
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
+      await slow.slowOnceChecked();
       await waitFor(
         `the toast ${PRE_RELOAD_TOAST}`,
         async () => (await notifications(name)).includes(PRE_RELOAD_TOAST),
@@ -408,6 +450,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
+      slow.remove();
     }
   });
 
@@ -499,22 +542,28 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
   });
 
   it('F-0201 AC-37 (t37-part): a relative dockerPath, with ./ or without, is the folder’s own file: the wrapper runs the checks and the setup and the window connects with no dialog; in an empty window the same value is not found, with the dialog and the Docker welcome', async () => {
-    const connectedWith: Array<[string, boolean, boolean, string | undefined]> =
-      [];
+    const connectedWith: Array<
+      [string, boolean | string, boolean | string, string | undefined]
+    > = [];
+    // The folder's program as folderProgram names it, relative to the folder.
+    const relativeProgram =
+      process.platform === 'win32' ? 'tools\\dk.exe' : 'tools/dk';
     try {
-      for (const value of ['tools/dk', './tools/dk']) {
+      for (const spelled of ['', './']) {
         const calls = path.join(
           variable('HARNESS_RUN_FOLDER'),
-          `t37-calls-${value.replace(/\W/g, '')}`,
+          `t37-calls-${String(spelled.length)}`,
         );
         const folder = devContainerFolder(
-          `gate-wrapper-${String(value.length)}`,
+          `gate-wrapper-${String(spelled.length)}`,
           {
             name: 'Wrapper',
           },
         );
-        folderWrapper(folder, calls);
-        await setUserSetting('dev.containers.dockerPath', value);
+        await setUserSetting(
+          'dev.containers.dockerPath',
+          `${spelled}${folderProgram(folder, calls)}`,
+        );
         try {
           const name = await openFolderWindow(folder);
           await reopenInContainer(name);
@@ -523,10 +572,14 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
             (await windowState(name)).remoteName ?? '',
             // Both checks went through the wrapper: the client and structured version queries of the first, the plain version
             // query of the second.
-            ['--version', 'version --format {{json .}}', 'version'].every(
-              call => recorded.includes(call),
-            ),
-            recorded.some(call => call.startsWith('run ')),
+            RECORDS_CALLS
+              ? ['--version', 'version --format {{json .}}', 'version'].every(
+                  call => recorded.includes(call),
+                )
+              : NOT_RECORDED,
+            RECORDS_CALLS
+              ? recorded.some(call => call.startsWith('run '))
+              : NOT_RECORDED,
             (await dialogOf(name))?.message,
           ]);
           await closeWindow(name);
@@ -534,7 +587,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
           await removeContainers(folder);
         }
       }
-      await setUserSetting('dev.containers.dockerPath', 'tools/dk');
+      await setUserSetting('dev.containers.dockerPath', relativeProgram);
       await startInWindow('local', 'remote-containers.openFolder');
       const shown = await waitForDialog('local');
       await answerDialog('local', 'Cancel');
@@ -548,12 +601,22 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         },
         {
           connectedWith: [
-            ['dev-container', true, true, undefined],
-            ['dev-container', true, true, undefined],
+            [
+              'dev-container',
+              RECORDS_CALLS ? true : NOT_RECORDED,
+              RECORDS_CALLS ? true : NOT_RECORDED,
+              undefined,
+            ],
+            [
+              'dev-container',
+              RECORDS_CALLS ? true : NOT_RECORDED,
+              RECORDS_CALLS ? true : NOT_RECORDED,
+              undefined,
+            ],
           ],
           dialog: [
             'Docker version 17.12.0 or later required.',
-            "Command not found: 'tools/dk'. Check the license for details.",
+            `Command not found: '${relativeProgram}'. Check the license for details.`,
           ],
           welcome:
             'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',

@@ -19,21 +19,17 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
-import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
+import {
+  folderProgram,
+  NOT_RECORDED,
+  RECORDS_CALLS,
+  recordedCalls,
+} from '../windows/folder-wrapper.ts';
 import {
   dockerFolder,
   dockerFolderInWindow,
   putDockerBack,
 } from '../windows/docker-on-path.ts';
-
-/**
- * Whether the run's host can record the calls of the folder's program: Windows starts no script without a shell, so
- * its program is a copy of docker.exe, which records nothing (reading-2828-dockerpath-windows).
- */
-const RECORDS_CALLS = process.platform !== 'win32';
-
-/** What a row compares in place of the recorded calls on Windows: they are proved on Linux and macOS. */
-const NOT_RECORDED = 'recorded on Linux and macOS only';
 
 /** What a window on a folder whose `dockerPath` is `setting` (the folder's wrapper, relative or absolute) shows. */
 async function connectedWith(
