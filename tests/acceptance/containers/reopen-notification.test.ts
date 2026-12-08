@@ -85,7 +85,7 @@ async function commandsWhileSlow(name: string): Promise<{
 }> {
   await paletteRun(name, 'Dev Containers: Attach to Running Container...');
   const warning = [...(await waitForDialog(name, 5000)).buttons].sort();
-  await answerDialog(name, 'Got It');
+  await answerDialog(name, 'Cancel');
   await paletteRun(name, 'Dev Containers: Settings');
   await waitFor(
     'the Settings editor',
@@ -259,7 +259,7 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
     }
   });
 
-  it('F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error', async () => {
+  it('F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error; with the slow CLI, the attach warning and the Settings editor each come within 5 s', async () => {
     const times: number[] = [];
     const errors: unknown[] = [];
     let commands: unknown;

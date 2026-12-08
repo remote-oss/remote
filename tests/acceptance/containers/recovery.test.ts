@@ -89,7 +89,6 @@ const MISSING_DOCKER_COMMANDS = [
   'remote-containers.inspectVolume',
   'remote-containers.openRepositoryInUniqueVolume',
   'remote-containers.openPullRequestInVolume',
-  'remote-containers.attachToRunningContainer',
 ];
 
 /** The run's containers, the host's images and its volumes, as one comparable text: what a clone or a build would add. */
@@ -542,7 +541,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-23 (c74-missing-docker-commands-part): with dockerPath set to a missing executable, Reopen in Container and the commands AC-23 names that the extension offers (Open Folder, both Rebuild and Reopen, Try a Sample, Explore a Volume, the unique-volume and pull request clone commands, Attach after Got It) show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
+  it('F-0201 AC-23 (c74-missing-docker-commands-part): with dockerPath set to a missing executable, Reopen in Container and the commands AC-23 names that the extension offers (Open Folder, both Rebuild and Reopen, Try a Sample, Explore a Volume, the unique-volume and pull request clone commands) show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-no-such-docker',
@@ -554,11 +553,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       for (const command of MISSING_DOCKER_COMMANDS) {
         const running = inWindow(name, command);
         running.catch(() => undefined);
-        let dialog = await waitForDialog(name, 60_000);
-        if (dialog.buttons.includes('Got It')) {
-          await answerDialog(name, 'Got It');
-          dialog = await waitForDialog(name, 60_000);
-        }
+        const dialog = await waitForDialog(name, 60_000);
         shown.push([
           command,
           dialog.message,

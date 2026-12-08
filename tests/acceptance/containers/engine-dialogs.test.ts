@@ -741,7 +741,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-slow-pull): a working docker whose image pull takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+  it('F-0201 AC-20 (e20-slow-pull-part): a working docker whose image pull takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
     needsScripts(this);
     const image = 'e20-pull-image:latest';
     const {name, folder} = await windowOf('e20-slow-pull', {image});
@@ -793,16 +793,34 @@ const LINKS = {
   compose: 'https://docs.docker.com/compose/install/',
 };
 
+/** What window `name` shows after a dialog was answered: a dialog still up, the remote it is on, and whether `folder` holds what `before` says. */
+async function standing(
+  name: string,
+  folder: string,
+  before: unknown,
+): Promise<{dialog: unknown; remoteName: unknown; untouched: boolean}> {
+  return {
+    dialog: await dialogOf(name),
+    remoteName: (await windowState(name)).remoteName,
+    untouched:
+      JSON.stringify(await dockerHolds(folder)) === JSON.stringify(before),
+  };
+}
+
 /**
  * Triggers Reopen in Container in window `name`, answers the dialog it shows with `button`, and answers core's question
  * about opening another site with Open when the button opens a page; gives the addresses the recording browser was
- * given since.
+ * given since, and puts the dialog it read in `read`.
  */
-async function pressed(name: string, button: string): Promise<string[]> {
+async function pressed(
+  name: string,
+  button: string,
+  read: DialogFacts[] = [],
+): Promise<string[]> {
   const before = openedUrls().length;
   const running = inWindow(name, 'remote-containers.reopenInContainer');
   running.catch(() => undefined);
-  await dialogFacts(name);
+  read.push(await dialogFacts(name));
   await answerDialog(name, button);
   if (button !== 'Cancel') {
     await waitForDialog(name, 30_000);
@@ -973,7 +991,7 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
     }
   });
 
-  it('F-0201 AC-6 (c143-dialogs-documentation): Documentation in the no-Compose dialog opens the vendor’s own Compose page, never a Microsoft short link, and leaves the window local with nothing created', async function () {
+  it('F-0201 AC-6 (c143-dialogs-documentation): the no-Compose dialog is the modal S134 with S079 naming /nowhere/dc, buttons Cancel and Documentation with Documentation primary; Documentation opens the vendor’s own Compose page, never a Microsoft short link, and Cancel closes the dialog; the window stays local and nothing is created', async function () {
     needsScripts(this);
     installBrowser();
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
@@ -985,21 +1003,36 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
     const name = await openFolderWindow(folder);
     try {
       const before = await dockerHolds(folder);
-      const pages = await pressed(name, 'Documentation');
+      const read: DialogFacts[] = [];
+      const pages = await pressed(name, 'Documentation', read);
+      const afterDocumentation = await standing(name, folder, before);
+      read.push(await triggered(name, 'Cancel'));
+      const afterCancel = await standing(name, folder, before);
+      const expected: DialogFacts = {
+        message: 'Docker Compose required',
+        details: "Command not found: '/nowhere/dc'.",
+        buttons: coreButtons(['Cancel', 'Documentation']),
+        primary: 'Documentation',
+        kind: 'error',
+      };
       deepStrictEqual(
         {
+          read,
           pages,
           microsoft: pages.some(url => /go\.microsoft|aka\.ms/i.test(url)),
-          remoteName: (await windowState(name)).remoteName,
-          untouched:
-            JSON.stringify(await dockerHolds(folder)) ===
-            JSON.stringify(before),
+          afterDocumentation,
+          afterCancel,
         },
         {
+          read: [expected, expected],
           pages: [LINKS.compose],
           microsoft: false,
-          remoteName: null,
-          untouched: true,
+          afterDocumentation: {
+            dialog: undefined,
+            remoteName: null,
+            untouched: true,
+          },
+          afterCancel: {dialog: undefined, remoteName: null, untouched: true},
         },
       );
     } finally {
