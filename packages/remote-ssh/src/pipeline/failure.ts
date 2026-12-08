@@ -471,7 +471,7 @@ export const EXEC_SERVER_SETTING_OFF: FailureDetail = {
 export const EXEC_SERVER_NO_CLI: FailureDetail = {
   kind: 'execServerUnavailable',
   reason: {
-    text: 'The exec server is not available for this host: there is no command-line program for its platform.',
+    text: 'The exec server is not available for this host: the host was not asked.',
   },
 };
 
