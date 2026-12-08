@@ -13,6 +13,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   dialogOf,
@@ -358,7 +359,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
             message: '',
             details:
               "The extension 'Dev Containers' wants to sign in using GitHub.",
-            buttons: ['Cancel', 'Allow'],
+            buttons: coreButtons(['Cancel', 'Allow']),
           },
           volumes: [],
           bootstraps: 0,

@@ -344,6 +344,10 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         state.shown.push(`error ${message} ${detail}`);
         return Promise.resolve(undefined);
       },
+      showModal: (icon, message, detail) => {
+        state.shown.push(`${icon} ${message} ${detail}`);
+        return Promise.resolve(undefined);
+      },
       openExternal: () => Promise.resolve(undefined),
       revealLog: () => undefined,
     },

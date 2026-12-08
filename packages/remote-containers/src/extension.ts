@@ -449,6 +449,7 @@ import {
   type TerminalPort,
 } from './surfaces/lifecycle-terminal.ts';
 import {recoveryPortsOf} from './surfaces/recovery-editor.ts';
+import {reshownPickOf} from './surfaces/reshown-pick.ts';
 import {ensureTrusted} from './trust/trust-gate.ts';
 import {openOwnSettings} from './settings/settings-command.ts';
 
@@ -1536,6 +1537,14 @@ export async function activate(
                 ...items,
               ),
             ),
+          showModal: async (icon, message, detail, buttons) =>
+            (
+              await (
+                icon === 'info'
+                  ? vscode.window.showInformationMessage
+                  : vscode.window.showErrorMessage
+              )(...modalArguments(message, detail), ...buttons)
+            )?.title,
           openExternal: address =>
             Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
           revealLog: () => {
@@ -1553,7 +1562,7 @@ export async function activate(
         logger,
         searchPath: () => process.env.PATH ?? '',
         remote: {
-          hasRemote: () => vscode.env.remoteName !== undefined,
+          remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>
             (
               await vscode.window.showErrorMessage(
@@ -1565,10 +1574,7 @@ export async function activate(
             vscode.commands.executeCommand('workbench.action.remote.close'),
           openRecent: () =>
             vscode.commands.executeCommand('workbench.action.openRecent'),
-          pick: (placeholder, labels) =>
-            Promise.resolve(
-              vscode.window.showQuickPick(labels, {placeHolder: placeholder}),
-            ),
+          pick: reshownPickOf(vscode.window),
         },
       };
       const desktop = desktopPortsOf(process.platform);
@@ -2335,6 +2341,7 @@ export async function activate(
                 {
                   ...over.preflight,
                   dialogs: {
+                    ...over.preflight.dialogs,
                     ...dialogs,
                     openExternal: address =>
                       Promise.resolve(
@@ -4690,8 +4697,6 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
-      platform: process.platform,
-      environment: process.env,
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),

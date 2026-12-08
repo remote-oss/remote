@@ -32,6 +32,15 @@
 - **A window attached to a running container names the container in its title as soon as it connects.** It often
   showed `[vscode-remote]` instead, and kept it. The same goes for windows attached to a
   Kubernetes pod's container.
+- **A Docker program that isn't there gets the dialog for where the window is.** In a local window on Windows, every
+  command that checks Docker, both Clean Up commands included, shows "Dev Containers require Docker to run." with
+  Install and Cancel. In a window on an SSH host it shows "Docker version 17.12.0 or later required on remote host."
+  with OK alone, naming the program unless it is `docker`. On Linux and macOS a local window keeps its dialog.
+
+### Known issues
+
+- **In a Windows or WSL window without Docker, the dialog's Install opens Docker's install instructions;** installing
+  Docker in WSL from the dialog comes later.
 
 ## 0.1.2
 
