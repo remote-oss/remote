@@ -150,6 +150,7 @@
       "relay-host.test.ts": 0.2
     },
     "containers-context": {
+      "attach-apply.test.ts": 16,
       "attach-connect.test.ts": 0.9,
       "attach-files.test.ts": 5.4,
       "attach-ports.test.ts": 3.2,
