@@ -21,10 +21,12 @@
 
 import childProcess from 'node:child_process';
 import module from 'node:module';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NODE_GROUP_SYSTEM} from 'lib-host';
 import {parentEnded, processRuns} from '../cli/parent-watch.ts';
 import {readHangupAsSuccess} from '../cli/pty-hangup.ts';
+import {movedCwdLine, movedSpawn} from '../cli/spawn-cwd.ts';
 
 /** The marker line's name (ADR-0010 rule 1: a new family starts with `remote-oss-`). */
 const MARKER = 'remote-oss-cli-preload';
@@ -60,6 +62,38 @@ if (noEngine !== undefined && noEngine !== '') {
           ...rest,
         )) as typeof childProcess.spawn;
   childProcess.spawn = patched;
+}
+
+{
+  const spawn = childProcess.spawn.bind(childProcess);
+  let announced = false;
+  // On Windows, a spawn whose working directory Win32 can't represent runs from the temporary folder, and the first one says so; elsewhere the spawn is passed on without reading the current directory, which a removed folder makes throw.
+  const moving = ((command: string, ...rest: unknown[]) => {
+    if (process.platform !== 'win32') {
+      return (spawn as (...all: unknown[]) => unknown)(command, ...rest);
+    }
+    const [programArguments, options] = Array.isArray(rest[0])
+      ? [rest[0] as string[], rest[1]]
+      : [[], rest[0]];
+    const spawned = {
+      command,
+      programArguments,
+      cwd: (options as {cwd?: string} | undefined)?.cwd ?? process.cwd(),
+    };
+    const moved = movedSpawn(spawned, process.platform, tmpdir());
+    if (moved === spawned) {
+      return (spawn as (...all: unknown[]) => unknown)(command, ...rest);
+    }
+    if (!announced) {
+      announced = true;
+      process.stderr.write(`${movedCwdLine(spawned.cwd, String(moved.cwd))}\n`);
+    }
+    return spawn(command, moved.programArguments, {
+      ...(options as object),
+      cwd: moved.cwd,
+    });
+  }) as typeof childProcess.spawn;
+  childProcess.spawn = moving;
 }
 
 /** The marker: whether `node-pty` loads in this process, and which copy did. */
