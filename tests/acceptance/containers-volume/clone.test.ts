@@ -13,7 +13,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openMemoryWindow, setUserSetting} from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
 import {startUidUpdateRepository} from '../windows/broken-repository.ts';
 import {
   ALPINE_OPTION,
@@ -539,7 +539,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
     const expected = {
       devContainers: 1,
-      configFile: `file://${file}`,
+      configFile: configFileUriOf(file),
       workspace: 'volume',
       remoteName: 'dev-container',
     };

@@ -8,6 +8,7 @@ import {
   engineMountSourceOf,
   sharedBindOf,
   engineSuffix,
+  configFileUriOf,
   folderUriOf,
   ioPerformanceRows,
   isPreReloadNotice,
@@ -57,6 +58,24 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
         ['Reload Window', 'Cancel'],
         ['Retry', 'Edit devcontainer.json Locally', 'More Actions...'],
         [],
+      ],
+    );
+  });
+
+  it('#4945: a configuration file URI has a lower-case drive letter with its colon written %3A and forward slashes on Windows, and the path as it is elsewhere', () => {
+    deepStrictEqual(
+      [
+        configFileUriOf(
+          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\.devcontainer\\devcontainer.json',
+          'win32',
+        ),
+        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'linux'),
+        configFileUriOf('/tmp/run/.devcontainer/devcontainer.json', 'darwin'),
+      ],
+      [
+        'file:///c%3A/Users/RUNNER~1/AppData/Local/Temp/run/.devcontainer/devcontainer.json',
+        'file:///tmp/run/.devcontainer/devcontainer.json',
+        'file:///tmp/run/.devcontainer/devcontainer.json',
       ],
     );
   });

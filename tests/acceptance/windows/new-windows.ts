@@ -19,3 +19,20 @@ export function newlyOpenWindows(
     name => !before.includes(name) || !openAtStart.includes(name),
   );
 }
+
+/**
+ * The `activated` and `deactivated` events of the window named `name` among its `events`, as one line each in the order
+ * they came: the name, the event and its time of day in UTC to the millisecond. A name whose activations do not outnumber
+ * its deactivations is not open; the times say which incarnation of a name came when.
+ */
+export function activationLines(
+  name: string,
+  events: ReadonlyArray<{event: string; time: number}>,
+): string[] {
+  return events
+    .filter(each => each.event === 'activated' || each.event === 'deactivated')
+    .map(
+      each =>
+        `${name} ${each.event} ${new Date(each.time).toISOString().slice(11, 23)}`,
+    );
+}
