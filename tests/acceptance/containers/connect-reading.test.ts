@@ -7,6 +7,7 @@ import {
   connectedToContainer,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   reloadingAction,
@@ -116,6 +117,24 @@ const DISCOVERY = 'Folder contains a Dev Container configuration file.';
 /** The pause between two readings of the rows that time the progress. */
 const FAST_SAMPLE_MILLISECONDS = 25;
 
+/** The time of a stamped log line, `<ISO time> [level] <message>`, in milliseconds. */
+function stampOf(line: string): number {
+  return Date.parse(line.slice(0, line.indexOf(' ')));
+}
+
+/**
+ * How long the connect took from the line "Resolving Remote" to the line "containerReady", which both paths write once
+ * the container is usable: the difference between them is the start the stopped path does, and only that, since the
+ * steps after it (the server, the lifecycle commands) are the same for both and drown it. Infinity when a line is missing.
+ */
+function readyMilliseconds(stamped: readonly string[]): number {
+  const begun = stamped.find(line => line.endsWith('] Resolving Remote'));
+  const ready = stamped.find(line => line.endsWith('] containerReady'));
+  return begun === undefined || ready === undefined
+    ? Infinity
+    : stampOf(ready) - stampOf(begun);
+}
+
 /** One reading of window `name` with the time it was taken. */
 async function timedSurface(
   name: string,
@@ -184,6 +203,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       const samples = await sampler.stop();
       const onScreen = shownMilliseconds(samples);
       const lines = containersLogSince(mark);
+      const readyRunning = readyMilliseconds(containersLogStampedSince(mark));
       const connectMilliseconds = Number(
         lines
           .map(line => /^Resolving Remote: (\d+) ms$/.exec(line)?.[1])
@@ -201,6 +221,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await reopenInContainer(stopped);
       const stoppedOnScreen = shownMilliseconds(await stoppedSampler.stop());
       const stoppedLines = containersLogSince(stoppedMark);
+      const readyStopped = readyMilliseconds(
+        containersLogStampedSince(stoppedMark),
+      );
       const stoppedMilliseconds = Number(
         stoppedLines
           .map(line => /^Resolving Remote: (\d+) ms$/.exec(line)?.[1])
@@ -208,7 +231,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       );
       await closeWindow(stopped);
       console.log(
-        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, S087 on screen ${String(onScreen)} ms running and ${String(stoppedOnScreen)} ms stopped`,
+        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, ready after ${String(readyRunning)} ms running and ${String(readyStopped)} ms stopped, S087 on screen ${String(onScreen)} ms running and ${String(stoppedOnScreen)} ms stopped`,
       );
       deepStrictEqual(
         {
@@ -221,7 +244,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           startedFromStopped: stoppedLines.includes('Starting container'),
           state: secondState,
           brief: onScreen <= stoppedOnScreen,
-          fastest: connectMilliseconds < stoppedMilliseconds,
+          fastest: readyRunning < readyStopped,
         },
         {
           already: true,
