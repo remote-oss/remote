@@ -4,6 +4,7 @@ import {
   attachedToIn,
   attachStorage,
   closedWindowsBut,
+  connectedWindow,
   docker,
   forwardedWhen,
   inContainer,
@@ -20,6 +21,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  containersLog,
   openWindowNames,
   variable,
   waitFor,
@@ -33,8 +35,10 @@ import {
   pageText,
   pressEscape,
   rememberPage,
+  rememberPageAt,
   waitForDialogElsewhere,
 } from '../windows/renderer.ts';
+import {newlyOpenWindows} from '../windows/new-windows.ts';
 import {freePort} from '../containers-ports/ports-support.ts';
 
 const GROUP = 'merge';
@@ -323,6 +327,8 @@ describe('The merge of an attach file with the image label and the user (card #3
     );
     const earlierPages = await pageAddresses();
     const before = windowNames();
+    const openAtStart = openWindowNames();
+    const mark = containersLog().length;
     await openedPickerListing(`/${FIRST}`);
     await docker('stop', '-t', '0', FIRST);
     await chooseQuickPickRow('local', `/${FIRST}`);
@@ -332,19 +338,44 @@ describe('The merge of an attach file with the image label and the user (card #3
       earlierPages,
     );
     await answerDialogAt(address, 'Start Container');
+    // The dialog comes in a window of its own, which reloads into the connection: its agent deactivates and the window
+    // that attaches is a second new name. Its name is the open new one that carries the attached container's remote name,
+    // once the dialog's window has been followed by it.
     let restarted = '';
     await waitFor(
       'the window to attach after Start Container',
       async () => {
-        restarted = windowNames().find(name => !before.includes(name)) ?? '';
-        return (
-          restarted !== '' &&
-          (await windowState(restarted)).remoteName === 'attached-container'
-        );
+        if (windowNames().filter(name => !before.includes(name)).length < 2) {
+          return false;
+        }
+        for (const name of newlyOpenWindows(
+          openWindowNames(),
+          before,
+          openAtStart,
+        )) {
+          if (
+            (await windowState(name).catch(() => undefined))?.remoteName ===
+            'attached-container'
+          ) {
+            restarted = name;
+            return true;
+          }
+        }
+        return false;
       },
       240_000,
     );
-    await rememberPage(restarted);
+    await connectedWindow(restarted, mark);
+    // The window's page is the one that was not listed before the attach and is not the dialog's.
+    const fresh = (await pageAddresses()).filter(
+      page => !earlierPages.includes(page) && page !== address,
+    );
+    const [freshPage] = fresh;
+    if (fresh.length === 1 && freshPage !== undefined) {
+      await rememberPageAt(restarted, freshPage);
+    } else {
+      await rememberPage(restarted);
+    }
     await settled(restarted);
     await new Promise(resolve => setTimeout(resolve, 5000));
     const afterStart = await markersOf(FIRST);
