@@ -60,6 +60,29 @@ export function readingOf(page: PageDialog | null): DialogReading | undefined {
       };
 }
 
+/**
+ * The four buttons of the failure dialog of a clone or a volume's bootstrap in the order `platform` draws them: Windows
+ * puts "Retry", the primary button, first and the cancel button third (observed on the Windows job), so `coreButtons`,
+ * which keeps the other buttons in order, does not give it.
+ */
+export function cloneFailureButtons(
+  platform: string = process.platform,
+): string[] {
+  return platform === 'win32'
+    ? [
+        'Retry',
+        'Edit devcontainer.json in Recovery Container',
+        'Close Remote',
+        'More Actions...',
+      ]
+    : [
+        'Close Remote',
+        'Edit devcontainer.json in Recovery Container',
+        'More Actions...',
+        'Retry',
+      ];
+}
+
 /** The buttons of F-0410's generic dialog in the order `platform` draws them: "Retry", the primary one, first on Windows. */
 export function recoveryButtons(platform: string = process.platform): string[] {
   return coreButtons(

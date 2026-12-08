@@ -3,6 +3,7 @@ import {runInNewContext} from 'node:vm';
 import {
   DIALOG_READING_EXPRESSION,
   readingOf,
+  cloneFailureButtons,
   recoveryButtons,
   recoveryDialog,
   type PageDialog,
@@ -179,6 +180,26 @@ describe('the dialog the window shows, read at one instant (card #3600)', () => 
         recoveryDialog('Because.', 'linux').buttons,
         recoveryDialog('Because.', 'win32').buttons,
         ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+      ],
+    );
+  });
+
+  it('#4949: the failure dialog of a clone has its four buttons with Retry last elsewhere and first on Windows, whose cancel button is third', () => {
+    deepStrictEqual(
+      [cloneFailureButtons('linux'), cloneFailureButtons('win32')],
+      [
+        [
+          'Close Remote',
+          'Edit devcontainer.json in Recovery Container',
+          'More Actions...',
+          'Retry',
+        ],
+        [
+          'Retry',
+          'Edit devcontainer.json in Recovery Container',
+          'Close Remote',
+          'More Actions...',
+        ],
       ],
     );
   });
