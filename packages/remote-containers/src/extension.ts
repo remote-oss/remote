@@ -1561,9 +1561,14 @@ export async function activate(
             vscode.commands.executeCommand('workbench.action.remote.close'),
           openRecent: () =>
             vscode.commands.executeCommand('workbench.action.openRecent'),
+          // The pick is re-shown after the documentation open, so it stays open
+          // across the focus the open takes.
           pick: (placeholder, labels) =>
             Promise.resolve(
-              vscode.window.showQuickPick(labels, {placeHolder: placeholder}),
+              vscode.window.showQuickPick(labels, {
+                placeHolder: placeholder,
+                ignoreFocusOut: true,
+              }),
             ),
         },
       };

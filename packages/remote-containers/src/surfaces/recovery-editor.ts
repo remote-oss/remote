@@ -17,7 +17,7 @@ export interface RecoveryEditor<Address> {
     ): PromiseLike<ErrorButton | undefined>;
     showQuickPick(
       items: readonly string[],
-      options: {placeHolder: string},
+      options: {placeHolder: string; ignoreFocusOut?: boolean},
     ): PromiseLike<string | undefined>;
   };
   commands: {
@@ -57,8 +57,13 @@ export function recoveryPortsOf<Address>(
           ...buttons,
         )
       )?.title,
+    // The More Actions pick is re-shown after the external open, so it stays open
+    // across the focus the open takes.
     pick: (placeholder, labels) =>
-      editor.window.showQuickPick(labels, {placeHolder: placeholder}),
+      editor.window.showQuickPick(labels, {
+        placeHolder: placeholder,
+        ignoreFocusOut: true,
+      }),
     openLocally: folder =>
       editor.commands.executeCommand(
         'vscode.openFolder',
