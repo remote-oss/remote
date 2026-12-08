@@ -42,6 +42,7 @@
     "client-windows": 0.2,
     "client-windows-suppressed": 0.2,
     "config-files": {"config-files.test.ts": 2.4},
+    "connect-pickers": {"connect-pick.test.ts": 0.5},
     "containers-a": {
       "attach-command.test.ts": 1.7,
       "attach-container-apple.test.ts": 0.2,
@@ -170,7 +171,7 @@
     "containers-env-host": {"engine-env.test.ts": 1.6},
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
-      "clone-credential.test.ts": 1.0,
+      "clone-credential.test.ts": 6.6,
       "git-copy.test.ts": 4.3
     },
     "containers-explorer": {
@@ -509,6 +510,7 @@
       "sharing-prompts.test.ts": 3,
       "command-out-of-context.test.ts": 4.1,
       "command-catalogue.test.ts": 2.6,
+      "connect-new-window.test.ts": 1.5,
       "connect-progress.test.ts": 1,
       "activation.test.ts": 0.9,
       "agent-forwarding-live.test.ts": 1.4,
@@ -598,7 +600,8 @@
       "login.test.ts": 3.4,
       "preconnect-skip.test.ts": 1,
       "progress-details.test.ts": 1.5,
-      "progress-prompts.test.ts": 0.3
+      "progress-prompts.test.ts": 0.3,
+      "wrapper-argv.test.ts": 0.5
     },
     "terminal-odd": {"ask.test.ts": 0.3},
     "terminal-pick": {
