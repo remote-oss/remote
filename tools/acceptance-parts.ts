@@ -50,7 +50,7 @@ export interface Part {
 export const UNMEASURED_LAUNCH_MINUTES = 5;
 
 /** The time limit of a part of `minutes` measured minutes. */
-export function limitOf(minutes: number): number {
+export function partLimitOf(minutes: number): number {
   return Math.max(30, Math.ceil(minutes * 2 + 10));
 }
 
@@ -249,7 +249,7 @@ export function partsOfTable(
     return runs.map((stretch, index) => ({
       name: `${group} ${String(index + 1)}/${String(runs.length)}`,
       launches: stretch.members.map(entry => entry.entry).join(','),
-      minutes: limitOf(stretch.total),
+      minutes: partLimitOf(stretch.total),
     }));
   });
 }
