@@ -680,6 +680,29 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The launches of an SSH host that is also an engine, with an editor that has no engine of its own: the PATH is the run's ssh-only folder. */
+const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
+  ...RENDERER_LAUNCH,
+  withExtensions: ['remote-oss.remote-containers'],
+  registry: true,
+  templates: true,
+  settings: {
+    ...RENDERER_LAUNCH.settings,
+    'window.dialogStyle': 'custom',
+    'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
+  },
+  // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
+  // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
+  environment: {
+    PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
+    HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+    // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
+    // runner) does not hand it to this editor, which has no engine.
+    DOCKER_HOST: '',
+    VSCODE_CLI: '1',
+  },
+};
+
 /** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
 const PATH_SEPARATOR_TOKEN = '<pathsep>';
 
@@ -1589,27 +1612,18 @@ export function launchesOf(root: string): Launch[] {
     // The same with an SSH host that is also an engine, and an editor whose PATH holds the SSH client and no
     // `docker`, with no DOCKER_HOST: a container that starts can only have come from the host's own engine.
     {
-      ...RENDERER_LAUNCH,
+      ...SSH_ENGINE_LAUNCH,
       label: 'ssh-containers-engine',
       suite: 'ssh-containers-engine',
-      withExtensions: ['remote-oss.remote-containers'],
-      registry: true,
-      templates: true,
-      settings: {
-        ...RENDERER_LAUNCH.settings,
-        'window.dialogStyle': 'custom',
-        'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
-      },
-      // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
-      // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
-      environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
-        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
-        // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
-        // runner) does not hand it to this editor, which has no engine.
-        DOCKER_HOST: '',
-        VSCODE_CLI: '1',
-      },
+    },
+    // The same on the CLI-source editor, so that its windows have the exec server that Explore a Volume reaches the host's
+    // Docker by. Named only, as `cli-path`: a run that names no launch needs no CLI archives' token; CI's parts make it.
+    {
+      ...SSH_ENGINE_LAUNCH,
+      label: 'ssh-containers-exec',
+      suite: 'ssh-containers-exec',
+      cliSource: true as const,
+      namedOnly: true,
     },
     {
       label: 'no-proposals',
