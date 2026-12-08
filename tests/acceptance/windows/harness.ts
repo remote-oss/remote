@@ -1781,7 +1781,8 @@ async function closeOnce(
         `window ${name} to deactivate${extensionHost === undefined ? '' : `: its extension host ${String(extensionHost)} is still running`}`,
       () =>
         countOf(name, 'deactivated') > before ||
-        (extensionHost !== undefined && processIsGone(extensionHost)),
+        (extensionHost !== undefined && processIsGone(extensionHost)) ||
+        (extensionHost === undefined && recordedProcessState(name) === 'ended'),
       milliseconds,
     );
   } catch (caught) {
@@ -1941,6 +1942,18 @@ function recordedProcessesOf(
     return undefined;
   }
   return recorded.sort((first, second) => first.processId - second.processId);
+}
+
+/** What a window's pid files say: no process recorded, one still running, or every recorded process ended. */
+export type RecordedProcessState = 'none' | 'live' | 'ended';
+
+/** The state of the processes window `name` recorded, so that a window whose recorded hosts have all ended counts as closed. */
+export function recordedProcessState(name: string): RecordedProcessState {
+  const recorded = recordedProcessesOf(name);
+  if (recorded === undefined) {
+    return 'none';
+  }
+  return recorded.some(each => each.live) ? 'live' : 'ended';
 }
 
 /** The newest main-process log below the launch's state folder: one session folder per start of the editor. */
