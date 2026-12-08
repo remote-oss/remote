@@ -441,7 +441,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-12, AC-21 (e21-old-engine): a docker that reports Version 17.0.0 and an API of 1.30 shows the Ignore | License | Cancel | Install dialog on every trigger, Cancel stops with nothing made and the window local, and Ignore connects with no second dialog, after which reopening locally and triggering again shows it again', async function () {
+  it('F-0201 AC-21 (e21-old-engine): a docker that reports Version 17.0.0 and an API of 1.30 shows the Ignore | License | Cancel | Install dialog on every trigger, Cancel stops with nothing made and the window local, and Ignore connects with no second dialog, after which reopening locally and triggering again shows it again', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e21-old-engine');
     const program = replyingScript('e21-old', versionReply('17.0.0', '1.30'));
@@ -666,7 +666,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-second): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
+  it('F-0201 AC-20 (e20-hang-second-part): a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
     const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-pid');
@@ -704,7 +704,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-slow-build): a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
+  it('F-0201 AC-20 (e20-slow-build-part): a working docker whose image build takes longer than 60 s is not interrupted, and the window connects with no dialog', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-slow-build', {
       image: undefined,
@@ -936,7 +936,7 @@ describe('the answers to the dialogs of the engine checks (card #3645, F-0201)',
     }
   });
 
-  it('F-0201 AC-12 (e12-no-compose): dismissing the no-Compose dialog with the same setting twice shows it again each time, with the window local and no container, volume or image made', async function () {
+  it('F-0201 AC-12 (e12-no-compose-part): dismissing the no-Compose dialog with the same setting twice shows it again each time, with the window local and no container, volume or image made', async function () {
     needsScripts(this);
     await setUserSetting(DOCKER_PATH, dockerWithoutPlugin());
     await setUserSetting('dev.containers.dockerComposePath', '/nowhere/dc');

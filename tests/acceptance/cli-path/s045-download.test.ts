@@ -22,11 +22,10 @@ import {
   notifications,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
-import {freshExecHost} from './exec-layout.ts';
+import {DOWNLOAD_NOTIFICATION, freshExecHost} from './exec-layout.ts';
 import {deepStrictEqual} from 'node:assert';
 
-/** The download notification's message, and the toast every step of the setup shares. */
-const DOWNLOAD_NOTIFICATION = 'Downloading VS Code Server...';
+/** The toast every step of the setup shares. */
 const SETUP_TOAST = 'Setting up SSH Host';
 
 /** The stage after the server is in place. */

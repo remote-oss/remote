@@ -63,7 +63,7 @@ import {
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
 import {dismissalOf} from './close-dismissal.ts';
-import {backKeybinding} from './platform-forms.ts';
+import {backKeybinding, closeWindowStroke} from './platform-forms.ts';
 import {
   type AgentAnswer,
   agentDescription,
@@ -352,10 +352,11 @@ async function pages(): Promise<DebugTarget[]> {
 }
 
 /**
- * The title of a window as the lookup of its page reads it: without the ` [Administrator]` the editor adds to every title
- * when it runs elevated, as it does on Windows runners, so that the empty window is `[]` there too and a title with the
- * mark does not read as a remote one. Only the lookup of a page by its title uses it: the pages are listed with the
- * titles the editor gave them, and a row that asserts a window's title reads `document.title`, with the mark.
+ * A window's title without the ` [Administrator]` the editor adds to every title when it runs elevated, as it does on
+ * Windows runners. The mark is core's, not the product's, and no criterion's title has it, so a row that asserts a
+ * title drops it and asserts everything else as it stands, the engine's suffix and the labels included; the lookup of a
+ * page by its title drops it too, so that the empty window is `[]` there as well and a title with the mark does not
+ * read as a remote one. Only the exact trailing mark is dropped.
  */
 export function withoutAdministratorMark(title: string): string {
   return title.replace(/ \[Administrator\]$/u, '');
@@ -1210,7 +1211,21 @@ export async function rowTooltip(
     }
   }
   await hoverRow(name, viewName, undefined);
-  return text;
+  // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
+  return text.replaceAll('\u00a0', ' ');
+}
+
+/** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
+export async function rowTooltipAfterRebuild(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string> {
+  let tooltip = '';
+  for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
+    tooltip = await rowTooltip(name, viewName, rowLabel);
+  }
+  return tooltip;
 }
 
 /**
@@ -1651,6 +1666,105 @@ export async function rowContextMenu(
         ),
       );
       return menu ?? undefined;
+    },
+  );
+}
+
+/**
+ * Expands the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is collapsed: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function expandedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'false') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * Collapses the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is expanded: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function collapsedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'true') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * The titles of the inline actions that show when the pointer is over the row `rowLabel` of view `viewName` in window
+ * `name`, in order. It waits for the row to be drawn, as `rowContextMenu` does.
+ */
+export async function rowInlineActions(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position: RowPosition = {index: 0, count: 1},
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const titles = await evaluate<string[] | null>(
+        name,
+        `(async () => {
+      const pane = ${paneExpression(viewName)};
+      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      if (rows.length !== ${String(position.count)}) {
+        return null;
+      }
+      const row = rows[${String(position.index)}];
+      row.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const titles = [...row.querySelectorAll('.actions-container .action-label')].map(label => label.getAttribute('aria-label') ?? label.getAttribute('title') ?? '');
+      row.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
+      return titles;
+    })()`,
+      );
+      return titles ?? undefined;
     },
   );
 }
@@ -2784,6 +2898,8 @@ export interface RowDetails {
   ariaLabel: string;
   /** The codicon of the row (`vm-running`), or the file name of its own icon (`vm-active.svg`). */
   icon: string;
+  /** Whether the row is expanded (`true`) or collapsed (`false`); none for a row with nothing under it. */
+  expanded: boolean | undefined;
 }
 
 /** The rows of view `viewName` in window `name` with their icons and accessible labels; `undefined` when no pane has the view. */
@@ -2808,6 +2924,7 @@ export async function rowDetails(
           description: row.querySelector('.label-description')?.textContent ?? '',
           ariaLabel: row.getAttribute('aria-label') ?? '',
           icon: image ?? codicon?.slice('codicon-'.length) ?? '',
+          expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : undefined,
         };
       });
     })()`,
@@ -3072,6 +3189,54 @@ export async function notificationProgress(
   ).then(found => found ?? undefined);
 }
 
+/**
+ * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
+ * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
+ * still seen. A page that reloads loses its record, so a row that waits across a reload calls this again, and
+ * calling it again keeps the record.
+ */
+export async function watchToasts(
+  name: string,
+  messageStart: string,
+): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__toastLog === undefined) {
+        const log = new Set();
+        window.__toastLog = log;
+        const read = () => {
+          for (const item of document.querySelectorAll('.notifications-toasts .notification-list-item')) {
+            const message = item.querySelector('.notification-list-item-message')?.textContent ?? '';
+            if (message.startsWith(${JSON.stringify(messageStart)})) {
+              log.add(message + ' | ' + ${TOAST_PROGRESS});
+            }
+          }
+        };
+        new MutationObserver(read).observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['class'],
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
+export async function toastsSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
+}
+
+/** Empties the record of {@link watchToasts} in window `name`, for a row that reads one attempt at a time. */
+export async function forgetToasts(name: string): Promise<void> {
+  await evaluate<null>(name, `(window.__toastLog?.clear(), null)`);
+}
+
 /** The percentage a toast's progress bar shows, from the width of its bit, or nothing when the toast or the bar is not there or is indeterminate. */
 export async function notificationPercent(
   name: string,
@@ -3280,31 +3445,72 @@ export interface CentreNotification {
   buttons: string[];
 }
 
+/** Opens the notification centre of the page when it is closed, and gives whether it is open. */
+const CENTRE_OPENS = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') !== null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
+/** Closes the notification centre of the page when it is open, and gives whether it is closed. */
+const CENTRE_CLOSES = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') === null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
 /**
- * Each notification of window `name`, newest first, read in the notification centre, which this opens when it is
- * closed. Unlike the toasts, the centre holds a notification core did not raise as a toast.
+ * Opens the notification centre of window `name` and leaves it open, for a read that takes the centre's notifications
+ * with the toasts; gives whether the centre was closed, so the caller can close it again.
+ */
+export async function openNotificationCentre(name: string): Promise<boolean> {
+  let wasClosed = false;
+  await settled(
+    () => `the notification centre of window ${name} to open`,
+    async () => {
+      if (await evaluate<boolean>(name, CENTRE_OPENS)) {
+        return true;
+      }
+      wasClosed = true;
+      return undefined;
+    },
+  );
+  return wasClosed;
+}
+
+/** Closes the notification centre of window `name`, which shows the window's new notifications as toasts again. */
+async function closeNotificationCentre(name: string): Promise<void> {
+  await settled(
+    () => `the notification centre of window ${name} to close`,
+    async () =>
+      (await evaluate<boolean>(name, CENTRE_CLOSES)) ? true : undefined,
+  );
+}
+
+/**
+ * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
+ * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
+ * centre keeps core from raising new notifications as toasts.
  */
 export async function centreNotifications(
   name: string,
 ): Promise<CentreNotification[]> {
-  return settled(
-    () => `the notification centre of window ${name}`,
-    async () =>
-      (await evaluate<CentreNotification[] | null>(
-        name,
-        `(() => {
-  const centre = document.querySelector('${OPEN_CENTRE}');
-  if (centre === null) {
-    document.querySelector('${CENTRE_BELL}')?.click();
-    return null;
-  }
-  return [...centre.querySelectorAll('.notification-list-item')].map(item => ({
-    message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
-    buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
-  }));
-})()`,
-      )) ?? undefined,
+  const opened = await openNotificationCentre(name);
+  const read = await evaluate<CentreNotification[]>(
+    name,
+    `[...document.querySelectorAll('${OPEN_CENTRE} .notification-list-item')].map(item => ({
+  message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
+  buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
+}))`,
   );
+  if (opened) {
+    await closeNotificationCentre(name);
+  }
+  return read;
 }
 
 /** Whether a notice is the editor's own startup progress: it shows while a window starts, later on a slower machine, and is the notice of no extension. */
@@ -3336,7 +3542,7 @@ export async function noticesOnceSettled(
 
 /**
  * The toasts of window `name` once the editor's own progress has gone, for a row that asserts that no toast shows. It
- * reads the toasts only: reading the notification centre opens it, which hides the toasts the row reads next.
+ * reads the toasts only.
  */
 export async function toastsOnceSettled(
   name: string,
@@ -4029,6 +4235,29 @@ export async function answerDialogAt(
   }
 }
 
+/** Closes the window whose page is at `address`, which no agent names, and waits until the page has left the list. */
+export async function closePageAt(
+  address: string,
+  milliseconds = 30_000,
+): Promise<void> {
+  if (!(await pageAddresses()).includes(address)) {
+    return;
+  }
+  await pressStroke(address, `page ${address}`, closeWindowStroke());
+  const deadline = Date.now() + milliseconds;
+  for (;;) {
+    if (!(await pageAddresses()).includes(address)) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `page ${address}: still listed ${String(milliseconds)} ms after Close Window`,
+      );
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+
 /** Presses Escape in window `name`: a key event on the element that has focus, as the keyboard sends it. */
 export async function pressEscape(name: string): Promise<void> {
   await evaluate<null>(
@@ -4714,6 +4943,22 @@ export async function hasStatusItem(
   return evaluate<boolean>(
     name,
     `document.getElementById(${JSON.stringify(itemId)}) !== null`,
+  );
+}
+
+/** The text of the status bar of window `name`, item by item as the bar shows them. */
+export async function statusBarContents(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.statusbar')?.innerText ?? ''",
+  );
+}
+
+/** The text the Output panel of window `name` shows now: the lines of the channel it has open. */
+export async function outputPanelText(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.panel .view-lines')?.innerText ?? ''",
   );
 }
 

@@ -591,7 +591,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-12 (c74-dismissed-docker-dialog): dismissing the missing-Docker dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
+  it('F-0201 AC-12 (c74-dismissed-docker-dialog-part): dismissing the missing-Docker dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-dismissed-docker',
@@ -629,7 +629,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-12 (c74-dismissed-permission-dialog): dismissing the permission-denied dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
+  it('F-0201 AC-12 (c74-dismissed-permission-dialog-part): dismissing the permission-denied dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
     const wrapper = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-docker-denied',

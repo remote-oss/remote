@@ -344,7 +344,7 @@
       "commandPalette": [
         {
           "command": "remote-containers.reopenInContainer",
-          "when": "!hideConnectCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openFolder",
@@ -380,11 +380,11 @@
         },
         {
           "command": "remote-containers.rebuildAndReopenInContainer",
-          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.rebuildNoCacheAndReopenInContainer",
-          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.reopenLocally",
@@ -472,7 +472,7 @@
         },
         {
           "command": "remote-containers.trySample",
-          "when": "remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "remoteName =~ /^(ssh-remote|tunnel|wsl)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.inspectInBasicDevContainer",
@@ -710,7 +710,7 @@
         {
           "command": "remote-containers.reopenInContainer",
           "group": "remote_30_dev-container_2_actions@8",
-          "when": "!hideConnectCommands && workspaceFolderCount != 0 && !remoteName && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openFolder",
@@ -890,6 +890,17 @@
           "scope": "application",
           "ignoreSync": true,
           "description": "%setting.MountWaylandSocket.description%"
+        },
+        "dev.containers.logLevel": {
+          "type": "string",
+          "default": "debug",
+          "enum": [
+            "info",
+            "debug",
+            "trace"
+          ],
+          "scope": "application",
+          "description": "%setting.LogLevel.description%"
         },
         "dev.containers.defaultExtensions": {
           "type": "array",

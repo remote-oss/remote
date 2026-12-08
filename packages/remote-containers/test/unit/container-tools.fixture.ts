@@ -19,6 +19,15 @@ export function setVariable(name: string, value: string | undefined): void {
   }
 }
 
+/** Puts the container variables back to what `saved` holds of them. */
+export function restoreVariables(
+  saved: ReadonlyMap<string, string | undefined>,
+): void {
+  for (const name of CONTAINER_VARIABLES) {
+    setVariable(name, saved.get(name));
+  }
+}
+
 /** Puts a program named `name` into `folder`, as the real one found on this machine or, with `text`, as that script. */
 export function addToolTo(folder: string, name: string, text?: string): void {
   const file = path.join(folder, name);

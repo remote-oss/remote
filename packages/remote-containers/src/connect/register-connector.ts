@@ -142,6 +142,10 @@ export async function registerContainerResolver(
     return decodedFolderOf(handle?.currentConnection()?.decodedTarget);
   }
   let label: {dispose(): void} | undefined;
+  /** Whether the held `label` is the one an exploring window registers when its resolve begins. */
+  let exploredLabel = false;
+  /** Whether a resolve of this extension host has connected: set once, never cleared. */
+  let connectedBefore = false;
   let disposed = false;
   let recentLabelStored = false;
   let dialogs = 0;
@@ -150,9 +154,19 @@ export async function registerContainerResolver(
    * configuration, kept once its container was ready, or the name this profile last connected the folder with; never
    * while a dialog is open. With neither a name nor a context the manifest's formatter labels the window, since the
    * editor keeps every formatter it is given and would show a registered one in the next window while its resolve
-   * runs.
+   * runs. An exploring window's own label is dropped for the same reason, and nothing takes its place, but only when
+   * no resolve of the window has connected: a connected Explore window that is stopped from outside keeps Inspect
+   * Volume through core's reconnect.
    */
   function registerDisconnectedLabel(): void {
+    if (exploredLabel) {
+      if (!connectedBefore) {
+        label?.dispose();
+        label = undefined;
+        exploredLabel = false;
+      }
+      return;
+    }
     const target = handle?.currentConnection()?.decodedTarget;
     if (target === undefined || label !== undefined || disposed) {
       return;
@@ -230,6 +244,7 @@ export async function registerContainerResolver(
             translate,
           ),
         );
+        exploredLabel = true;
       }
       return 'malformed' in attachedTargetOf(payload) && !podShaped(payload)
         ? connector.connect(input)
@@ -279,6 +294,7 @@ export async function registerContainerResolver(
         return;
       }
       if (connection.state === 'connected') {
+        connectedBefore = true;
         void host.forwarder.forward(connector.heldPorts());
         label?.dispose();
         label = registerAuthorityLabel(
@@ -286,6 +302,7 @@ export async function registerContainerResolver(
           connection.decodedTarget,
           workspaceSuffixOf(identityOf(connection.decodedTarget), translate),
         );
+        exploredLabel = false;
         const recovery = recoveryOf(connection.decodedTarget);
         if (recovery !== undefined) {
           void recoveryWindowConnected(
@@ -332,6 +349,7 @@ export async function registerContainerResolver(
     dispose: () => {
       disposed = true;
       label?.dispose();
+      exploredLabel = false;
       logCommand.dispose();
       if (registration.kind === 'registered') {
         registration.resolver.dispose();
@@ -358,8 +376,11 @@ export interface AttachedFamily {
   family: 'attached-container' | 'k8s-container' | 'apple-container';
   /** The name of the target a payload names in the record of picks; none for a payload that names no target. */
   pickKeyOf(payload: string): string | undefined;
-  /** The suffix of the label a failure that leaves the window disconnected sets; none when the payload names none. */
-  disconnectedSuffixOf(decoded: DecodedTarget | undefined): string | undefined;
+  /**
+   * The suffix of the window's label, which a resolve that settles connected sets, and a failure that leaves the window
+   * disconnected; none when the payload names none.
+   */
+  labelSuffixOf(decoded: DecodedTarget | undefined): string | undefined;
 }
 
 /** The attached container family: the label of the container the attempt found, with the engine the payload pins. */
@@ -373,7 +394,7 @@ export function attachedContainerFamilyOf(
       const target = attachedTargetOf(payload);
       return 'malformed' in target ? undefined : attachPickKeyOf(target);
     },
-    disconnectedSuffixOf: decoded => {
+    labelSuffixOf: decoded => {
       const target =
         decoded !== undefined && 'payload' in decoded.target
           ? attachedTargetOf(decoded.target.payload)
@@ -401,7 +422,7 @@ export function k8sContainerFamilyOf(translate: Translate): AttachedFamily {
       const target = k8sTargetOf(payload);
       return 'malformed' in target ? undefined : k8sPickKeyOf(target);
     },
-    disconnectedSuffixOf: decoded => {
+    labelSuffixOf: decoded => {
       const target =
         decoded !== undefined && 'payload' in decoded.target
           ? k8sTargetOf(decoded.target.payload)
@@ -421,7 +442,7 @@ export function appleContainerFamilyOf(): AttachedFamily {
       const target = appleTargetOf(payload);
       return 'malformed' in target ? undefined : applePickKeyOf(target);
     },
-    disconnectedSuffixOf: decoded => {
+    labelSuffixOf: decoded => {
       const target =
         decoded !== undefined && 'payload' in decoded.target
           ? appleTargetOf(decoded.target.payload)
@@ -435,8 +456,9 @@ export function appleContainerFamilyOf(): AttachedFamily {
 
 /**
  * Registers the resolver of an attached family's authority: the same connector, the attach family's presenter, shared by
- * the families (S033 and its recovery picker), and the window's label, which a failure that leaves the window
- * disconnected sets from `family`.
+ * the families (S033 and its recovery picker), and the window's label, which every resolve that settles connected and
+ * a failure that leaves the window disconnected set from `family`. The label the attach command registered in the
+ * window it ran in reaches this window only through the editor's cache of labels, which a new window may read first.
  */
 export async function registerAttachedResolver(
   host: ConnectorRegistrationHost,
@@ -449,10 +471,11 @@ export async function registerAttachedResolver(
   let handle:
     Extract<Registration, {kind: 'registered'}>['resolver'] | undefined;
   let label: {dispose(): void} | undefined;
-  /** The label of the disconnected window, from what the family reads of its payload. */
-  function registerDisconnectedLabel(): void {
+  let disposed = false;
+  /** The window's label, from what the family reads of its payload; it replaces the one registered before. */
+  function registerWindowLabel(): void {
     const decoded = handle?.currentConnection()?.decodedTarget;
-    const suffix = family.disconnectedSuffixOf(decoded);
+    const suffix = family.labelSuffixOf(decoded);
     if (decoded === undefined || suffix === undefined) {
       return;
     }
@@ -473,7 +496,7 @@ export async function registerAttachedResolver(
       later: task => {
         host.presenter.later(task);
       },
-      disconnected: registerDisconnectedLabel,
+      disconnected: registerWindowLabel,
       logger: served.logger,
     },
     translate,
@@ -526,10 +549,19 @@ export async function registerAttachedResolver(
       host.portsView,
       served.logger,
     );
+    registration.resolver.onResolveSettled(() => {
+      if (
+        !disposed &&
+        registration.resolver.currentConnection()?.state === 'connected'
+      ) {
+        registerWindowLabel();
+      }
+    });
   }
   return {
     registration: registration.kind,
     dispose: () => {
+      disposed = true;
       label?.dispose();
       if (registration.kind === 'registered') {
         registration.resolver.dispose();

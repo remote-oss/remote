@@ -224,7 +224,7 @@ describe('identifiers', () => {
       deepStrictEqual(
         checkIdentifiers(workspace.root).problems.map(problem =>
           problem.includes(
-            'packages/remote-x: docs/architecture/catalogue/remote-x-01.json:',
+            `packages/remote-x: ${path.join('docs', 'architecture', 'catalogue', 'remote-x-01.json')}:`,
           ),
         ),
         [true],

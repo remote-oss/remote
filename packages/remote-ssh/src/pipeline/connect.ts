@@ -14,7 +14,6 @@ import type {SessionCheck, SharedRecord} from 'lib-ssh';
 import {
   type CliControl,
   insideSessionLine,
-  type Plan,
   type ProbedHost,
   type StartedServer,
   type TransferPhase,
@@ -80,8 +79,8 @@ export interface ConnectOptions {
    * whose record holds it. Nothing before it means the host was reached.
    */
   onHostReported?: () => void;
-  /** Called once the plan of the install is made, with its kind: the CLI path (`cli`), a download, or a reuse. */
-  onPlanned?: (kind: Plan['kind']) => void;
+  /** Called once the window's local port to the host's program is open, on the CLI path, before the server is served. */
+  onWindowPortOpen?: () => void;
   /** The value of `remote.SSH.maxReconnectionAttempts`, as the user wrote it. */
   maximumReconnectionAttempts: unknown;
   /** How long the pre-connection script may take, with its question to the user. */
@@ -752,7 +751,6 @@ async function runSteps(
   if ('failure' in planned) {
     return failure(ofPlan(planned.failure));
   }
-  options.onPlanned?.(planned.plan.kind);
   const gate = await steps.gate(input, cancellation);
   const stopped = cancelled();
   if (stopped !== undefined) {
@@ -803,6 +801,9 @@ async function runSteps(
       serve: options.serve,
       useExecServer: options.useExecServer,
       failedOf: detail => failedWith(detail, contextOf(input, options, detail)),
+      onWindowPortOpen: () => {
+        options.onWindowPortOpen?.();
+      },
       onServerPhase: options.onPhase,
       takeUpMilliseconds: options.cliTakeUpMilliseconds,
       cancellation,

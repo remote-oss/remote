@@ -45,6 +45,7 @@ import {settings} from '../../src/identifiers.generated.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
 import type {BootstrapSettings} from '../../src/volumes/bootstrap.ts';
+import type {ExternalConfiguration} from '../../src/volumes/external-configuration.ts';
 import type {
   ContainerLifecycle,
   ContainerOutcome,
@@ -149,6 +150,14 @@ export const IPC_KIND: RelayKind = {
   connect: () => Promise.reject(new Error('unused')),
 };
 
+/** The relay kind of the SSH agent, as the fixture's dependencies give it. */
+export const AGENT_KIND: RelayKind = {
+  kind: 'ssh-agent',
+  variables: path => ({SSH_AUTH_SOCK: path}),
+  listed: true,
+  connect: () => Promise.reject(new Error('unused')),
+};
+
 /** What a test steers and reads: the fakes, their answers and what they recorded. */
 export interface Scene {
   /** The path of the window's own root folder, or none. */
@@ -223,6 +232,10 @@ export interface Scene {
   waylandStatus: number;
   /** The relay kinds the connector sets up; none by default. */
   relayKinds: RelayKind[];
+  /** Where the machine's SSH agent is, or none. */
+  hostAgentPath: string | undefined;
+  /** The bytes of the machine's `known_hosts`, or none. */
+  hostKnownHosts: Buffer | undefined;
   /** The `containerEnv` of each ask for the relay kinds, in order. */
   relayKindsAsked: ContainerEnvironment[];
   /** The display mounts a container the connector creates gets; none by default. */
@@ -306,6 +319,8 @@ export interface Scene {
   hostMainUnreadable: boolean;
   /** The probe and write scripts of the Git configuration copy, in order, with the input each was given. */
   copyScripts: string[];
+  /** The scripts that copied the machine's `known_hosts` into the container. */
+  knownHostsScripts: string[];
   /** The command line of the docker exec of each probe, which carries its environment. */
   copyEnvironments: string[];
   /** What `id -u` prints for the remote user. */
@@ -346,6 +361,8 @@ export interface Scene {
   typedSource: boolean;
   /** The volumes whose recovery the user asked for. */
   recoveryPicks: string[];
+  /** The external configuration the settings give for a clone's URL, by that URL. */
+  derived: Record<string, ExternalConfiguration>;
   /** Whether the profile gives the clone's trust confirmation. */
   consentGiven: boolean;
   /** How placing the CLI in a custom image's bootstrap ends. */
@@ -404,6 +421,7 @@ function volumeDependenciesOf(
 ): VolumeConnectDependencies {
   return {
     fileUriText: posixPath => `file://${posixPath}`,
+    externalConfiguration: url => Promise.resolve(scene.derived[url]),
     bootstrapSettings: () => scene.bootstrapSettings,
     buildContext: () => {
       scene.volumeCalls.push('buildContext');
@@ -412,6 +430,12 @@ function volumeDependenciesOf(
         dispose: () => Promise.resolve(),
       });
     },
+    contextSources: () => ({
+      dockerfile: '/ext/Dockerfile',
+      cliFolder: '/ext/cli',
+      preload: '/ext/preload.js',
+    }),
+    rewriteFor: () => text => text,
     typed: payload => {
       scene.volumeCalls.push(`typed ${payload.slice(0, 8)}`);
       return scene.typedSource;
@@ -539,6 +563,8 @@ export function sceneOf(
     waylandFolder: '/tmp/user/1000',
     waylandStatus: 0,
     relayKinds: [],
+    hostAgentPath: undefined,
+    hostKnownHosts: undefined,
     relayKindsAsked: [],
     displayMounts: [],
     displayMountsAsked: [],
@@ -600,6 +626,7 @@ export function sceneOf(
     hostSourcesFail: false,
     hostMainUnreadable: false,
     copyScripts: [],
+    knownHostsScripts: [],
     copyEnvironments: [],
     remoteUserId: '1000',
     remoteGroups: '1000 27',
@@ -630,6 +657,7 @@ export function sceneOf(
     volumeCalls: [],
     typedSource: true,
     recoveryPicks: [],
+    derived: {},
     consentGiven: true,
     bootstrapCli: {
       kind: 'placed',
@@ -670,6 +698,11 @@ export function sceneOf(
       if (script.includes('put() {')) {
         scene.copyScripts.push(script);
         process.print('wrote main\n');
+        process.exit(0);
+        return;
+      }
+      if (script.includes('target="$home/.ssh/known_hosts"')) {
+        scene.knownHostsScripts.push(script);
         process.exit(0);
         return;
       }
@@ -1124,6 +1157,8 @@ export function sceneOf(
       return scene.displayMounts;
     },
     credentialRelayKind: () => IPC_KIND,
+    hostKnownHosts: () => Promise.resolve(scene.hostKnownHosts),
+    agentRelay: () => ({kind: AGENT_KIND, hostAgentPath: scene.hostAgentPath}),
     randomName: () => `n${String((scene.names += 1))}`,
     hostGitConfig: () => {
       scene.hostConfigAsked += 1;

@@ -164,6 +164,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux',
     'wsl-linux-web',
     'wsl',
+    'wsl-absent',
     'windows-host',
     'ssh-win-bundled',
     'mac-host',
@@ -659,6 +660,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
         ['ssh-win-bundled', undefined, true, undefined],
         ['mac-host', undefined, true, undefined],
@@ -1218,6 +1220,15 @@ describe('the launches of the VSCodium run', () => {
       ),
       [
         [
+          'wsl-absent',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'security.workspace.trust.startupPrompt': 'never',
+            'window.dialogStyle': 'custom',
+          },
+        ],
+        [
           'explorer-trust',
           true,
           {'window.title': '[${rootName}]${remoteName}'},
@@ -1415,6 +1426,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-path',
         'cli-licence',
         'wsl',
+        'wsl-absent',
         'windows-host',
         'ssh-win-bundled',
         'mac-host',
@@ -1668,6 +1680,12 @@ describe('the launches of the VSCodium run', () => {
         },
       ],
     );
+  });
+
+  it('#4603: ssh-core puts the recording browser of the run’s folder first on the editor’s PATH, so that a URL the product of a row opens is recorded there and never handed to a real browser on the runner', () => {
+    deepStrictEqual(launchLabelled(launches, 'ssh-core').environment, {
+      PATH: '<run>/browser-bin:<path>',
+    });
   });
 
   it('#2940: every launch whose rows read the order of the palette’s list starts with the palette’s history switched off, so no earlier command leads the alphabetical list', () => {
@@ -2955,7 +2973,10 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         [
           'containers-volume',
-          {REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github'},
+          {
+            REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+            REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+          },
         ],
         [
           'containers-config',

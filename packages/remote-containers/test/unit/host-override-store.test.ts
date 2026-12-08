@@ -11,6 +11,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {RecordingChannel} from 'lib-host/testing/recording-channel';
 import {hostOverrideStoreOf} from '../../src/cli/host-override-store.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {localHostChannel} from './local-host-channel.fixture.ts';
 
 const NEVER = new AbortController().signal;
@@ -42,33 +43,52 @@ describe('the override file on the SSH host (card #3244)', () => {
     );
   }
 
-  it('F-1302 BR-11: the text is written to a file of the user alone in a folder of the user alone, and the file is gone after the remove', async () => {
-    const store = storeOnThisMachine();
-    const file = await store.write('{"name": "secret ${localEnv:HOME}"}');
-    const modes = [
-      file,
-      path.dirname(file),
-      path.dirname(path.dirname(file)),
-    ].map(each => statSync(each).mode & 0o777);
-    const text = readFileSync(file, 'utf8');
-    await store.remove(file);
-    await store.remove(file);
-    deepStrictEqual(
-      [
-        path.dirname(path.dirname(path.dirname(file))),
-        modes,
-        text,
-        existsSync(file),
-      ],
-      [
-        folder,
-        [0o600, 0o700, 0o700],
-        '{"name": "secret ${localEnv:HOME}"}',
-        false,
-      ],
-    );
-  });
+  describeHostScriptRuns(
+    'the file on this machine’s shell, whose modes a Windows client does not keep',
+    () => {
+      it('F-1302 BR-11: the text is written to a file of the user alone in a folder of the user alone, and the file is gone after the remove', async () => {
+        const store = storeOnThisMachine();
+        const file = await store.write('{"name": "secret ${localEnv:HOME}"}');
+        const modes = [
+          file,
+          path.dirname(file),
+          path.dirname(path.dirname(file)),
+        ].map(each => statSync(each).mode & 0o777);
+        const text = readFileSync(file, 'utf8');
+        await store.remove(file);
+        await store.remove(file);
+        deepStrictEqual(
+          [
+            path.dirname(path.dirname(path.dirname(file))),
+            modes,
+            text,
+            existsSync(file),
+          ],
+          [
+            folder,
+            [0o600, 0o700, 0o700],
+            '{"name": "secret ${localEnv:HOME}"}',
+            false,
+          ],
+        );
+      });
 
+      it('a folder that is not the user’s alone is refused, and nothing is written', async () => {
+        const store = storeOnThisMachine();
+        const file = await store.write('first');
+        await store.remove(file);
+        chmodSync(path.dirname(path.dirname(file)), 0o755);
+        const refused = await store.write('second').then(
+          () => 'written',
+          (caught: unknown) => (caught as Error).message,
+        );
+        deepStrictEqual(
+          [refused.startsWith(REFUSED), existsSync(file)],
+          [true, false],
+        );
+      });
+    },
+  );
   it('the runtime folder is used when the host sets one, and two files do not meet', async () => {
     const runtime = path.join(folder, 'run');
     const channel = localHostChannel({
@@ -92,21 +112,6 @@ describe('the override file on the SSH host (card #3244)', () => {
         readFileSync(first, 'utf8'),
       ],
       [runtime, false, 'one'],
-    );
-  });
-
-  it('a folder that is not the user’s alone is refused, and nothing is written', async () => {
-    const store = storeOnThisMachine();
-    const file = await store.write('first');
-    await store.remove(file);
-    chmodSync(path.dirname(path.dirname(file)), 0o755);
-    const refused = await store.write('second').then(
-      () => 'written',
-      (caught: unknown) => (caught as Error).message,
-    );
-    deepStrictEqual(
-      [refused.startsWith(REFUSED), existsSync(file)],
-      [true, false],
     );
   });
 
