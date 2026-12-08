@@ -43,8 +43,8 @@ function bindable(port: number): Promise<boolean> {
   });
 }
 
-/** The range of the IANA dynamic ports. */
-const IANA_RANGE = {lowest: 49152, highest: 65535};
+/** The range off Linux: that of the Linux engine in a VM, which starts at 32768. */
+const ENGINE_RANGE = {lowest: 32768, highest: 65535};
 
 /** The range this machine hands to outgoing connections, read as `freePort` reads it. */
 function machineRange(): {lowest: number; highest: number} {
@@ -147,17 +147,17 @@ describe('free ports below the ephemeral range (card #4795)', () => {
     );
   });
 
-  it('card #4795: text that is not two numbers, or none, gives the IANA dynamic range', () => {
+  it('card #4795: text that is not two numbers, or none, gives the range of a Linux engine in a VM', () => {
     deepStrictEqual(
       [
         ephemeralRangeOf('linux', () => 'not a range'),
         ephemeralRangeOf('linux', () => undefined),
       ],
-      [IANA_RANGE, IANA_RANGE],
+      [ENGINE_RANGE, ENGINE_RANGE],
     );
   });
 
-  it('card #4795: macOS and Windows give the IANA dynamic range without reading the kernel file', () => {
+  it('card #4795: macOS and Windows give the range of a Linux engine in a VM without reading the kernel file', () => {
     let reads = 0;
     function read(): string {
       reads += 1;
@@ -169,7 +169,7 @@ describe('free ports below the ephemeral range (card #4795)', () => {
         ephemeralRangeOf('win32', read),
         reads,
       ],
-      [IANA_RANGE, IANA_RANGE, 0],
+      [ENGINE_RANGE, ENGINE_RANGE, 0],
     );
   });
 
@@ -221,12 +221,15 @@ describe('free ports below the ephemeral range (card #4795)', () => {
     }
   });
 
-  it('card #4795: fifty ports from freePort are distinct and all below the range of this machine', async () => {
+  it('card #4795: fifty ports from freePort are distinct and all below the range of the engine that publishes them', async () => {
     const ports: number[] = [];
     for (let count = 0; count < 50; count += 1) {
       ports.push(await freePort());
     }
-    const {lowest} = machineRange();
+    const lowest =
+      process.platform === 'linux'
+        ? machineRange().lowest
+        : ENGINE_RANGE.lowest;
     deepStrictEqual(
       [
         new Set(ports).size,

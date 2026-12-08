@@ -21,8 +21,12 @@ export interface EphemeralRange {
   highest: number;
 }
 
-/** The range of the IANA dynamic ports, which is the default of macOS and Windows. */
-const DYNAMIC_RANGE: EphemeralRange = {lowest: 49152, highest: 65535};
+/**
+ * The range off Linux, and where the Linux file is missing: on macOS and Windows a port is published by a Linux engine
+ * in a VM (Docker Desktop's, or WSL's), whose default range starts at 32768. A port below it is outside that range and
+ * outside the IANA dynamic range of the host (49152 and up) at once.
+ */
+const ENGINE_RANGE: EphemeralRange = {lowest: 32768, highest: 65535};
 
 /** The text of the Linux range file, or none when it can't be read. */
 export function readLinuxRange(
@@ -37,18 +41,18 @@ export function readLinuxRange(
 
 /**
  * The range the system hands to outgoing connections: on Linux the two numbers of `readRange()`, which reads the
- * kernel's file; anything else, or text that is not two numbers, gives the IANA dynamic range.
+ * kernel's file; anything else, or text that is not two numbers, gives the range of a Linux engine in a VM.
  */
 export function ephemeralRangeOf(
   platform: string,
   readRange: () => string | undefined,
 ): EphemeralRange {
   if (platform !== 'linux') {
-    return DYNAMIC_RANGE;
+    return ENGINE_RANGE;
   }
   const match = /^\s*(\d+)\s+(\d+)\s*$/u.exec(readRange() ?? '');
   return match === null
-    ? DYNAMIC_RANGE
+    ? ENGINE_RANGE
     : {lowest: Number(match[1]), highest: Number(match[2])};
 }
 
