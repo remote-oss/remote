@@ -364,14 +364,9 @@ async function triggersIn(
       trigger === 'row Open in Container in Current Window' ? 3 : 1,
     );
     outcome.unread.push(...shown.unread.map(source => `${trigger}: ${source}`));
-    // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again. The
-    // Compose row's hover is not read: a window that the display does not cover draws none in most runs (issue #3979).
+    // The hover is drawn after the mouse rests on the row: until one names the state, an empty read is read again.
     let hover = '';
-    for (
-      let attempt = 0;
-      attempt < 3 && hover === '' && !compose;
-      attempt += 1
-    ) {
+    for (let attempt = 0; attempt < 3 && hover === ''; attempt += 1) {
       hover = (await rowIsDrawn())
         ? await rowHoverText('local', VIEW, base, rowPlace)
         : '';
@@ -1327,13 +1322,16 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     deepStrictEqual(
       {
         ...outcome,
-        // A window reloaded onto a paused container has no extension host to ask for its terminals while it fails.
+        // A window reloaded or opened onto a paused container has no extension host to ask for its terminals while it fails (#3979).
         unread: outcome.unread.filter(
           source =>
             state !== 'paused' ||
-            !['reload: terminal names', 'reload: terminal buffer'].includes(
-              source,
-            ),
+            ![
+              'reload: terminal names',
+              'reload: terminal buffer',
+              'row Open in Container in Current Window: terminal names',
+              'row Open in Container in Current Window: terminal buffer',
+            ].includes(source),
         ),
         // A removed container's row may already have left the view (R-59): it ran, or it was gone, and is told.
         rowTriggers: outcome.rowTriggers.map(([trigger, result]) => [
@@ -1350,9 +1348,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           state === 'removed' ? 'ran or row gone' : 'ran',
         ]),
         // Where the row is drawn, its hover names the state: the first hover read says Exited or Paused.
-        // The hover of the single container's rows is the positive control; the row's accessible label is its label and description, so it leaves the state out, and the Compose row's label read shows the row was drawn.
-        hoverNamedState:
-          state === 'removed' ? undefined : compose ? undefined : true,
+        // The hover is the positive control: it names the state, on the Compose row too; the row's accessible label is its label and description, so it leaves the state out.
+        hoverNamedState: state === 'removed' ? undefined : true,
         labelWithoutState: state === 'removed' ? undefined : true,
         staleStopConfirmation: state === 'exited' ? 'asked' : undefined,
         attachDialogRead: true,
@@ -1417,7 +1414,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and its row is drawn with a label that leaves the state out', async () => {
+  it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and its hover names the state while its label leaves the state out', async () => {
     await everyTriggerShowsNoStateText('paused', true);
   });
 });
