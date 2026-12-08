@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
+import {registryRequests} from '../windows/registry-log.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   acceptQuickPick,
@@ -84,30 +85,6 @@ function curatedOf(names: readonly string[]): string[] {
     'Learn More',
     ...[...new Set(names)].toSorted(collator.compare),
   ];
-}
-
-/** The labels of the rows of the registry's request log lines that name `needle`, counted. */
-async function registryRequests(needle: string): Promise<number> {
-  const runId = variable('HARNESS_RUN_ID');
-  const {stdout} = await execFileAsync('docker', [
-    'ps',
-    '--all',
-    '--format',
-    '{{.ID}} {{.Image}}',
-    '--filter',
-    `label=remote-oss.acceptance.run=${runId}`,
-  ]);
-  const [registry = ''] = stdout
-    .split('\n')
-    .filter(line => (line.split(' ')[1] ?? '').includes('registry'))
-    .map(line => line.split(' ')[0] ?? '');
-  const {stdout: output, stderr} = await execFileAsync('docker', [
-    'logs',
-    registry,
-  ]);
-  return `${output}\n${stderr}`
-    .split('\n')
-    .filter(line => line.includes(needle)).length;
 }
 
 describe('the template screen of the wizard (card coverage-72)', function () {

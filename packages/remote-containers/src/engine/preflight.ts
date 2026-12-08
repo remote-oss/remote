@@ -225,6 +225,35 @@ async function firstQueries(
 }
 
 /**
+ * The endpoint in effect, looked up under one deadline of the query timeout, so that a lookup that never ends costs the
+ * check no more than a query does; `inTime` is false when the deadline cut the lookup off.
+ */
+async function endpointWithin(
+  dependencies: PreflightDependencies,
+  base: string | undefined,
+  cancellation: AbortSignal,
+): Promise<{endpoint: string | undefined; inTime: boolean}> {
+  if (dependencies.endpoint === undefined) {
+    return {endpoint: undefined, inTime: true};
+  }
+  const deadline = new AbortController();
+  const cancelTimer = pausableTimer(
+    (milliseconds, callback) => dependencies.setTimer(milliseconds, callback),
+    QUERY_TIMEOUT_MILLISECONDS,
+    () => {
+      deadline.abort();
+    },
+    dependencies.boxes,
+  );
+  const endpoint = await dependencies.endpoint(
+    base,
+    AbortSignal.any([cancellation, deadline.signal]),
+  );
+  cancelTimer();
+  return {endpoint, inTime: !deadline.signal.aborted};
+}
+
+/**
  * The first check, before a reload or a picker: the client version, then the structured version. It shows one modal
  * error dialog for any outcome but a pass and resolves `proceed` for a pass and for the dialog's "Ignore", `stopped`
  * otherwise. Nothing is remembered: every call runs both queries again.
@@ -239,7 +268,11 @@ export async function firstCheck(
     base,
     dependencies.platform,
   );
-  const endpoint = await dependencies.endpoint?.(base, cancellation);
+  const {endpoint, inTime} = await endpointWithin(
+    dependencies,
+    base,
+    cancellation,
+  );
   const dashHost = dashHostOf(endpoint);
   if (dashHost !== undefined) {
     dependencies.logger.warn(
@@ -263,7 +296,14 @@ export async function firstCheck(
       ? {passed: true}
       : {passed: false, errorText: last?.kind === 'ran' ? last.stderr : ''};
   }
-  await checkedOrStarted(dependencies.desktop, check, cancellation);
+  if (inTime || cancellation.aborted) {
+    await checkedOrStarted(dependencies.desktop, check, cancellation);
+  } else {
+    dependencies.logger.warn(
+      `the Docker context lookup did not finish in ${String(QUERY_TIMEOUT_MILLISECONDS / 1000)} s`,
+    );
+    seen.outcome = 'engineError';
+  }
   if (cancellation.aborted) {
     return 'stopped';
   }

@@ -33,7 +33,10 @@ import {
   clickButton,
   dialogOf,
   hasStatusItem,
+  outputChannelOf,
+  outputPanelText,
   pageText,
+  statusBarContents,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -124,6 +127,42 @@ async function trustOf(name: string, expected: boolean): Promise<TrustReading> {
     : reading;
 }
 
+/**
+ * What the window `name` shows of core's Git extension when its Git item has not shown the branch: the status bar's
+ * text, whether `git.showOutput` ran (`ok`, or its error: it fails when Git is not running in the window), the name of
+ * the channel the Output panel then shows (waited for up to ten seconds), and, only when that is the Git channel, the
+ * lines the panel has rendered (the editor draws the visible lines of a channel, so these are not the whole channel)
+ * with their count.
+ */
+async function gitReading(name: string): Promise<string> {
+  const statusBar = await statusBarContents(name).catch(
+    (failed: unknown) => `no read: ${String(failed)}`,
+  );
+  const shown = await inWindow(name, 'git.showOutput').then(
+    () => 'ok',
+    (failed: unknown) => `failed: ${String(failed)}`,
+  );
+  const channel = await waitFor(
+    'the Output panel to show the Git channel',
+    async () => (await outputChannelOf(name)) === 'Git',
+    10_000,
+  ).then(
+    () => 'Git',
+    async () => (await outputChannelOf(name).catch(() => undefined)) ?? 'none',
+  );
+  const lines =
+    channel === 'Git'
+      ? (await outputPanelText(name).catch(() => '')).split('\n')
+      : [];
+  return JSON.stringify({
+    statusBar,
+    showOutput: shown,
+    channel,
+    renderedLines: lines.length,
+    gitOutput: lines.slice(-40),
+  });
+}
+
 /** The authority of the container window `name`, from its folder. */
 async function authorityOf(name: string): Promise<string> {
   const [folder = ''] = (await windowState(name)).folders;
@@ -199,11 +238,18 @@ describe('F-0411 the rebuilt worktree window and its container folders under wor
   });
 
   it('F-0411 AC-10 (c4421-trusted): the rebuilt window is trusted with no trust dialog and no Restricted Mode, also once core’s Git extension works with the main repository and shows the branch', async () => {
-    await waitFor(
-      'core’s Git item to show the branch',
-      async () => (await pageText(window)).includes(BRANCH),
-      120_000,
-    );
+    try {
+      await waitFor(
+        'core’s Git item to show the branch',
+        async () => (await pageText(window)).includes(BRANCH),
+        120_000,
+      );
+    } catch (caught) {
+      throw new Error(
+        `${caught instanceof Error ? caught.message : String(caught)}; ${await gitReading(window)}`,
+        {cause: caught},
+      );
+    }
     deepStrictEqual(await trustOf(window, true), {
       trusted: true,
       dialog: undefined,

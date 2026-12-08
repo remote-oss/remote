@@ -101,7 +101,7 @@ describe('the folder list of a saved workspace (F-0404)', () => {
   it('F-0404.AC-5: an entry that resolves outside the shared root gives S185 with the resolved path and the root', () => {
     deepStrictEqual(
       problemOf('{"folders": [{"path": "../sibling"}]}'),
-      "Folder '/w/sibling' is not a subfolder of shared root folder '/w/root'.",
+      outside('sibling'),
     );
   });
 
@@ -157,7 +157,7 @@ describe('the folder list of a saved workspace (F-0404)', () => {
         problemOf('{"folders": "sub"}'),
       ],
       [
-        "Problems loading workspace file /w/root/team.code-workspace: EACCES: permission denied, open '/w/root/team.code-workspace'",
+        `Problems loading workspace file ${FILE}: EACCES: permission denied, open '/w/root/team.code-workspace'`,
         'Workspace does not define any folders',
         'Workspace contains a folder that defines neither a path nor a URI.',
       ],
@@ -179,7 +179,7 @@ describe('the folder list of a saved workspace (F-0404)', () => {
       ],
       [
         "Workspace contains folder 'memfs:/' not on the local file system.",
-        "Folder '/w/up' is not a subfolder of shared root folder '/w/root'.",
+        outside('up'),
         undefined,
       ],
     );

@@ -15,6 +15,8 @@ import {
   typeInQuickPick,
   watchQuickInput,
 } from '../windows/renderer.ts';
+import {extensionStateOf} from '../windows/global-state.ts';
+import {CLONE_TRUST_KEY} from '../../../packages/remote-containers/src/volumes/clone-command.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -111,6 +113,12 @@ export async function removeClone(repository: string): Promise<void> {
 /** The text of the clone warning, which shows once in the profile. */
 export const CLONE_WARNING =
   'Cloning a repository in a Dev Container may execute arbitrary code.';
+
+/** Whether the profile's global state already holds the clone warning's Got It record. */
+export async function cloneWarningGiven(): Promise<boolean> {
+  const entries = await extensionStateOf('remote-oss.remote-containers');
+  return entries[CLONE_TRUST_KEY] === true;
+}
 
 /** The window a clone was started in, and how many quick inputs it had shown when the pick was accepted. */
 export interface StartedClone {

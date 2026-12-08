@@ -58,6 +58,10 @@
       "setter": "extension"
     },
     {
+      "id": "remote-containers:noDevVolumes",
+      "setter": "extension"
+    },
+    {
       "id": "remote-containers:showDetails",
       "setter": "extension"
     }
@@ -104,6 +108,11 @@
     {
       "current": "dev.containers.cacheVolume",
       "legacy": "remote.containers.cacheVolume",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.repositoryConfigurationPaths",
+      "legacy": "remote.containers.repositoryConfigurationPaths",
       "winner": "current"
     },
     {

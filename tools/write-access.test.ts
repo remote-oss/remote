@@ -1,7 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdtempSync, rmSync, statSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
 import {
   icaclsArguments,
   writeAccessOf,
@@ -22,15 +19,15 @@ describe('a folder that cannot be written (card #3414)', () => {
   });
 
   it('#3414: elsewhere the denial is the folder’s mode, 0555, and giving access back makes it 0755', () => {
-    const folder = mkdtempSync(path.join(tmpdir(), 'write-access-'));
-    try {
-      const access = writeAccessOf(folder, 'linux');
-      access.deny();
-      const denied = statSync(folder).mode & 0o777;
-      access.allow();
-      deepStrictEqual([denied, statSync(folder).mode & 0o777], [0o555, 0o755]);
-    } finally {
-      rmSync(folder, {recursive: true, force: true});
-    }
+    const changes: Array<[string, number]> = [];
+    const access = writeAccessOf('/run/a30', 'linux', (folder, mode) => {
+      changes.push([folder, mode]);
+    });
+    access.deny();
+    access.allow();
+    deepStrictEqual(changes, [
+      ['/run/a30', 0o555],
+      ['/run/a30', 0o755],
+    ]);
   });
 });

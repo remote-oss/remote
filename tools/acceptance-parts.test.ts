@@ -7,16 +7,20 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {hostlessRun} from './acceptance-hostless.ts';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
 import {
   driftOf,
   heldTogether,
+  hostlessGroupProblem,
   limitOf,
   PARTS_TABLE,
   type PartsTable,
+  PLATFORM_GROUP_NAME_CHARACTERS,
   PLATFORM_TARGET_MINUTES,
   PLATFORM_TARGET_RANGE,
   partsOfTable,
+  platformGroupNameOf,
   platformGroupsOf,
   platformTargetOf,
   refreshedTable,
@@ -473,7 +477,7 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
-  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, wsl-absent, windows-host, ssh-win-bundled, mac-host, containers-wsl and containers-desktop, cli-path and cli-licence among them, each test file of a split launch exactly once, the same parts each time", () => {
+  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, wsl-absent, wsl-nodistro, windows-host, ssh-win-bundled, mac-host, containers-wsl and containers-desktop, cli-path and cli-licence among them, each test file of a split launch exactly once, the same parts each time", () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
     const parts = partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT));
@@ -501,6 +505,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       'cli-licence',
       '!wsl',
       '!wsl-absent',
+      '!wsl-nodistro',
       '!windows-host',
       '!ssh-win-bundled',
       '!mac-host',
@@ -522,6 +527,31 @@ describe('acceptance-parts (card tooling-159)', () => {
 const PLATFORM_GROUP_CHARACTERS = 64;
 
 describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
+  it('#4465: a platform group whose launches, as a run selects them, hold a hostless launch beside another is a problem naming it, and a hostless launch in a group of its own is none, file entries and `!` included', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    deepStrictEqual(
+      [
+        hostlessGroupProblem('local,remote;wsl-absent; wsl-nodistro', launches),
+        hostlessGroupProblem('local,wsl-absent;windows-host', launches),
+        hostlessGroupProblem('wsl-absent,wsl-nodistro', launches),
+        hostlessGroupProblem('wsl-absent:menus.test.ts,local', launches),
+        hostlessGroupProblem(
+          'wsl-absent:menus.test.ts+commands.test.ts',
+          launches,
+        ),
+        hostlessGroupProblem('wsl-absent,local,!local', launches),
+      ],
+      [
+        undefined,
+        'a hostless launch needs a group of its own: local,wsl-absent',
+        'a hostless launch needs a group of its own: wsl-absent,wsl-nodistro',
+        'a hostless launch needs a group of its own: wsl-absent:menus.test.ts,local',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
   it('#2763: a group that is one long launch measured by file is a job per run of its files at the platform target; every other group is one job as written, blanks and empty groups dropped', () => {
     const table: PartsTable = {
       targetMinutes: 15,
@@ -548,15 +578,13 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         ),
       ],
       [
-        40,
+        20,
         [
           {name: 'local,second', launches: 'local,second'},
-          {name: 'long 1/3', launches: 'long:l1.test.ts'},
-          {
-            name: 'long 2/3',
-            launches: 'long:l2.test.ts+l3.test.ts+l4.test.ts',
-          },
-          {name: 'long 3/3', launches: 'long:new.test.ts'},
+          {name: 'long 1/4', launches: 'long:l1.test.ts'},
+          {name: 'long 2/4', launches: 'long:l2.test.ts'},
+          {name: 'long 3/4', launches: 'long:l3.test.ts'},
+          {name: 'long 4/4', launches: 'long:l4.test.ts+new.test.ts'},
           {name: 'boxes', launches: 'boxes'},
           {name: 'second', launches: 'second'},
           {name: 'long:l2.test.ts', launches: 'long:l2.test.ts'},
@@ -566,7 +594,47 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     );
   });
 
-  it('#2763: a run may ask for a finer target, and the same launch is then cut into more runs of its files, in their order', () => {
+  it('#3552: a group of more than 100 characters is named by its first 60, its count of launches and files, and a hash of its text, so two groups of one run never share a name; a shorter group keeps its text', () => {
+    const files = [...Array.from({length: 30}).keys()].map(
+      index => `f${String(index).padStart(2, '0')}.test.ts`,
+    );
+    const first = `long:${files.join('+')}`;
+    const second = `long:${files.slice(0, 29).join('+')},local`;
+    const groups = platformGroupsOf(
+      `${first};${second};local`,
+      LAUNCHES,
+      {targetMinutes: 15, minutes: {}},
+      suiteFiles,
+    );
+    const names = groups.map(group => group.name);
+    deepStrictEqual(
+      {
+        names: names.map(name => name.replace(/, [0-9a-f]{8}\)$/u, ', hash)')),
+        launches: groups.map(group => group.launches),
+        distinct: new Set(names).size,
+        short: names.every(
+          name => name.length <= PLATFORM_GROUP_NAME_CHARACTERS,
+        ),
+        edge: [
+          platformGroupNameOf('a'.repeat(100)),
+          platformGroupNameOf('a'.repeat(101)).startsWith(`${'a'.repeat(60)}…`),
+        ],
+      },
+      {
+        names: [
+          `${first.slice(0, 60)}… (30 entries, hash)`,
+          `${second.slice(0, 60)}… (30 entries, hash)`,
+          'local',
+        ],
+        launches: [first, second, 'local'],
+        distinct: 3,
+        short: true,
+        edge: ['a'.repeat(100), true],
+      },
+    );
+  });
+
+  it('#2763: a run may ask for a coarser target, and the same launch is then cut into fewer runs of its files, in their order', () => {
     const table: PartsTable = {
       targetMinutes: 15,
       minutes: {
@@ -579,11 +647,13 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         },
       },
     };
-    deepStrictEqual(platformGroupsOf('long', LAUNCHES, table, suiteFiles, 20), [
-      {name: 'long 1/4', launches: 'long:l1.test.ts'},
-      {name: 'long 2/4', launches: 'long:l2.test.ts'},
-      {name: 'long 3/4', launches: 'long:l3.test.ts'},
-      {name: 'long 4/4', launches: 'long:l4.test.ts+new.test.ts'},
+    deepStrictEqual(platformGroupsOf('long', LAUNCHES, table, suiteFiles, 40), [
+      {name: 'long 1/3', launches: 'long:l1.test.ts'},
+      {
+        name: 'long 2/3',
+        launches: 'long:l2.test.ts+l3.test.ts+l4.test.ts',
+      },
+      {name: 'long 3/3', launches: 'long:new.test.ts'},
     ]);
   });
 
@@ -654,7 +724,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
       return {groups, split};
     }
     const standard = splitAt(PLATFORM_TARGET_MINUTES);
-    const finer = splitAt(20);
+    const finer = splitAt(10);
     deepStrictEqual(
       [
         standard.split.map(({once, within}) => ({once, within})),
@@ -687,7 +757,7 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     );
   });
 
-  it("#3557: the platform workflow's dispatch defaults are its schedule's, every launch they name is one the harness makes, and no group's text is over 64 characters", () => {
+  it("#3557, #4706: the Windows dispatch default is its schedule's; macOS's groups are those of every night and two halves of containers groups, each group in one list, which an empty dispatch default takes; every launch they name is one the harness makes, and no group's text is over 64 characters", () => {
     const workflow = readFileSync(
       `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
       'utf8',
@@ -695,16 +765,14 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
     const labels = new Set(
       launchesOf(REPOSITORY_ROOT).map(launch => launch.label),
     );
-    function textsOf(platform: string): string[] {
-      return [
+    /** The dispatch default of a client's launches, the text after `default: ` up to the line's end. */
+    function dispatchDefaultOf(platform: string): string {
+      return (
         new RegExp(
-          `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (\\S+)\\n`,
+          `${platform}-launches:\\n(?:.*\\n)*?\\s+default: (.+)\\n`,
           'u',
-        ).exec(workflow)?.[1] ?? '',
-        new RegExp(`inputs\\.${platform}-launches \\|\\| '([^']+)'`, 'u').exec(
-          workflow,
-        )?.[1] ?? '',
-      ];
+        ).exec(workflow)?.[1] ?? ''
+      );
     }
     function unknownIn(text: string): string[] {
       return text
@@ -717,18 +785,50 @@ describe("acceptance-parts: the platform workflow's groups (#2763)", () => {
         .split(';')
         .filter(group => group.length > PLATFORM_GROUP_CHARACTERS);
     }
-    const [windowsDispatch = '', windowsSchedule = ''] = textsOf('windows');
-    const [macosDispatch = '', macosSchedule = ''] = textsOf('macos');
+    const windowsDispatch = dispatchDefaultOf('windows');
+    const windowsSchedule =
+      /inputs\.windows-launches \|\| '([^']+)'/u.exec(workflow)?.[1] ?? '';
+    const macosLists = ['EVERY', 'EVEN', 'ODD'].map(
+      name =>
+        new RegExp(`MACOS_${name}: '([^']+)'`, 'u').exec(workflow)?.[1] ?? '',
+    );
+    const macosGroups = macosLists.join(';').split(';');
     deepStrictEqual(
       [
         windowsDispatch === windowsSchedule && windowsDispatch !== '',
-        macosDispatch === macosSchedule && macosDispatch !== '',
+        dispatchDefaultOf('macos'),
+        macosLists.every(text => text !== ''),
+        macosGroups.filter(
+          (group, index) => macosGroups.indexOf(group) !== index,
+        ),
         unknownIn(windowsDispatch),
-        unknownIn(macosDispatch),
+        unknownIn(macosLists.join(';')),
         longGroupsIn(windowsDispatch),
-        longGroupsIn(macosDispatch),
+        longGroupsIn(macosLists.join(';')),
       ],
-      [true, true, [], [], [], []],
+      [true, "''", true, [], [], [], [], []],
+    );
+  });
+
+  it("#4465: the platform workflow's Windows job counts as hostless exactly the launches the table makes hostless", () => {
+    const workflow = readFileSync(
+      `${REPOSITORY_ROOT}/.github/workflows/platform.yml`,
+      'utf8',
+    );
+    const condition =
+      /^\s+HOSTLESS: \$\{\{(.*)\}\}$/mu.exec(workflow)?.[1] ?? '';
+    deepStrictEqual(
+      [
+        ...condition.matchAll(
+          /contains\(matrix\.group\.launches, '([^']+)'\)/gu,
+        ),
+      ]
+        .map(found => found[1])
+        .sort(),
+      launchesOf(REPOSITORY_ROOT)
+        .filter(launch => hostlessRun([launch]))
+        .map(launch => launch.label)
+        .sort(),
     );
   });
 });

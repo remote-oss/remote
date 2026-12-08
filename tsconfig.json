@@ -236,6 +236,9 @@
       "path": "tests/acceptance/wsl-absent"
     },
     {
+      "path": "tests/acceptance/wsl-nodistro"
+    },
+    {
       "path": "tests/acceptance/windows-host"
     },
     {
@@ -326,6 +329,9 @@
       "path": "tests/acceptance/containers-trust"
     },
     {
+      "path": "tests/acceptance/containers-agent"
+    },
+    {
       "path": "tests/acceptance/containers-nodocker"
     },
     {
@@ -372,6 +378,9 @@
     },
     {
       "path": "tests/acceptance/containers-explorer"
+    },
+    {
+      "path": "tests/acceptance/containers-single"
     },
     {
       "path": "tests/acceptance/containers-ports"
