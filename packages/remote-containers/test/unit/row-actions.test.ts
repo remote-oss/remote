@@ -153,7 +153,7 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
     ]);
   });
 
-  it('F-0902 AC-33 (c165-started): started says whether the container is started: a Start that works is true, one that fails is false and is shown as S170, and no row is false and does nothing', async () => {
+  it('F-0902 AC-33 (c165-started-part): started says whether the container is started: a Start that works is true, one that fails is false and is shown as S170, and no row is false and does nothing', async () => {
     const works = sceneOf(quiet);
     const fails = sceneOf(() => finished(125));
     deepStrictEqual(

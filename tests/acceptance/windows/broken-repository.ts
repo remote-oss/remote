@@ -49,6 +49,30 @@ const OWNER_REPOSITORIES = [
   'cd /tmp/work',
 ].join('; ');
 
+/** A repository whose only configuration is a root `.devcontainer.json` named `c0704-root-config` (F-0704 AC-16). */
+const ROOT_CONFIG_SCRIPT = [
+  'rm -rf /tmp/root-config',
+  'git init -q -b main /tmp/root-config',
+  'cd /tmp/root-config',
+  `printf '{"name": "c0704-root-config", "image": "${GIT_IMAGE}"}\\n' > .devcontainer.json`,
+  'git add -A',
+  'git commit -q -m root',
+  'git clone -q --bare /tmp/root-config /srv/root-config.git',
+  'cd /tmp/work',
+].join('; ');
+
+/** A repository with no dev container configuration (F-0704 AC-16, AC-31). */
+const BARE_SCRIPT = [
+  'rm -rf /tmp/no-config',
+  'git init -q -b main /tmp/no-config',
+  'cd /tmp/no-config',
+  'echo readme > README',
+  'git add -A',
+  'git commit -q -m bare',
+  'git clone -q --bare /tmp/no-config /srv/no-config.git',
+  'cd /tmp/work',
+].join('; ');
+
 /** What the container runs: a repository whose dev container can't be built, served read-only over `git://`. */
 const SERVE = [
   'set -e',
@@ -71,6 +95,8 @@ const SERVE = [
   'git tag -a -m annotated annotated',
   'for number in 2 3 4; do echo $number > history; git add history; git commit -q -m "history $number"; done',
   OWNER_REPOSITORIES,
+  ROOT_CONFIG_SCRIPT,
+  BARE_SCRIPT,
   'git clone -q --bare /tmp/work /srv/history.git',
   'git clone -q --bare /tmp/work /srv/history-refused.git',
   'exec git daemon --base-path=/srv --export-all --reuseaddr --listen=0.0.0.0 --access-hook=/tmp/hook',
@@ -86,6 +112,10 @@ export interface BrokenRepository {
   ownerNodeUrl: string;
   /** The repository whose `containerUser` is `node` and whose `remoteUser` is `root`. */
   ownerRootUrl: string;
+  /** A repository whose only configuration is a root `.devcontainer.json` named `c0704-root-config`. */
+  rootConfigUrl: string;
+  /** A repository with no configuration. */
+  noConfigUrl: string;
   /** A repository of five commits and two tags, whose dev container is a plain image. */
   historyUrl: string;
   /** The same five commits, whose server refuses every connection after the second: the clone is shallow, the deepening refused. */
@@ -193,7 +223,8 @@ function clientAddress(): string {
 }
 
 /** Whether the engine's bridge is out of the client's reach, so that the daemon is published on a port. */
-const PUBLISHED = process.platform === 'win32' || process.platform === 'darwin';
+export const PUBLISHED =
+  process.platform === 'win32' || process.platform === 'darwin';
 
 /**
  * Where the repositories of the container `name` are served from, as the host's `git` and a container both reach it:
@@ -201,12 +232,15 @@ const PUBLISHED = process.platform === 'win32' || process.platform === 'darwin';
  * address of the client's side with the port the daemon is published on: the engine host's address on Windows, the
  * client's own on macOS.
  */
-async function serverAddressOf(name: string): Promise<string> {
+export async function serverAddressOf(
+  name: string,
+  containerPort = DAEMON_PORT,
+): Promise<string> {
   if (PUBLISHED) {
     const {stdout} = await execFileAsync('docker', [
       'port',
       name,
-      `${DAEMON_PORT}/tcp`,
+      `${containerPort}/tcp`,
     ]);
     const port = stdout.trim().split('\n')[0]?.split(':').at(-1) ?? '';
     const address =
@@ -320,6 +354,8 @@ export async function startBrokenRepository(): Promise<BrokenRepository> {
     ownerNodeUrl: `git://${address}/owner-node.git`,
     ownerRootUrl: `git://${address}/owner-root.git`,
     historyUrl: `git://${address}/history.git`,
+    rootConfigUrl: `git://${address}/root-config.git`,
+    noConfigUrl: `git://${address}/no-config.git`,
     refusedUrl: `git://${address}/history-refused.git`,
     tipOf: async repositoryName => {
       const {stdout} = await execFileAsync('docker', [

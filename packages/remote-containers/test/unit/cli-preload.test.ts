@@ -11,14 +11,18 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {buildSync} from 'esbuild';
-import {movedCwdOf} from '../../src/programs/spawn-cwd.ts';
+import {movedCwdOf} from '../../src/cli/spawn-cwd.ts';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 
 /** A folder that holds the bundled preload, and the fake `node-pty` copies the rows ask for; removed after. */
 interface Scene {
   folder: string;
   preload: string;
-  /** Writes a fake `node-pty` under `parent`, whose `spawn()` gives `answer`, and gives `parent`. */
-  fakePty(parent: string, answer?: string): string;
+  /**
+   * Writes a fake `node-pty` under `parent`, whose `spawn()` gives `answer` (or the value of the JavaScript `source`),
+   * and gives `parent`.
+   */
+  fakePty(parent: string, answer?: string, source?: string): string;
 }
 
 /** Bundles the preload into `folder` and gives its path. */
@@ -51,12 +55,12 @@ function withScene(test: (scene: Scene) => void): void {
     test({
       folder,
       preload,
-      fakePty: (parent, answer = 'fake') => {
+      fakePty: (parent, answer = 'fake', source) => {
         const modulePath = path.join(folder, parent, 'node-pty');
         mkdirSync(modulePath, {recursive: true});
         writeFileSync(
           path.join(modulePath, 'index.js'),
-          `module.exports = {spawn: () => ${JSON.stringify(answer)}};`,
+          `module.exports = {spawn: () => ${source ?? JSON.stringify(answer)}};`,
         );
         writeFileSync(
           path.join(modulePath, 'package.json'),
@@ -93,7 +97,7 @@ function underPreload(
   scene: Scene,
   script: string,
   environment: Record<string, string>,
-): {stdout: string; marker: unknown; status: number | null} {
+): {stdout: string; marker: unknown; status: number | null; stderr: string} {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => name !== 'NODE_PATH'),
   );
@@ -110,6 +114,7 @@ function underPreload(
     stdout: finished.stdout.trim(),
     marker: JSON.parse(firstLine),
     status: finished.status,
+    stderr: finished.stderr,
   };
 }
 
@@ -254,20 +259,22 @@ child.stdout.on('data', data => process.stdout.write(data));`;
     });
   });
 
-  it('#4617: off Windows a spawn is passed on without reading the working directory, which a removed folder makes throw', () => {
-    withScene(scene => {
-      const removed = path.join(scene.folder, 'removed');
-      mkdirSync(removed);
-      const script = `process.chdir(${JSON.stringify(removed)});
-require('node:fs').rmdirSync(${JSON.stringify(removed)});
-const child = require('node:child_process').spawn(process.execPath, ['-e', '']);
-child.on('close', code => console.log('closed ' + code));`;
-      const finished = spawnSync(
-        process.execPath,
-        ['--require', scene.preload, '-e', script],
-        {encoding: 'utf8'},
-      );
-      deepStrictEqual(finished.stdout.trim(), 'closed 0');
+  describePosixClientPaths('a working directory that is removed', () => {
+    it('#4617: off Windows a spawn is passed on without reading the working directory, which a removed folder makes throw', () => {
+      withScene(scene => {
+        const removed = path.join(scene.folder, 'removed');
+        mkdirSync(removed);
+        const script = `process.chdir(${JSON.stringify(removed)});
+  require('node:fs').rmdirSync(${JSON.stringify(removed)});
+  const child = require('node:child_process').spawn(process.execPath, ['-e', '']);
+  child.on('close', code => console.log('closed ' + code));`;
+        const finished = spawnSync(
+          process.execPath,
+          ['--require', scene.preload, '-e', script],
+          {encoding: 'utf8'},
+        );
+        deepStrictEqual(finished.stdout.trim(), 'closed 0');
+      });
     });
   });
 
@@ -285,6 +292,36 @@ child.on('close', code => console.log('closed ' + code));`;
       deepStrictEqual(
         [outcome.stdout, outcome.marker],
         ['fake', LOADED_FROM_EDITOR],
+      );
+    });
+  });
+
+  it('F-0415 AC-31 (c31): a terminal of the loaded node-pty that exits 0 with SIGHUP reaches its listener as exit 0 with signal 0, and the preload writes the ptyHangup marker for it', function () {
+    if (!PTY_PLATFORMS.includes(process.platform)) {
+      this.skip();
+    }
+    withScene(scene => {
+      const editor = scene.fakePty(
+        'editor/node_modules.asar',
+        undefined,
+        '({onExit: listener => { listener({exitCode: 0, signal: 1}); }})',
+      );
+      const outcome = underPreload(
+        scene,
+        'require("node-pty").spawn("/bin/sh", ["-c", "touch x"]).onExit(event => console.log(JSON.stringify(event)))',
+        {REMOTE_OSS_EDITOR_MODULES: editor},
+      );
+      deepStrictEqual(
+        [outcome.stdout, outcome.stderr.split('\n').slice(1, 2)],
+        [
+          JSON.stringify({exitCode: 0, signal: 0}),
+          [
+            JSON.stringify({
+              marker: 'remote-oss-cli-preload',
+              ptyHangup: {command: '/bin/sh -c touch x'},
+            }),
+          ],
+        ],
       );
     });
   });

@@ -360,8 +360,8 @@ describe('the conformance replay workflow', () => {
     deepStrictEqual(outcome, [
       0,
       {shards: [['F-0201-AC1-1', 'F-0201-AC1-2']], count: 2},
-      'suite/F-0201/F-0201-AC1-1.yaml repeats the key "status": its last value is read, as the runner reads it\n' +
-        'suite/F-0201/F-0201-AC1-1.yaml repeats the key "a.txt": its last value is read, as the runner reads it\n',
+      `${join('suite', 'F-0201', 'F-0201-AC1-1.yaml')} repeats the key "status": its last value is read, as the runner reads it\n` +
+        `${join('suite', 'F-0201', 'F-0201-AC1-1.yaml')} repeats the key "a.txt": its last value is read, as the runner reads it\n`,
       ['name', 'item'],
       [],
     ]);
@@ -436,7 +436,7 @@ describe('the conformance replay workflow', () => {
           passed: false,
         },
         [
-          '**Cut before their end:** results-b/two-suite. Their finished cases are counted above; the rest never ran.',
+          `**Cut before their end:** ${join('results-b', 'two-suite')}. Their finished cases are counted above; the rest never ran.`,
           '',
           '**Result: fail**',
         ],

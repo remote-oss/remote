@@ -5,6 +5,10 @@
  * editor's copy is made resolvable to this process's `require` alone: no environment variable is set, so a lifecycle
  * command sees the editor's environment as before. The preload says what it loaded in one marker line on stderr.
  *
+ * A terminal of that `node-pty` whose program ended with exit code 0 and SIGHUP, which the editor's copy sometimes reports
+ * for a command that ran and succeeded, reads as a plain exit 0 (see `pty-hangup.ts`); each such read is one more
+ * marker line on stderr, for the host to log.
+ *
  * It answers the spawns of one program in the CLI's place, with no output and a successful exit, when the host names it
  * in `REMOTE_OSS_NO_ENGINE`: a read of a configuration before its folder is trusted must consult no engine, but the
  * CLI asks the Docker program it is given for the container of the folder even then.
@@ -21,7 +25,8 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NODE_GROUP_SYSTEM} from 'lib-host';
 import {parentEnded, processRuns} from '../cli/parent-watch.ts';
-import {movedCwdLine, movedSpawn} from './spawn-cwd.ts';
+import {readHangupAsSuccess} from '../cli/pty-hangup.ts';
+import {movedCwdLine, movedSpawn} from '../cli/spawn-cwd.ts';
 
 /** The marker line's name (ADR-0010 rule 1: a new family starts with `remote-oss-`). */
 const MARKER = 'remote-oss-cli-preload';
@@ -100,6 +105,11 @@ function marker(loaded: boolean, from: 'default' | 'editor' | 'none'): string {
   return `${JSON.stringify({marker: MARKER, nodePty: {loaded, from}})}\n`;
 }
 
+/** The marker of a hangup read as success: the command as the CLI started it. */
+function hangupMarker(command: string): string {
+  return `${JSON.stringify({marker: MARKER, ptyHangup: {command}})}\n`;
+}
+
 if (
   editorModules !== undefined &&
   PTY_PLATFORMS.has(process.platform) &&
@@ -121,7 +131,12 @@ if (
   });
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the CLI's own loader is `require`
-    require('node-pty');
+    const loaded = require('node-pty') as {
+      spawn: (...spawnArguments: never[]) => unknown;
+    };
+    readHangupAsSuccess(loaded, command => {
+      process.stderr.write(hangupMarker(command));
+    });
     process.stderr.write(marker(true, from));
   } catch {
     process.stderr.write(marker(false, 'none'));

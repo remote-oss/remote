@@ -759,7 +759,7 @@ describe('the shutdown registry (card containers-68)', () => {
     );
   });
 
-  it('F-0417 AC-24, AC-55, BR-8 (#3779): a connection that named its container and then failed keeps it running until its window ends, and its end then stops it', async () => {
+  it('F-0417 AC-24, BR-8 (#3779): a connection that named its container and then failed keeps it running until its window ends, and its end then stops it', async () => {
     const {registry, advance, runs} = scene();
     connect(registry, 1, 'a', IDENTITY, STOP);
     registry.fail({type: 'failed', connectionId: 'a'});
@@ -1260,7 +1260,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     );
   });
 
-  it('F-0417 AC-14, AC-44 (c163-non-owning): a connection that does not own stops nothing when it ends, and while it lives another connection to the same container stops nothing either', async () => {
+  it('F-0417 AC-44 (c163-non-owning): a connection that does not own stops nothing when it ends, and while it lives another connection to the same container stops nothing either', async () => {
     const alone = scene();
     void alone.registry.register(1, {
       type: 'register',
@@ -1297,7 +1297,7 @@ describe('the shutdown registry, the Compose stop (card containers-144)', () => 
     deepStrictEqual([alone.runs, shared.runs], [[], []]);
   });
 
-  it('F-0417 AC-14 (c163-non-owning-end): the owner stops the container when the non-owning connection has gone too', async () => {
+  it('F-0417 AC-14 (c163-non-owning-end-part): the owner stops the container when the non-owning connection has gone too', async () => {
     const {registry, advance, runs} = scene();
     connect(registry, 1, 'owner', IDENTITY, STOP);
     void registry.register(2, {

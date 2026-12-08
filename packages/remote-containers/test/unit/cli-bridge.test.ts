@@ -110,7 +110,7 @@ function onStderr(line: string, result: string | undefined): Script {
 
 const NEVER = new AbortController().signal;
 
-import {movedCwdLine} from '../../src/programs/spawn-cwd.ts';
+import {movedCwdLine} from '../../src/cli/spawn-cwd.ts';
 
 describe('the CLI bridge (card containers-04)', () => {
   it('C3: a run whose pre-pass changes nothing writes no override file and passes none', async () => {

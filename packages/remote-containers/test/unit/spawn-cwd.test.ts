@@ -5,7 +5,7 @@ import {
   movedCwdWarning,
   movedSpawn,
   type MovedSpawn,
-} from '../../src/programs/spawn-cwd.ts';
+} from '../../src/cli/spawn-cwd.ts';
 
 const DOTTED = 'C:\\w\\f412end.';
 
