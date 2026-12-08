@@ -48,7 +48,7 @@ const ROWS: Record<string, () => void> = {
       );
     }),
   '35': () =>
-    it('F-0417 AC-35 (k35): a window whose main process is killed has its container stopped, Exited (0), 9 to 15 s after the kill', async () => {
+    it('F-0417 AC-35 (k35-part): a window whose main process is killed has its container stopped, Exited (0), 9 to 15 s after the kill', async () => {
       const outcome = await killedWindow('c70-k35', 'mainProcess');
       console.log(
         `acceptance: k35 stopped ${String(outcome.stoppedAfter)} s after the kill`,

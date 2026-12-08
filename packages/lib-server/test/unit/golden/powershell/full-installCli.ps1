@@ -247,7 +247,7 @@ function Save-Archive([string]$Address, [string]$Archive, [bool]$ReportProgress 
       $Item = Get-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
       if ($Total -gt 0 -and $null -ne $Item) {
         $Percent = [int][math]::Floor($Item.Length * 100 / $Total)
-        if ($Percent -lt 100 -and ($Percent - $Last) -ge 5) {
+        if ($Percent -le 95 -and ($Percent - $Last) -ge 5) {
           Write-StepProgress 'download' $Percent
           $Last = $Percent
         }

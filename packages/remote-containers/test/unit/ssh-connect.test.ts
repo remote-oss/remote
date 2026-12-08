@@ -10,6 +10,7 @@ import {localExecServer} from 'lib-server/testing/local-exec-server';
 import {CONTEXT_NAMES} from '../../src/cli/cli-paths.ts';
 import type {CliTarget} from '../../src/cli/cli-arguments.ts';
 import type {PlaceRequest, PlaceResult} from '../../src/cli/placed-cli.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {sshHostOf} from '../../src/connect/ssh-connect.ts';
 
 const NEVER = new AbortController().signal;
@@ -68,6 +69,7 @@ function serverOf(
         ? Promise.reject(new Error('the host refused the spawn'))
         : localExecServer({
             PATH: process.env.PATH ?? '/usr/bin:/bin',
+            HOME: tree.shell,
             TMPDIR: tree.shell,
           }).spawn(program, programArguments, options);
     },
@@ -342,7 +344,7 @@ describe('the SSH side of the connector (card #3245)', () => {
     );
   });
 
-  describe('a folder made on the host', () => {
+  describeHostScriptRuns('a folder made on the host', () => {
     let temporary = '';
     let root = '';
     let sources: {dockerfile: string; cliFolder: string; preload: string};
@@ -431,6 +433,49 @@ describe('the SSH side of the connector (card #3245)', () => {
             [`${folder}/${CONTEXT_NAMES.cliFolder}/lib/inner.js`]: 'inner',
           },
           [folder],
+        ],
+      );
+    });
+
+    it('F-0705 AC-26: the explore definition’s ports are the host’s own storage folder: its files are looked for through the exec server and written under folders made for them', async () => {
+      const tree: HostTree = {
+        folders: [],
+        removed: [],
+        written: {},
+        failWrite: false,
+        shell: temporary,
+      };
+      const host = await hostOf(
+        composed(
+          serverOf(
+            {USER: 'dev'},
+            {'/home/dev/present': ''},
+            'linux',
+            [],
+            [],
+            tree,
+          ),
+          {},
+        ).made,
+      );
+      const storage = await host.exploreStorage();
+      await storage.write('/store/a/b.json', '{}');
+      deepStrictEqual(
+        [
+          path.basename(storage.storageFolder),
+          storage.join('/a', 'b'),
+          await storage.exists('/home/dev/present'),
+          await storage.exists('/home/dev/absent'),
+          tree.folders,
+          tree.written,
+        ],
+        [
+          'remote-containers',
+          '/a/b',
+          true,
+          false,
+          ['/store/a'],
+          {'/store/a/b.json': '{}'},
         ],
       );
     });

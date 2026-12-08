@@ -17,18 +17,50 @@ const MAKE_SCRIPT = [
   '',
 ].join('\n');
 
+/**
+ * Makes the user's own storage folder for this extension when it is missing, and prints its path. The mask leaves the
+ * folders to the user alone; a folder the user does not own alone is no place for what the extension keeps there.
+ */
+const STORAGE_SCRIPT = [
+  'set -e',
+  'umask 077',
+  'folder="${XDG_STATE_HOME:-$HOME/.local/state}/remote-oss/remote-containers"',
+  'mkdir -p "$folder"',
+  '[ -n "$(find "$folder" -maxdepth 0 -type d -user "$(id -un)" -perm 700 2>/dev/null)" ] || { echo "the folder $folder is not a directory of the user alone" >&2; exit 1; }',
+  `printf '${MADE_PREFIX}%s\\n' "$folder"`,
+  '',
+].join('\n');
+
 /** The path of a new folder on the host of `channel`, its name beginning with `prefix`. */
-export async function hostFolderMade(
+export function hostFolderMade(
   channel: HostChannel,
   prefix: string,
+  cancellation: AbortSignal,
+): Promise<string> {
+  return folderOf(channel, MAKE_SCRIPT, {FOLDER_PREFIX: prefix}, cancellation);
+}
+
+/** The path of the user's storage folder for this extension on the host of `channel`, made when it is missing. */
+export function hostStorageFolder(
+  channel: HostChannel,
+  cancellation: AbortSignal,
+): Promise<string> {
+  return folderOf(channel, STORAGE_SCRIPT, {}, cancellation);
+}
+
+/** The folder `script` prints on the host of `channel`, run with `environment`. */
+async function folderOf(
+  channel: HostChannel,
+  script: string,
+  environment: Record<string, string>,
   cancellation: AbortSignal,
 ): Promise<string> {
   let made: string | undefined;
   const outcome = await channel.runScript(
     {
-      script: MAKE_SCRIPT,
+      script,
       interpreter: 'posixShell',
-      environment: {FOLDER_PREFIX: prefix},
+      environment,
       input: {kind: 'text', text: ''},
       cancellation,
     },

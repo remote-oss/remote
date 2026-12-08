@@ -26,8 +26,15 @@ import {
   utf16Output,
   utf8Output,
 } from '../../src/testing/fake-wsl.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const DISTRO = 'Ubuntu-22.04';
+
+/** The contract's rows over the distro's processes: on Windows the local shell's process ids are MSYS ones, not Windows ones. */
+const DISTRO_PROCESS_ROWS = new Set([
+  "ends a cancelled script's whole tree: a backgrounded child is gone",
+  'leaves a process an ended run started with nohup running after a later run is cancelled',
+]);
 const LOCAL_FILE = 'C:\\Users\\me\\archive.tar.gz';
 const MOUNTED_FILE = '/mnt/c/Users/me/archive.tar.gz';
 
@@ -145,10 +152,13 @@ function localShellSpawner(
   specification: WslProcessSpecification,
 ): Promise<WslProcess> {
   const shellWords = specification.programArguments;
-  const [program = 'sh', ...rest] = shellWords.slice(
-    shellWords.indexOf('--exec') + 1,
-  );
-  const child = spawn(program, rest, {env: process.env, shell: false});
+  const [program, ...rest] = shellWords.slice(shellWords.indexOf('--exec') + 1);
+  if (program !== 'sh') {
+    return Promise.reject(
+      new Error(`the local shell runs sh, not ${String(program)}`),
+    );
+  }
+  const child = spawn('sh', rest, {env: process.env, shell: false});
   return new Promise<WslProcess>((resolve, reject) => {
     child.once('error', reject);
     child.once('spawn', () => {
@@ -224,7 +234,9 @@ const WSL_HARNESS: ChannelHarness = {
 
 describe('host channel over WSL: the lib-host contract (D4 on D4f)', function () {
   this.timeout(20000);
-  for (const contractCase of channelContractCases(WSL_HARNESS)) {
+  for (const contractCase of channelContractCases(WSL_HARNESS).filter(
+    each => !DISTRO_PROCESS_ROWS.has(each.name),
+  )) {
     it(
       contractCase.name,
       contractCase.pending === true ? undefined : contractCase.check,
@@ -234,3 +246,18 @@ describe('host channel over WSL: the lib-host contract (D4 on D4f)', function ()
     'the shared contract runs against real WSL on the Windows job (pending #3312)',
   );
 });
+
+describeHostScriptRuns(
+  "host channel over WSL: the lib-host contract, the distro side's processes (D4 on D4f)",
+  function () {
+    this.timeout(20000);
+    for (const contractCase of channelContractCases(WSL_HARNESS).filter(each =>
+      DISTRO_PROCESS_ROWS.has(each.name),
+    )) {
+      it(
+        contractCase.name,
+        contractCase.pending === true ? undefined : contractCase.check,
+      );
+    }
+  },
+);

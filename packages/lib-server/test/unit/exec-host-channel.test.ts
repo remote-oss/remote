@@ -478,8 +478,10 @@ describeHostScriptRuns('host channel over an exec server', () => {
     );
   });
 
-  it("kills the run's shell on the host when it is cancelled, so the rest of the script never runs", async () => {
+  it("kills the run's shell on the host when it is cancelled, so the rest of the script never runs", async function () {
+    this.timeout(20_000);
     const marker = path.join(folder, 'after-cancel');
+    const gate = path.join(folder, 'gate-after-cancel');
     const controller = new AbortController();
     let shell = 0;
     const running = execServerChannel(
@@ -488,7 +490,7 @@ describeHostScriptRuns('host channel over an exec server', () => {
       'linux',
     ).runScript(
       {
-        script: `printf '%s\\n' "$$"; sleep 5; touch '${marker}'`,
+        script: `printf '%s\\n' "$$"; while [ ! -e '${gate}' ]; do sleep 0.05; done; touch '${marker}'`,
         interpreter: 'posixShell',
         environment: {},
         input: {kind: 'text', text: ''},
@@ -500,13 +502,17 @@ describeHostScriptRuns('host channel over an exec server', () => {
       },
     );
     const outcome = await running;
-    // The script's shell sleeps far longer than any kill takes: one still running after the cancel was never killed.
+    // The gate opens only after the poll, so only a shell the cancel left running can write the marker.
     let alive = true;
-    for (let tries = 0; alive && tries < 40; tries += 1) {
+    for (let tries = 0; alive && tries < 160; tries += 1) {
       alive = await localProcesses.alive(shell);
       if (alive) {
         await new Promise(resolve => setTimeout(resolve, 50));
       }
+    }
+    await writeFile(gate, '');
+    for (let tries = 0; !existsSync(marker) && tries < 20; tries += 1) {
+      await new Promise(resolve => setTimeout(resolve, 50));
     }
     deepStrictEqual(
       [

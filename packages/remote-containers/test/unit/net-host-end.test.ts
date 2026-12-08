@@ -8,6 +8,7 @@ import {
 } from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {describePosixClientPaths} from '../../../../tools/platform-scope.ts';
 import {connectToDisplay} from '../../src/relays/net-host-end.ts';
 import type {HostEnd} from '../../src/relays/relay-session.ts';
 
@@ -79,19 +80,21 @@ function heardAfterSending(end: HostEnd, text: string): Promise<string> {
 }
 
 describe('the host end of a display connection (F-1008)', () => {
-  it('F-1008 AC-1: a Unix socket target connects, carries bytes both ways and ends with the stream', async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), 'x11-'));
-    const there = await serving(path.join(folder, 'X0'));
-    try {
-      const end = await connectToDisplay(
-        {kind: 'unix', path: path.join(folder, 'X0')},
-        NEVER,
-      );
-      deepStrictEqual(await heardAfterSending(end, 'hello'), 'HELLO');
-    } finally {
-      there.close();
-      rmSync(folder, {recursive: true, force: true});
-    }
+  describePosixClientPaths('a Unix socket target', () => {
+    it('F-1008 AC-1: a Unix socket target connects, carries bytes both ways and ends with the stream', async () => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'x11-'));
+      const there = await serving(path.join(folder, 'X0'));
+      try {
+        const end = await connectToDisplay(
+          {kind: 'unix', path: path.join(folder, 'X0')},
+          NEVER,
+        );
+        deepStrictEqual(await heardAfterSending(end, 'hello'), 'HELLO');
+      } finally {
+        there.close();
+        rmSync(folder, {recursive: true, force: true});
+      }
+    });
   });
 
   it('F-1008 AC-23: a TCP target connects to its host and port', async () => {
@@ -105,19 +108,37 @@ describe('the host end of a display connection (F-1008)', () => {
   });
 
   it('F-1008 AC-23: a write that fills the socket’s buffer answers that it wants no more, and the host end says when the socket drained', async () => {
-    const there = await serving({port: 0, host: '127.0.0.1'});
+    const held: Socket[] = [];
+    const server = createServer(socket => {
+      socket.pause();
+      held.push(socket);
+    });
+    await new Promise<void>(resolve => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
     try {
-      const end = await connectToDisplay(tcpTargetOf(there.server), NEVER);
+      const end = await connectToDisplay(tcpTargetOf(server), NEVER);
       const drained = new Promise<string>(resolve => {
         end.onDrain(() => {
           resolve('drained');
         });
       });
-      const accepted = end.write(new Uint8Array(8 * 1024 * 1024));
-      deepStrictEqual([accepted, await drained], [false, 'drained']);
+      const chunk = new Uint8Array(1024 * 1024);
+      for (let written = 0; end.write(chunk); written += 1) {
+        if (written > 256) {
+          throw new Error('256 MiB were taken without a request to wait');
+        }
+      }
+      for (const socket of held) {
+        socket.resume();
+      }
+      deepStrictEqual(await drained, 'drained');
       end.end();
     } finally {
-      there.close();
+      for (const socket of held) {
+        socket.destroy();
+      }
+      server.close();
     }
   });
 

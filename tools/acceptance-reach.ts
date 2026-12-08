@@ -816,10 +816,10 @@ export function packageReach(
 
 /**
  * The folders of the acceptance tests that no launch has as its suite and that a job of its own runs on every pull
- * request that changes them, each with the package script that job runs: the server tests (`acceptance (server
- * lifecycle)`), the shared suite's (`acceptance (slice 1)`, whose VS Code run takes that suite's bundle) and the
- * dev container CLI's (`acceptance (containers-cli)`). A folder that no job runs
- * is not one, so a change to its tests still reaches every launch.
+ * request that changes them, each with the package script that job runs, or whose files its shards run through
+ * `tools/mocha-shard.ts` (#4706): the server tests (`acceptance (server lifecycle)`, in shards), the shared suite's
+ * (`acceptance (slice 1)`, whose VS Code run takes that suite's bundle) and the dev container CLI's (`acceptance
+ * (containers-cli)`). A folder that no job runs is not one, so a change to its tests still reaches every launch.
  */
 export const OWN_JOB_FOLDERS: ReadonlyMap<string, string> = new Map([
   ['server', 'test:acceptance:server'],
@@ -1094,9 +1094,14 @@ export function measuredPaths(
   return measured;
 }
 
-/** The key that names an entry's row: its launch, file and title. */
+/** The key that names an entry's row on its platform: its launch, file, title and platform. */
 function knownRedKey(entry: Record<string, unknown>): string {
-  return JSON.stringify([entry.launch, entry.file, entry.title]);
+  return JSON.stringify([
+    entry.launch,
+    entry.file,
+    entry.title,
+    entry.platform,
+  ]);
 }
 
 /** The entries of a known-red list's text, or undefined when it is not a list of entries that each name a launch. */
@@ -1123,8 +1128,10 @@ function knownRedEntries(
 /**
  * What a change of the known-red list from the text `before` to `after` reaches. The list changes no row: it only
  * excuses a listed row's red on a pull request's run. So an entry that is only added reaches no launch, and an entry
- * removed or changed reaches its launch, so that the change's own run shows the row it no longer excuses. A side that
- * is not a list of entries, or an entry whose launch is not one of `launches`, reaches every launch (undefined).
+ * removed or changed reaches its launch, so that the change's own run shows the row it no longer excuses. An entry
+ * whose platform is not linux reaches nothing: the pull request gate runs on Linux, so it changes no gate launch's
+ * verdict. A side that is not a list of entries, or an entry whose launch is not one of `launches`, reaches every
+ * launch (undefined).
  */
 export function knownRedsEditReach(
   before: string,
@@ -1142,7 +1149,10 @@ export function knownRedsEditReach(
   const labels = new Set(launches.map(launch => launch.label));
   const reached = new Set<string>();
   for (const entry of earlier) {
-    if (laterByKey.get(knownRedKey(entry)) === JSON.stringify(entry)) {
+    if (
+      entry.platform !== 'linux' ||
+      laterByKey.get(knownRedKey(entry)) === JSON.stringify(entry)
+    ) {
       continue;
     }
     const label = String(entry.launch);

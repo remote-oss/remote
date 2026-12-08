@@ -62,6 +62,11 @@ export const SHELL_RUNNERS: readonly ShellRunner[] = [
   },
   {module: 'lib-server/testing/local-exec-server', name: 'localExecServer'},
   {module: 'packages/lib-ssh/src/index.ts', name: 'nodeProcessSpawner'},
+  {
+    module:
+      'packages/remote-containers/test/unit/local-host-channel.fixture.ts',
+    name: 'localHostChannel',
+  },
   {module: 'tools/acceptance-clients.ts'},
   {module: 'tools/script-machine.ts'},
 ];
@@ -110,6 +115,11 @@ export const LISTED_SKIPS: readonly ListedSkip[] = [
     file: 'packages/lib-host/test/unit/process-group.test.ts',
     count: 2,
     issue: '#4125',
+  },
+  {
+    file: 'packages/remote-containers/test/unit/cli-launchers.test.ts',
+    count: 1,
+    issue: '#4123',
   },
   {
     file: 'packages/remote-containers/test/unit/cli-preload.test.ts',
