@@ -1186,12 +1186,16 @@ export async function rowTooltip(
   name: string,
   viewName: string,
   rowLabel: string,
+  position?: RowPosition,
 ): Promise<string> {
-  await hoverRow(name, viewName, rowLabel);
+  await hoverRow(name, viewName, rowLabel, position);
   const point = await settled(
     () =>
       `the row ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
-    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        point => point ?? undefined,
+      ),
   );
   await dispatchAt(await pageOf(name), name, [
     {
@@ -1264,7 +1268,7 @@ async function rowPoint(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
-  position?: RowPosition,
+  position: RowPosition = {index: 0, count: 1},
 ): Promise<{x: number; y: number} | null> {
   return evaluate<{x: number; y: number} | null>(
     name,
@@ -1274,10 +1278,10 @@ async function rowPoint(
       }
       const pane = ${paneExpression(viewName)};
       const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
-      if (rows.length !== ${String(position?.count ?? 1)}) {
+      if (rows.length !== ${String(position.count)}) {
         return null;
       }
-      const box = rows[${String(position?.index ?? 0)}].getBoundingClientRect();
+      const box = rows[${String(position.index)}].getBoundingClientRect();
       return {x: box.x + box.width / 2, y: box.y + box.height / 2};
     })()`,
   );
@@ -1313,7 +1317,7 @@ export async function hoverRow(
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
     () =>
       rowPoint(name, viewName, rowLabel, position).then(
-        point => point ?? undefined,
+        found => found ?? undefined,
       ),
   );
   await moveMouseTo(name, point);
@@ -3161,6 +3165,23 @@ export async function welcomeText(
       `(() => {
       const pane = ${paneExpression(viewName)};
       return pane?.querySelector('.welcome-view-content')?.innerText || null;
+    })()`,
+    )) ?? undefined
+  );
+}
+
+/** The message the tree of view `viewName` in window `name` shows above its rows (`TreeView.message`); none when it shows none. */
+export async function treeMessage(
+  name: string,
+  viewName: string,
+): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `(() => {
+      const pane = ${paneExpression(viewName)};
+      const message = pane?.querySelector('.message');
+      return message !== null && message !== undefined && message.getClientRects().length > 0 ? message.innerText || null : null;
     })()`,
     )) ?? undefined
   );

@@ -7,6 +7,7 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
+import {newlyOpenWindows} from './new-windows.ts';
 import {chosenUntilClosed} from './pick-retry.ts';
 import {
   containersLog,
@@ -231,12 +232,15 @@ export async function attachedAfter(
   const mark = containersLog().length;
   const recorded = recordLines().length;
   const pagesBefore = await pageAddresses();
+  const openAtStart = openWindowNames();
+  function opened(): string[] {
+    return newlyOpenWindows(openWindowNames(), before, openAtStart);
+  }
   await attach();
   try {
     await waitFor(
       'a new window',
-      () =>
-        Promise.resolve(openWindowNames().some(each => !before.includes(each))),
+      () => Promise.resolve(opened().length > 0),
       120_000,
     );
   } catch (caught) {
@@ -245,9 +249,7 @@ export async function attachedAfter(
       {cause: caught},
     );
   }
-  const [attached = ''] = openWindowNames().filter(
-    each => !before.includes(each),
-  );
+  const [attached = ''] = opened();
   await connectedWindow(attached, mark);
   // A window an earlier row left open and no name remembers carries the same `[]` title as this
   // window's, and the page choice cannot tell the two apart, so the page this attach opened is

@@ -661,6 +661,9 @@ const LAUNCH_ORDER = [
   ...[
     'containers-trust',
     'containers-nodocker',
+    'containers-agent',
+    'containers-agent-none',
+    'containers-agent-dead',
     'containers-volume',
     'containers-first-clone',
     'containers-volume-trust',
@@ -674,7 +677,11 @@ const LAUNCH_ORDER = [
     'containers-features',
     'containers-shutdown',
   ],
-  ...['containers-index-broken', 'containers-index-down'],
+  ...[
+    'containers-index-broken',
+    'containers-index-down',
+    'containers-index-proxy',
+  ],
   ...['containers-killed-23', 'containers-killed-35', 'containers-killed-43'],
   'containers-context',
   'containers-env-host',
@@ -1916,6 +1923,9 @@ describe('acceptance', () => {
             'containers-no-proposals',
             'containers-trust',
             'containers-nodocker',
+            'containers-agent',
+            'containers-agent-none',
+            'containers-agent-dead',
             'containers-volume',
             'containers-first-clone',
             'containers-volume-trust',
@@ -1960,21 +1970,19 @@ describe('acceptance', () => {
             ],
             client: 'vscodium',
           },
-          ...['containers-index-broken', 'containers-index-down'].map(
-            label => ({
-              folder: path.join('/run', `extensions-${label}`),
-              files: [
-                '/dist/remote-ssh.vsix',
-                '/run/window-agent.vsix',
-                path.join(
-                  workspace.root,
-                  'dist',
-                  'remote-containers-0.1.0.vsix',
-                ),
-              ],
-              client: 'vscodium',
-            }),
-          ),
+          ...[
+            'containers-index-broken',
+            'containers-index-down',
+            'containers-index-proxy',
+          ].map(label => ({
+            folder: path.join('/run', `extensions-${label}`),
+            files: [
+              '/dist/remote-ssh.vsix',
+              '/run/window-agent.vsix',
+              path.join(workspace.root, 'dist', 'remote-containers-0.1.0.vsix'),
+            ],
+            client: 'vscodium',
+          })),
           {
             folder: path.join('/run', 'extensions-containers-killed-23'),
             files: [

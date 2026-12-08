@@ -213,6 +213,9 @@ const CONTAINERS_LAUNCHES = [
   'containers-no-proposals',
   'containers-trust',
   'containers-nodocker',
+  'containers-agent',
+  'containers-agent-none',
+  'containers-agent-dead',
   'containers-volume',
   'containers-first-clone',
   'containers-volume-trust',
@@ -225,6 +228,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-shutdown',
   'containers-index-broken',
   'containers-index-down',
+  'containers-index-proxy',
   'containers-killed-23',
   'containers-killed-35',
   'containers-killed-43',
@@ -731,6 +735,19 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-agent-none',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         [
           'containers-volume',
           ['remote-oss.remote-containers'],
@@ -799,6 +816,12 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-index-down',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-index-proxy',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -968,6 +991,21 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
+        ['containers-agent', 'containers-agent', shared, undefined, undefined],
+        [
+          'containers-agent-none',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-agent-dead',
+          'containers-agent',
+          shared,
+          undefined,
+          undefined,
+        ],
         [
           'containers-volume',
           'containers-volume',
@@ -1047,6 +1085,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-index-down',
+          'containers-index',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-index-proxy',
           'containers-index',
           shared,
           undefined,
@@ -1714,12 +1759,15 @@ describe('the launches of the VSCodium run', () => {
     }
   });
 
-  it('#4217: only containers-ports-ctx drops a variable of the run’s environment from its editor, and it is DOCKER_HOST', () => {
+  it('#4217, #4796: only containers-ports-ctx drops DOCKER_HOST and only containers-agent-none drops SSH_AUTH_SOCK from the run’s environment of its editor', () => {
     deepStrictEqual(
       launchesOf(REPOSITORY_ROOT)
         .filter(launch => launch.withoutVariables !== undefined)
         .map(launch => [launch.label, launch.withoutVariables]),
-      [['containers-ports-ctx', ['DOCKER_HOST']]],
+      [
+        ['containers-agent-none', ['SSH_AUTH_SOCK']],
+        ['containers-ports-ctx', ['DOCKER_HOST']],
+      ],
     );
   });
 
@@ -3101,6 +3149,7 @@ describe('the platform cases (card coverage-12)', () => {
             VSCODE_CLI: '1',
           },
         ],
+        ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
         [
           'containers-volume',
           {
@@ -3137,6 +3186,14 @@ describe('the platform cases (card coverage-12)', () => {
             REMOTE_OSS_TEMPLATE_INDEX:
               '${HARNESS_DOWNLOADS_LOCAL}/templates/unreachable',
             HARNESS_INDEX_CASE: 'down',
+          },
+        ],
+        [
+          'containers-index-proxy',
+          {
+            REMOTE_OSS_TEMPLATE_INDEX:
+              'http://catalogue.invalid/templates/devcontainer-index.json',
+            HARNESS_INDEX_CASE: 'proxy',
           },
         ],
         ['containers-killed-23', {HARNESS_KILLED_CASE: '23'}],
@@ -3268,6 +3325,7 @@ describe('the platform cases (card coverage-12)', () => {
         'containers-features',
         'containers-index-broken',
         'containers-index-down',
+        'containers-index-proxy',
       ],
     );
   });
