@@ -11,6 +11,7 @@ import {
   isOpen,
   readUserSettings,
   restoreUserSettings,
+  userSettings,
   waitFor,
   windowNames,
   windowState,
@@ -71,6 +72,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
       await waitForDialog(stale, 240_000);
     } finally {
       restoreUserSettings(saved);
+      await userSettings({});
     }
   });
 

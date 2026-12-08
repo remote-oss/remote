@@ -16,6 +16,7 @@ import {
   readUserSettings,
   reloadWindow,
   restoreUserSettings,
+  userSettings,
   terminalBuffer,
   terminalNames,
   waitFor,
@@ -688,6 +689,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
         await closeWindow(name);
       } finally {
         restoreUserSettings(saved);
+        await userSettings({});
       }
     } finally {
       await removeContainers(folder);

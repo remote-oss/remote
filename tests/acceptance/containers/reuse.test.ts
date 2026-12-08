@@ -22,6 +22,7 @@ import {
   connectedToContainer,
   readUserSettings,
   restoreUserSettings,
+  userSettings,
   variable,
   waitFor,
   windowState,
@@ -444,6 +445,7 @@ async function rebuildCancelled(
     return outcome;
   } finally {
     restoreUserSettings(saved);
+    await userSettings({});
   }
 }
 
