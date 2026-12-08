@@ -224,6 +224,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-shutdown',
   'containers-index-broken',
   'containers-index-down',
+  'containers-index-proxy',
   'containers-killed-23',
   'containers-killed-35',
   'containers-killed-43',
@@ -797,6 +798,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-index-proxy',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
           'containers-killed-23',
           ['remote-oss.remote-containers'],
           true,
@@ -1033,6 +1040,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-index-down',
+          'containers-index',
+          shared,
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-index-proxy',
           'containers-index',
           shared,
           undefined,
@@ -3113,6 +3127,14 @@ describe('the platform cases (card coverage-12)', () => {
             HARNESS_INDEX_CASE: 'down',
           },
         ],
+        [
+          'containers-index-proxy',
+          {
+            REMOTE_OSS_TEMPLATE_INDEX:
+              'http://catalogue.invalid/templates/devcontainer-index.json',
+            HARNESS_INDEX_CASE: 'proxy',
+          },
+        ],
         ['containers-killed-23', {HARNESS_KILLED_CASE: '23'}],
         ['containers-killed-35', {HARNESS_KILLED_CASE: '35'}],
         ['containers-killed-43', {HARNESS_KILLED_CASE: '43'}],
@@ -3242,6 +3264,7 @@ describe('the platform cases (card coverage-12)', () => {
         'containers-features',
         'containers-index-broken',
         'containers-index-down',
+        'containers-index-proxy',
       ],
     );
   });

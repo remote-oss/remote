@@ -904,12 +904,20 @@ export interface HostCaseSuite {
 }
 
 /**
- * The two ways the template catalogue fails on the download host (tooling-57): an index that does not parse and an
- * address whose connection is dropped. Each is a launch of `containers-index`, whose index address is that path.
+ * The cases of the template catalogue (tooling-57): an index on the download host that does not parse, an address on it
+ * whose connection is dropped, and an address no resolver knows, which only the `http.proxy` setting can reach. Each is a
+ * launch of `containers-index`, whose index address is that case's.
  */
 const INDEX_CASES = [
-  {label: 'broken', path: 'broken-index.json'},
-  {label: 'down', path: 'unreachable'},
+  {
+    label: 'broken',
+    address: '${HARNESS_DOWNLOADS_LOCAL}/templates/broken-index.json',
+  },
+  {label: 'down', address: '${HARNESS_DOWNLOADS_LOCAL}/templates/unreachable'},
+  {
+    label: 'proxy',
+    address: 'http://catalogue.invalid/templates/devcontainer-index.json',
+  },
 ] as const;
 
 /** The host-case suites, in the order the run makes their launches. */
@@ -2131,7 +2139,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-index',
       templates: true,
       environment: {
-        REMOTE_OSS_TEMPLATE_INDEX: `\${HARNESS_DOWNLOADS_LOCAL}/templates/${indexCase.path}`,
+        REMOTE_OSS_TEMPLATE_INDEX: indexCase.address,
         HARNESS_INDEX_CASE: indexCase.label,
       },
     })),
