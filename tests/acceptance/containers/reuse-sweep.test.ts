@@ -62,12 +62,7 @@ import {
   removeComposeContainers,
 } from '../windows/compose-support.ts';
 import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
-import {
-  connectedWindow,
-  COUNTDOWN,
-  eventually,
-  noDaemonDocker,
-} from './resolve-support.ts';
+import {connectedWindow, COUNTDOWN, eventually} from './resolve-support.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */

@@ -89,8 +89,6 @@ export function realDockerExe(
   return found;
 }
 
-}
-
 /**
  * Writes the stand-in into `folder` (made when missing) with the real docker.exe at `real`, and steers it with no
  * file: every call goes through at once to the real docker.
