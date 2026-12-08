@@ -46,6 +46,8 @@ import {
 import {
   killCommandOf,
   processIsGone,
+  type RecordedProcessState,
+  recordedStateOf,
   processTableCommand,
 } from './process-control.ts';
 import {
@@ -1944,16 +1946,9 @@ function recordedProcessesOf(
   return recorded.sort((first, second) => first.processId - second.processId);
 }
 
-/** What a window's pid files say: no process recorded, one still running, or every recorded process ended. */
-type RecordedProcessState = 'none' | 'live' | 'ended';
-
 /** The state of the processes window `name` recorded, so that a window whose recorded hosts have all ended counts as closed. */
-export function recordedProcessState(name: string): RecordedProcessState {
-  const recorded = recordedProcessesOf(name);
-  if (recorded === undefined) {
-    return 'none';
-  }
-  return recorded.some(each => each.live) ? 'live' : 'ended';
+function recordedProcessState(name: string): RecordedProcessState {
+  return recordedStateOf(recordedProcessesOf(name));
 }
 
 /** The newest main-process log below the launch's state folder: one session folder per start of the editor. */

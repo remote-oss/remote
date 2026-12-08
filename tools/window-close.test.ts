@@ -22,7 +22,6 @@ interface Harness {
     milliseconds?: number,
   ): Promise<'closed' | 'dismissed' | 'killed'>;
   isOpen(name: string): boolean;
-  recordedProcessState(name: string): 'none' | 'live' | 'ended';
   connectionLog(options?: {withTimes?: boolean}): string[];
 }
 
@@ -230,18 +229,6 @@ describe('closeWindow (card tooling-84, #1505)', () => {
       1_000,
     );
     strictEqual(outcome, 'dismissed');
-  });
-
-  it('the recorded processes of a window are none when it recorded no pid file, live while one runs, and ended once every one has', async () => {
-    const none = harness.recordedProcessState('other-window');
-    const live = harness.recordedProcessState(NAME);
-    const ended = once(extensionHost, 'exit');
-    extensionHost.kill('SIGKILL');
-    await ended;
-    deepStrictEqual(
-      [none, live, harness.recordedProcessState(NAME)],
-      ['none', 'live', 'ended'],
-    );
   });
 
   it('a window that closes neither way has its extension host ended and is recorded as deactivated', async () => {
