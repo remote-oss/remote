@@ -223,6 +223,7 @@ import type {
   ServerResult,
   StartedContainerServer,
 } from './server-steps.ts';
+import {AGENT_VARIABLE, agentVariablesOf} from '../relays/agent-relay.ts';
 import type {ContainerEnvironment} from '../relays/container-environment.ts';
 import {IPC_VARIABLE} from '../relays/credential-relay.ts';
 import {waylandVariablesOf} from '../relays/wayland.ts';
@@ -232,6 +233,7 @@ import {
   type HostGitConfig,
 } from '../personalization/git-config-copy.ts';
 import {setGlobalHelper} from '../personalization/git-global-helper.ts';
+import {copyKnownHosts} from '../personalization/known-hosts-copy.ts';
 import {
   credentialWrapperText,
   remoteUserId,
@@ -282,6 +284,8 @@ const SERVER_SIDE_FAILURES: ReadonlySet<string> = new Set([
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
   host?: RelayHost;
+  /** Where this machine's SSH agent is, once phase E has set the agent relay up; undefined when there is none. */
+  hostAgentPath?: string | undefined;
   /** The variables of the host's Wayland socket, when the container carries it. */
   wayland?: Readonly<Record<string, string>>;
   /** The machine settings this connection's personalization follows, once phase E has read them. */
@@ -310,7 +314,10 @@ function containerEnvOf(configuration: {
 function relayVariablesOf(
   relays: RelayLease,
 ): Readonly<Record<string, string>> {
-  return {...relays.wayland, ...relays.host?.variables};
+  return agentVariablesOf(
+    {...relays.wayland, ...relays.host?.variables},
+    relays.hostAgentPath !== undefined,
+  );
 }
 /** The CLI's levels for an info, a warning and an error event. */
 const CLI_INFO_LEVEL = 3;
@@ -626,7 +633,10 @@ export interface ContainerConnectorDependencies {
    * The relay kinds a connect sets up for a container whose configuration names `containerEnv`: the harness's own when
    * it's on, and the personalizations that apply.
    */
-  relayKinds(containerEnv: ContainerEnvironment): readonly RelayKind[];
+  relayKinds(
+    containerEnv: ContainerEnvironment,
+    cancellation: AbortSignal,
+  ): readonly RelayKind[] | Promise<readonly RelayKind[]>;
   /**
    * The `--mount` values of the display sockets a container this connect creates gets: the host's Wayland socket, when
    * there is one, the setting allows it, and the engine `engineLocal` says is the machine's own can bind its path.
@@ -634,6 +644,10 @@ export interface ContainerConnectorDependencies {
   displayMounts(engineLocal: boolean): readonly string[];
   /** The relay kind of Git credential requests, answered by this machine's Git (`relays/credential-relay.ts`). */
   credentialRelayKind(): RelayKind;
+  /** The relay kind of the SSH agent and where this machine's agent is, which is undefined with none (`relays/agent-relay.ts`). */
+  agentRelay(): {kind: RelayKind; hostAgentPath: string | undefined};
+  /** The host's `~/.ssh/known_hosts`, or `undefined` when there is none or it can't be read. */
+  hostKnownHosts(): Promise<Buffer | undefined>;
   /** A fresh random name part, for a file of one connection. */
   randomName(): string;
   /** This machine's Git configuration files and Git, which the personalization copies from. */
@@ -2536,16 +2550,47 @@ export function containerConnectorOf(
     relays: RelayLease,
     cancellation: AbortSignal,
   ): Promise<void> {
-    const personalization = await personalizationSettings(
-      tail,
-      files,
-      cancellation,
-    );
-    relays.personalization = personalization;
+    // The `known_hosts` copy needs the channel alone, so it runs beside the settings read and the relay host's start.
+    await Promise.all([
+      copyKnownHosts({
+        channel: tail.channel,
+        hostFile: () => dependencies.hostKnownHosts(),
+        logger,
+        cancellation,
+      }),
+      (async () => {
+        const personalization = await personalizationSettings(
+          tail,
+          files,
+          cancellation,
+        );
+        relays.personalization = personalization;
+        if (tail.relayHost !== undefined) {
+          await startEarlyRelays(
+            tail,
+            files,
+            relays,
+            personalization,
+            cancellation,
+          );
+        }
+      })(),
+    ]);
+  }
+
+  /** The connection's relay host, for the kinds this connect sets up, and the steps that need its sockets. */
+  async function startEarlyRelays(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    relays: RelayLease,
+    personalization: PersonalizationSettings,
+    cancellation: AbortSignal,
+  ): Promise<void> {
     if (tail.relayHost === undefined) {
       return;
     }
     const credentials = personalization.credentialHelperLocation !== 'none';
+    const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
       ...target,
@@ -2554,7 +2599,8 @@ export function containerConnectorOf(
       nodePath: files.nodePath,
       dataFolder: files.dataFolder,
       kinds: [
-        ...dependencies.relayKinds(containerEnv),
+        agent.kind,
+        ...(await dependencies.relayKinds(containerEnv, cancellation)),
         ...(credentials ? [dependencies.credentialRelayKind()] : []),
       ],
       cancellation,
@@ -2575,6 +2621,13 @@ export function containerConnectorOf(
       return;
     }
     relays.host = started.host;
+    relays.hostAgentPath = agent.hostAgentPath;
+    const relayPath = started.host.variables[AGENT_VARIABLE];
+    if (relayPath !== undefined && agent.hostAgentPath !== undefined) {
+      logger.info(
+        `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
+      );
+    }
     if (credentials && IPC_VARIABLE in started.host.variables) {
       await systemCredentialHelper(tail, files, relays, cancellation);
     }
@@ -3330,6 +3383,8 @@ export function containerConnectorOf(
                     startRelayHost: request =>
                       dependencies.startRelayHost(request),
                     kind: dependencies.credentialRelayKind(),
+                    agent: dependencies.agentRelay(),
+                    hostKnownHosts: () => dependencies.hostKnownHosts(),
                     logger,
                   },
                   bootstrap,

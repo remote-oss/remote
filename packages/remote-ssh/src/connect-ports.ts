@@ -83,6 +83,7 @@ import {downloadRefusalHint} from './diagnostics/download-refusal.ts';
 import {commandMissingHint} from './diagnostics/command-missing-hint.ts';
 import {installFolderHint} from './diagnostics/install-folder-hint.ts';
 import {prerequisitesHint} from './diagnostics/prerequisites-hint.ts';
+import {serverStartHint} from './diagnostics/server-start-hint.ts';
 import {installPathHint} from './diagnostics/install-path-hint.ts';
 import {localDownloadHint} from './diagnostics/local-download-hint.ts';
 import {localBootstrapHint} from './diagnostics/local-bootstrap-hint.ts';
@@ -547,6 +548,9 @@ export function wiringPortsOf(
       },
       onPrerequisitesMissing: () => {
         surfaces.hints.record(prerequisitesHint());
+      },
+      onServerStartFailed: () => {
+        surfaces.hints.record(serverStartHint(surfaces.translate));
       },
       onLocalDownloadFailed: value => {
         surfaces.hints.record(localDownloadHint(value, surfaces.translate));

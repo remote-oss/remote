@@ -67,6 +67,8 @@ export interface CloneCommandPorts {
   externalConfiguration(url: string): Promise<string | undefined>;
   /** Makes the recovery notice show again for the volume `volumeName`. */
   clearRecoveryNotice(volumeName: string): Promise<void>;
+  /** The outer hop of the window that the clone opens, as the authority writes it after `@`: the SSH host's, or none. */
+  outerHop(): string | undefined;
   /** Records that the source of `payload` was typed, for the resolve after the reload. */
   recordTyped(payload: string): Promise<void>;
   /** Records that the exact address `address` was picked from the table of samples, for the resolve after the reload. */
@@ -130,9 +132,13 @@ async function targetOfSource(
   );
 }
 
-/** The URI of a volume target's window: its folder under `/workspaces`. */
-export function volumeWindowUriOf(target: DevContainerVolume): string {
-  return `${AUTHORITY_PREFIX}${volumePayloadOf(target)}/workspaces/${encodeURIComponent(target.folder)}`;
+/** The URI of a volume target's window: its folder under `/workspaces`, in the authority of the outer hop `outerHop` when there is one. */
+export function volumeWindowUriOf(
+  target: DevContainerVolume,
+  outerHop?: string,
+): string {
+  const authority = `${volumePayloadOf(target)}${outerHop === undefined ? '' : `@${outerHop}`}`;
+  return `${AUTHORITY_PREFIX}${authority}/workspaces/${encodeURIComponent(target.folder)}`;
 }
 
 /** What the confirmation's dialog needs of the editor. */
@@ -270,7 +276,7 @@ export async function cloneInUniqueVolume(
   if (origin === 'typed') {
     await ports.recordTyped(volumePayloadOf(target));
   }
-  await ports.reload(volumeWindowUriOf(target));
+  await ports.reload(volumeWindowUriOf(target, ports.outerHop()));
 }
 
 /**
@@ -297,7 +303,9 @@ export async function cloneFromLink(
     );
     return;
   }
-  await ports.reload(volumeWindowUriOf(await targetOfSource(ports, source)));
+  await ports.reload(
+    volumeWindowUriOf(await targetOfSource(ports, source), ports.outerHop()),
+  );
 }
 
 /**
@@ -321,6 +329,9 @@ export async function cloneSample(
   }
   await ports.recordSample(source.repositoryPath);
   await ports.reload(
-    volumeWindowUriOf(uniqueVolumeTargetOf(source, ports.engine())),
+    volumeWindowUriOf(
+      uniqueVolumeTargetOf(source, ports.engine()),
+      ports.outerHop(),
+    ),
   );
 }

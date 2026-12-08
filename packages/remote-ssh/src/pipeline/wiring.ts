@@ -74,7 +74,11 @@ import {
   runBaseOf,
   installRequestOf,
 } from './connection-request.ts';
-import {type LoginLease, openConnectionStep} from './connection-step.ts';
+import {
+  type LoginLease,
+  openConnectionStep,
+  ownConnectionKeyOf,
+} from './connection-step.ts';
 import {hostServerSettings, type RawServerSettings} from './host-settings.ts';
 import {
   type ConnectState,
@@ -600,6 +604,14 @@ export function stepsOf(
       onPhase({kind: 'initializing'});
       return terminalConnection(input, connectTerms, cancellation);
     },
+    openOwnConnection: (input, connectTerms, cancellation) =>
+      ports.locate.mode() === 'shared'
+        ? sharedConnection(
+            {...input, connectionKey: ownConnectionKeyOf(input)},
+            connectTerms,
+            cancellation,
+          )
+        : Promise.resolve(undefined),
     probe: (input, ...rest) => serverSteps(input).probe(input, ...rest),
     planForwarding: async (input, lease, host, cancellation) => {
       held.forwarding = await planForwarding(

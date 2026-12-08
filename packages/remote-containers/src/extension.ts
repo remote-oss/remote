@@ -21,6 +21,7 @@ import {randomBytes, randomUUID} from 'node:crypto';
 import * as vscode from 'vscode';
 import {
   decodeAuthority,
+  encodeAuthority,
   familySetupPortsOf,
   type DecodedTarget,
   type LastResolve,
@@ -196,6 +197,7 @@ import {
   daemonFigures,
   dockerResolves,
   firstCheck,
+  firstCheckEnd,
   imageMissingReason,
   type PreflightDependencies,
 } from './engine/preflight.ts';
@@ -205,7 +207,6 @@ import {
   CLONE_TRUST_PAGE,
   type CloneCommandPorts,
   cloneFromLink,
-  cloneInUniqueVolume,
   cloneSample,
   resolveConsented,
   cloneTrustAnswerOf,
@@ -230,10 +231,13 @@ import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
+import {clientDisplayOf} from './relays/client-display.ts';
 import {displayKindsOf} from './relays/display-kinds.ts';
 import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {readHostKnownHosts} from './personalization/known-hosts-copy.ts';
+import {agentRelayKind, hostAgentPath} from './relays/agent-relay.ts';
 import {connectToDisplay} from './relays/net-host-end.ts';
 import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
@@ -334,6 +338,7 @@ import {
   standDown,
   views,
 } from './identifiers.generated.ts';
+import {helpHandlersOf} from './help/help-commands.ts';
 import {cacheVolumeOf} from './lifecycle/cache-volume.ts';
 import {moveInstallIfLocal} from './extensions/install-if-local.ts';
 import {composeResolverOf} from './compose/resolver.ts';
@@ -384,7 +389,13 @@ import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
-import type {HostRouteOutcome, ReopenPorts} from './open/reopen-ports.ts';
+import type {
+  HostRouteOutcome,
+  ReopenPorts,
+  RoutedHost,
+} from './open/reopen-ports.ts';
+import {cloneCommandOf} from './volumes/clone-route.ts';
+import {hostPrecheckPorts} from './volumes/host-precheck.ts';
 import {
   type DetailsView,
   showDetailsWhenRegistered,
@@ -419,6 +430,11 @@ import {
 } from './explorer/targets-model.ts';
 import {rowOpenOf} from './explorer/row-open.ts';
 import {sharedContainerEvents} from './explorer/targets-events.ts';
+import {confirmedIn} from './explorer/confirmation.ts';
+import {removeVolumeOf} from './explorer/volume-actions.ts';
+import type {TooltipLine} from './explorer/volumes-model.ts';
+import {showVolumesWhenRegistered} from './explorer/volumes-view.ts';
+import type {ShownView} from './explorer/when-registered.ts';
 import {registeredNameOf} from './explorer/view-name.ts';
 import {
   engineOfWindow,
@@ -718,6 +734,29 @@ function treeViewOf<Node>(
   };
 }
 
+/**
+ * The hover of a row: one paragraph for each line, its icon first. Every text goes in as text and so shows as it is
+ * written, never as markup; only the address of a link is markup, and the model builds it.
+ */
+function tooltipOf(lines: readonly TooltipLine[]): vscode.MarkdownString {
+  const tooltip = new vscode.MarkdownString(undefined, true);
+  tooltip.isTrusted = false;
+  tooltip.supportHtml = false;
+  lines.forEach((line, index) => {
+    if (index > 0) {
+      tooltip.appendMarkdown('\n\n');
+    }
+    tooltip.appendMarkdown(`$(${line.icon}) `);
+    if (line.link === undefined) {
+      tooltip.appendText(line.text);
+    } else {
+      tooltip.appendMarkdown('[').appendText(line.text);
+      tooltip.appendMarkdown(`](${line.link})`);
+    }
+  });
+  return tooltip;
+}
+
 /** The editor's tree item for what the view says of a node; the package's own icons are in its `resources`. */
 function treeItemOf(
   spec: TreeItemSpec,
@@ -733,11 +772,13 @@ function treeItemOf(
   if (spec.description !== undefined) {
     item.description = spec.description;
   }
-  if (spec.tooltip !== undefined) {
+  if (typeof spec.tooltip === 'string') {
     item.tooltip =
       spec.tooltipAsText === true
         ? new vscode.MarkdownString(markdownOfText(spec.tooltip))
         : spec.tooltip;
+  } else if (spec.tooltip !== undefined) {
+    item.tooltip = tooltipOf(spec.tooltip);
   }
   if (spec.contextValue !== undefined) {
     item.contextValue = spec.contextValue;
@@ -986,6 +1027,7 @@ function quickPickerOf<Item extends vscode.QuickPickItem>(
 ): {
   fill: (items: readonly Item[]) => void;
   chosen: Promise<Item | undefined>;
+  isOpen: () => boolean;
   reveal: () => void;
   close: () => void;
 } {
@@ -993,18 +1035,21 @@ function quickPickerOf<Item extends vscode.QuickPickItem>(
   picker.placeholder = placeholder;
   picker.matchOnDescription = false;
   picker.busy = true;
+  const state = {open: true};
   const chosen = new Promise<Item | undefined>(resolve => {
     picker.onDidAccept(() => {
       resolve(picker.selectedItems[0]);
       picker.hide();
     });
     picker.onDidHide(() => {
+      state.open = false;
       resolve(undefined);
       picker.dispose();
     });
   });
   picker.show();
   return {
+    isOpen: () => state.open,
     fill: items => {
       picker.items = [...items];
       picker.busy = false;
@@ -1168,6 +1213,8 @@ export async function activate(
       );
   }
   let targetsView: TargetsView | undefined;
+  let volumesView: ShownView | undefined;
+  let removeVolume: ((argument: unknown) => Promise<void>) | undefined;
   let detailsView: DetailsView | undefined;
   let rowActions: RowActions | undefined;
   let cleanUp: CleanUpCommands | undefined;
@@ -1435,6 +1482,7 @@ export async function activate(
       button: translate(STAND_DOWN_BUTTON),
     },
     standDown: standDownHost(vscode),
+    logLevelSetting: () => effectiveSetting(settings.logLevel),
     commands: identifierHost(vscode, manifest),
     channels: {
       createOutputChannel: name => {
@@ -1522,8 +1570,14 @@ export async function activate(
       const desktop = desktopPortsOf(process.platform);
       return {
         ...dependencies,
-        endpoint: (base, cancellation) =>
-          endpointInEffect(engineSources(), dependencies, base, cancellation),
+        endpoint: (base, cancellation, started) =>
+          endpointInEffect(
+            engineSources(),
+            dependencies,
+            base,
+            cancellation,
+            started,
+          ),
         ...(desktop === undefined ? {} : {desktop}),
       };
     },
@@ -1565,29 +1619,40 @@ export async function activate(
         );
       }
       /** What the clone needs of the editor and this machine; the window opens on the engine `engine` gives. */
-      function clonePortsOf(engine: () => PinnedEngine): CloneCommandPorts {
+      function clonePortsOf(
+        engine: () => PinnedEngine,
+        route?: RoutedHost,
+      ): CloneCommandPorts {
         return {
           trust: cloneTrustPorts(),
           engineReady: async () =>
-            (await firstCheck(
-              served.preflight,
-              engineBaseOf({
-                folder: firstFolder(),
-                trusted: vscode.workspace.isTrusted,
-              }),
-              new AbortController().signal,
-            )) === 'proceed',
+            route === undefined
+              ? (await firstCheck(
+                  served.preflight,
+                  engineBaseOf({
+                    folder: firstFolder(),
+                    trusted: vscode.workspace.isTrusted,
+                  }),
+                  new AbortController().signal,
+                )) === 'proceed'
+              : (await route.ports.engine.firstCheck(
+                  undefined,
+                  route.ports.dialogs,
+                  new AbortController().signal,
+                )) === 'proceed',
           pickSource: () => pickCloneSource(),
           pickGithub: () => pickGithubRepository(githubPorts, translate),
           precheck: (source, origin, cancellation) =>
             precheck(
               source,
               origin,
-              {
-                openRelay: () => openCloneRelay(),
-                runGit: (gitArguments, environment, signal) =>
-                  runHostProgram('git', gitArguments, environment, signal),
-              },
+              route === undefined
+                ? {
+                    openRelay: () => openCloneRelay(),
+                    runGit: (gitArguments, environment, signal) =>
+                      runHostProgram('git', gitArguments, environment, signal),
+                  }
+                : hostPrecheckPorts(route.host),
               cancellation,
             ),
           cannotAccess: async repository => {
@@ -1610,6 +1675,8 @@ export async function activate(
             (await externalConfigurationFor(url))?.file,
           clearRecoveryNotice: volumeName =>
             clearRecoveryNotice(context.globalState, volumeName),
+          outerHop: () =>
+            route === undefined ? undefined : encodeAuthority(route.outer),
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
           recordSample: url =>
@@ -1889,16 +1956,25 @@ export async function activate(
       }
       /** Clone Repository in Container Volume's command, over the editor and this machine. */
       function cloneCommand(): CommandHandler {
-        let engine: PinnedEngine = {};
         return {
-          execute: async argument => {
-            engine = await windowPinnedEngine();
-            await cloneInUniqueVolume(
-              clonePortsOf(() => engine),
-              new AbortController().signal,
-              typeof argument === 'string' ? argument : undefined,
-            );
-          },
+          execute: argument =>
+            cloneCommandOf(
+              {
+                remoteName: () => vscode.env.remoteName,
+                hostRoute,
+                refused: async reason => {
+                  await vscode.window.showErrorMessage(
+                    ...modalArguments(
+                      translate(HOST_TEMPLATES.refused),
+                      reason,
+                    ),
+                  );
+                },
+                pinnedEngine: windowPinnedEngine,
+                portsOf: clonePortsOf,
+              },
+              argument,
+            ),
         };
       }
       /** Try a Dev Container Sample: the picker of the table's repositories, and the clone of the one picked. */
@@ -2479,6 +2555,7 @@ export async function activate(
         return {
           kind: 'routed',
           outer,
+          host,
           ports: {
             ...reopenPortsOver({
               preflight: {
@@ -3085,14 +3162,15 @@ export async function activate(
           recordPick: key => recordPickForNewWindow(key),
           engine: () =>
             engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
-          checks: cancellation =>
-            firstCheck(
+          checks: (cancellation, started) =>
+            firstCheckEnd(
               served.preflight,
               engineBaseOf({
                 folder: firstFolder(),
                 trusted: vscode.workspace.isTrusted,
               }),
               cancellation,
+              started,
             ),
           openPicker: () => attachPickerOf(translate),
           showModal: (message, detail, button) =>
@@ -3136,6 +3214,15 @@ export async function activate(
       }
 
       return {
+        ...helpHandlersOf({
+          openExternal: address =>
+            vscode.env.openExternal(vscode.Uri.parse(address)),
+          executeCommand: (command, ...commandArguments) =>
+            vscode.commands.executeCommand(command, ...commandArguments),
+          extensionId: context.extension.id,
+          logger: served.logger,
+          translate,
+        }),
         reopenInContainer: {execute: reopenHandler()},
         reopenLocally: {execute: reopenOrigin.reopenLocally},
         reopenInSSH: {execute: reopenOrigin.reopenInSSH},
@@ -3239,6 +3326,8 @@ export async function activate(
         rebuildContainer: {execute: rebuildHandler(false)},
         rebuildContainerNoCache: {execute: rebuildHandler(true)},
         explorerTargetsRefresh: {execute: () => targetsView?.refresh()},
+        explorerVolumesRefresh: {execute: () => volumesView?.refresh()},
+        removeVolume: {execute: argument => removeVolume?.(argument)},
         explorerDetailsRefresh: {execute: () => detailsView?.refresh()},
         startContainer: {execute: argument => rowActions?.start(argument)},
         stopContainer: {execute: argument => rowActions?.stop(argument)},
@@ -3860,6 +3949,16 @@ export async function activate(
         }
       },
       preflight: served.preflight,
+      agentRelay: () => ({
+        kind: agentRelayKind({
+          logger: served.logger,
+          platform: process.platform,
+          environment: process.env,
+          connect: (path, cancellation) =>
+            connectToDisplay({kind: 'unix', path}, cancellation),
+        }),
+        hostAgentPath: hostAgentPath(process.env, process.platform),
+      }),
       displayMounts: engineLocal => {
         const mount = waylandMountOf({
           environment: process.env,
@@ -3880,26 +3979,48 @@ export async function activate(
         });
         return mount === undefined ? [] : [mount];
       },
-      relayKinds: containerEnv => [
-        ...harnessRelayKindsOf(process.env),
-        ...displayKindsOf({
-          display: process.env.DISPLAY,
-          containerEnv,
-          ports: {
-            connect: connectToDisplay,
-            unreachable: display => {
-              void vscode.window.showInformationMessage(
-                displayText('S097', translate, [
-                  displayText('x11Display', translate),
-                  displayText('localHost', translate),
-                  display,
-                ]),
-                displayText('S122', translate),
-              );
+      relayKinds: async (containerEnv, cancellation) => {
+        const client = await clientDisplayOf(
+          {
+            platform: process.platform,
+            environment: process.env,
+            runner: createWslRunner({
+              spawner: localSpawner,
+              files: localFiles,
+              session: localSession(process.env),
+            }),
+            setTimer: nodeTimer,
+            log: message => {
+              served.logger.warn(message);
             },
+            connectLocal: connectToDisplay,
           },
-        }),
-      ],
+          cancellation,
+        );
+        return [
+          ...harnessRelayKindsOf(process.env),
+          ...displayKindsOf({
+            display: client.display,
+            containerEnv,
+            ports: {
+              connect: (target, signal) => client.connect(target, signal),
+              unreachable: display => {
+                void vscode.window.showInformationMessage(
+                  displayText('S097', translate, [
+                    displayText('x11Display', translate),
+                    displayText(
+                      client.hostKind === 'WSL' ? 'wslHost' : 'localHost',
+                      translate,
+                    ),
+                    display,
+                  ]),
+                  displayText('S122', translate),
+                );
+              },
+            },
+          }),
+        ];
+      },
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,
@@ -3909,6 +4030,7 @@ export async function activate(
               environment: process.env,
             }),
         }),
+      hostKnownHosts: () => readHostKnownHosts(os.homedir()),
       randomName: () => randomBytes(8).toString('hex'),
       hostGitConfig: () =>
         hostGitConfigOf({
@@ -4404,6 +4526,24 @@ export async function activate(
         served.preflight.setTimer(milliseconds, callback),
       logger,
     });
+    /** What changes the engine a view lists: the Docker context, the Docker program and the workspace's trust. */
+    const windowChanges = {
+      onEngineChange: (listener: () => void) =>
+        engineWatch.onEngineChange(listener),
+      onDockerPathChange: (listener: () => void) =>
+        vscode.workspace.onDidChangeConfiguration(event => {
+          if (
+            event.affectsConfiguration(settings.dockerPath.id) ||
+            event.affectsConfiguration(settings.dockerPath.legacyId)
+          ) {
+            listener();
+          }
+        }),
+      onTrustGranted: (listener: () => void) =>
+        vscode.workspace.onDidGrantWorkspaceTrust(() => {
+          listener();
+        }),
+    };
     targetsView = showTargetsWhenRegistered({
       editor: explorerEditor,
       dashHost: async () =>
@@ -4432,34 +4572,28 @@ export async function activate(
       now: Date.now,
       setTimer: (milliseconds, callback) =>
         served.preflight.setTimer(milliseconds, callback),
-      onEngineChange: listener => engineWatch.onEngineChange(listener),
-      onDockerPathChange: listener =>
-        vscode.workspace.onDidChangeConfiguration(event => {
-          if (
-            event.affectsConfiguration(settings.dockerPath.id) ||
-            event.affectsConfiguration(settings.dockerPath.legacyId)
-          ) {
-            listener();
-          }
-        }),
-      onTrustGranted: listener =>
-        vscode.workspace.onDidGrantWorkspaceTrust(() => {
-          listener();
-        }),
+      ...windowChanges,
       translate,
       logger,
     });
     const rowActionsStop = new AbortController();
+    const listing = engineListingOf({
+      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      program: () =>
+        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          .written,
+      cancellation: rowActionsStop.signal,
+    });
+    volumeListing = listing;
+    volumeEngine = () =>
+      engineOfWindow(windowEngine, connector.heldConnection());
     rowActions = rowActionsOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
-      confirm: async ({message, detail, accept}) =>
-        (await vscode.window.showWarningMessage(
-          ...modalArguments(message, detail),
-          accept,
-        )) === accept,
+      confirm: confirmation => confirmedIn(vscode.window, confirmation),
+      listed: () => listing,
       showError: text => {
         void vscode.window.showErrorMessage(text);
       },
@@ -4469,14 +4603,38 @@ export async function activate(
       translate,
       cancellation: rowActionsStop.signal,
     });
-    volumeEngine = () =>
-      engineOfWindow(windowEngine, connector.heldConnection());
-    volumeListing = engineListingOf({
+    removeVolume = removeVolumeOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
+      containers: () => listing.containers(),
+      confirm: confirmation => confirmedIn(vscode.window, confirmation),
+      inform: detail =>
+        vscode.window.showInformationMessage(...modalArguments('', detail), {
+          title: translate('OK'),
+          isCloseAffordance: true,
+        }),
+      showError: text => {
+        void vscode.window.showErrorMessage(text);
+      },
+      refresh: async () => {
+        await volumesView?.refresh();
+      },
+      translate,
       cancellation: rowActionsStop.signal,
+    });
+    volumesView = showVolumesWhenRegistered({
+      editor: explorerEditor,
+      listing: () => listing,
+      events: containerEvents,
+      held: () => connector.heldConnection(),
+      now: Date.now,
+      setTimer: (milliseconds, callback) =>
+        served.preflight.setTimer(milliseconds, callback),
+      ...windowChanges,
+      translate,
+      logger,
     });
     volumeListingOver = engineFor =>
       engineListingOf({
@@ -4495,6 +4653,15 @@ export async function activate(
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
+      check: cancellation =>
+        firstCheck(
+          served.preflight,
+          engineBaseOf({
+            folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+            trusted: vscode.workspace.isTrusted,
+          }),
+          cancellation,
+        ),
       pickMany: async (placeholder, items) => {
         const picked = await vscode.window.showQuickPick([...items], {
           canPickMany: true,
@@ -4600,6 +4767,7 @@ export async function activate(
         dispose: () => {
           rowActionsStop.abort();
           targetsView?.dispose();
+          volumesView?.dispose();
         },
       },
       {

@@ -87,6 +87,11 @@ export function connectionKeyOf(input: ConnectInput): string {
   return input.connectionKey ?? payloadOf(sshTargetOf(input.target));
 }
 
+/** The key of the connection a window makes of its own after it took the alias's client lock over. */
+export function ownConnectionKeyOf(input: ConnectInput): string {
+  return `${connectionKeyOf(input)}\0takeover-${input.windowId}`;
+}
+
 /** The step that opens the connection of a connect. */
 export function openConnectionStep(
   dependencies: ConnectionStepDependencies,
