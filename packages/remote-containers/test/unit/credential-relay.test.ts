@@ -60,8 +60,8 @@ describe('the host end of the credential relay (card containers-181)', () => {
   it('F-1002 BR-11 (c181-host-end-part): the kind is ipc, with the variable REMOTE_CONTAINERS_IPC', () => {
     const {kind} = hostOf();
     deepStrictEqual(
-      [kind.kind, kind.variable, IPC_VARIABLE],
-      ['ipc', 'REMOTE_CONTAINERS_IPC', 'REMOTE_CONTAINERS_IPC'],
+      [kind.kind, kind.variables('/p'), IPC_VARIABLE],
+      ['ipc', {REMOTE_CONTAINERS_IPC: '/p'}, 'REMOTE_CONTAINERS_IPC'],
     );
   });
 
@@ -191,6 +191,21 @@ describe('the host end of the credential relay (card containers-181)', () => {
     deepStrictEqual(host.lines, [
       'a credential request (fill) ended with status 128',
     ]);
+  });
+
+  it('coverage-4387: the ipc end never drains, so a drain listener stays silent while its request is still answered and the stream still closes', async () => {
+    const host = hostOf({status: 0, stdout: 'username=u\n', stderr: ''});
+    const stream = await opened(host.kind);
+    let drained = 0;
+    stream.end.onDrain(() => {
+      drained += 1;
+    });
+    stream.end.write(REQUEST('fill', 'host=h\n'));
+    await settled();
+    deepStrictEqual(
+      [drained, host.seen, JSON.parse(stream.answer()), stream.state.closed],
+      [0, [['fill', 'host=h\n']], {stdout: 'username=u\n', stderr: ''}, 1],
+    );
   });
 
   it('F-1002 7.E4 (c181-host-end-part): a run that ended with no status is told as such, and still answers with what it printed', async () => {

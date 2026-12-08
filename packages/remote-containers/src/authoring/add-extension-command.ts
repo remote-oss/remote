@@ -195,6 +195,7 @@ export function addExtensionCommandOf(
         : {image: attached.image},
       change,
       ports.edit,
+      'diskUnlessOpen',
     );
     return reported(result, finding);
   }

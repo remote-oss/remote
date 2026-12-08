@@ -145,6 +145,7 @@ export {
   addressForLog,
   type ArchiveCache,
   type ArchiveRelay,
+  type KeptArchiveHashes,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
   relayArchive,
@@ -154,6 +155,7 @@ export {
   type TransferInput,
   type TransferOutcome,
   type TransferPhase,
+  unpackDetailOf,
 } from './transfer/transfer.ts';
 export {
   type CliInstallOutcome,

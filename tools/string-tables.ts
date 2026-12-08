@@ -15,7 +15,10 @@
 import {existsSync, readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {readPackageSources} from './identifier-sources.ts';
-import {translatedStrings} from './translated-strings.ts';
+import {
+  translatedStrings,
+  type TranslatedString,
+} from './translated-strings.ts';
 import {
   isMainModule,
   messageOf,
@@ -30,6 +33,12 @@ interface FileProblem {
 }
 
 type StringTable = Map<string, unknown>;
+
+/**
+ * The strings each source file translates, by the file's absolute path. Checks of several packages that share one map
+ * parse each file once, though every package that depends on a library reads the library's files (#4392).
+ */
+export type TranslatedFiles = Map<string, TranslatedString[]>;
 
 const NLS_SOURCE = 'package.nls.json';
 const NLS_PATTERN = /^package\.nls\.(.+)\.json$/;
@@ -205,13 +214,30 @@ export function shippedSources(directory: string, relative = 'src'): string[] {
   });
 }
 
+/** The strings `file` of the package in `directory` translates, read and parsed the first time `parsed` is asked. */
+function translatedIn(
+  directory: string,
+  file: string,
+  parsed: TranslatedFiles,
+): TranslatedString[] {
+  const absolute = path.join(directory, file);
+  const known = parsed.get(absolute);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = translatedStrings(file, readFileSync(absolute, 'utf8'));
+  parsed.set(absolute, found);
+  return found;
+}
+
 /** A problem for each string the package's code translates that the default bundle has no key for. */
 function untranslatedProblems(
   directory: string,
   keys: ReadonlySet<string>,
+  parsed: TranslatedFiles,
 ): FileProblem[] {
   return shippedSources(directory).flatMap(file =>
-    translatedStrings(file, readFileSync(path.join(directory, file), 'utf8'))
+    translatedIn(directory, file, parsed)
       .filter(found => !keys.has(found.text))
       .map(found => ({
         file: `${file}:${String(found.line)}`,
@@ -253,6 +279,7 @@ function unusedKeyProblems(
   root: string,
   folder: string,
   keys: ReadonlySet<string>,
+  parsed: TranslatedFiles,
 ): FileProblem[] {
   const directory = path.join(root, 'packages', folder);
   if (shippedSources(directory).length === 0) {
@@ -262,10 +289,7 @@ function unusedKeyProblems(
     closureFolders(root, folder).flatMap(member => {
       const memberDirectory = path.join(root, 'packages', member);
       return shippedSources(memberDirectory).flatMap(file =>
-        translatedStrings(
-          file,
-          readFileSync(path.join(memberDirectory, file), 'utf8'),
-        ).map(found => found.text),
+        translatedIn(memberDirectory, file, parsed).map(found => found.text),
       );
     }),
   );
@@ -282,6 +306,7 @@ function bundleProblems(
   folder: string,
   locales: readonly string[],
   problems: FileProblem[],
+  parsed: TranslatedFiles,
 ): void {
   const directory = path.join(root, 'packages', folder);
   const bundles = path.join(directory, BUNDLE_FOLDER);
@@ -307,8 +332,8 @@ function bundleProblems(
   }
   problems.push(...emptyTextProblems(BUNDLE_SOURCE, source));
   const sourceKeys = new Set(source.keys());
-  problems.push(...untranslatedProblems(directory, sourceKeys));
-  problems.push(...unusedKeyProblems(root, folder, sourceKeys));
+  problems.push(...untranslatedProblems(directory, sourceKeys, parsed));
+  problems.push(...unusedKeyProblems(root, folder, sourceKeys, parsed));
   problems.push(
     ...translationProblems(
       readTables(directory, translatedFiles, problems),
@@ -319,9 +344,13 @@ function bundleProblems(
 
 /**
  * The string-table problems of `packages/<folder>`, each as `packages/<folder>/<file>: <problem>`, ordered by
- * file; an empty list means the tables pass.
+ * file; an empty list means the tables pass. The source files' strings come from `parsed` when it has them.
  */
-export function checkStringTables(root: string, folder: string): string[] {
+export function checkStringTables(
+  root: string,
+  folder: string,
+  parsed: TranslatedFiles = new Map(),
+): string[] {
   const directory = path.join(root, 'packages', folder);
   const problems: FileProblem[] = [];
   const sources = readPackageSources(root, folder);
@@ -346,7 +375,7 @@ export function checkStringTables(root: string, folder: string): string[] {
     }
   }
   nlsProblems(directory, sources.manifest.stringReferences, locales, problems);
-  bundleProblems(root, folder, locales, problems);
+  bundleProblems(root, folder, locales, problems, parsed);
   return problems
     .map((problem, position) => ({...problem, position}))
     .sort((left, right) =>
@@ -362,9 +391,10 @@ export function checkStringTables(root: string, folder: string): string[] {
 if (isMainModule(import.meta.url)) {
   try {
     const folders = process.argv.slice(2);
+    const parsed: TranslatedFiles = new Map();
     const problems = (
       folders.length > 0 ? folders : packageFolders(REPOSITORY_ROOT)
-    ).flatMap(folder => checkStringTables(REPOSITORY_ROOT, folder));
+    ).flatMap(folder => checkStringTables(REPOSITORY_ROOT, folder, parsed));
     for (const problem of problems) {
       console.error(`string-tables: ${problem}`);
     }
