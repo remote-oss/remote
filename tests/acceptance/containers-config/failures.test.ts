@@ -21,11 +21,12 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {imageWithLabel, noWindowLeft, textOfFile} from './support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
 const FAILED_SETUP = {
   details: 'An error occurred setting up the container.',
-  buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+  buttons: recoveryButtons(),
 };
 
 /** The dialog of a mount the engine refused with its bind words: F-0410's S018 with the same buttons. */

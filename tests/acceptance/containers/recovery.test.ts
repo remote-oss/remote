@@ -39,8 +39,12 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
-import {dockerObjects} from './resolve-support.ts';
+import {
+  recoveryDialog,
+  type DialogReading,
+  recoveryButtons,
+} from '../windows/dialog-reading.ts';
+import {dockerObjects, dockerVolumes} from './resolve-support.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {
   activations,
@@ -77,6 +81,23 @@ function sayingOf(
   dialog: ShownDialog,
 ): Pick<ShownDialog, 'message' | 'details'> {
   return {message: dialog.message, details: dialog.details};
+}
+
+/** The commands of F-0201 AC-23 that this product offers, besides the add-configuration command, each of which shows the Docker dialog before any picker or input. */
+const MISSING_DOCKER_COMMANDS = [
+  'remote-containers.reopenInContainer',
+  'remote-containers.openFolder',
+  'remote-containers.rebuildAndReopenInContainer',
+  'remote-containers.rebuildNoCacheAndReopenInContainer',
+  'remote-containers.trySample',
+  'remote-containers.inspectVolume',
+  'remote-containers.openRepositoryInUniqueVolume',
+  'remote-containers.openPullRequestInVolume',
+];
+
+/** The run's containers, the host's images and its volumes, as one comparable text: what a clone or a build would add. */
+async function daemonObjects(): Promise<string> {
+  return `${await dockerObjects()}|${await dockerVolumes()}`;
 }
 
 describe('Dev Containers failure dialog and quick pick (card containers-11)', function () {
@@ -172,7 +193,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     deepStrictEqual(
       {buttons: dialog.buttons, primary, whileOpen, pick: pick.placeholder},
       {
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: recoveryButtons(),
         primary: 'Retry',
         whileOpen: {title: '[recover-buttons]', indicator: 'Opening Remote...'},
         pick: S272,
@@ -524,7 +545,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     }
   });
 
-  it('F-0201 AC-23 (c74-missing-docker-commands-part): with dockerPath set to a missing executable, Reopen in Container and both Rebuild and Reopen commands show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
+  it('F-0201 AC-23 (c74-missing-docker-commands-part): with dockerPath set to a missing executable, Reopen in Container and the commands AC-23 names that the extension offers (Open Folder, both Rebuild and Reopen, Try a Sample, Explore a Volume, the unique-volume and pull request clone commands after Got It) show the Docker dialog with the missing command before any picker, and Add Dev Container Configuration Files opens its pick with no dialog', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c74-no-such-docker',
@@ -533,14 +554,14 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
       const shown: Array<[string, string, string, boolean]> = [];
-      for (const command of [
-        'remote-containers.reopenInContainer',
-        'remote-containers.rebuildAndReopenInContainer',
-        'remote-containers.rebuildNoCacheAndReopenInContainer',
-      ]) {
+      for (const command of MISSING_DOCKER_COMMANDS) {
         const running = inWindow(name, command);
         running.catch(() => undefined);
-        const dialog = await waitForDialog(name, 60_000);
+        let dialog = await waitForDialog(name, 60_000);
+        if (dialog.buttons.includes('Got It')) {
+          await answerDialog(name, 'Got It');
+          dialog = await waitForDialog(name, 60_000);
+        }
         shown.push([
           command,
           dialog.message,
@@ -558,11 +579,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
       deepStrictEqual(
         {shown, pick: pick.placeholder !== '', dialog},
         {
-          shown: [
-            'remote-containers.reopenInContainer',
-            'remote-containers.rebuildAndReopenInContainer',
-            'remote-containers.rebuildNoCacheAndReopenInContainer',
-          ].map(command => [
+          shown: MISSING_DOCKER_COMMANDS.map(command => [
             command,
             'Docker version 17.12.0 or later required.',
             `Command not found: '${bogus}'. Check the license for details.`,
@@ -586,7 +603,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     const name = await open(folder);
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
-      const before = await dockerObjects();
+      const before = await daemonObjects();
       const states: Array<[string, string, string, string, boolean]> = [];
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const running = inWindow(name, 'remote-containers.reopenInContainer');
@@ -599,7 +616,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           dialog.details,
           String((await windowState(name)).remoteName),
           withoutAdministratorMark(await windowTitle(name)),
-          (await dockerObjects()) === before,
+          (await daemonObjects()) === before,
         ]);
       }
       const expected = [
@@ -628,7 +645,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     const name = await open(folderOf('c74-denied', {}));
     await setUserSetting('dev.containers.dockerPath', wrapper);
     try {
-      const before = await dockerObjects();
+      const before = await daemonObjects();
       const states: Array<
         [string, string, boolean, string[], string, string, boolean]
       > = [];
@@ -646,7 +663,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           [...dialog.buttons],
           String((await windowState(name)).remoteName),
           withoutAdministratorMark(await windowTitle(name)),
-          (await dockerObjects()) === before,
+          (await daemonObjects()) === before,
         ]);
       }
       const expected: (typeof states)[number] = [
