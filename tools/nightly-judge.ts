@@ -16,7 +16,7 @@
  */
 
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {type Launch, launchesOf} from './acceptance-launches.ts';
@@ -25,11 +25,14 @@ import {
   type SourceGraph,
   sourceGraph,
 } from './acceptance-reach.ts';
+import {type KnownRed, readKnownReds} from './known-reds.ts';
 import {
-  type KnownRed,
-  type LaunchOutcome,
-  readKnownReds,
-} from './known-reds.ts';
+  type LaunchRecord,
+  NIGHT_PLATFORM,
+  readRecords,
+  type Red,
+  redsOf,
+} from './night-outcomes.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
 /** The label of the issues the judge opens. */
@@ -46,22 +49,6 @@ export const ENVIRONMENT_OWNER = 'bot-proteus';
 
 /** How many earlier scheduled runs the judge reads, newest first, for a row's last green. */
 export const LOOKBACK_RUNS = 14;
-
-/** What a launch of a part leaves in the outcomes folder. */
-export interface LaunchRecord {
-  label: string;
-  kind?: string;
-  exitCode: number;
-  outcome?: LaunchOutcome;
-}
-
-/** A red of the night: a row of a launch, or a launch (no file and no title) that left no row to judge. */
-export interface Red {
-  launch: string;
-  file?: string;
-  title?: string;
-  message: string;
-}
 
 /** A pull request merged on main: its number, its author and the files its commit changed. */
 export interface MergedPull {
@@ -82,65 +69,6 @@ export type Action =
   | {kind: 'sighting'; issue: number; body: string}
   | {kind: 'create'; title: string; body: string; assignee: string}
   | {kind: 'now-green'; issue: number; body: string};
-
-/** A record when `value` is one, otherwise nothing. */
-function recordOf(value: unknown): LaunchRecord | undefined {
-  const record = value as Partial<LaunchRecord> | null;
-  return record !== null &&
-    typeof record === 'object' &&
-    typeof record.label === 'string' &&
-    typeof record.exitCode === 'number'
-    ? (record as LaunchRecord)
-    : undefined;
-}
-
-/** Every launch record in `folder` and its subfolders (one per downloaded artifact); unreadable files are skipped. */
-export function readRecords(folder: string): LaunchRecord[] {
-  return readdirSync(folder, {recursive: true, withFileTypes: true})
-    .filter(entry => entry.isFile() && entry.name.endsWith('.json'))
-    .flatMap(entry => {
-      try {
-        const record = recordOf(
-          JSON.parse(
-            readFileSync(path.join(entry.parentPath, entry.name), 'utf8'),
-          ),
-        );
-        return record === undefined ? [] : [record];
-      } catch {
-        return [];
-      }
-    });
-}
-
-/** The reds of the night's records: each failed row, or the launch itself when it failed and left no row to judge. */
-export function redsOf(records: readonly LaunchRecord[]): Red[] {
-  return records.flatMap((record): Red[] => {
-    if (record.exitCode === 0) {
-      return [];
-    }
-    const outcome = record.outcome;
-    const hook = outcome?.failures.find(failure => failure.kind === 'hook');
-    const reason =
-      outcome === undefined
-        ? `the launch failed (exit code ${String(record.exitCode)}) and left no outcome`
-        : !outcome.ended
-          ? 'the launch failed before its run ended'
-          : hook !== undefined
-            ? `a hook failed: ${hook.title}: ${hook.message}`
-            : outcome.failures.length === 0
-              ? `the launch failed (exit code ${String(record.exitCode)}) with no failed row`
-              : undefined;
-    if (reason !== undefined || outcome === undefined) {
-      return [{launch: record.label, message: String(reason)}];
-    }
-    return outcome.failures.map(failure => ({
-      launch: record.label,
-      file: failure.file,
-      title: failure.title,
-      message: failure.message,
-    }));
-  });
-}
 
 /** The key of a row of a launch. */
 function rowKey(launch: string, file: string, title: string): string {
@@ -302,9 +230,6 @@ function fenced(message: string): string {
     '\n',
   );
 }
-
-/** The platform of the nightly run's clients: its VSCodium parts run on Linux, so only a Linux entry names their rows. */
-const NIGHT_PLATFORM = 'linux';
 
 /** The actions of a night: a sighting per known or filed red, a new issue per other red up to the cap, then the rest. */
 export function planOf(night: NightInput): Action[] {
