@@ -6,9 +6,7 @@
 import {deepStrictEqual, strictEqual} from 'node:assert';
 import {spawn, spawnSync} from 'node:child_process';
 import {
-  chmodSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -926,51 +924,14 @@ describe('remote-target (#3899)', () => {
   });
 });
 
-/** The command's script. */
-const COMMAND = path.join(REPOSITORY_ROOT, 'tools', 'remote-target.ts');
+/** The fixture that runs the command with its ssh, scp and git replaced by the stand-ins of tools/remote-target-stand-ins.ts. */
+const FIXTURE = path.join(
+  REPOSITORY_ROOT,
+  'tools',
+  'remote-target-run.fixture.ts',
+);
 
-/**
- * The stand-ins on the command's PATH, each logging its call: git lists MAIN_TIP as main's tip; ssh answers `query user`
- * with the account's console session in $STAND_IN_SESSION's state, the run phase with a line and $STAND_IN_STATUS (or
- * a wait to be ended when $STAND_IN_WAIT is set), and refuses with a changed host key when $STAND_IN_HOST_KEY is set;
- * scp copies a folder back as one holding console.log.
- */
-const COMMAND_STAND_INS: Readonly<Record<string, string>> = Object.fromEntries([
-  [
-    'git',
-    [
-      'echo "git $*" >>"$STAND_IN_CALLS"',
-      `case "$*" in *ls-remote*) printf '${MAIN_TIP}\\trefs/heads/main\\n';; esac`,
-    ].join('\n'),
-  ],
-  [
-    'ssh',
-    [
-      'echo "ssh $*" >>"$STAND_IN_CALLS"',
-      'if [ -n "$STAND_IN_HOST_KEY" ]; then echo "Host key verification failed." >&2; exit 255; fi',
-      'if [ -n "$STAND_IN_UNREACHABLE" ]; then echo "ssh: connect to host remote-target port 22: Connection timed out" >&2; exit 255; fi',
-      'case "$4" in',
-      `  *"query user"*) printf ' USERNAME  SESSIONNAME  ID  STATE\\r\\n runner  console  1  %s  none\\r\\n' "\${STAND_IN_SESSION:-Active}";;`,
-      '  *"/dev/console"*) echo "${STAND_IN_CONSOLE:-runner}";;',
-      '  *"shasum -a 256 -c"*) echo "/cache/image: ${STAND_IN_PIN:-OK}"; [ -z "$STAND_IN_PIN" ];;',
-      '  *"-Phase run"*|*"--phase run"*) echo "the launches ran"; if [ -n "$STAND_IN_WAIT" ]; then echo waiting >"$STAND_IN_CALLS.waiting"; exec sleep 30; fi; exit "${STAND_IN_STATUS:-0}";;',
-      '  *"-Phase cancel"*|*"--phase cancel"*) echo "remote-target: cancelled";;',
-      'esac',
-    ].join('\n'),
-  ],
-  [
-    'scp',
-    [
-      'echo "scp $*" >>"$STAND_IN_CALLS"',
-      'case "$*" in',
-      '  *incoming*) if [ -n "$STAND_IN_UPLOAD" ]; then echo "scp: dest open: Permission denied" >&2; exit 1; fi;;',
-      '  *" -r "*) if [ -n "$STAND_IN_NO_FOLDER" ]; then echo "scp: remote-target/runs: No such file or directory" >&2; exit 1; fi; for last; do :; done; mkdir -p "$last"; echo console >"$last/console.log";;',
-      'esac',
-    ].join('\n'),
-  ],
-]);
-
-/** The folders of one command row: its stand-ins, its targets file, its runs and its call log. */
+/** The folders of one command row: its settings, its targets file, its runs and its call log. */
 interface CommandFolders {
   base: string;
   environment: NodeJS.ProcessEnv;
@@ -987,43 +948,34 @@ function commandFolders(
   entry: TargetEntry = ENTRY,
 ): CommandFolders {
   const base = mkdtempSync(path.join(tmpdir(), 'remote-target-row-'));
-  const standIns = path.join(base, 'bin');
-  mkdirSync(standIns);
-  for (const [name, text] of Object.entries(COMMAND_STAND_INS)) {
-    // the command gives ssh and scp no environment, so the stand-ins read the row's settings from a file
-    writeFileSync(
-      path.join(standIns, name),
-      `#!/bin/bash\n. "$(dirname "$0")/../settings"\n${text}\n`,
-    );
-    chmodSync(path.join(standIns, name), 0o755);
-  }
   const {minutes, ...named} = entry;
   writeFileSync(
     path.join(base, 'targets.json'),
     JSON.stringify({targets: {pilot: {...named, minutes}}}),
   );
   writeFileSync(path.join(base, 'calls'), '');
+  // the command gives ssh and scp no environment, so the stand-ins read the row's settings from a file
   const settings = {
     STAND_IN_CALLS: path.join(base, 'calls'),
+    STAND_IN_MAIN_TIP: MAIN_TIP,
     ...Object.fromEntries(
       Object.entries(added).filter(
         ([name, value]) => name.startsWith('STAND_IN_') && value !== undefined,
       ),
     ),
   };
-  writeFileSync(
-    path.join(base, 'settings'),
-    Object.entries(settings)
-      .map(([name, value]) => `${name}='${value}'\n`)
-      .join(''),
-  );
+  const settingsFile = path.join(base, 'settings.json');
+  writeFileSync(settingsFile, JSON.stringify(settings));
   const inherited = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.endsWith('_TOKEN')),
+    Object.entries(process.env).filter(
+      ([name]) => !name.endsWith('_TOKEN') && name.toUpperCase() !== 'PATH',
+    ),
   );
   const environment: NodeJS.ProcessEnv = {
     ...inherited,
-    PATH: `${standIns}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+    PATH: path.dirname(process.execPath),
     HOME: base,
+    USERPROFILE: base,
     REMOTE_TARGET_FILE: path.join(base, 'targets.json'),
     REMOTE_TARGET_RUNS: path.join(base, 'runs'),
   };
@@ -1038,7 +990,8 @@ function commandFolders(
     base,
     environment,
     commandArguments: [
-      COMMAND,
+      FIXTURE,
+      settingsFile,
       '--target',
       'pilot',
       '--commit',
@@ -1070,9 +1023,17 @@ function outcomeIn(
       .replaceAll(REPOSITORY_ROOT, '<repository>')
       .replaceAll(path.join(folders.base, 'runs'), '<runs>')
       .replaceAll(folders.base, '<home>')
-      .replace(/(?:\/[\w.-]+)*\/remote-target-\w+\/config/gu, '<config>')
+      .replace(
+        /(?:[A-Za-z]:)?(?:[\\/][\w.~-]+)*[\\/]remote-target-\w+[\\/]config/gu,
+        '<config>',
+      )
       .replace(/\d{8}T\d{6}Z-aaaaaaaa/gu, '<run>')
-      .replace(/aaaaaaaa-\d{8}T\d{6}Z/gu, 'aaaaaaaa-<time>');
+      .replace(/aaaaaaaa-\d{8}T\d{6}Z/gu, 'aaaaaaaa-<time>')
+      .replace(
+        /(<(?:repository|runs|home)>)([\w./\\-]*)/gu,
+        (whole: string, placeholder: string, rest: string) =>
+          `${placeholder}${rest.replaceAll('\\', '/')}`,
+      );
   }
   function lines(file: string): string[] {
     return existsSync(file)
