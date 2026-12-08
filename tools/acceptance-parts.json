@@ -124,7 +124,7 @@
       "repository-configurations.test.ts": 1.3,
       "resolve-reload.test.ts": 2.2,
       "reuse-more.test.ts": 1.9,
-      "reuse-sweep.test.ts": 7.8,
+      "reuse-sweep.test.ts": 28.7,
       "reuse.test.ts": 6.3,
       "server-install.test.ts": 4.6,
       "server-rows.test.ts": 0.2,
