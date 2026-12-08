@@ -78,6 +78,7 @@ export const NIGHTLY_JOBS = [
   'acceptance-vscodium',
   'acceptance-vscodium-containers',
   'acceptance-vscodium-cli',
+  'acceptance-server-cli',
 ];
 
 /** What is wrong with the nightly run of the workflow text: a job missing, or a condition that reads a variable. */

@@ -162,7 +162,7 @@ describe('check-ci-gate', () => {
 
   it('tooling-159: the nightly run holds when its jobs read no variable, and a variable in either if:, or a missing job, is named', () => {
     function jobs(plan: string, vscodium: string): string {
-      return `jobs:\n  vscodium-plan:\n    if: "${plan}"\n  acceptance-vscodium:\n    if: "${vscodium}"\n  acceptance-vscodium-containers:\n    if: "${vscodium}"\n  acceptance-vscodium-cli:\n    if: "${vscodium}"\n`;
+      return `jobs:\n  vscodium-plan:\n    if: "${plan}"\n  acceptance-vscodium:\n    if: "${vscodium}"\n  acceptance-vscodium-containers:\n    if: "${vscodium}"\n  acceptance-vscodium-cli:\n    if: "${vscodium}"\n  acceptance-server-cli:\n    if: "github.event_name == 'schedule'"\n`;
     }
     deepStrictEqual(
       [
@@ -192,6 +192,7 @@ describe('check-ci-gate', () => {
           '.github/workflows/ci.yml: no vscodium-plan job, which the nightly run needs',
           '.github/workflows/ci.yml: no acceptance-vscodium-containers job, which the nightly run needs',
           '.github/workflows/ci.yml: no acceptance-vscodium-cli job, which the nightly run needs',
+          '.github/workflows/ci.yml: no acceptance-server-cli job, which the nightly run needs',
         ],
         [],
       ],
