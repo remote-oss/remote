@@ -56,11 +56,8 @@ async function open(
     return 0;
   }
   if (parsed.kind === 'unknown') {
-    return refused(
-      ports,
-      `Unknown argument: ${parsed.argument}`,
-      OPEN_HELP_TEXT,
-    );
+    ports.stderr(`Unknown argument: ${parsed.argument}\n${OPEN_HELP_TEXT}`);
+    return 1;
   }
   if (parsed.kind === 'missing') {
     return refused(

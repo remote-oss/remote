@@ -254,7 +254,7 @@ describe('the launcher’s commands (card containers-211)', () => {
       [
         [1, 0, 1],
         [
-          `${OPEN_HELP_TEXT}\nUnknown argument: trail\n`,
+          `Unknown argument: trail\n${OPEN_HELP_TEXT}`,
           `${OPEN_HELP_TEXT}\nNot enough arguments following: config\n`,
         ],
         [OPEN_HELP_TEXT],
