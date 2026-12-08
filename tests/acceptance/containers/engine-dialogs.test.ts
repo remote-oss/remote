@@ -258,29 +258,35 @@ function processRuns(processId: number): boolean {
 }
 
 /** The calls a script recorded in `file`, one to a line: the process id and the time in milliseconds it was made. */
-function callsIn(file: string): Array<{processId: number; madeAt: number}> {
+function callsIn(
+  file: string,
+): Array<{processId: number; madeAt: number; text: string}> {
   if (!existsSync(file)) {
     return [];
   }
   return readFileSync(file, 'utf8')
     .split('\n')
-    .filter(line => / \d+$/u.test(line))
+    .filter(line => /^\d+ \d+/u.test(line))
     .map(line => {
-      const [processId = '', madeAt = ''] = line.split(' ');
-      return {processId: Number(processId), madeAt: Number(madeAt)};
+      const [processId = '', madeAt = '', ...words] = line.split(' ');
+      return {
+        processId: Number(processId),
+        madeAt: Number(madeAt),
+        text: `${processId}: ${words.join(' ')}`,
+      };
     });
 }
 
-/** The script line that records a call, its process id and the clock in milliseconds, in `file`. */
+/** The script line that records a call, its process id, the clock in milliseconds and its arguments, in `file`. */
 function recordCall(file: string): string {
-  return `echo "$$ $('${process.execPath}' -e 'console.log(Date.now())')" >>${file}`;
+  return `echo "$$ $('${process.execPath}' -e 'console.log(Date.now())') $*" >>${file}`;
 }
 
 /** The recorded calls of `file` that were made 60 s or more before `now` and whose process still runs: F-0201 AC-20's bound is past for each. */
-function overdueCalls(file: string, now: number): number[] {
+function overdueCalls(file: string, now: number): string[] {
   return callsIn(file)
     .filter(call => now - call.madeAt >= 60_000 && processRuns(call.processId))
-    .map(call => call.processId);
+    .map(call => call.text);
 }
 
 /**
