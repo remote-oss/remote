@@ -20,7 +20,11 @@
 # summary. The run folder holds keys, so it is never uploaded. Each client's launches come in groups separated by `;`,
 # and each group is a job of its own; a group that is one launch longer than a job's share is a job per run of its
 # test files (`tools/acceptance-parts.ts --platform-groups`). The containers launches take hours on these clients, and
-# one job held them past its 240 minutes (#2763).
+# one job held them past its 240 minutes (#2763); at the default target of 20 measured minutes, the jobs that ran past
+# it on run 47838168317 are each at most 120 (#4706).
+# macOS runs its containers groups in two halves of about the same measured minutes, one half a night on the schedule,
+# by the parity of its cron's UTC day number since 1970-01-01; its other groups run every night, and a dispatch runs
+# both halves unless it names one (macos-half) or its own launches (#4706).
 name: platform
 
 on:
@@ -34,11 +38,16 @@ on:
         type: string
         default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass
       macos-launches:
-        description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
+        description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them; empty runs the every-night groups and the containers half macos-half names
         type: string
-        default: local,remote,mac-host,explorer-stand-in;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-ports-ctx;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-features,containers-env-socket;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown
+        default: ''
+      macos-half:
+        description: With macos-launches empty, which half of the macOS containers groups runs (the schedule runs the half of its cron day's parity)
+        type: choice
+        options: [both, even, odd]
+        default: both
       platform-target:
-        description: The measured minutes a job's part of a long launch aims at, a whole number from 10 to 120; empty takes the default (40)
+        description: The measured minutes a job's part of a long launch aims at, a whole number from 10 to 120; empty takes the default (20)
         type: string
         default: ''
       windows-unit:
@@ -64,10 +73,38 @@ jobs:
       - id: groups
         env:
           WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass' }}
-          MACOS_TEXT: ${{ inputs.macos-launches || 'local,remote,mac-host,explorer-stand-in;containers-a;containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-ports-ctx;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-features,containers-env-socket;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown' }}
+          # macOS's groups: those that run every night, and the containers groups in two halves of about the same
+          # measured minutes (about 890 each on run 47838168317, a file new since then at its launch's ratio, #4706);
+          # the schedule runs one half a night. A launch whose passing rows ran over 120 minutes there in a group of
+          # several is a group of its own, so the target splits it by file
+          MACOS_EVERY: 'local,remote,mac-host,explorer-stand-in;extensionpack,extensionpack-german,extensionpack-partial'
+          MACOS_EVEN: 'containers-a;containers-volume;containers-first-clone,ssh-containers-engine;containers-ports;containers-ssh-noclient,containers-ssh-engine,ssh-containers;containers-features,containers-env-socket;containers-ports-ctx'
+          MACOS_ODD: 'containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-volume-trust,containers-config,containers-explorer;containers-context;containers-view;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown'
+          MACOS_TEXT: ${{ inputs.macos-launches }}
+          MACOS_HALF: ${{ inputs.macos-half }}
+          SCHEDULE: ${{ github.event.schedule }}
           PLATFORM_TARGET: ${{ inputs.platform-target }}
         run: |
           groups_of() { if [ "$1" = none ]; then echo '[]'; else node tools/acceptance-parts.ts --platform-groups "$1" "$PLATFORM_TARGET"; fi; }
+          if [ -z "$MACOS_TEXT" ]; then
+            # a schedule's half follows the parity of the day of the latest cron time at or before the run, counted
+            # from 1970-01-01, not the day GitHub created the run 9 to 12 hours late: a change in that lag can't run one
+            # half twice in a row while it stays under 24 hours
+            day=$(( $(date -u +%s) / 86400 ))
+            half=${MACOS_HALF:-both}
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              read -r cron_minute cron_hour _ <<< "$SCHEDULE"
+              day=$(( ($(date -u +%s) / 60 - (cron_hour * 60 + cron_minute)) / 1440 ))
+              half=$([ $(( day % 2 )) = 0 ] && echo even || echo odd)
+            fi
+            case "$half" in
+              even) MACOS_TEXT="$MACOS_EVERY;$MACOS_EVEN" left="$MACOS_ODD" ;;
+              odd) MACOS_TEXT="$MACOS_EVERY;$MACOS_ODD" left="$MACOS_EVEN" ;;
+              *) MACOS_TEXT="$MACOS_EVERY;$MACOS_EVEN;$MACOS_ODD" left='none' ;;
+            esac
+            echo "macOS containers groups: $half (UTC day $day, $(date -u -d "@$(( day * 86400 ))" +%F), $GITHUB_EVENT_NAME); left out: $left" |
+              tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           windows=$(groups_of "$WINDOWS_TEXT")
           macos=$(groups_of "$MACOS_TEXT")
           # Docker Desktop's engine replaces the WSL distro's in the job of containers-desktop, so it is a group of its
