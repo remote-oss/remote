@@ -21,6 +21,11 @@ const LIST_NO_DEFAULT = `  NAME            STATE           VERSION\r
   Ubuntu          Running         2\r
 `;
 
+const LIST_DEFAULT_SECOND = `  NAME            STATE           VERSION\r
+  Debian          Stopped         1\r
+* Ubuntu          Running         2\r
+`;
+
 const STATUS = 'Default Distribution: Ubuntu\r\nWSL version: 2.4.8.0\r\n';
 const VERSION = 'WSL version: 2.6.1.0\r\nKernel version: 6.6.87.2\r\n';
 
@@ -222,13 +227,14 @@ describe('the checks of Install Docker in WSL (card #4909, F-0204)', () => {
     ]);
   });
 
-  it('F-0204 AC-17: a distro list with none after the install, or that cannot be read, stops with S234, and the default distro, or the first when none is marked, is the one found', async () => {
+  it('F-0204 AC-17: a distro list with none after the install, or that cannot be read, stops with S234, and the default distro, wherever it is listed, or the first when none is marked, is the one found', async () => {
     const seen = [];
     for (const machine of [
       {list: printing('', -1)},
       {list: printing('broken', 3)},
       {},
       {list: printing(LIST_NO_DEFAULT)},
+      {list: printing(LIST_DEFAULT_SECOND)},
     ]) {
       seen.push(
         await recheckAfterDistroInstall(portsOver(machine).ports, NEVER),
@@ -239,6 +245,7 @@ describe('the checks of Install Docker in WSL (card #4909, F-0204)', () => {
       {kind: 'stopped', message: S234},
       {kind: 'found', name: 'Ubuntu'},
       {kind: 'found', name: 'Debian'},
+      {kind: 'found', name: 'Ubuntu'},
     ]);
   });
 
