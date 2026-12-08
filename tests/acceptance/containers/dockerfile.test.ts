@@ -274,7 +274,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
         imageMade,
       },
       {
-        detail: `"${path.join(folder, '.devcontainer', 'Missing')}" does not exist.`,
+        detail: `"${path.join(editorFolderOf(folder), '.devcontainer', 'Missing')}" does not exist.`,
         dialogGone: true,
         remoteName: null,
         activeTab: null,
