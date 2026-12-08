@@ -586,6 +586,7 @@
       "newer-keywords.test.ts": 1.6
     },
     "ssh-newclient-pickers": {
+      "details-pick.test.ts": 0.2,
       "jump-hosts-focus.test.ts": 0.4,
       "maintenance-host-key.test.ts": 1.1
     },
