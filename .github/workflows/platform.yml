@@ -19,8 +19,8 @@
 # one job held them past its 240 minutes (#2763); at the default target of 20 measured minutes, the jobs that ran past
 # it on run 47838168317 are each at most 120 (#4706).
 # macOS runs its containers groups in two halves of about the same measured minutes, one half a night on the schedule,
-# by the parity of the UTC day's number since 1970-01-01; its other groups run every night, and a dispatch runs both
-# halves unless it names one (macos-half) or its own launches (#4706).
+# by the parity of its cron's UTC day number since 1970-01-01; its other groups run every night, and a dispatch runs
+# both halves unless it names one (macos-half) or its own launches (#4706).
 name: platform
 
 on:
@@ -37,7 +37,7 @@ on:
         type: string
         default: ''
       macos-half:
-        description: With macos-launches empty, which half of the macOS containers groups runs (the schedule runs the half of the UTC day's parity)
+        description: With macos-launches empty, which half of the macOS containers groups runs (the schedule runs the half of its cron day's parity)
         type: choice
         options: [both, even, odd]
         default: both
@@ -73,14 +73,19 @@ jobs:
           MACOS_ODD: 'containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-volume-trust,containers-config,containers-explorer;containers-context;containers-view;containers-shutdown'
           MACOS_TEXT: ${{ inputs.macos-launches }}
           MACOS_HALF: ${{ inputs.macos-half }}
+          SCHEDULE: ${{ github.event.schedule }}
           PLATFORM_TARGET: ${{ inputs.platform-target }}
         run: |
           groups_of() { if [ "$1" = none ]; then echo '[]'; else node tools/acceptance-parts.ts --platform-groups "$1" "$PLATFORM_TARGET"; fi; }
           if [ -z "$MACOS_TEXT" ]; then
-            # the half a schedule runs follows the parity of the UTC day's number since 1970-01-01: the halves alternate
+            # a schedule's half follows the parity of the day of the latest cron time at or before the run, counted
+            # from 1970-01-01, not the day GitHub created the run 9 to 12 hours late: a change in that lag can't run one
+            # half twice in a row while it stays under 24 hours
             day=$(( $(date -u +%s) / 86400 ))
             half=${MACOS_HALF:-both}
             if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              read -r cron_minute cron_hour _ <<< "$SCHEDULE"
+              day=$(( ($(date -u +%s) / 60 - (cron_hour * 60 + cron_minute)) / 1440 ))
               half=$([ $(( day % 2 )) = 0 ] && echo even || echo odd)
             fi
             case "$half" in
@@ -88,7 +93,7 @@ jobs:
               odd) MACOS_TEXT="$MACOS_EVERY;$MACOS_ODD" left="$MACOS_EVEN" ;;
               *) MACOS_TEXT="$MACOS_EVERY;$MACOS_EVEN;$MACOS_ODD" left='none' ;;
             esac
-            echo "macOS containers groups: $half (UTC day $day, $(date -u +%F), $GITHUB_EVENT_NAME); left out: $left" |
+            echo "macOS containers groups: $half (UTC day $day, $(date -u -d "@$(( day * 86400 ))" +%F), $GITHUB_EVENT_NAME); left out: $left" |
               tee -a "$GITHUB_STEP_SUMMARY"
           fi
           windows=$(groups_of "$WINDOWS_TEXT")
