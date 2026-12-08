@@ -221,6 +221,9 @@ describe('identifiers', () => {
       });
       workspace.write('docs/architecture/catalogue/remote-x-01.json', '{');
       workspace.writeManifest('remote-y');
+      console.log(
+        `ID-DIAG catalogue ${JSON.stringify(checkIdentifiers(workspace.root).problems)}`,
+      );
       deepStrictEqual(
         checkIdentifiers(workspace.root).problems.map(problem =>
           problem.includes(
@@ -316,6 +319,7 @@ describe('identifiers', () => {
 
     /** The exit-2 assertion for a package whose program cannot be built. */
     function assertProgramBuildFailure(result: ConsumedRun): void {
+      console.log(`ID-DIAG consumed ${JSON.stringify(result)}`);
       deepStrictEqual(
         [
           result.code,

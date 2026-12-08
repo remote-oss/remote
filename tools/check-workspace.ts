@@ -821,6 +821,9 @@ class WorkspaceChecker {
       [this.tscPath, '-p', where, '--listFilesOnly'],
       {encoding: 'utf8', cwd: this.root},
     );
+    console.log(
+      `CW-DIAG ${JSON.stringify({where, root: this.root, status: result.status, signal: result.signal, error: result.error === undefined ? null : String(result.error), stdout: result.stdout.slice(0, 6000), stderr: result.stderr.slice(0, 3000)})}`,
+    );
     const offenders = new Set<WorkspacePackage>();
     const declarationHits = new Set<WorkspacePackage>();
     for (const line of result.stdout.split('\n')) {
