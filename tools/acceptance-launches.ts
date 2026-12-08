@@ -1592,8 +1592,6 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'ssh-containers-engine',
       suite: 'ssh-containers-engine',
-      // Its windows have the exec server that Explore a Volume reaches the host's Docker by.
-      cliSource: true as const,
       withExtensions: ['remote-oss.remote-containers'],
       registry: true,
       templates: true,
@@ -1609,6 +1607,29 @@ export function launchesOf(root: string): Launch[] {
         HARNESS_RUN_PATH: RUN_PATH_TOKEN,
         // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
         // runner) does not hand it to this editor, which has no engine.
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+      },
+    },
+    // The same on the CLI-source editor, so that its windows have the exec server that Explore a Volume reaches the host's
+    // Docker by. Named only, as `cli-path`: a run that names no launch needs no CLI archives' token; CI's parts make it.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'ssh-containers-exec',
+      suite: 'ssh-containers-exec',
+      cliSource: true as const,
+      namedOnly: true,
+      withExtensions: ['remote-oss.remote-containers'],
+      registry: true,
+      templates: true,
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'window.dialogStyle': 'custom',
+        'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
+      },
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
         DOCKER_HOST: '',
         VSCODE_CLI: '1',
       },

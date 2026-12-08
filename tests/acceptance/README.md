@@ -139,6 +139,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 
 - `ssh-containers`: a plain launch with the renderer helpers, Dev Containers installed beside Remote - SSH, and the run's registry and templates; `ssh-containers/*.test.ts` opens windows on the SSH host and runs Dev Containers' commands in them, which edit a configuration where it lives (F-0807's rows). It is in the `containers` group.
 - `ssh-containers-engine`: the same launch with an SSH host that is also an engine (`sshEngineHost()`, the run's `engine-host` alias) and an editor whose `PATH` holds the SSH client and no `docker` and which has no `DOCKER_HOST`; each row asserts that first (`editorEngine()`), so a container that starts can only have come from the host's own engine (card #4327).
+- `ssh-containers-exec`: the same on the CLI-source editor, so that its windows have the exec server that Explore a Volume reaches the host's Docker by (card #4890); named only, as `cli-path`, and made by CI's parts and the nightly.
 
 - `no-proposals`: the same without the proposed API.
 

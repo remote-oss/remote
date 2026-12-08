@@ -528,10 +528,8 @@
       "offered.test.ts": 0.5,
       "open-config-file.test.ts": 0.2
     },
-    "ssh-containers-engine": {
-      "engine-host.test.ts": 3,
-      "explore-volume.test.ts": 6
-    },
+    "ssh-containers-engine": {"engine-host.test.ts": 3},
+    "ssh-containers-exec": {"explore-volume.test.ts": 6},
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "sharing-prompts.test.ts": 3,

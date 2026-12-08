@@ -2,7 +2,7 @@
  * @fileoverview Explore a Volume in a window on an SSH host whose server was installed directly (card #4890,
  * ruling 2971): the host has no exec server, which the window's own connection refuses by design (ruling 2971), so the command
  * says so in a dialog with OK alone, and makes no window, no container and no volume. With the host's Docker down the
- * dialog is the one of the rows of `ssh-containers-engine/explore-volume.test.ts`.
+ * dialog is the one of the rows of `ssh-containers-exec/explore-volume.test.ts`.
  */
 
 import {deepStrictEqual} from 'node:assert';
