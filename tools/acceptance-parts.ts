@@ -49,7 +49,7 @@ export interface Part {
 /** The minutes a launch the table has not measured is counted as. */
 export const UNMEASURED_LAUNCH_MINUTES = 5;
 
-/** The time limit, in minutes, of a part of `minutes` measured minutes. */
+/** The time limit, in minutes, of a part that measured `minutes` minutes. */
 export function partLimitOf(minutes: number): number {
   return Math.max(30, Math.ceil(minutes * 2 + 10));
 }
