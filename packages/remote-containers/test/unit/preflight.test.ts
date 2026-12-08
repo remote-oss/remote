@@ -710,42 +710,42 @@ describe('the second check', () => {
   });
 });
 
-describe('the first check, when Docker Desktop is started (card containers-200)', () => {
-  /** Start data for a host whose application is installed, with the given bound. */
-  function desktopOf(
-    started: () => void,
-    waits: number[],
-    options: {running?: boolean; limit?: number} = {},
-  ): NonNullable<PreflightDependencies['desktop']> {
-    return {
-      data: {
-        application: 'C:/Docker.exe',
-        start: {program: 'Docker.exe', parameters: []},
-        listing: {
-          program: 'tasklist',
-          parameters: [],
-          processName: 'Docker.exe',
-        },
-        recheckIntervalMilliseconds: 5,
-        rechecks: {
-          running: {kind: 'count', limit: options.limit ?? 2},
-          started: {kind: 'count', limit: options.limit ?? 2},
-        },
+/** Start data for a host whose application is installed, with the given bound. */
+function desktopOf(
+  started: () => void,
+  waits: number[],
+  options: {running?: boolean; limit?: number} = {},
+): NonNullable<PreflightDependencies['desktop']> {
+  return {
+    data: {
+      application: 'C:/Docker.exe',
+      start: {program: 'Docker.exe', parameters: []},
+      listing: {
+        program: 'tasklist',
+        parameters: [],
+        processName: 'Docker.exe',
       },
-      installed: () => Promise.resolve(true),
-      running: () => Promise.resolve(options.running ?? false),
-      start: () => {
-        started();
-        return Promise.resolve();
+      recheckIntervalMilliseconds: 5,
+      rechecks: {
+        running: {kind: 'count', limit: options.limit ?? 2},
+        started: {kind: 'count', limit: options.limit ?? 2},
       },
-      wait: milliseconds => {
-        waits.push(milliseconds);
-        return Promise.resolve();
-      },
-      now: () => 0,
-    };
-  }
+    },
+    installed: () => Promise.resolve(true),
+    running: () => Promise.resolve(options.running ?? false),
+    start: () => {
+      started();
+      return Promise.resolve();
+    },
+    wait: milliseconds => {
+      waits.push(milliseconds);
+      return Promise.resolve();
+    },
+    now: () => 0,
+  };
+}
 
+describe('the first check, when Docker Desktop is started (card containers-200)', () => {
   const DOWN = finished(
     1,
     '',
@@ -1687,21 +1687,33 @@ describe('the dialog of a Docker program that is not there, by where the window 
     return scene;
   }
 
-  it("F-0201 AC-34, 7.E10: a local window on Windows shows the info dialog with Install, and Install opens Docker's install page and stops", async () => {
-    const scene = placedSceneOf(undefined, 'win32', ['Install']);
-    deepStrictEqual(
-      [
+  it("F-0201 AC-34, 7.E10: a local window on Windows, with Docker Desktop installed or without it, shows the info dialog with Install, and Install opens Docker's install page and stops without starting Docker Desktop", async () => {
+    const seen: unknown[] = [];
+    for (const installed of [false, true]) {
+      const scene = placedSceneOf(undefined, 'win32', ['Install']);
+      let started = 0;
+      if (installed) {
+        scene.dependencies.desktop = desktopOf(() => {
+          started += 1;
+        }, []);
+      }
+      seen.push([
         await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
         scene.dialogs,
         scene.modals,
         scene.opened,
-      ],
-      [
+        started,
+      ]);
+    }
+    deepStrictEqual(
+      seen,
+      Array.from({length: 2}, () => [
         'stopped',
         [INSTALL_DIALOG],
         [['info', []]],
         ['https://docs.docker.com/engine/install/'],
-      ],
+        0,
+      ]),
     );
   });
 
