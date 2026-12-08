@@ -21,6 +21,9 @@
         "tools/package-extensions.ts!",
         "tools/package-run.ts!",
         ".vscode-test.mjs!",
+        // The remote-target rows run these as separate processes.
+        "tools/remote-target-run.fixture.ts",
+        "tools/remote-target-stand-ins.ts",
       ],
       "project": ["tools/**/*.ts!", "*.config.ts!"],
     },
