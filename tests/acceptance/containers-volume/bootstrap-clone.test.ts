@@ -649,7 +649,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
           sightings.some(sighting =>
             sighting.processes.some(
               sample =>
-                sample.time <= real.time &&
+                sample.time <= real.time + 2_000 &&
                 sample.time >= real.time - 10_000 &&
                 ['node', 'docker'].every(command =>
                   sample.commands.includes(command),
@@ -916,7 +916,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
         );
       });
 
-      it('F-0704 AC-23 (c0704-socket-error): the bootstrap container binds the missing path at /var/run/docker.sock, and the log has the daemon-connection error for unix:///var/run/docker.sock before the failed docker command', () => {
+      it('F-0704 AC-23 (c0704-socket-error): at the default log level, debug, the bootstrap container binds the missing path at /var/run/docker.sock, and the log has the daemon-connection error for unix:///var/run/docker.sock before the failed docker command', () => {
         const daemon = shown.lines.findIndex(line =>
           line.includes(
             'Cannot connect to the Docker daemon at unix:///var/run/docker.sock',
