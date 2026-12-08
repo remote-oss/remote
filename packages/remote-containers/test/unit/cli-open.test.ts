@@ -12,7 +12,7 @@ import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {editorEnvironmentOf} from '../../src/cli-bin/editor-environment.ts';
 
 describe('the arguments of devcontainer open (card containers-211)', () => {
-  it('F-1201 AC-32, AC-49: the folder defaults to the current one, and a second positional argument is unknown', () => {
+  it('F-1201 AC-32, AC-49: the folder defaults to the current one, and a second positional argument is extra', () => {
     deepStrictEqual(
       [
         openArgumentsOf([]),
@@ -22,7 +22,7 @@ describe('the arguments of devcontainer open (card containers-211)', () => {
       [
         {kind: 'open', path: '.', config: undefined},
         {kind: 'open', path: 'real', config: undefined},
-        {kind: 'unknown', argument: 'trail'},
+        {kind: 'extra', argument: 'trail'},
       ],
     );
   });

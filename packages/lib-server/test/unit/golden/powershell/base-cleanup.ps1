@@ -205,14 +205,18 @@ if (-not (Test-Path -LiteralPath $BinFolder -PathType Container)) {
   Complete-Step 'Ok'
 }
 $Index = 0
+# The current install is always kept and is one of the installs the policy keeps, whenever it was modified.
+if (($CLEANUP_KIND -eq 'keepNewest') -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($BinFolder, $COMMIT)) -PathType Container)) {
+  $Index = 1
+}
 foreach ($Folder in @(Get-ChildItem -LiteralPath $BinFolder -Force | Sort-Object -Property LastWriteTime -Descending)) {
   $Name = $Folder.Name
+  if ($Name -eq $COMMIT) {
+    continue
+  }
   $Kind = Get-FolderKind $Name
   if (($CLEANUP_KIND -eq 'keepNewest') -and ($Kind -eq 'commit')) {
     $Index++
-  }
-  if ($Name -eq $COMMIT) {
-    continue
   }
   switch ($CLEANUP_KIND) {
     'keepNewest' {

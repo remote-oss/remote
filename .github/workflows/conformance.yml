@@ -259,9 +259,7 @@ jobs:
           ENCODE_RULES: ${{ github.workspace }}/tests/conformance/packages/${{ inputs.package }}/rules.json
       # A case of an SSH profile connects to a per-run target the runner makes (bin/sshtarget) from the image of the
       # system its profile names. The images are built here from the runner's definitions (tests/conformance/runner/sshlab),
-      # never pulled ready-made, and removed when the job ends (athena on #3785). A target reaches the stand-in host below
-      # at the runner's own address on the targets' network, which exists only while a case's target is up, so the host
-      # may bind it before (ip_nonlocal_bind).
+      # never pulled ready-made, and removed when the job ends (athena on #3785).
       - name: The SSH targets' images, for the systems the suite's profiles name
         id: targets
         run: |
@@ -277,17 +275,37 @@ jobs:
           # and its format refused .Labels on every shard (replay 47588711970), so inspect lists the images (#4372)
           # shellcheck disable=SC2046 # the image ids are a list
           docker image inspect --format '{{index .RepoTags 0}} {{.Id}} {{json .Config.Labels}}' $(docker images -q --filter 'reference=sshlab-*')
-          sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
         env:
           CONFORMANCE_SUITE: ${{ github.workspace }}/suite/tests/conformance
       # Our build has no built-in download location for the recorded editor's server. The recorded commit's archives are
       # fetched once from the editor's update service and checked against their pinned sha256, then served on this runner
       # by a stand-in host that answers their paths only: any other commit, platform or path gets 404, and the host never
       # fetches (tools/conformance-server.ts). The package's identity file points its server download setting at it.
-      # A case's SSH target reaches the host at the runner's own address on the targets' network (--targets).
+      # A case's SSH target reaches the host at the runner's own address on the targets' network (--targets), which
+      # exists only while a case's target is up, so the host binds it before with ip_nonlocal_bind. The setting is
+      # back at its default once the host serves: left on, it let ssh bind a BindAddress the client lacks, so a case
+      # that expects ssh's bind error saw a connect error instead (#4364).
+      # The archives are cached under their pins: the key is the pinned commit and each archive's sha256 (cache-key), so a
+      # new pin is a new key. fetch keeps a restored archive only when it matches its pin, and serve refuses one that does
+      # not, so a restored archive is checked as a fetched one is. The first shard whose host serves saves them at once,
+      # whatever its cases do later; a run of this branch after it, or a rerun of a shard, restores them. A download the
+      # update service drops is tried again (FETCH_TRIES, #4641).
+      - name: The cache key of the editor's server archives
+        id: server-key
+        run: echo "key=$(node tools/conformance-server.ts cache-key)" >> "$GITHUB_OUTPUT"
+      - id: server-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .conformance-server
+          key: ${{ steps.server-key.outputs.key }}
       - name: The editor's server, from a stand-in host on this runner
         run: |
-          folder="$CONFORMANCE_WORK/server"
+          folder="$GITHUB_WORKSPACE/.conformance-server"
+          if [ -n "$SYSTEMS" ]; then
+            sudo sysctl --write net.ipv4.ip_nonlocal_bind=1
+            # back at its default however the step ends, a failed fetch included
+            trap 'sudo sysctl --write net.ipv4.ip_nonlocal_bind=0' EXIT
+          fi
           # Node gives each address of a dual-stack name 250 ms before it drops it for the next; where IPv6 is unreachable, an
           # IPv4 connect slower than that failed the fetch (connect ETIMEDOUT). The attempt gets 10 s here.
           node --network-family-autoselection-attempt-timeout=10000 tools/conformance-server.ts fetch "$folder"
@@ -299,9 +317,15 @@ jobs:
             sleep 1
           done
           cat "$RUNNER_TEMP/server-host.out"
+          [ -z "$SYSTEMS" ] || sudo sysctl --write net.ipv4.ip_nonlocal_bind=0
           grep -q '^serving ' "$RUNNER_TEMP/server-host.out"
         env:
           SYSTEMS: ${{ steps.targets.outputs.systems }}
+      - if: steps.server-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .conformance-server
+          key: ${{ steps.server-key.outputs.key }}
       # The stand-in host's server comes under the server licence terms, so a fresh profile asks for their acceptance on
       # its first connect. The package's identity file names ENCODE_GLOBAL_STATE: the entry this commit's own store
       # records on "Accept and Continue" for the editor's product.json, which the runner puts in each slot's profile
