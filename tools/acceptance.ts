@@ -150,6 +150,8 @@ import {
   withoutVariablesOf,
 } from './acceptance-launches.ts';
 import {
+  browserOriginsCommand,
+  reducedOrigins,
   browsersStartedIn,
   processListingCommand,
   withBrowserStandIn,
@@ -2273,6 +2275,10 @@ export async function runAcceptance(
     if (browsers.length > 0) {
       console.error(
         `acceptance: a real browser started during the run, so a link reached it past the recording one: ${browsers.join(', ')}`,
+      );
+      const origins = browserOriginsCommand(process.platform, browsers);
+      console.error(
+        `acceptance: where they came from (process, parent, start, program, hosts):\n${reducedOrigins(process.platform, dependencies.command(origins.program, origins.programArguments).stdout)}`,
       );
     }
     exitCode =
