@@ -11,6 +11,7 @@ import {
 } from 'lib-host/testing/recording-channel';
 import {
   type ArchiveCache,
+  type KeptArchiveHashes,
   type DownloadBounds,
   type DownloadPlan,
   type DownloadRequest,
@@ -79,6 +80,30 @@ const KEPT =
   '/client/cache/abc1230000000000000000000000000000000000/server.tar.gz';
 
 const TEMPORARY = `${KEPT}_1700000000000-${TOKEN}`;
+
+/** The hashes of a store that has recorded the empty digest, which the stand-in files give every file, for the kept archive. */
+const KEPT_HASHES: KeptArchiveHashes = {
+  read: () => '',
+  record: () => Promise.resolve(),
+};
+
+/** A store of hashes that starts with `recorded` and notes each record it is given. */
+function hashesRecording(recorded: Record<string, string>): {
+  hashes: KeptArchiveHashes;
+  records: string[];
+} {
+  const records: string[] = [];
+  return {
+    records,
+    hashes: {
+      read: archivePath => recorded[archivePath],
+      record: (archivePath, sha256) => {
+        records.push(`${archivePath} ${sha256}`);
+        return Promise.resolve();
+      },
+    },
+  };
+}
 
 const CHANNEL_CLOSED: ChannelFailure = {
   kind: 'channelClosed',
@@ -1296,7 +1321,7 @@ describe('the copy left on the host is deleted (V4)', () => {
 describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
 
   it('F-6301.BR-5: the download goes to a temporary name beside the cache entry', async () => {
@@ -1325,6 +1350,48 @@ describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
   it('F-6301.BR-4: an entry already in the cache is used without a download', async () => {
     const {downloads} = await runTransfer({...KEEP, existing: [KEPT]});
     deepStrictEqual(downloads, []);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache with no recorded hash is not used: it is deleted and the archive is downloaded', async () => {
+    const {hashes} = hashesRecording({});
+    const {downloads, removed} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+    });
+    deepStrictEqual([downloads.length, removed.includes(KEPT)], [1, true]);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache whose digest is not the recorded one is not used: it is deleted and the archive is downloaded', async () => {
+    const {hashes} = hashesRecording({[KEPT]: 'aaaa'});
+    const {downloads, removed} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+      digests: {[KEPT]: 'bbbb'},
+    });
+    deepStrictEqual([downloads.length, removed.includes(KEPT)], [1, true]);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache whose digest is the recorded one is used without a download', async () => {
+    const {hashes} = hashesRecording({[KEPT]: 'aaaa'});
+    const {downloads} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+      digests: {[KEPT]: 'aaaa'},
+    });
+    deepStrictEqual(downloads, []);
+  });
+
+  it('#4140 (b9f3c08): a download that is kept records the digest it had when it passed its checks', async () => {
+    const {hashes, records} = hashesRecording({});
+    await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      digests: {[TEMPORARY]: 'cccc'},
+    });
+    deepStrictEqual(records, [`${KEPT} cccc`]);
   });
 
   it('containers-130: an entry already in the cache is told in the outcome, and a download is not', async () => {
@@ -1386,7 +1453,7 @@ describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
 describe('the check of a download (F-6301.BR-6)', () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
   const ANNOUNCED = 'ab12';
 
@@ -1857,7 +1924,7 @@ describe('the host of the final response (contracts V4, redirects)', () => {
 describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
   const FOUND: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
     existing: [KEPT],
     copies: [
       {matches: () => true, ending: {kind: 'copied'}},
@@ -1911,7 +1978,7 @@ describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
   it('V4: a download of this run that the host cannot unpack is not downloaded again', async () => {
     const {downloads} = await runTransfer({
       plan: {where: 'client'},
-      cache: {kind: 'kept', archivePath: KEPT},
+      cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
       installs: [block('UnpackFailed')],
     });
     deepStrictEqual(downloads.length, 1);
@@ -1921,7 +1988,7 @@ describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
 describe("the names of the transfer's files (F-6301.BR-14)", () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
 
   async function destinationFor(token: string): Promise<string[]> {

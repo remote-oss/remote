@@ -458,6 +458,11 @@ describe('the manifest', () => {
             category: 'Dev Containers',
           },
           {
+            command: 'remote-containers.showRecoveryContainerNotificationReset',
+            title: '%commands.showRecoveryContainerNotificationReset.title%',
+            category: 'Dev Containers',
+          },
+          {
             command: 'remote-containers.explorerTargetsRefresh',
             title: '%commands.explorerTargetsRefresh.title%',
             category: 'Dev Containers',
@@ -1332,6 +1337,29 @@ describe('the manifest', () => {
         ],
         'Continue Working in Container Volume',
         false,
+      ],
+    );
+  });
+
+  it('F-0410 AC-18 (card #4403): the recovery notice’s reset command is contributed under Dev Containers, with no entry in the palette that hides it and its title in the translation', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<{command: string; title: string}>;
+      menus: {commandPalette: Array<{command: string}>};
+    };
+    const command = 'remote-containers.showRecoveryContainerNotificationReset';
+    const entry = contributes.commands.find(each => each.command === command);
+    deepStrictEqual(
+      [
+        entry?.title,
+        contributes.menus.commandPalette.some(each => each.command === command),
+        readJson('package.nls.json')[
+          'commands.showRecoveryContainerNotificationReset.title'
+        ],
+      ],
+      [
+        '%commands.showRecoveryContainerNotificationReset.title%',
+        false,
+        "Reset Don't Show Recovery Container Notification",
       ],
     );
   });

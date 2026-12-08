@@ -613,11 +613,12 @@ const CONTAINERS_B_FILES: readonly string[] = [
 export const LABEL_FORM = /^[a-z][a-z0-9-]*$/;
 
 /**
- * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
+ * The launches that may set `remote.SSH.configFile` themselves, by label: `ssh-agents`, `connect-pickers` and the three `ssh-askpass` launches, whose rows name their own files. Every other launch uses the run's
  * ssh_config, which the harness hosts reach.
  */
 export const CONFIG_FILE_LAUNCHES: readonly string[] = [
   'ssh-agents',
+  'connect-pickers',
   'ssh-askpass',
   'ssh-askpass-env',
   'ssh-askpass-space',
@@ -1455,6 +1456,23 @@ export function launchesOf(root: string): Launch[] {
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
       },
     },
+    // The host pick of Connect to Host... as the editor draws it, and the picks and the error of the rows that lead from it.
+    // The empty script makes Remote - SSH show its real pickers, in the run's own home, and core's dialogs are drawn in the
+    // window. The rows write the configuration file they name themselves.
+    {
+      ...RENDERER_LAUNCH,
+      label: 'connect-pickers',
+      suite: 'connect-pickers',
+      settings: {
+        'window.title': '[${rootName}]${remoteName}',
+        ...PALETTE_HISTORY_OFF,
+        'window.dialogStyle': 'custom',
+      },
+      environment: {
+        HOME: '<run>/home-pickers',
+        REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+      },
+    },
     // The user's own SSH_ASKPASS program: the editor's environment names the run's stand-in askpass and puts the
     // run's ssh recorder first on the PATH, and the extension's own inputs are real, so a row sees which of the two
     // answered. The stand-ins are written into `<run>/askpass-bin` by the suite's `before` hook.
@@ -1589,6 +1607,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'cli-path',
       suite: 'cli-path',
       cliSource: true as const,
+      earlierServerArchive: true,
       namedOnly: true,
       settings: {
         ...RENDERER_LAUNCH.settings,

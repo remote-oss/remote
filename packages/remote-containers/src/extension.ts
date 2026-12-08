@@ -256,6 +256,7 @@ import {
   applicableConfigOf,
   attachConfigFilesOf,
 } from './attach/config-files.ts';
+import {withRunCopy} from './attach/run-copy.ts';
 import {
   type AttachWarningPorts,
   attachWarningAccepted,
@@ -265,6 +266,7 @@ import {
   storedHistoryOf,
   updateStoredHistory,
   withFolderRemoved,
+  recordableFoldersOf,
   withWindowFolders,
 } from './attach/folder-history.ts';
 import {
@@ -323,6 +325,12 @@ import {
   PENDING_EDITS_KEY,
   storePendingEdit,
 } from './open/pending-edit.ts';
+import {
+  defaultCacheFolderOf,
+  NODE_CACHE_FOLDER_FILES,
+} from './connect/client-cache-folder.ts';
+import {nodeOwnFile} from './connect/own-file.ts';
+import {keptArchiveHashesOf} from './connect/kept-archive-hashes.ts';
 import {isIntentValue, REBUILD_INTENTS_KEY} from './open/rebuild-intent.ts';
 import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
@@ -332,7 +340,16 @@ import {
   offerReopen,
   resetReopenNotification,
 } from './open/reopen-notification.ts';
+import {
+  clearRecoveryNotice,
+  resetRecoveryNotice,
+} from './volumes/recovery-notice.ts';
+import type {RecoveryWindowPorts} from './volumes/recovery-window.ts';
 import {openFolderInContainer} from './open/open-folder.ts';
+import {
+  inspectArguments,
+  listedContainersOf,
+} from './explorer/listed-containers.ts';
 import {switchContainer} from './open/switch-container.ts';
 import {
   SHUTDOWN_CLIENT_WAITS,
@@ -1521,6 +1538,8 @@ export async function activate(
               : undefined;
           },
           engine,
+          clearRecoveryNotice: volumeName =>
+            clearRecoveryNotice(context.globalState, volumeName),
           recordTyped: payload =>
             storeTypedSource(context.globalState, payload, Date.now()),
           recordSample: url =>
@@ -2927,7 +2946,7 @@ export async function activate(
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
-            return recorded === undefined
+            return recorded === undefined || recorded.devContainer
               ? rowOpen.current(argument)
               : attachRecordedFolder(recorded, 'current');
           },
@@ -2935,7 +2954,7 @@ export async function activate(
         openFolderInContainerInNewWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
-            return recorded === undefined
+            return recorded === undefined || recorded.devContainer
               ? rowOpen.inNewWindow(argument)
               : attachRecordedFolder(recorded, 'new');
           },
@@ -2945,6 +2964,9 @@ export async function activate(
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
+        },
+        showRecoveryContainerNotificationReset: {
+          execute: () => resetRecoveryNotice(context.globalState),
         },
       };
     },
@@ -3046,6 +3068,19 @@ export async function activate(
       };
     }
 
+    let cacheFolder: string | undefined;
+    /** The cache folder when no setting names one, chosen at the first use and kept for the window. */
+    function defaultCacheFolder(): string {
+      cacheFolder ??= defaultCacheFolderOf({
+        platform: process.platform,
+        temporaryFolder: os.tmpdir(),
+        userId: process.getuid?.(),
+        files: NODE_CACHE_FOLDER_FILES,
+        logger,
+      });
+      return cacheFolder;
+    }
+
     /** What a window needs to place the dev container CLI on a remote host: its place, its packaged copy, the extension's version and a token. */
     function cliPlacementPorts() {
       return {
@@ -3075,6 +3110,9 @@ export async function activate(
         downloadFolder: serverSettings.serverDownloadFolder,
         redirectHosts: serverSettings.serverDownloadRedirectHosts,
         temporaryFolder: os.tmpdir(),
+        defaultCacheFolder,
+        ownFile: nodeOwnFile(process.platform, process.getuid?.()),
+        archiveHashes: keptArchiveHashesOf(context.globalState),
         store: acceptances,
         modal,
         download,
@@ -3086,7 +3124,7 @@ export async function activate(
         files: nodeClientFiles,
         clock,
         newTemporaryToken: () =>
-          `${String(process.pid)}-${String(clock.now())}`,
+          `${String(process.pid)}-${randomBytes(6).toString('hex')}`,
         // The editor's fetch, so that its proxy settings apply as for the server's download.
         queryGallery: async (address, query, cancellation) => {
           try {
@@ -3188,6 +3226,23 @@ export async function activate(
                 () => true,
                 () => false,
               ),
+          ),
+        readConfig: file => readFile(file, 'utf8').catch(() => undefined),
+        withCopyOf: text => lifecycleRun =>
+          withRunCopy(
+            {
+              folder: path.join(context.globalStorageUri.fsPath, 'attach-runs'),
+              makeFolder: async folder => {
+                await mkdir(folder, {recursive: true});
+              },
+              createFile: (file, content) =>
+                writeFile(file, content, {flag: 'wx'}),
+              removeFile: file => rm(file),
+              unique: randomUUID,
+              logger,
+            },
+            text,
+            lifecycleRun,
           ),
       },
       shutdown: createWindowLease({
@@ -3489,6 +3544,15 @@ export async function activate(
             folder.uri.scheme === 'vscode-remote' &&
             folder.uri.authority === vscode.env.remoteAuthority,
         )?.uri.path,
+      readHostText: async file => {
+        try {
+          return new TextDecoder().decode(
+            await vscode.workspace.fs.readFile(vscode.Uri.file(file)),
+          );
+        } catch {
+          return undefined;
+        }
+      },
       pathExists: async place => {
         try {
           await vscode.workspace.fs.stat(vscode.Uri.file(place));
@@ -3591,6 +3655,38 @@ export async function activate(
         );
       });
     }
+    const recoveryWindow: RecoveryWindowPorts = {
+      global: context.globalState,
+      show: (message, buttons) =>
+        vscode.window.showInformationMessage(message, ...buttons),
+      reopen: () =>
+        vscode.commands.executeCommand(commands.reopenInContainer.id),
+      exists: address =>
+        Promise.resolve(
+          vscode.workspace.fs.stat(vscode.Uri.parse(address)),
+        ).then(
+          () => true,
+          (caught: unknown) => {
+            if (
+              caught instanceof vscode.FileSystemError &&
+              caught.code === 'FileNotFound'
+            ) {
+              return false;
+            }
+            throw caught;
+          },
+        ),
+      wait: milliseconds =>
+        new Promise(resolve => {
+          setTimeout(resolve, milliseconds);
+        }),
+      openPreview: address =>
+        vscode.window.showTextDocument(vscode.Uri.parse(address), {
+          preview: true,
+        }),
+      translate,
+      logger,
+    };
     const registrationHost = {
       resolverEditor: resolverEditorOf(vscode, RESOLVER_EDITOR_OPTIONS),
       labels: vscode.workspace,
@@ -3601,6 +3697,7 @@ export async function activate(
       commands: host,
       recentLabel: recentLabelPortsOf(vscode, () => os.homedir()),
       knownNames: context.globalState,
+      recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
         writeAttemptLog: async () =>
           writeAttemptLog(attemptLog, context.logUri.fsPath, Date.now()),
@@ -3772,17 +3869,69 @@ export async function activate(
             logger,
           })
         : undefined;
-    /** Records the folders of this window in the history of its attached container, and shows them in the view. */
-    async function recordAttachedFolders(): Promise<void> {
-      const attached = windowTarget.attached();
-      if (attached === undefined) {
-        return;
-      }
+    /**
+     * The name of the container the window holds, and the folders of the window to record under it: for an attached
+     * container all of them, for a bind-mount dev container those that are not its original folder, which the view
+     * derives and no window records; nothing for a window of another kind.
+     */
+    async function recordedWindowOf(): Promise<
+      {name: string; folders: string[]; original?: string} | undefined
+    > {
       const folders = (vscode.workspace.workspaceFolders ?? []).map(
         folder => folder.uri.path,
       );
+      const attached = windowTarget.attached();
+      if (attached !== undefined) {
+        return {name: attached.name, folders};
+      }
+      const held = connector.heldConnection();
+      // Only a window of one folder records: a dev container opened from a workspace file stays one row.
+      if (
+        held === undefined ||
+        held.hostPath === '' ||
+        held.serviceDockerfile !== undefined ||
+        held.podWindow === true
+      ) {
+        return undefined;
+      }
+      const recordable = recordableFoldersOf(
+        folders,
+        vscode.workspace.workspaceFile !== undefined,
+        held.remoteWorkspaceFolder,
+      );
+      if (recordable === undefined) {
+        return undefined;
+      }
+      const outcome = await held.engine.run(
+        inspectArguments([held.containerId]),
+        {kind: 'none'},
+        {cancellation: new AbortController().signal},
+      );
+      const name =
+        outcome.kind === 'ran' && outcome.status === 0
+          ? listedContainersOf(outcome.stdout)?.[0]?.name
+          : undefined;
+      return name === undefined
+        ? undefined
+        : {
+            name,
+            folders: recordable,
+            original: held.remoteWorkspaceFolder,
+          };
+    }
+    /** Records the folders of this window in the history of its container, and shows them in the view. */
+    async function recordAttachedFolders(): Promise<void> {
+      const recorded = await recordedWindowOf();
+      if (recorded === undefined) {
+        return;
+      }
       await updateStoredHistory(context.globalState, history =>
-        withWindowFolders(history, attached.name, folders),
+        withWindowFolders(
+          history,
+          recorded.name,
+          recorded.folders,
+          recorded.original,
+        ),
       );
       await targetsView?.changed();
     }

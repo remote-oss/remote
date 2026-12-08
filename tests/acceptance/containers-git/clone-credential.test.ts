@@ -33,8 +33,11 @@ import {
 import {
   answerDialog,
   dialogOf,
+  inputBoxOf,
+  pressEnter,
   quickInputsSince,
   quickPickOf,
+  typeInFocus,
   waitForDialog,
   watchQuickInput,
 } from '../windows/renderer.ts';
@@ -95,6 +98,37 @@ async function bootstrapImageWithAuthority(authority: string): Promise<string> {
     context,
   ]);
   return imageTag;
+}
+
+/** The bootstrap containers, in any state, that run `imageTag`. */
+function bootstrapsOf(imageTag: string): Promise<string[]> {
+  return dockerLines('ps', '-a', '-q', '--filter', `ancestor=${imageTag}`);
+}
+
+/** The entries of the root of `volume` and of its `private` folder, as `image` lists them. */
+async function volumeEntries(
+  volume: string,
+  imageTag: string,
+): Promise<{root: string[]; folder: string[]}> {
+  const [root = [], folder = []] = (
+    await dockerLines(
+      'run',
+      '--rm',
+      '-v',
+      `${volume}:/v`,
+      imageTag,
+      'sh',
+      '-c',
+      'ls -A /v; echo --; ls -A /v/private 2>/dev/null; true',
+    )
+  ).reduce<string[][]>(
+    (parts, line) =>
+      line === '--'
+        ? [...parts, []]
+        : [...parts.slice(0, -1), [...(parts.at(-1) ?? []), line]],
+    [[]],
+  );
+  return {root, folder};
 }
 
 /** What a clone made and showed, as {@link cloned} reads it. */
@@ -341,5 +375,134 @@ describe('the credential of a clone in a volume (card #4663, F-1002 AC-9)', func
       'wrong-password',
     );
     deepStrictEqual(await cloned(), CLEAN);
+  });
+
+  /** Sets the settings of the rows' clones, which `afterEach` restores. */
+  async function useRowsImage(): Promise<void> {
+    settingsBefore = readUserSettings();
+    await userSettings({
+      'dev.containers.bootstrapImage': image,
+      'dev.containers.gitCredentialHelperConfigLocation': 'none',
+    });
+  }
+
+  /** The text of the dialog the failed clone shows in the folder's window, and how long after `resolvedAt` it took. */
+  async function failedDialogText(
+    resolvedAt: number,
+  ): Promise<{text: string; elapsed: number}> {
+    await waitForDialog(FOLDER, 300_000);
+    const elapsed = Date.now() - resolvedAt;
+    const dialog = await dialogOf(FOLDER);
+    return {
+      text: `${dialog?.message ?? ''}\n${dialog?.details ?? ''}`,
+      elapsed,
+    };
+  }
+
+  /** Waits for the clone's bootstrap containers to be gone, and lets the assertion show their count if they never are. */
+  async function bootstrapsGone(): Promise<void> {
+    await waitFor(
+      'the bootstrap container to be removed',
+      async () => (await bootstrapsOf(image)).length === 0,
+      20_000,
+    ).catch(() => undefined);
+  }
+
+  it('#4705 (c4705-no-credential): with no host helper, the pre-check passes on typed answers and the clone fails at once with S193 naming the missing user name, and the bootstrap is removed', async () => {
+    await useRowsImage();
+    const logMark = containersLog().length;
+    const {window: local} = await startClone(repository?.url ?? '');
+    try {
+      await waitFor(
+        'the user name question',
+        async () =>
+          (await inputBoxOf(local))?.message.startsWith('Username for ') ===
+          true,
+        60_000,
+      );
+      await typeInFocus(local, USER);
+      await pressEnter(local);
+      await waitFor(
+        'the masked password question',
+        async () => {
+          const shown = await inputBoxOf(local);
+          return (
+            shown?.masked === true && shown.message.startsWith('Password for ')
+          );
+        },
+        60_000,
+      );
+      await typeInFocus(local, PASSWORD);
+      await pressEnter(local);
+      await waitFor(
+        'the clone window to resolve',
+        () =>
+          Promise.resolve(
+            containersLogSince(logMark).some(line =>
+              line.includes('Resolving Remote'),
+            ),
+          ),
+        120_000,
+      );
+      const {text, elapsed} = await failedDialogText(Date.now());
+      await bootstrapsGone();
+      deepStrictEqual(
+        {
+          failed: text.includes('Git clone failed.'),
+          noUser: text.includes('could not read Username'),
+          quick: elapsed < 120_000,
+          bootstraps: (await bootstrapsOf(image)).length,
+        },
+        {failed: true, noUser: true, quick: true, bootstraps: 0},
+      );
+    } finally {
+      await answerDialog(FOLDER, 'Close Remote').catch(() => undefined);
+    }
+  });
+
+  // This row stops the file's server, so it stays the last row of the file.
+  it('F-0701 AC-81 (c4705-unreachable): the server stops after the pre-check passed; the clone shows S193 with Git’s connection error, the bootstrap is removed, and the volume holds only an empty private folder', async () => {
+    const source = repository;
+    if (source === undefined) {
+      throw new Error('the repository is not served');
+    }
+    writeHostFiles('[credential]\n\thelper = store\n', PASSWORD);
+    await useRowsImage();
+    const logMark = containersLog().length;
+    await startClone(source.url);
+    try {
+      await waitFor(
+        'the clone window to resolve',
+        () =>
+          Promise.resolve(
+            containersLogSince(logMark).some(line =>
+              line.includes('Resolving Remote'),
+            ),
+          ),
+        120_000,
+      );
+      await source.stop();
+      const {text} = await failedDialogText(Date.now());
+      await bootstrapsGone();
+      const [volume = ''] = (await clonedVolumes(source.url)).map(
+        line => line.split(' ')[0] ?? '',
+      );
+      deepStrictEqual(
+        {
+          failed: text.includes('Git clone failed.'),
+          connection: text.includes('unable to access'),
+          bootstraps: (await bootstrapsOf(image)).length,
+          entries: await volumeEntries(volume, image),
+        },
+        {
+          failed: true,
+          connection: true,
+          bootstraps: 0,
+          entries: {root: ['private'], folder: []},
+        },
+      );
+    } finally {
+      await answerDialog(FOLDER, 'Close Remote').catch(() => undefined);
+    }
   });
 });
