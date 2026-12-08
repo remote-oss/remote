@@ -465,6 +465,67 @@ describe('F-0503 server install (card containers-41)', function () {
     }
   });
 
+  it('F-0506 AC-16 (c506-settings-folder-part): a new root container with port attributes, so the connect has machine settings to write, whose home is on a volume with a folder at Machine/settings.json: the settings read refuses the folder and the setup fails with the generic dialog, stays at Opening Remote..., keeps running and shows no notification', async () => {
+    const volume = `c506-home-${variable('HARNESS_RUN_ID')}`;
+    const product = editorProduct();
+    await execFileAsync('docker', [
+      'run',
+      '--rm',
+      '--volume',
+      `${volume}:/root`,
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'mkdir',
+      '-p',
+      `/root/${product.serverDataFolderName}/data/Machine/settings.json`,
+    ]);
+    const folder = folderOf('c506-settings-folder', {
+      remoteUser: 'root',
+      portsAttributes: {'3000': {label: 'App'}},
+      mounts: [{type: 'volume', source: volume, target: '/root'}],
+    });
+    try {
+      const name = await openFolderWindow(folder);
+      opened.push(name);
+      await reopenStarted(name);
+      const dialog = await waitForDialog(name, 180_000);
+      const containers = await devContainersOf(folder);
+      const {stdout} = await execFileAsync('docker', [
+        'inspect',
+        '-f',
+        '{{.State.Running}}',
+        containers[0] ?? '',
+      ]);
+      deepStrictEqual(
+        {
+          message: dialog.message,
+          details: dialog.details,
+          buttons: dialog.buttons,
+          host: (await statusItem(name, 'status.host')).text,
+          containers: containers.length,
+          running: stdout.trim(),
+          notifications: await notifications(name),
+        },
+        {
+          message: '',
+          details: S034,
+          buttons: [
+            'Edit devcontainer.json Locally',
+            'More Actions...',
+            'Retry',
+          ],
+          host: 'Opening Remote...',
+          containers: 1,
+          running: 'true',
+          notifications: [],
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+      await execFileAsync('docker', ['volume', 'rm', '--force', volume]);
+      await removeImagesOf('c506-settings-folder');
+    }
+  });
+
   /** The failing source of the run's download host: its `missing` segment answers 404. */
   const failingSource = `${variable('HARNESS_DOWNLOADS_LOCAL')}/missing`;
 

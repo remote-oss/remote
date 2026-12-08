@@ -47,6 +47,7 @@ import {
   type ProbedHost,
   transfer,
   type TransferFailure,
+  unpackDetailOf,
 } from 'lib-server';
 import {
   folderExistsOver,
@@ -57,6 +58,7 @@ import {
   type MachineSettings,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
+import {writeMcpConfiguration} from '../settings/mcp-configuration.ts';
 import {
   cancelled,
   noServerSource,
@@ -126,15 +128,11 @@ export interface ServerFiles {
 }
 
 /** What one connect asks of the steps. */
-export interface ServerRequest {
+interface ServerRequestBase {
   channel: HostChannel;
   /** The container's channel as root, for the volume's shared folders (contracts §5.2). */
   rootChannel: HostChannel;
-  /** The container's channel as `user`, a `uid:gid`, for the owner of a tree moved aside on the volume (contracts §5.2). */
-  channelAs: (user: string) => HostChannel;
   remoteUser: string;
-  /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
-  volumeMounted: boolean;
   /** The extensions the server installs when it starts: the new container's list, empty for a container that is reused. */
   defaultExtensions: readonly string[];
   /** Whether this connect created the container, which is when a preview platform is told in the log. */
@@ -150,6 +148,8 @@ export interface ServerRequest {
   devPort: string;
   /** The settings to set in the container's machine settings before the server starts. */
   machineSettings: MachineSettings;
+  /** The merged MCP configuration to write to the container's User/mcp.json before the server starts. */
+  mcpConfiguration: Record<string, unknown>;
   onPhase(phase: 'installing' | 'startingServer'): void;
   /** The share of the server archive downloaded so far, from 0 to 100. */
   onDownloadPercent(percent: number): void;
@@ -160,6 +160,21 @@ export interface ServerRequest {
   beforeStart?: (server: ServerFiles) => Promise<Failed | undefined>;
   cancellation: AbortSignal;
 }
+
+/**
+ * What one connect asks of the steps: a connect whose container mounts the `vscode` volume names the container's
+ * channel as `user`, a `uid:gid`, for the owner of a tree moved aside on it (contracts §5.2); one whose container does
+ * not mount the volume has none.
+ */
+export type ServerRequest = ServerRequestBase &
+  (
+    | {
+        channelAs: (user: string) => HostChannel;
+        /** Whether the container mounts the `vscode` volume, so that the server installs into its shared tree. */
+        volumeMounted: true;
+      }
+    | {channelAs?: undefined; volumeMounted: false}
+  );
 
 /** The server a connect started or found, and the paths the relay needs. */
 export interface StartedContainerServer {
@@ -208,6 +223,8 @@ export function transferredDetail(failure: TransferFailure): string {
       return `downloadTimeout (${failure.reason})`;
     case 'verification':
       return `verification (${failure.mismatch})`;
+    case 'unpack':
+      return unpackDetailOf(failure);
     case 'copy':
     case 'channelFailed':
       return `${failure.kind} (${failure.failure.kind}): ${failure.failure.detail}`;
@@ -442,16 +459,6 @@ function retryLine(
   cachePath: string,
 ): string {
   return `the server download failed (${address}, ${cachePath}): ${failure.detail}; retrying once`;
-}
-
-/**
- * The user's own value of `remote.serverDownloadRedirectHosts`: the global one only, so a value of the workspace, a
- * folder or the default is never read.
- */
-export function redirectHostsOf(configuration: {
-  inspect(key: string): {globalValue?: unknown} | undefined;
-}): unknown {
-  return configuration.inspect(REDIRECT_HOSTS_KEY)?.globalValue;
 }
 
 /**
@@ -777,17 +784,16 @@ export async function runServerSteps(
   const volumeTree =
     cacheFolders(profile, profile.commit, platformName, request.volumeMounted)
       .serverTree ?? '';
-  const unusable =
-    volumeTree === ''
-      ? undefined
-      : await prepareVolumeFolders(
-          request.rootChannel,
-          request.channelAs,
-          profile,
-          platformName,
-          logger,
-          cancellation,
-        );
+  const unusable = request.volumeMounted
+    ? await prepareVolumeFolders(
+        request.rootChannel,
+        request.channelAs,
+        profile,
+        platformName,
+        logger,
+        cancellation,
+      )
+    : undefined;
   if (unusable !== undefined) {
     logger.info(
       `the server is installed in ${request.remoteUser}'s own folder, not the volume's shared tree, since ${unusable}`,
@@ -833,6 +839,16 @@ export async function runServerSteps(
     logger.info(
       `the machine settings were not written: ${settingsWrite.detail}`,
     );
+    return failedWith(containerSetupFailed());
+  }
+  const mcpWrite = await writeMcpConfiguration(
+    channel,
+    dataFolder,
+    request.mcpConfiguration,
+    cancellation,
+  );
+  if (mcpWrite.kind === 'failed') {
+    logger.info(`the MCP configuration was not written: ${mcpWrite.detail}`);
     return failedWith(containerSetupFailed());
   }
   const files = await installServerFiles(dependencies, request, {

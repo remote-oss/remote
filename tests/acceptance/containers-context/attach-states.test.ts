@@ -172,6 +172,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
       'read-only',
       undefined,
       [],
+      [],
       ['--read-only'],
     );
     await setUserSetting(
