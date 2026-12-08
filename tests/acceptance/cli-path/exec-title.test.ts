@@ -14,7 +14,7 @@ import {
 import {hostBlock, writeConfig} from '../windows/config-keywords-support.ts';
 import {INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
 import {titleSamples} from '../windows/title-samples.ts';
-import {freshExecHost} from './exec-layout.ts';
+import {DOWNLOAD_NOTIFICATION, freshExecHost} from './exec-layout.ts';
 
 describe('the label of an SSH window on the CLI path (card #3821, F-2502)', function () {
   this.timeout(600_000);
@@ -38,7 +38,7 @@ describe('the label of an SSH window on the CLI path (card #3821, F-2502)', func
         sample => sample.indicator === `SSH: ${alias}`,
       );
       const downloading = samples.findIndex(sample =>
-        sample.shown.some(text => text.includes('Downloading VS Code Server')),
+        sample.shown.some(text => text.startsWith(DOWNLOAD_NOTIFICATION)),
       );
       deepStrictEqual(
         {
