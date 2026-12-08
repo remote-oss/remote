@@ -230,7 +230,9 @@ describe('acceptance-reach: the launch table (card tooling-169)', () => {
     );
   });
 
-  it("tooling-169: the repository's table read at HEAD is its own table, and a commit that doesn't exist reaches every launch", async () => {
+  it("tooling-169: the repository's table read at HEAD is its own table, and a commit that doesn't exist reaches every launch", async function () {
+    // The row archives and unpacks the whole repository at HEAD, which takes 9 to 15 s on the Windows runner, past mocha's 10 s.
+    this.timeout(60_000);
     deepStrictEqual(
       [
         await labelsChangedSince(
