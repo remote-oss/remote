@@ -183,6 +183,8 @@ describeHostScriptRuns('the recording xdg-open (card #3545)', () => {
     const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
     writeBrowserStandIn(runFolder);
     execFileSync('sh', [
+      '-c',
+      '"$0" "$1"',
       path.join(browserFolderOf(runFolder), 'xdg-open'),
       'https://example.test/a b?x=1&y=2',
     ]);
