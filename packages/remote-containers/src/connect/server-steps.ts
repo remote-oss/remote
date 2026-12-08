@@ -37,6 +37,7 @@ import {
   hostLockLoopOf,
   type LicenceModal,
   type LockWait,
+  type KeptArchiveHashes,
   type Plan,
   plan,
   probe,
@@ -85,9 +86,6 @@ const DOWNLOAD_SECONDS = 30 * 60;
 const LOCK_ATTEMPTS = 30;
 const LOCK_INTERVAL_MILLISECONDS = 1000;
 
-/** The folder under the system's temporary folder that holds the archives the client downloads. */
-const DEFAULT_CACHE_FOLDER = 'vscode-remote-containers';
-
 /** The setting where the user adds the hosts a download may be redirected to. */
 const REDIRECT_HOSTS_KEY = settings.serverDownloadRedirectHosts.id;
 
@@ -102,6 +100,10 @@ export interface ServerStepDependencies {
   redirectHosts: unknown;
   /** The system's temporary folder on the client. */
   temporaryFolder: string;
+  /** The cache folder when no setting names one: the user's own, checked; see `client-cache-folder.ts`. */
+  defaultCacheFolder: () => string;
+  /** Where the kept server archives' hashes are recorded. */
+  archiveHashes: KeptArchiveHashes;
   store: AcceptanceStore;
   modal: LicenceModal;
   download: DownloadPort;
@@ -111,6 +113,7 @@ export interface ServerStepDependencies {
   newTemporaryToken: () => string;
   /** Posts a query to the product's extension gallery and gives the answer's JSON, or undefined when it gave none. */
   queryGallery: ExtensionCachePorts['queryGallery'];
+  ownFile: ExtensionCachePorts['ownFile'];
   /** The text of a client file, or undefined when it can't be read. */
   readText: ExtensionCachePorts['readText'];
   logger: Logger;
@@ -391,7 +394,7 @@ function cacheRootOf(dependencies: ServerStepDependencies): string {
   const {downloadFolder} = dependencies;
   return typeof downloadFolder === 'string' && downloadFolder !== ''
     ? downloadFolder
-    : `${dependencies.temporaryFolder}/${DEFAULT_CACHE_FOLDER}`;
+    : dependencies.defaultCacheFolder();
 }
 
 /** The failure of a probe that gave no host. */
@@ -632,7 +635,11 @@ async function installServerFiles(
                   treeOnly: true,
                 },
           clientFolder: dependencies.temporaryFolder,
-          cache: {kind: 'kept', archivePath: keptArchive},
+          cache: {
+            kind: 'kept',
+            archivePath: keptArchive,
+            hashes: dependencies.archiveHashes,
+          },
           downloadBounds: CLIENT_DOWNLOAD_BOUNDS,
           temporaryToken: dependencies.newTemporaryToken(),
           verification: CONTAINERS_POLICY.verification,
@@ -842,6 +849,7 @@ export async function runServerSteps(
     queryGallery: dependencies.queryGallery,
     download: dependencies.download,
     files: dependencies.files,
+    ownFile: dependencies.ownFile,
     readText: dependencies.readText,
     channel,
     newTemporaryToken: dependencies.newTemporaryToken,
