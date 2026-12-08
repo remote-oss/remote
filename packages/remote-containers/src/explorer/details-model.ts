@@ -44,6 +44,8 @@ export interface ShownContainer {
   name: string;
   /** `Config.Image`: the image as the container was created. */
   image: string;
+  /** `Image`: the id of the image the container runs, which still names it after the tag it was made from is removed; none when Docker gave none. */
+  imageId?: string;
   labels: Readonly<Record<string, string>>;
   /** The mounts in the order Docker lists them. */
   mounts: readonly ShownMount[];
@@ -57,6 +59,8 @@ export interface DetailsRow {
   viewItem: string | undefined;
   /** The hover text; none leaves it to the editor. */
   tooltip?: string;
+  /** The Image row's image id, which Inspect asks Docker about in place of the description. */
+  imageId?: string;
   children: readonly DetailsRow[];
 }
 
@@ -114,6 +118,9 @@ export function shownContainerOf(stdout: string): ShownContainer | undefined {
     id: inspected.Id,
     name: inspected.Name,
     image: config.Image,
+    ...(typeof inspected.Image === 'string' && inspected.Image !== ''
+      ? {imageId: inspected.Image}
+      : {}),
     labels: labelsOf(config.Labels),
     mounts: mountsOf(inspected.Mounts),
   };
@@ -227,6 +234,7 @@ export function detailsTreeOf(
     {
       ...leaf('attributes/image', textOf('S202', translate), shown.image),
       viewItem: 'image',
+      ...(shown.imageId === undefined ? {} : {imageId: shown.imageId}),
     },
     ...(configuration === undefined
       ? []

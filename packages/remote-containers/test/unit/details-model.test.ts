@@ -207,6 +207,44 @@ describe('the Details tree (card containers-33)', () => {
     );
   });
 
+  it('F-0903 AC-36 (c4987-image-id): the Image row keeps the description x:1 and carries the id of the image the container runs; a container with no image id gives a row without one', () => {
+    const imageId = `sha256:${'c'.repeat(64)}`;
+    function rowOf(shown: ShownContainer): DetailsRow[] {
+      return flat(
+        detailsTreeOf(shown, identity, false, 'linux').sections,
+      ).filter(entry => entry.viewItem === 'image');
+    }
+    const read = shownContainerOf(
+      JSON.stringify([
+        {
+          ['Id']: 'x',
+          Name: '/n',
+          Image: imageId,
+          Config: {Image: 'x:1', Labels: null},
+        },
+      ]),
+    );
+    deepStrictEqual(
+      [
+        read?.imageId,
+        rowOf({...BOUND, image: 'x:1', imageId}).map(entry => [
+          entry.description,
+          entry.imageId,
+        ]),
+        rowOf({...BOUND, image: 'x:1'}).map(entry => [
+          entry.description,
+          entry.imageId,
+        ]),
+        shownContainerOf(
+          JSON.stringify([
+            {['Id']: 'x', Name: '/n', Image: '', Config: {Image: 'x:1'}},
+          ]),
+        )?.imageId,
+      ],
+      [imageId, [['x:1', imageId]], [['x:1', undefined]], undefined],
+    );
+  });
+
   it('F-0903 AC-14: no entry speaks of mount performance', () => {
     deepStrictEqual(
       flat(detailsTreeOf(BOUND, identity, false, 'linux').sections).filter(
