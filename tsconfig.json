@@ -233,6 +233,9 @@
       "path": "tests/acceptance/wsl"
     },
     {
+      "path": "tests/acceptance/wsl-absent"
+    },
+    {
       "path": "tests/acceptance/windows-host"
     },
     {
@@ -333,6 +336,9 @@
     },
     {
       "path": "tests/acceptance/containers-env-ctx"
+    },
+    {
+      "path": "tests/acceptance/containers-display"
     },
     {
       "path": "tests/acceptance/containers-env-socket"

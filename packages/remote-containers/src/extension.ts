@@ -3,7 +3,7 @@
  * proposed-API setup and the strings of the notices.
  */
 
-import {appendFileSync, readFileSync, watch} from 'node:fs';
+import {appendFileSync, readFileSync, statSync, watch} from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -97,6 +97,10 @@ import {
   openWorkspaceConfiguration,
 } from './config/workspace-configuration.ts';
 import {repositoryRootsOf} from './config/mirrored-paths.ts';
+import {
+  type ExternalConfiguration,
+  externalConfigurationOf,
+} from './volumes/external-configuration.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
 import {wizardRunnerOf} from './authoring/wizard.ts';
@@ -214,13 +218,20 @@ import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
 } from './volumes/bootstrap-files.ts';
-import {writeBuildContext} from './volumes/build-context.ts';
+import {
+  type ContextSources,
+  writeBuildContext,
+} from './volumes/build-context.ts';
 import {volumeRewriteOf} from './volumes/volume-rewrite.ts';
 import {bootstrapAuthoringFiles} from './volumes/bootstrap-authoring-files.ts';
 import {configurationAdded} from './volumes/volume-configuration.ts';
 import {containerCliHost} from './cli/container-cli-host.ts';
+import {displayKindsOf} from './relays/display-kinds.ts';
+import {displayText} from './relays/display-strings.ts';
 import {harnessRelayKindsOf} from './relays/echo-relay.ts';
 import {hostGitConfigOf} from './personalization/host-git-config.ts';
+import {connectToDisplay} from './relays/net-host-end.ts';
+import {mountWaylandSocketOf, waylandMountOf} from './relays/wayland.ts';
 import {credentialRelayKind} from './relays/credential-relay.ts';
 import {runHostGitCredential} from './relays/host-git-credential.ts';
 import {startRelayHost} from './relays/relay-host.ts';
@@ -228,7 +239,7 @@ import {ownText} from './surfaces/own-strings.ts';
 import {modalArguments} from './surfaces/modal-arguments.ts';
 import {cloneText} from './volumes/clone-strings.ts';
 import {clonePullRequestInUniqueVolume} from './volumes/clone-pull-request.ts';
-import {githubApiOf} from './volumes/pull-request-lookup.ts';
+import {githubApiOf, githubCloneBaseOf} from './volumes/pull-request-lookup.ts';
 import {passesLiveShape} from './volumes/pull-request-url.ts';
 import {linkRequestOf} from './volumes/clone-link.ts';
 import type {ClonePromptSurface} from './volumes/git-prompts.ts';
@@ -348,6 +359,7 @@ import {
   offerReopen,
   resetReopenNotification,
 } from './open/reopen-notification.ts';
+import {markdownOfText} from './explorer/markdown-text.ts';
 import {
   clearRecoveryNotice,
   resetRecoveryNotice,
@@ -719,7 +731,10 @@ function treeItemOf(
     item.description = spec.description;
   }
   if (spec.tooltip !== undefined) {
-    item.tooltip = spec.tooltip;
+    item.tooltip =
+      spec.tooltipAsText === true
+        ? new vscode.MarkdownString(markdownOfText(spec.tooltip))
+        : spec.tooltip;
   }
   if (spec.contextValue !== undefined) {
     item.contextValue = spec.contextValue;
@@ -897,6 +912,26 @@ function featureDiagnosticsHost(): DiagnosticsHost {
       collection.dispose();
     },
   };
+}
+
+/** The text of the file `file` of the host, `undefined` when it is not there. */
+async function readHostFile(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
+/** The external configuration the current `repositoryConfigurationPaths` give for the clone of `url`. */
+function externalConfigurationFor(
+  url: string,
+): Promise<ExternalConfiguration | undefined> {
+  return externalConfigurationOf(
+    repositoryRootsOf(effectiveSetting(settings.repositoryConfigurationPaths)),
+    url,
+    readHostFile,
+  );
 }
 
 /** The effective value of `entry`, read from the editor as it is now: the winning side of its pair, else the default. */
@@ -1136,11 +1171,25 @@ export async function activate(
   let volumeListing: EngineListing | undefined;
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
+  let testConnection: (() => Promise<void>) | undefined;
   /** The engine the Dev Volumes view lists with, once the window's engine is known. */
   let volumeEngine: (() => EngineHost | undefined) | undefined;
   let inspectRow: ((argument: unknown) => Promise<void>) | undefined;
   let showContainerLog: ((argument: unknown) => Promise<void>) | undefined;
-  let testConnection: (() => Promise<void>) | undefined;
+  /** The files of the installed extension that the build context of the bootstrap image is made of. */
+  function contextSources(): ContextSources {
+    const cliFiles = cliPathsOf(context.extensionPath, vscode.env.appRoot);
+    return {
+      dockerfile: path.join(
+        context.extensionPath,
+        'resources',
+        'volume-bootstrap',
+        'Dockerfile',
+      ),
+      cliFolder: path.dirname(cliFiles.entry),
+      preload: cliFiles.preload,
+    };
+  }
   function bridgeFor(
     environment: Readonly<Record<string, string | undefined>>,
     logger: Logger,
@@ -1551,6 +1600,8 @@ export async function activate(
               : undefined;
           },
           engine,
+          externalConfiguration: async url =>
+            (await externalConfigurationFor(url))?.file,
           clearRecoveryNotice: volumeName =>
             clearRecoveryNotice(context.globalState, volumeName),
           recordTyped: payload =>
@@ -1683,6 +1734,7 @@ export async function activate(
             await clonePullRequestInUniqueVolume(
               {
                 trust: ports.trust,
+                cloneBase: githubCloneBaseOf(process.env),
                 engineReady: () => ports.engineReady(),
                 askUrl: askPullRequestUrl,
                 invalidUrl: async text => {
@@ -3500,25 +3552,10 @@ export async function activate(
             },
             image,
           ),
-        buildContext: () => {
-          const cliFiles = cliPathsOf(
-            context.extensionPath,
-            vscode.env.appRoot,
-          );
-          return writeBuildContext(
-            {
-              dockerfile: path.join(
-                context.extensionPath,
-                'resources',
-                'volume-bootstrap',
-                'Dockerfile',
-              ),
-              cliFolder: path.dirname(cliFiles.entry),
-              preload: cliFiles.preload,
-            },
-            os.tmpdir(),
-          );
-        },
+        buildContext: () => writeBuildContext(contextSources(), os.tmpdir()),
+        contextSources,
+        rewriteFor: (environment, workspace) =>
+          volumeRewriteOf(environment, workspace, logger),
         typed: payload =>
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
@@ -3648,6 +3685,7 @@ export async function activate(
           await writeFile(written, text, {flag: 'wx'});
           await rename(written, file);
         },
+        externalConfiguration: externalConfigurationFor,
         deepenStallMilliseconds: 120_000,
         showShallow: () => {
           const showLog = ownText('historyShowLog', [], translate);
@@ -3774,7 +3812,46 @@ export async function activate(
         }
       },
       preflight: served.preflight,
-      relayKinds: () => harnessRelayKindsOf(process.env),
+      displayMounts: engineLocal => {
+        const mount = waylandMountOf({
+          environment: process.env,
+          enabled: mountWaylandSocketOf(
+            vscode.workspace
+              .getConfiguration()
+              .inspect(settings.mountWaylandSocket.id)?.globalValue,
+          ),
+          engineSeesHostPaths: engineLocal && process.platform !== 'win32',
+          isSocket: file => {
+            try {
+              return statSync(file).isSocket();
+            } catch {
+              return false;
+            }
+          },
+          randomName: () => randomUUID(),
+        });
+        return mount === undefined ? [] : [mount];
+      },
+      relayKinds: containerEnv => [
+        ...harnessRelayKindsOf(process.env),
+        ...displayKindsOf({
+          display: process.env.DISPLAY,
+          containerEnv,
+          ports: {
+            connect: connectToDisplay,
+            unreachable: display => {
+              void vscode.window.showInformationMessage(
+                displayText('S097', translate, [
+                  displayText('x11Display', translate),
+                  displayText('localHost', translate),
+                  display,
+                ]),
+                displayText('S122', translate),
+              );
+            },
+          },
+        }),
+      ],
       credentialRelayKind: () =>
         credentialRelayKind({
           logger: served.logger,

@@ -164,6 +164,7 @@ function labelsFromExplorer(): string[] {
     'wsl-linux',
     'wsl-linux-web',
     'wsl',
+    'wsl-absent',
     'windows-host',
     'ssh-win-bundled',
     'mac-host',
@@ -231,6 +232,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-env-ctx',
   'containers-env-socket',
   'containers-git',
+  'containers-display',
   'containers-ssh-engine',
   'containers-ssh-env-host',
   'containers-ssh-noclient',
@@ -658,6 +660,7 @@ describe('the launches of the VSCodium run', () => {
         ['wsl-linux', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl-linux-web', ['remote-oss.remote-wsl'], true, undefined],
         ['wsl', ['remote-oss.remote-wsl'], true, undefined],
+        ['wsl-absent', ['remote-oss.remote-wsl'], true, undefined],
         ['windows-host', undefined, true, undefined],
         ['ssh-win-bundled', undefined, true, undefined],
         ['mac-host', undefined, true, undefined],
@@ -840,6 +843,12 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', ['remote-oss.remote-containers'], true, undefined],
+        [
+          'containers-display',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1084,6 +1093,13 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         ['containers-git', 'containers-git', shared, undefined, undefined],
+        [
+          'containers-display',
+          'containers-display',
+          shared,
+          undefined,
+          undefined,
+        ],
         ...[
           'containers-ssh-engine',
           'containers-ssh-env-host',
@@ -1203,6 +1219,15 @@ describe('the launches of the VSCodium run', () => {
           : [],
       ),
       [
+        [
+          'wsl-absent',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'security.workspace.trust.startupPrompt': 'never',
+            'window.dialogStyle': 'custom',
+          },
+        ],
         [
           'explorer-trust',
           true,
@@ -1401,6 +1426,7 @@ describe('the launches of the VSCodium run', () => {
         'cli-path',
         'cli-licence',
         'wsl',
+        'wsl-absent',
         'windows-host',
         'ssh-win-bundled',
         'mac-host',
@@ -2941,7 +2967,10 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         [
           'containers-volume',
-          {REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github'},
+          {
+            REMOTE_OSS_GITHUB_API: '${HARNESS_DOWNLOADS_LOCAL}/github',
+            REMOTE_OSS_GITHUB_CLONE: '${HARNESS_DOWNLOADS_BRIDGE}/git',
+          },
         ],
         [
           'containers-config',
@@ -3003,6 +3032,7 @@ describe('the platform cases (card coverage-12)', () => {
             DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
+        ['containers-display', {WAYLAND_DISPLAY: '<run>/wayland-c184.sock'}],
         [
           'containers-ssh-engine',
           {

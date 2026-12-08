@@ -95,6 +95,10 @@ as the window's connection, and a connect that fails after phase E ends it.
    run 1 succeeded: a failed `postCreateCommand` isn't marked, so run 2 would run it again. The CLI's markers skip what
    already ran. Both take the relay variables as `--remote-env`. Their
    outcome is logged, as the single background run's was; the lifecycle presenter takes their JSON log streams.
+   The presenter is told how the run shows (`backgroundStarted(display)`): `terminal` for a container `prepare` made,
+   and `logOnly` for an attached container that `adopt` took (F-0602 §3.3, AC-32). A `logOnly` run shows S085 from its
+   first `postCreate` event until it ends, opens no "Configuring..." terminal and reveals no output surface; its output
+   reaches only the Dev Containers log (card #4423).
 10. Return `Connected{address: {host: '127.0.0.1', port}, connectionToken, extensionHostEnv, environmentTunnels: [],
    trusted}`, where `extensionHostEnv` is step 7's environment. `trusted` is `false` for a folder, and `true` for a clone in a volume (F-0106 BR-13's forced trust,
    brief-volumes §3.8); the family registers with `allowsTrust: true`, so lib-authority passes it on. No tunnel factory

@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {userIdSyncs} from '../windows/platform-forms.ts';
+import {folderHashOf} from '../windows/editor-folder.ts';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -152,8 +152,7 @@ async function uidImagesOf(folder: string): Promise<string[]> {
 
 /** The name F-0416 BR-15 gives the folder's `-uid` image. */
 function uidImageName(folder: string): string {
-  const digest = createHash('sha256').update(folder).digest('hex');
-  return `vsc-${path.basename(folder).toLowerCase()}-${digest}-uid`;
+  return `vsc-${path.basename(folder).toLowerCase()}-${folderHashOf(folder)}-uid`;
 }
 
 /** Removes the images the CLI made for `folder` and the ones `extra` names. */

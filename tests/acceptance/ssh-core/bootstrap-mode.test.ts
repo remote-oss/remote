@@ -35,11 +35,10 @@ import {
   notifications,
   pageText,
   settingRow,
-  statusBarText,
-  windowTitle,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 import {hostBlock, writeConfig} from '../windows/config-keywords-support.ts';
+import {titleSamples} from '../windows/title-samples.ts';
 
 const SETTING = 'remote.SSH.useExecServer';
 
@@ -129,54 +128,8 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
       [SETTING]: false,
     });
     const name = 'c3027-off';
-    const mark = connectionLog().length;
-    await openWindow(alias, name);
-    const samples: Array<{
-      time: number;
-      title: string;
-      indicator: string;
-      shown: string[];
-      listening: boolean;
-    }> = [];
-    /** The polls at which the title or the indicator changed: when, the title and the indicator. */
-    function transitions(): string {
-      return JSON.stringify(
-        samples
-          .filter(
-            (sample, index) =>
-              sample.title !== samples[index - 1]?.title ||
-              sample.indicator !== samples[index - 1]?.indicator,
-          )
-          .map(sample => [
-            sample.time - (samples[0]?.time ?? 0),
-            sample.title,
-            sample.indicator,
-          ]),
-      );
-    }
     try {
-      await waitFor(
-        `${name} to show the host in its title and its indicator`,
-        async () => {
-          samples.push({
-            time: Date.now(),
-            title: await windowTitle(name).catch(() => ''),
-            indicator: await statusBarText(name, 'status.host').catch(() => ''),
-            shown: await notifications(name).catch(() => []),
-            listening: connectionLog()
-              .slice(mark)
-              .some(line => line.includes('Remote server listening on port')),
-          });
-          const last = samples.at(-1);
-          return (
-            last?.indicator === `SSH: ${alias}` &&
-            last.title.includes(`SSH: ${alias}`)
-          );
-        },
-        INSTALL_MILLISECONDS,
-      ).catch((caught: unknown) => {
-        throw new Error(`${String(caught)}\n${transitions()}`);
-      });
+      const {samples, transitions} = await titleSamples(alias, name);
       await connectedWithin(name, INSTALL_MILLISECONDS);
       const titled = samples.findIndex(sample =>
         sample.title.includes(`SSH: ${alias}`),
