@@ -3,7 +3,7 @@
  * code, followed by tools/check-workspace.ts. `tools/check-layout` runs it.
  */
 
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {checkWorkspace} from './check-workspace.ts';
 import {EDITOR_ENGINE} from './editor-floor.ts';
@@ -143,7 +143,17 @@ function checkPackageFolder(
         const shipped = existsSync(path.join(directory, 'CHANGELOG.md'))
           ? ['LICENSE', 'CHANGELOG.md']
           : ['LICENSE'];
-        for (const file of shipped.filter(name => !kept.includes(`!${name}`))) {
+        const programs = path.join(directory, 'src', 'programs');
+        const built = existsSync(programs)
+          ? readdirSync(programs)
+              .filter(
+                name => name.endsWith('.ts') && !name.endsWith('.test.ts'),
+              )
+              .map(name => `dist/${name.slice(0, -'.ts'.length)}.js`)
+          : [];
+        for (const file of [...shipped, ...built].filter(
+          name => !kept.includes(`!${name}`),
+        )) {
           problems.push(
             `${where}/.vscodeignore leaves ${file} out of the package`,
           );
