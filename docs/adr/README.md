@@ -22,6 +22,7 @@ and does not re-decide it.
 | [0014](0014-dev-tunnels-protocol-source.md) | The tunnel service and its host speak the dev tunnels protocol, read from its MIT code | accepted (the user, 2026-11-22, D-107) |
 | [0015](0015-relay-language.md) | The tunnel relay is written in TypeScript on dev-tunnels-ssh, with Rust as the fallback | accepted (T.6, 2026-11-23) |
 | [0016](0016-host-agent-build.md) | The tunnel host agent is our own TypeScript program on the dev tunnels SDK and lib-server | accepted (2026-11-24) |
+| [0017](0017-publication-channels-and-versions.md) | Releases take even minors and are the user's to publish; pre-releases take odd minors and publish themselves from a green main | accepted (2026-12-08; the user, on #3368 §1) |
 
 Planned, in this order (titles may change):
 

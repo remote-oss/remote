@@ -1186,12 +1186,16 @@ export async function rowTooltip(
   name: string,
   viewName: string,
   rowLabel: string,
+  position?: RowPosition,
 ): Promise<string> {
-  await hoverRow(name, viewName, rowLabel);
+  await hoverRow(name, viewName, rowLabel, position);
   const point = await settled(
     () =>
       `the row ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
-    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        point => point ?? undefined,
+      ),
   );
   await dispatchAt(await pageOf(name), name, [
     {
@@ -1264,7 +1268,7 @@ async function rowPoint(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
-  position?: RowPosition,
+  position: RowPosition = {index: 0, count: 1},
 ): Promise<{x: number; y: number} | null> {
   return evaluate<{x: number; y: number} | null>(
     name,
@@ -1274,10 +1278,10 @@ async function rowPoint(
       }
       const pane = ${paneExpression(viewName)};
       const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
-      if (rows.length !== ${String(position?.count ?? 1)}) {
+      if (rows.length !== ${String(position.count)}) {
         return null;
       }
-      const box = rows[${String(position?.index ?? 0)}].getBoundingClientRect();
+      const box = rows[${String(position.index)}].getBoundingClientRect();
       return {x: box.x + box.width / 2, y: box.y + box.height / 2};
     })()`,
   );
@@ -1313,7 +1317,7 @@ export async function hoverRow(
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
     () =>
       rowPoint(name, viewName, rowLabel, position).then(
-        point => point ?? undefined,
+        found => found ?? undefined,
       ),
   );
   await moveMouseTo(name, point);
@@ -1400,6 +1404,113 @@ export async function clickRowLabel(
       params: {type, ...point, button: 'left', clickCount: 1},
     })),
   );
+}
+
+/**
+ * The labels of the rows of the Remote Explorer's "Help and feedback" pane, in the order they are drawn. That pane's
+ * renderer is core's own: each row carries its text in its `.help-item-label`, and holds no standard tree row's
+ * `.label-name`. None when the window has no such pane.
+ */
+export async function helpPanelRows(
+  name: string,
+): Promise<string[] | undefined> {
+  const labels = await evaluate<string[] | null>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      if (pane === undefined) {
+        return null;
+      }
+      return [...pane.querySelectorAll('[role="treeitem"]')]
+        .map(row => row.querySelector('.help-item-label')?.textContent ?? '');
+    })()`,
+  );
+  return labels ?? undefined;
+}
+
+/**
+ * Clicks with the mouse the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`, which
+ * selects and focuses it. Its rows hold their text in `.help-item-label`, so the row is found there, where
+ * `clickRowLabel` finds no `.label-name`; it waits for the row to be drawn, like `clickRowLabel` does.
+ */
+async function clickHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<void> {
+  const point = await settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of the Help and feedback pane in window ${name}`,
+    async () => {
+      const found = await evaluate<{x: number; y: number} | null>(
+        name,
+        `(() => {
+          const pane = ${paneExpression('Help and feedback')};
+          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)});
+          if (rows.length !== 1) {
+            return null;
+          }
+          const box = rows[0].querySelector('.help-item-label').getBoundingClientRect();
+          return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+        })()`,
+      );
+      return found ?? undefined;
+    },
+  );
+  await dispatchAt(
+    await pageOf(name),
+    name,
+    ['mousePressed', 'mouseReleased'].map(type => ({
+      method: 'Input.dispatchMouseEvent',
+      params: {type, ...point, button: 'left', clickCount: 1},
+    })),
+  );
+}
+
+/**
+ * Whether the one row labelled `rowLabel` of the "Help and feedback" pane of window `name` is the one its list has
+ * selected. The pane's rows select on a click, and the selected row is what an Enter then activates.
+ */
+async function helpRowSelected(
+  name: string,
+  rowLabel: string,
+): Promise<boolean> {
+  return evaluate<boolean>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(
+        candidate =>
+          candidate.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)},
+      );
+      return row !== undefined && row.classList.contains('selected');
+    })()`,
+  );
+}
+
+/**
+ * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: the click on the row
+ * selects it and activates it at once — the activation opens the row's pick, or the row's link — so no key follows the
+ * click, and an Enter there would be the pick's own accept of the row it has focused. The list drops a click that
+ * lands while it is still settling after the pane's expansion, so a dropped click is repeated, up to five, with a
+ * short pause between the attempts, until the row is the selected one.
+ */
+export async function activateHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<void> {
+  let selected = false;
+  for (let attempt = 0; attempt < 5 && !selected; attempt += 1) {
+    await clickHelpPanelRow(name, rowLabel);
+    selected = await helpRowSelected(name, rowLabel);
+    if (!selected) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  }
+  if (!selected) {
+    throw new Error(
+      `the ${rowLabel} row of the Help and feedback pane of window ${name} never became its list's selected row`,
+    );
+  }
 }
 
 /**
@@ -2400,6 +2511,86 @@ export async function issueReporterExtensions(): Promise<string[]> {
   return names;
 }
 
+/** The form of an open "Issue Reporter" window as it holds it: the source it has selected, its Extension list and its selection, and the text of its body field. */
+export interface IssueReporterForm {
+  /** The text of the source option the form has selected. */
+  source: string;
+  /** The names its Extension list holds, in the order shown, without its prompt. */
+  extensions: string[];
+  /** The text of the Extension option the form has selected; none when the list holds a selection not yet. */
+  extension: string | undefined;
+  /** The text of its body field; none when the form holds no readable body field. */
+  body: string | undefined;
+}
+
+/** The address of the open "Issue Reporter" window; it fails when no such window opens. */
+async function issueReporterAddress(): Promise<string> {
+  return settled(
+    () => 'the Issue Reporter window',
+    async () => {
+      return (await listedTargets(await debuggingPort())).find(
+        target => target.type === 'page' && target.title === 'Issue Reporter',
+      )?.webSocketDebuggerUrl;
+    },
+  );
+}
+
+/**
+ * The form of the open "Issue Reporter" window, read once as it holds it: the read changes nothing in it, and the
+ * window stays open. Its Extension list may still fill when the read comes in, so a caller that needs a selection
+ * waits for `extension` to be named.
+ */
+export async function issueReporterForm(): Promise<IssueReporterForm> {
+  const form = await evaluateAt<{
+    source: string;
+    extensions: string[];
+    extension: string | null;
+    body: string | null;
+  }>(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      const optionText = option => (option?.textContent ?? '').trim();
+      const source = [...(document.getElementById('issue-source')?.options ?? [])].find(option => option.selected);
+      const selector = document.getElementById('extension-selector');
+      const selected = [...(selector?.options ?? [])].find(option => option.selected);
+      const body = [...document.querySelectorAll('textarea')].map(textarea => textarea.value).find(text => text !== '');
+      return {
+        source: optionText(source),
+        extensions: [...(selector?.options ?? [])].map(optionText).filter(text => text !== '' && !/select extension/i.test(text)),
+        extension: selected === undefined ? null : optionText(selected),
+        body: body === undefined ? null : body,
+      };
+    })()`,
+  );
+  return {
+    source: form.source,
+    extensions: form.extensions,
+    extension: form.extension ?? undefined,
+    body: form.body ?? undefined,
+  };
+}
+
+/** How many "Issue Reporter" windows the run's editor holds open. */
+export async function issueReporterWindows(): Promise<number> {
+  const targets = await listedTargets(await debuggingPort());
+  return targets.filter(
+    target => target.type === 'page' && target.title === 'Issue Reporter',
+  ).length;
+}
+
+/** Closes the open "Issue Reporter" window, as the window's own close does; it fails when no such window opens. */
+export async function closeIssueReporter(): Promise<void> {
+  await evaluateAt(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      setTimeout(() => window.close(), 100);
+      return null;
+    })()`,
+  );
+}
+
 /** The text of the FEATURES tab of the details page open in window `name`, which the call selects. */
 export async function extensionFeaturesOf(name: string): Promise<string> {
   return evaluate<string>(
@@ -2979,6 +3170,23 @@ export async function welcomeText(
   );
 }
 
+/** The message the tree of view `viewName` in window `name` shows above its rows (`TreeView.message`); none when it shows none. */
+export async function treeMessage(
+  name: string,
+  viewName: string,
+): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `(() => {
+      const pane = ${paneExpression(viewName)};
+      const message = pane?.querySelector('.message');
+      return message !== null && message !== undefined && message.getClientRects().length > 0 ? message.innerText || null : null;
+    })()`,
+    )) ?? undefined
+  );
+}
+
 /** The words of the links in the welcome text of view `viewName` in window `name`, in order; none when it shows none. */
 export async function welcomeLinks(
   name: string,
@@ -3483,7 +3691,7 @@ export async function openNotificationCentre(name: string): Promise<boolean> {
 }
 
 /** Closes the notification centre of window `name`, which shows the window's new notifications as toasts again. */
-async function closeNotificationCentre(name: string): Promise<void> {
+export async function closeNotificationCentre(name: string): Promise<void> {
   await settled(
     () => `the notification centre of window ${name} to close`,
     async () =>
@@ -3491,22 +3699,43 @@ async function closeNotificationCentre(name: string): Promise<void> {
   );
 }
 
-/**
- * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
- * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
- * centre keeps core from raising new notifications as toasts.
- */
-export async function centreNotifications(
-  name: string,
-): Promise<CentreNotification[]> {
-  const opened = await openNotificationCentre(name);
-  const read = await evaluate<CentreNotification[]>(
+/** The notifications the open notification centre of window `name` lists, newest first. */
+async function centreList(name: string): Promise<CentreNotification[]> {
+  return evaluate<CentreNotification[]>(
     name,
     `[...document.querySelectorAll('${OPEN_CENTRE} .notification-list-item')].map(item => ({
   message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
   buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
 }))`,
   );
+}
+
+/** Whether two notifications of a list have the same message and the same buttons. */
+function listedTwice(list: readonly CentreNotification[]): boolean {
+  const keys = list.map(each => JSON.stringify([each.message, each.buttons]));
+  return new Set(keys).size !== keys.length;
+}
+
+/**
+ * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
+ * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
+ * centre keeps core from raising new notifications as toasts.
+ *
+ * Core never holds two equal notifications: it closes the older one. Its centre can still list one twice, after the
+ * centre was open with nothing in it, got a notification and was closed, since closing then leaves the list it hid on
+ * opening as it was, and the next opening adds every notification to that list again. A read that lists one twice is
+ * that list; closing the centre once it has shown clears the list, so the read closes it, opens it and reads again.
+ */
+export async function centreNotifications(
+  name: string,
+): Promise<CentreNotification[]> {
+  const opened = await openNotificationCentre(name);
+  let read = await centreList(name);
+  if (listedTwice(read)) {
+    await closeNotificationCentre(name);
+    await openNotificationCentre(name);
+    read = await centreList(name);
+  }
   if (opened) {
     await closeNotificationCentre(name);
   }
@@ -4114,6 +4343,11 @@ export async function answerDialog(name: string, label: string): Promise<void> {
 export interface DialogElsewhere {
   dialog: ShownDialog;
   address: string;
+}
+
+/** The titles of the editor's pages now, for a failure to name what is open. */
+export async function pageTitles(): Promise<string[]> {
+  return (await pages()).map(page => page.title);
 }
 
 /** The addresses of the renderer's pages now, for a later wait that only takes a page opened after them. */

@@ -27,6 +27,7 @@ import {
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
 import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
+import {hostlessReadProblem} from '../../../tools/acceptance-hostless.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
@@ -122,6 +123,7 @@ export interface AgentEvent {
     | 'environment'
     | 'called'
     | 'editorText'
+    | 'remoteHelp'
     | 'linkOpened'
     | 'terminalOpened'
     | 'activeTerminalChanged';
@@ -193,6 +195,8 @@ export interface AgentEvent {
   documents?: UntitledDocument[];
   /** The window's forwarded ports, as a `tunnels` event listed them: environment tunnels are not among them. */
   tunnels?: ForwardedTunnel[];
+  /** The extensions a window's `remoteHelp` event counts as accepted contributors of the Help menu: their ids, sorted. */
+  contributors?: string[];
 }
 
 /** One untitled document of a window: its address, its language, its whole text and whether it has unsaved changes. */
@@ -262,6 +266,11 @@ export interface WindowScriptEntry {
 
 /** A harness variable of the run; throws when the tests run outside the harness. */
 export function variable(name: string): string {
+  // A host variable in a hostless run names the run's launches, never reads empty (#4465).
+  const hostless = hostlessReadProblem(name, process.env);
+  if (hostless !== undefined) {
+    throw new Error(hostless);
+  }
   const value = process.env[name];
   if (value === undefined || value === '') {
     throw new Error(
@@ -2366,6 +2375,17 @@ export async function extensionActive(
 export async function editorVersionOf(name: string): Promise<string> {
   return (
     (await extensionReport(name, 'remote-oss.remote-ssh'))?.editorVersion ?? ''
+  );
+}
+
+/**
+ * The ids the editor of window `name` accepts as contributors of the Help and feedback section: the extensions it
+ * holds that both contribute `remoteHelp` and enable the proposal that hands it to core, sorted.
+ */
+export async function remoteHelpContributors(name: string): Promise<string[]> {
+  return (
+    (await readOnlyReport(name, 'remoteHelp', 'acceptance.agent.remoteHelp'))
+      ?.contributors ?? []
   );
 }
 

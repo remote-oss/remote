@@ -91,6 +91,47 @@ describe('check-workflow-tokens', () => {
     );
   });
 
+  it('#4706: a job pinned to one event is checked on that event alone: a pin to the schedule passes beside pull_request_target and pull_request, a pin to pull_request still needs the fork guard, and a negated or OR-ed pin pins nothing', () => {
+    const target =
+      'w.yml: job strip holds a write permission and runs on pull_request_target, which someone without write access can start';
+    const unguarded =
+      "w.yml: job strip holds a write permission on pull_request without the guard that skips a fork's pull request";
+    deepStrictEqual(
+      [
+        "always() && github.event_name == 'schedule' && github.ref == 'refs/heads/main'",
+        "(github.event_name == 'schedule')",
+        "github.event_name == 'push'",
+        "github.event_name == 'pull_request'",
+        `github.event_name == 'pull_request' && ${GUARD}`,
+        "github.event_name == 'pull_request_target'",
+        "github.event_name != 'schedule'",
+        "!(github.event_name == 'schedule')",
+        "github.event_name == 'schedule' || always()",
+      ].map(condition =>
+        workflowTokenProblems(
+          'w.yml',
+          workflow(
+            '[pull_request, pull_request_target, schedule]',
+            WRITE,
+            '',
+            JSON.stringify(condition),
+          ),
+        ),
+      ),
+      [
+        [],
+        [],
+        [],
+        [unguarded],
+        [],
+        [target],
+        [target, unguarded],
+        [target, unguarded],
+        [target, unguarded],
+      ],
+    );
+  });
+
   it('a read-only token passes on any event, and a job keeps its own permissions over the workflow’s', () => {
     deepStrictEqual(
       [
@@ -337,7 +378,17 @@ describe('check-workflow-tokens: the reach of the CLI archives’ secret', () =>
             JSON.stringify(jobs[poolJob]?.steps),
         ];
       }),
-      pairs.map(([file]) => [file, FETCH, SECRET, true, ['LAUNCHES'], true]),
+      pairs.map(([file]) => [
+        file,
+        FETCH,
+        SECRET,
+        true,
+        // ci.yml's nightly keeps each launch's record (#4706); neither variable holds a secret
+        file === 'ci.yml'
+          ? ['LAUNCHES', 'REMOTE_OSS_OUTCOMES_FOLDER']
+          : ['LAUNCHES'],
+        true,
+      ]),
     );
   });
 });
