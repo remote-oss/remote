@@ -6,7 +6,12 @@ import {
   throws,
 } from 'node:assert';
 import type {FixtureLicence} from './acceptance-cli-editor.ts';
-import {PASSKEY_VARIANTS, passkeyCopies} from './acceptance-keys.ts';
+import {
+  changedKeyHostsFile,
+  PASSKEY_VARIANTS,
+  passkeyCopies,
+  WINDOWS_AGENT_PIPE,
+} from './acceptance-keys.ts';
 import type {PortHolder} from './acceptance-occupy.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -1070,7 +1075,7 @@ describe('acceptance', () => {
         '  StrictHostKeyChecking no',
         '  BatchMode yes',
         '  ConnectTimeout 10',
-        '  UserKnownHostsFile /run/known_hosts_changedkey',
+        `  UserKnownHostsFile ${changedKeyHostsFile('/run')}`,
       ].join('\n'),
     );
   });
@@ -4282,6 +4287,13 @@ describe('acceptance', () => {
       strictEqual(harness.calls.includes('downloads stopped'), true);
     });
 
+    /** Whether `socket` is where the client's run agent listens: the agent service's pipe on Windows, `agent.sock` elsewhere. */
+    function isAgentSocket(socket: string | undefined): boolean {
+      return process.platform === 'win32'
+        ? socket === WINDOWS_AGENT_PIPE
+        : path.basename(socket ?? '') === 'agent.sock';
+    }
+
     it("tooling-29: the VSCodium run gives the host the further keys and the authority, and starts the run's agent", async () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       const containerRun =
@@ -4293,7 +4305,7 @@ describe('acceptance', () => {
           harness.calls.some(
             call =>
               call.startsWith('agent started ') &&
-              path.basename(call) === 'agent.sock',
+              isAgentSocket(call.slice('agent started '.length)),
           ),
         ],
         [true, true, true],
@@ -4304,8 +4316,7 @@ describe('acceptance', () => {
       await runAcceptance(workspace.root, harness, 'vscodium');
       deepStrictEqual(
         [
-          path.basename(harness.variables?.SSH_AUTH_SOCK ?? '') ===
-            'agent.sock',
+          isAgentSocket(harness.variables?.SSH_AUTH_SOCK),
           harness.variables?.HARNESS_AGENT_SOCKET ===
             harness.variables?.SSH_AUTH_SOCK,
           path.basename(harness.variables?.HARNESS_PASSPHRASE_FILE ?? '') ===
