@@ -24,6 +24,12 @@ APT_ENDED=0
 APT_CALL_ENDED=0
 # The mirror lists (`mirror+file:`) that the install's sources name; the sources in its own folder read a copy of each.
 APT_MIRROR_LISTS=()
+# Where the folder of those copies is made (the rows of the scripts' tests point it elsewhere). apt reads a mirror list
+# as its download sandbox's user, `_apt`, and a hosted runner's temporary folder is in its home, which no other user may
+# enter, so a copy there was never read and every update failed at once.
+APT_MIRROR_TEMP=${APT_MIRROR_TEMP:-/tmp}
+# The folder of the copies, made in APT_MIRROR_TEMP when the first one is.
+APT_MIRROR_FOLDER=''
 # The options that point every apt call at the sources `isolated_sources` gathers.
 APT_SOURCE_OPTIONS=()
 
@@ -142,22 +148,25 @@ host_of() {
 
 # The install's own copy of the mirror list $1, which the sources in its folder read.
 mirror_copy() {
-  printf '%s' "$LOGS/$APT_TOOL-apt/mirror-lists$1"
+  printf '%s' "$APT_MIRROR_FOLDER$1"
 }
 
 # Copies the apt source file $1 to $2, pointing each mirror list it names at the install's own copy of that list, which
-# starts as the list itself. Nothing under the machine's apt folder is written (#2944).
+# starts as the list itself. The copies' folder and files are left readable by every user, `_apt` among them. Nothing
+# under the machine's apt folder is written (#2944).
 copy_source() {
   local text lists=() list copy
   text=$(cat "$1")
   mapfile -t lists < <(mirror_lists "$text")
   for list in "${lists[@]}"; do
+    [ -n "$APT_MIRROR_FOLDER" ] || APT_MIRROR_FOLDER=$(mktemp -d "$APT_MIRROR_TEMP/$APT_TOOL-mirror-lists.XXXXXX")
     copy=$(mirror_copy "$list")
     text=${text//"mirror+file:$list"/"mirror+file:$copy"}
     [[ " ${APT_MIRROR_LISTS[*]} " != *" $list "* ]] || continue
     APT_MIRROR_LISTS+=("$list")
     mkdir -p "${copy%/*}"
     cp "$list" "$copy" 2>/dev/null || true
+    chmod -R a+rX "$APT_MIRROR_FOLDER"
   done
   printf '%s\n' "$text" >"$2"
 }
