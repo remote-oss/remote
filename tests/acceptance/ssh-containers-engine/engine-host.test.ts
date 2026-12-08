@@ -9,6 +9,10 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
+import {existsSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+import {promisify} from 'node:util';
 import {
   editorEngine,
   logged,
@@ -20,11 +24,58 @@ import {
 import {
   closeWindow,
   inWindow,
+  variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 
 const FOLDER = 'c4327-engine-host';
+
+const execFileAsync = promisify(execFile);
+
+/** Diagnostic of card #4927: the run's own ssh client reaching the engine host alias before any window opens. */
+async function plainSsh(): Promise<void> {
+  const runFolder = variable('HARNESS_RUN_FOLDER');
+  const started = Date.now();
+  const outcome = await execFileAsync(
+    'ssh',
+    ['-F', variable('HARNESS_SSH_CONFIG'), '-v', 'engine-host', 'true'],
+    {
+      timeout: 30_000,
+      env: {
+        ...process.env,
+        PATH: path.join(runFolder, 'ssh-only-bin'),
+      },
+    },
+  ).then(
+    done => `exit 0\n${done.stdout}\n${done.stderr}`,
+    (failure: unknown) => {
+      const {code, stdout, stderr} = failure as {
+        code?: unknown;
+        stdout?: string;
+        stderr?: string;
+      };
+      return `failed ${String(code)}\n${stdout ?? ''}\n${stderr ?? ''}`;
+    },
+  );
+  console.log(
+    `#4927 plain ssh to engine-host took ${String(Date.now() - started)} ms: ${outcome}`,
+  );
+}
+
+/** Diagnostic of card #4927: the whole of the launch's logs, which the run prints only the tail of. */
+function printLogs(): void {
+  const runFolder = variable('HARNESS_RUN_FOLDER');
+  for (const name of [
+    'ssh-containers-engine-log.txt',
+    'ssh-containers-engine-containers-log.txt',
+  ]) {
+    const file = path.join(runFolder, name);
+    console.log(
+      `#4927 ${name}:\n${existsSync(file) ? readFileSync(file, 'utf8') : 'not there'}`,
+    );
+  }
+}
 
 /** How long a window on the engine host may take to read its folder: the server's download and install come first. */
 const WINDOW_READS_FOLDER_MILLISECONDS = 240_000;
@@ -52,6 +103,7 @@ describe('a Remote - SSH window on an SSH host that is also an engine (card #432
       throw new Error('the engine host did not start');
     }
     const harness = await editorEngine();
+    await plainSsh();
     await engineHost.open(FOLDER);
     try {
       await waitFor(
@@ -62,7 +114,10 @@ describe('a Remote - SSH window on an SSH host that is also an engine (card #432
             () => false,
           ),
         WINDOW_READS_FOLDER_MILLISECONDS,
-      );
+      ).catch((failure: unknown) => {
+        printLogs();
+        throw failure;
+      });
       const editor = await editorEngine(FOLDER);
       deepStrictEqual(
         {
