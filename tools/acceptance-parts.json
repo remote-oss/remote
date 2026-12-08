@@ -600,7 +600,8 @@
       "login.test.ts": 3.4,
       "preconnect-skip.test.ts": 1,
       "progress-details.test.ts": 1.5,
-      "progress-prompts.test.ts": 0.3
+      "progress-prompts.test.ts": 0.3,
+      "wrapper-argv.test.ts": 0.5
     },
     "terminal-odd": {"ask.test.ts": 0.3},
     "terminal-pick": {
