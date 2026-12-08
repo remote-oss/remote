@@ -22,6 +22,7 @@ import {
   answerToast,
   answerInputBox,
   chooseQuickPickItem,
+  pressControlC,
   pressEscape,
   clickToastLink,
   connectSurface,
@@ -518,6 +519,22 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await closeWindow(name);
   });
 
+  it('F-2308 AC-12 (c82-no-alert-interrupt): Ctrl+C at the password prompt of the shown install terminal ends ssh with the failure dialog and without the editor\u2019s exit alert for the terminal process (#3820)', async () => {
+    await setUserSetting(SHOW_TERMINAL, true);
+    const name = await openPasswordWindow('c82-interrupt');
+    await untilPrompt(name, PASSWORD_PROMPT);
+    await pressControlC(name);
+    await waitForDialog(name, 60_000);
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    deepStrictEqual(
+      (await notifications(name)).filter(text =>
+        text.includes('terminated with exit code'),
+      ),
+      [],
+    );
+    await closeWindow(name);
+  });
+
   it('F-2308 AC-18 (c82-switch): switching the setting on during a hidden attempt changes nothing, and the next attempt reveals its terminal', async () => {
     await setUserSetting(SHOW_TERMINAL, false);
     const name = await openPasswordWindow('c82-switch');
@@ -932,7 +949,7 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     await closeWindow(name);
   });
 
-  it('F-2308 AC-5 (c82-hidden): with the setting off the panel stays hidden, the install terminal has no tab in it, and the password comes as the quick input', async () => {
+  it('F-2308 AC-5, F-2304 AC-4 (c82-hidden): with the setting off the panel stays hidden, the install terminal has no tab in it, the progress still reads Initializing VS Code Server, and the password comes as the quick input', async () => {
     await setUserSetting(SHOW_TERMINAL, false);
     const name = await openPasswordWindow('c82-hidden');
     await waitFor(
@@ -945,11 +962,15 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
         panel: await panelShown(name),
         tabs: await terminalTabsOf(name),
         quick: (await quickPickOf(name))?.placeholder,
+        initializing: (await notifications(name)).some(text =>
+          text.includes('Initializing VS Code Server'),
+        ),
       },
       {
         panel: false,
         tabs: [],
         quick: 'Enter password for harness-pw@127.0.0.1',
+        initializing: true,
       },
     );
     await closeWindow(name);
@@ -1012,27 +1033,48 @@ describe('the login terminal of the terminal mode (card coverage-82)', function 
     );
     const opened = Date.now();
     const dialog = await waitForDialog(name, 30_000);
-    const seconds = (Date.now() - opened) / 1000;
+    const seen = Date.now();
     await closeWindow(name);
     await setUserSetting(LOCAL_SERVER, false);
     return {
       shown: {details: dialog.details, buttons: [...dialog.buttons].sort()},
-      seconds,
+      seconds: (seen - opened) / 1000,
+      opened,
+      seen,
     };
   }
 
-  /** The AC-14 row's assertion for the setting `shown`. */
+  /**
+   * The AC-14 row's assertion for the setting `shown`. A late dialog fails with every line the connection log holds since
+   * the row began, with the log's own times, and the times the row took the window's state and the dialog at.
+   */
   async function proxyAskAsserted(shown: boolean, label: string) {
-    const {shown: dialog, seconds} = await proxyAskFails(shown, label);
-    deepStrictEqual(
-      {...dialog, withinTwoSeconds: seconds <= 2, seconds},
-      {
-        details: 'Could not establish connection to "proxy-ask".',
-        buttons: ['Close Remote', 'More Actions...', 'Retry'],
-        withinTwoSeconds: true,
+    const mark = connectionLog({withTimes: true}).length;
+    const times = {opened: 0, seen: 0};
+    try {
+      const {
+        shown: dialog,
         seconds,
-      },
-    );
+        opened,
+        seen,
+      } = await proxyAskFails(shown, label);
+      times.opened = opened;
+      times.seen = seen;
+      deepStrictEqual(
+        {...dialog, withinTwoSeconds: seconds <= 2, seconds},
+        {
+          details: 'Could not establish connection to "proxy-ask".',
+          buttons: ['Close Remote', 'More Actions...', 'Retry'],
+          withinTwoSeconds: true,
+          seconds,
+        },
+      );
+    } catch (caught) {
+      throw new Error(
+        `${String(caught)}\nthe row took the window's state at ${new Date(times.opened).toISOString()} and the dialog at ${new Date(times.seen).toISOString()}; the connection log since the row began, with its times:\n${connectionLog({withTimes: true}).slice(mark).join('\n')}`,
+        {cause: caught},
+      );
+    }
   }
 
   it('F-2308 AC-14 (c82-proxy-true): in the local server mode a ProxyCommand that asks on the terminal fails the connect at once with the dialog, with the setting true', function () {

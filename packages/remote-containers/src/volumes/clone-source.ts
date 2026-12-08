@@ -4,6 +4,9 @@
  * it, and the only way to git's argument list is a source this module accepted.
  */
 
+import type {PullRequestCheckout} from './pull-request-head.ts';
+import {type DevContainerVolume} from './volume-payload.ts';
+
 /** Where a source came from: the user's own input, or a link or a table of the extension's. */
 export type CloneOrigin = 'typed' | 'link';
 
@@ -19,6 +22,13 @@ export interface CloneSource {
   commit?: true;
   /** The number of a GitHub `/pull/` URL. */
   pullRequest?: number;
+  /**
+   * The segment after `pull/` of a pull request cloned by its own command, as typed: it is in the volume's name and in its
+   * `pullRequestId` label, and the product never reads it as a number.
+   */
+  pullRequestId?: string;
+  /** Where the head branch of that pull request is, for the checkout after the clone. */
+  pullRequestCheckout?: PullRequestCheckout;
   /** The repository's own name: the folder under `/workspaces`, and the first part of the volume's name. */
   repositoryName: string;
 }
@@ -190,4 +200,30 @@ export function cloneSourceOf(
       : {pullRequest: github.pullRequest}),
     repositoryName,
   };
+}
+
+/**
+ * The source the clone of `target` reads: a pull request's base repository, cloned from the address its payload
+ * carries as a link, which the typed text of the window's authority keeps for the label and the digest; any other
+ * target's own text, read as `origin`.
+ */
+export function sourceOfTarget(
+  target: DevContainerVolume,
+  origin: CloneOrigin,
+): CloneSource | {refused: SourceRefusal} {
+  const pullRequestId = target.cloneInfo?.pullRequestId;
+  if (target.cloneInfo === undefined || pullRequestId === undefined) {
+    return cloneSourceOf(target.repositoryPath, origin);
+  }
+  const base = cloneSourceOf(target.cloneInfo.urlToClone, 'link');
+  return 'refused' in base
+    ? base
+    : {
+        ...base,
+        repositoryPath: target.repositoryPath,
+        pullRequestId,
+        ...(target.cloneInfo.pullRequest === undefined
+          ? {}
+          : {pullRequestCheckout: target.cloneInfo.pullRequest}),
+      };
 }

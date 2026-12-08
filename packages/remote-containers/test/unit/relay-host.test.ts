@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import {RecordingChannel} from 'lib-host/testing/recording-channel';
 import {channelAnswering} from './answering-channel.ts';
 import {
   ECHO_VARIABLE,
@@ -20,6 +21,9 @@ import {relayHostScriptPath} from '../../src/relays/relay-host-script.ts';
 import {fakeEngine, type FakeProcess, type SpawnPlan} from './fake-engine.ts';
 
 const TEXT = new TextEncoder();
+
+/** The folder the relay host names once its sockets listen. */
+const FOLDER = '/tmp/remote-oss-AbC123';
 
 /** The harness's environment that turns the echo relay on. */
 const ECHO_ON = {
@@ -43,6 +47,20 @@ function settle(): Promise<void> {
   });
 }
 
+/** A channel that answers each of its first `count` scripts with exit status 0. */
+function channelAnsweringTimes(count: number): RecordingChannel {
+  return new RecordingChannel({
+    identity: 'c1',
+    platformHint: 'linux',
+    scripts: Array.from({length: count}, () => ({
+      interpreter: 'posixShell' as const,
+      matches: () => true,
+      lines: [],
+      ending: {kind: 'exit' as const, status: 0},
+    })),
+  });
+}
+
 /** A start over a fake engine: what it gave, what it logged, its process, and its timers. */
 async function started(
   options: {
@@ -63,13 +81,12 @@ async function started(
   const engine = fakeEngine(
     options.plan ??
       (process => {
-        process.print(frameOf('ready', 0));
+        process.print(frameOf('ready', 0, FOLDER));
       }),
   );
   const start = await startRelayHost(
     {
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
-      randomName: () => 'r4nd0m',
       setTimer: milliseconds => {
         timers.push(milliseconds);
         return () => undefined;
@@ -135,9 +152,9 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     deepStrictEqual(scene.start, {kind: 'failed', detail: 'no docker'});
   });
 
-  it('it runs as the remote user on the server’s node, with a fresh socket per kind, and once it is ready its variables name them', async () => {
+  it('it runs as the remote user on the server’s node, and once it is ready its variables name the sockets in the folder it made', async () => {
     const scene = await started();
-    const socket = '/tmp/remote-oss-echo-r4nd0m.sock';
+    const socket = `${FOLDER}/echo.sock`;
     deepStrictEqual(
       [
         scene.process?.argv,
@@ -154,7 +171,7 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
           'c1',
           '/srv/node',
           relayHostScriptPath('/d'),
-          `echo=${socket}`,
+          'echo',
         ],
         {[ECHO_VARIABLE]: socket},
         [`the relay host listens for echo at ${socket}`],
@@ -177,7 +194,7 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     const scene = await started({
       plan: process => {
         handle = process;
-        process.print(frameOf('ready', 0));
+        process.print(frameOf('ready', 0, FOLDER));
       },
     });
     const both = new Uint8Array([
@@ -198,7 +215,7 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     await started({
       plan: process => {
         handle = process;
-        process.print(frameOf('ready', 0));
+        process.print(frameOf('ready', 0, FOLDER));
       },
     });
     handle?.print(new Uint8Array([9, 0, 0, 0, 1, 0, 0, 0, 0]));
@@ -227,6 +244,23 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     );
   });
 
+  it('a ready frame that names a folder other than the one the relay host makes fails the start and ends the process', async () => {
+    const results = [];
+    for (const folder of ['/tmp/../etc', '/tmp/remote-oss-a/b', '/etc']) {
+      const attempt = await started({
+        plan: process => {
+          process.print(frameOf('ready', 0, folder));
+        },
+      });
+      results.push([attempt.start.kind, attempt.process?.killed]);
+    }
+    deepStrictEqual(results, [
+      ['failed', true],
+      ['failed', true],
+      ['failed', true],
+    ]);
+  });
+
   it('no ready within the bound fails the start and ends the process', async () => {
     const sink = new MemorySink();
     const engine = fakeEngine(() => undefined);
@@ -234,7 +268,6 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     const starting = startRelayHost(
       {
         logger: createLogger(sink, {minimumLevel: () => 'info'}),
-        randomName: () => 'r4nd0m',
         setTimer: (milliseconds, callback) => {
           callbacks.push(callback);
           return () => undefined;
@@ -281,7 +314,6 @@ describe('a connection’s relay host (card containers-179, part 2)', () => {
     const starting = startRelayHost(
       {
         logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
-        randomName: () => 'r4nd0m',
         setTimer: () => () => undefined,
       },
       {
@@ -335,5 +367,110 @@ describe('the harness’s echo relay (card containers-179, part 2)', () => {
     end?.end();
     end?.write(TEXT.encode('two'));
     deepStrictEqual([heard, accepted], [['one'], true]);
+  });
+});
+
+describe('the sockets of a kind’s own and the sockets a session lists (F-1008, card containers-184)', () => {
+  /** A kind that connects nothing, with a socket of its own at `<prefix><N>`; `listed` puts it in the session's list. */
+  function owning(kind: string, prefix: string, listed = false): RelayKind {
+    return {
+      kind,
+      listed,
+      ownPath: prefix,
+      variables: path => ({[`${kind.toUpperCase()}_SOCK`]: path}),
+      connect: () => Promise.reject(new Error('unused')),
+    };
+  }
+
+  /** A kind with no socket of its own: the session reaches its socket in the folder. */
+  function folded(kind: string): RelayKind {
+    return {
+      kind,
+      variables: path => ({[`${kind.toUpperCase()}_SOCK`]: path}),
+      connect: () => Promise.reject(new Error('unused')),
+    };
+  }
+
+  /** The start of `kinds` whose relay host says ready with `payload`: its arguments, variables and log. */
+  async function readied(kinds: readonly RelayKind[], payload: string) {
+    const scene = await started({
+      kinds,
+      channel: channelAnsweringTimes(3),
+      plan: process => {
+        process.print(frameOf('ready', 0, payload));
+      },
+    });
+    return {
+      arguments: scene.process?.argv.slice(-kinds.length),
+      variables: scene.start.kind === 'started' && scene.start.host.variables,
+      listening: scene.lines.filter(line =>
+        line.includes('relay host listens'),
+      ),
+      unbound: scene.lines.filter(line => line.includes('could not be bound')),
+    };
+  }
+
+  it('F-1008 AC-1, AC-27: a kind of its own is asked for at its prefix, reached at the socket the relay host names, and a listed one is in REMOTE_CONTAINERS_SOCKETS', async () => {
+    deepStrictEqual(
+      await readied(
+        [owning('x11', '/tmp/.X11-unix/X', true), folded('plain')],
+        `${FOLDER}\nx11=/tmp/.X11-unix/X3`,
+      ),
+      {
+        arguments: ['x11@/tmp/.X11-unix/X', 'plain'],
+        variables: {
+          PLAIN_SOCK: `${FOLDER}/plain.sock`,
+          X11_SOCK: '/tmp/.X11-unix/X3',
+          REMOTE_CONTAINERS_SOCKETS: '["/tmp/.X11-unix/X3"]',
+        },
+        listening: [
+          `the relay host listens for x11 at /tmp/.X11-unix/X3, plain at ${FOLDER}/plain.sock`,
+        ],
+        unbound: [],
+      },
+    );
+  });
+
+  it('F-1008 AC-4, AC-9, AC-21: a kind the relay host could not bind is left out, logged, and does not take the others with it', async () => {
+    deepStrictEqual(
+      await readied(
+        [owning('x11', '/tmp/.X11-unix/X', true), folded('plain')],
+        FOLDER,
+      ),
+      {
+        arguments: ['x11@/tmp/.X11-unix/X', 'plain'],
+        variables: {PLAIN_SOCK: `${FOLDER}/plain.sock`},
+        listening: [`the relay host listens for plain at ${FOLDER}/plain.sock`],
+        unbound: ['the x11 socket could not be bound'],
+      },
+    );
+  });
+
+  it('F-1008 AC-4, AC-21: a socket the relay host names outside the kind’s prefix, or with no plain number after it, is not reached', async () => {
+    const answers = [
+      'x11=/tmp/X3',
+      'x11=/tmp/.X11-uniy/X3',
+      'x11=/tmp/.X11-unix/X',
+      'x11=/tmp/.X11-unix/X1a',
+      'x11=/tmp/.X11-unix/X12345',
+      'x11=/tmp/.X11-unix/X1/../../etc',
+      'x11',
+      'other=/tmp/.X11-unix/X1',
+    ];
+    const results = [];
+    for (const answer of answers) {
+      results.push(
+        (
+          await readied(
+            [owning('x11', '/tmp/.X11-unix/X', true)],
+            `${FOLDER}\n${answer}`,
+          )
+        ).variables,
+      );
+    }
+    deepStrictEqual(
+      results,
+      answers.map(() => ({})),
+    );
   });
 });

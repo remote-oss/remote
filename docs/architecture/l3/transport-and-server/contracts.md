@@ -471,7 +471,7 @@ OpenSSH hosts): a `ScriptRequest`'s `environment` never appears in an argv, on t
 login shell reads standard input; S10's `runScript` writes the script to that session's stdin (the two-mode
 bootstrap) and reads its result block from stdout, one run at a time (the helper serialises; probe, install, start
 sequentially), while the `-D` SOCKS forward rides the same session: one login, prompts once. `copyToHost` is the one
-exception and runs `scp` as its own login (F-2405). **It runs in a hidden S8 login terminal** (ruled on #253 Q11,
+exception and runs `scp` as its own login (F-2405). After it takes the client lock over (F-2408 6.1 step 4, AC-35), a window releases its lease on the alias's helper and makes that connect over a connection of its own: its own `ssh` login and its own `-D` forward, kept for its window and leased to no other window. The alias's helper stays the one later windows lease. On a password host that login asks again. This is the one exception to "one login, prompts once" besides `copyToHost`. **It runs in a hidden S8 login terminal** (ruled on #253 Q11,
 2026-10-12): F-2405 BR-8 makes the copy a hidden terminal task, so the editor's workspace-trust gate applies (AC-9),
 and a second login on a password host asks there. The copy terminal's output goes through T2's prompt reader and its
 questions through connect-16's owner, as the install terminal's do; F-2405 AC-10 (no tab, no panel) holds because the
@@ -710,6 +710,7 @@ Rules (F-2408 as revised):
   install modes (BR-9) and shows S157 while a window waits (BR-11).
 - Settings are read once per attempt sequence (AC-36).
 - The host lock wait is bounded at 30 attempts, so it needs no R-79 rule.
+- After it takes the client lock over (F-2408 6.1 step 4, AC-35), a window releases its lease on the alias's helper and makes that connect over a connection of its own: its own `ssh` login and its own `-D` forward, kept for its window and leased to no other window. The alias's helper stays the one later windows lease. On a password host that login asks again. This is the one exception to "one login, prompts once" besides `copyToHost`.
 
 ### V6 licence-gate
 
@@ -820,7 +821,9 @@ commit is the one its release names as its upstream.
   stops being relayed and its bridge on the CLI goes with the control connection (#477). A `servermsg` for an `i`
   with no bridge fails with `NoAttachedServerError`, unanswered since `servermsg` goes without id.
 
-**The `serverlog` lines of a first install, in order, and S045 (F-2103 5.0 steps 6–8):**
+**The `serverlog` lines of an install that `serve`'s own setup downloads, in order, and S045 (F-2103 5.0 steps
+6–8).** On the pinned CLI a host's first install is downloaded by the agent-host supervisor instead (below), and then
+`serverlog` carries none of the download lines of this table.
 
 | Line (`level`) | S045 |
 |---|---|
@@ -837,6 +840,57 @@ commit is the one its release names as its upstream.
 With the server already present, `serve` prints the check line and the start lines with no download, in about 0.1 s
 (F-2103 BR-8), and S045 is never shown. The server listens on a socket under `/tmp`. The bridge, not a forward,
 reaches it.
+
+**A host's first install through the agent-host supervisor, and S045** (measured on the pinned CLI, release
+`cli-1.140.06829-insider-1`, hosted `cli-path` run 47338650347, #4036). `handle_serve` awaits the CLI's agent-host
+supervisor before it resolves or installs anything (`[cli]` `cli/src/tunnels/control_server.rs`), and the first
+`serve` on a host starts it (`ensure_supervisor_running`, `cli/src/commands/agent_host.rs`; no `command-shell` option
+stops it). With no server cached, the supervisor downloads the connect's commit into the same `servers/` cache
+(`ensure_downloaded`, `cli/src/tunnels/agent_host.rs`), writing its progress only to its own log file, and unpacks it
+with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and logs only `Installing and setting up`,
+`Server setup complete`, `Starting server...` and `Server started`. S045 reads the supervisor's log file:
+
+- **When S045 shows:** at the first `serve`, if the connect's `servers/<Quality>-<commit>` folder is absent, S045 is
+  shown at once, indeterminate, since a download follows whether the supervisor or `serve`'s setup makes it (athena on
+  #4036). With the folder present, S045 is never shown (above).
+- **The file:** `<--cli-data-dir>/agent-host-<quality>.log`, which with our `command-shell` arguments is
+  `<server data folder>/cli/agent-host-<quality>.log` (`agent_host_log_file`, `cli/src/state.rs`). Its first line is
+  `Agent host supervisor logging to <path>`. It is written at trace level whatever `--log` says
+  (`FileLogSink::new(Level::Trace, …)` in `run_supervisor`), and it persists and is appended to across connects
+  (measured) and, by the same append, across supervisors (read from the code, not measured).
+- **The lines of a download, in order** (each `[<yyyy-mm-dd hh:mm:ss>] <level> <message>`, one-second timestamps):
+
+| Line (`level`) | S045 |
+|---|---|
+| `Using commit <commit> instead of the latest release` (debug), `Resolved server version: … (commit <commit>)` (debug) | — |
+| `Downloading server <commit>` (info), for the connect's commit | — (already shown, indeterminate) |
+| `Downloading server: <bytes>/<total> (<pct>%)` (trace): the first at 0 % with the total, then one about every 2.1 MB (2.3 % of a 90.7 MB server), the last `<total>/<total> (100%)` | the percentage, from `<bytes>/<total>` |
+| no further line: the unpack and `serve`'s setup follow (about 3 s in the measured run) | stays at 100 % |
+| `serve`'s reply | closed |
+
+- **The read:** read-only, from the connect's own host session, starting at the file's size as it was when the first
+  `serve` was sent (earlier connects' lines are ignored), only while that `serve` waits, and bounded by it: the read
+  ends at `serve`'s reply or failure. Only the progress lines after a `Downloading server <commit>` line naming the
+  connect's commit give S045 its percentage. A progress line whose total is 0 (`<bytes>/0`, no percentage) keeps
+  S045 indeterminate: a design rule, as every measured line gave a total.
+- **When it gives nothing:** a missing or unreadable file, or no matching line before `serve`'s reply, leaves the
+  install without a percentage: S045 stays indeterminate until `serve`'s reply, and the connect's log says why once.
+  This is a Tool limitation of this CLI (athena's term on #4036: the limit is the CLI's, not the editor's, so it is not
+  an Editor limitation): an in-repo issue naming the covering row, flagged to the user.
+- **The `serverlog` table above** still applies when `serve`'s own setup downloads, for example when the supervisor
+  has fetched another commit.
+- **A download that makes no progress ends the first serve** (#4082). The first `serve` of a host whose server folder
+  is absent is given up when no event moves the download for 120 s (`SERVER_DOWNLOAD_STALL_MILLISECONDS`). The clock
+  starts when the download is shown: the watch finds the server folder absent, the supervisor's log carries
+  `Downloading server <commit>` for the connect's commit, or `serverlog` carries the download's first line. It starts
+  again at every event that moves the download, a percentage from the supervisor's log or from `serverlog`. It stops
+  for good at the line that holds the download at 100 %: the `serverlog` inflate, integrity, setup-complete or
+  starting line. The connect then fails on F-2601's download reason (S043), with S045 closed first. 120 s holds down
+  to about 18 KB/s, since the supervisor logs a progress line about every 2.1 MB. A host that has the server folder
+  has no clock.
+- **Tied to the pinned CLI:** this section holds for `cli-1.140.06829-insider-1` only. When the pin in
+  `tools/acceptance-downloads.ts` moves, the `cli-path` measurement is repeated on the new build and this section is
+  confirmed again or changed before the new pin is used.
 
 **Errors.** A failed `serve` sends a level-4 `serverlog` line `Error installing server: <text>`, then the error reply.
 The reply's `message` is the Rust `Debug` form, which `parseCliServeError` reads, for example

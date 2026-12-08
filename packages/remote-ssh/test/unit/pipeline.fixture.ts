@@ -34,6 +34,7 @@ import type {
   ConnectionTerms,
   ConnectSteps,
   ConnectWaits,
+  DelegatedArchive,
   TunnelOpening,
 } from '../../src/pipeline/steps.ts';
 
@@ -53,6 +54,7 @@ export const HOST: ProbedHost = {
   architecture: 'x64',
   libc: 'glibc',
   release: 'debian',
+  prettyName: 'Debian GNU/Linux 12 (bookworm)',
   home: '/home/dev',
   temporaryFolder: '/tmp',
   loginShell: '/bin/sh',
@@ -333,11 +335,13 @@ export function steps(
               `released after ${String(recording.calls.at(-1))}`,
             );
           },
+          takenOver: false,
         },
       });
     },
     openConnection: () =>
       Promise.resolve(note('openConnection', {kind: 'done', value: lease})),
+    openOwnConnection: () => Promise.resolve(undefined),
     probe: () => Promise.resolve(note('probe', {kind: 'probed', host: HOST})),
     planForwarding: () => Promise.resolve(NO_FORWARDING),
     linkAgent: (lease, plan) => {
@@ -374,6 +378,7 @@ export function steps(
       note(`stopCli ${String(processId)}`, undefined);
       return Promise.resolve();
     },
+    delegatedArchive: () => undefined,
     connectControl: () => {
       const program = fakeCli(requiringToken(CONTROL_TOKEN));
       recording.program = program;
@@ -535,6 +540,7 @@ export const DIRECT_PLAN = {
 /** What the fixture's `openBridge` was given, and the events it can raise. */
 export interface Bridged {
   serveParams?: CliServeParams;
+  archive?: DelegatedArchive | undefined;
   onServeLog?: (line: ServerLogLine) => void;
   /** How often the end of the control connection reached the bridge. */
   controlEndings: number;
@@ -572,15 +578,22 @@ export function cliSteps(
       recording.calls.push('connectControl');
       return Promise.resolve(program.stream);
     },
-    openBridge: async (control, serveParams, events) => {
+    openBridge: async (
+      control,
+      serveParams,
+      events,
+      cliDataFolder,
+      archive,
+    ) => {
       bridged.serveParams = serveParams;
+      bridged.archive = archive;
       bridged.onServeLog = line => {
         events.onServeLog(line);
       };
       events.onControlEnded(() => {
         bridged.controlEndings += 1;
       });
-      return base.openBridge(control, serveParams, events);
+      return base.openBridge(control, serveParams, events, cliDataFolder);
     },
     ...changes(recording),
   });

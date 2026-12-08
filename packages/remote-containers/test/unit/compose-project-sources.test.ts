@@ -1,8 +1,16 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   envProjectNameOf,
   projectSourcesOf,
 } from '../../src/compose/project-sources.ts';
+
+/** The workspace folder of the rows, and a path below it, as the client's path module writes them. */
+const WORKSPACE = path.resolve('/w');
+
+function below(...segments: string[]): string {
+  return path.join(WORKSPACE, ...segments);
+}
 
 /** The files the client holds, by path. */
 function portsOf(
@@ -36,14 +44,14 @@ describe('where the Compose project name is read from (F-0413 BR-3)', () => {
       await projectSourcesOf(
         portsOf(
           {
-            '/w/.env': 'COMPOSE_PROJECT_NAME=a\n',
-            '/w/sub/.env': 'COMPOSE_PROJECT_NAME=b\n',
+            [below('.env')]: 'COMPOSE_PROJECT_NAME=a\n',
+            [below('sub', '.env')]: 'COMPOSE_PROJECT_NAME=b\n',
           },
           {COMPOSE_PROJECT_NAME: 'proc'},
         ),
         {
-          workspaceFolder: '/w',
-          files: ['/w/sub/compose.yml', '/w/other.yml'],
+          workspaceFolder: WORKSPACE,
+          files: [below('sub', 'compose.yml'), below('other.yml')],
           declaredName: 'declared',
           dashAndUnderscore: false,
         },
@@ -64,8 +72,8 @@ describe('where the Compose project name is read from (F-0413 BR-3)', () => {
   it('F-0413 AC-8: a compose file directly in the workspace folder’s .devcontainer is told, and a missing .env is none', async () => {
     deepStrictEqual(
       await projectSourcesOf(portsOf({}), {
-        workspaceFolder: '/w',
-        files: ['/w/.devcontainer/compose.yml'],
+        workspaceFolder: WORKSPACE,
+        files: [below('.devcontainer', 'compose.yml')],
         declaredName: undefined,
         dashAndUnderscore: true,
       }),
@@ -85,13 +93,13 @@ describe('where the Compose project name is read from (F-0413 BR-3)', () => {
   it('F-0413 AC-66: with no compose file, or one in the workspace folder, there is no .env of another folder', async () => {
     deepStrictEqual(
       await Promise.all(
-        [[], ['/w/compose.yml']].map(
+        [[], [below('compose.yml')]].map(
           async files =>
             (
               await projectSourcesOf(
-                portsOf({'/w/.env': 'COMPOSE_PROJECT_NAME=a\n'}),
+                portsOf({[below('.env')]: 'COMPOSE_PROJECT_NAME=a\n'}),
                 {
-                  workspaceFolder: '/w',
+                  workspaceFolder: WORKSPACE,
                   files,
                   declaredName: undefined,
                   dashAndUnderscore: true,

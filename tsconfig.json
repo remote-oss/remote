@@ -194,6 +194,9 @@
       "path": "tests/acceptance/ssh-agents"
     },
     {
+      "path": "tests/acceptance/connect-pickers"
+    },
+    {
       "path": "tests/acceptance/ssh-askpass"
     },
     {
@@ -215,6 +218,9 @@
       "path": "tests/acceptance/ssh-containers"
     },
     {
+      "path": "tests/acceptance/ssh-containers-engine"
+    },
+    {
       "path": "tests/acceptance/terminal-pick"
     },
     {
@@ -227,7 +233,19 @@
       "path": "tests/acceptance/wsl"
     },
     {
+      "path": "tests/acceptance/wsl-absent"
+    },
+    {
+      "path": "tests/acceptance/wsl-nodistro"
+    },
+    {
       "path": "tests/acceptance/windows-host"
+    },
+    {
+      "path": "tests/acceptance/ssh-windows-client"
+    },
+    {
+      "path": "tests/acceptance/mac-host"
     },
     {
       "path": "tests/acceptance/containers-wsl"
@@ -296,6 +314,9 @@
       "path": "tests/acceptance/cli-path"
     },
     {
+      "path": "tests/acceptance/cli-licence"
+    },
+    {
       "path": "tests/acceptance/containers"
     },
     {
@@ -318,6 +339,18 @@
     },
     {
       "path": "tests/acceptance/containers-env-ctx"
+    },
+    {
+      "path": "tests/acceptance/containers-display"
+    },
+    {
+      "path": "tests/acceptance/containers-env-socket"
+    },
+    {
+      "path": "tests/acceptance/containers-ports-ctx"
+    },
+    {
+      "path": "tests/acceptance/containers-git"
     },
     {
       "path": "tests/acceptance/containers-ssh-engine"

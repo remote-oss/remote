@@ -12,6 +12,7 @@ import {
   LONGEST_PENDING_LINE,
   TREE_KILL_SCRIPT,
 } from '../../src/index.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const runFile = promisify(execFile);
 
@@ -42,12 +43,43 @@ function endedWithin(child: ChildProcess): Promise<boolean> {
   });
 }
 
-/** Whether the process `processId`, not a child of this one, has gone, polling for up to 2 s. */
+/**
+ * Whether the process `processId`, not a child of this one, has ended, polling for up to 2 s. A process that was killed
+ * and has not been reaped yet, which whatever inherited it reaps at its own pace, still answers `kill -0` and counts as
+ * ended; one that is running does not.
+ */
 async function goneWithin(processId: number): Promise<boolean> {
-  for (let tries = 0; tries < 40 && alive(processId); tries += 1) {
+  for (let tries = 0; tries < 40 && (await running(processId)); tries += 1) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  return !alive(processId);
+  return !(await running(processId));
+}
+
+/** Whether the process `processId` is running: it exists and is not a zombie, which `ps` shows as `Z`. */
+async function running(processId: number): Promise<boolean> {
+  if (!alive(processId)) {
+    return false;
+  }
+  try {
+    const {stdout} = await runFile('ps', [
+      '-o',
+      'stat=',
+      '-p',
+      String(processId),
+    ]);
+    return !stdout.trim().startsWith('Z');
+  } catch (error) {
+    if (isNoSuchProcess(error)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Whether `error` is `ps` exiting 1 with no output, which is how it says the process has gone since `kill -0` answered. */
+function isNoSuchProcess(error: unknown): boolean {
+  const failure = error as {code?: unknown; stdout?: unknown};
+  return failure.code === 1 && failure.stdout === '';
 }
 
 /** Whether the process `processId` is running. */
@@ -74,15 +106,18 @@ async function treeKill(processId: number): Promise<void> {
   await runFile('sh', ['-c', TREE_KILL_SCRIPT, 'tree-kill', String(processId)]);
 }
 
-describe('the front that joins a script’s standard error to its standard output', () => {
-  it('#3776: joins the script’s standard error to its standard output in order, and keeps the shell’s own standard error open on descriptor 3', async () => {
-    const {stdout, stderr} = await runFile('/bin/sh', [
-      '-c',
-      `${JOINED_ERRORS}echo one; echo two >&2; echo three >&3`,
-    ]);
-    deepStrictEqual([stdout, stderr], ['one\ntwo\n', 'three\n']);
-  });
-});
+describeHostScriptRuns(
+  'the front that joins a script’s standard error to its standard output',
+  () => {
+    it('#3776: joins the script’s standard error to its standard output in order, and keeps the shell’s own standard error open on descriptor 3', async () => {
+      const {stdout, stderr} = await runFile('/bin/sh', [
+        '-c',
+        `${JOINED_ERRORS}echo one; echo two >&2; echo three >&3`,
+      ]);
+      deepStrictEqual([stdout, stderr], ['one\ntwo\n', 'three\n']);
+    });
+  },
+);
 
 describe('the lines of a channel', () => {
   it('tells each line without its end, a CR LF end read as one, across pieces, and the last line with no end', () => {
@@ -126,7 +161,7 @@ describe('the lines of a channel', () => {
   });
 });
 
-describe('the tree-kill script', function () {
+describeHostScriptRuns('the tree-kill script', function () {
   this.timeout(15000);
 
   it('ends a shell and the child it backgrounded, and leaves a process that left the tree', async () => {
@@ -182,6 +217,76 @@ describe('the tree-kill script', function () {
     );
   });
 
+  it('#3320: stops the tree, parents first, before it signals any member, then continues each process before its parent and the process last', async () => {
+    const shell = spawn('sh', [
+      '-c',
+      'sh -c \'sleep 40 & printf "%s\\n" "$!"; wait\' & wait',
+    ]);
+    const grandchildId = await reportedIdOf(shell);
+    const {stdout: parent} = await runFile('ps', [
+      '-o',
+      'ppid=',
+      '-p',
+      String(grandchildId),
+    ]);
+    const childId = parent.trim();
+    const shellId = String(shell.pid ?? 0);
+    // A function named kill stands in for the builtin, so the script's signals are printed in the order it sends them.
+    const recorder =
+      'kill() { [ "$1" = -0 ] || printf \'%s\\n\' "$*"; command kill "$@"; }\n';
+    const {stdout: sent} = await runFile('sh', [
+      '-c',
+      recorder + TREE_KILL_SCRIPT,
+      'tree-kill',
+      shellId,
+    ]);
+    await endedWithin(shell);
+    deepStrictEqual(sent.trim().split('\n'), [
+      `-s STOP ${shellId}`,
+      `-s STOP ${childId} ${String(grandchildId)}`,
+      `-s TERM ${String(grandchildId)} ${childId} ${shellId}`,
+      `-s CONT ${String(grandchildId)} ${childId} ${shellId}`,
+    ]);
+  });
+
+  it('#3320: continues what it stopped and ends when it is itself sent TERM before it signals the tree', async () => {
+    const shell = spawn('sh', [
+      '-c',
+      'sh -c \'sleep 40 & printf "%s\\n" "$!"; wait\' & wait',
+    ]);
+    const grandchildId = String(await reportedIdOf(shell));
+    const {stdout: parent} = await runFile('ps', [
+      '-o',
+      'ppid=',
+      '-p',
+      grandchildId,
+    ]);
+    const members = [String(shell.pid ?? 0), parent.trim(), grandchildId];
+    // The stand-in for the builtin sends the script a TERM of its own once the descendants are stopped.
+    const interrupter =
+      'kill() { command kill "$@"; [ "$1 $2" = "-s STOP" ] && [ "$3" != "$root" ] && command kill -s TERM $$; }\n';
+    await runFile('sh', [
+      '-c',
+      interrupter + TREE_KILL_SCRIPT,
+      'tree-kill',
+      members[0] ?? '',
+    ]).catch(() => undefined);
+    const states = await runFile('ps', [
+      '-o',
+      'stat=',
+      '-p',
+      members.join(','),
+    ]);
+    await treeKill(Number(members[0]));
+    deepStrictEqual(
+      states.stdout
+        .trim()
+        .split('\n')
+        .map(state => state.trim().startsWith('T')),
+      [false, false, false],
+    );
+  });
+
   it('kills a process that ignores TERM once the wait for it has passed', async () => {
     const stubborn = spawn('sh', [
       '-c',
@@ -205,7 +310,7 @@ describe('the tree-kill script', function () {
     ]);
     const stubbornId = await reportedIdOf(shell);
     await treeKill(shell.pid ?? 0);
-    deepStrictEqual(alive(stubbornId), false);
+    deepStrictEqual(await goneWithin(stubbornId), true);
   });
 
   it('ends a process with no children, and does nothing for one that is gone', async () => {

@@ -58,6 +58,10 @@
       "setter": "extension"
     },
     {
+      "id": "remote-containers:noDevVolumes",
+      "setter": "extension"
+    },
+    {
       "id": "remote-containers:showDetails",
       "setter": "extension"
     }
@@ -92,8 +96,23 @@
   ],
   "settingPairs": [
     {
+      "current": "dev.containers.copyGitConfig",
+      "legacy": "remote.containers.copyGitConfig",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.gitCredentialHelperConfigLocation",
+      "legacy": "remote.containers.gitCredentialHelperConfigLocation",
+      "winner": "current"
+    },
+    {
       "current": "dev.containers.cacheVolume",
       "legacy": "remote.containers.cacheVolume",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.repositoryConfigurationPaths",
+      "legacy": "remote.containers.repositoryConfigurationPaths",
       "winner": "current"
     },
     {
@@ -104,6 +123,21 @@
     {
       "current": "dev.containers.workspaceMountConsistency",
       "legacy": "remote.containers.workspaceMountConsistency",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.dockerPath",
+      "legacy": "remote.containers.dockerPath",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.dockerComposePath",
+      "legacy": "remote.containers.dockerComposePath",
+      "winner": "current"
+    },
+    {
+      "current": "dev.containers.repositoryConfigurationPaths",
+      "legacy": "remote.containers.repositoryConfigurationPaths",
       "winner": "current"
     }
   ],

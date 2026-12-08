@@ -2,6 +2,7 @@ import type {TunnelOptions} from '../../src/forwarding/default-forwards.ts';
 import type {ReadSignal} from '../../src/forwarding/default-forwards-timing.ts';
 import {deepStrictEqual, rejects, throws} from 'node:assert';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
+import {controlOf, type Host} from './agent-host-control.fixture.ts';
 import {MemoryLockPort} from 'lib-server/testing/memory-lock-port';
 import {parseDefaultForwards} from 'lib-forwarding';
 import {FakeDialer, FakeLocalPort} from 'lib-forwarding/testing/fake-network';
@@ -9,6 +10,7 @@ import type {HostChannel} from 'lib-host';
 import {RecordingChannel} from 'lib-host/testing/recording-channel';
 import {
   type LocalDownloadMode,
+  type LockWait,
   openCliControl,
   type ProbedHost,
 } from 'lib-server';
@@ -37,13 +39,14 @@ import {
 import {serverDownloadProgress} from '../../src/cli/server-download-progress.ts';
 import {
   connectionKeyOf,
+  ownConnectionKeyOf,
   type LoginLease,
 } from '../../src/pipeline/connection-step.ts';
 import {HeldClientLocks} from '../../src/pipeline/client-lock-step.ts';
-import {clientLockPath, lockIdFor} from 'lib-server';
+import {clientLockPath, lockIdFor, type RelayOutcome} from 'lib-server';
 import type {RawServerSettings} from '../../src/pipeline/host-settings.ts';
 import {CONNECT_WAIT_TIMEOUT} from '../../src/pipeline/failure.ts';
-import type {ConnectSteps} from '../../src/pipeline/steps.ts';
+import type {ConnectSteps, DelegatedArchive} from '../../src/pipeline/steps.ts';
 import type {ServerStepDependencies} from '../../src/pipeline/server-steps.ts';
 import type {ConnectInput, StepFailure} from '../../src/pipeline/steps.ts';
 import type {PhaseEvent} from '../../src/pipeline/connect.ts';
@@ -57,6 +60,7 @@ import {
   type Answer,
   OPENSSH,
   OPTIONS_TEXT,
+  plainClientSearch,
   type Seen,
   SSH_PROGRAM,
   spawnerOf,
@@ -76,7 +80,9 @@ import {
   leaseOn,
   lines,
   modalAnswering,
+  wiringServerPorts,
 } from './server-steps.fixture.ts';
+import {LINK_COMMAND} from '../../src/pipeline/forwarding-step.ts';
 
 /** The server settings with nothing set, and `changes` applied. */
 function serverSettings(
@@ -268,7 +274,7 @@ function portsOf(
       settingValue: () => '',
       ptySetting: () => false,
       mode: () => changes.mode ?? 'shared',
-      environment: {searchPath: '/usr/bin', programFilesFolder: ''},
+      ...plainClientSearch(),
       platform: 'linux',
       homeFolder: '/home/a',
       spawner: spawnerOf(
@@ -323,7 +329,7 @@ function portsOf(
       }),
       revealLoginTerminals: () => false,
     },
-    server: dependencies(
+    server: wiringServerPorts(
       changes.cliTemplate === undefined
         ? (changes.serverPorts ?? {})
         : {
@@ -703,6 +709,45 @@ describe("the composition of a connect's steps", () => {
   });
 });
 
+describe('the own connection of a window that took the client lock over (card #4457, F-2408 AC-35)', () => {
+  it('F-2408 AC-35 (ruling-2824-takeover-own-connection): in shared mode it acquires under a key of its own, apart from the alias, and the same window and alias always give that key', async () => {
+    const {ports, seen} = portsOf();
+    const steps = stepsOf(ports);
+    const input = inputFor('dev');
+    const signal = new AbortController().signal;
+    await steps.openConnection(input, TERMS, signal);
+    await steps.openOwnConnection(input, TERMS, signal);
+    await stepsOf(portsOf().ports).openOwnConnection(input, TERMS, signal);
+    const keys = seen.acquires.map(each => each.request.hostString);
+    deepStrictEqual(
+      {
+        own: keys[1] === ownConnectionKeyOf(input),
+        apart: keys[1] !== keys[0],
+        stable: ownConnectionKeyOf(input) === ownConnectionKeyOf(input),
+      },
+      {own: true, apart: true, stable: true},
+    );
+  });
+
+  it('F-2408 AC-35: two windows of one alias have two keys', () => {
+    deepStrictEqual(
+      ownConnectionKeyOf({...inputFor('dev'), windowId: 'one'}) !==
+        ownConnectionKeyOf({...inputFor('dev'), windowId: 'two'}),
+      true,
+    );
+  });
+
+  it('F-2408 AC-35: in terminal mode there is no connection of its own to open', async () => {
+    const {ports, seen} = portsOf({mode: 'terminal'});
+    const opened = await stepsOf(ports).openOwnConnection(
+      inputFor('dev'),
+      TERMS,
+      new AbortController().signal,
+    );
+    deepStrictEqual([opened, seen.acquires.length], [undefined, 0]);
+  });
+});
+
 describe("the composition's forwarding to this connect's server steps", () => {
   /** The fixture's host with its server installed, so the plan reuses it. */
   const host = {...HOST, installed: true};
@@ -724,6 +769,17 @@ describe("the composition's forwarding to this connect's server steps", () => {
     deepStrictEqual(
       (await steps.gate(inputFor('dev'), new AbortController().signal)).kind,
       'cleared',
+    );
+  });
+
+  it("F-2403 AC-25: the archive the CLI may delegate is this connect's server steps' archive", () => {
+    const {ports} = portsOf();
+    const steps = stepsOf(ports);
+    steps.plan(inputFor('dev'), host);
+    deepStrictEqual(
+      steps.delegatedArchive(inputFor('dev'), new AbortController().signal)
+        ?.address,
+      'https://example.invalid/server-linux-x64-abc123.tar.gz',
     );
   });
 });
@@ -1090,6 +1146,59 @@ describe("a connect's socket mode (card connect-41)", () => {
   });
 });
 
+describe('the host lock wait of a connect (F-2408 5.1 step 3)', () => {
+  /** The listeners the connects' server steps gave their lock loops, and the stages each connect reported. */
+  function connectsWithLoops(count: number): {
+    waits: Array<(wait: LockWait) => void>;
+    stages: PhaseEvent[][];
+  } {
+    const waits: Array<(wait: LockWait) => void> = [];
+    const stages: PhaseEvent[][] = [];
+    const {ports} = portsOf();
+    for (let connect = 0; connect < count; connect += 1) {
+      const events: PhaseEvent[] = [];
+      stages.push(events);
+      const steps = stepsWith(
+        {
+          ...ports,
+          server: wiringServerPorts({}, onWait => {
+            waits.push(onWait);
+            return dependencies().lockLoop;
+          }),
+        },
+        event => events.push(event),
+      );
+      steps.plan(inputFor('dev'), {...HOST, installed: true});
+    }
+    return {waits, stages};
+  }
+
+  it('a busy attempt reports the stage with its number, and a take reports nothing', () => {
+    const {waits, stages} = connectsWithLoops(1);
+    waits[0]?.({kind: 'busy', attempt: 1, attempts: 30});
+    waits[0]?.({kind: 'busy', attempt: 2, attempts: 30});
+    waits[0]?.({kind: 'taken', attempts: 3});
+    deepStrictEqual(stages[0], [
+      {kind: 'waitingForHostLock', retry: 1},
+      {kind: 'waitingForHostLock', retry: 2},
+    ]);
+  });
+
+  it('each connect has a loop of its own, so a second connect starts again at retry 1', () => {
+    const {waits, stages} = connectsWithLoops(2);
+    waits[0]?.({kind: 'busy', attempt: 5, attempts: 30});
+    waits[1]?.({kind: 'busy', attempt: 1, attempts: 30});
+    deepStrictEqual(
+      stages.map(events =>
+        events.map(event =>
+          event.kind === 'waitingForHostLock' ? event.retry : undefined,
+        ),
+      ),
+      [[5], [1]],
+    );
+  });
+});
+
 describe('the connection step by mode (card connect-17)', () => {
   /** Opens the connection of a connect in `mode`, and what the shared and the terminal steps were asked for. */
   async function connectIn(
@@ -1191,7 +1300,7 @@ describe('the stage that precedes a prompt (card connect-78)', () => {
     const steps = stepsWith(
       {
         ...ports,
-        server: dependencies({
+        server: wiringServerPorts({
           profile: {...PROFILE, serverLicense: ['terms']},
           modal: modalAnswering('accept', order),
         }),
@@ -1549,7 +1658,7 @@ describe("the composition's channel and window environment", () => {
         command: [
           '/bin/sh',
           '-c',
-          'ln -sfn -- "$1" "$2" 2>/dev/null; exit 0',
+          LINK_COMMAND,
           'sh',
           '/tmp/ssh-x/agent.1',
           '/tmp/vscode-ssh-auth-sock-7',
@@ -1884,6 +1993,7 @@ describe("the composition's CLI path", () => {
   async function bridged(
     changes: Parameters<typeof portsOf>[0] = {},
     script: CliScript = downloading,
+    archive?: DelegatedArchive,
   ) {
     const {ports, seen} = portsOf(changes);
     const steps = stepsOf(ports);
@@ -1893,6 +2003,8 @@ describe("the composition's CLI path", () => {
       openCliControl(peer.stream),
       SERVE_PARAMS,
       {onServeLog: () => undefined, onControlEnded: () => undefined},
+      '/home/dev/.server/cli',
+      archive,
     );
     return {seen, peer, bridge};
   }
@@ -1966,6 +2078,268 @@ describe("the composition's CLI path", () => {
     await settled();
     await settled();
     deepStrictEqual(seen.progress, ['show S045', 'close']);
+  });
+
+  /** A CLI with no server folder and no log, whose first `serve` answers with no line. */
+  function silent(request: Request): readonly unknown[] {
+    if (request.method === 'fs_stat') {
+      return [{id: request.id, result: {exists: false}}];
+    }
+    return downloading({...request, params: {socket_id: 0}}).slice(1);
+  }
+
+  it('F-2403 AC-3, AC-25: a first serve on a host with no server folder shows S045 at its start whatever the lines, and its reply closes it', async () => {
+    const {seen, bridge} = await bridged({}, silent);
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    await bridge.firstServe();
+    deepStrictEqual(seen.progress, ['show S045', 'close']);
+  });
+
+  it('F-2403 AC-3: the supervisor’s log is looked at once more when the first serve answers, before the notification closes', async () => {
+    const {bridge, peer} = await bridged({}, silent);
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    await bridge.firstServe();
+    deepStrictEqual(
+      peer.requests
+        .filter(request => request.method === 'fs_stat')
+        .map(request => (request.params as {path: string}).path),
+      [
+        '/home/dev/.server/cli/servers/Insiders-c1',
+        '/home/dev/.server/cli/agent-host-insider.log',
+        '/home/dev/.server/cli/agent-host-insider.log',
+      ],
+    );
+  });
+
+  /** A CLI whose server folder is `present` or absent and whose first `serve` never answers. */
+  function holding(present: boolean): CliScript {
+    return request =>
+      request.method === 'fs_stat'
+        ? [{id: request.id, result: {exists: present}}]
+        : [];
+  }
+
+  /** Starts the first `serve` of a bridge over `script` and lets the watch begin. */
+  async function firstServing(script: CliScript, archive?: DelegatedArchive) {
+    const made = await bridged({}, script, archive);
+    if (made.bridge === undefined || !('firstServe' in made.bridge)) {
+      throw new Error('no bridge');
+    }
+    const outcome = made.bridge.firstServe();
+    let ended = false;
+    void outcome.then(() => {
+      ended = true;
+    });
+    await settled();
+    await settled();
+    return {...made, outcome, ended: () => ended};
+  }
+
+  it('card #4082: a first serve on a host with no server folder is given up as a stalled download after two minutes without a line', async () => {
+    const {seen, outcome, ended} = await firstServing(holding(false));
+    seen.clock.advance(119_999);
+    await settled();
+    const before = ended();
+    seen.clock.advance(1);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  it('card #4082: a first serve on a host that has the server folder is never given up as a stalled download', async () => {
+    const {seen, ended} = await firstServing(holding(true));
+    seen.clock.advance(1_500_000);
+    await settled();
+    deepStrictEqual(ended(), false);
+  });
+
+  it('card #4082: a download line of the CLI every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
+    const {seen, peer, outcome, ended} = await firstServing(holding(false));
+    for (const percent of [1, 2, 3]) {
+      seen.clock.advance(100_000);
+      peer.send({
+        id: null,
+        method: 'serverlog',
+        params: {
+          line: `server download progress: ${String(percent)}/100 (${String(percent)}%)`,
+          level: 2,
+        },
+      });
+      await settled();
+    }
+    const before = ended();
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  const ARCHIVE_ADDRESS = 'https://update.example.invalid/server-linux-x64';
+
+  /** An archive whose relay starts a 200 answer and then waits, reporting the shares a row gives it. */
+  function heldRelay() {
+    const shares: Array<(percent: number) => void> = [];
+    const archive: DelegatedArchive = {
+      address: ARCHIVE_ADDRESS,
+      relay: (sink, onPercent) => {
+        shares.push(onPercent);
+        sink.start(200, []);
+        return new Promise(() => undefined);
+      },
+    };
+    return {
+      archive,
+      share: (percent: number) => {
+        for (const onPercent of shares) {
+          onPercent(percent);
+        }
+      },
+    };
+  }
+
+  /** The program's request for the archive, as the CLI makes it while the first serve waits. */
+  const ARCHIVE_REQUEST = {
+    id: null,
+    method: 'makehttpreq',
+    params: {url: ARCHIVE_ADDRESS, method: 'GET', req_id: 7},
+  };
+
+  it("F-2403 AC-25: the first serve's request for the plan's archive is relayed, and the relay's shares move S045", async () => {
+    const {archive, share} = heldRelay();
+    const {seen, peer} = await firstServing(holding(false), archive);
+    peer.send(ARCHIVE_REQUEST);
+    await settled();
+    share(30);
+    share(100);
+    deepStrictEqual(
+      [
+        seen.progress,
+        peer.requests
+          .filter(request => request.method === 'httpheaders')
+          .map(request => request.params),
+      ],
+      [
+        ['show S045', 'report 30', 'report 100'],
+        [{req_id: 7, status_code: 200, headers: []}],
+      ],
+    );
+  });
+
+  /** The relay lines a first serve logs when its relay reports `percents` and ends with `outcome`. */
+  async function relayLinesOf(
+    outcome: RelayOutcome,
+    percents: readonly number[],
+  ): Promise<string[]> {
+    const archive: DelegatedArchive = {
+      address: ARCHIVE_ADDRESS,
+      relay: (sink, onPercent) => {
+        sink.start(200, []);
+        for (const percent of percents) {
+          onPercent(percent);
+        }
+        return Promise.resolve(outcome);
+      },
+    };
+    const {seen, peer} = await firstServing(holding(false), archive);
+    peer.send(ARCHIVE_REQUEST);
+    await settled();
+    return messagesOf(seen).filter(message =>
+      message.includes('the server archive'),
+    );
+  }
+
+  it('F-2403 AC-25: the log tells when the CLI asks for the archive, and how the relay ended at which share', async () => {
+    deepStrictEqual(
+      [
+        await relayLinesOf({kind: 'relayed'}, [50, 100]),
+        await relayLinesOf(
+          {kind: 'refused', status: 404, detail: 'HTTP 404'},
+          [],
+        ),
+        await relayLinesOf({kind: 'cut', ending: 'stalled'}, [40]),
+      ],
+      [
+        [
+          'the CLI asks the window for the server archive',
+          'the server archive for the CLI: relayed at 100 %',
+        ],
+        [
+          'the CLI asks the window for the server archive',
+          'the server archive for the CLI: refused (HTTP 404) at 0 %',
+        ],
+        [
+          'the CLI asks the window for the server archive',
+          'the server archive for the CLI: cut (stalled) at 40 %',
+        ],
+      ],
+    );
+  });
+
+  it('F-2403 AC-25: a relayed share every 100 s keeps a first serve from stalling, and two minutes after the last one it does', async () => {
+    const {archive, share} = heldRelay();
+    const {seen, peer, outcome, ended} = await firstServing(
+      holding(false),
+      archive,
+    );
+    peer.send(ARCHIVE_REQUEST);
+    await settled();
+    for (const percent of [1, 2, 3]) {
+      seen.clock.advance(100_000);
+      share(percent);
+      await settled();
+    }
+    const before = ended();
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
+  });
+
+  it("card #4082: a percentage in the supervisor's log every 100 s keeps a first serve from stalling, and 120 s after the last one it does", async () => {
+    const {ports, seen} = portsOf();
+    const steps = stepsOf(ports);
+    await steps.locateClient(inputFor('dev'));
+    const peer = fakeCli(() => []);
+    const logFile = '/home/dev/.server/cli/agent-host-insider.log';
+    const host: Host = {files: new Map([[logFile, '']])};
+    const bridge = await steps.openBridge(
+      {...openCliControl(peer.stream), ...controlOf(host)},
+      SERVE_PARAMS,
+      {onServeLog: () => undefined, onControlEnded: () => undefined},
+      '/home/dev/.server/cli',
+    );
+    if (bridge === undefined || !('firstServe' in bridge)) {
+      throw new Error('no bridge');
+    }
+    const outcome = bridge.firstServe();
+    let ended = false;
+    void outcome.then(() => {
+      ended = true;
+    });
+    await settled();
+    await settled();
+    for (const percent of [1, 2, 3]) {
+      host.files.set(
+        logFile,
+        `${host.files.get(logFile) ?? ''}[2026-12-04 12:57:17] trace Downloading server: ${String(percent)}/100 (${String(percent)}%)\n`,
+      );
+      seen.clock.advance(100_000);
+      await settled();
+      await settled();
+    }
+    const before = ended;
+    seen.clock.advance(120_000);
+    deepStrictEqual(
+      [before, await outcome],
+      [false, {kind: 'downloadStalled'}],
+    );
   });
 
   it("themis on #431: a later serve is bounded by the connect's wait (30 s + 2 s)", async () => {

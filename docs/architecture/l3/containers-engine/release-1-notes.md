@@ -95,9 +95,10 @@ the rulings stays here.
 - **"Learn More" in the dialog that says the container doesn't meet the server's requirements opens our own
   requirements page, and "Open Documentation" opens our own documentation page.**
   - F-0503 AC-48 has "Learn More" open the reference's old-Linux FAQ and "Open Documentation" its resolve-failed page,
-    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. Ours opens
+    both `aka.ms` addresses; the pick and the disconnected status it leaves are the ones the row proves. F-0503 AC-15
+    has the same "Learn More" open that FAQ, and its row proves the same pick and status. Ours opens
     the requirements section of our README and our documentation instead (athena on #892, rulings 2 and 3; R-31, ADR-0008).
-    Rows: `c163-requirements-learn-more`.
+    Rows: `c163-requirements-learn-more` (AC-48), `s15-learn` (AC-15).
 
 - **Add Files..., Add Dev Container Configuration Files... and Open Container Configuration File name a virtual
   folder in a saved workspace as the problem.** In a saved workspace whose first folder is not on the local file
@@ -178,6 +179,17 @@ the rulings stays here.
     the gallery publishes for that version, and installed only when it matches; otherwise the extension comes from the
     gallery (athena on #3604, `ruling-3604-extension-cache`). Rows: `c105-shared`, `c105-planted`, `glibc-then-alpine`,
     and the cache's unit rows.
+
+- **A value in a container's own settings (the Remote tab) can only narrow what sends your Git configuration and
+  credentials into that container, and never widen it.** This holds for `dev.containers.copyGitConfig` and
+  `dev.containers.gitCredentialHelperConfigLocation`: `false` in either place stops the copy. The location is the
+  narrower of your value and the container's, ordered `none`, `system`, `global` (`global` writes the helper to the
+  system file and to your own `~/.gitconfig`, `system` only to the system file): the container's value can move it
+  toward `none`, and a `global` there never widens your `system`.
+  - F-1001 and F-1002 BR-6 have the container's value win over the user's in both directions. A container can write its
+    own settings file, so a value there that widens what the host sends into it would let the container take host
+    data (dike on #2044, athena on #4192; `ruling-2044-machine-narrows`, card containers-181). Rows:
+    `ruling-2044-machine-narrows`.
 
 ## Interim behaviour
 

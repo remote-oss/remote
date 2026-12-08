@@ -23,6 +23,7 @@ import {
   acceptanceRunId,
   aptFetchLinesOf,
   buildDevContainerImage,
+  cleanJob,
   cleanPodmanRun,
   cleanRun,
   CLUSTER_LABEL,
@@ -48,9 +49,11 @@ import {
   checkedResult,
   type CommandResult,
   type CommandRunner,
+  linuxDaemonAnswers,
   runCommand,
 } from './command-runner.ts';
 import {HOST_BASE_VARIANTS} from './host-variants.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 
 const RUN_ID = '77-2';
 
@@ -598,10 +601,10 @@ describe('the one-time-code secret of the start (card tooling-34)', () => {
       deepStrictEqual(
         [
           /^[A-Z2-7]{32}$/.test(secret),
-          statSync(first.totpFile).mode & 0o777,
+          KEEPS_MODES ? statSync(first.totpFile).mode & 0o777 : undefined,
           readFileSync(second.totpFile, 'utf8'),
         ],
-        [true, 0o600, secret],
+        [true, KEEPS_MODES ? 0o600 : undefined, secret],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -657,10 +660,12 @@ describe('the password of the start (card tooling-17)', () => {
     try {
       deepStrictEqual(
         [
-          statSync(host.passwordFile).mode & 0o777,
-          statSync(path.join(runFolder, 'host.env')).mode & 0o777,
+          KEEPS_MODES ? statSync(host.passwordFile).mode & 0o777 : undefined,
+          KEEPS_MODES
+            ? statSync(path.join(runFolder, 'host.env')).mode & 0o777
+            : undefined,
         ],
-        [0o600, 0o600],
+        [KEEPS_MODES ? 0o600 : undefined, KEEPS_MODES ? 0o600 : undefined],
       );
     } finally {
       rmSync(runFolder, {recursive: true, force: true});
@@ -721,7 +726,7 @@ describe('the run network (card tooling-47)', () => {
   it("the network age format is one the daemon formats, and its creation time reads back as now's", function () {
     // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
     this.timeout(60_000);
-    if (runCommand('docker', ['info', '--format', '{{.ID}}']).status !== 0) {
+    if (!linuxDaemonAnswers()) {
       this.skip();
     }
     const name = `remote-oss-acceptance-format-${String(process.pid)}`;
@@ -754,7 +759,7 @@ describe('the run network (card tooling-47)', () => {
   it("tooling-76: on the daemon the sweep removes a plain container that another run left, from the container's own inspect line", function () {
     // A real daemon's first calls can take seconds on a busy hosted runner, past mocha's 10 s.
     this.timeout(60_000);
-    if (runCommand('docker', ['info', '--format', '{{.ID}}']).status !== 0) {
+    if (!linuxDaemonAnswers()) {
       this.skip();
     }
     const folder = mkdtempSync(path.join(tmpdir(), 'acceptance-sweep-'));
@@ -1438,6 +1443,59 @@ describe('cleanRun (card tooling-10)', () => {
         'remote-oss-acceptance-host:77-2-debian-12',
         'vsc-gate-image-0123-uid',
         'remote-oss-acceptance-devcontainer:77-2',
+      ],
+    );
+  });
+});
+
+describe('cleanJob (#4465)', () => {
+  it("#4465: a hostless job's clean-up ends the run's editors and asks no engine, Docker or Podman", () => {
+    const scripted = scriptedCommands();
+    scripted.passes(); // pkill
+    scripted.passes(); // pkill, stale editors
+
+    cleanJob(scripted, RUN_ID, true);
+
+    deepStrictEqual(
+      scripted.calls.map(call => call.program),
+      ['pkill', 'pkill'],
+    );
+  });
+
+  it("#4465: another job's clean-up removes the run's Docker objects first, then asks for a working Podman and leaves one that does not run", () => {
+    const scripted = scriptedCommands();
+    scriptCleanRun(scripted);
+    scripted.fails(125, 'spawnSync podman ENOENT'); // podman ps, no working Podman
+
+    cleanJob(scripted, RUN_ID, false);
+
+    deepStrictEqual(
+      [scripted.calls[0]?.program, scripted.callsOf('podman')],
+      ['docker', [['ps', '--quiet']]],
+    );
+  });
+
+  it("#4465: another job's clean-up with a working Podman removes what the run left in it, and its vscode volume stays", () => {
+    const scripted = scriptedCommands();
+    scriptCleanRun(scripted);
+    scripted.passes(); // podman ps, a working Podman
+    scripted.passes(); // podman ps, the images of the run's containers
+    scripted.passes(); // podman ps, their ids
+    scripted.passes(); // podman image ls
+    scripted.passes('2026-01-01T00:00:00Z\n'); // podman volume inspect vscode
+    scripted.passes(); // podman ps, what is left
+
+    cleanJob(scripted, RUN_ID, false);
+
+    deepStrictEqual(
+      scripted.callsOf('podman').map(argv => argv.slice(0, 2).join(' ')),
+      [
+        'ps --quiet',
+        'ps --all',
+        'ps --all',
+        'image ls',
+        'volume inspect',
+        'ps --all',
       ],
     );
   });

@@ -2,12 +2,15 @@ import {deepStrictEqual} from 'node:assert';
 import type {Failed} from 'lib-authority';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
+import {containerSetupFailed} from '../../src/connect/failures.ts';
 import type {ContainerOutcome} from '../../src/lifecycle/container-lifecycle.ts';
 import {
   resolveVolume,
   type VolumeContainerRequest,
   type VolumeResolution,
 } from '../../src/volumes/volume-resolve.ts';
+import type {ExternalConfiguration} from '../../src/volumes/external-configuration.ts';
 import type {DevContainerVolume} from '../../src/volumes/volume-payload.ts';
 import {
   type EngineScript,
@@ -47,7 +50,7 @@ function shortOf(argv: readonly string[]): string {
       argv.includes('clone'),
       argv.includes('protocol.allow=never') ? 'clone pinned' : 'clone',
     ],
-    [argv.includes('mkdir'), 'mkdir'],
+    [script.includes('mkdir'), 'mkdir'],
     [argv.includes('cat'), 'cat'],
     [
       argv.includes('test'),
@@ -63,9 +66,16 @@ function plainPass(short: string): ReturnType<EngineScript> {
   return failing.includes(short) ? exited(1) : undefined;
 }
 
+/** The answers of a pass whose clone holds no configuration: every look for a file of it fails. */
+function noConfiguration(short: string): ReturnType<EngineScript> {
+  return short.startsWith('test') ? exited(1) : undefined;
+}
+
 /** What a scene did. */
 interface SceneRecord {
   calls: string[];
+  /** Every engine call whole, in order. */
+  argv: string[][];
   logLines: string[];
   record: string[];
   requests: VolumeContainerRequest[];
@@ -81,13 +91,28 @@ async function sceneOf(
     outcome?: ContainerOutcome;
     /** What the user does when the clone has no configuration. */
     added?: 'written' | 'left';
+    /** The `dev.containers.bootstrapImage` value; empty for our built image. */
+    image?: string;
+    /** How placing the CLI in a custom image's bootstrap ends. */
+    placed?: BootstrapCli;
+    /** Whether the credential relay starts. */
+    relay?: boolean;
+    /** Collects each engine call's arguments, as given. */
+    argvs?: string[][];
+    /** The external configuration the settings give for the clone's URL. */
+    derived?: ExternalConfiguration | undefined;
   } = {},
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const record: string[] = [];
   const requests: VolumeContainerRequest[] = [];
+  const argv: string[][] = [];
   const scripted = scriptedEngine(
-    shortOf,
+    call => {
+      argv.push([...call]);
+      options.argvs?.push([...call]);
+      return shortOf(call);
+    },
     short => options.script?.(short) ?? plainPass(short),
     short => {
       if (short === 'run --detach') {
@@ -99,9 +124,11 @@ async function sceneOf(
   const resolution = await resolveVolume(
     {
       ...scripted,
+      deepenStallMilliseconds: 60_000,
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      cloneBase: 'https://github.com',
       settings: () => ({
-        image: '',
+        image: options.image ?? '',
         pull: false,
         socketPath: '/var/run/docker.sock',
       }),
@@ -117,12 +144,56 @@ async function sceneOf(
         return Promise.resolve();
       },
       onCloning: () => record.push('cloning'),
+      stageGitConfig: bootstrap => {
+        scripted.calls.push(`stage in ${bootstrap}`);
+        return Promise.resolve();
+      },
+      startRelay: (bootstrap, node) => {
+        scripted.calls.push(`relay in ${bootstrap} on ${node}`);
+        return Promise.resolve(
+          options.relay === true
+            ? {
+                environment: {REMOTE_CONTAINERS_IPC: '/tmp/r/ipc.sock'},
+                helperArguments: [
+                  '-c',
+                  'credential.helper=!node /x git-credential',
+                ],
+                dispose: () => {
+                  scripted.calls.push('relay ended');
+                },
+              }
+            : undefined,
+        );
+      },
       addConfiguration: (bootstrap, folder) => {
         record.push(`add in ${bootstrap} ${folder}`);
         return Promise.resolve(options.added ?? 'written');
       },
+      bootstrapCli: (bootstrap, nodeFound) => {
+        record.push(`place in ${bootstrap}, node found ${String(nodeFound)}`);
+        return Promise.resolve(
+          options.placed ?? {
+            kind: 'placed',
+            placedCli: {
+              node: '/root/.server/node',
+              entry: '/root/cli/devcontainer.js',
+              preload: '/root/cli/cli-preload.js',
+              editorModules: '/root/.server/node_modules',
+            },
+          },
+        );
+      },
+      externalConfiguration: () => Promise.resolve(options.derived),
+      standInFolder: '/standin',
+      prepareOnHost: (request, configText) => {
+        record.push(`prepare on the host with ${configText}`);
+        requests.push(request);
+        return Promise.resolve(options.outcome ?? READY);
+      },
       prepare: (bootstrap, request, configText) => {
-        record.push(`prepare in ${bootstrap} with ${configText}`);
+        record.push(
+          `prepare in ${bootstrap.container} on ${bootstrap.placedCli.node} with ${configText}`,
+        );
         requests.push(request);
         return Promise.resolve(options.outcome ?? READY);
       },
@@ -132,6 +203,7 @@ async function sceneOf(
   );
   return {
     calls: scripted.calls,
+    argv,
     logLines: sink.lines.map(line => line.message),
     record,
     requests,
@@ -183,6 +255,8 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           'tool node',
           'tool ssh',
           'tool git-lfs',
+          'stage in boot1',
+          'relay in boot1 on node',
           'holds',
           'mkdir',
           'clone',
@@ -194,7 +268,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           'read payload1',
           'cloning',
           'cleared payload1',
-          'prepare in boot1 with {"image": "alpine"}',
+          'prepare in boot1 on node with {"image": "alpine"}',
         ],
         request: {
           volumeName,
@@ -228,6 +302,87 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           shallow: false,
         },
       },
+    );
+  });
+
+  it('F-0703 AC-7, BR-2: a pull request’s volume is named and labelled from the segment as typed, and holds a clone of the base repository', async () => {
+    const argvs: string[][] = [];
+    const typed = 'HTTPS://github.com/o/r/pull/1abc/files';
+    const scene = await sceneOf({
+      argvs,
+      target: {
+        ...TARGET,
+        repositoryPath: typed,
+        cloneInfo: {
+          urlToClone: 'https://github.com/o/r',
+          pullRequestId: '1abc',
+        },
+      },
+    });
+    const created = argvs.find(argv => argv[1] === 'create') ?? [];
+    const cloned = argvs.find(argv => argv.includes('clone')) ?? [];
+    deepStrictEqual(
+      [
+        created.filter(argument => argument.includes('=')),
+        /^r-pull-1abc-[0-9a-f]{64}$/.test(created.at(-1) ?? ''),
+        cloned.includes('https://github.com/o/r'),
+        scene.calls.includes('clone pinned'),
+        scene.record[0],
+      ],
+      [
+        [
+          `vsch.local.repository=${typed}`,
+          'vsch.local.repository.unique=true',
+          'vsch.local.repository.pullRequestId=1abc',
+        ],
+        true,
+        true,
+        true,
+        'cloning',
+      ],
+    );
+  });
+
+  it('F-0703 AC-25: the same pull request typed two ways is two volumes, each with its own digest', async () => {
+    const names = await Promise.all(
+      ['https://github.com/o/r/pull/161', 'github.com/o/r/pull/161'].map(
+        async repositoryPath => {
+          const argvs: string[][] = [];
+          await sceneOf({
+            argvs,
+            target: {
+              ...TARGET,
+              repositoryPath,
+              cloneInfo: {
+                urlToClone: 'https://github.com/o/r',
+                pullRequestId: '161',
+              },
+            },
+          });
+          return (argvs.find(argv => argv[1] === 'create') ?? []).at(-1) ?? '';
+        },
+      ),
+    );
+    deepStrictEqual(
+      [
+        names.every(name => /^r-pull-161-[0-9a-f]{64}$/.test(name)),
+        new Set(names).size,
+      ],
+      [true, 2],
+    );
+  });
+
+  it('F-0703: a pull request payload whose base address is refused as a link is refused before any step', async () => {
+    const scene = await sceneOf({
+      target: {
+        ...TARGET,
+        repositoryPath: 'github.com/o/r/pull/1',
+        cloneInfo: {urlToClone: 'file:///etc', pullRequestId: '1'},
+      },
+    });
+    deepStrictEqual(
+      [scene.calls, reasonOf(scene.resolution)],
+      [[], {id: 'S034'}],
     );
   });
 
@@ -291,6 +446,90 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('card #4183 (F-0704 5.0 steps 4 and 5, 6.1, BR-12): a custom image gets the CLI placed after the tool check and before the clone, told whether it has a node; our image gets none and runs on its own', async () => {
+    const [withNode, withoutNode, builtIn] = await Promise.all([
+      sceneOf({image: 'example/custom:1'}),
+      sceneOf({
+        image: 'example/custom:1',
+        script: short => (short === 'tool node' ? exited(1) : undefined),
+      }),
+      sceneOf(),
+    ]);
+    function order(scene: SceneRecord): string[] {
+      return scene.calls.filter(call =>
+        ['tool git-lfs', 'clone', 'build --tag', 'pull --'].includes(call),
+      );
+    }
+    deepStrictEqual(
+      {
+        withNode: [order(withNode), withNode.record.slice(1, 3)],
+        withoutNode: withoutNode.record.slice(1, 3),
+        builtIn: [order(builtIn), builtIn.record.slice(1, 3)],
+        prepared: withNode.record.at(-1),
+      },
+      {
+        withNode: [
+          ['tool git-lfs', 'clone'],
+          ['cloning', 'place in boot1, node found true'],
+        ],
+        withoutNode: ['cloning', 'place in boot1, node found false'],
+        builtIn: [
+          ['build --tag', 'tool git-lfs', 'clone'],
+          ['cloning', 'cleared payload1'],
+        ],
+        prepared:
+          'prepare in boot1 on /root/.server/node with {"image": "alpine"}',
+      },
+    );
+  });
+
+  it('card #4183 (F-0704 7.E3, BR-9a): a CLI that can’t be placed ends the resolve with its failure before the clone, and removes the bootstrap', async () => {
+    const scene = await sceneOf({
+      image: 'example/custom:1',
+      placed: {kind: 'failed', failure: containerSetupFailed()},
+    });
+    deepStrictEqual(
+      {
+        reason: reasonOf(scene.resolution),
+        tail: scene.calls.slice(-1),
+        cloned: scene.calls.includes('clone'),
+        prepared: scene.requests.length,
+      },
+      {
+        reason: {id: 'S034'},
+        tail: ['rm --force'],
+        cloned: false,
+        prepared: 0,
+      },
+    );
+  });
+
+  it('F-1002 6.4 step 5, card #4183: the credential relay runs on the node the CLI was placed with, our image’s own on it, and a CLI that can’t be placed starts no relay', async () => {
+    const [custom, builtIn, unplaced] = await Promise.all([
+      sceneOf({image: 'example/custom:1'}),
+      sceneOf(),
+      sceneOf({
+        image: 'example/custom:1',
+        placed: {kind: 'failed', failure: containerSetupFailed()},
+      }),
+    ]);
+    function relays(scene: SceneRecord): string[] {
+      return scene.calls.filter(call => call.startsWith('relay in '));
+    }
+    deepStrictEqual(
+      {
+        custom: relays(custom),
+        builtIn: relays(builtIn),
+        unplaced: relays(unplaced),
+      },
+      {
+        custom: ['relay in boot1 on /root/.server/node'],
+        builtIn: ['relay in boot1 on node'],
+        unplaced: [],
+      },
+    );
+  });
+
   it('F-0701 7.E2, 7.E3: a failed clone or checkout removes the bootstrap and keeps the record for a retry', async () => {
     const commit = {
       ...TARGET,
@@ -330,6 +569,86 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
           ],
         },
       ],
+    );
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): the relay starts in the bootstrap after the tool checks and before the clone, the clone’s git calls carry it, and it ends when the clone does, before up', async () => {
+    const scene = await sceneOf({relay: true});
+    const relayed = scene.argv.filter(call =>
+      call.includes('REMOTE_CONTAINERS_IPC=/tmp/r/ipc.sock'),
+    );
+    const names = scene.calls;
+    deepStrictEqual(
+      [
+        names.indexOf('relay in boot1 on node') > names.indexOf('tool git'),
+        names.indexOf('relay in boot1 on node') < names.indexOf('holds'),
+        names.filter(name => name === 'relay ended').length,
+        names.indexOf('relay ended') > names.indexOf('deepen'),
+        names.indexOf('relay ended') < names.indexOf('cat'),
+        relayed.map(call => call.includes('clone') || call.includes('--tags')),
+      ],
+      [true, true, 1, true, true, [true, true]],
+    );
+  });
+
+  it('F-1001, F-0704 5.0 step 6 (card #2088 part F): the host’s Git configuration is staged into the bootstrap once, after the tool checks and the placed CLI and before the clone, and a folder that holds files is staged too', async () => {
+    const [cloning, holding] = await Promise.all([
+      sceneOf({image: 'example/custom:1'}),
+      sceneOf({
+        script: short => (short === 'holds' ? exited(0) : undefined),
+      }),
+    ]);
+    function order(scene: SceneRecord): string[] {
+      return scene.calls.filter(call =>
+        ['tool git-lfs', 'stage in boot1', 'holds', 'clone'].includes(call),
+      );
+    }
+    deepStrictEqual(
+      {
+        cloning: [order(cloning), cloning.record.slice(1, 3)],
+        holding: order(holding),
+      },
+      {
+        cloning: [
+          ['tool git-lfs', 'stage in boot1', 'holds', 'clone'],
+          ['cloning', 'place in boot1, node found true'],
+        ],
+        holding: ['tool git-lfs', 'stage in boot1', 'holds'],
+      },
+    );
+  });
+
+  it('F-1001 (card #2088 part F): nothing is staged when a tool is missing or the CLI cannot be placed, because the clone never starts', async () => {
+    const [missing, unplaced] = await Promise.all([
+      sceneOf({
+        script: short => (short === 'tool git' ? exited(1) : undefined),
+      }),
+      sceneOf({
+        image: 'example/custom:1',
+        placed: {kind: 'failed', failure: containerSetupFailed()},
+      }),
+    ]);
+    deepStrictEqual(
+      [missing, unplaced].map(scene =>
+        scene.calls.filter(call => call.startsWith('stage in ')),
+      ),
+      [[], []],
+    );
+  });
+
+  it('F-1002 6.4 step 5 (card containers-181): with no relay the clone is the plain one, and a failed clone ends the relay before the bootstrap is removed', async () => {
+    const plain = await sceneOf();
+    const failed = await sceneOf({
+      relay: true,
+      script: short =>
+        short === 'clone' ? exited(128, '', 'fatal: no') : undefined,
+    });
+    deepStrictEqual(
+      [
+        plain.argv.some(call => call.join(' ').includes('credential')),
+        failed.calls.slice(-2),
+      ],
+      [false, ['relay ended', 'rm --force']],
     );
   });
 
@@ -376,6 +695,102 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         'rm --force',
         true,
       ],
+    );
+  });
+
+  it('F-0102 AC-12, 7.E4: a clone with no configuration whose payload carries a file of the host builds on the host from it, with no picker and the bootstrap removed', async () => {
+    const mirrored =
+      '/roots/two/github.com/o/r/.devcontainer/devcontainer.json';
+    const found = await sceneOf({
+      script: noConfiguration,
+      target: {...TARGET, externalConfiguration: mirrored},
+      derived: {file: mirrored, text: '{"image": "external"}'},
+    });
+    const request = found.requests[0];
+    deepStrictEqual(
+      {
+        kind: found.resolution.kind,
+        bootstrap:
+          found.resolution.kind === 'prepared' && found.resolution.bootstrap,
+        configText:
+          found.resolution.kind === 'prepared' && found.resolution.configText,
+        record: found.record.filter(entry => /^(add|prepare)/.test(entry)),
+        removed: found.calls.filter(call => call === 'rm --force').length,
+        request: {
+          folder: request?.folder,
+          configFile: request?.configFile,
+          hostConfigFile: request?.hostConfigFile,
+          workspace: request?.workspace.workspaceFolder,
+          label: request?.idLabels.some(label => label.includes(mirrored)),
+        },
+      },
+      {
+        kind: 'prepared',
+        bootstrap: undefined,
+        configText: '{"image": "external"}',
+        record: ['prepare on the host with {"image": "external"}'],
+        removed: 1,
+        request: {
+          folder: '/standin',
+          configFile: mirrored,
+          hostConfigFile: true,
+          workspace: '/workspaces/r',
+          label: true,
+        },
+      },
+    );
+  });
+
+  it('F-0102 AC-12: a clone with its own configuration ignores the payload’s file, and one with none builds from it only when the settings give that same file', async () => {
+    const file = '/roots/one/github.com/o/r/.devcontainer/devcontainer.json';
+    const derived = {file, text: 'external'};
+    const [own, none] = await Promise.all([
+      sceneOf({target: {...TARGET, externalConfiguration: file}, derived}),
+      sceneOf({
+        script: noConfiguration,
+        target: {...TARGET, externalConfiguration: file},
+        derived,
+      }),
+    ]);
+    deepStrictEqual(
+      [own, none].map(scene =>
+        scene.record.filter(entry => /^(add|prepare)/.test(entry)),
+      ),
+      [
+        ['prepare in boot1 on node with {"image": "alpine"}'],
+        ['prepare on the host with external'],
+      ],
+    );
+  });
+
+  it('F-0102 AC-12: a payload whose file is not the one the settings give for the URL (another file, a file under no root, or none given) is never built from: the clone takes the picker’s path and the log says so', async () => {
+    const file = '/roots/one/github.com/o/r/.devcontainer/devcontainer.json';
+    const other = {
+      file: '/roots/two/github.com/o/r/.devcontainer/devcontainer.json',
+      text: 'other',
+    };
+    const scenes = await Promise.all(
+      [
+        {payload: '/etc/anywhere/devcontainer.json', derived: other},
+        {payload: file, derived: other},
+        {payload: file, derived: undefined},
+      ].map(given =>
+        sceneOf({
+          script: noConfiguration,
+          target: {...TARGET, externalConfiguration: given.payload},
+          derived: given.derived,
+        }),
+      ),
+    );
+    deepStrictEqual(
+      scenes.map(scene => [
+        scene.record.filter(entry => /^(add|prepare)/.test(entry)),
+        scene.logLines.includes(
+          'the clone holds no dev container configuration, and the settings give no matching external one: none is used',
+        ),
+        scene.requests.some(request => request.hostConfigFile === true),
+      ]),
+      scenes.map(() => [['add in boot1 /workspaces/r'], true, false]),
     );
   });
 
@@ -435,5 +850,99 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         [[], [], {id: 'S034'}],
       ],
     );
+  });
+  describe('the checkout and the forced extension of a pull request (F-0703, card #1975 part B)', () => {
+    const pullRequest = {
+      number: 7,
+      baseOwner: 'o',
+      baseName: 'r',
+      head: {
+        kind: 'fork',
+        login: 'fork',
+        cloneUrl: 'https://github.com/fork/r.git',
+        branch: 'topic',
+      },
+    } as const;
+    const target: DevContainerVolume = {
+      ...TARGET,
+      repositoryPath: 'https://github.com/o/r/pull/7',
+      cloneInfo: {
+        urlToClone: 'https://github.com/o/r',
+        pullRequestId: '7abc',
+        pullRequest,
+      },
+    };
+
+    it('F-0703 AC-8, BR-4: the fork’s remote, fetch and checkout run after the clone, with the keys the payload’s number gives', async () => {
+      const argvs: string[][] = [];
+      await sceneOf({argvs, target});
+      const config = argvs.filter(argv => argv.includes('config'));
+      deepStrictEqual(
+        [
+          argvs.filter(argv => argv.includes('remote')).length,
+          config.map(argv => argv.slice(-2)),
+        ],
+        [
+          1,
+          [
+            ['remote.fork.github-pr-remote', 'true'],
+            ['branch.topic.github-pr-owner-number', 'o#r#7abc'],
+          ],
+        ],
+      );
+    });
+
+    it('F-0703 BR-6: every pull request’s request forces the extension, and a plain clone forces none', async () => {
+      const [pull, plain] = await Promise.all([sceneOf({target}), sceneOf()]);
+      deepStrictEqual(
+        [
+          pull.requests.map(request => request.workspace.forcedExtensions),
+          plain.requests.map(request => request.workspace.forcedExtensions),
+        ],
+        [[['GitHub.vscode-pull-request-github']], [undefined]],
+      );
+    });
+
+    it('F-0703 AC-13, BR-7: the container’s id labels never hold the pull request’s label', async () => {
+      const scene = await sceneOf({target});
+      deepStrictEqual(
+        scene.requests
+          .flatMap(request => request.idLabels)
+          .filter(label => label.includes('pullRequestId')),
+        [],
+      );
+    });
+
+    it('F-0703 7.E5: a head branch that can’t be fetched is the checkout failure S193, removes the bootstrap and leaves the clone', async () => {
+      const argvs: string[][] = [];
+      const scene = await sceneOf({
+        argvs,
+        target,
+        script: short =>
+          short.includes(' fetch ') ? exited(128, '', 'no ref') : undefined,
+      });
+      deepStrictEqual(
+        [
+          reasonOf(scene.resolution),
+          scene.calls.at(-1),
+          argvs.some(
+            argv => argv.includes('-delete') || argv.join(' ').includes('find'),
+          ),
+        ],
+        [
+          {
+            id: 'S193',
+            values: [
+              {
+                id: 'errorPrefixed',
+                values: [{id: 'S176', values: ['https://github.com/o/r']}],
+              },
+            ],
+          },
+          'rm --force',
+          false,
+        ],
+      );
+    });
   });
 });

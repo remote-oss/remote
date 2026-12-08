@@ -4,15 +4,19 @@
  * loopback into it, and holds the connection until the window ends or connects again.
  */
 
-import {join} from 'node:path';
+import {handCloneTo} from '../volumes/clone-owner.ts';
+import {join, posix} from 'node:path';
 import type {
   ConnectInput,
   ConnectPhase,
   Connected,
   Connector,
   ContainerTarget,
+  DecodedTarget,
   Failed,
 } from 'lib-authority';
+import type {ExecServer} from 'lib-server';
+import type {SshHost, SshHostFailed} from './ssh-connect.ts';
 import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import type {OverrideValue} from 'lib-product';
@@ -23,18 +27,33 @@ import {
   folderTargetOf,
 } from '../authority/payload.ts';
 import type {AttachedCliTarget, CliTarget} from '../cli/cli-arguments.ts';
-import {attachedReadyTarget, attachedRunsBridge} from './attached-bridge.ts';
+import {
+  attachedReadyTarget,
+  attachedRunsBridge,
+  type RunWithCopy,
+} from './attached-bridge.ts';
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
+import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
+import type {PlacedCli} from '../cli/cli-paths.ts';
 import {
   bootstrapRemoveArguments,
   type BootstrapSettings,
 } from '../volumes/bootstrap.ts';
-import type {BuildContext} from '../volumes/bootstrap-start.ts';
+import {type BuildContext, readyImage} from '../volumes/bootstrap-start.ts';
+import {
+  ignoredWorkspaceFolderOf,
+  withoutWorkspaceFolderOf,
+} from '../attach/config-files.ts';
 import {attachedContainerStep} from '../attach/connect-step.ts';
 import {attachPickKeyOf} from '../attach/pick-record.ts';
 import {type IdRecord, startAttachedContainer} from '../attach/find.ts';
 import {type AttachedTarget, attachedTargetOf} from '../attach/payload.ts';
 import type {ListedContainer} from '../explorer/listed-containers.ts';
+import type {Dialer} from 'lib-forwarding';
+import {appleDialer, appleExecCommands} from '../attach/apple-exec.ts';
+import type {AppleContainer} from '../attach/apple-containers.ts';
+import {appleTargetOf, applePickKeyOf} from '../attach/apple-payload.ts';
+import {inspectedAppleContainer} from '../attach/apple-state.ts';
 import {k8sExecCommands, k8sDialer} from '../attach/k8s-exec.ts';
 import {type K8sTarget, k8sTargetOf} from '../attach/k8s-payload.ts';
 import {k8sPickKeyOf} from '../attach/k8s-pick-record.ts';
@@ -44,15 +63,21 @@ import {
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
+import type {ExternalConfiguration} from '../volumes/external-configuration.ts';
 import {
+  ensureExploreDefinition,
   EXPLORE_WORKSPACE_MOUNT,
   type ExploreDefinition,
+  EXPLORE_IMAGE_VARIABLE,
   EXPLORE_VOLUME_VARIABLE,
   exploredVolumeNameValid,
   exploreIdLabels,
 } from '../volumes/explore-definition.ts';
+import type {ContextSources} from '../volumes/build-context.ts';
+import {githubCloneBaseOf} from '../volumes/pull-request-lookup.ts';
 import {resolveRecovery} from '../volumes/recovery-resolve.ts';
 import {
+  type BootstrapPass,
   resolveVolume,
   type VolumeContainerRequest,
 } from '../volumes/volume-resolve.ts';
@@ -66,19 +91,23 @@ import {
   withoutControlSequences,
 } from '../cli/cli-lines.ts';
 import {featureFailureOf, requestedFeaturesOf} from '../cli/failing-feature.ts';
-import type {WslRunner} from 'lib-wsl';
+import type {PathMapper, WslRunner} from 'lib-wsl';
+import {recordOf} from '../json-record.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import {
-  type EngineWindow,
   type EngineWslSettings,
   engineHostOf,
+  originWindowOf,
 } from '../engine/engine-host-of.ts';
+import {wslEngineHost} from '../engine/wsl-engine-host.ts';
 import type {RegisteredDistro} from '../engine/wsl-distro-check.ts';
+import {type DistroPaths, distroPathsOf} from '../engine/distro-paths.ts';
 import {
   type ResolvedEngineHost,
   resolvedHostOf,
 } from '../engine/wsl-host-resolve.ts';
 import {
+  type EngineEnvironment,
   environmentOfPinned,
   engineLabelOf,
   type PinnedEngine,
@@ -102,7 +131,13 @@ import {REGISTER_WAIT_MILLISECONDS} from '../shutdown/helper-request.ts';
 import type {ShutdownMessenger} from '../shutdown/window-lease.ts';
 import {sourceTypesValid} from '../config/source-types.ts';
 import {type PreflightDependencies, secondCheck} from '../engine/preflight.ts';
-import {execChannelOf, execChannelOver} from '../exec/exec-channel.ts';
+import {
+  type ExecCommands,
+  execChannelOf,
+  execChannelOver,
+} from '../exec/exec-channel.ts';
+import {stagedGitConfig} from '../volumes/bootstrap-git-config.ts';
+import {startBootstrapRelay} from '../volumes/bootstrap-relay.ts';
 import {
   hasPostStartStage,
   type BackgroundStage,
@@ -117,7 +152,8 @@ import {
   effectiveExtensions,
   settingEntries,
 } from '../extensions/extension-list.ts';
-import {portAttributeSettings} from '../ports/port-attributes.ts';
+import {configurationSettings} from '../settings/configuration-settings.ts';
+import {layeredMcp} from '../settings/layer-settings.ts';
 import {devPortOf} from './dev-port.ts';
 import {idLabels} from '../lifecycle/labels.ts';
 import {
@@ -139,6 +175,7 @@ import {
   probedEnvironmentOf,
   probeModeOf,
   probeScriptOf,
+  containerXdgHomeOf,
   remoteEnvironmentOf,
 } from './remote-environment.ts';
 import {
@@ -167,6 +204,7 @@ import {
   workspaceMountConsistencyOf,
 } from './mount-settings.ts';
 import {gpuAvailabilityOf} from './gpu-availability.ts';
+import {mainMountOf, mainWorktreeOf} from './worktree-tree.ts';
 import {featureSettingsOf} from './feature-settings.ts';
 import {
   commandsRan,
@@ -185,6 +223,32 @@ import type {
   ServerResult,
   StartedContainerServer,
 } from './server-steps.ts';
+import {AGENT_VARIABLE, agentVariablesOf} from '../relays/agent-relay.ts';
+import type {ContainerEnvironment} from '../relays/container-environment.ts';
+import {IPC_VARIABLE} from '../relays/credential-relay.ts';
+import {waylandVariablesOf} from '../relays/wayland.ts';
+import {
+  copyGitConfig,
+  type GitConfigCopyOutcome,
+  type HostGitConfig,
+} from '../personalization/git-config-copy.ts';
+import {setGlobalHelper} from '../personalization/git-global-helper.ts';
+import {copyKnownHosts} from '../personalization/known-hosts-copy.ts';
+import {
+  credentialWrapperText,
+  remoteUserId,
+  setSystemHelper,
+} from '../personalization/git-credentials.ts';
+import {
+  installRelayIpcScript,
+  relayIpcScriptPath,
+} from '../relays/relay-ipc-script.ts';
+import {
+  type LocalPersonalizationSettings,
+  type PersonalizationSettings,
+  personalizationSettingsOf,
+  readMachineValues,
+} from '../settings/personalization-settings.ts';
 import type {
   RelayHost,
   RelayHostRequest,
@@ -194,6 +258,13 @@ import type {
 import type {WindowIdentity} from './window-identity.ts';
 import {reasonOf} from './extension-cache.ts';
 import {isComposeConfiguration} from '../config/configuration-text.ts';
+import {
+  containerCanonicalOf,
+  dropTrusted,
+  recordTrusted,
+  trustedContainerOf,
+  type ContainerCanonical,
+} from './container-trust.ts';
 import type {DeclaredPorts} from '../ports/declared-forwards.ts';
 import {
   appPortOf,
@@ -202,17 +273,51 @@ import {
   staticForwards,
 } from '../ports/static-forwards.ts';
 
+/** The kinds of failure that, once the container is set up, say the attach failed: the server, the CLI or the relay. */
+const SERVER_SIDE_FAILURES: ReadonlySet<string> = new Set([
+  'serverFailed',
+  'cliNotPlaced',
+  'relayFailed',
+]);
+
 /** The relay variables the lifecycle commands and the extension host get; the relays add theirs. */
 /** The relay host one connect started, if any: held while the connect runs, then by the connection. */
 interface RelayLease {
   host?: RelayHost;
+  /** Where this machine's SSH agent is, once phase E has set the agent relay up; undefined when there is none. */
+  hostAgentPath?: string | undefined;
+  /** The variables of the host's Wayland socket, when the container carries it. */
+  wayland?: Readonly<Record<string, string>>;
+  /** The machine settings this connection's personalization follows, once phase E has read them. */
+  personalization?: PersonalizationSettings;
+  /** The `credential.helper` value that names this connection's helper, once phase E has installed it. */
+  credentialHelper?: string;
+  /** What the Git configuration copy told the steps after it. */
+  gitConfig?: GitConfigCopyOutcome;
+}
+
+/** What the configuration read sets in the container's environment: nothing when it could not be read or sets none. */
+function containerEnvOf(configuration: {
+  kind: string;
+  configuration?: Readonly<Record<string, unknown>>;
+}): ContainerEnvironment {
+  return (
+    recordOf(
+      configuration.kind === 'configuration'
+        ? configuration.configuration?.containerEnv
+        : undefined,
+    ) ?? {}
+  );
 }
 
 /** The variables of the relays a connect set up: none when it started no relay host. */
 function relayVariablesOf(
   relays: RelayLease,
 ): Readonly<Record<string, string>> {
-  return relays.host?.variables ?? {};
+  return agentVariablesOf(
+    {...relays.wayland, ...relays.host?.variables},
+    relays.hostAgentPath !== undefined,
+  );
 }
 /** The CLI's levels for an info, a warning and an error event. */
 const CLI_INFO_LEVEL = 3;
@@ -243,13 +348,17 @@ export interface HeldConnection {
   remoteWorkspaceFolder: string;
   /** The engine the connection was made with, whatever `dev.containers.dockerPath` says now. */
   engine: EngineHost;
+  /** The `sh` of the host the engine runs on: the program the engine's `docker` is, started in its place. */
+  shell: EngineHost;
+  /** The user the connection works as. */
+  remoteUser: string;
   /** The local path of the configuration file the connection was made for. */
   configFile: string;
   /** Whether this connection created the container: a first build, a rebuild, or a build after it was removed. */
   created: boolean;
   /** The Dockerfile the primary service of a Compose configuration builds from, absolute; none otherwise. */
   serviceDockerfile?: string;
-  /** Whether the connection holds a Kubernetes pod's container, which its engine, `kubectl`, reads and no Docker command does. */
+  /** Whether the connection holds a container of a family whose engine is its own program (a pod's `kubectl`, an Apple container's `container`) and no Docker command reads. */
   podWindow?: true;
 }
 
@@ -290,8 +399,14 @@ export interface ContainerConnector extends Connector {
   handOverShutdown(payload: string): Promise<void>;
   /** Takes back the hand-over this window made, for a command that ends without the reload; nothing when there is none. */
   releaseHandOverShutdown(): Promise<void>;
-  /** The local path a URI of this window's container folder stands for; nothing otherwise. */
-  canonicalPathOf(authority: string, path: string): Promise<string | undefined>;
+  /**
+   * What a URI of this window's container stands for: the local path of a container folder, a URI of the extension's own
+   * scheme for a path of a trusted container that has no local path, and nothing otherwise.
+   */
+  canonicalPathOf(
+    authority: string,
+    path: string,
+  ): Promise<string | ContainerCanonical | undefined>;
 }
 
 /** What a connect to a clone in a volume needs beyond a folder's. */
@@ -299,6 +414,8 @@ export interface VolumeConnectDependencies {
   /** The bootstrap settings, read at every start. */
   bootstrapSettings(): BootstrapSettings;
   buildContext(): Promise<BuildContext>;
+  /** The files of this extension a build context is made of, for the one that is written on an SSH host. */
+  contextSources(): ContextSources;
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   clearTyped(payload: string): Promise<void>;
@@ -310,10 +427,22 @@ export interface VolumeConnectDependencies {
    */
   bootstrapBridge(
     bootstrap: string,
+    placedCli: PlacedCli,
     workspace: VolumeWorkspace,
     environment: Readonly<Record<string, string | undefined>>,
     engine: {host: EngineHost; dockerPath: string},
   ): CliBridge;
+  /** Places the CLI over `channel`, root's in the bootstrap container of a custom image whose check found a `node` or not. */
+  bootstrapCli(
+    channel: HostChannel,
+    nodeFound: boolean,
+    cancellation: AbortSignal,
+  ): Promise<BootstrapCli>;
+  /** The override a clone's configuration text gets for `workspace`, with `environment`. */
+  rewriteFor(
+    environment: Readonly<Record<string, string | undefined>>,
+    workspace: VolumeWorkspace,
+  ): (configText: string) => string | undefined;
   /** The bridge on the host for the runs after `up`, over the configuration's text rewritten for `workspace`. */
   hostBridge(
     configText: string,
@@ -322,21 +451,30 @@ export interface VolumeConnectDependencies {
   ): CliBridge;
   /** A fresh, empty folder on the host that the CLI is given as its workspace folder there. */
   standIn(): Promise<{folder: string; dispose(): Promise<void>}>;
-  /** The definition Explore a Volume opens a volume in, written when it is not there. */
-  exploreDefinition(): Promise<ExploreDefinition>;
   /**
-   * The clone's trust confirmation of the profile: given already, or asked now; when refused, the window goes back to
-   * a local one.
+   * The definition Explore a Volume opens a volume in, written when it is not there: the default one, or with a
+   * configured bootstrap image (`image` not empty) the custom one.
    */
-  consent(): Promise<boolean>;
+  exploreDefinition(image: string): Promise<ExploreDefinition>;
+  /**
+   * The clone's trust confirmation of the profile for the clone of `repositoryPath`: given already, passed for a sample
+   * the command picked from its table, or asked now; when refused, the window goes back to a local one.
+   */
+  consent(repositoryPath: string): Promise<boolean>;
   /** Whether the user asked for the recovery of `volumeName`, in a failing clone of it. */
   recoveryPicked(volumeName: string): boolean;
   /** The file the synthetic configuration of the recovery container of `volumeName` lies in. */
   recoveryConfigFile(volumeName: string): string;
   /** Writes `text` to `file`, replacing it and making its folder. */
   writeRecoveryFile(file: string, text: string): Promise<void>;
+  /** The external configuration the current settings give for the clone of `url`, none when they give none. */
+  externalConfiguration(
+    url: string,
+  ): Promise<ExternalConfiguration | undefined>;
   /** Shows that only the latest commits of `repository` were cloned. */
   showShallow(repository: string): void;
+  /** How long the deepening of a clone may print nothing before it is given up. */
+  deepenStallMilliseconds: number;
   /**
    * Has the user add a configuration to the clone in `folder` of the bootstrap container `bootstrap`, through `engine`'s
    * program; when the user leaves, the window goes back to a local one.
@@ -365,18 +503,20 @@ interface AttachedConnectDependencies extends PickGate {
   record: IdRecord;
   /** The attach configuration file that applies to the container; none when there is none. */
   configFileOf: (container: ListedContainer) => Promise<string | undefined>;
+  /** The text of an attach configuration file; none when it can't be read. */
+  readConfig: (file: string) => Promise<string | undefined>;
+  /** Runs each lifecycle run with a copy of `text` in a file of its own, removed once the run settles. */
+  withCopyOf: (text: string) => RunWithCopy;
 }
 
 /** The settings the CLI's `up` takes: the workspace mount's consistency and the GPU availability, as the settings have them. */
 function engineSettingsOf(settings: {
   workspaceMountConsistency: unknown;
-  legacyWorkspaceMountConsistency: unknown;
   gpuAvailability: unknown;
 }): {workspaceMountConsistency: string; gpuAvailability: string} {
   return {
     workspaceMountConsistency: workspaceMountConsistencyOf(
       settings.workspaceMountConsistency,
-      settings.legacyWorkspaceMountConsistency,
     ),
     gpuAvailability: gpuAvailabilityOf(settings.gpuAvailability),
   };
@@ -388,13 +528,24 @@ interface PodConnectDependencies extends PickGate {
   kubectl: EngineHost;
 }
 
+/** What a connect to an Apple container needs beyond a folder's. */
+interface AppleConnectDependencies extends PickGate {
+  /** The `container` program as an engine, looked for at each use. */
+  container: EngineHost;
+}
+
 /** What a command needs to run its engine and CLI in a WSL distro. */
 export interface WslConnectDependencies {
   runner: WslRunner;
-  /** The window's remote and the distro a `wsl` window names. */
-  window(): EngineWindow;
   /** `executeInWSL` and `executeInWSLDistro`, each read through its legacy twin. */
   settings(): EngineWslSettings;
+  /**
+   * The engine variables the user's settings set, without the editor's environment: in a distro the engine is the
+   * distro's environment plus these, never the Windows environment a payload pinned.
+   */
+  engineSettings(): EngineEnvironment;
+  /** Gives a Windows path as a path in a distro. */
+  mapper: PathMapper;
   /** The CLI bridge in `distro`, for the environment its processes get. */
   cliFor(
     distro: RegisteredDistro,
@@ -402,18 +553,35 @@ export interface WslConnectDependencies {
   ): CliBridge;
 }
 
+/** The SSH side of the connector: a window nested in an SSH window runs its engine and CLI on the SSH host. */
+export interface SshConnectDependencies {
+  /** The host of one resolve's exec server, for the outer authority `outer`; the exec server is never kept. */
+  hostOf(
+    server: ExecServer,
+    outer: DecodedTarget,
+  ): Promise<SshHost | SshHostFailed>;
+  /** The engine variables the user's settings set, without the editor's environment: the host's own are its own. */
+  engineSettings(): EngineEnvironment;
+}
+
 /** What the connector is made from. */
 export interface ContainerConnectorDependencies {
+  /** The SSH side; without it a window with an outer hop is refused. */
+  sshHosts?: SshConnectDependencies;
   /** The WSL engine hosts; without them every command runs on the local host. */
   wslHosts?: WslConnectDependencies;
   /** What an attach to a running container needs; without it, an attached payload is no authority the connector reads. */
   attached?: AttachedConnectDependencies;
   /** What an attach to a Kubernetes pod needs; without it, a pod payload is no authority the connector reads. */
   pods?: PodConnectDependencies;
+  /** What an attach to an Apple container needs; without it, an Apple container payload is no authority the connector reads. */
+  apple?: AppleConnectDependencies;
   /** What a clone in a volume needs; without it, a volume payload is no authority the connector reads. */
   volumes?: VolumeConnectDependencies;
   /** Whether a file or a folder exists on this machine. */
   pathExists(place: string): Promise<boolean>;
+  /** The text of a file of this machine, or none when it cannot be read. */
+  readHostText(file: string): Promise<string | undefined>;
   /** The path of the window's own root folder when it is a folder of this extension's authority; none otherwise. */
   windowRoot(): string | undefined;
   /** The program a read before the trust answer is given (see `noEngineProgramOf`). */
@@ -443,10 +611,8 @@ export interface ContainerConnectorDependencies {
     /** The user's own value of `remote.serverDownloadRedirectHosts`, `undefined` when unset. */
     serverDownloadRedirectHosts: unknown;
     cacheVolume(): boolean;
-    /** The user's value of `dev.containers.workspaceMountConsistency`, `undefined` when unset. */
+    /** The effective value of `dev.containers.workspaceMountConsistency` (its deprecated twin counts when it is unset). */
     workspaceMountConsistency: unknown;
-    /** The user's value of the deprecated `remote.containers.workspaceMountConsistency`, `undefined` when unset. */
-    legacyWorkspaceMountConsistency: unknown;
     /** The value of `dev.containers.gpuAvailability`, `undefined` when unset. */
     gpuAvailability: unknown;
     /** The user's value of `dev.containers.experimentalMountGitWorktreeCommonDir`, `undefined` when unset. */
@@ -455,16 +621,37 @@ export interface ContainerConnectorDependencies {
     defaultFeatures: unknown;
     /** The user's value of `dev.containers.lockfile`, `undefined` when unset. */
     lockfile: unknown;
-    /** The user's value of `dev.containers.defaultExtensions`, `undefined` when unset. */
+    /** The effective value of `dev.containers.defaultExtensions` (its deprecated twin counts when it is unset). */
     defaultExtensions: unknown;
-    /** The user's value of the deprecated `remote.containers.defaultExtensions`, `undefined` when unset. */
-    deprecatedDefaultExtensions: unknown;
+    /** The user's values of the machine settings the personalization follows, `undefined` when unset. */
+    personalization: LocalPersonalizationSettings;
   };
   /** What the second check needs besides the engine and the program. */
   preflight: Omit<PreflightDependencies, 'engineFor' | 'dockerPath'>;
   editorEnvironment: Readonly<Record<string, string | undefined>>;
-  /** The relay kinds a connect sets up: none until a personalization asks for one, the harness's own when it's on. */
-  relayKinds(): readonly RelayKind[];
+  /**
+   * The relay kinds a connect sets up for a container whose configuration names `containerEnv`: the harness's own when
+   * it's on, and the personalizations that apply.
+   */
+  relayKinds(
+    containerEnv: ContainerEnvironment,
+    cancellation: AbortSignal,
+  ): readonly RelayKind[] | Promise<readonly RelayKind[]>;
+  /**
+   * The `--mount` values of the display sockets a container this connect creates gets: the host's Wayland socket, when
+   * there is one, the setting allows it, and the engine `engineLocal` says is the machine's own can bind its path.
+   */
+  displayMounts(engineLocal: boolean): readonly string[];
+  /** The relay kind of Git credential requests, answered by this machine's Git (`relays/credential-relay.ts`). */
+  credentialRelayKind(): RelayKind;
+  /** The relay kind of the SSH agent and where this machine's agent is, which is undefined with none (`relays/agent-relay.ts`). */
+  agentRelay(): {kind: RelayKind; hostAgentPath: string | undefined};
+  /** The host's `~/.ssh/known_hosts`, or `undefined` when there is none or it can't be read. */
+  hostKnownHosts(): Promise<Buffer | undefined>;
+  /** A fresh random name part, for a file of one connection. */
+  randomName(): string;
+  /** This machine's Git configuration files and Git, which the personalization copies from. */
+  hostGitConfig(): HostGitConfig;
   /** Starts a connection's relay host (`relays/relay-host.ts`). */
   startRelayHost(request: RelayHostRequest): Promise<RelayHostStart>;
   /** The server's steps over the channel, which the lib-server composition provides. */
@@ -486,6 +673,8 @@ export interface ContainerConnectorDependencies {
   intents: RebuildHandoffs;
   /** The extension's own store, where the failure dialog left the retry of a paused container. */
   pausedRetries: IntentMemento;
+  /** The extension's own store, where the containers whose folder the user trusts are recorded. */
+  trustedContainers: IntentMemento;
   /** The editor's workspace trust, which the connect asks before anything runs for the folder. */
   trust: TrustPort;
   trustNeeds: Omit<TrustNeeds, 'commandTitle'>;
@@ -570,7 +759,11 @@ interface Tools {
   dockerPath: string;
   configFile: string;
   engine: EngineHost;
+  /** The `sh` of the host the engine runs on. */
+  shell: EngineHost;
   bridge: CliBridge;
+  /** The paths the CLI is given in a distro, and the folder its label names; none on the local host. */
+  distroPaths?: DistroPaths | undefined;
 }
 
 /** The host a command's engine and CLI run on: the local one, or a registered distro's. */
@@ -579,9 +772,13 @@ type ChosenHost =
   | {
       kind: 'distro';
       engine: EngineHost;
+      shell: EngineHost;
       cliFor(
         environment: Readonly<Record<string, string | undefined>>,
       ): CliBridge;
+      paths: DistroPaths;
+      /** The engine variables that cross into the distro. */
+      environment: EngineEnvironment;
     };
 
 /** Why a command got no tools: its distro was refused before anything ran, or the command was cancelled meanwhile. */
@@ -590,21 +787,19 @@ type ToolsWithheld =
       withheld: 'refused';
       refusal: Extract<ResolvedEngineHost, {kind: 'refused'}>;
     }
-  | {withheld: 'cancelled'};
+  | {withheld: 'cancelled'}
+  /** A path of the command could not be given as a path in its distro. */
+  | {withheld: 'unmapped'; detail: string};
 
 /** What the last part of a connect needs once there is a channel into the target, whatever kind of target it is. */
-interface ChannelTarget {
+interface ChannelTargetBase {
   /** The authority's payload the connection is made for. */
   payload: string;
   /** The target's channel, running as the user the window works as. */
   channel: HostChannel;
   /** The channel as root, for the shared folders of a mounted volume; used only where `volumeMounted` is true. */
   rootChannel: HostChannel;
-  /** The channel as another user of the target; used only where `volumeMounted` is true. */
-  channelAs: (user: string) => HostChannel;
   remoteUser: string;
-  /** Whether the target mounts the `vscode` volume. */
-  volumeMounted: boolean;
   /** Whether this connect created the target, which is when a preview platform is told in the log. */
   created: boolean;
   /** The extensions the server installs when it starts. */
@@ -624,8 +819,17 @@ interface ChannelTarget {
   name: string | undefined;
   /** Whether the window explores a volume, which its label says instead of a configuration's name. */
   explored: boolean;
+  /** Whether the target is one the window attached to, whose credential helper location is always `global`. */
+  attached?: boolean;
   /** Where phase E runs the connection's relay host, as the remote user; none for a target `docker exec` can't reach. */
-  relayHost?: {engine: EngineHost; containerId: string};
+  relayHost?: {
+    engine: EngineHost;
+    containerId: string;
+    /** What the window's own `devcontainer.json` sets in the container's environment. */
+    containerEnv: ContainerEnvironment;
+    /** Where the container carries the host's Wayland socket, when it does. */
+    waylandTarget?: string;
+  };
   /**
    * Runs once the server's files are in place, phase E has run and before the server starts: the blocking commands, with
    * the relay variables; a failure ends the connect.
@@ -649,14 +853,35 @@ interface ChannelTarget {
     | 'remoteWorkspaceFolder'
     | 'containerId'
     | 'engine'
+    | 'shell'
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
     | 'podWindow'
   >;
-  /** Runs once the connection is held: the background lifecycle commands, with the relay variables. */
-  afterConnect: (relays: Readonly<Record<string, string>>) => void;
+  /**
+   * Runs once the connection is held: the background lifecycle commands, with the relay variables and the
+   * personalization that goes between `postCreateCommand` and `postStartCommand`.
+   */
+  afterConnect: (
+    relays: Readonly<Record<string, string>>,
+    personalize: () => Promise<void>,
+  ) => void;
 }
+
+/**
+ * A target that mounts the `vscode` volume names the channel of the owner of a tree moved aside on it, the `uid:gid`
+ * of its files; a target that does not mount the volume has none.
+ */
+type ChannelTarget = ChannelTargetBase &
+  (
+    | {
+        /** The channel as another user of the target, a `uid:gid`, for the owner of a tree moved aside. */
+        channelAs: (user: string) => HostChannel;
+        volumeMounted: true;
+      }
+    | {channelAs?: undefined; volumeMounted: false}
+  );
 
 /** The connection the window holds. */
 interface Held {
@@ -669,6 +894,8 @@ interface Held {
   containerId: string;
   startedAt: string;
   engine: EngineHost;
+  shell: EngineHost;
+  remoteUser: string;
   /** Reads the state of the target the connection holds: a container's, or a pod's. */
   inspect: (cancellation: AbortSignal) => Promise<Inspected>;
   /** The local path of the configuration file the connection was made for. */
@@ -860,6 +1087,8 @@ export function containerConnectorOf(
    * while the container isn't, and nothing once the next attempt begins.
    */
   let attemptIdentity: WindowIdentity | undefined;
+  /** The SSH host the latest connect's engine runs on; nothing for a connect with no outer hop. */
+  let routeAlias: string | undefined;
   /** The id the shutdown helper knows this window's connection by; nothing before the connect passed the trust gate. */
   let shutdownConnection: string | undefined;
   /** Whether this window's latest connect failed, so that the next one, a Retry, ends that connection first. */
@@ -1024,16 +1253,41 @@ export function containerConnectorOf(
     );
   }
 
+  /**
+   * The folder and configuration file a connect prepares the container of: in a distro, the pair the container's labels
+   * name, and the folder as the CLI there reads it.
+   */
+  function preparedPathsOf(
+    folder: DevContainerFolder,
+    tools: Pick<Tools, 'configFile' | 'distroPaths'>,
+  ): Pick<ContainerRequest, 'folder' | 'configFile' | 'distroFolder'> {
+    const {distroPaths} = tools;
+    return distroPaths === undefined
+      ? {folder: folder.hostPath, configFile: tools.configFile}
+      : {
+          folder: distroPaths.labelFolder,
+          configFile: distroPaths.configFile,
+          distroFolder: distroPaths.workspaceFolder,
+        };
+  }
+
   /** What the CLI is told to read the configuration of the container's folder. */
   function cliTargetOf(
     folder: DevContainerFolder,
-    tools: Pick<Tools, 'configFile' | 'dockerPath' | 'settings'>,
+    tools: Pick<
+      Tools,
+      'configFile' | 'dockerPath' | 'settings' | 'distroPaths'
+    >,
   ): CliTarget {
+    const {distroPaths} = tools;
     return {
-      workspaceFolder: folder.hostPath,
-      configFile: tools.configFile,
+      workspaceFolder: distroPaths?.workspaceFolder ?? folder.hostPath,
+      configFile: distroPaths?.configFile ?? tools.configFile,
       dockerPath: tools.dockerPath,
-      idLabels: idLabels(folder.hostPath, tools.configFile),
+      idLabels:
+        distroPaths === undefined
+          ? idLabels(folder.hostPath, tools.configFile)
+          : idLabels(distroPaths.labelFolder, distroPaths.configFile),
       mountWorkspaceGitRoot: true,
       mountGitWorktreeCommonDir: mountGitWorktreeCommonDirOf(
         tools.settings.mountGitWorktreeCommonDir,
@@ -1054,10 +1308,7 @@ export function containerConnectorOf(
   ): string[] {
     const list = effectiveExtensions([
       ...configurationEntries(mergedConfiguration),
-      ...settingEntries(
-        settings.defaultExtensions,
-        settings.deprecatedDefaultExtensions,
-      ),
+      ...settingEntries(settings.defaultExtensions),
     ]);
     logger.info(
       list.length === 0
@@ -1120,9 +1371,7 @@ export function containerConnectorOf(
       }
       return intent;
     } catch (error) {
-      logger.warn(
-        `the rebuild intent could not be read: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logger.warn(`the rebuild intent could not be read: ${reasonOf(error)}`);
       return undefined;
     }
   }
@@ -1142,26 +1391,22 @@ export function containerConnectorOf(
       }
       return retried;
     } catch (error) {
-      logger.warn(
-        `the paused retry could not be read: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      logger.warn(`the paused retry could not be read: ${reasonOf(error)}`);
       return false;
     }
   }
 
   /** Waits for `sent`, the helper's answer to a request, no longer than a request may take. */
   async function withinRequest(sent: Promise<void>): Promise<void> {
-    const waiting = {stop: (): void => undefined};
-    await Promise.race([
-      sent,
-      new Promise<void>(resolve => {
-        waiting.stop = dependencies.preflight.setTimer(
-          REQUEST_MILLISECONDS,
-          resolve,
-        );
-      }),
-    ]);
-    waiting.stop();
+    let cancelWaiting!: () => void;
+    const bound = new Promise<void>(resolve => {
+      cancelWaiting = dependencies.preflight.setTimer(
+        REQUEST_MILLISECONDS,
+        resolve,
+      );
+    });
+    await Promise.race([sent, bound]);
+    cancelWaiting();
   }
 
   /** Takes back the hand-over this window made, if it made one. */
@@ -1225,6 +1470,22 @@ export function containerConnectorOf(
     );
   }
 
+  /**
+   * The one place a connect over the SSH host's engine leaves the shutdown helper out: the helper is this machine's,
+   * with this machine's engine, so the container on the host is not stopped when the window closes.
+   */
+  function shutdownSkipped(): string | undefined {
+    logger.info(
+      "the container's engine is on the SSH host, so it is not stopped when the window closes",
+    );
+    return undefined;
+  }
+
+  /** The part of the window's identity that names the SSH host, when the latest connect went through one. */
+  function routedHost(): {sshHost?: string} {
+    return routeAlias === undefined ? {} : {sshHost: routeAlias};
+  }
+
   /** Tells the shutdown helper about this window's connection to the container of `identity`, once. */
   function registerConnection(
     identity: ContainerIdentity,
@@ -1253,9 +1514,9 @@ export function containerConnectorOf(
    * little more holds the connect no longer.
    */
   async function afterShutdownRegister(): Promise<void> {
-    const waiting = {stop: (): void => undefined};
+    let cancelWaiting!: () => void;
     const bound = new Promise<'bound'>(resolve => {
-      waiting.stop = dependencies.preflight.setTimer(
+      cancelWaiting = dependencies.preflight.setTimer(
         REGISTER_WAIT_MILLISECONDS,
         () => {
           resolve('bound');
@@ -1267,7 +1528,7 @@ export function containerConnectorOf(
       shutdownRegistered.then(() => 'answered' as const),
       bound,
     ]);
-    waiting.stop();
+    cancelWaiting();
     const waited = dependencies.preflight.clock() - askedAt;
     if (ended === 'answered' && waited >= SLOW_REGISTER_MILLISECONDS) {
       logger.info(
@@ -1341,7 +1602,7 @@ export function containerConnectorOf(
     }
     const resolved = await resolvedHostOf(
       engineHostOf(
-        wslHosts.window(),
+        originWindowOf(folder.configFile),
         folder.hostPath,
         wslHosts.settings(),
         dependencies.clientPlatform,
@@ -1355,13 +1616,65 @@ export function containerConnectorOf(
     if (resolved.kind === 'refused') {
       return {withheld: 'refused', refusal: resolved};
     }
-    return resolved.kind === 'local'
-      ? {kind: 'local'}
-      : {
-          kind: 'distro',
-          engine: resolved.engine,
-          cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
-        };
+    if (resolved.kind === 'local') {
+      return {kind: 'local'};
+    }
+    const paths = await distroPathsOf(
+      folder,
+      resolved.choice,
+      resolved.distro,
+      wslHosts.mapper,
+      cancellation,
+    );
+    if ('detail' in paths) {
+      return {withheld: 'unmapped', detail: paths.detail};
+    }
+    return {
+      kind: 'distro',
+      engine: resolved.engine,
+      shell: wslEngineHost(wslHosts.runner, resolved.distro, 'sh'),
+      cliFor: environment => wslHosts.cliFor(resolved.distro, environment),
+      paths,
+      environment: wslHosts.engineSettings(),
+    };
+  }
+
+  /** The tools of a connect on the SSH host: its engine and CLI, with the folder's paths as the host has them. */
+  function sshToolsOf(folder: DevContainerFolder, route: SshHost): Tools {
+    const {settings, dockerPath, configFile} = shutdownToolsOf(folder);
+    const environment = dependencies.sshHosts?.engineSettings() ?? {};
+    return {
+      settings,
+      dockerPath,
+      configFile,
+      engine: withEnvironment(route.engineFor(dockerPath), () => environment),
+      shell: route.engineFor('sh'),
+      bridge: route.cliFor(environment),
+    };
+  }
+
+  /**
+   * The SSH host of a connect whose authority has the outer hop `outer`, made from the exec server this resolve was
+   * handed, or the failure to give: no exec server, or a host that could not be made.
+   */
+  async function sshRouteOf(
+    input: ConnectInput,
+    outer: DecodedTarget,
+  ): Promise<{route: SshHost} | {failed: Failed}> {
+    const {sshHosts} = dependencies;
+    if (sshHosts === undefined || !('kind' in outer.target)) {
+      return {failed: remoteEngine()};
+    }
+    if (input.execServer === undefined) {
+      logger.info('the editor gave no exec server for the outer authority');
+      return {failed: remoteEngine()};
+    }
+    const host = await sshHosts.hostOf(input.execServer as ExecServer, outer);
+    if ('kind' in host) {
+      logger.error(`the SSH host's tools could not be made: ${host.detail}`);
+      return {failed: containerSetupFailed()};
+    }
+    return {route: host};
   }
 
   /**
@@ -1371,7 +1684,11 @@ export function containerConnectorOf(
   async function toolsOf(
     folder: DevContainerFolder,
     cancellation: AbortSignal,
+    route?: SshHost,
   ): Promise<Tools | ToolsWithheld> {
+    if (route !== undefined) {
+      return sshToolsOf(folder, route);
+    }
     const host = await hostOf(folder, cancellation);
     if ('withheld' in host) {
       return host;
@@ -1381,21 +1698,31 @@ export function containerConnectorOf(
       ...dependencies.editorEnvironment,
       ...environmentOfPinned(folder),
     };
-    return {
-      settings,
-      dockerPath,
-      configFile,
-      engine: withEnvironment(
-        host.kind === 'local'
-          ? dependencies.engineFor(dockerPath)
-          : host.engine,
-        () => environmentOfPinned(folder),
-      ),
-      bridge:
-        host.kind === 'local'
-          ? dependencies.cliFor(environment)
-          : host.cliFor(environment),
-    };
+    const engine =
+      host.kind === 'local'
+        ? withEnvironment(dependencies.engineFor(dockerPath), () =>
+            environmentOfPinned(folder),
+          )
+        : withEnvironment(host.engine, () => host.environment);
+    // In a distro only the settings' engine variables cross; the rest of the CLI's environment is the distro's own.
+    return host.kind === 'local'
+      ? {
+          settings,
+          dockerPath,
+          configFile,
+          engine,
+          shell: dependencies.engineFor('sh'),
+          bridge: dependencies.cliFor(environment),
+        }
+      : {
+          settings,
+          dockerPath,
+          configFile,
+          engine,
+          shell: host.shell,
+          bridge: host.cliFor(host.environment),
+          distroPaths: host.paths,
+        };
   }
 
   /** The log line for a command whose tools were withheld. */
@@ -1403,6 +1730,12 @@ export function containerConnectorOf(
     folder: DevContainerFolder,
     withheld: ToolsWithheld,
   ): void {
+    if (withheld.withheld === 'unmapped') {
+      logger.error(
+        `the folder ${folder.hostPath} has no path in its WSL distro: ${withheld.detail}`,
+      );
+      return;
+    }
     if (withheld.withheld === 'cancelled') {
       logger.info(
         `the command for ${folder.hostPath} was cancelled while its distro was looked up`,
@@ -1426,7 +1759,8 @@ export function containerConnectorOf(
    * relative value of `dev.containers.dockerPath` is a file of the folder, which does not run before the window is
    * trusted: until then the read is given a program that does not exist and the CLI's preload answers its spawns with
    * nothing, so that the read consults no engine. Without a container id the CLI asks the engine only for the
-   * container of the folder, so it reads the configuration as for a folder that has none.
+   * container of the folder, so it reads the configuration as for a folder that has none. That read runs on this
+   * machine, with its own paths, whichever host the command's engine is on.
    */
   function readToolsOf(tools: Tools, folder: DevContainerFolder): Tools {
     const relative =
@@ -1447,6 +1781,7 @@ export function containerConnectorOf(
       ? {
           ...tools,
           dockerPath: dependencies.noEngineProgram,
+          distroPaths: undefined,
           bridge: dependencies.cliFor({
             ...dependencies.editorEnvironment,
             ...environmentOfPinned(folder),
@@ -1499,12 +1834,10 @@ export function containerConnectorOf(
     return reading;
   }
 
-  /** The read of `payload` or its failure, or nothing once the canonical request has waited its longest. */
-  function readWithinCap(
-    payload: string,
-    folder: DevContainerFolder,
-    tools?: Tools,
-  ): Promise<ConfigurationResult | CliFailure | undefined> {
+  /** What `work` gives, or nothing once the canonical request has waited its longest. */
+  function withinCanonicalCap<Value>(
+    work: Promise<Value>,
+  ): Promise<Value | undefined> {
     return new Promise(resolve => {
       const stop = dependencies.preflight.setTimer(
         CANONICAL_READ_MILLISECONDS,
@@ -1512,11 +1845,20 @@ export function containerConnectorOf(
           resolve(undefined);
         },
       );
-      void readOf(payload, folder, tools).then(read => {
+      void work.then(value => {
         stop();
-        resolve(read);
+        resolve(value);
       });
     });
+  }
+
+  /** The read of `payload` or its failure, or nothing once the canonical request has waited its longest. */
+  function readWithinCap(
+    payload: string,
+    folder: DevContainerFolder,
+    tools?: Tools,
+  ): Promise<ConfigurationResult | CliFailure | undefined> {
+    return withinCanonicalCap(readOf(payload, folder, tools));
   }
 
   /**
@@ -1550,11 +1892,39 @@ export function containerConnectorOf(
     return folder;
   }
 
-  /** The local path of `path` in the window of `authority`, which core keys the window's trust on. */
+  /**
+   * The local path of `path` when it is the `.git` of the main worktree of the worktree `hostPath`, or under it: the
+   * only place the common dir's mount makes in the container. The main worktree's folder holds the mount point and is
+   * not the host's; none for it, for any other path or for a folder that is no worktree.
+   */
+  async function worktreeMapped(
+    hostPath: string,
+    root: string,
+    path: string,
+  ): Promise<string | undefined> {
+    const dotGit = await dependencies.readHostText(join(hostPath, '.git'));
+    const main =
+      dotGit === undefined ? undefined : mainWorktreeOf(dotGit, hostPath);
+    const mount =
+      main === undefined ? undefined : mainMountOf(hostPath, main, root);
+    if (mount === undefined) {
+      return undefined;
+    }
+    return mappedPath(
+      `${mount.container}/.git`,
+      join(mount.host, '.git'),
+      path,
+    );
+  }
+
+  /**
+   * The local path of `path` in the window of `authority`, which core keys the window's trust on, or the URI of the
+   * extension's own scheme for a path of a trusted container that has none.
+   */
   async function canonicalPathOf(
     authority: string,
     path: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | ContainerCanonical | undefined> {
     if (!authority.startsWith(AUTHORITY_PREFIX)) {
       return undefined;
     }
@@ -1580,14 +1950,101 @@ export function containerConnectorOf(
       (read?.kind === 'configuration'
         ? read.workspaceFolder
         : dependencies.windowRoot());
-    const local =
+    const rootLocal =
       root === undefined ? undefined : mappedPath(root, decoded.hostPath, path);
-    if (local !== undefined) {
+    const source =
+      connection === undefined
+        ? read?.kind === 'configuration'
+          ? 'the configuration read'
+          : "the window's root folder"
+        : 'the connection';
+    if (rootLocal !== undefined) {
       logger.debug(
-        `the canonical path of ${path} is ${local} (from ${connection === undefined ? (read?.kind === 'configuration' ? 'the configuration read' : "the window's root folder") : 'the connection'})`,
+        `the canonical path of ${path} is ${rootLocal} (from ${source})`,
       );
+      return rootLocal;
     }
+    const local =
+      root !== undefined &&
+      mountGitWorktreeCommonDirOf(
+        shutdownToolsOf(decoded).settings.mountGitWorktreeCommonDir,
+      )
+        ? await worktreeMapped(decoded.hostPath, root, path)
+        : undefined;
+    if (local === undefined) {
+      return trustedCanonicalOf(payload, decoded, path);
+    }
+    logger.debug(
+      `the canonical path of ${path} is ${local} (from the mount of the main worktree's common dir)`,
+    );
     return local;
+  }
+
+  /**
+   * The canonical URI of the extension's own scheme for `path`, while the container recorded as trusted for `payload` is
+   * still the engine's; nothing when none is recorded, when it is gone, or when the engine doesn't answer in time.
+   */
+  async function trustedCanonicalOf(
+    payload: string,
+    folder: DevContainerFolder,
+    path: string,
+  ): Promise<ContainerCanonical | undefined> {
+    const containerId = trustedContainerOf(
+      dependencies.trustedContainers,
+      payload,
+    );
+    if (containerId === undefined) {
+      return undefined;
+    }
+    const state = await withinCanonicalCap(
+      recordedStateOf(folder, containerId),
+    );
+    if (state === undefined || state === 'missing' || state === 'unreachable') {
+      return undefined;
+    }
+    logger.debug(
+      `the canonical URI of ${path} names the trusted container ${shortId(containerId)}`,
+    );
+    return containerCanonicalOf(containerId, path);
+  }
+
+  /** The state of the recorded container `containerId` of `folder`, through the folder's own engine. */
+  async function recordedStateOf(
+    folder: DevContainerFolder,
+    containerId: string,
+  ): Promise<Inspected> {
+    const cancellation = new AbortController().signal;
+    const given = await toolsOf(folder, cancellation);
+    return 'withheld' in given
+      ? 'unreachable'
+      : inspectedState(given.engine, containerId, cancellation);
+  }
+
+  /**
+   * Records the container of `connection`, which a folder's connect made once the user trusted the window, as trusted
+   * when the window's folder has a local path.
+   */
+  function recordWindowTrust(connection: Held): void {
+    const root = dependencies.windowRoot();
+    if (
+      root === undefined ||
+      mappedPath(
+        connection.remoteWorkspaceFolder,
+        connection.hostPath,
+        root,
+      ) === undefined
+    ) {
+      return;
+    }
+    recordTrusted(
+      dependencies.trustedContainers,
+      connection.containerId,
+      connection.payload,
+    ).then(undefined, (error: unknown) => {
+      logger.warn(
+        `the trusted container could not be recorded: ${reasonOf(error)}`,
+      );
+    });
   }
 
   /** Shows the decline's modal and waits for its end, or for `DECLINED_MODAL_MILLISECONDS`, whichever comes first. */
@@ -1648,15 +2105,21 @@ export function containerConnectorOf(
     folder: DevContainerFolder,
     controller: AbortController,
     input: ConnectInput,
+    route?: SshHost,
   ): Promise<Connected | Failed> {
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
-    if (!(await dependencies.pathExists(folder.hostPath))) {
+    function pathExists(place: string): Promise<boolean> {
+      return route === undefined
+        ? dependencies.pathExists(place)
+        : route.pathExists(place);
+    }
+    if (!(await pathExists(folder.hostPath))) {
       logger.info(`the folder ${folder.hostPath} doesn't exist`);
       return containerSetupFailed();
     }
-    const given = await toolsOf(folder, cancellation);
+    const given = await toolsOf(folder, cancellation, route);
     if ('withheld' in given) {
       logWithheld(folder, given);
       return given.withheld === 'cancelled'
@@ -1667,16 +2130,25 @@ export function containerConnectorOf(
     const {settings, dockerPath, configFile, engine, bridge} = tools;
     // A folder that is trusted already counts as connecting from the start; one that is not waits for its answer.
     const trustedAtStart = dependencies.trust.isTrusted();
-    if (trustedAtStart) {
+    // The shutdown helper runs on this machine with this machine's engine: a connect over an SSH host's engine tells it
+    // nothing, since its coordinates would name a local container of the same name.
+    if (trustedAtStart && route === undefined) {
       registerWithShutdown(folder, tools);
+    } else {
+      await dropTrusted(dependencies.trustedContainers, payload);
     }
     const reading = await readWithinCap(payload, folder, tools);
     const read = reading?.kind === 'configuration' ? reading : undefined;
     if (!(await trustedFolder(folder, cancellation, trustedAtStart))) {
       return trustDeclined();
     }
-    const connectionId = registerWithShutdown(folder, tools);
-    await afterShutdownRegister();
+    const connectionId =
+      route === undefined
+        ? registerWithShutdown(folder, tools)
+        : shutdownSkipped();
+    if (connectionId !== undefined) {
+      await afterShutdownRegister();
+    }
     const {rebuild, failure} = await takenBeforeCheck(
       input,
       engine,
@@ -1694,7 +2166,7 @@ export function containerConnectorOf(
       reading.kind !== 'configuration' &&
       reading.kind !== 'cancelled'
     ) {
-      return (await dependencies.pathExists(configFile))
+      return (await pathExists(configFile))
         ? commandFailed(cliDescriptionOf(reading))
         : containerSetupFailed();
     }
@@ -1713,11 +2185,13 @@ export function containerConnectorOf(
     );
     const prepared = await lifecycle.prepare(
       {
-        folder: folder.hostPath,
-        configFile,
+        ...preparedPathsOf(folder, tools),
         dockerPath,
         logLevel: 'info',
         cacheVolume: settings.cacheVolume(),
+        extraMounts: dependencies.displayMounts(
+          engineIsLocal({dockerHost: folder.host}),
+        ),
         windowsClient: dependencies.clientPlatform === 'win32',
         ...engineSettingsOf(settings),
         mountGitWorktreeCommonDir: mountGitWorktreeCommonDirOf(
@@ -1736,11 +2210,13 @@ export function containerConnectorOf(
           : [],
         workspaceMount: read?.configuration.workspaceMount,
         composeIdentified: compose => {
-          void dependencies.shutdown.send({
-            type: 'compose',
-            connectionId,
-            compose,
-          });
+          if (connectionId !== undefined) {
+            void dependencies.shutdown.send({
+              type: 'compose',
+              connectionId,
+              compose,
+            });
+          }
         },
         pausedRetry: takenPausedRetry,
         ...(rebuild === undefined
@@ -1766,13 +2242,15 @@ export function containerConnectorOf(
       attemptIdentity = {
         name: typeof readName === 'string' ? readName : undefined,
         context: folder.context,
+        ...routedHost(),
       };
     }
-    return connectPrepared(
+    const outcome = await connectPrepared(
       {
         payload,
         prepared,
         engine,
+        shell: tools.shell,
         bridge,
         cliTarget: cliTargetOf(folder, tools),
         settings,
@@ -1785,6 +2263,13 @@ export function containerConnectorOf(
       },
       cancellation,
     );
+    if (
+      held?.payload === payload &&
+      held.containerId === prepared.containerId
+    ) {
+      recordWindowTrust(held);
+    }
+    return outcome;
   }
 
   /** What the last part of a connect needs of the target it connects, once its container is ready. */
@@ -1792,6 +2277,8 @@ export function containerConnectorOf(
     payload: string;
     prepared: Extract<ContainerOutcome, {kind: 'ready'}>;
     engine: EngineHost;
+    /** The `sh` of the host the engine runs on. */
+    shell: EngineHost;
     /** The CLI and its target for the reads after `up`. */
     bridge: CliBridge;
     cliTarget: CliTarget;
@@ -1933,9 +2420,14 @@ export function containerConnectorOf(
           prepared.remoteUser,
         ),
         rootChannel,
-        channelAs: user => execChannelOf(engine, prepared.containerId, user),
+        ...(prepared.volumeMounted
+          ? {
+              volumeMounted: true,
+              channelAs: (user: string) =>
+                execChannelOf(engine, prepared.containerId, user),
+            }
+          : {volumeMounted: false}),
         remoteUser: prepared.remoteUser,
-        volumeMounted: prepared.volumeMounted,
         created: prepared.created,
         defaultExtensions,
         merged,
@@ -1944,7 +2436,14 @@ export function containerConnectorOf(
         pinned: context.pinned,
         name,
         explored: context.explored === true,
-        relayHost: {engine, containerId: prepared.containerId},
+        relayHost: {
+          engine,
+          containerId: prepared.containerId,
+          containerEnv: containerEnvOf(configuration),
+          ...(prepared.waylandTarget === undefined
+            ? {}
+            : {waylandTarget: prepared.waylandTarget}),
+        },
         beforeStart: relays =>
           blockingHooks(
             relays,
@@ -1971,10 +2470,7 @@ export function containerConnectorOf(
           }),
         inspect: signal => inspectedState(engine, prepared.containerId, signal),
         tunnels: async () => {
-          const local = engineIsLocal({
-            context: context.pinned.context,
-            dockerHost: context.pinned.host,
-          });
+          const local = engineIsLocal({dockerHost: context.pinned.host});
           return configuration.kind === 'configuration' &&
             isComposeConfiguration(configuration.configuration)
             ? publishedForwards(
@@ -1997,16 +2493,51 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: prepared.remoteWorkspaceFolder,
           containerId: prepared.containerId,
           engine,
+          shell: context.shell,
           configFile: context.configFile,
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
         },
-        afterConnect: relays => {
-          lifecycle?.startBackground(relays, () => Promise.resolve());
+        afterConnect: (relays, personalize) => {
+          lifecycle?.startBackground(relays, personalize);
         },
       },
       cancellation,
     );
+  }
+
+  /**
+   * The machine settings of the personalization: the container's own file narrows the user's values. A file that
+   * can't be read narrows nothing, and is logged.
+   */
+  async function personalizationSettings(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    cancellation: AbortSignal,
+  ): Promise<PersonalizationSettings> {
+    const read = await readMachineValues(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (read.kind === 'failed') {
+      logger.warn(
+        `the container's machine settings were not read: ${read.detail}`,
+      );
+    }
+    const settingsRead = personalizationSettingsOf(
+      dependencies.settings().personalization,
+      read.kind === 'read' ? read.values : {},
+    );
+    // An attach ignores the location: both files, as for `global`.
+    const resolved: PersonalizationSettings =
+      tail.attached === true
+        ? {...settingsRead, credentialHelperLocation: 'global'}
+        : settingsRead;
+    if (resolved.credentialHelperLocation === 'none') {
+      logger.info('the Git credential helper is not enabled');
+    }
+    return resolved;
   }
 
   /**
@@ -2019,23 +2550,190 @@ export function containerConnectorOf(
     relays: RelayLease,
     cancellation: AbortSignal,
   ): Promise<void> {
+    // The `known_hosts` copy needs the channel alone, so it runs beside the settings read and the relay host's start.
+    await Promise.all([
+      copyKnownHosts({
+        channel: tail.channel,
+        hostFile: () => dependencies.hostKnownHosts(),
+        logger,
+        cancellation,
+      }),
+      (async () => {
+        const personalization = await personalizationSettings(
+          tail,
+          files,
+          cancellation,
+        );
+        relays.personalization = personalization;
+        if (tail.relayHost !== undefined) {
+          await startEarlyRelays(
+            tail,
+            files,
+            relays,
+            personalization,
+            cancellation,
+          );
+        }
+      })(),
+    ]);
+  }
+
+  /** The connection's relay host, for the kinds this connect sets up, and the steps that need its sockets. */
+  async function startEarlyRelays(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    relays: RelayLease,
+    personalization: PersonalizationSettings,
+    cancellation: AbortSignal,
+  ): Promise<void> {
     if (tail.relayHost === undefined) {
       return;
     }
+    const credentials = personalization.credentialHelperLocation !== 'none';
+    const agent = dependencies.agentRelay();
+    const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
-      ...tail.relayHost,
+      ...target,
       channel: tail.channel,
       remoteUser: tail.remoteUser,
       nodePath: files.nodePath,
       dataFolder: files.dataFolder,
-      kinds: dependencies.relayKinds(),
+      kinds: [
+        agent.kind,
+        ...(await dependencies.relayKinds(containerEnv, cancellation)),
+        ...(credentials ? [dependencies.credentialRelayKind()] : []),
+      ],
       cancellation,
     });
+    if (waylandTarget !== undefined) {
+      relays.wayland = await waylandVariablesOf(
+        tail.channel,
+        waylandTarget,
+        containerEnv,
+        cancellation,
+        line => {
+          logger.info(line);
+        },
+      );
+    }
     if (started.kind === 'failed') {
       logger.warn(`the relay host did not start: ${started.detail}`);
       return;
     }
     relays.host = started.host;
+    relays.hostAgentPath = agent.hostAgentPath;
+    const relayPath = started.host.variables[AGENT_VARIABLE];
+    if (relayPath !== undefined && agent.hostAgentPath !== undefined) {
+      logger.info(
+        `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
+      );
+    }
+    if (credentials && IPC_VARIABLE in started.host.variables) {
+      await systemCredentialHelper(tail, files, relays, cancellation);
+    }
+  }
+
+  /**
+   * Git credentials, system level: the client goes beside the server as the remote user, the wrapper that runs it goes
+   * in root's folder, and the system configuration names the wrapper, as root. A step that fails is logged at warn and
+   * never fails the connect (brief §3.6).
+   */
+  async function systemCredentialHelper(
+    tail: ChannelTarget,
+    files: ServerFiles,
+    relays: RelayLease,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    const client = await installRelayIpcScript(
+      tail.channel,
+      files.dataFolder,
+      cancellation,
+    );
+    if (client.kind === 'failed') {
+      logger.warn(
+        `the Git credential helper was not written: ${client.detail}`,
+      );
+      return;
+    }
+    const user = await remoteUserId(tail.channel, cancellation);
+    if (user.kind === 'failed') {
+      logger.warn(`the Git credential helper was not written: ${user.detail}`);
+      return;
+    }
+    const outcome = await setSystemHelper(
+      tail.rootChannel,
+      {
+        name: dependencies.randomName(),
+        groups: user.groups,
+        text: credentialWrapperText({
+          userId: user.id,
+          nodePath: files.nodePath,
+          clientPath: relayIpcScriptPath(files.dataFolder),
+        }),
+      },
+      cancellation,
+    );
+    if (outcome.kind === 'set') {
+      relays.credentialHelper = outcome.helper;
+      logger.info('the system Git credential helper is set');
+    } else {
+      logger.warn(outcome.detail);
+    }
+  }
+
+  /**
+   * Phase P, between `postCreateCommand` and `postStartCommand`: the Git configuration copy and then the global
+   * credential helper, as the remote user. It never rejects; a step that fails is logged.
+   */
+  async function personalizeAfterHooks(
+    tail: ChannelTarget,
+    relays: RelayLease,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    if (relays.personalization?.copyGitConfig === true) {
+      try {
+        relays.gitConfig = await copyGitConfig({
+          channel: tail.channel,
+          host: dependencies.hostGitConfig(),
+          containerXdgHome: containerXdgHomeOf(tail.merged),
+          logger,
+          cancellation,
+        });
+      } catch (error) {
+        logger.warn(`the Git configuration was not copied: ${String(error)}`);
+      }
+    }
+    if (
+      relays.personalization?.credentialHelperLocation === 'global' &&
+      relays.credentialHelper !== undefined &&
+      relays.gitConfig?.helperAllowed !== false
+    ) {
+      await globalCredentialHelper(tail, relays.credentialHelper, cancellation);
+    }
+  }
+
+  /** Git credentials, global level: the remote user's global `credential.helper` names the connection's helper. */
+  async function globalCredentialHelper(
+    tail: ChannelTarget,
+    helper: string,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    try {
+      const outcome = await setGlobalHelper(
+        tail.channel,
+        {helper, containerXdgHome: containerXdgHomeOf(tail.merged)},
+        cancellation,
+      );
+      if (outcome.kind === 'set') {
+        logger.info('the global Git credential helper is set');
+      } else {
+        logger.warn(outcome.detail);
+      }
+    } catch (error) {
+      logger.warn(
+        `the global Git credential helper was not set: ${String(error)}`,
+      );
+    }
   }
 
   /**
@@ -2066,16 +2764,18 @@ export function containerConnectorOf(
       {
         channel,
         rootChannel: tail.rootChannel,
-        channelAs: tail.channelAs,
+        ...(tail.volumeMounted
+          ? {volumeMounted: true, channelAs: tail.channelAs}
+          : {volumeMounted: false}),
         remoteUser: tail.remoteUser,
-        volumeMounted: tail.volumeMounted,
         defaultExtensions: tail.defaultExtensions,
         ...(tail.previewNoteAlways === true ? {previewNoteAlways: true} : {}),
         ...(tail.extensionsOncePerUser === true
           ? {extensionsOncePerUser: true}
           : {}),
         devPort: devPortOf(merged),
-        machineSettings: portAttributeSettings(merged),
+        machineSettings: configurationSettings(merged),
+        mcpConfiguration: layeredMcp(merged),
         created: tail.created,
         beforeStart: async files => {
           startingServerTold = true;
@@ -2150,6 +2850,7 @@ export function containerConnectorOf(
     held = {
       payload: tail.payload,
       ...tail.target,
+      remoteUser: tail.remoteUser,
       startedAt:
         started === 'missing' || started === 'unreachable'
           ? ''
@@ -2161,6 +2862,7 @@ export function containerConnectorOf(
       identity: {
         name: tail.name,
         context: engineLabelOf(tail.pinned),
+        ...routedHost(),
         ...(tail.explored ? {explored: true} : {}),
       },
       connected,
@@ -2169,7 +2871,6 @@ export function containerConnectorOf(
         forwardPorts: merged?.forwardPorts,
         portsAttributes: merged?.portsAttributes,
         otherPortsAttributes: merged?.otherPortsAttributes,
-        attributeSettings: portAttributeSettings(merged),
       },
     };
     const connection = held;
@@ -2191,7 +2892,9 @@ export function containerConnectorOf(
       },
       {once: true},
     );
-    tail.afterConnect(relayVariablesOf(relays));
+    tail.afterConnect(relayVariablesOf(relays), () =>
+      personalizeAfterHooks(tail, relays, cancellation),
+    );
     return connected;
   }
 
@@ -2205,6 +2908,7 @@ export function containerConnectorOf(
     request: VolumeContainerRequest,
     settings: Tools['settings'],
     rebuild: {buildNoCache: boolean} | undefined,
+    pinned: PinnedEngine,
   ): ContainerRequest {
     return {
       folder: request.folder,
@@ -2216,6 +2920,9 @@ export function containerConnectorOf(
       dockerPath: 'docker',
       logLevel: 'info',
       cacheVolume: settings.cacheVolume(),
+      extraMounts: dependencies.displayMounts(
+        engineIsLocal({dockerHost: pinned.host}),
+      ),
       ...engineSettingsOf(settings),
       mountGitWorktreeCommonDir: false,
       features: featureSettingsOf(
@@ -2228,8 +2935,8 @@ export function containerConnectorOf(
       windowsClient: dependencies.clientPlatform === 'win32',
       workspaceMount: undefined,
       pausedRetry: takenPausedRetry,
-      // A clone into a volume has no host folder whose owner the account must match, so its ids change only on request.
-      updateRemoteUserUidDefault: 'off',
+      // The CLI runs in the Linux bootstrap container, whose ids it would give the account, never the client's.
+      updateRemoteUserUidDefault: 'never',
       ...(rebuild === undefined ? {} : {rebuild}),
     };
   }
@@ -2253,10 +2960,14 @@ export function containerConnectorOf(
       cliEnvironment: Readonly<Record<string, string | undefined>>;
       rebuild: {buildNoCache: boolean} | undefined;
       cancellation: AbortSignal;
+      /** The build context of the bootstrap image, made where the engine is. */
+      buildContext(): Promise<BuildContext>;
+      /** The SSH host of the connect, when it is on one. */
+      route?: SshHost;
     },
   ): Promise<Connected | Failed> {
     const {volumes, payload, target, settings, engine, dockerFile} = what;
-    const {environment, cliEnvironment, rebuild, cancellation} = launch;
+    const {environment, cliEnvironment, rebuild, cancellation, route} = launch;
     if (!exploredVolumeNameValid(target.volumeName)) {
       logger.info('the volume to explore has no name Docker accepts');
       return containerSetupFailed();
@@ -2271,11 +2982,40 @@ export function containerConnectorOf(
         ? `the volume ${target.volumeName} exists`
         : `the volume ${target.volumeName} does not exist yet, so the mount creates it`,
     );
-    const definition = await volumes.exploreDefinition();
-    const bridge = dependencies.cliFor({
+    const bootstrap = volumes.bootstrapSettings();
+    if (bootstrap.image !== '') {
+      const ready = await readyImage(
+        {
+          engine,
+          options: {cancellation},
+          logger,
+          buildContext: () => launch.buildContext(),
+        },
+        bootstrap,
+      );
+      if (!ready.succeeded) {
+        logger.info(`the explore image is not ready: ${ready.detail}`);
+        return containerSetupFailed();
+      }
+    }
+    const definition =
+      route === undefined
+        ? await volumes.exploreDefinition(bootstrap.image)
+        : await ensureExploreDefinition(
+            await route.exploreStorage(),
+            bootstrap.image,
+          );
+    const exploreEnvironment = {
       ...cliEnvironment,
       [EXPLORE_VOLUME_VARIABLE]: target.volumeName,
-    });
+      ...(bootstrap.image === ''
+        ? {}
+        : {[EXPLORE_IMAGE_VARIABLE]: bootstrap.image}),
+    };
+    const bridge =
+      route === undefined
+        ? dependencies.cliFor(exploreEnvironment)
+        : route.cliFor(exploreEnvironment);
     const idLabels = exploreIdLabels(target.volumeName, definition.configFile);
     lifecycle = dependencies.lifecycleFor(
       engine,
@@ -2318,6 +3058,7 @@ export function containerConnectorOf(
         payload,
         prepared,
         engine,
+        shell: dependencies.engineFor('sh'),
         bridge,
         cliTarget: {
           workspaceFolder: definition.folder,
@@ -2336,10 +3077,16 @@ export function containerConnectorOf(
         settings,
         pinned: target,
         shutdownAction: undefined,
-        connectionId: registerConnection(
-          {volumeName: target.volumeName, configFile: definition.configFile},
-          {dockerPath: dockerFile, environment},
-        ),
+        connectionId:
+          route === undefined
+            ? registerConnection(
+                {
+                  volumeName: target.volumeName,
+                  configFile: definition.configFile,
+                },
+                {dockerPath: dockerFile, environment},
+              )
+            : shutdownSkipped(),
         hostPath: '',
         configFile: definition.configFile,
         trusted: false,
@@ -2357,6 +3104,7 @@ export function containerConnectorOf(
     target: PinnedEngine,
     input: ConnectInput,
     cancellation: AbortSignal,
+    route?: SshHost,
   ): Promise<
     | Failed
     | {
@@ -2377,9 +3125,15 @@ export function containerConnectorOf(
       logger.info('dev.containers.dockerPath names no program');
       return engineCheckFailed('S339');
     }
-    const environment = environmentOfPinned(target);
+    // The engine of a route is the host's: the environment the payload pinned here does not reach it.
+    const environment =
+      route === undefined
+        ? environmentOfPinned(target)
+        : (dependencies.sshHosts?.engineSettings() ?? {});
     const engine = withEnvironment(
-      dependencies.engineFor(executable.file),
+      route === undefined
+        ? dependencies.engineFor(executable.file)
+        : route.engineFor(executable.file),
       () => environment,
     );
     const {rebuild, failure} = await takenBeforeCheck(
@@ -2411,44 +3165,76 @@ export function containerConnectorOf(
     target: DevContainerVolume,
     controller: AbortController,
     input: ConnectInput,
+    route?: SshHost,
   ): Promise<Connected | Failed> {
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
-    if (!target.inspectVolume && !(await volumes.consent())) {
+    if (
+      !target.inspectVolume &&
+      !(await volumes.consent(target.repositoryPath))
+    ) {
       logger.info("the clone's trust confirmation was refused");
       return cloneConsentRefused();
     }
-    const prepared = await pinnedEngineChecked(target, input, cancellation);
+    const prepared = await pinnedEngineChecked(
+      target,
+      input,
+      cancellation,
+      route,
+    );
     if ('kind' in prepared) {
       return prepared;
     }
     const {settings, environment, engine, dockerFile, rebuild} = prepared;
-    const cliEnvironment = {...dependencies.editorEnvironment, ...environment};
+    const cliEnvironment =
+      route === undefined
+        ? {...dependencies.editorEnvironment, ...environment}
+        : environment;
+    // The paths of a route are the host's, which are POSIX paths.
+    function joined(...parts: string[]): string {
+      return route === undefined ? join(...parts) : posix.join(...parts);
+    }
+    function buildContext(): Promise<BuildContext> {
+      return route === undefined
+        ? volumes.buildContext()
+        : route.buildContext(volumes.contextSources());
+    }
     if (target.inspectVolume && target.recovery !== true) {
       return connectExplored(
         {volumes, payload, target, settings, engine, dockerFile},
-        {environment, cliEnvironment, rebuild, cancellation},
+        {
+          environment,
+          cliEnvironment,
+          rebuild,
+          cancellation,
+          buildContext,
+          ...(route === undefined ? {} : {route}),
+        },
       );
     }
-    const standIn = await volumes.standIn();
+    const standIn =
+      route === undefined ? await volumes.standIn() : await route.standIn();
     /** The CLI on the host and its target, for the runs after `up`: the stand-in folder, the host's Docker program. */
     function hostPassOf(
       request: VolumeContainerRequest,
       configText: string,
     ): {bridge: CliBridge; target: CliTarget} {
-      const recovery = target.recovery === true;
+      const recovery =
+        target.recovery === true || request.hostConfigFile === true;
       return {
-        bridge: volumes.hostBridge(
-          configText,
-          request.workspace,
-          cliEnvironment,
-        ),
+        bridge:
+          route === undefined
+            ? volumes.hostBridge(configText, request.workspace, cliEnvironment)
+            : route.volumeBridgeFor(cliEnvironment, {
+                configText,
+                rewrite: volumes.rewriteFor(cliEnvironment, request.workspace),
+              }),
         target: {
           workspaceFolder: standIn.folder,
           configFile: recovery
             ? request.configFile
-            : join(
+            : joined(
                 standIn.folder,
                 request.configFile.slice(request.folder.length + 1),
               ),
@@ -2471,22 +3257,27 @@ export function containerConnectorOf(
      * window's check does not stop the container this connect is about to reuse.
      */
     async function prepareContainer(
-      bootstrap: string | undefined,
+      bootstrap: BootstrapPass | undefined,
       request: VolumeContainerRequest,
       configText: string,
     ): Promise<ContainerOutcome> {
-      registerConnection(
-        {volumeName: request.volumeName, folder: target.folder},
-        {dockerPath: dockerFile, environment},
-      );
-      await afterShutdownRegister();
+      if (route === undefined) {
+        registerConnection(
+          {volumeName: request.volumeName, folder: target.folder},
+          {dockerPath: dockerFile, environment},
+        );
+        await afterShutdownRegister();
+      } else {
+        shutdownSkipped();
+      }
       const pass = hostPassOf(request, configText);
       lifecycle = dependencies.lifecycleFor(
         engine,
         bootstrap === undefined
           ? pass.bridge
           : volumes.bootstrapBridge(
-              bootstrap,
+              bootstrap.container,
+              bootstrap.placedCli,
               request.workspace,
               cliEnvironment,
               {
@@ -2505,24 +3296,51 @@ export function containerConnectorOf(
             idLabels: upTarget.idLabels,
           }),
           ended: () => {
-            void standIn.dispose();
+            // A route's exec server may be gone by now: the folder is left on the host, and that is logged.
+            standIn.dispose().catch((caught: unknown) => {
+              logger.info(
+                `the stand-in folder was not removed: ${caught instanceof Error ? caught.message : String(caught)}`,
+              );
+            });
           },
         },
       );
-      return lifecycle.prepare(
-        volumeRequestOf(request, settings, rebuild),
+      const outcome = await lifecycle.prepare(
+        volumeRequestOf(request, settings, rebuild, target),
         logStep,
         logCliEvent,
         cancellation,
       );
+      if (
+        outcome.kind === 'ready' &&
+        outcome.created &&
+        target.recovery !== true
+      ) {
+        await handCloneTo(
+          {engine, options: {cancellation}, logger},
+          outcome.containerId,
+          outcome.remoteUser,
+          outcome.remoteWorkspaceFolder,
+        );
+      }
+      return outcome;
     }
     const stepPorts = {
       engine,
       options: {cancellation},
       logger,
+      deepenStallMilliseconds: volumes.deepenStallMilliseconds,
       settings: () => volumes.bootstrapSettings(),
-      buildContext: () => volumes.buildContext(),
+      buildContext,
     };
+    if (target.recovery === true) {
+      // A reload of a recovery window finds its container running; the helper learns of the connection now, so that the
+      // check of the old connection finds the new one using it.
+      registerConnection(
+        {volumeName: target.volumeName, folder: target.folder},
+        {dockerPath: dockerFile, environment},
+      );
+    }
     const resolution =
       target.recovery === true
         ? await resolveRecovery(
@@ -2541,18 +3359,57 @@ export function containerConnectorOf(
         : await resolveVolume(
             {
               ...stepPorts,
+              cloneBase: githubCloneBaseOf(process.env),
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              stageGitConfig: bootstrap =>
+                stagedGitConfig({
+                  enabled: personalizationSettingsOf(
+                    dependencies.settings().personalization,
+                    {},
+                  ).copyGitConfig,
+                  channel: execChannelOf(engine, bootstrap, 'root'),
+                  host: dependencies.hostGitConfig(),
+                  logger,
+                  cancellation,
+                }),
+              startRelay: (bootstrap, node) =>
+                startBootstrapRelay(
+                  {
+                    engine,
+                    channelOf: container =>
+                      execChannelOf(engine, container, 'root'),
+                    startRelayHost: request =>
+                      dependencies.startRelayHost(request),
+                    kind: dependencies.credentialRelayKind(),
+                    agent: dependencies.agentRelay(),
+                    hostKnownHosts: () => dependencies.hostKnownHosts(),
+                    logger,
+                  },
+                  bootstrap,
+                  node,
+                  cancellation,
+                ),
               addConfiguration: (bootstrap, folder) =>
                 volumes.addConfiguration(bootstrap, folder, {
                   host: engine,
                   dockerPath: dockerFile,
                 }),
+              bootstrapCli: (bootstrap, nodeFound) =>
+                volumes.bootstrapCli(
+                  execChannelOf(engine, bootstrap, 'root'),
+                  nodeFound,
+                  cancellation,
+                ),
               onCloning: () => {
                 logger.info('Cloning Repository');
                 phases.tell({name: 'cloningRepository'});
               },
+              externalConfiguration: url => volumes.externalConfiguration(url),
+              standInFolder: standIn.folder,
+              prepareOnHost: (request, configText) =>
+                prepareContainer(undefined, request, configText),
               prepare: prepareContainer,
             },
             payload,
@@ -2565,15 +3422,19 @@ export function containerConnectorOf(
         : failureOf(resolution.outcome, []);
     }
     const pass = hostPassOf(resolution.request, resolution.configText);
-    const connectionId = registerConnection(
-      {volumeName: resolution.volumeName, folder: target.folder},
-      {dockerPath: dockerFile, environment},
-    );
+    const connectionId =
+      route === undefined
+        ? registerConnection(
+            {volumeName: resolution.volumeName, folder: target.folder},
+            {dockerPath: dockerFile, environment},
+          )
+        : shutdownSkipped();
     const connected = await connectPrepared(
       {
         payload,
         prepared: resolution.outcome,
         engine,
+        shell: dependencies.engineFor('sh'),
         bridge: pass.bridge,
         cliTarget: pass.target,
         settings,
@@ -2706,6 +3567,7 @@ export function containerConnectorOf(
     const runsBridge = attachedRunsBridge(
       dependencies.cliFor({...dependencies.editorEnvironment, ...environment}),
       runsOn,
+      await ignoredFolderCopy(attached, step.configFile),
     );
     lifecycle = dependencies.lifecycleFor(
       engine,
@@ -2734,7 +3596,6 @@ export function containerConnectorOf(
         payload,
         channel: execChannelOf(engine, container.id, remoteUser),
         rootChannel: execChannelOf(engine, container.id, 'root'),
-        channelAs: user => execChannelOf(engine, container.id, user),
         remoteUser,
         volumeMounted: false,
         created: false,
@@ -2747,7 +3608,8 @@ export function containerConnectorOf(
         pinned: target,
         name: undefined,
         explored: false,
-        relayHost: {engine, containerId: container.id},
+        attached: true,
+        relayHost: {engine, containerId: container.id, containerEnv: {}},
         beforeStart: relays => blockingHooks(relays, cancellation),
         openRelay: (server, onConnectionClosed) =>
           dependencies.openRelay({
@@ -2766,20 +3628,49 @@ export function containerConnectorOf(
           remoteWorkspaceFolder: '',
           containerId: container.id,
           engine,
+          shell: dependencies.engineFor('sh'),
           configFile: step.configFile ?? '',
           created: false,
           serviceDockerfile: undefined,
         },
-        afterConnect: relays => {
-          lifecycle?.startBackground(relays, () => Promise.resolve());
+        afterConnect: (relays, personalize) => {
+          lifecycle?.startBackground(relays, personalize);
         },
       },
       cancellation,
     );
     if ('connectionToken' in connected) {
       await attached.record.write(payload, container.id);
+      return connected;
     }
-    return connected;
+    return SERVER_SIDE_FAILURES.has(connected.kind)
+      ? attachFailed()
+      : connected;
+  }
+
+  /**
+   * The copy the lifecycle runs read when the attach file names a `workspaceFolder` the window ignores, so that they run
+   * in the remote user's home as the window does; none when the file names none or an absolute one, or can't be read.
+   */
+  async function ignoredFolderCopy(
+    attached: AttachedConnectDependencies,
+    configFile: string | undefined,
+  ): Promise<RunWithCopy | undefined> {
+    if (configFile === undefined) {
+      return undefined;
+    }
+    const text = await attached.readConfig(configFile);
+    if (text === undefined) {
+      return undefined;
+    }
+    const ignored = ignoredWorkspaceFolderOf(text);
+    if (ignored === undefined) {
+      return undefined;
+    }
+    logger.info(
+      `the workspaceFolder ${ignored} of ${configFile} is ignored: it does not start with /`,
+    );
+    return attached.withCopyOf(withoutWorkspaceFolderOf(text));
   }
 
   /**
@@ -2818,37 +3709,50 @@ export function containerConnectorOf(
     return outcome.kind === 'exited' && outcome.status === 0 ? user : undefined;
   }
 
+  /** What a connect to a container reached by its program's `exec` command is made from. */
+  interface ExecTargetConnect {
+    payload: string;
+    /** The name of the target in the record of picks. */
+    pickKey: string;
+    gate: PickGate;
+    /** The program that runs `exec`, as an engine. */
+    engine: EngineHost;
+    commands: ExecCommands;
+    /** What the log calls the target. */
+    described: string;
+    dialer(nodePath: string, relayScriptPath: string): Dialer;
+    inspect: (cancellation: AbortSignal) => Promise<Inspected>;
+  }
+
   /**
-   * Connects a pod's container: the channel is `kubectl exec`, everything runs as the container's own user, nothing is
-   * merged or set up, and nothing is registered with the shutdown helper, since a pod is not ours to stop.
+   * Connects a container reached by its program's `exec` command (a pod's, an Apple container's): the channel is that
+   * command, everything runs as the container's own user, nothing is merged or set up, and nothing is registered with
+   * the shutdown helper, since such a container is not ours to stop.
    */
-  async function connectPod(
-    pods: PodConnectDependencies,
-    payload: string,
-    target: K8sTarget,
+  async function connectExecTarget(
+    exec: ExecTargetConnect,
     controller: AbortController,
   ): Promise<Connected | Failed> {
     const cancellation = controller.signal;
     failedContainer = undefined;
     attemptIdentity = undefined;
-    if (!(await pickConfirmed(pods, k8sPickKeyOf(target)))) {
+    if (!(await pickConfirmed(exec.gate, exec.pickKey))) {
       return attachWarningRefused();
     }
     const settings = dependencies.settings();
     phases.tell({name: 'initializing'});
-    const channel = execChannelOver(pods.kubectl, k8sExecCommands(target));
+    const channel = execChannelOver(exec.engine, exec.commands);
     const remoteUser = await podUserOf(channel, cancellation);
     if (remoteUser === undefined) {
-      logger.info(`the user of ${target.podname} could not be told`);
+      logger.info(`the user of ${exec.described} could not be told`);
       return isAborted(cancellation) ? cancelled() : containerSetupFailed();
     }
-    const identity = k8sExecCommands(target).identity;
+    const {identity} = exec.commands;
     return connectChannel(
       {
-        payload,
+        payload: exec.payload,
         channel,
         rootChannel: channel,
-        channelAs: () => channel,
         remoteUser,
         volumeMounted: false,
         created: false,
@@ -2862,27 +3766,23 @@ export function containerConnectorOf(
         beforeStart: () => Promise.resolve(undefined),
         openRelay: (server, onConnectionClosed) =>
           dependencies.openRelay({
-            engine: pods.kubectl,
+            engine: exec.engine,
             containerId: identity,
             remoteUser,
             nodePath: server.nodePath,
             relayPath: server.relayPath,
             containerPort: server.port,
-            dialer: k8sDialer(
-              pods.kubectl,
-              target,
-              server.nodePath,
-              server.relayPath,
-            ),
+            dialer: exec.dialer(server.nodePath, server.relayPath),
             onConnectionClosed,
           }),
-        inspect: signal => inspectedPod(pods.kubectl, target, signal),
+        inspect: signal => exec.inspect(signal),
         tunnels: () => Promise.resolve([]),
         target: {
           hostPath: '',
           remoteWorkspaceFolder: '',
           containerId: identity,
-          engine: pods.kubectl,
+          engine: exec.engine,
+          shell: exec.engine,
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
@@ -2891,6 +3791,53 @@ export function containerConnectorOf(
         afterConnect: () => undefined,
       },
       cancellation,
+    );
+  }
+
+  /** Connects a pod's container: the channel is `kubectl exec`. */
+  function connectPod(
+    pods: PodConnectDependencies,
+    payload: string,
+    target: K8sTarget,
+    controller: AbortController,
+  ): Promise<Connected | Failed> {
+    return connectExecTarget(
+      {
+        payload,
+        pickKey: k8sPickKeyOf(target),
+        gate: pods,
+        engine: pods.kubectl,
+        commands: k8sExecCommands(target),
+        described: target.podname,
+        dialer: (nodePath, relayScriptPath) =>
+          k8sDialer(pods.kubectl, target, nodePath, relayScriptPath),
+        inspect: signal => inspectedPod(pods.kubectl, target, signal),
+      },
+      controller,
+    );
+  }
+
+  /** Connects an Apple container: the channel is `container exec --interactive`, as the container's default user. */
+  function connectApple(
+    apple: AppleConnectDependencies,
+    payload: string,
+    target: AppleContainer,
+    controller: AbortController,
+  ): Promise<Connected | Failed> {
+    return connectExecTarget(
+      {
+        payload,
+        pickKey: applePickKeyOf(target),
+        gate: apple,
+        engine: apple.container,
+        commands: appleExecCommands(target),
+        described: target.name,
+        dialer: (nodePath, relayScriptPath) =>
+          appleDialer(apple.container, target, nodePath, relayScriptPath),
+        inspect: signal =>
+          inspectedAppleContainer(apple.container, target, signal),
+      },
+      controller,
     );
   }
 
@@ -2918,11 +3865,27 @@ export function containerConnectorOf(
           lastConnectFailed = false;
           await leaveShutdown();
         }
+        let route: SshHost | undefined;
         if (target.outer !== undefined) {
-          return remoteEngine();
+          const outcome = await sshRouteOf(input, target.outer);
+          if ('failed' in outcome) {
+            // A refused route has taken the rebuild's intent, as a failed check does: a Retry reconnects without it.
+            takenRebuild(input);
+            return outcome.failed;
+          }
+          ({route} = outcome);
         }
+        routeAlias = route?.alias;
         const stored = devContainerTargetOf(target.payload);
         const volume = volumeTargetOf(target.payload);
+        if (
+          route !== undefined &&
+          (volume === undefined
+            ? 'malformed' in stored
+            : dependencies.volumes === undefined)
+        ) {
+          return remoteEngine();
+        }
         if (volume !== undefined && dependencies.volumes !== undefined) {
           const result = await connectVolume(
             dependencies.volumes,
@@ -2930,6 +3893,7 @@ export function containerConnectorOf(
             volume,
             controller,
             input,
+            route,
           );
           if (!('connectionToken' in result)) {
             await failShutdown();
@@ -2972,6 +3936,23 @@ export function containerConnectorOf(
             return malformedAuthority();
           }
         }
+        if (dependencies.apple !== undefined) {
+          const appleTarget = appleTargetOf(target.payload);
+          if (!('malformed' in appleTarget)) {
+            return await connectApple(
+              dependencies.apple,
+              target.payload,
+              appleTarget,
+              controller,
+            );
+          }
+          if (appleTarget.malformed === 'invalid') {
+            logger.info(
+              `the Apple container's ${appleTarget.member} is not valid`,
+            );
+            return malformedAuthority();
+          }
+        }
         if ('malformed' in stored) {
           return malformedAuthority();
         }
@@ -2984,6 +3965,7 @@ export function containerConnectorOf(
           decoded,
           controller,
           input,
+          route,
         );
         if (!('connectionToken' in result)) {
           await failShutdown();
@@ -3026,6 +4008,8 @@ export function containerConnectorOf(
             hostPath: held.hostPath,
             remoteWorkspaceFolder: held.remoteWorkspaceFolder,
             engine: held.engine,
+            shell: held.shell,
+            remoteUser: held.remoteUser,
             configFile: held.configFile,
             created: held.created,
             ...(held.serviceDockerfile === undefined

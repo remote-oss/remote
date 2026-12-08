@@ -20,9 +20,11 @@ import {
 } from '../windows/harness.ts';
 import {
   openFolderWindow,
+  openMemoryWindow,
   openWorkspaceWindow,
   removeContainers,
 } from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerNotification,
@@ -30,6 +32,7 @@ import {
   notificationCentre,
   notificationLinks,
   type NotificationLink,
+  pressEscape,
   quickPickFacts,
   quickPickRows,
   toastFacts,
@@ -176,6 +179,18 @@ async function dontSave(name: string): Promise<void> {
 }
 
 /**
+ * Ends each open window of a row with a contained close, so a window that will not close cannot fail the rows after
+ * it, and the row can read that none of its windows stands open afterwards.
+ */
+async function closeOpenWindows(windows: readonly string[]): Promise<void> {
+  for (const window of windows) {
+    if (isOpen(window)) {
+      await closeContained(window, pressEscape).catch(() => undefined);
+    }
+  }
+}
+
+/**
  * Whether the notification `text` is in the notification centre of `window`, given a few seconds to appear: the answer
  * to a notification's button raises its follow-up a moment later, and a read at once can miss it.
  */
@@ -270,44 +285,55 @@ describe('multi-root workspaces (card coverage-104)', function () {
       'c104-roots-b': true,
     });
     const window = await openWorkspaceWindow(workspace.file);
+    const windows = [window];
+    let facts: [
+      string | undefined,
+      Array<[string, string, string, boolean]>,
+      string | null,
+      string[],
+      string[],
+    ];
     try {
       await startInWindow(window, 'remote-containers.reopenInContainer');
       await waitForQuickPick(window, 180_000);
-      const seen = [
-        (await quickPickFacts(window))?.title,
-        await rowsOf(window),
-      ];
+      const seen: [
+        string | undefined,
+        Array<[string, string, string, boolean]>,
+      ] = [(await quickPickFacts(window))?.title, await rowsOf(window)];
       await closeScreen(window);
-      deepStrictEqual(
-        [
-          ...seen,
-          (await windowState(window)).remoteName,
-          await devContainersOf(path.join(workspace.folder, 'c104-roots-a')),
-          await devContainersOf(workspace.folder),
-        ],
-        [WHERE.title, WHERE.rows, null, [], []],
-      );
+      facts = [
+        ...seen,
+        (await windowState(window)).remoteName,
+        await devContainersOf(path.join(workspace.folder, 'c104-roots-a')),
+        await devContainersOf(workspace.folder),
+      ];
     } finally {
-      await closeWindow(window).catch(() => undefined);
+      await closeOpenWindows(windows);
     }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [[WHERE.title, WHERE.rows, null, [], []], []],
+    );
   });
 
   it('F-0402 AC-6, F-0301 AC-50, F-0101 AC-3b (c104-notice): a workspace of two configured roots, and one of a configured root beside a plain one, each show the workspace notification with its link, severity, source and buttons', async () => {
     const seen: unknown[] = [];
-    for (const [label, roots] of [
-      [
-        'c104-notice-both',
-        {'c104-notice-both-a': true, 'c104-notice-both-b': true},
-      ],
-      [
-        'c104-notice-one',
-        {'c104-notice-one-a': true, 'c104-notice-one-b': false},
-      ],
-    ] as const) {
-      const window = await openWorkspaceWindow(
-        workspaceWith(label, roots).file,
-      );
-      try {
+    const windows: string[] = [];
+    try {
+      for (const [label, roots] of [
+        [
+          'c104-notice-both',
+          {'c104-notice-both-a': true, 'c104-notice-both-b': true},
+        ],
+        [
+          'c104-notice-one',
+          {'c104-notice-one-a': true, 'c104-notice-one-b': false},
+        ],
+      ] as const) {
+        const window = await openWorkspaceWindow(
+          workspaceWith(label, roots).file,
+        );
+        windows.push(window);
         await workspaceNoticeShown(window);
         seen.push([
           (await notificationCentre(window)).filter(text =>
@@ -323,9 +349,9 @@ describe('multi-root workspaces (card coverage-104)', function () {
               each.buttons.map(button => button.primary),
             ]),
         ]);
-      } finally {
-        await closeWindow(window).catch(() => undefined);
       }
+    } finally {
+      await closeOpenWindows(windows);
     }
     const shown = [
       [WORKSPACE_NOTICE],
@@ -333,21 +359,24 @@ describe('multi-root workspaces (card coverage-104)', function () {
       ['Reopen in Container', "Don't Show Again..."],
       [['Source: Dev Containers', 'info', [true, false]]],
     ];
-    deepStrictEqual(seen, [shown, shown]);
+    deepStrictEqual([seen, windows.filter(isOpen)], [[shown, shown], []]);
   });
 
   it('F-0402 AC-6, AC-7, F-0301 AC-50 (c104-current): Don’t Show Again... asks with Any Workspace and Current Workspace, and Current Workspace keeps the notification away from that workspace only', async () => {
     const kept = workspaceWith('c104-current', {'c104-current-a': true});
     const other = workspaceWith('c104-other', {'c104-other-a': true});
+    const windows: string[] = [];
+    let facts: [[boolean, string[]], boolean[][], boolean, boolean];
     try {
       const window = await openWorkspaceWindow(kept.file);
+      windows.push(window);
       await workspaceNoticeShown(window);
       await answerNotification(
         window,
         WORKSPACE_NOTICE_START,
         "Don't Show Again...",
       );
-      const followUp = [
+      const followUp: [boolean, string[]] = [
         await shownAfterAnswer(window, WORKSPACE_FOLLOW_UP),
         await notificationButtons(window, WORKSPACE_FOLLOW_UP),
       ];
@@ -361,23 +390,30 @@ describe('multi-root workspaces (card coverage-104)', function () {
       );
       await closeWindow(window);
       const again = await openWorkspaceWindow(kept.file);
+      windows.push(again);
       const keptShows = await showsWorkspaceNotice(again);
       await closeWindow(again);
       const elsewhere = await openWorkspaceWindow(other.file);
+      windows.push(elsewhere);
       const otherShows = await showsWorkspaceNotice(elsewhere);
       await closeWindow(elsewhere);
-      deepStrictEqual(
-        [followUp, primaries, keptShows, otherShows],
+      facts = [followUp, primaries, keptShows, otherShows];
+    } finally {
+      await closeOpenWindows(windows);
+      await inWindow('local', NOTIFICATION_RESET);
+    }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [
         [
           [true, ['Any Workspace', 'Current Workspace']],
           [[true, false]],
           false,
           true,
         ],
-      );
-    } finally {
-      await inWindow('local', NOTIFICATION_RESET);
-    }
+        [],
+      ],
+    );
   });
 
   it('F-0402 AC-7 (c104-any): Any Workspace keeps the notification away from every workspace and every folder', async () => {
@@ -385,8 +421,11 @@ describe('multi-root workspaces (card coverage-104)', function () {
     const second = workspaceWith('c104-any-second', {
       'c104-any-second-a': true,
     });
+    const windows: string[] = [];
+    let otherShows: boolean;
     try {
       const window = await openWorkspaceWindow(first.file);
+      windows.push(window);
       await workspaceNoticeShown(window);
       await answerNotification(
         window,
@@ -396,12 +435,14 @@ describe('multi-root workspaces (card coverage-104)', function () {
       await answerNotification(window, WORKSPACE_FOLLOW_UP, 'Any Workspace');
       await closeWindow(window);
       const elsewhere = await openWorkspaceWindow(second.file);
-      const otherShows = await showsWorkspaceNotice(elsewhere);
+      windows.push(elsewhere);
+      otherShows = await showsWorkspaceNotice(elsewhere);
       await closeWindow(elsewhere);
-      deepStrictEqual(otherShows, false);
     } finally {
+      await closeOpenWindows(windows);
       await inWindow('local', NOTIFICATION_RESET);
     }
+    deepStrictEqual([otherShows, windows.filter(isOpen)], [false, []]);
   });
 
   it('F-0401 AC-10 (c104-sibling): a saved workspace with one configuration beside its file connects directly, titled as the workspace in its container, with one bind mount of the file’s folder', async () => {
@@ -417,29 +458,34 @@ describe('multi-root workspaces (card coverage-104)', function () {
     const window = await openWorkspaceWindow(workspace.file);
     // In its container the window has no folders when its agent starts, so it is named after the workspace file's folder.
     const remote = path.basename(workspace.folder);
+    const windows = [remote, window];
+    let facts: [string | null, string, number, string[]];
     try {
       await startInWindow(window, 'remote-containers.reopenInContainer');
       await connectedToContainer(remote);
       const containers = await devContainersOf(workspace.folder);
-      deepStrictEqual(
-        [
-          (await windowState(remote)).remoteName,
-          await windowTitle(remote),
-          containers.length,
-          await bindSources(containers[0] ?? ''),
-        ],
+      facts = [
+        (await windowState(remote)).remoteName,
+        await windowTitle(remote),
+        containers.length,
+        await bindSources(containers[0] ?? ''),
+      ];
+    } finally {
+      await closeOpenWindows(windows);
+      await removeContainers(workspace.folder);
+    }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [
         [
           'dev-container',
           '[c104-sibling (Workspace) [Dev Container: Sibling]]',
           1,
           [workspace.folder],
         ],
-      );
-    } finally {
-      await closeWindow(remote).catch(() => undefined);
-      await closeWindow(window).catch(() => undefined);
-      await removeContainers(workspace.folder);
-    }
+        [],
+      ],
+    );
   });
 
   it('c104-siblings, the workspace route’s second shape: two configurations beside the workspace file give the configuration picker, and no container', async () => {
@@ -457,6 +503,8 @@ describe('multi-root workspaces (card coverage-104)', function () {
       'Two',
     );
     const window = await openWorkspaceWindow(workspace.file);
+    const windows = [window];
+    let facts: [string[], string | null, string[]];
     try {
       await startInWindow(window, 'remote-containers.reopenInContainer');
       await waitForQuickPick(window, 180_000);
@@ -464,17 +512,18 @@ describe('multi-root workspaces (card coverage-104)', function () {
         pickRow => pickRow.label,
       );
       await closeScreen(window);
-      deepStrictEqual(
-        [
-          labels.filter(label => label === 'One' || label === 'Two').sort(),
-          (await windowState(window)).remoteName,
-          await devContainersOf(workspace.folder),
-        ],
-        [['One', 'Two'], null, []],
-      );
+      facts = [
+        labels.filter(label => label === 'One' || label === 'Two').sort(),
+        (await windowState(window)).remoteName,
+        await devContainersOf(workspace.folder),
+      ];
     } finally {
-      await closeWindow(window).catch(() => undefined);
+      await closeOpenWindows(windows);
     }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [[['One', 'Two'], null, []], []],
+    );
   });
 
   it('F-0401 AC-9 (c104-untitled): an untitled multi-root workspace gets the modal that asks to save it first, with OK only, and the window stays local', async () => {
@@ -656,5 +705,197 @@ describe('multi-root workspaces (card coverage-104)', function () {
         [],
       ],
     );
+  });
+
+  it('F-0404 AC-28 (c104-ws-cancel-part): a saved workspace with a folder that resolves outside its root asks the S363 dialog with the S185 detail, and Cancel leaves the window unchanged, with no container', async () => {
+    const label = 'c104-ws-cancel';
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
+    rmSync(folder, {recursive: true, force: true});
+    mkdirSync(path.join(folder, `${label}-a`), {recursive: true});
+    const file = path.join(folder, `${label}.code-workspace`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        folders: [{path: `${label}-a`}, {path: `../${label}-out`}],
+      }),
+    );
+    const window = await openWorkspaceWindow(file);
+    let shown: [string, string[], string | null, string[]];
+    try {
+      await startInWindow(window, 'remote-containers.reopenInContainer');
+      const dialog = await waitForDialog(window, 60_000);
+      await answerDialog(window, 'Cancel');
+      shown = [
+        dialog.details,
+        dialog.buttons,
+        (await windowState(window)).remoteName,
+        await devContainersOf(folder),
+      ];
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+    deepStrictEqual(shown, [
+      `The workspace could fail to open in a container: Folder '${path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`)}' is not a subfolder of shared root folder '${folder}'.`,
+      coreButtons(['Cancel', 'Continue']),
+      null,
+      [],
+    ]);
+  });
+
+  it('F-0404 AC-28 (c104-ws-continue-part): the same dialog answered with Continue opens the container on the shared root alone: one bind mount of the root, the offending folder an empty, unmounted root', async () => {
+    const label = 'c104-ws-continue';
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
+    rmSync(folder, {recursive: true, force: true});
+    mkdirSync(path.join(folder, `${label}-a`), {recursive: true});
+    configurationAt(folder, '.devcontainer/devcontainer.json', 'Continue');
+    const file = path.join(folder, `${label}.code-workspace`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        folders: [{path: `${label}-a`}, {path: `../${label}-out`}],
+      }),
+    );
+    const window = await openWorkspaceWindow(file);
+    const remote = label;
+    let shown: [string, string, number, string[], string[]];
+    try {
+      await startInWindow(window, 'remote-containers.reopenInContainer');
+      const dialog = await waitForDialog(window, 60_000);
+      await answerDialog(window, 'Continue');
+      await connectedToContainer(remote);
+      const containers = await devContainersOf(folder);
+      shown = [
+        dialog.details,
+        await windowTitle(remote),
+        containers.length,
+        await bindSources(containers[0] ?? ''),
+        (await windowState(remote)).folders
+          .map(folderUri => decodeURIComponent(new URL(folderUri).pathname))
+          .sort(),
+      ];
+    } finally {
+      await closeWindow(remote).catch(() => undefined);
+      await closeWindow(window).catch(() => undefined);
+      await removeContainers(folder);
+    }
+    deepStrictEqual(shown, [
+      `The workspace could fail to open in a container: Folder '${path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`)}' is not a subfolder of shared root folder '${folder}'.`,
+      `[${label} (Workspace) [Dev Container: Continue]]`,
+      1,
+      [folder],
+      [`/workspaces/${label}-out`, `/workspaces/${label}/${label}-a`],
+    ]);
+  });
+
+  it('F-0404 AC-23 (c104-addfiles): an untitled workspace of two roots, one already configured, gets the save-first modal from the add-configuration command, and stays local', async () => {
+    const first = devContainerFolder('c104-addfiles-a', {name: 'Configured'});
+    const second = path.join(variable('HARNESS_RUN_FOLDER'), 'c104-addfiles-b');
+    rmSync(second, {recursive: true, force: true});
+    mkdirSync(second, {recursive: true});
+    const window = await openFolderWindow(first);
+    let shown: [string, string[], string | null, string[], string[]];
+    try {
+      await inWindow(window, 'acceptance.agent.addFolder', second);
+      await waitFor(
+        `window ${window} to become an untitled workspace`,
+        async () =>
+          (
+            await windowState(window).catch(() => undefined)
+          )?.workspaceFile?.startsWith('untitled:') === true,
+        60_000,
+      );
+      await startInWindow(window, 'remote-containers.createDevContainerFile');
+      const dialog = await waitForDialog(window, 60_000);
+      await answerDialog(window, dialog.buttons[0] ?? '');
+      shown = [
+        dialog.details,
+        dialog.buttons,
+        (await windowState(window)).remoteName,
+        await devContainersOf(first),
+        await devContainersOf(second),
+      ];
+    } finally {
+      if (isOpen(window)) {
+        await closeContained(window, dontSave).catch(() => undefined);
+      }
+    }
+    deepStrictEqual(shown, [SAVE_FIRST, ['OK'], null, [], []]);
+  });
+
+  it('F-0404 AC-28 (c104-trust-first-part): Reopen of an already-open saved workspace with a failing entry shows the S363 dialog naming the first problem, and Cancel leaves the window unchanged', async () => {
+    const label = 'c104-trust-first';
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
+    rmSync(folder, {recursive: true, force: true});
+    mkdirSync(path.join(folder, `${label}-a`), {recursive: true});
+    const file = path.join(folder, `${label}.code-workspace`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        folders: [{path: '/abs/elsewhere'}, {path: `${label}-a`}],
+      }),
+    );
+    const window = await openWorkspaceWindow(file);
+    let shown: [string, string[], string | null, string[]];
+    try {
+      await startInWindow(window, 'remote-containers.reopenInContainer');
+      const dialog = await waitForDialog(window, 60_000);
+      await answerDialog(window, 'Cancel');
+      shown = [
+        dialog.details,
+        dialog.buttons,
+        (await windowState(window)).remoteName,
+        await devContainersOf(folder),
+      ];
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+    deepStrictEqual(shown, [
+      "The workspace could fail to open in a container: Workspace contains an absolute folder path '/abs/elsewhere'.",
+      coreButtons(['Cancel', 'Continue']),
+      null,
+      [],
+    ]);
+  });
+
+  it('F-0404 AC-31 (c104-virtual-orders-part): Reopen of a saved workspace of a virtual folder and a local sub-folder shows the S363 dialog naming the virtual folder, with either order in the file', async () => {
+    const seen: Array<[string, string[], string | null]> = [];
+    for (const virtualFirst of [true, false]) {
+      const label = `c104-virtual-orders-${virtualFirst ? 'virtual' : 'local'}`;
+      const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
+      rmSync(folder, {recursive: true, force: true});
+      mkdirSync(path.join(folder, `${label}-a`), {recursive: true});
+      const file = path.join(folder, `${label}.code-workspace`);
+      writeFileSync(
+        file,
+        JSON.stringify({
+          folders: [
+            ...(virtualFirst ? [{uri: 'memfs:/'}] : []),
+            {path: `${label}-a`},
+            ...(virtualFirst ? [] : [{uri: 'memfs:/'}]),
+          ],
+        }),
+      );
+      const window = virtualFirst
+        ? await openMemoryWindow(file)
+        : await openWorkspaceWindow(file);
+      try {
+        await startInWindow(window, 'remote-containers.reopenInContainer');
+        const dialog = await waitForDialog(window, 60_000);
+        await answerDialog(window, 'Cancel');
+        seen.push([
+          dialog.details,
+          dialog.buttons,
+          (await windowState(window)).remoteName,
+        ]);
+      } finally {
+        await closeWindow(window).catch(() => undefined);
+      }
+    }
+    const shown: [string, string[], string | null] = [
+      "The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
+      coreButtons(['Cancel', 'Continue']),
+      null,
+    ];
+    deepStrictEqual(seen, [shown, shown]);
   });
 });
