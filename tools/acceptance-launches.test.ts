@@ -2975,6 +2975,7 @@ describe('the platform cases (card coverage-12)', () => {
           {
             HOME: '<run>/git-home',
             XDG_CONFIG_HOME: '<run>/git-home/.config',
+            GIT_SSL_CAINFO: '<run>/git-ca.pem',
             DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
