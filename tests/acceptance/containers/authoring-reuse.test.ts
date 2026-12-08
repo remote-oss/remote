@@ -1,17 +1,20 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, inWindow, variable} from '../windows/harness.ts';
+import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
 import {openWorkspaceWindow} from '../windows/folder-windows.ts';
 import {
   chooseQuickPickRow,
   detailedQuickPickRows,
+  editorTabs,
+  notificationCentre,
   quickPickChecks,
   quickPickFacts,
   quickPickOf,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
+  ALPINE_OPTION,
   CONFIGURATION,
   FEATURES_PLACEHOLDER,
   OPTIONAL_PLACEHOLDER,
@@ -23,6 +26,7 @@ import {
   fromEntry,
   pickShown,
   rowsOf,
+  slotNames,
   startCommand,
   storeRoot,
   takeFeatureScreen,
@@ -46,6 +50,10 @@ const GENERATED = '.devcontainer/docker-compose.yml';
 /** A compose file of the one keep-alive service `app`. */
 const ONE_APP =
   'services:\n  app:\n    image: alpine\n    command: sleep infinity\n';
+
+/** The placeholder of the template pick. */
+const TEMPLATE_PLACEHOLDER =
+  'Select a container configuration template or enter a custom template id';
 
 /** The mark of the location pick's workspace row when a configuration is already there. */
 const EXISTS = 'Configuration already exists';
@@ -163,6 +171,50 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
           false,
           false,
         ],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0801 AC-13 (c145b-multi-root-write-part): with a configuration in the user data folder the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
+    const file = workspaceWith('c145b-multi-root-write', {
+      first: {},
+      second: {},
+    });
+    const folder = path.dirname(file);
+    const window = await openWorkspaceWindow(file);
+    try {
+      await writeToStore(window);
+      await waitFor(
+        'the stored configuration to open',
+        async () =>
+          (await editorTabs(window)).some(
+            editorTab => editorTab.label === 'devcontainer',
+          ),
+        60_000,
+      );
+      await inWindow(window, 'notifications.clearAll');
+      await startCommand(window);
+      await chooseWorkspace(window);
+      const next = await quickPickOf(window);
+      const labels = (await rowsOf(window)).map(([label]) => label);
+      await chooseQuickPickRow(window, 'Alpine');
+      await takeOptionScreen(window, ALPINE_OPTION);
+      await takeFeatureScreen(window);
+      await written(path.join(folder, CONFIGURATION));
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      deepStrictEqual(
+        [
+          slotNames().length,
+          next?.placeholder === TEMPLATE_PLACEHOLDER,
+          labels[0],
+          filesIn(folder).filter(entry => entry.startsWith('.devcontainer')),
+          filesIn(path.join(folder, 'first')),
+          filesIn(path.join(folder, 'second')),
+          await notificationCentre(window),
+        ],
+        [1, true, 'Show All Templates...', [CONFIGURATION], [], [], []],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);

@@ -6,7 +6,8 @@
 # runs the smoke part and the test files of the launches' suites it changes (acceptance-pr), a draft as a ready one. A
 # merge queue's group runs the same short set on its own commit, for the change since its base (#4718), so two pull
 # requests that pass alone but break together fail in the queue. A push to main runs no VSCodium part; the nightly run
-# runs every part at its own commit: the proof of main's launches, and the server CLI rows (#4736).
+# runs every part at its own commit, and slice 1, server lifecycle, containers-cli, host variants and real server: the
+# proof of main's launches and rows, and the server CLI rows (#4736).
 # Where the jobs run: with the repository variable CI_POOL_RUNS_ON set (the label of the organisation's pool), every
 # x86_64 Linux job runs on the pool, asking for [label, X64, ephemeral], a fresh machine per job; the parts with a
 # containers launch (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
@@ -70,8 +71,9 @@ on:
           coverage, slice 1 and server lifecycle, which a launch's proof does not need
         type: boolean
         default: false
-  # Once a night, at 19:43, main runs the genuine VS Code job and every part of the VSCodium suite at that commit, in
-  # groups of their own that no merge replaces: the full run that names the commits since a part's last green.
+  # Once a night, at 19:43, main runs the genuine VS Code job, every part of the VSCodium suite, and the other
+  # acceptance jobs (slice 1, server lifecycle, containers-cli, host variants, real server) at that commit, in groups of
+  # their own that no merge replaces: the full run that names the commits since a part's last green.
   schedule:
     # GitHub starts this repository's scheduled runs 9 to 12 hours after their time (measured for three days, #4706),
     # so the cron is in the evening and the run lands by the next morning
@@ -217,6 +219,25 @@ jobs:
           echo "parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers") | not)) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "containers-parts=$(printf '%s' "$parts" | jq -c '[.[] | select((.cliArchives | not) and (.launches | contains("containers"))) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
           echo "cli-parts=$(printf '%s' "$parts" | jq -c '[.[] | select(.cliArchives) | del(.cliArchives)]')" >> "$GITHUB_OUTPUT"
+      # the night's parts, kept for the pre-release plan (tools/prerelease-night.ts): each planned part must have its
+      # job in the run, and each launch of a part its record in that part's outcomes
+      - if: github.event_name == 'schedule'
+        env:
+          PARTS: ${{ steps.plan.outputs.parts }}
+          CONTAINERS_PARTS: ${{ steps.plan.outputs.containers-parts }}
+          CLI_PARTS: ${{ steps.plan.outputs.cli-parts }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/night-plan"
+          jq -n --argjson vscodium "$PARTS" --argjson containers "$CONTAINERS_PARTS" --argjson cli "$CLI_PARTS" \
+            '{"acceptance-vscodium": $vscodium, "acceptance-vscodium-containers": $containers, "acceptance-vscodium-cli": $cli}' \
+            > "$RUNNER_TEMP/night-plan/night-plan.json"
+      - if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: night-plan
+          path: ${{ runner.temp }}/night-plan
+          retention-days: 30
+          if-no-files-found: error
       - id: tag-jobs
         if: github.event_name == 'push' && github.ref_type == 'tag'
         run: node tools/tag-scope.ts --jobs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
@@ -295,6 +316,9 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: tools/publish
       - run: node tools/publish-proof.ts dist/remote-explorer-*.vsix
+      # the dry run of a pre-release (ADR-0017, #3733): packed with --pre-release, its manifest checked, the release
+      # VSIX passed by publish.yml's release check, and the pre-release uploaded as it is to a stand-in registry
+      - run: node tools/prerelease-proof.ts
       # the tag's VSIX, as packed and checked above, with its release's notes and title, for publish.yml (#3365)
       - if: github.ref_type == 'tag'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -391,16 +415,17 @@ jobs:
 
   # Slice 1, server lifecycle, host variants and real server run on the pool or ubuntu-24.04 as the header says, a fresh
   # machine per job (ubuntu-24.04-arm when a dispatch's runner-arch is ARM64). Slice 1 and server lifecycle are the two
-  # of a pull request. The editor under test against the SSH host container of tests/acceptance, one job per slice. The
-  # machine's Docker and OpenSSH client are preinstalled, and xvfb.
+  # of a pull request, and with host variants and real server they run every night too (#4706), so a merge that breaks
+  # them shows the next morning on a quiet day. The editor under test against the SSH host container of
+  # tests/acceptance, one job per slice. The machine's Docker and OpenSSH client are preinstalled, and xvfb.
   acceptance-slice-1:
     name: acceptance (slice 1)
     needs: changes
     if: >-
-      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
-      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
-      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
+      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && !(github.event_name == 'push' &&
+      github.ref_type == 'branch') && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      ((github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -440,10 +465,10 @@ jobs:
     name: acceptance (server lifecycle ${{ matrix.shard }}/3)
     needs: changes
     if: >-
-      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
-      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
-      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
+      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && !(github.event_name == 'push' &&
+      github.ref_type == 'branch') && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      ((github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      needs.changes.outputs.docs-only != 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -490,14 +515,15 @@ jobs:
 
   # The host variants (#443): the rows that depend on the host's download tool (and, later, its login shell), once per
   # variant on the same SSH host image, each variant chosen when its container starts. Part of the release gate: opt-in
-  # on a dispatch (the `variants` input, default false), and on the tag of a release whose package exercises it
-  # (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan is skipped.
+  # on a dispatch (the `variants` input, default false), on the tag of a release whose package exercises it
+  # (tools/tag-scope.ts, #3442), and every night (#4706). `!cancelled()` keeps a dispatch's run when vscodium-plan is
+  # skipped.
   acceptance-host-variants:
     name: acceptance (host variants)
     needs: vscodium-plan
     if: >-
-      !cancelled() && (inputs.variants || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
-      needs.vscodium-plan.outputs.tag-host-variants == 'true'))
+      !cancelled() && (inputs.variants || github.event_name == 'schedule' || (github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/') && needs.vscodium-plan.outputs.tag-host-variants == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -515,16 +541,16 @@ jobs:
 
   # The real VSCodium server for musl, installed and started on the same host: once by the host's own download, once
   # with the host's network cut so that the client downloads and copies, and once from the archive the client kept.
-  # The archive (about 125 MB) is fetched twice in a run, into a folder the run removes. Every pull request's CI is a
-  # manual dispatch, so the job is opt-in there (the `real-server` input, default false); the tag of a release runs it
-  # when its package exercises it (tools/tag-scope.ts, #3442). `!cancelled()` keeps a dispatch's run when vscodium-plan
-  # is skipped.
+  # The archive (about 125 MB) is fetched twice in a run, into a folder the run removes. A pull request never runs it;
+  # a dispatch runs it on the `real-server` input (default false), the tag of a release when its package exercises it
+  # (tools/tag-scope.ts, #3442), and the nightly run every night (#4706). `!cancelled()` keeps a dispatch's run when
+  # vscodium-plan is skipped.
   acceptance-real-server:
     name: acceptance (real server)
     needs: vscodium-plan
     if: >-
-      !cancelled() && (inputs.real-server || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') &&
-      needs.vscodium-plan.outputs.tag-real-server == 'true'))
+      !cancelled() && (inputs.real-server || github.event_name == 'schedule' || (github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/') && needs.vscodium-plan.outputs.tag-real-server == 'true'))
     runs-on: >-
       ${{ inputs.runner-arch == 'ARM64' && 'ubuntu-24.04-arm' || (vars.CI_POOL_RUNS_ON && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
       fromJSON(format('["{0}","X64","ephemeral"]', vars.CI_POOL_RUNS_ON))) ||
@@ -541,16 +567,17 @@ jobs:
 
   # The dev container CLI the package ships, its bridge and its launcher, against the runner's own Docker: the suite in
   # tests/acceptance/containers-cli (no editor). It runs when acceptance (server lifecycle) does: every pull request from
-  # this repository that is not docs only, a dispatch that runs checks, and the tag of a release. A
+  # this repository that is not docs only, a merge queue's group, a dispatch that runs checks, the tag of a release,
+  # and the nightly run. A
   # list of the paths that reach the suite would miss what its sources import (athena on #2333).
   acceptance-containers-cli:
     name: acceptance (containers-cli)
     needs: changes
     if: >-
-      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && github.event_name != 'schedule' &&
-      !(github.event_name == 'push' && github.ref_type == 'branch') && ((github.event_name != 'pull_request' &&
-      github.event_name != 'merge_group') || ((github.event_name == 'merge_group' ||
-      github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.docs-only != 'true'))
+      !cancelled() && !inputs.launches-only && needs.changes.result != 'failure' && !(github.event_name == 'push' &&
+      github.ref_type == 'branch') && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') ||
+      ((github.event_name == 'merge_group' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      needs.changes.outputs.docs-only != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15 # the suite takes seconds once built; a fresh runner also builds and pulls one image
     steps:
@@ -657,8 +684,10 @@ jobs:
       # the buildx plugin when the machine's Docker has none (the harness builds with `docker build --load`)
       - run: tools/install-buildx
       - run: tools/start-display
-      # the part's launches: whole launches and some files of launches, or the launches a dispatch names
-      - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # the part's launches: whole launches and some files of launches, or the launches a dispatch names. The pre-release
+      # plan reads a part that failed in this step alone by its name (tools/prerelease-night.ts)
+      - name: The part's launches
+        run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes
@@ -764,8 +793,10 @@ jobs:
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
-      # the part's launches: whole launches and some files of launches, or the launches a dispatch names
-      - run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # the part's launches: whole launches and some files of launches, or the launches a dispatch names. The pre-release
+      # plan reads a part that failed in this step alone by its name (tools/prerelease-night.ts)
+      - name: The part's launches
+        run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
         env:
           LAUNCHES: ${{ matrix.part.launches }}
           REMOTE_OSS_OUTCOMES_FOLDER: ${{ runner.temp }}/outcomes

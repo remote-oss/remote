@@ -77,12 +77,35 @@ describe('a one-shot run over any spawn (card containers-174)', () => {
     }
   });
 
-  it('a spawn that fails is the run’s failure, with its detail', async () => {
+  it('a spawn that fails is the run’s failure, with its detail, and the run is never reported started', async () => {
     const {host} = hostOver({failure: 'no docker'});
+    const starts: string[] = [];
     deepStrictEqual(
-      await host.run(['info'], {kind: 'none'}, {cancellation: NEVER}),
-      {kind: 'failed', detail: 'no docker'},
+      [
+        await host.run(
+          ['info'],
+          {kind: 'none'},
+          {cancellation: NEVER, started: () => starts.push('started')},
+        ),
+        starts,
+      ],
+      [{kind: 'failed', detail: 'no docker'}, []],
     );
+  });
+
+  it('a run is reported started once its process has started, before it ends', async () => {
+    const events: string[] = [];
+    const {host} = hostOver(async process => {
+      await process.stdinEnded;
+      events.push('exit');
+      process.exit(0);
+    });
+    await host.run(
+      ['version'],
+      {kind: 'none'},
+      {cancellation: NEVER, started: () => events.push('started')},
+    );
+    deepStrictEqual(events, ['started', 'exit']);
   });
 
   it('a spawn goes through as it is', async () => {
