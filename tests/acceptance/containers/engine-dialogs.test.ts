@@ -282,10 +282,18 @@ function recordCall(file: string): string {
   return `echo "$$ $('${process.execPath}' -e 'console.log(Date.now())') $*" >>${file}`;
 }
 
-/** The recorded calls of `file` that were made 60 s or more before `now` and whose process still runs: F-0201 AC-20's bound is past for each. */
+/** The queries of the engine check; the containers view's own listings (`ps`, `volume ls`) are not bound by F-0201 AC-20. */
+const ENGINE_CHECK_QUERY = /^\d+: (--version|version|context show)( |$)/u;
+
+/** The engine check's recorded calls of `file` that were made 60 s or more before `now` and whose process still runs: F-0201 AC-20's bound is past for each. */
 function overdueCalls(file: string, now: number): string[] {
   return callsIn(file)
-    .filter(call => now - call.madeAt >= 60_000 && processRuns(call.processId))
+    .filter(
+      call =>
+        ENGINE_CHECK_QUERY.test(call.text) &&
+        now - call.madeAt >= 60_000 &&
+        processRuns(call.processId),
+    )
     .map(call => call.text);
 }
 
