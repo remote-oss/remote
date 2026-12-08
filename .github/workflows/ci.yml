@@ -6,7 +6,7 @@
 # runs the smoke part and the test files of the launches' suites it changes (acceptance-pr), a draft as a ready one. A
 # merge queue's group runs the same short set on its own commit, for the change since its base (#4718), so two pull
 # requests that pass alone but break together fail in the queue. A push to main runs no VSCodium part; the nightly run
-# runs every part at its own commit: the proof of main's launches.
+# runs every part at its own commit: the proof of main's launches, and the server CLI rows (#4736).
 # Where the jobs run: with the repository variable CI_POOL_RUNS_ON set (the label of the organisation's pool), every
 # x86_64 Linux job runs on the pool, asking for [label, X64, ephemeral], a fresh machine per job; the parts with a
 # containers launch (Docker as on GitHub's runners), the genuine job, ci-gate and an ARM64 dispatch stay on
@@ -70,10 +70,12 @@ on:
           coverage, slice 1 and server lifecycle, which a launch's proof does not need
         type: boolean
         default: false
-  # Once a night, at 04:43, main runs the genuine VS Code job and every part of the VSCodium suite at that commit, in
+  # Once a night, at 19:43, main runs the genuine VS Code job and every part of the VSCodium suite at that commit, in
   # groups of their own that no merge replaces: the full run that names the commits since a part's last green.
   schedule:
-    - cron: '43 4 * * *'
+    # GitHub starts this repository's scheduled runs 9 to 12 hours after their time (measured for three days, #4706),
+    # so the cron is in the evening and the run lands by the next morning
+    - cron: '43 19 * * *'
   # Each merge to main runs checks, unit and coverage, on GitHub's runners and not the self-hosted ones. Two pull
   # requests that pass alone can break each other once both are in: main shows it within minutes, not at the next pull
   # request's run, and the nightly run meets them in the VSCodium suite. A push to a release branch,
@@ -483,6 +485,31 @@ jobs:
       - if: always()
         run: pnpm acceptance:clean
 
+  # The server CLI rows (tests/acceptance/server/cli.test.ts, #4736). They run only with the SSH host's CLI archive
+  # named in REMOTE_OSS_CLI_ARCHIVE, and the server lifecycle job, which may take the pool, reads no secret (#2219), so
+  # they skip there. This job runs them on the schedule alone, on GitHub's runner: its fetch step alone holds the token
+  # that reads the CLI archives' repository, and writes the archive's name to the job's environment. Mocha fails on a
+  # pending row, so a night whose rows did not all run is red, as is a night whose fetch failed.
+  acceptance-server-cli:
+    name: acceptance (server CLI)
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm acceptance:clean
+      - run: pnpm build
+      # the archive of the SSH host's platform into the run's download cache, and REMOTE_OSS_CLI_ARCHIVE naming it for
+      # the steps after; only this step holds the token
+      - run: node tools/fetch-cli-archives.ts --server-cli >> "$GITHUB_ENV"
+        env:
+          REMOTE_OSS_CLI_ARCHIVES_TOKEN: ${{ secrets.REMOTE_OSS_CLI_ARCHIVES_TOKEN }}
+      - run: pnpm exec mocha --no-config --extension ts --forbid-pending tests/acceptance/server/cli.test.ts
+      - if: always()
+        run: pnpm acceptance:clean
+
   # The host variants (#443): the rows that depend on the host's download tool (and, later, its login shell), once per
   # variant on the same SSH host image, each variant chosen when its container starts. Part of the release gate: opt-in
   # on a dispatch (the `variants` input, default false), and on the tag of a release whose package exercises it
@@ -799,7 +826,7 @@ jobs:
   # earlier in the same run.
   acceptance-genuine:
     name: acceptance (genuine ${{ matrix.version }})
-    if: inputs.genuine || github.event.schedule == '43 4 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+    if: inputs.genuine || github.event.schedule == '43 19 * * *' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
     strategy:
       fail-fast: false
       matrix:
@@ -902,6 +929,7 @@ jobs:
       - quality
       - acceptance-slice-1
       - acceptance-server
+      - acceptance-server-cli
       - acceptance-host-variants
       - acceptance-real-server
       - acceptance-containers-cli
@@ -919,7 +947,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changes vscodium-plan checks lint unit quality slice-1 server host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
+          echo "changes vscodium-plan checks lint unit quality slice-1 server server-cli host-variants real-server containers-cli vscodium vscodium-containers vscodium-cli pr-launches genuine: $RESULTS"
       - name: A failed or cancelled job, or a fork's pull request, fails the gate
         if: >-
           contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') ||
