@@ -19,6 +19,8 @@ export type EngineRunOutcome =
 export interface EngineOptions {
   environment?: Readonly<Record<string, string>>;
   cancellation: AbortSignal;
+  /** Called once a run's process has started; never when it could not start. */
+  started?: () => void;
 }
 
 /** A live `docker` process with piped standard streams. */

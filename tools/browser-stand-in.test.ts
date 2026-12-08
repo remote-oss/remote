@@ -1,15 +1,18 @@
-import {deepStrictEqual} from 'node:assert';
+import {deepStrictEqual, strictEqual} from 'node:assert';
 import {execFileSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
   browserFolderOf,
+  browserOriginsCommand,
+  reducedOrigins,
   browsersStartedIn,
   processListingCommand,
   withBrowserStandIn,
   writeBrowserStandIn,
 } from './browser-stand-in.ts';
+import {describeHostScriptRuns} from './platform-scope.ts';
 
 describe('the recording browser every launch has on its PATH (card #3545)', () => {
   it('#3545: the stand-in goes after the folders a launch put first itself and before the run’s search path, not twice, and last on a PATH that does not end in the search path', () => {
@@ -54,21 +57,20 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
     );
   });
 
-  it('#3545: the written xdg-open records the address it is asked to open, whole, beside the run folder', () => {
+  it('#3545: the browser folder holds the xdg-open, the open and the Windows recording browser, and the xdg-open starts with its shebang', () => {
     const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
     writeBrowserStandIn(runFolder);
-    execFileSync(path.join(browserFolderOf(runFolder), 'xdg-open'), [
-      'https://example.test/a b?x=1&y=2',
-    ]);
     deepStrictEqual(
       [
-        readFileSync(path.join(runFolder, 'browser-urls'), 'utf8'),
-        existsSync(path.join(browserFolderOf(runFolder), 'open')),
-        existsSync(
-          path.join(browserFolderOf(runFolder), 'acceptance-browser.cmd'),
+        ...['xdg-open', 'open', 'acceptance-browser.cmd'].map(name =>
+          existsSync(path.join(browserFolderOf(runFolder), name)),
         ),
+        readFileSync(
+          path.join(browserFolderOf(runFolder), 'xdg-open'),
+          'utf8',
+        ).split('\n')[0],
       ],
-      ['https://example.test/a b?x=1&y=2\n', true, true],
+      [true, true, true, '#!/bin/sh'],
     );
   });
 
@@ -180,6 +182,119 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
         browsersStartedIn(`${String(process.pid)} 0-00:00:03 chrome`, 60),
       ],
       [1, true, [`${String(process.pid)} chrome`]],
+    );
+  });
+
+  it('#3545: the command that says where browsers came from names each process, and only by its number', () => {
+    const started = ['1964 firefox', '6400 firefox'];
+    const windows = browserOriginsCommand('win32', started);
+    const posix = browserOriginsCommand('linux', started);
+    deepStrictEqual(
+      [
+        windows.program,
+        windows.programArguments[2]?.includes(
+          '-Filter "ProcessId=1964 or ProcessId=6400"',
+        ),
+        windows.programArguments[2]?.includes('$_.ParentProcessId'),
+        windows.programArguments[2]?.includes('$_.CommandLine'),
+        posix,
+        browserOriginsCommand('darwin', ['7 "; rm -rf x']).programArguments,
+      ],
+      [
+        'powershell.exe',
+        true,
+        true,
+        true,
+        {
+          program: 'ps',
+          programArguments: [
+            '-o',
+            'pid=,ppid=,lstart=,args=',
+            '-p',
+            '1964,6400',
+          ],
+        },
+        ['-o', 'pid=,ppid=,lstart=,args=', '-p', '7'],
+      ],
+    );
+  });
+
+  it('#3545: a browser’s origin is printed with its program and the host of a URL it was given, and never an argument, path, query, user or fragment', () => {
+    const windows = [
+      '1964\t3000\texplorer\t2026-12-05T13:45:41.0000000Z\t"C:\\Program Files\\Mozilla Firefox\\firefox.exe" -osint -url "https://user:secret@example.test:8443/cb?code=AUTHCODE&state=STATE#frag" "file:///C:/Users/run/secret.html" --token=SECRET vscode://publisher.ext/path?code=1',
+      '6400\t1964\t\t2026-12-05T13:45:42.0000000Z\t',
+    ].join('\r\n');
+    const posix =
+      '  4242  4100 Sat Dec  5 13:45:19 2026 /usr/bin/firefox --new-window http://127.0.0.1:5000/?code=AUTHCODE&state=STATE mailto:someone@example.test';
+    const shown = [
+      reducedOrigins('win32', windows),
+      reducedOrigins('linux', posix),
+      reducedOrigins('linux', 'not a listing line'),
+      reducedOrigins('linux', ''),
+    ];
+    const expected = [
+      [
+        '1964 parent 3000 explorer 2026-12-05T13:45:41.0000000Z program C:\\Program Files\\Mozilla Firefox\\firefox.exe address https://example.test:8443 address file: address vscode://publisher.ext',
+        '6400 parent 1964  2026-12-05T13:45:42.0000000Z program ',
+      ].join('\n'),
+      '4242 parent 4100 Sat Dec  5 13:45:19 2026 program /usr/bin/firefox address http://127.0.0.1:5000',
+      '? parent ? program ',
+      '',
+    ];
+    deepStrictEqual(
+      [
+        shown,
+        shown.filter(text =>
+          /AUTHCODE|STATE|secret|SECRET|frag|someone|cb\?/iu.test(text),
+        ),
+      ],
+      [expected, []],
+    );
+  });
+
+  it('#3545: a tab in a command line, a backslash in an address and a second @ in its user keep nothing of the link past its host', () => {
+    function line(commandLine: string): string {
+      return `1964\t3000\texplorer\t2026-12-05T13:45:41.0000000Z\t${commandLine}`;
+    }
+    const shown = [
+      reducedOrigins(
+        'win32',
+        line('"C:\\firefox.exe" "https://tabhost/?code=TABSECRET\tTAILSECRET"'),
+      ),
+      reducedOrigins(
+        'win32',
+        line('"C:\\firefox.exe" https://slashhost\\cb\\BACKSECRET?code=x'),
+      ),
+      reducedOrigins(
+        'win32',
+        line('"C:\\firefox.exe" https://usr:PASSWD@SECOND@userhost/x'),
+      ),
+    ];
+    deepStrictEqual(
+      [
+        shown.map(text => text.split(' address ')[1]),
+        shown.filter(text =>
+          /TABSECRET|TAILSECRET|BACKSECRET|PASSWD|SECOND|code=/u.test(text),
+        ),
+      ],
+      [['https://tabhost', 'https://slashhost', 'https://userhost'], []],
+    );
+  });
+});
+
+describeHostScriptRuns('the recording xdg-open (card #3545)', () => {
+  it('#3545: the written xdg-open records the address it is asked to open, whole, beside the run folder', () => {
+    const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
+    writeBrowserStandIn(runFolder);
+    execFileSync('sh', [
+      '-c',
+      '"$0" "$1"',
+      path.join(browserFolderOf(runFolder), 'xdg-open'),
+      'https://example.test/a b?x=1&y=2',
+    ]);
+    strictEqual(
+      readFileSync(path.join(runFolder, 'browser-urls'), 'utf8'),
+      'https://example.test/a b?x=1&y=2\n',
     );
   });
 });

@@ -1,10 +1,36 @@
 import {deepStrictEqual} from 'node:assert';
 import {validateTarget} from 'lib-ssh';
+import {payloadOf} from '../../src/connect/connect-commands.ts';
 import {parseTypedHost} from '../../src/connect/typed-input.ts';
 
 /** The target a typed text parses to, as the validator sees it. */
 function checked(input: string) {
   return validateTarget(parseTypedHost(input));
+}
+
+/**
+ * The user, host and port an authority names for a typed text: the plain payload is the host as typed, any other one
+ * is the hex of the JSON `{"hostName", "user", "port"}`, read here without the codec's own checks.
+ */
+function authorityFieldsOf(input: string): {
+  host: string;
+  user?: string;
+  port?: number;
+} {
+  const payload = payloadOf(parseTypedHost(input));
+  if (!/^[0-9a-f]+$/.test(payload) || payload === input) {
+    return {host: payload};
+  }
+  const fields = JSON.parse(Buffer.from(payload, 'hex').toString('utf8')) as {
+    hostName: string;
+    user?: string;
+    port?: number;
+  };
+  return {
+    host: fields.hostName,
+    ...(fields.user === undefined ? {} : {user: fields.user}),
+    ...(fields.port === undefined ? {} : {port: fields.port}),
+  };
 }
 
 describe('parseTypedHost (card remote-ssh-02)', () => {
@@ -248,6 +274,43 @@ describe('parseTypedHost (card remote-ssh-02)', () => {
         bare: {host: ':'},
         ported: {host: ':22', port: 33},
       },
+    );
+  });
+
+  it('F-2301.AC-11: each typed input of the spec gives the authority whose user, host and port are those of BR-3', () => {
+    const inputs: Array<
+      [string, {host: string; user?: string; port?: number}]
+    > = [
+      ['lab@dom@host.invalid', {host: 'host.invalid', user: 'lab@dom'}],
+      ['@onlyhost.invalid', {host: 'onlyhost.invalid'}],
+      ['lab@', {host: 'lab@'}],
+      ['porthost.invalid:abc', {host: 'porthost.invalid:abc'}],
+      ['lab@porthost.invalid:', {host: 'porthost.invalid:', user: 'lab'}],
+      [
+        'lab@porthost.invalid:22:33',
+        {host: 'porthost.invalid:22', user: 'lab', port: 33},
+      ],
+      ['porthost.invalid:99999', {host: 'porthost.invalid', port: 99999}],
+      ['lab@[fe80::1]:22', {host: 'fe80::1', user: 'lab', port: 22}],
+      ['[fe80::1]', {host: 'fe80::1'}],
+      ['lab@[fe80::1]', {host: 'fe80::1', user: 'lab'}],
+      ['lab@fe80::1', {host: 'fe80::1', user: 'lab'}],
+      ['lab@fe80::1:22', {host: 'fe80::1:22', user: 'lab'}],
+      ['lab@10.0.0.1:22:33', {host: '10.0.0.1:22', user: 'lab', port: 33}],
+      ['lab@x::22', {host: 'x:', user: 'lab', port: 22}],
+      ['lab@[x.invalid]:22', {host: '[x.invalid]', user: 'lab', port: 22}],
+      ['LAB@Upper.invalid', {host: 'Upper.invalid', user: 'LAB'}],
+    ];
+    deepStrictEqual(
+      inputs.map(([input]) => authorityFieldsOf(input)),
+      inputs.map(([, expected]) => expected),
+    );
+  });
+
+  it('F-2301.AC-11: a typed text of spaces gives the authority of the spaces as typed', () => {
+    deepStrictEqual(
+      [parseTypedHost('   '), payloadOf(parseTypedHost('   '))],
+      [{host: '   '}, '   '],
     );
   });
 

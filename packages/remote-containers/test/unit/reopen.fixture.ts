@@ -7,16 +7,17 @@ import type {WizardOutcome} from '../../src/authoring/wizard-stages.ts';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {CliFailure, ConfigurationResult} from '../../src/cli/cli-lines.ts';
+import {decodeAuthority} from 'lib-authority';
 import type {PickerAnswer} from '../../src/config/choose-configuration.ts';
 import type {
   DaemonFigures,
   HostRequirements,
 } from '../../src/engine/host-requirements.ts';
 import {admitsWindow} from '../../src/open/command-window.ts';
-import {handOverChosen} from '../../src/open/reload.ts';
 import type {ReopenPorts} from '../../src/open/reopen-ports.ts';
 import type {WorkspaceRead} from '../../src/open/workspace-folders.ts';
 import type {TrustOutcome} from '../../src/trust/trust-gate.ts';
+import {handOverChosen} from '../../src/open/reload.ts';
 import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
 import {SHIPPED_MANIFEST} from './shipped-manifest.ts';
@@ -116,6 +117,8 @@ export interface Setup {
   /** The control manifest the download gives, and what the user answers to the warning about a Feature in it. */
   manifest: string;
   warnAnswer: 'learnMore' | 'cancel';
+  /** What the editor's exec server for the window comes to: a refusal with its reason, or the host's ports. */
+  route: {kind: 'refused'; reason: string} | {kind: 'routed'};
 }
 
 /** A setup of a trusted local window on the folder, with its configuration and a passing engine. */
@@ -171,6 +174,7 @@ export function setup(): Setup {
     engineFailure: undefined,
     manifest: '{"disallowedFeatures":[]}',
     warnAnswer: 'cancel',
+    route: {kind: 'routed'},
   };
 }
 
@@ -226,7 +230,8 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       remoteName: () => state.remoteName,
       admits: commandId =>
         admitsWindow(SHIPPED_MANIFEST, commandId, state.remoteName),
-      folders: () => state.folders,
+      folders: () =>
+        state.folders.map(folder => ({path: folder.fsPath, ...folder})),
       workspaceFile: () => state.workspaceFile,
       serializedFile: file => ({
         $mid: 1,
@@ -335,7 +340,10 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       },
     },
     dialogs: {
-      showError: () => Promise.resolve(undefined),
+      showError: (message, detail) => {
+        state.shown.push(`error ${message} ${detail}`);
+        return Promise.resolve(undefined);
+      },
       openExternal: () => Promise.resolve(undefined),
       revealLog: () => undefined,
     },
@@ -426,6 +434,60 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
     },
     handOverChosen: (folder, configFile) =>
       handOverChosen(ports, folder, configFile),
+    hostRoute: () => {
+      state.calls.push('hostRoute');
+      const outer = decodeAuthority('ssh-remote+devbox');
+      if (state.route.kind === 'refused') {
+        return Promise.resolve(state.route);
+      }
+      if ('malformed' in outer) {
+        throw new Error('the outer authority of the rows is well formed');
+      }
+      return Promise.resolve({
+        kind: 'routed',
+        outer,
+        host: {
+          alias: 'devbox',
+          engineFor: () => {
+            throw new Error('the rows of the reopen do not run git');
+          },
+          pathExists: () => Promise.resolve(true),
+          cliFor: () => {
+            throw new Error('the rows of the reopen do not run the CLI');
+          },
+          volumeBridgeFor: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's volumeBridgeFor",
+            );
+          },
+          standIn: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's standIn",
+            );
+          },
+          exploreStorage: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's exploreStorage",
+            );
+          },
+          buildContext: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's buildContext",
+            );
+          },
+        },
+        ports: {
+          ...ports,
+          engine: {
+            ...ports.engine,
+            firstCheck: (...parameters) => {
+              state.calls.push('host engine');
+              return ports.engine.firstCheck(...parameters);
+            },
+          },
+        },
+      });
+    },
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
   return {ports, sink};

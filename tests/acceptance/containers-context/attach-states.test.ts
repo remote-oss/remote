@@ -10,6 +10,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  isOpen,
   waitFor,
   windowNames,
   windowState,
@@ -17,6 +18,7 @@ import {
 import {
   answerDialog,
   chooseQuickPickRow,
+  closePageAt,
   dialogOf,
   pageAddresses,
   pressEscape,
@@ -38,9 +40,16 @@ async function pickedAfter(
   await chooseQuickPickRow('local', label);
 }
 
-/** Closes the windows that opened since `before`, as far as their agents name them. */
+/**
+ * Closes the windows that opened since `before` and are open, as far as their agents name them. A window whose
+ * agent has already reported its one deactivation — the product's attach-failure cleanup stops the extension host
+ * of F-0601 AC-13's window while its page stays (card #4442's measurement) — is left alone: `closeWindow` on it
+ * waits its full minute for a second deactivation that never comes.
+ */
 async function closedSince(before: readonly string[]): Promise<void> {
-  for (const name of windowNames().filter(each => !before.includes(each))) {
+  for (const name of windowNames().filter(
+    each => !before.includes(each) && isOpen(each),
+  )) {
     await closeWindow(name).catch(() => undefined);
   }
 }
@@ -54,11 +63,14 @@ describe('Attached containers that changed after the pick (card containers-163, 
   before(async () => {
     await rememberPage('local');
     await started('c163-stale', 'stale');
-    await setUserSetting(DOCKER_PATH, listingOnly('c163-stale', 'stale'));
-    stale = await attachedWindow('c163-stale', windowNames());
-    await docker('rm', '-f', 'c163-stale');
-    await waitForDialog(stale, 240_000);
-    await setUserSetting(DOCKER_PATH, undefined);
+    try {
+      await setUserSetting(DOCKER_PATH, listingOnly('c163-stale', 'stale'));
+      stale = await attachedWindow('c163-stale', windowNames());
+      await docker('rm', '-f', 'c163-stale');
+      await waitForDialog(stale, 240_000);
+    } finally {
+      await setUserSetting(DOCKER_PATH, undefined);
+    }
   });
 
   after(async () => {
@@ -143,16 +155,18 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await setUserSetting(DOCKER_PATH, listingOnly('c163-removed', 'removed'));
     const before = windowNames();
     const earlierPages = await pageAddresses();
+    let address: string | undefined;
     try {
       await pickedAfter('/c163-removed', () =>
         docker('rm', '-f', 'c163-removed'),
       );
-      const {dialog, address} = await waitForDialogElsewhere(
+      const {dialog, address: shownAt} = await waitForDialogElsewhere(
         'local',
         120_000,
         earlierPages,
       );
-      await answerDialogAt(address, 'Close Remote');
+      address = shownAt;
+      await answerDialogAt(shownAt, 'Close Remote');
       deepStrictEqual(
         [dialog.details, dialog.buttons],
         [
@@ -161,8 +175,47 @@ describe('Attached containers that changed after the pick (card containers-163, 
         ],
       );
     } finally {
+      if (address !== undefined) {
+        await closePageAt(address);
+      }
       await closedSince(before);
       await removeGroup('removed');
+    }
+  });
+
+  it('F-0601 AC-63 (c4396-read-only): a container with a read-only root file system and no writable mount gives the attach error dialog in the new window, not the set-up error', async () => {
+    await started(
+      'c4396-read-only',
+      'read-only',
+      undefined,
+      [],
+      [],
+      ['--read-only'],
+    );
+    await setUserSetting(
+      DOCKER_PATH,
+      listingOnly('c4396-read-only', 'read-only'),
+    );
+    const before = windowNames();
+    const earlierPages = await pageAddresses();
+    try {
+      await pickedAfter('/c4396-read-only', () => Promise.resolve());
+      const {dialog, address} = await waitForDialogElsewhere(
+        'local',
+        240_000,
+        earlierPages,
+      );
+      await answerDialogAt(address, 'Close Remote');
+      deepStrictEqual(
+        [dialog.details, dialog.buttons],
+        [
+          'An error occurred attaching to the container.',
+          ['Close Remote', 'More Actions...', 'Retry'],
+        ],
+      );
+    } finally {
+      await closedSince(before);
+      await removeGroup('read-only');
     }
   });
 });

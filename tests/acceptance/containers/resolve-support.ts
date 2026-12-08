@@ -194,3 +194,9 @@ export async function dockerObjects(): Promise<string> {
   ]);
   return `${containers.stdout}|${images.stdout.split('\n').sort().join(',')}`;
 }
+
+/** The host's volumes, sorted, as one comparable text: what a clone or a build would add. */
+export async function dockerVolumes(): Promise<string> {
+  const {stdout} = await execFileAsync('docker', ['volume', 'ls', '--quiet']);
+  return stdout.split('\n').sort().join(',');
+}

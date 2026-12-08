@@ -353,6 +353,12 @@ fi`,
       void paletteRun(window, 'Test Connection').catch(() => undefined);
       dialog = await waitForDialog(window, 60_000);
       await answerDialog(window, 'OK');
+      // Core hides the palette a moment after it shows its error, so OK can be clicked while the palette is still drawn.
+      await waitFor(
+        'the Command Palette to close once the error is answered',
+        async () => (await quickPickOf(window)) === undefined,
+        10_000,
+      );
       afterOk = await shownIn(window);
     } finally {
       await docker('unpause', containerId);

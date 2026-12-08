@@ -16,6 +16,7 @@ import {
 } from './harness.ts';
 import {
   dialogKindOf,
+  rowContextMenu,
   rowDetails,
   type RowDetails,
   rowMenuAction,
@@ -26,6 +27,44 @@ import {editorFolderOf} from './editor-folder.ts';
 /** The name of the view. */
 export const VIEW = 'Dev Containers';
 
+/**
+ * Opens the Remote Explorer in window `name` again on every look, since a window whose agent reports while it is still
+ * starting may not have it ready for the first command, and waits until the view has rows that `ready` accepts. With
+ * `refreshed` it also asks the view to read again: another window's change of the folder history is no Docker event.
+ */
+export async function rowsOfOpenedView(
+  name: string,
+  ready: (rows: RowDetails[]) => boolean,
+  milliseconds = 120_000,
+  refreshed = false,
+): Promise<RowDetails[]> {
+  let shown: RowDetails[] = [];
+  try {
+    await waitFor(
+      `the rows of ${VIEW} in window ${name}, the Remote Explorer opened`,
+      async () => {
+        try {
+          await inWindow(name, 'workbench.view.remote');
+          if (refreshed) {
+            await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+          }
+          shown = (await rowDetails(name, VIEW)) ?? [];
+        } catch {
+          return false;
+        }
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read: ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}`,
+      {cause: caught},
+    );
+  }
+  return shown;
+}
+
 /** Waits until the view of window `name` has rows that `ready` accepts, and gives them. */
 export async function rowsWhen(
   name: string,
@@ -33,18 +72,25 @@ export async function rowsWhen(
   milliseconds = 60_000,
 ): Promise<RowDetails[]> {
   let shown: RowDetails[] = [];
-  await waitFor(
-    `the rows of ${VIEW} in window ${name}`,
-    async () => {
-      try {
-        shown = (await rowDetails(name, VIEW)) ?? [];
-      } catch {
-        return false;
-      }
-      return ready(shown);
-    },
-    milliseconds,
-  );
+  try {
+    await waitFor(
+      `the rows of ${VIEW} in window ${name}`,
+      async () => {
+        try {
+          shown = (await rowDetails(name, VIEW)) ?? [];
+        } catch {
+          return false;
+        }
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read (label, expanded): ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}`,
+      {cause: caught},
+    );
+  }
   return shown;
 }
 
@@ -181,4 +227,82 @@ export function chosen(
   name = 'local',
 ): Promise<void> {
   return rowMenuAction(name, VIEW, label, item);
+}
+
+/**
+ * Makes container `containerName` directly with Docker, carrying `labels` and the run's own labels: `docker create`
+ * for a Created one, `docker run` of `true` for one that has exited.
+ */
+export async function labelledContainer(
+  containerName: string,
+  labels: Readonly<Record<string, string>>,
+  state: 'created' | 'exited',
+): Promise<void> {
+  const labelArguments = Object.entries(labels).flatMap(([key, value]) => [
+    '--label',
+    `${key}=${value}`,
+  ]);
+  const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+  await execFileAsync(
+    'docker',
+    state === 'created'
+      ? [
+          'create',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ]
+      : [
+          'run',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ],
+  );
+}
+
+/** The labels of row `rowLabel`'s context menu in window `name`, without the separators. */
+export async function menuOf(
+  rowLabel: string,
+  name = 'local',
+): Promise<string[]> {
+  return (await rowContextMenu(name, VIEW, rowLabel)).filter(
+    label => label !== '',
+  );
+}
+
+/** Waits until the local window's view shows a row for every label of `labels`, and gives the rows. */
+export async function shownRows(
+  labels: readonly string[],
+): Promise<RowDetails[]> {
+  await inWindow('local', 'workbench.view.remote');
+  return rowsWhen('local', rows =>
+    labels.every(label => rows.some(each => each.label === label)),
+  );
+}
+
+/** The row labelled `label`, of which `shownRows` guarantees one. */
+export function rowOf(rows: readonly RowDetails[], label: string): RowDetails {
+  const theRow = rows.find(each => each.label === label);
+  if (theRow === undefined) {
+    throw new Error(`the view holds no row ${label}`);
+  }
+  return theRow;
+}
+
+/** Whether the row `label` sits under the view's Dev Containers header, before Other Containers if that is shown. */
+export function underDevContainers(
+  rows: readonly RowDetails[],
+  label: string,
+): boolean {
+  const rowAt = rows.findIndex(each => each.label === label);
+  const devAt = rows.findIndex(each => each.label === VIEW);
+  const otherAt = rows.findIndex(each => each.label === 'Other Containers');
+  return rowAt > devAt && (otherAt === -1 || rowAt < otherAt);
 }

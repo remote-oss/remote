@@ -6,6 +6,7 @@
 
 import type {Failed, FailureReason} from 'lib-authority';
 import type {ChannelFailure} from 'lib-host';
+import {unpackDetailOf} from 'lib-server';
 import type {
   PlanFailure,
   ProbeFailure,
@@ -379,7 +380,7 @@ export function ofTransfer(
     case 'verification':
       return logged('serverDownload', failure.mismatch, DOWNLOAD_FAILED);
     case 'unpack':
-      return {kind: 'serverInstall', reason: INSTALL_FAILED};
+      return logged('serverInstall', unpackDetailOf(failure), INSTALL_FAILED);
     case 'copy':
       return ofChannel(failure.failure);
     case 'copyStalled':
@@ -446,7 +447,7 @@ export function ofCliServe(
  * The reason a failed start gives: the server's own cause when it named one, else, when `useExecServer` is off, that it
  * failed to start. With it on and no cause, the dialog names only the host.
  */
-function startReason(
+export function startReason(
   failure: Extract<StartFailure, {kind: 'serverStart'}>,
   useExecServer: boolean,
 ): FailureReason | undefined {

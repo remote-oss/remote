@@ -439,6 +439,15 @@ describe('promptEditorOf (the login questions, F-2305 and F-2306)', () => {
     deepStrictEqual([pick.ignoreFocusOut, pick.canSelectMany], [false, false]);
   });
 
+  it('F-2305 Q3: a pick that stays open when the user looks away keeps the focus-out ignored', () => {
+    const fake = fakeEditor(() => undefined);
+    void promptEditorOf(fake.editor, same).pick(
+      {...REQUEST, staysOpen: true},
+      NEVER,
+    );
+    deepStrictEqual(fake.picks[0]?.ignoreFocusOut, true);
+  });
+
   it('F-2305: the title, the placeholder and the items are shown in order, the first active', () => {
     const {pick} = asked(fakeEditor(() => undefined));
     deepStrictEqual(

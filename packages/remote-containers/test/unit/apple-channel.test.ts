@@ -144,16 +144,16 @@ describe('the exec channel and the state of an Apple container window (card 3033
     ]);
   });
 
-  it('F-0605 AC-14: the family is apple-container, its pick key is the target’s, and its disconnected label is the container’s name and image; a payload that is none gives neither', () => {
+  it('F-0605 AC-14: the family is apple-container, its pick key is the target’s, and its window label is the container’s name and image; a payload that is none gives neither', () => {
     const family = appleContainerFamilyOf();
     deepStrictEqual(
       [
         family.family,
         family.pickKeyOf(applePayloadOf(TARGET)),
         family.pickKeyOf('zz'),
-        family.disconnectedSuffixOf(decodedOf(applePayloadOf(TARGET))),
-        family.disconnectedSuffixOf(decodedOf('zz')),
-        family.disconnectedSuffixOf(undefined),
+        family.labelSuffixOf(decodedOf(applePayloadOf(TARGET))),
+        family.labelSuffixOf(decodedOf('zz')),
+        family.labelSuffixOf(undefined),
       ],
       [
         'apple-container',

@@ -11,6 +11,7 @@ import {
   containerXdgHomeOf,
   remoteEnvironmentOf,
 } from '../../src/connect/remote-environment.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const BEGIN_MARKER = 'remote-oss-env-probe-begin';
 const END_MARKER = 'remote-oss-env-probe-end';
@@ -103,17 +104,19 @@ describe('the remote environment (card containers-45)', () => {
     );
   });
 
-  it('F-0416 BR-11: the script runs the shell getent names, else /bin/sh, and prints the exported environment between the markers', () => {
-    deepStrictEqual(
-      [
-        ranWith({id: 'c45', getent: 'c45:x:1000:1000::/home/c45:/bin/sh'}),
-        ranWith({id: 'c45'}),
-      ],
-      [
-        [0, '1'],
-        [0, '1'],
-      ],
-    );
+  describeHostScriptRuns('the probe script, run by sh', () => {
+    it('F-0416 BR-11: the script runs the shell getent names, else /bin/sh, and prints the exported environment between the markers', () => {
+      deepStrictEqual(
+        [
+          ranWith({id: 'c45', getent: 'c45:x:1000:1000::/home/c45:/bin/sh'}),
+          ranWith({id: 'c45'}),
+        ],
+        [
+          [0, '1'],
+          [0, '1'],
+        ],
+      );
+    });
   });
 
   it('F-0416 BR-11: the environment is what lies between the markers, whatever surrounds them', () => {

@@ -10,6 +10,7 @@
   "scripts": {
     "typecheck": "pnpm -s identifiers && tsc --build",
     "lint": "pnpm -s typecheck && node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js .",
+    "lint:shard": "node --max-old-space-size=4096 tools/lint-shard.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "build": "pnpm -s identifiers && node tools/build.ts",
@@ -31,6 +32,7 @@
     "check-coverage": "node tools/check-coverage.ts",
     "check-known-reds": "node tools/check-known-reds.ts",
     "check-host-script-scope": "node tools/check-host-script-scope.ts",
+    "check-file-minutes": "node tools/acceptance-parts.ts --check",
     "coverage-table": "node tools/check-coverage.ts --table",
     "check-ci-gate": "node tools/check-ci-gate.ts",
     "gate:local": "node tools/gate-local.ts",

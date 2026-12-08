@@ -1,8 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
+import {decodeAuthority} from 'lib-authority';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {admitsWindow} from '../../src/open/command-window.ts';
 import {rebuildContainer} from '../../src/open/rebuild.ts';
+import {takeRebuildIntent} from '../../src/open/rebuild-intent.ts';
 import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
 import {SHIPPED_MANIFEST} from './shipped-manifest.ts';
@@ -127,6 +129,68 @@ describe('Rebuild Container', () => {
         [],
         ['info: Rebuild Container does nothing in this window'],
       ],
+    );
+  });
+
+  it('F-1302 AC-4: in a window nested in an SSH host, both variants store the intent under the whole payload, the host hop included, and reload', async () => {
+    const stored: unknown[] = [];
+    for (const buildNoCache of [false, true]) {
+      const state = setup();
+      state.authority = 'dev-container+payload@ssh-remote+devbox';
+      await reopened(state, {buildNoCache});
+      stored.push([state.updates, state.reloads]);
+    }
+    deepStrictEqual(stored, [
+      [
+        [
+          [
+            'payload@ssh-remote+devbox',
+            {
+              removeExistingContainer: true,
+              buildNoCache: false,
+              hostId: 'host',
+            },
+          ],
+        ],
+        1,
+      ],
+      [
+        [
+          [
+            'payload@ssh-remote+devbox',
+            {removeExistingContainer: true, buildNoCache: true, hostId: 'host'},
+          ],
+        ],
+        1,
+      ],
+    ]);
+  });
+
+  it('F-1302 AC-4: the key the nested window stores is the rawHostString its resolve is given, so the resolve takes the intent', async () => {
+    const authority = 'dev-container+payload@ssh-remote+devbox';
+    const files = new MemoryFiles();
+    const handler = rebuildContainer(
+      {
+        window: {
+          admits: () => true,
+          remoteAuthority: () => authority,
+          reload: () => Promise.resolve(),
+        },
+        intents: rebuildHandoffsOn(files, undefined, 'before the reload'),
+        shutdown: {leave: () => Promise.resolve()},
+        logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
+      },
+      {buildNoCache: true},
+    );
+    await handler();
+    const decoded = decodeAuthority(authority);
+    const taken = takeRebuildIntent(
+      rebuildHandoffsOn(files, undefined, 'after the reload'),
+      'malformed' in decoded ? '' : decoded.rawHostString,
+    );
+    deepStrictEqual(
+      [taken?.removeExistingContainer, taken?.buildNoCache],
+      [true, true],
     );
   });
 

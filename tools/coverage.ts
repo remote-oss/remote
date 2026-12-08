@@ -128,7 +128,7 @@ export function hasRuntimeCode(text: string): boolean {
  * a build output or an installed package (`tools/publish/node_modules`, once the publisher is installed).
  */
 function isMeasuredSource(file: string): boolean {
-  const segments = file.split(path.sep);
+  const segments = file.split('/');
   return (
     file.endsWith('.ts') &&
     !file.endsWith('.test.ts') &&
@@ -140,7 +140,7 @@ function isMeasuredSource(file: string): boolean {
 }
 
 /**
- * The unit's source files without runtime code, relative to the unit's folder and sorted: the files the run leaves
+ * The unit's source files without runtime code, relative to the unit's folder, written with `/` as `coverage.json` names them, and sorted: the files the run leaves
  * out by rule. The sources are those of `unit.sources`, found under `root`.
  */
 export function typesOnlyFiles(unit: CoverageUnit, root: string): string[] {
@@ -150,7 +150,7 @@ export function typesOnlyFiles(unit: CoverageUnit, root: string): string[] {
   }
   return readdirSync(sourceFolder, {recursive: true})
     .map(entry => path.join(sourceFolder, String(entry)))
-    .map(file => path.relative(unit.directory, file))
+    .map(file => path.relative(unit.directory, file).split(path.sep).join('/'))
     .filter(isMeasuredSource)
     .filter(
       file =>

@@ -187,7 +187,11 @@ const LOCK_FUNCTIONS: readonly string[] = [
   '}',
 ];
 
-/** Downloads the archive, through the proxy the environment names; a 404 is reported as a fact. Returns 0 when it worked. */
+/**
+ * Downloads the archive, through the proxy the environment names; a 404 is reported as a fact. Returns 0 when it
+ * worked. The download monitor reports a mid-run percent at most once per five points and never above 95, so the
+ * closing 100 is always five points above the last percent it reported.
+ */
 const FETCH_FUNCTIONS: readonly string[] = [
   'function Save-Archive([string]$Address, [string]$Archive, [bool]$ReportProgress = $false) {',
   '  [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12',
@@ -247,7 +251,7 @@ const FETCH_FUNCTIONS: readonly string[] = [
   '      $Item = Get-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue',
   '      if ($Total -gt 0 -and $null -ne $Item) {',
   '        $Percent = [int][math]::Floor($Item.Length * 100 / $Total)',
-  '        if ($Percent -lt 100 -and ($Percent - $Last) -ge 5) {',
+  '        if ($Percent -le 95 -and ($Percent - $Last) -ge 5) {',
   "          Write-StepProgress 'download' $Percent",
   '          $Last = $Percent',
   '        }',

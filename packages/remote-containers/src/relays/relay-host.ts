@@ -20,10 +20,19 @@ import {
   relaySession,
 } from './relay-session.ts';
 
-/** A kind of relay a connection sets up: its name on the wire, the variable its socket path goes in, and its host end. */
+/** A kind of relay a connection sets up: its name on the wire, the variables its socket path goes in, and its host end. */
 export interface RelayKind {
   kind: string;
-  variable: string;
+  /** The variables the lifecycle commands and the extension host get for the socket the session reaches at `path`. */
+  variables(path: string): Readonly<Record<string, string>>;
+  /** Whether the socket is listed in `REMOTE_CONTAINERS_SOCKETS`, the JSON array of the session's forwarded sockets. */
+  listed?: boolean;
+  /**
+   * A socket of its own, `<ownPath><N>` for the lowest number `N` the relay host can bind it at exclusively, besides
+   * the folder: the kind is left out of the connection when none can be bound. Absent, the socket is `<kind>.sock` in
+   * the connection's folder.
+   */
+  ownPath?: string;
   connect(cancellation: AbortSignal): Promise<HostEnd>;
 }
 
@@ -68,6 +77,64 @@ const NO_RELAY_HOST: RelayHost = {
 /** The folder the relay host names: one the relay host makes under `/tmp`, in a form no path of a frame can bend. */
 const SOCKET_FOLDER = /^\/tmp\/remote-oss-[A-Za-z0-9]{6}$/u;
 
+/** What a ready frame says: the connection's folder, and the socket each kind of its own bound. */
+interface Readiness {
+  directory: string;
+  own: ReadonlyMap<string, string>;
+}
+
+/** The ready frame's payload: the folder, then a line `<kind>=<path>` for each socket of its own; none if it is not well formed. */
+function readinessOf(payload: string): Readiness | undefined {
+  const [directory = '', ...lines] = payload.split('\n');
+  return SOCKET_FOLDER.test(directory)
+    ? {
+        directory,
+        own: new Map(lines.map(line => line.split('=') as [string, string])),
+      }
+    : undefined;
+}
+
+/** The socket of `relay`'s own that the relay host named, if it is one `relay` asked for: its prefix and a number. */
+function ownSocketOf(
+  relay: RelayKind,
+  readiness: Readiness,
+): string | undefined {
+  const path = readiness.own.get(relay.kind) ?? '';
+  const prefix = relay.ownPath ?? '';
+  return path.startsWith(prefix) && /^\d{1,4}$/u.test(path.slice(prefix.length))
+    ? path
+    : undefined;
+}
+
+/** A socket the session reaches: its kind and its path. */
+interface ReachedSocket {
+  relay: RelayKind;
+  path: string;
+}
+
+/** The variable that lists the paths of the forwarded sockets of a session, as a JSON array. */
+const SOCKETS_VARIABLE = 'REMOTE_CONTAINERS_SOCKETS';
+
+/**
+ * The variables of the sockets a connection set up: each kind's own, and `REMOTE_CONTAINERS_SOCKETS`, the JSON array of
+ * the paths of the sockets that are listed, when there are any.
+ */
+function variablesOf(
+  sockets: readonly ReachedSocket[],
+): Readonly<Record<string, string>> {
+  const listed = sockets
+    .filter(each => each.relay.listed === true)
+    .map(each => each.path);
+  return {
+    ...Object.fromEntries(
+      sockets.flatMap(({relay, path}) => Object.entries(relay.variables(path))),
+    ),
+    ...(listed.length === 0
+      ? {}
+      : {[SOCKETS_VARIABLE]: JSON.stringify(listed)}),
+  };
+}
+
 /** Starts the relay host of `request`'s kinds, and waits until its sockets listen, within the connect bound. */
 export async function startRelayHost(
   dependencies: RelayHostDependencies,
@@ -91,7 +158,9 @@ export async function startRelayHost(
       request.remoteUser,
       request.nodePath,
       relayHostScriptPath(request.dataFolder),
-      request.kinds.map(relay => relay.kind),
+      request.kinds.map(({kind, ownPath}) =>
+        ownPath === undefined ? kind : `${kind}@${ownPath}`,
+      ),
     ),
     {cancellation: lease.signal},
   );
@@ -100,8 +169,8 @@ export async function startRelayHost(
   }
   const {process} = spawned;
   process.stdin.on('error', () => undefined);
-  let tellReady: (directory: string | undefined) => void;
-  const readiness = new Promise<string | undefined>(resolve => {
+  let tellReady: (readiness: Readiness | undefined) => void;
+  const readiness = new Promise<Readiness | undefined>(resolve => {
     tellReady = resolve;
   });
   const session = relaySession({
@@ -126,8 +195,8 @@ export async function startRelayHost(
     endHost: () => {
       lease.abort();
     },
-    ready: directory => {
-      tellReady(SOCKET_FOLDER.test(directory) ? directory : undefined);
+    ready: payload => {
+      tellReady(readinessOf(payload));
     },
     setTimer: (milliseconds, callback) =>
       dependencies.setTimer(milliseconds, callback),
@@ -155,29 +224,35 @@ export async function startRelayHost(
   if (request.cancellation.aborted) {
     cancelled();
   }
-  const directory = await readiness;
+  const reached = await readiness;
   stopTimer();
   request.cancellation.removeEventListener('abort', cancelled);
-  if (directory === undefined) {
+  if (reached === undefined) {
     lease.abort();
     return {
       kind: 'failed',
       detail: 'its sockets were not listening within the bound',
     };
   }
-  const sockets = request.kinds.map(relay => ({
-    relay,
-    path: `${directory}/${relay.kind}.sock`,
-  }));
+  const sockets: ReachedSocket[] = [];
+  for (const relay of request.kinds) {
+    const socket =
+      relay.ownPath === undefined
+        ? `${reached.directory}/${relay.kind}.sock`
+        : ownSocketOf(relay, reached);
+    if (socket === undefined) {
+      dependencies.logger.info(`the ${relay.kind} socket could not be bound`);
+    } else {
+      sockets.push({relay, path: socket});
+    }
+  }
   dependencies.logger.info(
-    `the relay host listens for ${sockets.map(socket => `${socket.relay.kind} at ${socket.path}`).join(', ')}`,
+    `the relay host listens for ${sockets.map(each => `${each.relay.kind} at ${each.path}`).join(', ')}`,
   );
   return {
     kind: 'started',
     host: {
-      variables: Object.fromEntries(
-        sockets.map(socket => [socket.relay.variable, socket.path]),
-      ),
+      variables: variablesOf(sockets),
       dispose: () => {
         process.stdin.end();
         lease.abort();
