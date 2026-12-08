@@ -31,6 +31,7 @@ import {
   quickPickRows,
   rowAction,
   titleAction,
+  treeMessage,
   viewRows,
 } from '../windows/renderer.ts';
 
@@ -46,21 +47,31 @@ const LIVE_MILLISECONDS = 3_000;
 /** How long a write the group does not follow leaves the rows as they were, in milliseconds. */
 const UNCHANGED_MILLISECONDS = 10_000;
 
-/** Waits up to `milliseconds` for the group of `window` to list exactly `hosts`; whether it did. */
-async function listsWithin(
+/**
+ * Whether the group of `window` lists exactly `hosts` by `deadline` (a time in milliseconds), read at least once and
+ * then again until it does.
+ */
+async function listsBy(
   window: string,
   hosts: readonly string[],
-  milliseconds: number,
+  deadline: number,
 ): Promise<boolean> {
-  return waitFor(
-    `window ${window} to list ${hosts.join(', ')}`,
-    async () =>
-      JSON.stringify(await hostLabels(window)) === JSON.stringify(hosts),
-    milliseconds,
-  ).then(
-    () => true,
-    () => false,
-  );
+  for (;;) {
+    if (JSON.stringify(await hostLabels(window)) === JSON.stringify(hosts)) {
+      return true;
+    }
+    if (Date.now() >= deadline) {
+      return false;
+    }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
+/** Writes the user setting `remote.SSH.configFile` and gives the time before the write, in milliseconds. */
+async function configFileSetTo(value: string): Promise<number> {
+  const writtenAt = Date.now();
+  await userSettings({'remote.SSH.configFile': value});
+  return writtenAt;
 }
 
 /** Opens `file` in window `window` through Quick Open, asked again while its tab is not there, and waits for the tab. */
@@ -115,30 +126,35 @@ describe('when the SSH group re-reads the configuration (card #3870, F-2202)', f
   });
 
   it('F-2202 AC-21 (live): the setting set, changed and removed by a write to settings.json, and a save in the editor the gear opened, each show the new list within 3 s with no Refresh', async () => {
+    sshFile('config', ['Host default-one']);
     const first = sshFile('first-cfg', ['Host first-one']);
     const second = sshFile('second-cfg', ['Host second-one']);
     const window = await viewWindow('live-setting');
     try {
-      await userSettings({'remote.SSH.configFile': first});
-      const applied = await listsWithin(
+      // The default sources, the file `config` and the system's, as the group lists them before the setting names a file.
+      await waitFor(
+        `window ${window} to list default-one`,
+        async () => (await hostLabels(window)).includes('default-one'),
+        30_000,
+      );
+      const defaults = await hostLabels(window);
+      let writtenAt = await configFileSetTo(first);
+      const applied = await listsBy(
         window,
         ['first-one'],
-        LIVE_MILLISECONDS,
+        writtenAt + LIVE_MILLISECONDS,
       );
-      await userSettings({'remote.SSH.configFile': second});
-      const changed = await listsWithin(
+      writtenAt = await configFileSetTo(second);
+      const changed = await listsBy(
         window,
         ['second-one'],
-        LIVE_MILLISECONDS,
+        writtenAt + LIVE_MILLISECONDS,
       );
-      await userSettings({'remote.SSH.configFile': ''});
-      const removed = await waitFor(
-        `window ${window} to drop second-one`,
-        async () => !(await hostLabels(window)).includes('second-one'),
-        LIVE_MILLISECONDS,
-      ).then(
-        () => true,
-        () => false,
+      writtenAt = await configFileSetTo('');
+      const removed = await listsBy(
+        window,
+        defaults,
+        writtenAt + LIVE_MILLISECONDS,
       );
       await userSettings({'remote.SSH.configFile': second});
       await listing(window, ['second-one']);
@@ -154,11 +170,12 @@ describe('when the SSH group re-reads the configuration (card #3870, F-2202)', f
         30_000,
       );
       await startInWindow(window, 'type', {text: 'Host typed-one\n'});
+      const savedAt = Date.now();
       await startInWindow(window, 'workbench.action.files.save');
-      const saved = await listsWithin(
+      const saved = await listsBy(
         window,
         ['typed-one', 'second-one'],
-        LIVE_MILLISECONDS,
+        savedAt + LIVE_MILLISECONDS,
       );
       deepStrictEqual(
         [applied, changed, removed, saved, await notifications(window)],
@@ -189,18 +206,26 @@ describe('when the SSH group re-reads the configuration (card #3870, F-2202)', f
       await new Promise(resolve => setTimeout(resolve, UNCHANGED_MILLISECONDS));
       const afterSave = await hostLabels(window);
       const picked = await connectPicker(window);
+      const afterPicker = await hostLabels(window);
       await titleAction(window, VIEW, 'Refresh');
-      const refreshed = await listsWithin(
+      const refreshed = await listsBy(
         window,
         ['quick-one', 'kept-one', 'external-one'],
-        10_000,
+        Date.now() + 10_000,
       );
       deepStrictEqual(
-        [afterWrite, afterSave, picked.rows.slice(0, 3), refreshed],
+        [
+          afterWrite,
+          afterSave,
+          picked.rows.map(entry => entry.split(' | ')[0]?.trim()),
+          afterPicker,
+          refreshed,
+        ],
         [
           ['kept-one'],
           ['kept-one'],
-          ['quick-one', 'kept-one', 'external-one'],
+          ['quick-one', 'kept-one', 'external-one', ADD_ROW, CONFIGURE_ROW],
+          ['kept-one'],
           true,
         ],
       );
@@ -230,9 +255,10 @@ describe('when the SSH group re-reads the configuration (card #3870, F-2202)', f
           picked.focused?.trim(),
           rows.filter(entry => entry.level === 2),
           rows.find(entry => entry.label === GROUP)?.expanded,
+          await treeMessage(window, VIEW),
           await notifications(window),
         ],
-        [[ADD_ROW, CONFIGURE_ROW], ADD_ROW, [], true, []],
+        [[ADD_ROW, CONFIGURE_ROW], ADD_ROW, [], true, undefined, []],
       );
     } finally {
       await closeWindow(window);
