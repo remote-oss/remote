@@ -171,7 +171,7 @@ function performanceRow(rowId: string, translate: Translate): DetailsRow {
   const description = textOf('S425', translate);
   return {
     ...leaf(`${rowId}/performance`, label, description),
-    viewItem: 'mountPerformance',
+    viewItem: 'mountPerformanceInfo',
     tooltip: `${label} ${description}`,
   };
 }
