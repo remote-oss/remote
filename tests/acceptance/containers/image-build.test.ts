@@ -7,6 +7,7 @@ import {
   closeWindow,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   reopenInContainer,
@@ -45,6 +46,14 @@ const execFileAsync = promisify(execFile);
 
 /** The string of the editor's table that the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
+
+/**
+ * How the build tool ends the path of a context that is not there: the configuration's folder, then the context, in the
+ * platform's separators and quoted as the tool quotes the path in its message, which writes a backslash twice.
+ */
+const CONTEXT_PATH_END = JSON.stringify(
+  path.join('.devcontainer', 'no-such-folder'),
+).slice(1, -1);
 
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;
@@ -902,6 +911,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       ],
     ];
     const seen: Array<[string, DialogReading, string[], string[], Facts]> = [];
+    const readings: string[] = [];
     for (const [folderName, configuration, dockerfile] of cases) {
       const folder = devContainerFolder(folderName, {
         name: 'Fails',
@@ -918,16 +928,20 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
         const lines = containersLogSince(mark);
+        readings.push(
+          `${folderName}: the dialog showed after ${String(elapsed)} ms, from ${new Date(started).toISOString()}; log lines with an error or the context folder: ${JSON.stringify(lines.filter(line => line.includes('ERROR') || line.includes('no-such-folder')))}${folderName === 'c52-missing-context' ? `; the stamped log of its connect: ${JSON.stringify(containersLogStampedSince(mark))}` : ''}`,
+        );
         seen.push([
           folderName,
           shown,
           await devContainersOf(folder),
           await repositoriesStarting(`vsc-${nameOf(folder)}-`),
           {
-            contextNotFound: lines.some(line =>
-              /^ERROR: failed to build: unable to prepare context: path ".*\/no-such-folder" not found$/.test(
-                line,
-              ),
+            contextNotFound: lines.some(
+              line =>
+                line.startsWith(
+                  'ERROR: failed to build: unable to prepare context: path "',
+                ) && line.endsWith(`${CONTEXT_PATH_END}" not found`),
             ),
             pullFailures:
               lines.filter(line => line.startsWith('Retrying (Attempt '))
@@ -958,6 +972,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         [],
         facts,
       ]),
+      readings.join('\n'),
     );
   });
 
