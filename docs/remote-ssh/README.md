@@ -161,3 +161,5 @@ is invalid, the dialog offers **Open Setting**, which opens the Settings editor 
 the editor and the extension, how the `ssh` client was found, what `ssh` said, the questions asked (never the answers),
 the server install and start output, and how the attempt ended. Set `remote.SSH.logLevel` to `trace` for more. When you
 report a problem, attach the log; it holds no passwords.
+
+<!-- #4706 proof: a docs-only change, not to merge -->
