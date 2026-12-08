@@ -257,6 +257,44 @@ function processRuns(processId: number): boolean {
   }
 }
 
+/** The process ids a script wrote to `file`, one to a line: every call it was made. */
+function processIdsIn(file: string): number[] {
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(line => line !== '')
+    .map(Number);
+}
+
+/** The script line that writes the clock in milliseconds to `file` on the first call only. */
+function firstCallClock(file: string): string {
+  return `[ -f ${file} ] || '${process.execPath}' -e 'console.log(Date.now())' >${file}`;
+}
+
+/**
+ * What a hanging docker's dialog does against F-0201 AC-20's bound: the dialog that stands 29.5 s after the first
+ * hung call (none is allowed before 30 s), the dialog once it shows, and the seconds from that call to the reading.
+ */
+async function dialogAgainstBound(
+  name: string,
+  started: string,
+): Promise<{standing: unknown; dialog: DialogFacts; took: number}> {
+  await waitFor(
+    'the first hung call',
+    () =>
+      Promise.resolve(
+        existsSync(started) && readFileSync(started, 'utf8').trim() !== '',
+      ),
+    120_000,
+  );
+  const start = Number(readFileSync(started, 'utf8'));
+  await new Promise(resolve => {
+    setTimeout(resolve, Math.max(0, start + 29_500 - Date.now()));
+  });
+  const standing = await dialogOf(name);
+  const dialog = await dialogFacts(name, 240_000);
+  return {standing, dialog, took: (Date.now() - start) / 1000};
+}
+
 /** What the reloaded window of a failed second check shows: F-0202's three-button dialog with `details`, and its place. */
 function secondCheckFailed(
   details: string,
@@ -666,58 +704,68 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits gives the engine-error dialog within 30 s to 66 s of its first call, and its first call is left no process running', async function () {
+  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and none of its calls is left running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-first');
     const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-pid');
     const started = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-at');
     rmSync(started, {force: true});
+    rmSync(pids, {force: true});
     const program = scriptOf('e20-first', [
-      `[ -f ${started} ] || { echo $$ >${pids}; date +%s >${started}; }`,
+      `echo $$ >>${pids}`,
+      firstCallClock(started),
       'exec sleep 3600',
     ]);
     try {
       await setUserSetting(DOCKER_PATH, program);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
-      const dialog = await dialogFacts(name, 240_000);
-      const took = Date.now() / 1000 - Number(readFileSync(started, 'utf8'));
+      const {standing, dialog, took} = await dialogAgainstBound(name, started);
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);
       deepStrictEqual(
         {
+          standing,
           dialog,
-          withinBound: took >= 29 && took <= 66,
-          left: processRuns(Number(readFileSync(pids, 'utf8'))),
+          withinBound: took >= 29.5 && took <= 65,
+          left: processIdsIn(pids).filter(processRuns),
         },
-        {dialog: ENGINE_ERROR, withinBound: true, left: false},
+        {
+          standing: undefined,
+          dialog: ENGINE_ERROR,
+          withinBound: true,
+          left: [],
+        },
       );
     } finally {
       await finish(name, folder);
     }
   });
 
-  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits gives the three-button dialog of S144 in the reloaded window within 30 s to 60 s of the query, and no process of it is left running', async function () {
+  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and none of its calls is left running', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
     const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-pid');
     const started = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-at');
+    rmSync(started, {force: true});
+    rmSync(pids, {force: true});
     const program = scriptOf('e20-second', [
-      `if [ $# -eq 1 ] && [ "$1" = version ]; then echo $$ >${pids}; date +%s >${started}; exec sleep 3600; fi`,
+      `if [ $# -eq 1 ] && [ "$1" = version ]; then echo $$ >>${pids}; ${firstCallClock(started)}; exec sleep 3600; fi`,
       'exec docker "$@"',
     ]);
     try {
       await setUserSetting(DOCKER_PATH, program);
       await reopenStarted(name);
-      const dialog = await dialogFacts(name, 240_000);
-      const took = Date.now() / 1000 - Number(readFileSync(started, 'utf8'));
+      const {standing, dialog, took} = await dialogAgainstBound(name, started);
       deepStrictEqual(
         {
+          standing,
           dialog,
-          withinBound: took >= 29 && took <= 66,
-          left: processRuns(Number(readFileSync(pids, 'utf8'))),
+          withinBound: took >= 29.5 && took <= 65,
+          left: processIdsIn(pids).filter(processRuns),
         },
         {
+          standing: undefined,
           dialog: {
             message: '',
             details:
@@ -727,7 +775,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
             kind: 'error',
           },
           withinBound: true,
-          left: false,
+          left: [],
         },
       );
     } finally {
