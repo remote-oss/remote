@@ -2095,7 +2095,7 @@ export function launchesOf(root: string): Launch[] {
     // of the launch above would meet given: it has a launch of its own.
     {
       ...CONTAINERS_LAUNCH,
-      label: 'containers-first-pull-request',
+      label: 'containers-first-pr',
       suite: 'containers-volume',
       files: ['clone-pull-request-warning.test.ts'],
     },

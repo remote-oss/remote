@@ -218,7 +218,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-agent-dead',
   'containers-volume',
   'containers-first-clone',
-  'containers-first-pull-request',
+  'containers-first-pr',
   'containers-volume-trust',
   'containers-config',
   'containers-explorer',
@@ -769,7 +769,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
-          'containers-first-pull-request',
+          'containers-first-pr',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1035,7 +1035,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
-          'containers-first-pull-request',
+          'containers-first-pr',
           'containers-volume',
           shared,
           undefined,
@@ -1828,7 +1828,7 @@ describe('the launches of the VSCodium run', () => {
     deepStrictEqual(
       [
         filesOf('containers-first-clone'),
-        filesOf('containers-first-pull-request'),
+        filesOf('containers-first-pr'),
         listing('clone-warning.test.ts'),
         listing('clone-pull-request-warning.test.ts'),
       ],
@@ -1836,7 +1836,7 @@ describe('the launches of the VSCodium run', () => {
         ['clone-warning.test.ts'],
         ['clone-pull-request-warning.test.ts'],
         ['containers-first-clone'],
-        ['containers-first-pull-request'],
+        ['containers-first-pr'],
       ],
     );
   });

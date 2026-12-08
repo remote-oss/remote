@@ -297,7 +297,7 @@
       "volume.test.ts": 2.9
     },
     "containers-first-clone": {"clone-warning.test.ts": 1.2},
-    "containers-first-pull-request": {"clone-pull-request-warning.test.ts": 0.5},
+    "containers-first-pr": {"clone-pull-request-warning.test.ts": 0.5},
     "containers-volume-trust": {
       "explore-volume.test.ts": 12.3,
       "try-sample.test.ts": 3
