@@ -257,17 +257,30 @@ function processRuns(processId: number): boolean {
   }
 }
 
-/** The process ids a script wrote to `file`, one to a line: every call it was made. */
-function processIdsIn(file: string): number[] {
+/** The calls a script recorded in `file`, one to a line: the process id and the time in milliseconds it was made. */
+function callsIn(file: string): Array<{processId: number; madeAt: number}> {
+  if (!existsSync(file)) {
+    return [];
+  }
   return readFileSync(file, 'utf8')
     .split('\n')
-    .filter(line => line !== '')
-    .map(Number);
+    .filter(line => / \d+$/u.test(line))
+    .map(line => {
+      const [processId = '', madeAt = ''] = line.split(' ');
+      return {processId: Number(processId), madeAt: Number(madeAt)};
+    });
 }
 
-/** The script line that writes the clock in milliseconds to `file` on the first call only. */
-function firstCallClock(file: string): string {
-  return `[ -f ${file} ] || '${process.execPath}' -e 'console.log(Date.now())' >${file}`;
+/** The script line that records a call, its process id and the clock in milliseconds, in `file`. */
+function recordCall(file: string): string {
+  return `echo "$$ $('${process.execPath}' -e 'console.log(Date.now())')" >>${file}`;
+}
+
+/** The recorded calls of `file` that were made 60 s or more before `now` and whose process still runs: F-0201 AC-20's bound is past for each. */
+function overdueCalls(file: string, now: number): number[] {
+  return callsIn(file)
+    .filter(call => now - call.madeAt >= 60_000 && processRuns(call.processId))
+    .map(call => call.processId);
 }
 
 /**
@@ -276,17 +289,14 @@ function firstCallClock(file: string): string {
  */
 async function dialogAgainstBound(
   name: string,
-  started: string,
+  calls: string,
 ): Promise<{standing: unknown; dialog: DialogFacts; took: number}> {
   await waitFor(
     'the first hung call',
-    () =>
-      Promise.resolve(
-        existsSync(started) && readFileSync(started, 'utf8').trim() !== '',
-      ),
+    () => Promise.resolve(callsIn(calls).length > 0),
     120_000,
   );
-  const start = Number(readFileSync(started, 'utf8'));
+  const start = callsIn(calls)[0]?.madeAt ?? 0;
   await new Promise(resolve => {
     setTimeout(resolve, Math.max(0, start + 29_500 - Date.now()));
   });
@@ -704,23 +714,22 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     ]);
   });
 
-  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and none of its calls is left running', async function () {
+  it('F-0201 AC-20 (e20-hang-first): the first-check hang clause: a docker whose every call never exits shows no dialog 29.5 s after its first call and gives the engine-error dialog within 65 s of it, and every call that is 60 s old is ended', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-first');
-    const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-pid');
-    const started = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-at');
-    rmSync(started, {force: true});
-    rmSync(pids, {force: true});
+    const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-first-calls');
+    rmSync(calls, {force: true});
     const program = scriptOf('e20-first', [
-      `echo $$ >>${pids}`,
-      firstCallClock(started),
+      recordCall(calls),
       'exec sleep 3600',
     ]);
     try {
       await setUserSetting(DOCKER_PATH, program);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
-      const {standing, dialog, took} = await dialogAgainstBound(name, started);
+      const {standing, dialog, took} = await dialogAgainstBound(name, calls);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const overdue = overdueCalls(calls, Date.now());
       await answerDialog(name, 'Cancel');
       await running.catch(() => undefined);
       deepStrictEqual(
@@ -728,13 +737,13 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
           standing,
           dialog,
           withinBound: took >= 29.5 && took <= 65,
-          left: processIdsIn(pids).filter(processRuns),
+          overdue,
         },
         {
           standing: undefined,
           dialog: ENGINE_ERROR,
           withinBound: true,
-          left: [],
+          overdue: [],
         },
       );
     } finally {
@@ -742,27 +751,27 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
     }
   });
 
-  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and none of its calls is left running', async function () {
+  it('F-0201 AC-20 (e20-hang-second): the second-check hang clause: a docker whose first-check queries pass and whose second-check query never exits shows no dialog in the reloaded window 29.5 s after the query and gives the three-button dialog of S144 within 65 s of it, and every call that is 60 s old is ended', async function () {
     needsScripts(this);
     const {name, folder} = await windowOf('e20-hang-second');
-    const pids = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-pid');
-    const started = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-at');
-    rmSync(started, {force: true});
-    rmSync(pids, {force: true});
+    const calls = path.join(variable('HARNESS_RUN_FOLDER'), 'e20-second-calls');
+    rmSync(calls, {force: true});
     const program = scriptOf('e20-second', [
-      `if [ $# -eq 1 ] && [ "$1" = version ]; then echo $$ >>${pids}; ${firstCallClock(started)}; exec sleep 3600; fi`,
+      `if [ $# -eq 1 ] && [ "$1" = version ]; then ${recordCall(calls)}; exec sleep 3600; fi`,
       'exec docker "$@"',
     ]);
     try {
       await setUserSetting(DOCKER_PATH, program);
       await reopenStarted(name);
-      const {standing, dialog, took} = await dialogAgainstBound(name, started);
+      const {standing, dialog, took} = await dialogAgainstBound(name, calls);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const overdue = overdueCalls(calls, Date.now());
       deepStrictEqual(
         {
           standing,
           dialog,
           withinBound: took >= 29.5 && took <= 65,
-          left: processIdsIn(pids).filter(processRuns),
+          overdue,
         },
         {
           standing: undefined,
@@ -775,7 +784,7 @@ describe('the dialogs of the engine checks, and what a refused open leaves (card
             kind: 'error',
           },
           withinBound: true,
-          left: [],
+          overdue: [],
         },
       );
     } finally {
