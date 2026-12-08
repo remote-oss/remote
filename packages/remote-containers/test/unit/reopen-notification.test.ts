@@ -515,10 +515,41 @@ describe('the reopen notification (card containers-23, F-0402)', () => {
     ]);
   });
 
-  it('F-0302 AC-5: the user data variant is for a window with one folder: a workspace window gets nothing from it', async () => {
-    const scene = workspaceScene('saved', 1);
-    await offered(scene, 1000, 'userData');
-    deepStrictEqual([scene.shown, scene.asked], [[], []]);
+  it('F-0801 AC-13: the user data variant in a saved workspace of two or more roots shows S427 with S368 and the two buttons, without asking a root for a configuration', async () => {
+    const seen = [];
+    for (const count of [2, 3]) {
+      const scene = workspaceScene('saved', count);
+      await offered(scene, 1000, 'userData');
+      seen.push([scene.shown, scene.asked]);
+    }
+    deepStrictEqual(seen, [
+      [[[S427_S368, [REOPEN, SUPPRESS]]], []],
+      [[[S427_S368, [REOPEN, SUPPRESS]]], []],
+    ]);
+  });
+
+  it('F-0801 AC-13: the user data variant in a saved workspace of two roots is suppressed like the workspace one, and its Don’t Show Again... asks the workspace question', async () => {
+    const suppressed = workspaceScene('saved', 2);
+    suppressed.workspace = mementoOf({suppressedAt: 10});
+    await offered(suppressed, 1000, 'userData');
+    const asking = workspaceScene('saved', 2);
+    asking.answers = [SUPPRESS, undefined];
+    await offered(asking, 1000, 'userData');
+    deepStrictEqual(
+      [suppressed.shown, asking.shown.map(([message]) => message)],
+      [[], [S427_S368, FOLLOW_UP_WORKSPACE]],
+    );
+  });
+
+  it('F-0801 AC-13 (no criterion): the user data variant gives a saved workspace of one root and an untitled workspace nothing', async () => {
+    const saved = workspaceScene('saved', 1);
+    const untitled = workspaceScene('untitled', 2);
+    await offered(saved, 1000, 'userData');
+    await offered(untitled, 1000, 'userData');
+    deepStrictEqual(
+      [saved.shown, saved.asked, untitled.shown, untitled.asked],
+      [[], [], [], []],
+    );
   });
 
   it('F-0402 AC-11: trust is not read: the module has no trust port, and a window shows the notification', async () => {

@@ -28,6 +28,7 @@ import {endingChannel} from './ending-channel.fixture.ts';
 import {
   addToolTo,
   CONTAINER_VARIABLES,
+  restoreVariables,
   setVariable,
 } from './container-tools.fixture.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
@@ -91,9 +92,7 @@ describe('the Git configuration copy into the container (card containers-181, F-
     });
 
     afterEach(() => {
-      for (const name of CONTAINER_VARIABLES) {
-        setVariable(name, saved.get(name));
-      }
+      restoreVariables(saved);
       rmSync(folder, {recursive: true, force: true});
     });
 
@@ -315,6 +314,71 @@ describe('the Git configuration copy into the container (card containers-181, F-
       deepStrictEqual(
         [first, textOf('.ssh', 'allowed_signers')],
         [['key one\n', '644', '755', true], 'edited\n'],
+      );
+    });
+
+    it('F-1001 AC-24 (c181-copy-part): with no ssh in the container the host’s allow-list file is neither asked for nor read, so its bytes are never sent', async () => {
+      rmSync(path.join(toolsFolder(), 'ssh'));
+      const asked: string[] = [];
+      const host = hostOf(
+        {main: read(RICH), xdgFile: {kind: 'absent'}},
+        {path: '/host/home/.ssh/allowed_signers', text: 'key one\n'},
+      );
+      await copy({
+        ...host,
+        allowedSignersFile: cancellation => {
+          asked.push('named');
+          return host.allowedSignersFile(cancellation);
+        },
+        readAllowList: file => {
+          asked.push('read');
+          return host.readAllowList(file);
+        },
+      });
+      deepStrictEqual(
+        [
+          asked,
+          existsSync(path.join(remote, '.ssh')),
+          textOf('.gitconfig') !== undefined,
+        ],
+        [[], false, true],
+      );
+    });
+
+    it('F-1001 AC-41 (c181-copy-part): an allow-list file whose folder cannot be made is skipped with a line that names the folder, and one whose target is already there is skipped with none', async () => {
+      const outside = path.join(folder, 'other');
+      chmodSync(folder, 0o555);
+      const host = hostOf(
+        {main: read(RICH), xdgFile: {kind: 'absent'}},
+        {path: '/host/other/allowed_signers', text: 'key one\n'},
+      );
+      try {
+        await copy(host);
+      } finally {
+        chmodSync(folder, 0o755);
+      }
+      function notices(): string[] {
+        return sink.lines
+          .filter(line => line.message.includes('allow-list file'))
+          .map(line => `${line.level} ${line.message}`);
+      }
+      const unwritable = [notices(), existsSync(outside)];
+      sink.lines.length = 0;
+      mkdirSync(outside);
+      writeFileSync(path.join(outside, 'allowed_signers'), 'edited\n');
+      rmSync(path.join(remote, '.gitconfig'));
+      await copy(host);
+      deepStrictEqual(
+        [unwritable, notices()],
+        [
+          [
+            [
+              `info the allow-list file was not copied: ${outside} is not writable`,
+            ],
+            false,
+          ],
+          [],
+        ],
       );
     });
 

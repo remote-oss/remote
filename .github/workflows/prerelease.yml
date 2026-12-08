@@ -1,9 +1,11 @@
-# The pre-releases (ADR-0017). Once a day, and on a dispatch, each package that tools/release-packages.json lists is
-# packed as a pre-release of main's head and published to Open VSX, behind the editor's "Switch to Pre-Release Version".
-# It builds main's head as it was when the run started, and only when that commit's own push run of ci.yml ended with
-# ci-gate success; a red main means no pre-release that day, with a line in the summary saying why. The version is an
-# odd minor with the UTC date and hour as its patch (tools/prerelease.ts), stamped into the build's own copy of each
-# manifest and CHANGELOG: nothing is committed and no tag is made. Release tags and publish.yml stay the user's.
+# The pre-releases (ADR-0017). When main's nightly ends, and on a dispatch, each package that tools/release-packages.json
+# lists is packed as a pre-release and published to Open VSX, behind the editor's "Switch to Pre-Release Version". It
+# builds the commit of the newest finished nightly, the scheduled run of ci.yml on main, and only when that night's every
+# red is a known red (ADR-0017 decision 2, tools/prerelease-night.ts): a push run on main runs the small set only, so
+# main's head is never what is built. A night with any other red means no pre-release, with its reasons in the summary.
+# The version is an odd minor with the UTC date and hour as its patch (tools/prerelease.ts), stamped into the build's
+# own copy of each manifest and CHANGELOG: nothing is committed and no tag is made. Release tags and publish.yml stay the
+# user's.
 #
 # The switch: the repository variable PRERELEASE_ENABLED. Anything but `true` ends the run at its first step, as a
 # success with a note, and the variable is unset until the user's one-time settings are in place. `gh workflow disable
@@ -12,23 +14,28 @@
 # The credential: Open VSX trusted publishing, bound to this file and the environment `publish-prerelease`, whose only
 # deployment branch is main. No token is stored: ovsx 1.4.0 publishes with the job's OIDC token when no OVSX_PAT is
 # set, and only the publish jobs hold `id-token: write`. Open VSX's credentials aren't limited to a channel, so the
-# guards live here and in tools/prerelease.ts and tools/prerelease-vsix.ts: the pinned head's green ci-gate, an odd
-# minor, a date-hour patch, a version above Open VSX's newest, and in each VSIX's own manifest the pre-release property
-# and that version, with its sha256 as the build recorded it. A package whose newest pre-release came from the same
-# commit, or from the same UTC day, is skipped; the earlier pre-releases are read from this workflow's earlier runs, by
-# their publish jobs' names.
+# guards live here and in tools/prerelease.ts, tools/prerelease-night.ts and tools/prerelease-vsix.ts: a night of this
+# repository's own whose reds are all known reds, an odd minor, a date-hour patch, a version above Open VSX's newest,
+# and in each VSIX's own manifest the pre-release property and that version, with its sha256 as the build recorded it.
+# The plan job, which decides what is published, loads only files with code owners (tools/check-workflow-tokens.ts). A
+# package whose newest pre-release came from the same commit, or from the same UTC day, is skipped; the earlier
+# pre-releases are read from this workflow's earlier runs, by their publish jobs' names.
 name: prerelease
 
 on:
-  schedule:
-    - cron: '20 6 * * *' # after main's nightly full run at 04:43 (ci.yml)
+  # a run of ci.yml on main that ended. Only this repository's scheduled run, in its first attempt, goes past the plan's
+  # first step; any other (a push's, a rerun, a fork's branch named main) ends there as a success with its reason
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       replace:
         description: >-
           Replace today's pre-release with a fixed, higher one. It lifts the one-a-day rule only: every other guard
-          holds, a green ci-gate on main's head among them. A replacement within the same UTC hour has the same
-          date-hour, so it is refused as not above the one it replaces: one version an hour at most.
+          holds, the night's known reds among them. A replacement within the same UTC hour has the same date-hour, so
+          it is refused as not above the one it replaces: one version an hour at most.
         type: boolean
         default: false
       reason:
@@ -39,9 +46,13 @@ on:
 permissions:
   contents: read
 
-# one run at a time, and a later run waits for the one before it rather than replacing it
+# One pre-release run at a time, a later one waiting for the one before it. GitHub keeps one pending run per group and a
+# newer one replaces it, so only a nightly's run and a dispatch share the group; every other run of ci.yml that ends
+# starts a run with a group of its own, which replaces none.
 concurrency:
-  group: prerelease
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'schedule') && 'prerelease' ||
+    format('prerelease-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -51,32 +62,63 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read # the head's push run of ci.yml, and this workflow's earlier runs
+      actions: read # the night's run, its jobs and its artifacts, and this workflow's earlier runs
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
       packages: ${{ steps.plan.outputs.packages || '[]' }}
       refused: ${{ steps.plan.outputs.refused || '[]' }}
     steps:
-      - name: The switch
+      - name: The switch, and the run of ci.yml that ended
         id: switch
         env:
           ENABLED: ${{ vars.PRERELEASE_ENABLED }}
+          NIGHT_EVENT: ${{ github.event.workflow_run.event }}
+          NIGHT_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          NIGHT_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          NIGHT_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
         run: |
-          if [ "$ENABLED" = true ]; then
+          why=''
+          if [ "$ENABLED" != true ]; then
+            why='Pre-releases are off: the repository variable PRERELEASE_ENABLED is not true.'
+          elif [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            if [ "$NIGHT_EVENT" != schedule ]; then
+              why="No pre-release: the run of ci.yml that ended is a $NIGHT_EVENT run, not the nightly."
+            elif [ "$NIGHT_BRANCH" != main ]; then
+              why="No pre-release: the run of ci.yml that ended ran on $NIGHT_BRANCH, not main."
+            elif [ "$NIGHT_ATTEMPT" != 1 ]; then
+              why="No pre-release: the nightly that ended is in its attempt $NIGHT_ATTEMPT; only a first attempt counts."
+            elif [ "$NIGHT_REPOSITORY" != "$GITHUB_REPOSITORY" ]; then
+              why="No pre-release: the run of ci.yml that ended ran the code of $NIGHT_REPOSITORY."
+            fi
+          fi
+          if [ -z "$why" ]; then
             echo "on=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Pre-releases are off: the repository variable PRERELEASE_ENABLED is not true." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "$why" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "on=false" >> "$GITHUB_OUTPUT"
           fi
-      - name: main's head, pinned for the whole run
+      # the night that ended, or on a dispatch the newest finished nightly; the plan checks either before it builds
+      - name: The night, pinned for the whole run
         id: pin
         if: steps.switch.outputs.on == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          NIGHT: ${{ github.event.workflow_run.id }}
+          NIGHT_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          echo "main's head: $sha" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ -z "$NIGHT" ]; then
+            newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=schedule&branch=main&status=completed&per_page=1" \
+              --jq '.workflow_runs[0] | "\(.id) \(.head_sha)"')
+            NIGHT=${newest%% *}
+            NIGHT_SHA=${newest#* }
+          fi
+          if ! [[ $NIGHT =~ ^[0-9]+$ && $NIGHT_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo "No pre-release: there is no finished nightly of ci.yml on main." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "the night: run $NIGHT of $NIGHT_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "night=$NIGHT" >> "$GITHUB_OUTPUT"
+          echo "sha=$NIGHT_SHA" >> "$GITHUB_OUTPUT"
       - if: steps.switch.outputs.on == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,13 +128,32 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      # Node's own modules only, so no install: the packages, their versions or why not, and the refusals
+      # the night's plan of its parts and each part's outcomes, an artifact a folder; a night that kept none has none
+      # here, and the plan refuses it
+      - if: steps.switch.outputs.on == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: night-plan
+          path: ${{ runner.temp }}/night
+          run-id: ${{ steps.pin.outputs.night }}
+          github-token: ${{ github.token }}
+      - if: steps.switch.outputs.on == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: outcomes-*
+          path: ${{ runner.temp }}/night
+          run-id: ${{ steps.pin.outputs.night }}
+          github-token: ${{ github.token }}
+      # Node's own modules only, so no install: the night's verdict, the packages, their versions or why not, and the
+      # refusals
       - name: The plan
         id: plan
         if: steps.switch.outputs.on == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE_SHA: ${{ steps.pin.outputs.sha }}
+          PRERELEASE_NIGHT: ${{ steps.pin.outputs.night }}
+          PRERELEASE_DOWNLOADS: ${{ runner.temp }}/night
           PRERELEASE_REPLACE: ${{ inputs.replace }}
           PRERELEASE_REASON: ${{ inputs.reason }}
         run: node tools/prerelease.ts plan >> "$GITHUB_OUTPUT"
@@ -132,7 +193,7 @@ jobs:
         env:
           PRERELEASE_SHA: ${{ needs.plan.outputs.sha }}
           PRERELEASE_PACKAGES: ${{ needs.plan.outputs.packages }}
-        run: node tools/prerelease.ts pack >> "$GITHUB_OUTPUT"
+        run: node tools/prerelease-pack.ts >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prerelease-vsix
@@ -144,7 +205,10 @@ jobs:
   # later runs. The job checks out only the publisher and the manifest check, at the pinned commit, without credentials.
   publish:
     needs: [plan, build]
-    if: needs.build.result == 'success'
+    # the publishing job's own guard on a run of ci.yml that ended: a nightly of this repository's (check-workflow-tokens)
+    if: >-
+      needs.build.result == 'success' && (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_repository.full_name == github.repository))
     name: publish ${{ matrix.folder }} ${{ matrix.version }} from ${{ needs.plan.outputs.sha }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15

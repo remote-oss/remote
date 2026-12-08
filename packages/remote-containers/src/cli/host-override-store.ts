@@ -36,7 +36,7 @@ const WRITE_SCRIPT = [
 const REMOVE_SCRIPT = 'rm -f -- "$OVERRIDE_FILE"\n';
 
 /** Why `outcome` is no success, for the error a store gives; undefined for a script that exited with status 0. */
-function failureOf(
+export function failureOf(
   outcome: Awaited<ReturnType<HostChannel['runScript']>>,
 ): string | undefined {
   if (outcome.kind === 'failed') {

@@ -5,6 +5,7 @@ import {
   answerDialog,
   rowContextMenu,
   rowDetails,
+  rowInlineActions,
   rowMenuAction,
   viewRows,
 } from '../windows/renderer.ts';
@@ -67,7 +68,7 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
     await removeComposeContainers();
   });
 
-  it('F-0901 AC-37 (c146-row): the row is labelled with the folder and has a folder row under it; its menus have the container actions only, from the window that holds it and from another; the Configuration row is the bare path, with no STR:S111 or S269 text', async () => {
+  it('F-0901 AC-37, F-0902 AC-14 (c146-row): the row is labelled with the folder and has a folder row under it; its menus have the container actions only, from the window that holds it and from another; the Configuration row is the bare path, with no STR:S111 or S269 text', async () => {
     const label = 'c146-row';
     const folder = composeFolder({name: label, place: 'devcontainer'});
     const {name, containerId} = await openedCompose(folder);
@@ -132,6 +133,48 @@ describe('a Docker Compose dev container in the Dev Containers view (card contai
         ],
         child: OPEN_ITEMS,
       },
+    );
+  });
+
+  it('F-0901 AC-37 (c165-compose-actions): the running Compose parent offers Remove Container inline, and once its container is exited its menu offers Start Container first with the container actions only, never Open in Container or Close Workspace, and its inline action is Remove Container', async () => {
+    const label = 'c165-compose-actions';
+    const folder = composeFolder({
+      name: label,
+      place: 'devcontainer',
+      configuration: {shutdownAction: 'none'},
+    });
+    const {name, project} = await openedCompose(folder);
+    await closeWindow(name);
+    await viewed(label);
+    const runningInline = await rowInlineActions('local', VIEW, label, PARENT);
+    const primary = await serviceContainerOf(project, 'app');
+    await dockerRun('stop', primary);
+    await waitFor(
+      'the primary container to be exited',
+      async () => (await stateOf(primary)) === 'exited',
+      60_000,
+    );
+    await rowsWhen(
+      'local',
+      rows =>
+        rows.filter(each => each.label === label).length === 2 &&
+        rows.some(each => each.label === label && each.icon === 'vm'),
+    );
+    const exitedMenu = await menuOf('local', VIEW, label, PARENT);
+    const exitedInline = await rowInlineActions('local', VIEW, label, PARENT);
+    deepStrictEqual(
+      [runningInline, exitedMenu, exitedInline],
+      [
+        ['Remove Container'],
+        [
+          'Start Container',
+          'Show Details',
+          'Inspect',
+          'Show Container Log',
+          'Remove Container',
+        ],
+        ['Remove Container'],
+      ],
     );
   });
 

@@ -23,12 +23,14 @@ import {
   chooseQuickPickRow,
   editorGroupLabels,
   editorTabs,
+  pressEscape,
   quickPickFacts,
+  quickPickOf,
   quickPickRows,
   waitForDialog,
   waitForQuickPick,
+  type ShownQuickPick,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -39,6 +41,7 @@ import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {recentPlaceholder} from '../windows/platform-forms.ts';
 import {makeUnreadable} from '../windows/unreadable.ts';
 import {noDaemonDocker} from './resolve-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
 const FAILED_SETUP = 'An error occurred setting up the container.';
@@ -98,11 +101,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           true,
           // On Windows the primary is first (hestia's Windows proof on PR #3523): the platform form, not the
           // Linux order.
-          coreButtons([
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ]),
+          recoveryButtons(),
         ],
       );
     } finally {
@@ -151,7 +150,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0401 AC-17, F-0502 AC-28 (c43-more-actions): R-31, More Actions... after a failed image build lists its four actions with Reload Window focused, and Open Documentation opens our troubleshooting page, not the reference’s aka.ms one', async () => {
+  it('F-0401 AC-17, F-0502 AC-28, F-0105 AC-8, AC-9 (c43-more-actions): R-31, More Actions... after a failed image build lists its four actions with Reload Window focused and Open Documentation last, and Open Documentation opens our troubleshooting page, not the reference’s aka.ms one, leaving the pick open with the same rows', async () => {
     installBrowser();
     const folder = failingBuildFolder('c43-build-fails');
     const name = await failedSetup(folder);
@@ -170,12 +169,39 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         () => openedUrls().length > 0,
         30_000,
       );
+      // The pick reappears instead of closing, with the same rows: Open Documentation last of them.
+      let again: ShownQuickPick | undefined;
+      await waitFor(
+        'the pick to reappear',
+        async () => {
+          const shown = await quickPickOf(name);
+          if (shown?.items.length === rows.length) {
+            again = shown;
+          }
+          return again !== undefined;
+        },
+        30_000,
+      );
+      if (again === undefined) {
+        throw new Error('the pick did not reappear with its four rows');
+      }
+      const rowsAgain = (await quickPickRows(name)).map(entry => [
+        entry.label,
+        entry.focused,
+      ]);
+      await pressEscape(name);
+      await waitFor(
+        'the pick to close',
+        async () => (await quickPickOf(name)) === undefined,
+        15_000,
+      );
       deepStrictEqual(
         {
           placeholder: pick.placeholder,
           rows,
           asked: confirmation.message.endsWith('to open the external website?'),
           opened: openedUrls(),
+          reappeared: [again.placeholder, rowsAgain],
           containers: await devContainersOf(folder),
         },
         {
@@ -189,6 +215,15 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           asked: true,
           opened: [
             'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up',
+          ],
+          reappeared: [
+            PICK_PLACEHOLDER,
+            [
+              ['Reload Window', true],
+              ['Edit devcontainer.json Locally', false],
+              ['Open Recent...', false],
+              ['Open Documentation', false],
+            ],
           ],
           containers: [],
         },
@@ -223,11 +258,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         {
           message: '',
           details: FAILED_SETUP,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryButtons(),
           containers: [],
         },
       );
@@ -428,10 +459,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           dialogAfter: await dialogOf(name),
         },
         {
-          dialog: [
-            FAILED_SETUP,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          dialog: [FAILED_SETUP, [...recoveryButtons()].sort()],
           remoteName: null,
           activeTab: 'devcontainer',
           placeholder: true,

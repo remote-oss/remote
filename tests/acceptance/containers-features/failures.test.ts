@@ -47,6 +47,7 @@ import {
   runFeature,
   writeLocalFeature,
 } from './features-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -107,11 +108,7 @@ const NOT_FOUND =
   'The feature was not found either because it is no longer available or because of insufficient permissions to access it.';
 
 /** The buttons of the dialog of a failed build, as the page holds them: Retry is the primary one, the last. */
-const BUILD_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
+const BUILD_BUTTONS = recoveryButtons();
 
 /** The buttons of the dialog about a disallowed Feature caught by the build step, with an address. */
 const STEP_BUTTONS = [
@@ -137,7 +134,7 @@ describe('what a failed build with Features says (card containers-94)', function
 
   const {build, closeNow} = featureBuilds();
 
-  before(seedControlManifest);
+  beforeEach(seedControlManifest);
   after(removeControlManifest);
 
   const windows: string[] = [];

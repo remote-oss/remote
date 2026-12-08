@@ -13,6 +13,7 @@ import {REPOSITORY_ROOT} from './repository.ts';
 import {
   CONTAINERS_RELEASE_ONE_SCOPE,
   COVERAGE_SCOPES,
+  type CoverageScope,
   EXPLORER_SLICE_ONE_SCOPE,
   SLICE_ONE_SCOPE,
   SSH_EDIT_RELEASE_ONE_SCOPE,
@@ -29,6 +30,27 @@ const BOTH = [SLICE_ONE_SCOPE, CONTAINERS_RELEASE_ONE_SCOPE];
 
 /** Where the containers file lies. */
 const CONTAINERS_FILE = CONTAINERS_RELEASE_ONE_SCOPE.file;
+
+/** The files the rows are written in, as a report names them: relative to the root, in the platform's form. */
+const ACCEPTANCE_ROW_FILE = path.join(
+  'tests',
+  'acceptance',
+  'server',
+  'x.test.ts',
+);
+const UNIT_ROW_FILE = path.join(
+  'packages',
+  'remote-x',
+  'test',
+  'unit',
+  'x.test.ts',
+);
+const FAILURE_CASES_FILE = path.join(
+  'tests',
+  'acceptance',
+  'suite-failure',
+  'cases.json',
+);
 
 /** The problems or the notes of a report, or the way it failed. */
 function reportMember(
@@ -309,7 +331,7 @@ describe('check-coverage', () => {
       acceptanceTest('F-2601 AC-99: x');
       tagged('F-2601.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        `tests/acceptance/server/x.test.ts: row "F-2601 AC-99: x" cites F-2601.AC-99, which ${COVERAGE_FILE} doesn't have`,
+        `${ACCEPTANCE_ROW_FILE}: row "F-2601 AC-99: x" cites F-2601.AC-99, which ${COVERAGE_FILE} doesn't have`,
       ]);
     });
 
@@ -368,7 +390,7 @@ describe('check-coverage', () => {
       );
       tagged('F-2409.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        'tests/acceptance/server/x.test.ts: row "F-2409.AC-${" names F-2409 without an AC',
+        `${ACCEPTANCE_ROW_FILE}: row "F-2409.AC-\${" names F-2409 without an AC`,
       ]);
     });
 
@@ -434,7 +456,7 @@ describe('check-coverage', () => {
       acceptanceTest('F-2409: picks a free port');
       tagged('F-2601.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        'tests/acceptance/server/x.test.ts: row "F-2409: picks a free port" names F-2409 without an AC',
+        `${ACCEPTANCE_ROW_FILE}: row "F-2409: picks a free port" names F-2409 without an AC`,
       ]);
     });
 
@@ -456,7 +478,7 @@ describe('check-coverage', () => {
       });
       tagged('F-2601.AC-1\ttodo\t');
       deepStrictEqual(problems(), [
-        'tests/acceptance/suite-failure/cases.json: row "F-2601" names F-2601 without an AC',
+        `${FAILURE_CASES_FILE}: row "F-2601" names F-2601 without an AC`,
       ]);
     });
 
@@ -654,7 +676,7 @@ describe('check-coverage', () => {
       acceptanceTest('F-2601 AC-1 (first): x', 'F-2601 AC-1 (only-image): y');
       tagged('F-2601.AC-1\topen\t(first)');
       deepStrictEqual(problems(), [
-        'tests/acceptance/server/x.test.ts: row "F-2601 AC-1 (only-image): y" cites F-2601.AC-1, which is open, with a case label that marks a part: end it in -half or -part',
+        `${ACCEPTANCE_ROW_FILE}: row "F-2601 AC-1 (only-image): y" cites F-2601.AC-1, which is open, with a case label that marks a part: end it in -half or -part`,
       ]);
     });
 
@@ -676,7 +698,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\topen\t(first)', 'F-2601.AC-2\ttodo\t');
       deepStrictEqual(tableOf(workspace.root, SLICE_ONLY), [
         `${COVERAGE_FILE}:`,
-        'F-2601.AC-1\tacceptance\ttests/acceptance/server/x.test.ts: F-2601 AC-1 (first): x',
+        `F-2601.AC-1\tacceptance\t${ACCEPTANCE_ROW_FILE}: F-2601 AC-1 (first): x`,
         'F-2601.AC-2\ttodo',
       ]);
     });
@@ -768,7 +790,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\ttodo\t');
       containersTagged('F-0101.AC-1\ttodo\t');
       deepStrictEqual(bothProblems(), [
-        `packages/remote-x/test/unit/x.test.ts: row "F-0101 AC-99: x" cites F-0101.AC-99, which ${CONTAINERS_FILE} doesn't have`,
+        `${UNIT_ROW_FILE}: row "F-0101 AC-99: x" cites F-0101.AC-99, which ${CONTAINERS_FILE} doesn't have`,
       ]);
     });
 
@@ -777,7 +799,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\ttodo\t');
       containersTagged('F-0101.AC-1\ttodo\t');
       deepStrictEqual(bothProblems(), [
-        'tests/acceptance/server/x.test.ts: row "F-0101: x" names F-0101 without an AC',
+        `${ACCEPTANCE_ROW_FILE}: row "F-0101: x" names F-0101 without an AC`,
       ]);
     });
 
@@ -845,7 +867,7 @@ describe('check-coverage', () => {
       tagged('F-2601.AC-1\ttodo\t');
       explorerTagged('F-5101.AC-2\ttodo\t');
       deepStrictEqual(explorerProblems(), [
-        `tests/acceptance/server/x.test.ts: row "F-5101 AC-1: x" cites F-5101.AC-1, which ${EXPLORER_FILE} doesn't have`,
+        `${ACCEPTANCE_ROW_FILE}: row "F-5101 AC-1: x" cites F-5101.AC-1, which ${EXPLORER_FILE} doesn't have`,
       ]);
     });
 
@@ -883,6 +905,109 @@ describe('check-coverage', () => {
           totalIsLineCount: true,
         },
       );
+    });
+  });
+
+  describe('the cards file', () => {
+    /** Where the test scope's cards file lies. */
+    const CARDS_FILE = 'criteria-cards-test.tsv';
+
+    /** The test scope: one feature, a coverage file and a cards file. */
+    const CARDS_SCOPE: CoverageScope = {
+      name: 'cards-test',
+      file: 'coverage-cards-test.tsv',
+      features: ['F-8001'],
+      repository: 'remote-server',
+      cards: CARDS_FILE,
+    };
+
+    /** The same scope with no cards file. */
+    const NO_CARDS_SCOPE: CoverageScope = {
+      name: 'cards-test',
+      file: 'coverage-cards-test.tsv',
+      features: ['F-8001'],
+      repository: 'remote-server',
+    };
+
+    /** Writes the coverage file with these lines and the cards file with those. */
+    function taggedWithCards(
+      coverageLines: readonly string[],
+      cardLines: readonly string[],
+    ): void {
+      workspace.write(
+        CARDS_SCOPE.file,
+        `${HEADER}${coverageLines.join('\n')}\n`,
+      );
+      workspace.write(
+        CARDS_FILE,
+        `criterion\tcard\tgist\tnote\n${cardLines.join('\n')}\n`,
+      );
+    }
+
+    function cardProblemsOf(scopes: readonly CoverageScope[]): string[] {
+      return problemsOf(checkCoverage(workspace.root, scopes));
+    }
+
+    it('card #2733: a scope whose lines and cards match passes', () => {
+      taggedWithCards(
+        ['F-8001.AC-1\ttodo\t', 'F-8001.AC-2\ttodo\t'],
+        [
+          'F-8001.AC-1\t#1234\tthe gist\t',
+          'F-8001.AC-2\tDOC\tthe gist\tthe note',
+        ],
+      );
+      deepStrictEqual(cardProblemsOf([CARDS_SCOPE]), []);
+    });
+
+    it('card #2733: a coverage line the cards file does not name fails, naming it', () => {
+      taggedWithCards(
+        ['F-8001.AC-1\ttodo\t', 'F-8001.AC-2\ttodo\t'],
+        ['F-8001.AC-1\t#1234\tthe gist\t'],
+      );
+      deepStrictEqual(cardProblemsOf([CARDS_SCOPE]), [
+        `${CARDS_SCOPE.file}:00003: F-8001.AC-2 has no card in ${CARDS_FILE}`,
+      ]);
+    });
+
+    it('card #2733: a cards line the coverage set does not have fails, naming it', () => {
+      taggedWithCards(
+        ['F-8001.AC-1\ttodo\t'],
+        ['F-8001.AC-1\t#1234\tthe gist\t', 'F-8001.AC-2\t#5678\tthe gist\t'],
+      );
+      deepStrictEqual(cardProblemsOf([CARDS_SCOPE]), [
+        `${CARDS_FILE}:00003: F-8001.AC-2 is in ${CARDS_FILE} but not in the coverage set`,
+      ]);
+    });
+
+    it('card #2733: a card value that is neither a card number nor DOC fails', () => {
+      taggedWithCards(['F-8001.AC-1\ttodo\t'], ['F-8001.AC-1\tC3\tthe gist\t']);
+      deepStrictEqual(cardProblemsOf([CARDS_SCOPE]), [
+        `${CARDS_FILE}:00002: card "C3" is neither a card number nor DOC`,
+      ]);
+    });
+
+    it('card #2733: a DOC line without a note fails', () => {
+      taggedWithCards(
+        ['F-8001.AC-1\ttodo\t'],
+        ['F-8001.AC-1\tDOC\tthe gist\t'],
+      );
+      deepStrictEqual(cardProblemsOf([CARDS_SCOPE]), [
+        `${CARDS_FILE}:00002: F-8001.AC-1 is DOC and has no note`,
+      ]);
+    });
+
+    it('card #2733: a scope whose cards file is missing fails, naming it', () => {
+      workspace.write(CARDS_SCOPE.file, `${HEADER}F-8001.AC-1\ttodo\t\n`);
+      deepStrictEqual(cardProblemsOf([CARDS_SCOPE]), [
+        `${CARDS_FILE}: the cards file does not exist`,
+      ]);
+    });
+
+    it('card #2733: a scope without a cards file is checked as today', () => {
+      workspace.write(NO_CARDS_SCOPE.file, `${HEADER}F-8001.AC-1\tdone\t\n`);
+      deepStrictEqual(cardProblemsOf([NO_CARDS_SCOPE]), [
+        `${NO_CARDS_SCOPE.file}:00002: unknown tag: done`,
+      ]);
     });
   });
 
