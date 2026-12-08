@@ -44,6 +44,7 @@ import {
   folderDialogOpen,
   dialogOf,
   hasStatusItem,
+  forgetToasts,
   notificationProgress,
   pageText,
   statusBarText,
@@ -57,6 +58,8 @@ import {
   quickPickOf,
   rememberPage,
   waitForDialog,
+  toastsSeen,
+  watchToasts,
   waitForDialogReading,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -1366,7 +1369,12 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
   }> {
     const toasts = new Set<string>();
     const limit = Date.now() + 600_000;
+    // A build that fails at once shows the toast for a moment and a poll of the page may come round after it is gone,
+    // so the page records each toast as it is drawn; the poll stays for a page that reloads between two reads.
     while ((await dialogOf(WINDOW)) === undefined && Date.now() < limit) {
+      await watchToasts(WINDOW, 'Connecting to Dev Container').catch(
+        () => undefined,
+      );
       const toast = await notificationProgress(
         WINDOW,
         'Connecting to Dev Container',
@@ -1375,6 +1383,11 @@ describe('the build failure of Explore a Volume in a Dev Container (card #4610, 
         toasts.add(`${toast.message} | ${toast.progress}`);
       }
     }
+    for (const seen of await toastsSeen(WINDOW).catch(() => [])) {
+      toasts.add(seen);
+    }
+    // the next attempt, in this page when it does not reload, reads its own toasts
+    await forgetToasts(WINDOW).catch(() => undefined);
     return {
       toasts: [...toasts],
       reading: await waitForDialogReading(WINDOW, 60_000),
