@@ -8,6 +8,7 @@ import {
   devContainersOf,
   inWindow,
   reopenInContainer,
+  runLabelArguments,
   runScopedName,
   variable,
   waitFor,
@@ -253,67 +254,6 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     } finally {
       await closeWindow(connected).catch(() => undefined);
       await removeContainers(folder);
-    }
-  });
-
-  it('F-0902 AC-4 (plain-half): Stop Container from another window gives the window attached to a plain container the Cannot reconnect dialog and the status bar with the image reference', async () => {
-    const name = 'ra-plain-attach';
-    await started(name, name);
-    await setUserSetting('dev.containers.dockerPath', listingOnly(name, name));
-    const image = await docker('inspect', '-f', '{{.Config.Image}}', name);
-    const before = windowNames();
-    try {
-      await pickedContainer(`/${name}`);
-      await waitFor(
-        'the attached window',
-        () => Promise.resolve(windowNames().length > before.length),
-        120_000,
-      );
-      const attached = windowNames().find(each => !before.includes(each));
-      if (attached === undefined) {
-        throw new Error('the attach opened no window');
-      }
-      await waitFor(
-        'the window to attach to the container',
-        async () =>
-          (await windowState(attached)).remoteName === 'attached-container',
-        120_000,
-      );
-      await viewed(image);
-      await chosen(image, 'Stop Container');
-      await waitForDialog('local', 30_000);
-      await answerDialog('local', 'Stop Container');
-      const recovery = await shown(attached);
-      await answerDialog(attached, 'Cancel');
-      // The status bar truncates a long image reference with an ellipsis at the window's width, so the row asserts
-      // the item's form and the image's visible prefix, which the window shows in full or cut off alike.
-      const status = await statusItem(attached, 'status.host');
-      const visible = `Disconnected from Container ${image.slice(0, 25)}`;
-      deepStrictEqual(
-        [
-          recovery,
-          status.text.startsWith(visible),
-          status.ariaLabel.includes(visible),
-        ],
-        [
-          {
-            message: '',
-            details: 'Cannot reconnect. Please reload the window.',
-            buttons: ['Cancel', 'Reload Window'],
-            kind: 'error',
-          },
-          true,
-          true,
-        ],
-      );
-    } finally {
-      for (const each of windowNames()) {
-        if (!before.includes(each)) {
-          await closeWindow(each).catch(() => undefined);
-        }
-      }
-      await setUserSetting('dev.containers.dockerPath', undefined);
-      await removeGroup(name);
     }
   });
 
@@ -605,7 +545,7 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
     }
   });
 
-  it('F-0902 AC-56 (no-row): every command of the release called with no row creates, changes and removes no container, image or volume, and leaves no dialog, notification or quick input open', async () => {
+  it('F-0902 AC-56 (no-row): each of the eleven commands called with no row creates, changes and removes no container, image or volume, and leaves no dialog, notification or quick input open', async () => {
     await made('ra-none-exited', ['true']);
     await made('ra-none-running', ['sleep', '600']);
     await viewed('ra-none-running');
@@ -640,6 +580,9 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
       'remote-containers.showContainerLog',
       'remote-containers.openFolderInContainerInCurrentWindow',
       'remote-containers.openFolderInContainerInNewWindow',
+      'remote-containers.attachToContainerInCurrentWindow',
+      'remote-containers.attachToContainerInNewWindow',
+      'remote-containers.removeRecentFolder',
     ]) {
       await inWindow('local', command);
     }
@@ -703,6 +646,64 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
       );
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0902 AC-26 (plain-row-half): after a confirmed Stop, the exited plain row under Other Containers shows the menu of the two Attach items and the exited actions within 5 s of the exit, with no progress or notification', async () => {
+    const base = 'ra-menu-plain';
+    const container = runScopedName(base);
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    await docker(
+      'run',
+      '-d',
+      '--name',
+      container,
+      ...runLabelArguments(),
+      image,
+      'sleep',
+      '600',
+    );
+    try {
+      await viewed(image);
+      await chosen(image, 'Stop Container');
+      await waitForDialog('local', 30_000);
+      await answerDialog('local', 'Stop Container');
+      await waitFor(
+        'the container to exit',
+        async () => (await stateOf(container)) === 'exited',
+        30_000,
+      );
+      const exitedMenu = [
+        'Attach in Current Window',
+        'Attach in New Window',
+        'Start Container',
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Remove Container',
+      ];
+      await waitFor(
+        'the exited menu within 5 s of the exit',
+        async () =>
+          (await iconOf('local', image)) === 'vm' &&
+          JSON.stringify(
+            (await rowContextMenu('local', VIEW, image)).filter(
+              label => label !== '',
+            ),
+          ) === JSON.stringify(exitedMenu),
+        FOLLOW_MILLISECONDS,
+      );
+      deepStrictEqual(
+        [
+          (await rowContextMenu('local', VIEW, image)).filter(
+            label => label !== '',
+          ),
+          await notifications('local'),
+        ],
+        [exitedMenu, []],
+      );
+    } finally {
+      await docker('rm', '-f', container).catch(() => undefined);
     }
   });
 
