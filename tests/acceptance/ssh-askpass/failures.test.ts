@@ -52,7 +52,11 @@ describe('the failures of a login through the user’s own askpass program (card
   this.timeout(300_000);
   let saved: string | undefined;
 
-  before(() => {
+  before(function () {
+    // On a Windows client ssh asks no askpass and the setting has no effect for now (limitation #3943).
+    if (process.platform === 'win32') {
+      this.skip();
+    }
     saved = readUserSettings();
     writeStandIns();
   });

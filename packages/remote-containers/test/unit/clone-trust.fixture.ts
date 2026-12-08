@@ -21,5 +21,6 @@ export function trustPortsOf(
     learnMore: () => {
       calls.push('learnMore');
     },
+    takeSample: () => Promise.resolve(false),
   };
 }

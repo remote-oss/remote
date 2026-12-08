@@ -3,7 +3,7 @@
  * launch's Docker configuration, the engine settings in the user settings file, and the view's two outcomes.
  */
 
-import {execFile} from 'node:child_process';
+import {type ChildProcess, execFile, spawn} from 'node:child_process';
 import * as network from 'node:net';
 import {
   chmodSync,
@@ -19,7 +19,15 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {SECOND_ENGINE_IMAGE} from '../../../tools/acceptance-second-engine.ts';
 import {rowsWhen, VIEW} from './dev-containers-view.ts';
+import {dockerExeOf} from './folder-wrapper.ts';
 import {pulledWithRetries, retryablePull} from './image-pull.ts';
+import {
+  askingWrapperText,
+  pathWithFirst,
+  programOnPath,
+  wrapperName,
+  wrapperText,
+} from './ssh-wrapper.ts';
 import {
   environmentOf,
   inWindow,
@@ -163,6 +171,38 @@ function clientOf(engine: {
   };
 }
 
+/** Resolves when `child` ends with status 0, and rejects naming `step` when it ends otherwise. */
+function endedWell(child: ChildProcess, step: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', code => {
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(`docker ${step} ended with ${String(code)}`));
+      }
+    });
+  });
+}
+
+/** Pipes `docker save` of `image` run in `reading` into `docker load` run in `writing`, with no shell between them: a `PATH` of the platform's own form stays out of any command line. */
+async function imageCopied(
+  image: string,
+  reading: NodeJS.ProcessEnv,
+  writing: NodeJS.ProcessEnv,
+): Promise<void> {
+  const save = spawn('docker', ['save', image], {
+    env: reading,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const load = spawn('docker', ['load'], {
+    env: writing,
+    stdio: ['pipe', 'ignore', 'inherit'],
+  });
+  save.stdout.pipe(load.stdin);
+  await Promise.all([endedWell(save, 'save'), endedWell(load, 'load')]);
+}
+
 /**
  * Gives the daemon that `client` reaches a copy of the run's dev container image under the repository `marker`, and
  * runs the one container that only this daemon holds from it.
@@ -172,18 +212,16 @@ async function holdMarker(
   marker: string,
 ): Promise<void> {
   const image = variable('HARNESS_DEVCONTAINER_IMAGE');
-  const target = Object.entries(client)
-    .map(([key, value]) => `${key}='${value}'`)
-    .join(' ');
   // The image is in the run's own engine: where the run has a DOCKER_HOST that is the one to read it from, and where it
   // has none the launch's own must not be.
+  const source: NodeJS.ProcessEnv = {...process.env};
+  delete source.DOCKER_CONTEXT;
+  delete source.DOCKER_HOST;
   const ownHost = ownEngineEnvironment().DOCKER_HOST;
-  const source =
-    ownHost === undefined ? '-u DOCKER_HOST' : `DOCKER_HOST='${ownHost}'`;
-  await execFileAsync('sh', [
-    '-c',
-    `env -u DOCKER_CONTEXT ${source} docker save '${image}' | env ${target} docker load >/dev/null`,
-  ]);
+  if (ownHost !== undefined) {
+    source.DOCKER_HOST = ownHost;
+  }
+  await imageCopied(image, source, {...process.env, ...client});
   await dockerWith(client, 'tag', image, `${marker}:only`);
   await dockerWith(
     client,
@@ -332,25 +370,44 @@ function engineKnownHosts(): string {
 
 /** The environment of a `docker` of this process that reaches an engine over SSH through the run's own client. */
 export function sshClientEnvironment(): Record<string, string> {
-  return {PATH: `${sshWrapperFolder()}:${process.env.PATH ?? ''}`};
+  return {PATH: pathWithFirst(sshWrapperFolder(), process.env.PATH ?? '')};
+}
+
+/**
+ * The `ssh` that a test of this process runs itself through the run's own client: the real program and the run's
+ * `ssh_config`. A program started without a shell finds no `ssh.cmd` on Windows, so the wrapper is not the way.
+ */
+export function sshClientInvocation(): {program: string; leading: string[]} {
+  return {
+    program: realProgram('ssh'),
+    leading: ['-F', path.join(sshClientFolder(), 'ssh_config')],
+  };
 }
 
 /** Where `program` is on this process's `PATH`, outside the run's own folders, so that it is never the run's wrapper. */
-async function realProgram(program: string): Promise<string> {
-  const runFolder = variable('HARNESS_RUN_FOLDER');
-  const outside = (process.env.PATH ?? '')
-    .split(':')
-    .filter(entry => entry !== '' && !entry.startsWith(runFolder))
-    .join(':');
-  const {stdout} = await execFileAsync('sh', ['-c', `command -v ${program}`], {
-    env: {...process.env, PATH: outside},
-  });
-  return stdout.trim();
+function realProgram(
+  program: string,
+  searchPath: string = process.env.PATH ?? '',
+): string {
+  const found = programOnPath(
+    program,
+    searchPath,
+    variable('HARNESS_RUN_FOLDER'),
+  );
+  if (found === undefined) {
+    throw new Error(
+      `no ${program} on the search path outside the run's folder`,
+    );
+  }
+  return found;
 }
 
 /** The `ssh` wrapper's text: the real `ssh` with the run's own `ssh_config`. */
-async function wrapperText(): Promise<string> {
-  return `#!/bin/sh\nexec '${await realProgram('ssh')}' -F '${path.join(sshClientFolder(), 'ssh_config')}' "$@"\n`;
+function sshWrapperText(): string {
+  return wrapperText(
+    realProgram('ssh'),
+    path.join(sshClientFolder(), 'ssh_config'),
+  );
 }
 
 /**
@@ -358,35 +415,28 @@ async function wrapperText(): Promise<string> {
  * with an empty question and, on `password`, runs the real `ssh` as the wrapper does; on any other answer it fails as
  * a refused password does, with status 255.
  */
-export async function sshStandIn(
-  password: string,
-): Promise<() => Promise<void>> {
-  const wrapper = path.join(sshWrapperFolder(), 'ssh');
-  const real = (await wrapperText()).split('\n')[1] ?? '';
+export function sshStandIn(password: string): Promise<() => Promise<void>> {
+  const wrapper = path.join(sshWrapperFolder(), wrapperName());
   writeFileSync(
     wrapper,
-    [
-      '#!/bin/sh',
-      'answer=$("$SSH_ASKPASS" "")',
-      `if [ "$answer" = '${password}' ]; then`,
-      `  ${real}`,
-      'fi',
-      "echo 'Permission denied (password).' >&2",
-      'exit 255',
-      '',
-    ].join('\n'),
+    askingWrapperText(
+      realProgram('ssh'),
+      path.join(sshClientFolder(), 'ssh_config'),
+      password,
+    ),
   );
-  return async () => {
-    writeFileSync(wrapper, await wrapperText());
-  };
+  return Promise.resolve(() => {
+    writeFileSync(wrapper, sshWrapperText());
+    return Promise.resolve();
+  });
 }
 
 /**
  * Writes the run's SSH client for the engine, once: an `ssh_config` that names each account's key and the run's known
  * hosts file, with no agent, so that the run never reads the account's real `~/.ssh` (OpenSSH takes it from the password
- * database, not `HOME`); an `ssh` wrapper that runs the real one with that file; and the folder with `docker` alone.
+ * database, not `HOME`); and an `ssh` wrapper that runs the real one with that file.
  */
-export async function writeSshClient(): Promise<void> {
+function writeSshClient(): void {
   const folder = sshClientFolder();
   if (existsSync(path.join(folder, 'ssh_config'))) {
     return;
@@ -414,14 +464,34 @@ export async function writeSshClient(): Promise<void> {
     ].join('\n'),
   );
   mkdirSync(sshWrapperFolder(), {recursive: true});
-  const wrapper = path.join(sshWrapperFolder(), 'ssh');
-  writeFileSync(wrapper, await wrapperText());
+  const wrapper = path.join(sshWrapperFolder(), wrapperName());
+  writeFileSync(wrapper, sshWrapperText());
   chmodSync(wrapper, 0o755);
+}
+
+/**
+ * Writes the folder that is the whole `PATH` of `containers-ssh-noclient`'s editor: the run's `docker` and nothing else,
+ * found on the run's own `PATH` that the launch names as `HARNESS_RUN_PATH`, because the rows' process has the folder
+ * itself, empty until now, as its `PATH`. On Windows it is a copy of the run's `docker.exe`, since Windows cannot start
+ * an extensionless link; elsewhere a link.
+ */
+export function writeDockerOnlyFolder(): void {
+  const runPath = process.env.HARNESS_RUN_PATH ?? '';
+  if (runPath === '') {
+    throw new Error('the launch names no run PATH');
+  }
   mkdirSync(dockerOnlyFolder(), {recursive: true});
-  symlinkSync(
-    await realProgram('docker'),
-    path.join(dockerOnlyFolder(), 'docker'),
-  );
+  if (process.platform === 'win32') {
+    copyFileSync(
+      dockerExeOf(runPath),
+      path.join(dockerOnlyFolder(), 'docker.exe'),
+    );
+  } else {
+    symlinkSync(
+      realProgram('docker', runPath),
+      path.join(dockerOnlyFolder(), 'docker'),
+    );
+  }
 }
 
 /**
@@ -464,7 +534,7 @@ function windowsProgram(program: string): string {
  * `docker`. On Windows the folder holds copies of the `.exe` files of the image's OpenSSH, because Remote - SSH looks
  * for `ssh.exe` and `scp.exe` there and Windows cannot start an extensionless link; elsewhere it holds links.
  */
-export async function writeSshOnlyFolder(): Promise<void> {
+export function writeSshOnlyFolder(): void {
   const folder = sshOnlyFolder();
   mkdirSync(folder, {recursive: true});
   for (const program of SSH_CLIENT_PROGRAMS) {
@@ -476,7 +546,12 @@ export async function writeSshOnlyFolder(): Promise<void> {
       }
       continue;
     }
-    const found = await realProgram(program).catch(() => '');
+    const found =
+      programOnPath(
+        program,
+        process.env.PATH ?? '',
+        variable('HARNESS_RUN_FOLDER'),
+      ) ?? '';
     if (found !== '' && !existsSync(path.join(folder, program))) {
       symlinkSync(found, path.join(folder, program));
     }

@@ -35,6 +35,20 @@ describe('the attach configuration files an attach reads (card containers-162, b
     );
   });
 
+  it('F-0602 AC-28 (c3829-file-names): an image reference with a registry port, a path, an underscore, a dot and an upper-case tag gives its lower-case escapes and keeps the rest, and a digest reference keeps its @ and escapes its colon', () => {
+    const digest = 'a'.repeat(64);
+    deepStrictEqual(
+      [
+        imageFileNameOf('localhost:5000/x/a_b.c:V1.0_X'),
+        imageFileNameOf(`x/y@sha256:${digest}`),
+      ],
+      [
+        'localhost%3a5000%2fx%2fa_b.c%3aV1.0_X.json',
+        `x%2fy@sha256%3a${digest}.json`,
+      ],
+    );
+  });
+
   it('F-0602 BR-1: the file of the name applies when it exists, else the file of the image, else none; each is asked for when it is used', async () => {
     const files = {name: '/n.json', image: '/i.json'};
     const asked: string[] = [];

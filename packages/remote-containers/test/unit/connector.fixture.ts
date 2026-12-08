@@ -4,6 +4,7 @@
  */
 
 import type {ConnectInput, Failed} from 'lib-authority';
+import {readSetting} from 'lib-identifiers';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
@@ -39,6 +40,7 @@ import type {
   EngineRunOutcome,
 } from '../../src/engine/engine-host.ts';
 import {cacheVolumeOf} from '../../src/lifecycle/cache-volume.ts';
+import {settings} from '../../src/identifiers.generated.ts';
 import type {ShutdownRequest} from '../../src/shutdown/protocol.ts';
 import {metadataArguments} from '../../src/shutdown/recorded-metadata.ts';
 import type {BootstrapSettings} from '../../src/volumes/bootstrap.ts';
@@ -171,6 +173,10 @@ export interface Scene {
   intentError: Error | undefined;
   /** What the global state holds of the paused retries, and the error its reading throws, if any. */
   retryStore: unknown;
+  /** The extension's own store as the container trust record writes it, by key. */
+  trustStore: Record<string, unknown>;
+  /** What a write to the container trust record rejects with, if anything. */
+  trustWriteError: Error | undefined;
   retryError: Error | undefined;
   configurationReads: Array<{
     target: CliTarget;
@@ -249,17 +255,15 @@ export interface Scene {
   /** What the settings' `inspect` answers for the two `cacheVolume` settings; nothing, when the scene leaves it absent. */
   cacheVolumeInspect:
     {globalValue?: unknown; workspaceValue?: unknown} | undefined;
-  /** The user's values of the workspace mount's consistency, of its deprecated twin and of the worktree setting. */
+  /** The effective values of the workspace mount's consistency and of the worktree setting. */
   workspaceMountConsistency: unknown;
-  legacyWorkspaceMountConsistency: unknown;
   /** The value of `dev.containers.gpuAvailability`. */
   gpuAvailability: unknown;
   mountGitWorktreeCommonDir: unknown;
-  /** The user's values of the setting for the extensions of a new container, and of its deprecated twin. */
+  /** The effective values of the settings for the features and the extensions of a new container. */
   defaultFeatures: unknown;
   lockfile: unknown;
   defaultExtensions: unknown;
-  deprecatedDefaultExtensions: unknown;
   /** The user's values of the machine settings the personalization follows. */
   personalization: LocalPersonalizationSettings;
   /** The text of the container's machine settings file, and the scripts that read it. */
@@ -495,6 +499,8 @@ export function sceneOf(
     files: new MemoryFiles(),
     intentError: undefined,
     retryStore: undefined,
+    trustStore: {},
+    trustWriteError: undefined,
     retryError: undefined,
     configurationReads: [],
     serverRequests: [],
@@ -546,13 +552,11 @@ export function sceneOf(
     dockerPath: 'docker',
     cacheVolumeInspect: undefined,
     workspaceMountConsistency: undefined,
-    legacyWorkspaceMountConsistency: undefined,
     gpuAvailability: undefined,
     mountGitWorktreeCommonDir: undefined,
     defaultFeatures: undefined,
     lockfile: undefined,
     defaultExtensions: undefined,
-    deprecatedDefaultExtensions: undefined,
     personalization: {
       copyGitConfig: undefined,
       deprecatedCopyGitConfig: undefined,
@@ -963,15 +967,20 @@ export function sceneOf(
       lockfile: scene.lockfile,
       cacheVolume: () =>
         cacheVolumeOf(
-          scene.cacheVolumeInspect?.globalValue,
-          scene.cacheVolumeInspect?.globalValue,
+          readSetting(
+            {
+              inspectSetting: () => ({
+                defaultValue: true,
+                ...scene.cacheVolumeInspect,
+              }),
+            },
+            settings.cacheVolume,
+          ),
         ),
       workspaceMountConsistency: scene.workspaceMountConsistency,
-      legacyWorkspaceMountConsistency: scene.legacyWorkspaceMountConsistency,
       gpuAvailability: scene.gpuAvailability,
       mountGitWorktreeCommonDir: scene.mountGitWorktreeCommonDir,
       defaultExtensions: scene.defaultExtensions,
-      deprecatedDefaultExtensions: scene.deprecatedDefaultExtensions,
       personalization: scene.personalization,
     }),
     preflight: {
@@ -1016,6 +1025,16 @@ export function sceneOf(
       },
       update: (key, value) => {
         scene.retryStore = value;
+        return Promise.resolve();
+      },
+    },
+    trustedContainers: {
+      get: key => scene.trustStore[key],
+      update: (key, value) => {
+        if (scene.trustWriteError !== undefined) {
+          return Promise.reject(scene.trustWriteError);
+        }
+        scene.trustStore[key] = value;
         return Promise.resolve();
       },
     },
