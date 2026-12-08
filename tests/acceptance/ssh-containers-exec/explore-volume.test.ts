@@ -20,6 +20,7 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
   connectedToContainer,
+  openWindowNames,
   runScopedName,
   startInWindow,
   variable,
@@ -44,6 +45,8 @@ const NAME = 'c3991-remote-down';
 const MORE = 'c3991-remote-more';
 const CLOSE = 'c3991-remote-close';
 const EXPLORE = 'c0705-ssh-explore';
+/** The name the harness gives the window of an explored volume: its title's folder, `volume`. */
+const EXPLORED = 'volume';
 const DOCKER_PATH = 'dev.containers.dockerPath';
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
@@ -169,15 +172,20 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
       await startInWindow(EXPLORE, COMMAND);
       await waitForQuickPick(EXPLORE, 120_000);
       await chooseQuickPickRow(EXPLORE, ` ${volume}`);
-      await connectedToContainer(EXPLORE, 600_000);
-      const state = await windowState(EXPLORE);
+      await waitFor(
+        'the explore window',
+        () => Promise.resolve(openWindowNames().includes(EXPLORED)),
+        120_000,
+      );
+      await connectedToContainer(EXPLORED, 600_000);
+      const state = await windowState(EXPLORED);
       deepStrictEqual(
         {
           remoteName: state.remoteName,
           nested: /^dev-container\+[0-9a-f]+@ssh-remote\+/.test(
             state.remoteAuthority ?? '',
           ),
-          indicator: await statusBarText(EXPLORE, 'status.host'),
+          indicator: await statusBarText(EXPLORED, 'status.host'),
           mounted: (
             await engineHost().inHost(
               'docker',
@@ -191,7 +199,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
             .trim()
             .split('\n')
             .filter(line => line !== '').length,
-          editor: await editorEngine(EXPLORE),
+          editor: await editorEngine(),
         },
         {
           remoteName: 'dev-container',
@@ -202,6 +210,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
         },
       );
     } finally {
+      await closeWindow(EXPLORED).catch(() => undefined);
       await closeWindow(EXPLORE).catch(() => undefined);
       await engineHost()
         .inHost(
