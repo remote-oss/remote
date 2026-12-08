@@ -116,6 +116,7 @@ describe('the program a row writes from a shell script, on every client (card #4
       'C:\\tools;;D:\\more',
     );
     const second = candidates[1] ?? '';
+    const later = candidates[4] ?? '';
     let failure = '';
     try {
       firstShell(candidates, () => false);
@@ -125,7 +126,10 @@ describe('the program a row writes from a shell script, on every client (card #4
     deepStrictEqual(
       {
         candidates,
-        found: firstShell(candidates, file => file === second),
+        found: firstShell(
+          candidates,
+          file => file === second || file === later,
+        ),
         failure,
       },
       {
