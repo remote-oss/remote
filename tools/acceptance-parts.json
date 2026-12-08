@@ -175,7 +175,8 @@
     "containers-env-socket": {"own-socket.test.ts": 1.5},
     "containers-git": {
       "clone-credential.test.ts": 6.6,
-      "git-copy.test.ts": 4.3
+      "git-copy.test.ts": 4.3,
+      "git-ssh-server.test.ts": 2
     },
     "containers-explorer": {
       "explorer-rows.test.ts": 1.7,
