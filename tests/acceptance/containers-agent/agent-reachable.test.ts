@@ -4,7 +4,9 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {redact} from 'lib-log';
 import {
   agentAdd,
@@ -25,6 +27,8 @@ import {
   reopened,
   terminalOutput,
 } from './support.ts';
+
+const execFileAsync = promisify(execFile);
 
 describe('a dev container with the run’s agent reachable (card #4796, F-1003)', function () {
   this.timeout(900_000);
@@ -91,15 +95,20 @@ describe('a dev container with the run’s agent reachable (card #4796, F-1003)'
     );
   });
 
-  it('F-1003 AC-3 (c180-agent-ssh-part): a plain ssh in the container to a reachable sshd authenticates with only the forwarded agent, and the container holds no private key file', async () => {
-    const server = await gitSshServer();
+  it('F-1003 AC-3 (c180-agent-ssh): a plain ssh in the container to a reachable sshd authenticates with only the forwarded agent, which holds a passphrase-protected key, and the container holds no private key file', async () => {
+    const server = await gitSshServer({passphrase: true});
     try {
       const address = server.scpUrlFor('x').split(':')[0] ?? '';
+      await inContainer(
+        await containerOf(folder),
+        'root',
+        `printf '%s\\n' '${server.knownHostsLine}' > /tmp/c180-known-hosts`,
+      );
       const lines = await withClientKey(server, () =>
         terminalOutput(
           name,
           'c180-ssh',
-          `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR ${address}`,
+          `ssh -o UserKnownHostsFile=/tmp/c180-known-hosts -o BatchMode=yes -o LogLevel=ERROR ${address}`,
         ),
       );
       const keyFiles = await inContainer(
@@ -107,15 +116,26 @@ describe('a dev container with the run’s agent reachable (card #4796, F-1003)'
         'root',
         'ls /root/.ssh /home/*/.ssh 2>/dev/null | grep -c "^id_" || true',
       );
+      const keyNeedsPassphrase = await execFileAsync('ssh-keygen', [
+        '-y',
+        '-P',
+        '',
+        '-f',
+        server.clientKeyFile,
+      ]).then(
+        () => false,
+        () => true,
+      );
       deepStrictEqual(
         [
+          keyNeedsPassphrase,
           lines.some(line => line.includes('Permission denied')),
           lines.some(line =>
             line.includes('Interactive git shell is not enabled'),
           ),
           keyFiles,
         ],
-        [false, true, '0'],
+        [true, false, true, '0'],
       );
     } finally {
       await server.stop();
