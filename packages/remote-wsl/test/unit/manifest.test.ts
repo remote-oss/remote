@@ -284,7 +284,7 @@ describe('the WSL manifest (wsl.package)', () => {
     );
   });
 
-  it('F-6203 AC-3 (c5245-open-folder-manifest): the command remote-wsl.openFolder is titled "Open Folder in WSL..." under the category WSL, and its palette entry shows on Windows desktops only, with the stand-down key', () => {
+  it('F-6203 AC-3 (c5245-open-folder-manifest): the command remote-wsl.openFolder is titled "Open Folder in WSL..." under the category WSL, and its palette entry carries the reference’s clause whole, gated by the stand-down key (F-6001 AC-43)', () => {
     const {commands, menus} = MANIFEST.contributes;
     const command = commands.find(
       each => each.command === 'remote-wsl.openFolder',
@@ -293,14 +293,14 @@ describe('the WSL manifest (wsl.package)', () => {
       {
         title: english(command?.title ?? ''),
         category: english(command?.category ?? ''),
-        palette: menus.commandPalette
+        when: menus.commandPalette
           ?.filter(each => each.command === 'remote-wsl.openFolder')
           .map(each => each.when),
       },
       {
         title: 'Open Folder in WSL...',
         category: 'WSL',
-        palette: ['(isWindows && !isWeb) && !wsl.standingDown'],
+        when: ['(isWindows && !isWeb) && !wsl.standingDown'],
       },
     );
   });
@@ -375,6 +375,48 @@ describe('the WSL manifest (wsl.package)', () => {
         default: true,
         description:
           'If set, the WSL extension will download the latest server build in the background. It does this for all WSL platforms that were used in the last 2 weeks.',
+      },
+    );
+  });
+
+  it('F-6601 AC-1 (c5245-file-watcher-settings-part): the two remote.WSL.fileWatcher settings are a boolean unchecked by default and a number defaulting to 5000, with their descriptions as the Settings editor renders them (a line break and a space render alike, remote-wsl#37 §3.2)', () => {
+    function rendered(
+      key: string,
+      field: 'description' | 'markdownDescription',
+    ) {
+      const reference = MANIFEST.contributes.configuration.properties[key] as {
+        description?: string;
+        markdownDescription?: string;
+      };
+      return english(reference[field] ?? '')?.replace(/\s+/gu, ' ');
+    }
+    deepStrictEqual(
+      {
+        polling: {
+          type: setting('remote.WSL.fileWatcher.polling').type,
+          default: setting('remote.WSL.fileWatcher.polling').default,
+          text: rendered('remote.WSL.fileWatcher.polling', 'description'),
+        },
+        interval: {
+          type: setting('remote.WSL.fileWatcher.pollingInterval').type,
+          default: setting('remote.WSL.fileWatcher.pollingInterval').default,
+          text: rendered(
+            'remote.WSL.fileWatcher.pollingInterval',
+            'markdownDescription',
+          ),
+        },
+      },
+      {
+        polling: {
+          type: 'boolean',
+          default: false,
+          text: 'If set, polling is used for file watching inside WSL1. Polling can be CPU intensive but fixes the WSL1 issue that folders can not be renamed when watched. This option requires restart to take effect.',
+        },
+        interval: {
+          type: 'number',
+          default: 5000,
+          text: 'The file watcher polling interval in ms used inside WSL1 distros if `#remote.WSL.fileWatcher.polling#` is set. This option requires restart to take effect.',
+        },
       },
     );
   });
