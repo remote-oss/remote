@@ -55,8 +55,7 @@ export async function candidateFolderOf(
   if (
     search.platform === 'darwin' &&
     entries.includes(SYSTEM_FOLDER) &&
-    (await ports.kindOf(SYSTEM_FOLDER)) === 'folder' &&
-    (await ports.writable(SYSTEM_FOLDER))
+    (await ports.kindOf(SYSTEM_FOLDER)) === 'folder'
   ) {
     return SYSTEM_FOLDER;
   }
