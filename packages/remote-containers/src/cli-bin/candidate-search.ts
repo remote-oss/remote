@@ -48,7 +48,7 @@ export async function candidateFolderOf(
     if (kind === 'folder') {
       return name;
     }
-    if (kind === 'other') {
+    if (kind === 'other' && search.platform !== 'darwin') {
       return undefined;
     }
   }
