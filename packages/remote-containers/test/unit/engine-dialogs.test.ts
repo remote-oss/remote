@@ -204,7 +204,7 @@ describe('the dialog of a Docker program that is not there, by where the window 
     );
   });
 
-  it('F-0201 BR-11, 7.E9, 7.E10, 7.E13: a remote window shows S145 with the value unless it is docker and OK alone; a Windows or WSL window the info dialog S116, S132 with Install; a local window elsewhere 7.E1', () => {
+  it('F-0201 BR-11, 7.E9, 7.E10, 7.E13: a remote window shows S145 with the value unless it is docker and OK alone; a Windows window the info dialog S116, S132 with Install that runs Install Docker in WSL, a WSL window the same dialog with Install that opens the install page; a local window elsewhere 7.E1', () => {
     deepStrictEqual(
       (
         [
@@ -240,7 +240,7 @@ describe('the dialog of a Docker program that is not there, by where the window 
           'info',
           'Dev Containers require Docker to run.',
           'Do you want to install Docker in WSL?',
-          [['Install', 'openInstall']],
+          [['Install', 'installInWSL']],
         ],
         [
           'info',

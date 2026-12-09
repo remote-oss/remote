@@ -69,6 +69,8 @@ export interface EngineDialogPort {
     buttons: readonly ErrorButton[],
   ): Promise<string | undefined>;
   openExternal(address: string): Promise<unknown>;
+  /** Runs Install Docker in WSL. */
+  installInWSL(): Promise<void>;
   revealLog(): void;
 }
 
@@ -179,6 +181,10 @@ async function chosen(
     return 'stopped';
   }
   if (action === 'close') {
+    return 'stopped';
+  }
+  if (action === 'installInWSL') {
+    await dependencies.dialogs.installInWSL();
     return 'stopped';
   }
   await dependencies.dialogs.openExternal(BUTTON_LINKS[action]);

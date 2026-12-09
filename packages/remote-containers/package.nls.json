@@ -36,6 +36,7 @@
   "commands.inspectInBasicDevContainer.title": "Explore in Dev Container",
   "commands.inspectVolume.title": "Explore a Volume in a Dev Container...",
   "commands.installDocker.title": "Install Docker",
+  "commands.installDockerInWSL.title": "Install Docker in WSL",
   "setting.Optimisticallylaunchdocker.description": "Optimistically attempt to start docker if the daemon is not already running.",
   "setting.Executeinwsl.description": "Controls whether CLI commands should always be executed in WSL. The default is to only execute in WSL for workspace folders in WSL. This setting has no effect on other platforms than Windows.",
   "setting.Executeinwsldistro.markdownDescription": "WSL distro to use when not reopening a WSL folder. The default is to use the default WSL distro (see `wsl -l`). This setting has no effect when `#dev.containers.executeInWSL#` is not enabled or on other platforms than Windows.",
