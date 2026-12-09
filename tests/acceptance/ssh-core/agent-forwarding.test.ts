@@ -169,9 +169,6 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
       await connectedWithin('c99-silent-base', INSTALL_MILLISECONDS);
       const baseItems = await settledBarItems('c99-silent-base');
       const baseTerminals = await terminalNames('c99-silent-base');
-      process.stderr.write(
-        `MEASURE ${JSON.stringify({items, baseItems, terminals, baseTerminals})}\n`,
-      );
       await closeWindow('c99-silent-base');
       deepStrictEqual(
         {
