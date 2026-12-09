@@ -722,4 +722,14 @@ describe('the checksum a download announces across its hops (card #5223, con-3)'
       [{announcedLength: 5}, {}, {}],
     );
   });
+
+  it('F-6301 BR-6, F-7902 rule 4 (con3-sha-malformed): a header that is not 64 hex digits announces nothing, so the length of the final response is what the download is checked by', async () => {
+    deepStrictEqual(
+      [
+        await factsAfterRedirect('not-a-digest', 'abc'),
+        await factsAfterRedirect(`${'a'.repeat(63)}g`, 'a'.repeat(65)),
+      ],
+      [{announcedLength: 5}, {announcedLength: 5}],
+    );
+  });
 });
