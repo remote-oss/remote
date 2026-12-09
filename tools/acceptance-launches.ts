@@ -680,6 +680,12 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/**
+ * The token for what a `PATH` adds on Windows so that the login terminal's `powershell.exe` is found there: the
+ * separator and the folder of Windows PowerShell; nothing elsewhere. It holds no `docker`.
+ */
+const POWERSHELL_PATH_TOKEN = '<powershell-path>';
+
 /** The launches of an SSH host that is also an engine, with an editor that has no engine of its own: the PATH is the run's ssh-only folder. */
 const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
   ...RENDERER_LAUNCH,
@@ -692,9 +698,10 @@ const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
     'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
   },
   // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
-  // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
+  // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back. On Windows
+  // the PATH also names the folder of PowerShell, which the login terminal runs ssh through by its bare name.
   environment: {
-    PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
+    PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin${POWERSHELL_PATH_TOKEN}`,
     HARNESS_RUN_PATH: RUN_PATH_TOKEN,
     // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
     // runner) does not hand it to this editor, which has no engine.
@@ -749,6 +756,7 @@ export function withRunTokens<Value>(
   platform: string = process.platform,
   probes?: PathProbes,
   programFiles: string = process.env.ProgramFiles ?? '',
+  systemRoot: string = process.env.SystemRoot ?? 'C:\\Windows',
 ): Value {
   const without = withoutDocker(searchPath, platform, probes);
   return withStrings(value, text =>
@@ -760,6 +768,12 @@ export function withRunTokens<Value>(
         withoutGit(searchPath, platform, programFiles),
       )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
+      .replaceAll(
+        POWERSHELL_PATH_TOKEN,
+        platform === 'win32'
+          ? `;${systemRoot}\\System32\\WindowsPowerShell\\v1.0`
+          : '',
+      )
       .replaceAll(PATH_SEPARATOR_TOKEN, platform === 'win32' ? ';' : ':')
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
