@@ -46,6 +46,7 @@ import {
   titleActions,
   statusBarText,
   statusItemText,
+  windowTitle,
   waitForDialog,
   answerDialog,
 } from '../windows/renderer.ts';
@@ -142,7 +143,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-33 (c165-folder): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers, in another window and in that window itself, with the same label, description, icon, tooltip, actions and menu', async () => {
+  it('F-0901 AC-33 (c165-folder): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers, in another window and in that window itself, with the same label, description, icon, no children, tooltip, actions and menu', async () => {
     const name = 'c165-folder';
     try {
       await listed(name, 'folder');
@@ -158,6 +159,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           shownRow?.label,
           shownRow?.description,
           shownRow?.icon,
+          shownRow?.expanded,
           await rowTooltipAfterRebuild(window, VIEW, imageLabel()),
           await rowInlineActions(window, VIEW, imageLabel()),
           await menuOf(imageLabel(), window),
@@ -201,7 +203,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-19, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is not asserted, and of AC-23 only the attached-parent Given is read, not the Givens of a single-folder configured dev container and of an F-0404 multi-root workspace in one container)', async () => {
+  it('F-0901 AC-12, AC-13, F-0902 AC-9, AC-10, AC-19, AC-20, AC-23 (c165-children): two recorded folders make a parent row with a child each, most recent first, a recent child offers Open in Container and Remove Recent Folder, and removing one asks nothing and leaves the one-folder row with the Attach actions (F-0902 AC-9’s configured dev container half is c3848-configured’s, and of AC-23 only the attached-parent Given is read, not the Givens of a single-folder configured dev container and of an F-0404 multi-root workspace in one container)', async () => {
     const name = 'c165-children';
     try {
       await listed(name, 'children');
@@ -659,6 +661,51 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('exited');
+    }
+  });
+
+  it('F-0902 AC-8 (c165-again-part): a container that has a recorded folder is attached to again from its row in a New Window, which opens that folder directly with no dialog (the Current Window variant is not asserted: the own window’s Attach in Current Window on its own container does not reconnect, and another container’s window as the current one is not wired)', async () => {
+    const name = 'c165-again';
+    try {
+      await setUserSetting('window.title', '[${rootName}]${remoteName}');
+      await listed(name, 'again');
+      openingFolder(name, '/tmp');
+      files.push(attachFileOf(name));
+      const first = await attachedWindow(name);
+      await waitFor(
+        'the first window to open the folder',
+        async () => (await windowTitle(first)).includes('[tmp '),
+        120_000,
+      );
+      await closeWindow(first);
+      await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      const second = await attachedAfter(async () => {
+        await rowMenuAction(
+          'local',
+          VIEW,
+          imageLabel(),
+          'Attach in New Window',
+        );
+      });
+      windows.push(second);
+      await waitFor(
+        'the New Window to open the folder',
+        async () => (await windowTitle(second)).includes('[tmp '),
+        120_000,
+      );
+      deepStrictEqual(
+        [
+          await dialogOf('local'),
+          await dialogOf(second),
+          (await windowTitle(second)).includes('[tmp '),
+        ],
+        [undefined, undefined, true],
+      );
+    } finally {
+      await setUserSetting('window.title', undefined);
+      await removeGroup('again');
     }
   });
 

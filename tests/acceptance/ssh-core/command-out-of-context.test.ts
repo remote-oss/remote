@@ -46,6 +46,10 @@ import {
 import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {
+  resetTrustedDomains,
+  trustedThrough,
+} from '../windows/trusted-domains.ts';
+import {
   connectedIndicator,
   dialogOf,
   notifications,
@@ -319,15 +323,18 @@ describe('Remote-SSH commands run where they do not apply (F-2006, card #2817)',
         command: 'workbench.action.showCommands',
       },
     ]);
+    // The help links' domain is trusted, so core's link prompt (Editor limitation #5073) is not a change the rows read.
+    await trustedThrough('local', 'Remote-SSH: Help', 'https://github.com');
   });
 
   afterEach(async () => {
     await closeAllButLocal();
   });
 
-  after(() => {
+  after(async () => {
     unbind?.();
     restoreUserSettings(saved);
+    await resetTrustedDomains('local');
   });
 
   it('F-2006 AC-14 (c2817-empty-window): in an empty local window, New Window on Active Host, Provide Feedback, Kill Current VS Code Server and Open Web UI run by keybinding open no window, start no connection, change no settings or configuration file, leave the window usable, and show at most R-46’s notice', async () => {
