@@ -338,7 +338,11 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
               JSON.stringify(settingsOf()) === JSON.stringify(JSON.parse(text)),
             ),
           60_000,
-        );
+        ).catch(async (failure: unknown) => {
+          throw new Error(
+            `${String(failure)}; the file holds ${JSON.stringify(readFileSync(imageFile, 'utf8'))}; the window's title is ${JSON.stringify(await windowTitle(attached).catch(String))}, its notices ${JSON.stringify(await noticesOf(attached).catch(String))}`,
+          );
+        });
       }
       await openFolderIn(attached, '/tmp');
       await waitFor(

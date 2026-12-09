@@ -158,7 +158,10 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
    * post-attach command's directory was (read with `cwd`), whether the container is the one that was started, what
    * `docker diff` lists beyond the control, and the folders after a reload.
    */
-  async function relativeFolder(cwd: boolean): Promise<unknown[]> {
+  async function relativeFolder(
+    cwd: boolean,
+    notes: string[],
+  ): Promise<unknown[]> {
     const reads: unknown[] = [];
     for (const folder of ['tmp', CONTAINER_ENV_REFERENCE]) {
       async function attach(
@@ -190,6 +193,9 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
       await closeWindow(control.window);
       const {window, containerId, where} = await attach(folder);
       const diff = await diffOf(FIRST);
+      notes.push(
+        `${folder}: the post-attach command's directory ${JSON.stringify(where.trim())}, the control's diff ${JSON.stringify(controlDiff)}, the diff ${JSON.stringify(diff)}`,
+      );
       const folders = await foldersOf(window);
       const reloaded = await reloadedAttachedWindow(window);
       reads.push([
@@ -206,11 +212,16 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
 
   it('F-0602 AC-40 (c3829-relative-folder-part): a workspaceFolder that is relative, or a variable that is no absolute path, opens the window with no folder, changes no container and writes nothing into it that an absolute folder does not, and lets the window reload and close', async () => {
     const open = openWindowNames();
+    const notes: string[] = [];
     try {
-      deepStrictEqual(await relativeFolder(false), [
-        [[], true, [], []],
-        [[], true, [], []],
-      ]);
+      deepStrictEqual(
+        await relativeFolder(false, notes),
+        [
+          [[], true, [], []],
+          [[], true, [], []],
+        ],
+        notes.join('\n'),
+      );
     } finally {
       await closedWindowsBut(open);
     }
@@ -219,11 +230,16 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
   // The post-attach command fails with "Cwd must be an absolute path" instead of running in the home: card #4505.
   it.skip('F-0602 AC-40 (c3829-relative-folder): waits for #4505 (the post-attach command’s directory is the relative folder): a workspaceFolder that is relative, or a variable that is no absolute path, opens the window with no folder, runs the post-attach command in the home, changes no container and writes nothing into it that an absolute folder does not, and lets the window reload and close', async () => {
     const open = openWindowNames();
+    const notes: string[] = [];
     try {
-      deepStrictEqual(await relativeFolder(true), [
-        [[], '/root', true, [], []],
-        [[], '/root', true, [], []],
-      ]);
+      deepStrictEqual(
+        await relativeFolder(true, notes),
+        [
+          [[], '/root', true, [], []],
+          [[], '/root', true, [], []],
+        ],
+        notes.join('\n'),
+      );
     } finally {
       await closedWindowsBut(open);
     }
