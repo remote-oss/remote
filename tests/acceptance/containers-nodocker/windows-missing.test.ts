@@ -29,6 +29,7 @@ import {
   answerDialog,
   dialogOf,
   folderDialogOpen,
+  notificationCentre,
   waitForDialog,
   waitForDialogReading,
   windowTitle,
@@ -102,8 +103,12 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
       const title = await windowTitle(name);
       const volumes = await dockerVolumes();
       const expected = missingDockerReading('docker');
-      const running = inWindow(name, 'remote-containers.openWorkspace');
-      running.catch(() => undefined);
+      const noticesBefore = await notificationCentre(name);
+      const outcome = inWindow(name, 'remote-containers.openWorkspace').then(
+        () => 'resolved',
+        (caught: unknown) =>
+          caught instanceof Error ? caught.message : String(caught),
+      );
       await waitFor(
         `the offer of Docker in WSL in ${name}`,
         async () => (await dialogOf(name))?.message === expected.message,
@@ -112,14 +117,16 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
       const fileDialogBefore = await folderDialogOpen(name);
       const dialog = await waitForDialogReading(name);
       await answerDialog(name, 'Cancel');
-      await running.catch(() => undefined);
+      const finished = await outcome;
       await new Promise(resolve => setTimeout(resolve, 3_000));
       deepStrictEqual(
         {
           dialog,
+          finished,
           fileDialogBefore,
           fileDialogAfter: await folderDialogOpen(name),
           after: await dialogOf(name),
+          notices: await notificationCentre(name),
           title: (await windowTitle(name)) === title,
           remoteName: (await windowState(name)).remoteName,
           containers: await devContainersOf(folder),
@@ -127,9 +134,11 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
         },
         {
           dialog: expected,
+          finished: 'resolved',
           fileDialogBefore: false,
           fileDialogAfter: false,
           after: undefined,
+          notices: noticesBefore,
           title: true,
           remoteName: null,
           containers: [],
