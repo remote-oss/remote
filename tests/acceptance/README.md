@@ -884,7 +884,7 @@ aliases leave the agent to the environment and set no `BatchMode`, so ssh may as
 
 The run starts its own `ssh-agent` on `<run folder>/agent.sock` (or in a short folder under `/tmp` when that path
 would pass a Unix socket's limit) before the editor and ends it with the run. Every
-launch gets `SSH_AUTH_SOCK` and `HARNESS_AGENT_SOCKET` naming it. It starts empty, and it can't ask the user anything
+launch gets `SSH_AUTH_SOCK` and `HARNESS_AGENT_SOCKET` naming it. `HARNESS_OTHER_AGENT_SOCKET` names a socket in the same folder that no agent serves until a row starts one there. It starts empty, and it can't ask the user anything
 (no askpass, no display), so a key added with confirmation can't be used.
 
 `server/host-accounts.test.ts` shows each account does what it is for.

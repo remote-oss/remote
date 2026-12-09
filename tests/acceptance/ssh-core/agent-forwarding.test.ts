@@ -1,11 +1,16 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile, spawn} from 'node:child_process';
+import {existsSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {
   agentAdd,
   closeWindow,
+  connectionLog,
   connectedWithin,
   fingerprintOf,
   inWindow,
+  newKeyPair,
   nextEmptyWindow,
   noHelperWithin,
   reloadWindow,
@@ -19,6 +24,7 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
+import {hostBlock, writeConfig} from '../windows/config-keywords-support.ts';
 import {freshHost, INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
 import {statusItemText} from '../windows/renderer.ts';
 import {contributionsNow, ownContributions} from '../windows/x11-support.ts';
@@ -33,6 +39,8 @@ import {
   LINK_PATTERN,
   serverSessionSocket,
 } from '../windows/agent-links.ts';
+
+const execFileAsync = promisify(execFile);
 
 /** The alias that forwards the run's agent. */
 const FORWARDING = 'agentfwd';
@@ -476,5 +484,71 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
         await closeWindow('c134-off').catch(() => undefined);
       }
     });
+  });
+
+  it('F-2311 AC-19 (c99-other-agent): ForwardAgent set to another agent’s socket path, and to $HARNESS_OTHER_AGENT_SOCKET, gives a new terminal only that agent’s keys, and nothing is shown', async () => {
+    const socket = variable('HARNESS_OTHER_AGENT_SOCKET');
+    const otherKey = path.join(variable('HARNESS_RUN_FOLDER'), 'c99-other-key');
+    for (const file of [socket, otherKey, `${otherKey}.pub`]) {
+      rmSync(file, {force: true});
+    }
+    const otherAgent = spawn('ssh-agent', ['-D', '-a', socket], {
+      stdio: 'ignore',
+    });
+    try {
+      await waitFor(
+        'the other agent’s socket',
+        () => existsSync(socket),
+        10_000,
+      );
+      await newKeyPair(otherKey);
+      await execFileAsync('ssh-add', [otherKey], {
+        env: {...process.env, SSH_AUTH_SOCK: socket},
+      });
+      await agentAdd(keyFile(), {confirm: false});
+      const file = writeConfig('c99-other-agent', [
+        hostBlock(
+          'c99-other-path',
+          [`ForwardAgent ${socket}`],
+          ['ForwardAgent'],
+        ),
+        hostBlock(
+          'c99-other-name',
+          ['ForwardAgent $HARNESS_OTHER_AGENT_SOCKET'],
+          ['ForwardAgent'],
+        ),
+      ]);
+      const other = await fingerprintOf(otherKey);
+      const own = await fingerprintOf(keyFile());
+      const seen: Array<[string, boolean, boolean, string[]]> = [];
+      for (const alias of ['c99-other-path', 'c99-other-name']) {
+        await keepingSettings(async () => {
+          await userSettings({'remote.SSH.configFile': file});
+          await connectedOn(alias, alias);
+          try {
+            const listed = await listedKeys(alias);
+            process.stderr.write(`MEASURE ${alias} ${listed}\n`);
+            process.stderr.write(`CONNLOG ${alias}\n${connectionLog().join('\n')}\n`);
+            seen.push([
+              alias,
+              listed.includes(other),
+              listed.includes(own),
+              recordLines(undefined, alias)
+                .map(line => line.surface)
+                .filter(surface => SHOWN_SURFACES.includes(surface)),
+            ]);
+          } finally {
+            await closeWindow(alias).catch(() => undefined);
+          }
+        });
+      }
+      deepStrictEqual(seen, [
+        ['c99-other-path', true, false, []],
+        ['c99-other-name', true, false, []],
+      ]);
+    } finally {
+      otherAgent.kill();
+      rmSync(socket, {force: true});
+    }
   });
 });
