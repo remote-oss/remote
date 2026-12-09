@@ -336,6 +336,7 @@ export default defineConfig(
     plugins: {tests: testsPlugin},
     rules: {
       'tests/one-assertion': 'error',
+      'tests/no-exclusive': 'error',
       '@typescript-eslint/ban-ts-comment': [
         'error',
         {'ts-expect-error': 'allow-with-description'},
