@@ -599,12 +599,54 @@ describe('check-coverage', () => {
       );
     }
 
+    /** The count of unit lines the report gives. */
+    function unitCount(): string | undefined {
+      return outputOf(checkCoverage(workspace.root, SLICE_ONLY)).lines.find(
+        line => line.startsWith('unit: '),
+      );
+    }
+
     it('tooling-39: an open line whose named rows all exist counts as acceptance', () => {
       acceptanceTest('F-2601 AC-1 (first): x', 'F-2601 AC-1 (second): y');
       tagged('F-2601.AC-1\topen\t(first), (second)');
       deepStrictEqual(
         [problems(), notesOf(), acceptanceCount()],
         [[], [], 'acceptance: 1'],
+      );
+    });
+
+    it('card #5210: an open line whose named rows mix acceptance and unit counts as unit', () => {
+      acceptanceTest('F-2601 AC-1 (first): x');
+      unitTest('F-2601 AC-1 (second): y');
+      tagged('F-2601.AC-1\topen\t(first), (second)');
+      deepStrictEqual(
+        [problems(), notesOf(), acceptanceCount(), unitCount()],
+        [[], [], 'acceptance: 0', 'unit: 1'],
+      );
+    });
+
+    it('card #5210: an open line whose named rows are all unit counts as unit', () => {
+      unitTest('F-2601 AC-1 (first): x', 'F-2601 AC-1 (second): y');
+      tagged('F-2601.AC-1\topen\t(first), (second)');
+      deepStrictEqual(
+        [problems(), notesOf(), acceptanceCount(), unitCount()],
+        [[], [], 'acceptance: 0', 'unit: 1'],
+      );
+    });
+
+    it('card #5210: an open line with a unit row and a named row missing counts as todo and a note names the row', () => {
+      unitTest('F-2601 AC-1 (first): x');
+      tagged('F-2601.AC-1\topen\t(first), (second)');
+      deepStrictEqual(
+        [problems(), notesOf(), acceptanceCount(), unitCount()],
+        [
+          [],
+          [
+            `${COVERAGE_FILE}:00002: F-2601.AC-1 is open and still counts as todo: no row cites it as (second)`,
+          ],
+          'acceptance: 0',
+          'unit: 0',
+        ],
       );
     });
 
@@ -616,17 +658,17 @@ describe('check-coverage', () => {
         [
           [],
           [
-            `${COVERAGE_FILE}:00002: F-2601.AC-1 is open and still counts as todo: no acceptance row cites it as (second)`,
+            `${COVERAGE_FILE}:00002: F-2601.AC-1 is open and still counts as todo: no row cites it as (second)`,
           ],
           'acceptance: 0',
         ],
       );
     });
 
-    it('tooling-39: a named row that is a unit row does not count', () => {
+    it('tooling-39: a named row that is a unit row counts as unit', () => {
       unitTest('F-2601 AC-1 (first): x');
       tagged('F-2601.AC-1\topen\t(first)');
-      deepStrictEqual(acceptanceCount(), 'acceptance: 0');
+      deepStrictEqual(unitCount(), 'unit: 1');
     });
 
     it('tooling-39: a named row that is skipped is not seen, so it is missing', () => {
@@ -700,6 +742,16 @@ describe('check-coverage', () => {
         `${COVERAGE_FILE}:`,
         `F-2601.AC-1\tacceptance\t${ACCEPTANCE_ROW_FILE}: F-2601 AC-1 (first): x`,
         'F-2601.AC-2\ttodo',
+      ]);
+    });
+
+    it('card #5210: the table of a mixed open line gives unit and both rows that decide it', () => {
+      acceptanceTest('F-2601 AC-1 (first): x');
+      unitTest('F-2601 AC-1 (second): y');
+      tagged('F-2601.AC-1\topen\t(first), (second)');
+      deepStrictEqual(tableOf(workspace.root, SLICE_ONLY), [
+        `${COVERAGE_FILE}:`,
+        `F-2601.AC-1\tunit\t${ACCEPTANCE_ROW_FILE}: F-2601 AC-1 (first): x\t${UNIT_ROW_FILE}: F-2601 AC-1 (second): y`,
       ]);
     });
 
