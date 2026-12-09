@@ -83,6 +83,10 @@ export function openWorkspaceInContainer(
     const picked = await ports.pickWorkspaceFile(startFolderOf(window));
     if (picked === undefined) {
       logger.info(`${TITLE} was cancelled`);
+      void ports.opener.executeCommand(
+        'vscode.openFolder',
+        ports.opener.addressOf({scheme: 'file', path: window.homeFolder()}),
+      );
       return;
     }
     if (picked.scheme !== 'file') {
