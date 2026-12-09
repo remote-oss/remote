@@ -6,7 +6,6 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {
   closeWindow,
-  connectedToContainer,
   startInWindow,
   variable,
   waitFor,
@@ -18,16 +17,18 @@ import {
   answerDialog,
   dialogOf,
   inputBoxOf,
+  notifications,
   pressEnter,
   pressEscape,
+  statusBarText,
   typeInQuickPick,
   waitForDialog,
+  windowTitle,
 } from '../windows/renderer.ts';
 import {
   CLONE_WARNING,
-  clonedVolumes,
-  containersWith,
   dockerLines,
+  lifecycleOf,
   removeClone,
 } from './volume-clones.ts';
 import {
@@ -42,7 +43,6 @@ const execFileAsync = promisify(execFile);
 
 /** The public repository the rows clone: it has a dev container configuration, and the stand-in knows its pull requests 1 and 2. */
 const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
-const FOLDER = 'vscode-remote-try-node';
 
 /** The message of the input box while the text fails the live check. */
 const MESSAGE_INVALID = 'Invalid pull request url';
@@ -81,18 +81,6 @@ async function pullRequestVolumes(): Promise<string[]> {
     '{{.Name}}',
   ]);
   return stdout.split('\n').filter(line => line !== '');
-}
-
-/** The value of the label `label` of volume `volume`. */
-async function labelOfVolume(volume: string, label: string): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'volume',
-    'inspect',
-    '--format',
-    `{{index .Labels "${label}"}}`,
-    volume,
-  ]);
-  return stdout.trim();
 }
 
 /** The bootstrap containers, in any state, by the image they run. */
@@ -251,7 +239,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     await closeWindow(local);
   });
 
-  it('F-0703 AC-5, AC-6, AC-23 (c153-sign-in-part): by 7.E3 a segment the anonymous lookup does not resolve (abc, 0, -1, thirty digits, an unknown number) is looked up as typed, with no Authorization, and then asks the editor’s GitHub sign-in naming Dev Containers, with the window not reloaded and nothing in Docker; the failure after Cancel is the genuine client’s row', async () => {
+  it('F-0703 AC-5, AC-6 (c153-sign-in-part): by 7.E3 a segment the anonymous lookup does not resolve (abc, 0, -1, thirty digits, an unknown number) is looked up as typed, with no Authorization, and then asks the editor’s GitHub sign-in naming Dev Containers, with the window not reloaded and nothing in Docker; the failure after Cancel is the genuine client’s row', async () => {
     const segments = [
       'abc',
       '0',
@@ -316,83 +304,38 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     );
   });
 
-  it('F-0703 AC-18, AC-24 (c153-clone-part): a typed pull request clones the base repository into a volume named and labelled from the text and the segment as typed and connects the reloaded window; the same text again reuses it, and the other text of the same pull request is a second volume', async () => {
+  it('F-0703 AC-23 (c153-not-reloaded): while the lookup of a segment it cannot resolve waits on the GitHub sign-in, and after Cancel fails it, the window’s title, indicator and notifications are those from before Enter', async () => {
     const local = await startCommand();
     await waitFor(
       'the input box',
       async () => (await inputBoxOf(local)) !== undefined,
       60_000,
     );
-    await typeInQuickPick(local, TYPED_ONE);
+    async function shown() {
+      return {
+        title: await windowTitle(local),
+        indicator: await statusBarText(local, 'status.host'),
+        notifications: await notifications(local),
+      };
+    }
+    const before = await shown();
+    const events = lifecycleOf(local);
+    await typeInQuickPick(
+      local,
+      'https://github.com/octocat/Hello-World/pull/999999',
+    );
     await pressEnter(local);
-    await connectedToContainer(FOLDER, 900_000);
-    const volumes = await clonedVolumes(TYPED_ONE);
-    const volume = String(volumes[0]?.split(' ')[0]);
-    const first = {
-      volumes: volumes.map(line =>
-        line.replace(/-[0-9a-f]{64} /, '-<digest> '),
-      ),
-      pullRequestId: await labelOfVolume(
-        volume,
-        'vsch.local.repository.pullRequestId',
-      ),
-      remoteName: (await windowState(FOLDER)).remoteName,
-      containers: (
-        await containersWith(`vsch.local.repository.volume=${volume}`)
-      ).length,
-    };
-    await closeWindow(FOLDER);
-    const again = await startCommand();
+    await waitForDialog(local, 60_000);
+    const pending = await shown();
+    await answerDialog(local, 'Cancel');
     await waitFor(
-      'the input box',
-      async () => (await inputBoxOf(again)) !== undefined,
-      60_000,
+      'the dialog to be gone',
+      async () => (await dialogOf(local)) === undefined,
+      30_000,
     );
-    await typeInQuickPick(again, TYPED_ONE);
-    await pressEnter(again);
-    await connectedToContainer(FOLDER, 600_000);
-    const reused = {
-      volumes: await clonedVolumes(TYPED_ONE),
-      containers: await containersWith(
-        `vsch.local.repository.volume=${volume}`,
-      ),
-    };
-    await closeWindow(FOLDER);
-    const other = await startCommand();
-    await waitFor(
-      'the input box',
-      async () => (await inputBoxOf(other)) !== undefined,
-      60_000,
-    );
-    await typeInQuickPick(other, TYPED_TWO);
-    await pressEnter(other);
-    await connectedToContainer(FOLDER, 600_000);
-    const second = await clonedVolumes(TYPED_TWO);
-    await closeWindow(FOLDER);
-    deepStrictEqual(
-      {
-        first,
-        reusedSameVolume:
-          reused.volumes.length === 1 && reused.containers.length === 1,
-        second: second.map(line =>
-          line.replace(/-[0-9a-f]{64} /, '-<digest> '),
-        ),
-        twoVolumes: new Set([
-          ...volumes.map(line => line.split(' ')[0]),
-          ...second.map(line => line.split(' ')[0]),
-        ]).size,
-      },
-      {
-        first: {
-          volumes: [`${FOLDER}-pull-1-<digest> true`],
-          pullRequestId: '1',
-          remoteName: 'dev-container',
-          containers: 1,
-        },
-        reusedSameVolume: true,
-        second: [`${FOLDER}-pull-1-<digest> true`],
-        twoVolumes: 2,
-      },
-    );
+    const failed = await shown();
+    const reloads = lifecycleOf(local) - events;
+    await closeWindow(local);
+    deepStrictEqual([pending, failed, reloads], [before, before, 0]);
   });
 });

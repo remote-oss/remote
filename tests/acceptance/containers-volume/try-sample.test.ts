@@ -9,7 +9,13 @@ import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {openFolderWindow} from '../windows/folder-windows.ts';
-import {clonedVolumes, containersWith, removeClone} from './volume-clones.ts';
+import {
+  clonedVolumes,
+  containersWith,
+  removeClone,
+  sampledWindow,
+  type Sampled,
+} from './volume-clones.ts';
 import {docker, stateOf} from '../windows/dev-containers-view.ts';
 import {
   closeWindow,
@@ -34,8 +40,6 @@ import {
   detailedQuickPickRows,
   dialogOf,
   inputBoxOf,
-  notificationLinks,
-  notificationProgress,
   notifications,
   pageText,
   pressEscape,
@@ -127,70 +131,6 @@ async function trusted(name: string): Promise<void> {
     async () => (await isTrusted(name)) === true,
     30_000,
   );
-}
-
-/** What a window shows while it reloads and connects: its titles, indicators, connecting messages, link and dialogs. */
-interface Sampled {
-  titles: string[];
-  hosts: string[];
-  messages: string[];
-  bars: string[];
-  links: string[];
-  dialogs: string[];
-}
-
-/** Samples window `name` every 80 ms until the returned function is called, which gives what it saw, each kind sorted. */
-function sampledWindow(name: string): () => Promise<Sampled> {
-  const titles = new Set<string>();
-  const hosts = new Set<string>();
-  const messages = new Set<string>();
-  const bars = new Set<string>();
-  const links = new Set<string>();
-  const dialogs = new Set<string>();
-  const watch = {done: false};
-  const sampling = (async () => {
-    while (!watch.done) {
-      titles.add(await windowTitle(name).catch(() => ''));
-      hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
-      const toast = await notificationProgress(
-        name,
-        'Connecting to Dev Container',
-      ).catch(() => undefined);
-      if (toast !== undefined) {
-        messages.add(toast.message);
-        bars.add(`${toast.message} | ${toast.progress}`);
-        if (toast.message.endsWith(': Cloning Repository')) {
-          links.add(
-            JSON.stringify(
-              await notificationLinks(
-                name,
-                'Connecting to Dev Container',
-              ).catch(() => []),
-            ),
-          );
-        }
-      }
-      const dialog = await dialogOf(name).catch(() => undefined);
-      if (dialog !== undefined) {
-        dialogs.add(dialog.message);
-      }
-      await new Promise(resolve => setTimeout(resolve, 80));
-    }
-  })();
-  return async () => {
-    watch.done = true;
-    await sampling;
-    titles.delete('');
-    hosts.delete('');
-    return {
-      titles: [...titles].sort(),
-      hosts: [...hosts].sort(),
-      messages: [...messages].sort(),
-      bars: [...bars].sort(),
-      links: [...links],
-      dialogs: [...dialogs],
-    };
-  };
 }
 
 /** The modification times of the files a clone writes first and last in `volume`'s sample folder: a clone again would renew them. */
