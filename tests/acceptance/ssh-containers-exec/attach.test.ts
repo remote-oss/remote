@@ -37,6 +37,7 @@ import {
   pageAddresses,
   chooseQuickPickRow,
   statusItemText,
+  windowTitle,
   waitForDialog,
   waitForDialogElsewhere,
   waitForQuickPick,
@@ -62,10 +63,13 @@ describe('Attach to Running Container... in a window on an SSH host that is also
       SERVER_TEMPLATE,
       `${variable('HARNESS_DOWNLOADS_HTTP')}/ok/` + '${os}-${arch}/${commit}',
     );
+    // The title form of the explorer launches: the remote name, which core makes the label, follows the root name.
+    await setUserSetting('window.title', '[${rootName}]${remoteName}');
   });
 
   after(async () => {
     await setUserSetting(SERVER_TEMPLATE, undefined);
+    await setUserSetting('window.title', undefined);
     await host?.stop();
   });
 
@@ -135,13 +139,18 @@ describe('Attach to Running Container... in a window on an SSH host that is also
       }, before);
       const state = await windowState(attached);
       const label = `Container ${image} (${name}) @ ${HOST}`;
-      // Core updates the remote indicator a moment after the window connects: it is waited for. A window with no folder is titled by its folder, so the title is not read.
+      // Core updates the remote indicator a moment after the window connects: it is waited for. The indicator is cut at 40 characters, before the host, so the title (the full label) is read too.
       const indicator = await statusItemText(
         attached,
         'status.host',
         shownLabel(label),
         60_000,
       );
+      let title = await windowTitle(attached);
+      for (let wait = 0; wait < 100 && !title.includes(label); wait += 1) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        title = await windowTitle(attached);
+      }
       const sshAfter = await windowState(ATTACH);
       deepStrictEqual(
         {
@@ -149,6 +158,7 @@ describe('Attach to Running Container... in a window on an SSH host that is also
             .find(entry => entry.label === `/${name}`)
             ?.description.startsWith(`${image} `),
           remoteName: state.remoteName,
+          titled: title.includes(label) ? true : title,
           indicator,
           sshWindow: {
             open: openWindowNames().includes(ATTACH),
@@ -160,6 +170,7 @@ describe('Attach to Running Container... in a window on an SSH host that is also
         {
           pickerRow: true,
           remoteName: 'attached-container',
+          titled: true,
           indicator: shownLabel(label),
           sshWindow: {
             open: true,
