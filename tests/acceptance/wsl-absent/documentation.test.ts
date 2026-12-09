@@ -2,12 +2,19 @@ import {deepStrictEqual} from 'node:assert';
 import {existsSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {inWindow, variable, waitFor} from '../windows/harness.ts';
+import {
+  editorProduct,
+  inWindow,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
 import {WINDOWS_BROWSER_FILE} from '../windows/external-browser.ts';
 import {
+  answerDialog,
   answerNotification,
   dialogOf,
   notificationCentre,
+  waitForDialog,
 } from '../windows/renderer.ts';
 import {openedUrls} from '../windows/web-ui-support.ts';
 import {
@@ -19,6 +26,9 @@ import {
   observe,
   watching,
 } from './absent-support.ts';
+
+/** What the editor asks before it opens an address on a site it does not trust yet, which is core's own question. */
+const EXTERNAL_SITE = `Do you want ${editorProduct().nameLong} to open the external website?`;
 
 describe('the Documentation button on a machine with no WSL (card #4290, F-6101, F-6208)', function () {
   this.timeout(300_000);
@@ -34,6 +44,8 @@ describe('the Documentation button on a machine with no WSL (card #4290, F-6101,
     );
     const read = await watching('local');
     await answerNotification('local', NOT_DETECTED, 'Documentation');
+    const question = await waitForDialog('local', 30_000);
+    await answerDialog('local', 'Open');
     await waitFor(
       'the page in the recording browser',
       () => openedUrls().length > 0,
@@ -54,6 +66,7 @@ describe('the Documentation button on a machine with no WSL (card #4290, F-6101,
     deepStrictEqual(
       {
         offered: offered.errors,
+        asked: question.message.startsWith(EXTERNAL_SITE),
         opened: openedUrls(),
         quiet: await read(),
         errorsLeft: centre.filter(text => text === NOT_DETECTED).length,
@@ -61,6 +74,7 @@ describe('the Documentation button on a machine with no WSL (card #4290, F-6101,
       },
       {
         offered: ERROR,
+        asked: true,
         opened: [INSTALL_PAGE],
         quiet: QUIET,
         errorsLeft: 0,
