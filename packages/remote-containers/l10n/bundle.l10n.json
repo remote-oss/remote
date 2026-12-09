@@ -339,5 +339,8 @@
   "WSL not found after install.": "WSL not found after install.",
   "No WSL distro found after install.": "No WSL distro found after install.",
   "WSL version 2 is required to run Docker and that is only available since Windows build {0}.": "WSL version 2 is required to run Docker and that is only available since Windows build {0}.",
-  "Distro must not start with a dash: {0}": "Distro must not start with a dash: {0}"
+  "Distro must not start with a dash: {0}": "Distro must not start with a dash: {0}",
+  "Installing Docker in WSL": "Installing Docker in WSL",
+  "Installing WSL.": "Installing WSL.",
+  "Please reboot your machine to finalize the WSL setup.": "Please reboot your machine to finalize the WSL setup."
 }
