@@ -391,6 +391,13 @@
       "card": "#4292",
       "slice": "wsl release 1",
       "decision": "F-6101 BR-1: set at the WSL Targets view's first read, not at activation; consumed by F-6501's view, and the entry leaves with the PR that builds it"
+    },
+    {
+      "package": "remote-containers",
+      "kind": "module",
+      "key": "src/wsl-install/existing-docker.ts",
+      "card": "#4912",
+      "slice": "Install Docker in WSL (F-0204)"
     }
   ]
 }
