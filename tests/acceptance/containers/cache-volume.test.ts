@@ -77,6 +77,7 @@ async function docker(...parameters: string[]): Promise<string> {
 interface Mount {
   Type: string;
   Name?: string;
+  Source?: string;
   Destination: string;
   RW: boolean;
 }
@@ -1193,6 +1194,166 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         () => undefined,
       );
     }
+  });
+
+  /** One way a configuration can mount at `/vscode`: how the folder is made, with the target `where`, and the dialog's property. */
+  interface Kind {
+    label: string;
+    property: string;
+    configuration(
+      folder: string,
+      volume: string,
+      where: string,
+    ): Record<string, unknown>;
+  }
+
+  const KINDS: Kind[] = [
+    {
+      label: 'runargs',
+      property: 'runArgs',
+      configuration: (_folder, volume, where) => ({
+        runArgs: [...runLabelArguments(), '-v', `${volume}:${where}`],
+      }),
+    },
+    {
+      label: 'workspace',
+      property: 'workspaceMount',
+      configuration: (folder, _volume, where) => ({
+        workspaceMount: `source=${path.dirname(folder)},target=${where},type=bind`,
+        workspaceFolder: `${where}/${path.basename(folder)}`,
+      }),
+    },
+    {
+      label: 'dockerfile',
+      property: 'mounts',
+      configuration: (_folder, volume, where) => ({
+        image: undefined,
+        build: {dockerfile: 'Dockerfile'},
+        mounts: [`source=${volume},target=${where},type=volume`],
+      }),
+    },
+  ];
+
+  /** The folder of `kind` for the run `label`, mounting `where`, with the Dockerfile the `dockerfile` kind builds. */
+  function kindFolder(kind: Kind, label: string, where: string): string {
+    const name = `c53v-${label}-${kind.label}`;
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
+    devContainerFolder(name, {
+      name,
+      ...kind.configuration(folder, `${name}-own`, where),
+    });
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\n`,
+    );
+    return folder;
+  }
+
+  it('F-0419 AC-44 (c44-kinds): with cacheVolume false a runArgs volume, a workspaceMount and a Dockerfile configuration’s mounts entry at /vscode are no collision: each window connects with the mount as written and no vscode volume exists', async () => {
+    await noCollisionVolumes();
+    await setUserSetting('dev.containers.cacheVolume', false);
+    const found: unknown[] = [];
+    try {
+      for (const kind of KINDS) {
+        const folder = kindFolder(kind, 'off', '/vscode');
+        try {
+          const {name, containerId} = await opened(folder);
+          const mount = (await mountsOf(containerId)).find(
+            each => each.Destination === '/vscode',
+          );
+          found.push({
+            kind: kind.label,
+            dialog: await dialogOf(name),
+            mount: [
+              mount?.Type,
+              mount?.Name ?? mount?.Source === path.dirname(folder),
+            ],
+            vscodeVolume: (await volumeNames()).includes('vscode'),
+          });
+          await closeWindow(name);
+        } finally {
+          await removeContainers(folder);
+          await docker(
+            'volume',
+            'rm',
+            '--force',
+            `c53v-off-${kind.label}-own`,
+          ).catch(() => undefined);
+        }
+      }
+    } finally {
+      await setUserSetting('dev.containers.cacheVolume', undefined);
+    }
+    deepStrictEqual(found, [
+      {
+        kind: 'runargs',
+        dialog: undefined,
+        mount: ['volume', 'c53v-off-runargs-own'],
+        vscodeVolume: false,
+      },
+      {
+        kind: 'workspace',
+        dialog: undefined,
+        mount: ['bind', true],
+        vscodeVolume: false,
+      },
+      {
+        kind: 'dockerfile',
+        dialog: undefined,
+        mount: ['volume', 'c53v-off-dockerfile-own'],
+        vscodeVolume: false,
+      },
+    ]);
+  });
+
+  it('F-0419 AC-43 (c43-kinds): after the colliding runArgs volume, workspaceMount or Dockerfile mounts entry is retargeted outside /vscode, Reopen in Container connects with the vscode volume at /vscode', async () => {
+    await noCollisionVolumes();
+    const found: unknown[] = [];
+    for (const kind of KINDS) {
+      const folder = kindFolder(kind, 'fix', '/vscode/x');
+      const name = await openFolderWindow(folder);
+      try {
+        await startInWindow(name, 'remote-containers.reopenInContainer');
+        const shown = await collisionOf(name, folder);
+        await answerDialog(name, 'Edit devcontainer.json Locally');
+        await waitFor(
+          'the configuration file to be open in a local window',
+          async () =>
+            (await activeEditorOf(name).catch(() => null)) ===
+            path.join(folder, '.devcontainer', 'devcontainer.json'),
+          60_000,
+        );
+        kindFolder(kind, 'fix', '/data');
+        await reopenInContainer(name);
+        const [containerId = ''] = await devContainersOf(folder);
+        found.push({
+          kind: kind.label,
+          dialog: shown.details,
+          containers: shown.containers,
+          remote: (await windowState(name)).remoteName,
+          vscode: await vscodeMountOf(containerId),
+        });
+      } finally {
+        await closeWindow(name).catch(() => undefined);
+        await removeContainers(folder);
+        await docker(
+          'volume',
+          'rm',
+          '--force',
+          `c53v-fix-${kind.label}-own`,
+        ).catch(() => undefined);
+      }
+    }
+    deepStrictEqual(
+      found,
+      KINDS.map(kind => ({
+        kind: kind.label,
+        dialog: reserved(kind.property, '/vscode/x'),
+        containers: [],
+        remote: 'dev-container',
+        vscode: ['volume', 'vscode', true],
+      })),
+    );
   });
 
   it('F-0419 AC-15 (c15): the connect looks the same with cacheVolume on and off: the same toasts, the same indicator, and the same title but for the folder name', async () => {
