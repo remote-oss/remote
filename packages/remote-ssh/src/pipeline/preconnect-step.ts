@@ -159,8 +159,8 @@ export function preconnectStep(
     try {
       const windows = ports.platform === 'windows';
       handle = await ports.spawner({
-        program: windows ? powershellPath(ports.environment) : program,
-        programArguments: windows ? [...POWERSHELL_ARGUMENTS, program] : [],
+        program,
+        programArguments: [],
         environment: ports.environment,
       });
     } catch (error) {
