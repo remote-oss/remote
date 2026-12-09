@@ -268,6 +268,7 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
       const steps = stepsOf(second);
       deepStrictEqual(
         {
+          processes: await serverMainProcesses(),
           outlived: stillRunning,
           firstDownloaded: stepsOf(first).includes(
             'Downloading VS Code Server',
@@ -277,6 +278,7 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
           reused: (await serverMainProcesses()).includes(servers[0] ?? -1),
         },
         {
+          processes: servers,
           outlived: servers,
           firstDownloaded: true,
           download: false,
