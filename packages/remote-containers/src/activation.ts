@@ -22,6 +22,7 @@ import {
 } from 'lib-log';
 import {standDownIfPresent, type StandDownHost} from 'lib-standdown';
 import type {PreflightDependencies} from './engine/preflight.ts';
+import type {QuestionMode} from './engine/ssh-questions.ts';
 import type {TrustPort} from './trust/trust-gate.ts';
 
 /** The part of the package's identifier table that activation uses. */
@@ -48,8 +49,13 @@ interface BannerFacts {
 /** What a serving window offers the code that registers in it. */
 interface ServedWindow {
   readonly logger: Logger;
-  /** The checks of the Docker CLI, over the window's log. */
-  readonly preflight: PreflightDependencies;
+  /**
+   * The checks of the Docker CLI, over the window's log, for an operation started in `mode`: it decides whether the
+   * questions an SSH endpoint asks may open a box.
+   */
+  preflightIn(mode: QuestionMode): PreflightDependencies;
+  /** Calls `callback` after `milliseconds`; the result stops the wait. */
+  setTimer: PreflightDependencies['setTimer'];
   /** The proposals the activation's probe found missing, as the setup's decision names them. */
   readonly missing: readonly string[];
   /** What the open commands read and ask of the editor's workspace trust; activation never calls it. */
@@ -79,7 +85,7 @@ export interface ContainersActivationInputs<
   logLevelSetting(): unknown;
   banner: BannerFacts;
   /** The surroundings of the Docker CLI checks, made once the log is open. */
-  preflight(logger: Logger): PreflightDependencies;
+  preflight(logger: Logger, mode: QuestionMode): PreflightDependencies;
   /** The editor's workspace trust, which the open commands ask. */
   trust: TrustPort;
   /** The ports of the proposed-API setup, made once the log is open; `logFailure` writes to it. */
@@ -152,9 +158,21 @@ export async function activateContainers<
     if (missing.length > 0) {
       logger.info(`Missing proposed APIs: ${missing.join(', ')}`);
     }
+    const preflights = new Map<QuestionMode, PreflightDependencies>();
+    function preflightIn(mode: QuestionMode): PreflightDependencies {
+      const known = preflights.get(mode);
+      if (known !== undefined) {
+        return known;
+      }
+      const made = inputs.preflight(logger, mode);
+      preflights.set(mode, made);
+      return made;
+    }
     const served: ServedWindow = {
       logger,
-      preflight: inputs.preflight(logger),
+      preflightIn,
+      setTimer: (milliseconds, callback) =>
+        preflightIn('automatic').setTimer(milliseconds, callback),
       missing,
       trust: inputs.trust,
       setupAgain: () => runSetup(ports, false),
