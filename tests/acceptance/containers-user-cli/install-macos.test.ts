@@ -39,6 +39,17 @@ const PATH_WITHOUT_SHARED = RUN_PATH.split(path.delimiter)
   .filter(entry => entry !== SHARED_BIN)
   .join(path.delimiter);
 
+const HOME_BIN = path.join(HOME, 'bin');
+const LOCAL_BIN = path.join(HOME, '.local', 'bin');
+
+/** Where a row that needs `/usr/local/bin` absent moves it, beside it so that the move is a rename. */
+const ASIDE = `${SHARED_BIN}.c3828-aside`;
+
+/** A PATH of `entries`. */
+function pathOf(...entries: string[]): string {
+  return entries.join(path.delimiter);
+}
+
 const OFFER = 'The devcontainer CLI needs to be in your PATH';
 const NO_CANDIDATE = 'The devcontainer CLI needs to be included your PATH';
 
@@ -93,11 +104,30 @@ function restore(saved: FolderState): void {
     }
   }
   if (!saved.existed) {
-    sudo('rmdir', SHARED_BIN);
+    if (existsSync(SHARED_BIN)) {
+      sudo('rmdir', SHARED_BIN);
+    }
     return;
   }
   sudo('chown', `${String(saved.owner)}:${String(saved.group)}`, SHARED_BIN);
   sudo('chmod', saved.mode.toString(8), SHARED_BIN);
+}
+
+/** Moves `/usr/local/bin` to its place beside it, so that it is absent for a row. */
+function putAside(): void {
+  if (existsSync(SHARED_BIN)) {
+    sudo('mv', SHARED_BIN, ASIDE);
+  }
+}
+
+/** Moves `/usr/local/bin` back from its place beside it, when a row or a killed run left it there. */
+function putBack(): void {
+  if (existsSync(ASIDE)) {
+    if (existsSync(SHARED_BIN)) {
+      sudo('rmdir', SHARED_BIN);
+    }
+    sudo('mv', ASIDE, SHARED_BIN);
+  }
 }
 
 /** The process numbers of the `osascript` processes running now. */
@@ -142,6 +172,7 @@ describe('macOS rows: the /usr/local/bin candidate (card #5187, F-1201)', functi
     if (process.platform !== 'darwin') {
       this.skip();
     }
+    putBack();
     saved = folderState();
     const clash = saved.entries.filter(entry =>
       entry.startsWith('devcontainer'),
@@ -158,6 +189,7 @@ describe('macOS rows: the /usr/local/bin candidate (card #5187, F-1201)', functi
       return;
     }
     await closeWindow(name).catch(() => undefined);
+    putBack();
     restore(saved);
     rmSync(path.join(HOME, 'bin'), {recursive: true, force: true});
     rmSync(path.join(HOME, '.local'), {recursive: true, force: true});
@@ -177,12 +209,16 @@ describe('macOS rows: the /usr/local/bin candidate (card #5187, F-1201)', functi
     );
   }
 
-  /** Runs the command, reads the dialog `text`, presses `button` and returns what the dialog showed. */
-  async function pressed(text: string, button: string): Promise<Shown> {
+  /** Runs the command, reads the dialog `text`, presses `button`, and gives what it showed and the `osascript` processes started meanwhile. */
+  async function pressed(
+    text: string,
+    button: string,
+  ): Promise<{shown: Shown; prompts: number}> {
+    const watching = watchingOsascript(await osascripts());
     void runCommand(name);
     const shown = await dialogShown(name, text);
     await answerDialog(name, button);
-    return shown;
+    return {shown, prompts: watching.stop()};
   }
 
   const noCandidate: Shown = {
@@ -193,11 +229,12 @@ describe('macOS rows: the /usr/local/bin candidate (card #5187, F-1201)', functi
     kind: 'info',
   };
 
-  it('F-1201 AC-62, AC-64, AC-66 (c3828-mac-usr-local): with both home folders off the PATH and /usr/local/bin on it and owned by the user, the offer names it, Create links the launcher there with no administrator prompt, and the success dialog follows', async () => {
+  it('F-1201 AC-62, AC-64, AC-66 (c3828-mac-usr-local): with ~/bin a folder off the PATH, ~/.local/bin absent though on it, and /usr/local/bin on it and owned by the user, the offer names /usr/local/bin, Create links the launcher there with no administrator prompt, and the success dialog follows', async () => {
     setOwner('user');
+    mkdirSync(HOME_BIN, {recursive: true});
     await windowWithPath(
-      `${SHARED_BIN}${path.delimiter}${PATH_WITHOUT_SHARED}`,
-      'a PATH with /usr/local/bin and no home folder',
+      pathOf(LOCAL_BIN, SHARED_BIN, PATH_WITHOUT_SHARED),
+      'a PATH with /usr/local/bin, ~/bin off it and ~/.local/bin absent',
     );
     const watching = watchingOsascript(await osascripts());
     void runCommand(name);
@@ -233,32 +270,48 @@ describe('macOS rows: the /usr/local/bin candidate (card #5187, F-1201)', functi
     );
   });
 
-  it('F-1201 AC-63 (c3828-mac-none): with both home folders off the PATH and /usr/local/bin not on it, the dialog offers Copy CLI Path and Cancel alone and names no /usr/local/bin', async () => {
+  it('F-1201 AC-63, AC-64 (c3828-mac-none): with ~/bin a folder off the PATH, ~/.local/bin absent though on it, and /usr/local/bin not on it, the dialog offers Copy CLI Path and Cancel alone, names no /usr/local/bin, and Cancel starts no administrator prompt', async () => {
     setOwner('user');
+    mkdirSync(HOME_BIN, {recursive: true});
+    const before = folderState();
     await windowWithPath(
-      PATH_WITHOUT_SHARED,
-      'a PATH without /usr/local/bin or a home folder',
+      pathOf(LOCAL_BIN, PATH_WITHOUT_SHARED),
+      'a PATH without /usr/local/bin, ~/bin off it and ~/.local/bin absent',
     );
-    const shown = await pressed(NO_CANDIDATE, 'Cancel');
+    const {shown, prompts} = await pressed(NO_CANDIDATE, 'Cancel');
     deepStrictEqual(
-      [shown, JSON.stringify(shown).includes(SHARED_BIN), folderState()],
       [
-        noCandidate,
-        false,
-        {...saved, ...folderState(), entries: saved.entries},
+        shown,
+        JSON.stringify(shown).includes(SHARED_BIN),
+        folderState(),
+        prompts,
       ],
+      [noCandidate, false, before, 0],
     );
   });
 
-  it('F-1201 AC-65, AC-64 (c3828-mac-root-owned): with /usr/local/bin on the PATH and owned by root, it is not offered, nothing is made in it and no administrator prompt starts', async () => {
+  it('F-1201 AC-63 (c3828-mac-absent): with /usr/local/bin on the PATH and absent, and both home names skipped, the dialog is the no-candidate dialog and nothing creates the folder', async () => {
+    putAside();
+    await windowWithPath(
+      pathOf(SHARED_BIN, PATH_WITHOUT_SHARED),
+      'a PATH with an absent /usr/local/bin',
+    );
+    const {shown, prompts} = await pressed(NO_CANDIDATE, 'Cancel');
+    deepStrictEqual(
+      [shown, existsSync(SHARED_BIN), prompts],
+      [noCandidate, false, 0],
+    );
+  });
+
+  it('F-1201 AC-63, AC-64, AC-65 (c3828-mac-root-owned): with /usr/local/bin on the PATH and owned by root, it is not offered, nothing is made in it and no administrator prompt starts', async () => {
     setOwner('root');
     const before = folderState();
     await windowWithPath(
-      `${SHARED_BIN}${path.delimiter}${PATH_WITHOUT_SHARED}`,
+      pathOf(SHARED_BIN, PATH_WITHOUT_SHARED),
       'a PATH with a root-owned /usr/local/bin',
     );
     const watching = watchingOsascript(await osascripts());
-    const shown = await pressed(NO_CANDIDATE, 'Copy CLI Path');
+    const {shown} = await pressed(NO_CANDIDATE, 'Copy CLI Path');
     const copied = await dialogShown(
       name,
       'The devcontainer CLI path has been copied to the clipboard',
@@ -282,31 +335,47 @@ describe('macOS rows: the /usr/local/bin candidate (card #5187, F-1201)', functi
     );
   });
 
-  it('F-1201 AC-66 (c3828-mac-home-first): with an empty ~/bin and a user-owned /usr/local/bin both on the PATH, the offer names ~/bin and nothing is made in /usr/local/bin', async () => {
+  it('F-1201 AC-66, AC-64 (c3828-mac-home-first): with an empty ~/bin and a user-owned /usr/local/bin both on the PATH, the offer names ~/bin, nothing is made in /usr/local/bin, and Cancel starts no administrator prompt', async () => {
     setOwner('user');
-    mkdirSync(path.join(HOME, 'bin'), {recursive: true});
+    mkdirSync(HOME_BIN, {recursive: true});
     const before = folderState();
     await windowWithPath(
-      `${path.join(HOME, 'bin')}${path.delimiter}${SHARED_BIN}${path.delimiter}${PATH_WITHOUT_SHARED}`,
+      pathOf(HOME_BIN, SHARED_BIN, PATH_WITHOUT_SHARED),
       'a PATH with ~/bin before /usr/local/bin',
     );
-    const offer = await pressed(OFFER, 'Cancel');
+    const {shown, prompts} = await pressed(OFFER, 'Cancel');
     deepStrictEqual(
-      [offer.details, folderState()],
-      [[`Create a symlink in ${path.join(HOME, 'bin')}?`], before],
+      [shown.details, folderState(), prompts],
+      [[`Create a symlink in ${HOME_BIN}?`], before, 0],
     );
   });
 
   it('F-1201 AC-62, AC-67 (c3828-mac-file-at-bin): with ~/bin a regular file on the PATH before a user-owned /usr/local/bin, the search ends with the no-candidate dialog and /usr/local/bin is not offered', async () => {
     setOwner('user');
     mkdirSync(HOME, {recursive: true});
-    writeFileSync(path.join(HOME, 'bin'), 'a file\n');
+    writeFileSync(HOME_BIN, 'a file\n');
     const before = folderState();
     await windowWithPath(
-      `${path.join(HOME, 'bin')}${path.delimiter}${SHARED_BIN}${path.delimiter}${PATH_WITHOUT_SHARED}`,
+      pathOf(HOME_BIN, SHARED_BIN, PATH_WITHOUT_SHARED),
       'a PATH with a file at ~/bin',
     );
-    const shown = await pressed(NO_CANDIDATE, 'Cancel');
+    const {shown} = await pressed(NO_CANDIDATE, 'Cancel');
+    deepStrictEqual(
+      [shown, JSON.stringify(shown).includes(SHARED_BIN), folderState()],
+      [noCandidate, false, before],
+    );
+  });
+
+  it('F-1201 AC-62 (c3828-mac-file-at-local): with ~/bin absent and ~/.local/bin a regular file on the PATH before a user-owned /usr/local/bin, the search ends with the no-candidate dialog and /usr/local/bin is not offered', async () => {
+    setOwner('user');
+    mkdirSync(path.dirname(LOCAL_BIN), {recursive: true});
+    writeFileSync(LOCAL_BIN, 'a file\n');
+    const before = folderState();
+    await windowWithPath(
+      pathOf(LOCAL_BIN, SHARED_BIN, PATH_WITHOUT_SHARED),
+      'a PATH with a file at ~/.local/bin',
+    );
+    const {shown} = await pressed(NO_CANDIDATE, 'Cancel');
     deepStrictEqual(
       [shown, JSON.stringify(shown).includes(SHARED_BIN), folderState()],
       [noCandidate, false, before],
