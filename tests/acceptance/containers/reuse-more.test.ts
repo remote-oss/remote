@@ -38,8 +38,8 @@ import {
   coreButtons,
   engineSuffix,
   labelNote,
-  recordedFolderOf,
 } from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   activations,
   openFolderWindow,
@@ -525,7 +525,7 @@ describe('F-0409 the container of a folder: stops, removals, failures and worksp
           await devContainersOf(folder),
           await docker('inspect', '-f', '{{.State.Status}}', containerId),
         ],
-        [recordedFolderOf(folder), [containerId], 'running'],
+        [editorFolderOf(folder), [containerId], 'running'],
       );
       await closeWindow(second);
     } finally {

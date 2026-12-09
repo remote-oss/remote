@@ -448,19 +448,35 @@ export async function planOf(
   return plan;
 }
 
-/** A GitHub reader for the API at `apiUrl` with the token `token`. */
-export function githubReader(
+/** One call to GitHub's API at `apiUrl` with the token `token`, answered as GitHub answers it. */
+export function githubFetch(
   apiUrl: string,
   token: string,
-): PlanReaders['github'] {
-  return async resource => {
-    const response = await fetch(`${apiUrl}${resource}`, {
+): (resource: string) => Promise<Response> {
+  return resource =>
+    fetch(`${apiUrl}${resource}`, {
       headers: {
         accept: 'application/vnd.github+json',
         authorization: `Bearer ${token}`,
         'x-github-api-version': '2022-11-28',
       },
     });
+}
+
+/** A GitHub reader for the API at `apiUrl` with the token `token`. */
+export function githubReader(
+  apiUrl: string,
+  token: string,
+): PlanReaders['github'] {
+  return readerOf(githubFetch(apiUrl, token));
+}
+
+/** A GitHub reader of the answers `call` gives: each answer's JSON, or an error that names its status. */
+export function readerOf(
+  call: (resource: string) => Promise<Response>,
+): PlanReaders['github'] {
+  return async resource => {
+    const response = await call(resource);
     if (!response.ok) {
       throw new Error(
         `GitHub answered ${String(response.status)} to ${resource}`,

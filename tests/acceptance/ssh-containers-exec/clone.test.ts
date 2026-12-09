@@ -1,7 +1,11 @@
 /**
  * @fileoverview Clone Repository in Container Volume from a window on an SSH host that is also an engine, with no
- * Docker on this machine (card #5025, F-1302 AC-12): the clone, its volume and its container are the host's,
- * and the repository's access check runs on the host.
+ * Docker on this machine (card #5025, F-1302 AC-12, AC-21): the clone, its volume and its container are the host's,
+ * and the repository's access check runs on the host, so a repository only this machine reaches is refused there,
+ * though the editor has this machine's git.
+ *
+ * The row is a part of AC-12 (the whole row, confirmation included, is card #5061 in a fresh-profile launch): the confirmation before the clone is not read, since the profile's clone-trust record can only be
+ * read by the harness, not cleared, and a launch whose earlier row gave the confirmation its Got It would make a read of it order-dependent.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
@@ -13,6 +17,7 @@ import {
 } from '../windows/broken-repository.ts';
 import {
   editorEngine,
+  localProgramLinked,
   putRunEnvironmentBack,
   type SshEngineHost,
   sshEngineHost,
@@ -29,6 +34,14 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {startCloneIn} from '../windows/clone-start.ts';
+import {
+  answerDialog,
+  dialogOf,
+  notifications,
+  waitForDialog,
+  windowTitle,
+  withoutAdministratorMark,
+} from '../windows/renderer.ts';
 
 /** The repository the clone row serves, whose configuration builds on the run's own image. */
 const REPOSITORY = 'c5025-ssh-clone';
@@ -112,16 +125,15 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
       .catch(() => undefined);
   }
 
-  it('F-1302 AC-12 (c5025-ssh-clone): the clone warning shows, and the repository is cloned into a volume of the host, whose engine builds and starts its container, the window reloading in place into it', async () => {
+  it('F-1302 AC-12 (c5025-ssh-clone-part): the repository is cloned into a volume of the host, whose engine builds and starts its container, the window reloading in place into it', async () => {
     const url = served?.url ?? '';
     await originWindow();
     try {
-      const {warned} = await startCloneIn(ORIGIN, url);
+      await startCloneIn(ORIGIN, url);
       await connectedToContainer(REPOSITORY, CLONE_MILLISECONDS);
       const state = await windowState(REPOSITORY);
       deepStrictEqual(
         {
-          warned,
           remoteName: state.remoteName,
           volumes: (
             await hostLines(
@@ -143,7 +155,6 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
           editor: await editorEngine(),
         },
         {
-          warned: true,
           remoteName: 'dev-container',
           volumes: 1,
           containers: 1,
@@ -152,6 +163,69 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
       );
     } finally {
       await closeWindow(REPOSITORY).catch(() => undefined);
+      await closeWindow(ORIGIN).catch(() => undefined);
+      await removeHostClone(url);
+    }
+  });
+
+  it('F-1302 AC-21 (c5025-ssh-unreachable): a repository only this machine reaches fails the host’s access check with its dialog, and the window stays on the host with no volume or container made', async () => {
+    const onlyHere = await startServedRepository(
+      'ssh-only-here',
+      'only-here',
+      {'README.md': 'only this machine reaches this repository\n'},
+      {loopbackOnly: true},
+    );
+    const {url} = onlyHere;
+    // This machine's own git reaches the repository, so only a check on the host can find it unreachable.
+    const unlinkGit = localProgramLinked('git');
+    await originWindow();
+    try {
+      await startCloneIn(ORIGIN, url);
+      const dialog = await waitForDialog(ORIGIN, 300_000);
+      const shown = {details: dialog.details, buttons: dialog.buttons};
+      await answerDialog(ORIGIN, 'OK');
+      const state = await windowState(ORIGIN);
+      deepStrictEqual(
+        {
+          shown,
+          remoteName: state.remoteName,
+          title: withoutAdministratorMark(await windowTitle(ORIGIN)),
+          after: await dialogOf(ORIGIN),
+          notices: await notifications(ORIGIN),
+          volumes: (
+            await hostLines(
+              'volume',
+              'ls',
+              '-q',
+              '--filter',
+              `label=vsch.local.repository=${url}`,
+            )
+          ).length,
+          containers: (
+            await hostLines(
+              'ps',
+              '-aq',
+              '--filter',
+              `label=vsch.local.repository=${url}`,
+            )
+          ).length,
+        },
+        {
+          shown: {
+            details: `Cannot access the repository '${url}'.`,
+            buttons: ['OK'],
+          },
+          remoteName: 'ssh-remote',
+          title: `[${ORIGIN} [SSH: ${engineHost().alias}]]`,
+          after: undefined,
+          notices: [],
+          volumes: 0,
+          containers: 0,
+        },
+      );
+    } finally {
+      unlinkGit();
+      await onlyHere.stop();
       await closeWindow(ORIGIN).catch(() => undefined);
       await removeHostClone(url);
     }

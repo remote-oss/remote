@@ -51,8 +51,11 @@ const PART_JOBS = [
   'acceptance-vscodium-cli',
 ] as const;
 
-/** The night's plan in the downloads folder, as vscodium-plan uploads it on a scheduled run. */
-const NIGHT_PLAN_FILE = path.join('night-plan', 'night-plan.json');
+/** The artifact of the night's plan, as vscodium-plan uploads it on a scheduled run. */
+export const NIGHT_PLAN_ARTIFACT = 'night-plan';
+
+/** The night's plan in the downloads folder, in its artifact's own folder. */
+const NIGHT_PLAN_FILE = path.join(NIGHT_PLAN_ARTIFACT, 'night-plan.json');
 
 /** A run of ci.yml, by the fields the gate reads. */
 export interface NightRun {
@@ -389,23 +392,35 @@ export function listOf<T>(answer: unknown, field: string): T[] {
   return records as T[];
 }
 
+/**
+ * Every record under `field` of the GitHub listing at the route `listing`, which may have a query, read through
+ * `readers` page by page until a page is empty or the records reach the total, with the total GitHub gave.
+ */
+export async function everyRecord(
+  readers: Pick<NightReaders, 'github'>,
+  listing: string,
+  field: string,
+): Promise<{records: unknown[]; total: number}> {
+  const records: unknown[] = [];
+  for (let page = 1; ; page += 1) {
+    const answer = await readers.github(
+      `${listing}${listing.includes('?') ? '&' : '?'}per_page=100&page=${String(page)}`,
+    );
+    const pageRecords = listOf<unknown>(answer, field);
+    records.push(...pageRecords);
+    const total = Number((answer as {total_count?: unknown}).total_count);
+    if (pageRecords.length === 0 || !(records.length < total)) {
+      return {records, total};
+    }
+  }
+}
+
 /** Every job of the GitHub jobs listing at the route `listing`, which may have a query, read through `readers` page by page. */
 export async function everyJob<T>(
   readers: Pick<NightReaders, 'github'>,
   listing: string,
 ): Promise<T[]> {
-  const jobs: T[] = [];
-  for (let page = 1; ; page += 1) {
-    const answer = await readers.github(
-      `${listing}${listing.includes('?') ? '&' : '?'}per_page=100&page=${String(page)}`,
-    );
-    const pageJobs = listOf<T>(answer, 'jobs');
-    jobs.push(...pageJobs);
-    const total = Number((answer as {total_count?: unknown}).total_count);
-    if (pageJobs.length === 0 || !(jobs.length < total)) {
-      return jobs;
-    }
-  }
+  return (await everyRecord(readers, listing, 'jobs')).records as T[];
 }
 
 /** The newest finished scheduled run of ci.yml on main in `repository`, if there is one. */

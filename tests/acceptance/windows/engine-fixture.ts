@@ -589,6 +589,29 @@ export function writeSshOnlyFolder(): void {
   }
 }
 
+/**
+ * Links this machine's `program` into the SSH-only folder that is the editor's whole `PATH`, for a row whose editor must
+ * have it, and returns what removes the link again. The editor looks a program up when it starts one, so the link holds
+ * from now on. Linux and macOS only: the Windows folder holds copies.
+ */
+export function localProgramLinked(program: string): () => void {
+  const found =
+    programOnPath(
+      program,
+      process.env.PATH ?? '',
+      variable('HARNESS_RUN_FOLDER'),
+    ) ?? '';
+  if (found === '') {
+    throw new Error(`this machine has no ${program} to give the editor`);
+  }
+  const link = path.join(sshOnlyFolder(), program);
+  rmSync(link, {force: true});
+  symlinkSync(found, link);
+  return () => {
+    rmSync(link, {force: true});
+  };
+}
+
 /** What the editor of window `window` has of an engine: its `DOCKER_HOST` (an empty one is none, as the Docker CLI reads it) and the `docker` programs on its `PATH`. */
 export async function editorEngine(
   window = 'local',

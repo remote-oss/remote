@@ -64,7 +64,9 @@ describe('the display and renderer driver rows (card #3010)', () => {
           ? activeName
           : '',
     );
-    const reads = focusReadsOf(driver, () => activeWindowNameOf(driver));
+    const reads = focusReadsOf(driver, () =>
+      activeWindowNameOf(driver, 'linux'),
+    );
     let caught: unknown;
     try {
       await focusWindow('a window', reads, 1_000);
@@ -80,6 +82,34 @@ describe('the display and renderer driver rows (card #3010)', () => {
         caught instanceof Error && caught.message.includes(activeName),
       ],
       [true, true, true, true],
+    );
+  });
+
+  it('card #5090 (c5090-active-name-platform): off Linux the active window is not read and the driver is never called; on Linux it is the driver’s name, and none for an empty name', async () => {
+    const asked: string[][] = [];
+    function driver(name: string): KeyDriver {
+      return (...words) => {
+        asked.push(words);
+        return Promise.resolve(name);
+      };
+    }
+    const notRead = [
+      await activeWindowNameOf(driver('a window'), 'win32'),
+      await activeWindowNameOf(driver('a window'), 'darwin'),
+    ];
+    const askedOff = asked.length;
+    const on = [
+      await activeWindowNameOf(driver('a window'), 'linux'),
+      await activeWindowNameOf(driver(''), 'linux'),
+    ];
+    deepStrictEqual(
+      {notRead, askedOff, on, askedOn: asked.length - askedOff},
+      {
+        notRead: ['not read on win32', 'not read on darwin'],
+        askedOff: 0,
+        on: ['a window', 'none'],
+        askedOn: 2,
+      },
     );
   });
 
@@ -268,22 +298,49 @@ describe('the display and renderer driver rows (card #3010)', () => {
 });
 
 describe('the harness focus reads of the renderer (card #4915)', () => {
-  it("card #4915: the focus wait's activation reads the display through the key driver on Linux only, and on Windows and macOS is inert with no driver call", async () => {
+  it("card #4915: the focus wait's activation reads the display through the key driver on Linux, and off Linux asks the window's page for the focus over the protocol", async () => {
     const calls: string[][] = [];
     function driver(...words: string[]): Promise<string> {
       calls.push(words);
       return Promise.resolve('');
     }
+    const brought: string[] = [];
+    function bringToFront(name: string): Promise<void> {
+      brought.push(name);
+      return Promise.resolve();
+    }
     const inert = {windowId: undefined, confirmed: false, candidates: []};
     const seen: unknown[] = [];
     for (const platform of ['win32', 'darwin']) {
       seen.push([
-        await harnessFocusReads(platform, driver).activate('a window'),
+        await harnessFocusReads(platform, driver, bringToFront).activate(
+          'a window',
+        ),
         calls.length,
       ]);
     }
-    await harnessFocusReads('linux', driver).activate('a window');
-    seen.push(calls.map(words => words[0]));
-    deepStrictEqual(seen, [[inert, 0], [inert, 0], ['search']]);
+    seen.push(brought);
+    await harnessFocusReads('linux', driver, bringToFront).activate('a window');
+    seen.push([calls.map(words => words[0]), brought.length]);
+    deepStrictEqual(seen, [
+      [inert, 0],
+      [inert, 0],
+      ['a window', 'a window'],
+      [['search'], 2],
+    ]);
+  });
+
+  it('card #4915: a bring to front that fails is no answer, and the activation stays the inert one', async () => {
+    const inert = {windowId: undefined, confirmed: false, candidates: []};
+    deepStrictEqual(
+      await harnessFocusReads(
+        'win32',
+        () => {
+          throw new Error('the key driver must not be reached off Linux');
+        },
+        () => Promise.reject(new Error('the page is gone')),
+      ).activate('a window'),
+      inert,
+    );
   });
 });

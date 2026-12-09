@@ -128,22 +128,16 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      # the night's plan of its parts and each part's outcomes, an artifact a folder; a night that kept none has none
-      # here, and the plan refuses it
-      - if: steps.switch.outputs.on == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: night-plan
-          path: ${{ runner.temp }}/night
-          run-id: ${{ steps.pin.outputs.night }}
-          github-token: ${{ github.token }}
-      - if: steps.switch.outputs.on == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: outcomes-*
-          path: ${{ runner.temp }}/night
-          run-id: ${{ steps.pin.outputs.night }}
-          github-token: ${{ github.token }}
+      # the night's plan of its parts and each part's outcomes, an artifact a folder, one artifact a call: all at once, a
+      # full night's outcomes meet GitHub's secondary rate limit, and download-artifact unpacks a lone artifact into the
+      # folder it is given (#5058); a page, an artifact or a folder missing fails the step, so a missing outcome never
+      # reads as a night without reds, and a night that kept no plan has none here, and the plan refuses it
+      - name: The night's plan and outcomes
+        if: steps.switch.outputs.on == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHT: ${{ steps.pin.outputs.night }}
+        run: node tools/night-downloads.ts "$NIGHT" "$RUNNER_TEMP/night"
       # Node's own modules only, so no install: the night's verdict, the packages, their versions or why not, and the
       # refusals
       - name: The plan

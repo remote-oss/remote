@@ -28,8 +28,8 @@ import {
   coreButtons,
   engineMountSourceOf,
   engineSuffix,
-  recordedFolderOf,
 } from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   answerDialog,
   answerNotification,
@@ -741,7 +741,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
       await closeWindow(window).catch(() => undefined);
     }
     deepStrictEqual(shown, [
-      `The workspace could fail to open in a container: Folder '${recordedFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`))}' is not a subfolder of shared root folder '${recordedFolderOf(folder)}'.`,
+      `The workspace could fail to open in a container: Folder '${editorFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`))}' is not a subfolder of shared root folder '${editorFolderOf(folder)}'.`,
       coreButtons(['Cancel', 'Continue']),
       null,
       [],
@@ -785,7 +785,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
       await removeContainers(folder);
     }
     deepStrictEqual(shown, [
-      `The workspace could fail to open in a container: Folder '${recordedFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`))}' is not a subfolder of shared root folder '${recordedFolderOf(folder)}'.`,
+      `The workspace could fail to open in a container: Folder '${editorFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`))}' is not a subfolder of shared root folder '${editorFolderOf(folder)}'.`,
       `[${label} (Workspace) [Dev Container: Continue${engineSuffix()}]]`,
       1,
       [engineMountSourceOf(folder)],

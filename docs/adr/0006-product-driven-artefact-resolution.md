@@ -70,7 +70,9 @@ Facts checked in VS Code OSS and the VSCodium build on 2026-10-05 ([oss] `src/vs
 4. **Caches are keyed by product as well as commit** (added 2026-10-06 from the WSL dossier): VS Code and VSCodium
    share commit ids, so a client-side archive cache keyed by commit alone would hand one product's server to the
    other; the key is `applicationName` plus commit for every product except genuine VS Code, which keeps the
-   reference layout (R-58).
+   reference layout (R-58). The archive's file name is the reference's own,
+   `vscode-server-{platform}[-{quality}].tar.gz`, for every product: the folder keeps products apart, so the name needs no
+   product in it (ruled 2026-12-09, #4730).
 5. **Remote-side names follow the profile**: the server runs as `serverApplicationName` in `~/<serverDataFolderName>/`
    keyed by `commit`; the CLI runs as `tunnelApplicationName`; caches are per product (R-58); the editor's URI scheme
    is `urlProtocol` (R-32); the gallery is the product's own (R-47 rule 3). Two products never share state on a
