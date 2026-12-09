@@ -296,7 +296,7 @@
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
       "clone-pull-request-head.test.ts": 3.2,
-      "clone.test.ts": 0.9,
+      "clone.test.ts": 7.1,
       "history.test.ts": 8,
       "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,

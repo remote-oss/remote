@@ -258,7 +258,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(BARE);
   });
 
-  it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url): a typed URL clones into a new unique volume through a bootstrap, shows S074’s suffix while cloning, connects the reloaded window titled with the configuration’s name under the run’s title template, the host item naming it and the branch item shown, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
+  it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url): a typed URL clones into a new unique volume through a bootstrap, shows S074’s suffix while cloning, connects the reloaded window titled with the configuration’s name under the run’s title template, the host item naming it, the branch item showing the clone’s branch and the Synchronize Changes item shown, the same URL again reusing the volume with no new one, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
     await startClone(REPOSITORY);
     await waitFor(
       'the cloning notification',
@@ -342,7 +342,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(FOLDER);
   });
 
-  it('F-0701 AC-10, AC-33 (c151-no-branch): a branch that doesn’t exist fails with S193 and git’s text, leaves its volume labeled with the branch and an empty folder, with no container, and Close Remote leaves an empty local window with no Disconnected state between, titled under the run’s title template and its indicator showing only its remote icon', async () => {
+  it('F-0701 AC-10, AC-33 (c151-no-branch): a branch that doesn’t exist fails with S193 and git’s text, leaves its volume labeled with the branch and holding only the empty folder, with no container, and Close Remote leaves an empty local window with no Disconnected state between, titled under the run’s title template and its indicator showing only its remote icon', async () => {
     await rememberPage('local');
     const known = openEmptyWindows();
     await startClone(NO_BRANCH);
@@ -523,7 +523,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     deepStrictEqual([all, running], [containers, containers]);
   });
 
-  it('F-0701 AC-9 (c151-no-config): a clone with no configuration opens the template picker; Escape on it, on its option screen or on its Select Features screen shows S414, Select Configuration reopens the same picker from scratch, and Cancel leaves an empty local window, the volume kept with no configuration', async () => {
+  it('F-0701 AC-9 (c151-no-config): a clone with no configuration opens the template picker; steps 2, 4 and 5 (Escape on it, on its option screen or on its Select Features screen shows S414, Select Configuration reopens the same picker from scratch, and Cancel leaves an empty local window, the volume kept with no configuration); 6.1 step 6’s Escape is F-0805 AC-21’s, rc#161', async () => {
     const known = openEmptyWindows();
     await startClone(BARE);
     await waitForQuickPick(BARE_FOLDER, 900_000);
