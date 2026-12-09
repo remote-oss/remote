@@ -90,6 +90,28 @@ function ignored(reason: string): string[] {
   return [`remote.SSH.preferredLocalPortRange is ignored: ${reason}`];
 }
 
+/** The values of the setting that AC-18 names, in its order, each with the reason the log gives for ignoring it. */
+const IGNORED_RANGES: ReadonlyArray<readonly [string, string]> = [
+  ['abc', 'badFormat'],
+  ['41080', 'badFormat'],
+  [' 41080-41081 ', 'badFormat'],
+  ['41080 - 41081', 'badFormat'],
+  ['41090-41080', 'reversed'],
+  ['70000-70010', 'outOfBounds'],
+  ['0-0', 'outOfBounds'],
+];
+
+/** The ports the ignored values name, which a window on a random port does not use. */
+const NAMED_PORTS = [41080, 41081, 41090];
+
+/** The local port the resolve of a window ended on, from the connection log lines `lines`. */
+function localPortOf(lines: readonly string[]): number {
+  const found = lines
+    .map(line => /to local port (\d+)/.exec(line)?.[1])
+    .find(port => port !== undefined);
+  return Number(found);
+}
+
 describe('the local port range of a window (card coverage-79)', function () {
   this.timeout(900_000);
 
@@ -360,32 +382,43 @@ describe('the local port range of a window (card coverage-79)', function () {
     });
   });
 
-  it('F-2104 AC-18 (c79-range-ignored-part): a range that is not of the form first-last, or reversed, or outside the ports is ignored: no notification or dialog, a random port, and the log says so', async () => {
+  it('F-2104 AC-18 (c79-range-ignored): each of the criterion’s seven values that is not of the form first-last, or reversed, or outside the ports is ignored: no notification or dialog, a random port, and the log says so', async () => {
     const seen: Array<[string, number, string[], string[]]> = [];
-    for (const value of ['abc', '21090', '21091-21090', '70000-70010', '0-0']) {
+    const ports: number[] = [];
+    for (const [value] of IGNORED_RANGES) {
       await closeAllButLocal();
       await keepingSettings(async () => {
         const name = 'c79-ignored';
         const mark = connectionLog().length;
         await connectedWith(name, 'harness', {[SETTING]: value});
+        const lines = connectionLog().slice(mark);
         seen.push([
           value,
           recordLines('failureDialog', name).length,
           await notifications(name),
-          connectionLog()
-            .slice(mark)
-            .filter(line => /range/i.test(line)),
+          lines.filter(line => /range/i.test(line)),
         ]);
+        ports.push(localPortOf(lines));
         await closeWindow(name);
       });
     }
-    deepStrictEqual(seen, [
-      ['abc', 0, [], ignored('badFormat')],
-      ['21090', 0, [], ignored('badFormat')],
-      ['21091-21090', 0, [], ignored('reversed')],
-      ['70000-70010', 0, [], ignored('outOfBounds')],
-      ['0-0', 0, [], ignored('outOfBounds')],
-    ]);
+    deepStrictEqual(
+      [
+        seen,
+        ports.some(port => NAMED_PORTS.includes(port)),
+        new Set(ports).size > 1,
+      ],
+      [
+        IGNORED_RANGES.map(([value, reason]) => [
+          value,
+          0,
+          [],
+          ignored(reason),
+        ]),
+        false,
+        true,
+      ],
+    );
   });
 
   it('F-2104 AC-19 (c79-range-unbindable): a range whose only port nobody listens on but the user cannot bind leaves the window at Setting up SSH tunnel, not connected', async () => {
