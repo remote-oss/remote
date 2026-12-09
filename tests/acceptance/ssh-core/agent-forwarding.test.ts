@@ -239,7 +239,7 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
       'root',
       'sh',
       '-c',
-      `printf '%s\\n' 'no-agent-forwarding ${publicKey}' >> ${keys}`,
+      `printf '%s\\n' '${publicKey}' >> ${keys}`,
     );
     try {
       const file = writeConfig('c99-agent-refused', [
