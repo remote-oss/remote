@@ -20,7 +20,10 @@ function utf16(text: string): string {
   return Buffer.from(text, 'utf16le').toString('utf8');
 }
 
-/** A command runner that records each call and answers from `answers`, by the call's first argument. */
+/**
+ * A command runner that records each call and answers from `answers`: by the call's whole argument list, else by its
+ * first two arguments.
+ */
 function recording(answers: Readonly<Record<string, CommandResult>> = {}): {
   calls: string[][];
   command: (
@@ -34,7 +37,10 @@ function recording(answers: Readonly<Record<string, CommandResult>> = {}): {
     command: (program, programArguments) => {
       calls.push([program, ...programArguments]);
       const key = `${programArguments[0] ?? ''} ${programArguments[1] ?? ''}`;
-      return answers[key] ?? {status: 0, stdout: '', stderr: ''};
+      return (
+        answers[programArguments.join(' ')] ??
+        answers[key] ?? {status: 0, stdout: '', stderr: ''}
+      );
     },
   };
 }
@@ -64,12 +70,51 @@ const STARTS_AS_USER: Readonly<Record<string, CommandResult>> = {
 
 /** The script the run's Ubuntu two run as root, written out here so that a change to it shows. */
 const USER_SCRIPT =
-  "useradd --create-home --uid 1000 --shell /bin/bash wsluser && printf '\\n[user]\\ndefault=wsluser\\n' >> /etc/wsl.conf";
+  "for u in $(getent passwd 1000 | cut -d: -f1); do userdel -r $u || exit 1; done && useradd --create-home --uid 1000 --shell /bin/bash wsluser && printf '\\n[user]\\ndefault=wsluser\\n' >> /etc/wsl.conf";
+
+/** The call that turns cloud-init off in Ubuntu distro `name`. */
+function cloudInitOff(name: string): string[] {
+  return [
+    'wsl.exe',
+    '-d',
+    name,
+    '-u',
+    'root',
+    '--exec',
+    'touch',
+    '/etc/cloud/cloud-init.disabled',
+  ];
+}
+
+/** The call that runs {@link USER_SCRIPT} in Ubuntu distro `name`. */
+function userScript(name: string): string[] {
+  return [
+    'wsl.exe',
+    '-d',
+    name,
+    '-u',
+    'root',
+    '--exec',
+    'sh',
+    '-c',
+    USER_SCRIPT,
+  ];
+}
+
+/** The unregister calls of a run whose four imports all happened. */
+const UNREGISTER_ALL = [
+  ['wsl.exe', '--unregister', 'acceptance-r-wsl2'],
+  ['wsl.exe', '--unregister', 'acceptance-r-wsl1'],
+  ['wsl.exe', '--unregister', 'acceptance-r-ubuntu2'],
+  ['wsl.exe', '--unregister', 'acceptance-r-ubuntu1'],
+];
 
 /** The calls that give Ubuntu distro `name` its default user and check it. */
 function userCalls(name: string): string[][] {
   return [
-    ['wsl.exe', '-d', name, '-u', 'root', '--exec', 'sh', '-c', USER_SCRIPT],
+    cloudInitOff(name),
+    ['wsl.exe', '--terminate', name],
+    userScript(name),
     ['wsl.exe', '--terminate', name],
     ['wsl.exe', '-d', name, '--exec', 'id', '-un'],
     ['wsl.exe', '--terminate', name],
@@ -285,9 +330,40 @@ describe('the wsl launch’s distros (card #2355)', () => {
     );
   });
 
-  it('#5231: a user script that fails fails the run with its words, before the distro is ended or asked its user, and every distro imported is unregistered', async () => {
+  it('#5231: turning cloud-init off that fails fails the run with its words, before the distro is ended or its user script runs, and every distro imported is unregistered', async () => {
     const world = recording({
-      '-d acceptance-r-ubuntu2': {
+      [cloudInitOff('acceptance-r-ubuntu2').slice(1).join(' ')]: {
+        status: 1,
+        stdout: '',
+        stderr:
+          "touch: cannot touch '/etc/cloud/cloud-init.disabled': Read-only file system",
+      },
+    });
+    const failed = await failureOf(
+      prepareRunDistros(
+        world.command,
+        'win32',
+        runFolder,
+        'r',
+        ROOT_FILES,
+        fetchPinned,
+        () => undefined,
+      ),
+    );
+    deepStrictEqual(
+      [
+        failed.endsWith(
+          "failed (1): touch: cannot touch '/etc/cloud/cloud-init.disabled': Read-only file system",
+        ),
+        world.calls.slice(4),
+      ],
+      [true, [cloudInitOff('acceptance-r-ubuntu2'), ...UNREGISTER_ALL]],
+    );
+  });
+
+  it('#5231: a user script that fails fails the run with its words, after cloud-init is off and the distro ended but before it is ended again or asked its user, and every distro imported is unregistered', async () => {
+    const world = recording({
+      [userScript('acceptance-r-ubuntu2').slice(1).join(' ')]: {
         status: 1,
         stdout: '',
         stderr: 'useradd: cannot lock /etc/passwd',
@@ -307,16 +383,15 @@ describe('the wsl launch’s distros (card #2355)', () => {
     deepStrictEqual(
       [
         failed.endsWith('failed (1): useradd: cannot lock /etc/passwd'),
-        world.calls.slice(4).map(call => call.slice(1, 3)),
+        world.calls.slice(4),
       ],
       [
         true,
         [
-          ['-d', 'acceptance-r-ubuntu2'],
-          ['--unregister', 'acceptance-r-wsl2'],
-          ['--unregister', 'acceptance-r-wsl1'],
-          ['--unregister', 'acceptance-r-ubuntu2'],
-          ['--unregister', 'acceptance-r-ubuntu1'],
+          cloudInitOff('acceptance-r-ubuntu2'),
+          ['wsl.exe', '--terminate', 'acceptance-r-ubuntu2'],
+          userScript('acceptance-r-ubuntu2'),
+          ...UNREGISTER_ALL,
         ],
       ],
     );

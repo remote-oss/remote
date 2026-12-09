@@ -25,7 +25,9 @@ export const MINIROOTFS: PinnedFile = {
 
 /**
  * Ubuntu 24.04's official WSL root filesystem, the dated release 20240423, by the digest its SHA256SUMS gives (athena
- * on #5231). Its `/etc/wsl.conf` holds only `[boot] systemd=true`, and it has no user of uid 1000.
+ * on #5231). Its `/etc/wsl.conf` holds only `[boot] systemd=true`, and it has no user of uid 1000; but its cloud-init,
+ * which a WSL 2 distro's systemd starts on its first boot, makes the image's default user `ubuntu` with uid 1000 (run
+ * 48426933459).
  */
 export const UBUNTU_ROOTFS: PinnedFile = {
   url: 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz',
@@ -41,8 +43,14 @@ export interface RunRootFiles {
 /** The user the run's Ubuntu distros start as: uid 1000, the default by their `/etc/wsl.conf`. */
 const WSL_USER = 'wsluser';
 
-/** Makes {@link WSL_USER} with a home folder in a fresh Ubuntu distro, as root, and names it the default. */
-const WSL_USER_SCRIPT = `useradd --create-home --uid 1000 --shell /bin/bash ${WSL_USER} && printf '\\n[user]\\ndefault=${WSL_USER}\\n' >> /etc/wsl.conf`;
+/** The file whose presence keeps cloud-init from starting on the distro's later boots. */
+const CLOUD_INIT_OFF = '/etc/cloud/cloud-init.disabled';
+
+/**
+ * Run as root in an imported Ubuntu distro once cloud-init is off: removes the user of uid 1000 if the first boot's
+ * cloud-init made one, makes {@link WSL_USER} with uid 1000 and a home folder, and names it the default.
+ */
+const WSL_USER_SCRIPT = `for u in $(getent passwd 1000 | cut -d: -f1); do userdel -r $u || exit 1; done && useradd --create-home --uid 1000 --shell /bin/bash ${WSL_USER} && printf '\\n[user]\\ndefault=${WSL_USER}\\n' >> /etc/wsl.conf`;
 
 /** The distro the Windows job installs: WSL 2, and the default. */
 const INSTALLED_DISTRO = 'Ubuntu-24.04';
@@ -149,11 +157,22 @@ async function pinnedFile(
 }
 
 /**
- * Makes {@link WSL_USER} the default user of the imported Ubuntu distro `name`: writes the user and `/etc/wsl.conf` as
- * root, ends the distro so the setting applies, checks that it now starts as that user, and ends it again, so the
- * rows find it stopped as they find the others. Throws when a step fails or the distro starts as another user.
+ * Makes {@link WSL_USER} the default user of the imported Ubuntu distro `name`: turns cloud-init off and ends the
+ * distro, so the next boot runs no cloud-init; writes the user and `/etc/wsl.conf` as root and ends the distro, so the
+ * setting applies; checks that it now starts as that user, and ends it again, so the rows find it stopped as they find
+ * the others. Throws when a step fails or the distro starts as another user.
  */
 function withDefaultUser(command: CommandRunner, name: string): void {
+  checked(command, 'wsl.exe', [
+    '-d',
+    name,
+    '-u',
+    'root',
+    '--exec',
+    'touch',
+    CLOUD_INIT_OFF,
+  ]);
+  checked(command, 'wsl.exe', ['--terminate', name]);
   checked(command, 'wsl.exe', [
     '-d',
     name,
