@@ -269,6 +269,33 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     ]);
   });
 
+  it('F-2108 AC-28 (not-ps1): on a Windows client a script that is not a .ps1 file fails the connect with no dialog about it, with the unsupported script type as the detail and the PreconnectScriptFailure row, and the script does not run', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    const script = writeScript('not-ps1.sh', 'echo ran > "$MARKER"');
+    appendScript(dismissals('pf28'));
+    const dialog = await withSetting(script, () => failureOf('pf28'));
+    const {first} = await tableShown('pf28');
+    const detail = 'Unsupported script type. Provide a .ps1 script on Windows.';
+    deepStrictEqual(
+      [
+        dialog.question,
+        dialogLines('pf28').length,
+        first[0],
+        first[1]?.replaceAll(' ', ''),
+        markerOf(script),
+      ],
+      [
+        `Could not establish connection to "harness": ${detail}`,
+        0,
+        'PreconnectScriptFailure',
+        `The pre-connect script has failed (${detail})`.replaceAll(' ', ''),
+        undefined,
+      ],
+    );
+  });
+
   it('F-2108 AC-20 (table): a script that exits with 1 leaves the PreconnectScriptFailure row of the troubleshooting table with its message and the three mitigations in order', async () => {
     const script = writeScript('table-exit-one.sh', 'exit 1');
     appendScript([answerEntry('pf20', 'Allow'), ...dismissals('pf20')]);

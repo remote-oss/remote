@@ -2,11 +2,17 @@ import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {createLogger, type Level} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
-import type {FailureHint, ProcessHandle, ProcessSpecification} from 'lib-ssh';
+import type {
+  ClientPlatform,
+  FailureHint,
+  ProcessHandle,
+  ProcessSpecification,
+} from 'lib-ssh';
 import {connect} from '../../src/pipeline/connect.ts';
 import {preconnectStep} from '../../src/pipeline/preconnect-step.ts';
 import type {ConnectInput} from '../../src/pipeline/steps.ts';
 import {contentHashOf} from '../../src/preconnect/approvals.ts';
+import {programPath} from '../../src/preconnect/script-path.ts';
 import type {PreconnectAnswer} from '../../src/surfaces/preconnect-dialog.ts';
 import {INPUT, setup, steps} from './pipeline.fixture.ts';
 
@@ -16,6 +22,11 @@ const ALIAS = 'dev';
 const HOME = '/home/alex';
 const WORK = '/work';
 const SCRIPT = path.resolve('/scripts/renew.sh');
+const WINDOWS_SCRIPT = 'C:\\scripts\\pre.ps1';
+const WINDOWS_SHELL_SCRIPT = 'C:\\scripts\\pre.sh';
+const WINDOWS_BARE_EXTENSION = 'C:\\scripts\\.ps1';
+const UNSUPPORTED =
+  'Unsupported script type. Provide a .ps1 script on Windows.';
 const BYTES = new TextEncoder().encode('#!/bin/sh\n');
 const OTHER_BYTES = new TextEncoder().encode('#!/bin/sh\necho changed\n');
 
@@ -82,6 +93,7 @@ class Scene {
   phases: string[] = [];
   hints: FailureHint[] = [];
   prompts = 0;
+  platform: ClientPlatform = 'linux';
   readonly sink = new MemorySink();
   readonly abort = new AbortController();
 
@@ -137,6 +149,7 @@ class Scene {
         environment: {PATH: '/usr/bin'},
         workingDirectory: WORK,
         home: HOME,
+        platform: this.platform,
         approvals: {
           hashFor: file => this.stored.get(file),
           remember: (file, hash) => {
@@ -388,6 +401,7 @@ describe('the pre-connection script step (card connect-87)', () => {
         environment: {},
         workingDirectory: WORK,
         home: HOME,
+        platform: 'linux',
         approvals: {
           hashFor: () => undefined,
           remember: () => Promise.resolve(),
@@ -426,6 +440,96 @@ describe('the pre-connection script step (card connect-87)', () => {
         ),
       ],
     );
+  });
+
+  it('F-2108 AC-28: on Windows a path that does not end in .ps1 fails with the unsupported-script-type text before the dialog, any stored confirmation and any process', async () => {
+    const scene = new Scene();
+    scene.platform = 'windows';
+    scene.stored.set(WINDOWS_SHELL_SCRIPT, contentHashOf(BYTES));
+    scene.files.set(WINDOWS_SHELL_SCRIPT, BYTES);
+    const result = await scene.execute(WINDOWS_SHELL_SCRIPT);
+    deepStrictEqual(
+      [result, scene.asked, scene.spawned, scene.hints, scene.logged()],
+      [
+        {
+          kind: 'failed',
+          failure: {
+            kind: 'preconnectFailed',
+            reason: {id: 'S153', values: []},
+          },
+        },
+        [],
+        [],
+        [
+          {
+            status: 'PreconnectScriptFailure',
+            message: `The pre-connect script has failed (${UNSUPPORTED})`,
+            mitigations: MITIGATIONS,
+            resources: [],
+          },
+        ],
+        failureLines(UNSUPPORTED),
+      ],
+    );
+  });
+
+  it('F-2108 AC-28: on Windows .ps1 is read without regard to case, so .PS1 is asked about as a script, and .ps1 with a stored confirmation runs', async () => {
+    const asked = new Scene();
+    asked.platform = 'windows';
+    asked.answers = ['skip'];
+    const upper = await asked.execute(WINDOWS_SCRIPT.replace('.ps1', '.PS1'));
+    const stored = new Scene();
+    stored.platform = 'windows';
+    stored.stored.set(WINDOWS_SCRIPT, contentHashOf(BYTES));
+    stored.files.set(WINDOWS_SCRIPT, BYTES);
+    stored.present.add(programPath(WINDOWS_SCRIPT, WORK));
+    const started = await stored.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      [
+        upper,
+        asked.asked.map(question => question.path),
+        started,
+        stored.asked,
+        stored.spawned.length,
+      ],
+      [DONE, [WINDOWS_SCRIPT.replace('.ps1', '.PS1')], DONE, [], 1],
+    );
+  });
+
+  it('F-2108 AC-28: on Windows a file named only .ps1 has no extension and is refused', async () => {
+    const scene = new Scene();
+    scene.platform = 'windows';
+    deepStrictEqual(
+      [await scene.execute(WINDOWS_BARE_EXTENSION), scene.asked, scene.spawned],
+      [
+        {
+          kind: 'failed',
+          failure: {
+            kind: 'preconnectFailed',
+            reason: {id: 'S153', values: []},
+          },
+        },
+        [],
+        [],
+      ],
+    );
+  });
+
+  it('F-2108 AC-28: the .ps1 rule is Windows only: a .sh script on Linux and on macOS is asked about', async () => {
+    const results = [];
+    for (const platform of ['linux', 'macOS'] as const) {
+      const scene = new Scene();
+      scene.platform = platform;
+      scene.answers = ['skip'];
+      results.push([
+        await scene.execute(SCRIPT),
+        scene.asked.map(question => question.path),
+      ]);
+    }
+    deepStrictEqual(results, [
+      [DONE, [SCRIPT]],
+      [DONE, [SCRIPT]],
+    ]);
   });
 
   it("F-2108 AC-35: a stored script that cannot be read fails with the system's message, with no dialog, and the entry stays", async () => {
