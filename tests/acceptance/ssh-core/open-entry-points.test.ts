@@ -988,13 +988,9 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     );
     const failed = 'c2623-labels-failed';
     const mark = recordLines().length;
+    // An alias no row of the file connects to: the editor keeps the label of an authority that connected once in the
+    // profile, so a failed entry of `password` (which c2623-new-window connects) would read `[SSH: password]`.
     appendScript([
-      {
-        surface: 'maskedInput',
-        match: 'password',
-        answer: 'dismiss',
-        window: failed,
-      },
       {
         surface: 'failureDialog',
         match: 'Could not establish',
@@ -1002,7 +998,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
         window: failed,
       },
     ]);
-    await commandLine('--remote', 'ssh-remote+password', `${HOME}/${failed}`);
+    await commandLine('--remote', 'ssh-remote+badkey', `${HOME}/${failed}`);
     await waitFor(
       'the dialog',
       () =>
