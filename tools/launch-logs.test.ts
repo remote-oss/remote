@@ -1,0 +1,237 @@
+import {deepStrictEqual} from 'node:assert';
+import {spawnSync} from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {keepLeftoverLogs, keepRunLogs, reportRunLogs} from './launch-logs.ts';
+
+/** The program's own file, run as the platform workflow runs it. */
+const PROGRAM = fileURLToPath(new URL('launch-logs.ts', import.meta.url));
+
+/** Writes `text` at `file` below `folder`, making its folders. */
+function writeBelow(folder: string, file: string, text: string): void {
+  mkdirSync(path.dirname(path.join(folder, file)), {recursive: true});
+  writeFileSync(path.join(folder, file), text);
+}
+
+/** The files below `folder`, each by its path below it with its text, sorted; none when the folder is not there. */
+function filesBelow(folder: string): Array<[string, string]> {
+  if (!existsSync(folder)) {
+    return [];
+  }
+  return readdirSync(folder, {recursive: true, withFileTypes: true})
+    .filter(entry => entry.isFile())
+    .map((entry): [string, string] => {
+      const file = path.join(entry.parentPath, entry.name);
+      return [path.relative(folder, file), readFileSync(file, 'utf8')];
+    })
+    .sort(([first], [second]) => first.localeCompare(second));
+}
+
+/** A printed line without the system's reason at its end (`: ENOTDIR: not a directory, …`), which differs by system. */
+function withoutReason(line: string): string {
+  return line.replace(/: E[A-Z]+: .*$/u, '');
+}
+
+/** The files a run of the launch `local` leaves: two kept, three not. */
+function writeRun(runFolder: string): void {
+  writeBelow(
+    runFolder,
+    'local/agent/local.events.jsonl',
+    '{"event":"activated"}\n',
+  );
+  writeBelow(
+    runFolder,
+    'user-data-local/logs/20261209T1/main.log',
+    'started\n',
+  );
+  writeBelow(
+    runFolder,
+    'user-data-local/logs/20261209T1/renderer.log',
+    'window\n',
+  );
+  writeBelow(runFolder, 'user-data-local/User/settings.json', '{}\n');
+  writeBelow(runFolder, 'local-record.jsonl', '{}\n');
+}
+
+/** The two kept files of writeRun, by their path below a run's kept folder. */
+const KEPT_RUN: Array<[string, string]> = [
+  [
+    path.join('local', 'agent', 'local.events.jsonl'),
+    '{"event":"activated"}\n',
+  ],
+  [path.join('user-data-local', 'logs', '20261209T1', 'main.log'), 'started\n'],
+];
+
+describe('launch-logs (#5035)', () => {
+  let base = '';
+  let kept = '';
+
+  beforeEach(() => {
+    base = mkdtempSync(path.join(tmpdir(), 'launch-logs-'));
+    kept = path.join(base, 'kept');
+  });
+
+  afterEach(() => {
+    rmSync(base, {recursive: true, force: true});
+  });
+
+  it("keeps a run folder's agent events and main logs at their paths below the run folder's name, and nothing else", () => {
+    const runFolder = path.join(base, 'acceptance-1-1-windows-Ab12');
+    writeRun(runFolder);
+    deepStrictEqual(
+      {
+        outcome: keepRunLogs(runFolder, kept),
+        files: filesBelow(path.join(kept, 'acceptance-1-1-windows-Ab12')),
+      },
+      {
+        outcome: {copied: KEPT_RUN.map(([file]) => file), failed: []},
+        files: KEPT_RUN,
+      },
+    );
+  });
+
+  it('keeps nothing of a run folder that is gone, and makes no folder', () => {
+    deepStrictEqual(
+      {
+        outcome: keepRunLogs(path.join(base, 'acceptance-gone-Ab12'), kept),
+        made: existsSync(kept),
+      },
+      {outcome: {copied: [], failed: []}, made: false},
+    );
+  });
+
+  it('names a file it cannot copy with its reason and still copies the others', () => {
+    const runFolder = path.join(base, 'acceptance-1-1-windows-Ab12');
+    writeRun(runFolder);
+    writeBelow(
+      kept,
+      path.join('acceptance-1-1-windows-Ab12', 'local'),
+      'a file',
+    );
+    const outcome = keepRunLogs(runFolder, kept);
+    deepStrictEqual(
+      {
+        copied: outcome.copied,
+        failed: outcome.failed.map(failure => failure.split(': ')[0]),
+      },
+      {
+        copied: [
+          path.join('user-data-local', 'logs', '20261209T1', 'main.log'),
+        ],
+        failed: [path.join('local', 'agent', 'local.events.jsonl')],
+      },
+    );
+  });
+
+  it('prints how many files it kept and each it could not, and keeps nothing when no folder is named', () => {
+    const runFolder = path.join(base, 'acceptance-1-1-windows-Ab12');
+    writeRun(runFolder);
+    const lines: string[] = [];
+    reportRunLogs(runFolder, undefined, line => lines.push(line));
+    reportRunLogs(runFolder, '', line => lines.push(line));
+    const unset = {lines: [...lines], made: existsSync(kept)};
+    writeBelow(
+      kept,
+      path.join('acceptance-1-1-windows-Ab12', 'local'),
+      'a file',
+    );
+    reportRunLogs(runFolder, kept, line => lines.push(line));
+    deepStrictEqual(
+      {
+        unset,
+        lines: lines.map(withoutReason),
+      },
+      {
+        unset: {lines: [], made: false},
+        lines: [
+          `launch-logs: kept 1 files of ${runFolder} in ${kept}`,
+          `launch-logs: not kept: ${path.join('local', 'agent', 'local.events.jsonl')}`,
+        ],
+      },
+    );
+  });
+
+  it('prints why it kept nothing of a run folder it cannot read, and does not throw', () => {
+    const runFolder = path.join(base, 'acceptance-1-1-windows-Ab12');
+    writeFileSync(runFolder, 'not a folder');
+    const lines: string[] = [];
+    reportRunLogs(runFolder, kept, line => lines.push(line));
+    deepStrictEqual(lines.map(withoutReason), [
+      `launch-logs: nothing of ${runFolder} was kept`,
+    ]);
+  });
+
+  it("keeps the files of each folder the run left, and none of another run's", () => {
+    writeRun(path.join(base, 'acceptance-1-1-windows-Ab12'));
+    writeRun(path.join(base, 'acceptance-1-1-windows-Cd34'));
+    writeRun(path.join(base, 'acceptance-2-1-windows-Ef56'));
+    const lines: string[] = [];
+    keepLeftoverLogs(base, '1-1-windows', kept, line => lines.push(line));
+    deepStrictEqual(
+      {lines, kept: readdirSync(kept).sort()},
+      {
+        lines: [
+          `launch-logs: kept 2 files of ${path.join(base, 'acceptance-1-1-windows-Ab12')} in ${kept}`,
+          `launch-logs: kept 2 files of ${path.join(base, 'acceptance-1-1-windows-Cd34')} in ${kept}`,
+        ],
+        kept: ['acceptance-1-1-windows-Ab12', 'acceptance-1-1-windows-Cd34'],
+      },
+    );
+  });
+
+  it('says so when the run left no folder, or the base is not there', () => {
+    const lines: string[] = [];
+    keepLeftoverLogs(base, '1-1-windows', kept, line => lines.push(line));
+    keepLeftoverLogs(path.join(base, 'none'), '1-1-windows', kept, line =>
+      lines.push(line),
+    );
+    deepStrictEqual(lines, [
+      `launch-logs: run 1-1-windows left no folder in ${base}`,
+      `launch-logs: run 1-1-windows left no folder in ${path.join(base, 'none')}`,
+    ]);
+  });
+
+  it("as a program, keeps the files of the job's run from the run base, and names its use without a folder", () => {
+    writeRun(path.join(base, 'acceptance-7-2-macos-Ab12'));
+    const environment = {
+      ...process.env,
+      GITHUB_RUN_ID: '7',
+      GITHUB_RUN_ATTEMPT: '2',
+      GITHUB_JOB: 'macos',
+      HARNESS_RUN_BASE: base,
+    };
+    const used = spawnSync(process.execPath, [PROGRAM, kept], {
+      encoding: 'utf8',
+      env: environment,
+    });
+    const bare = spawnSync(process.execPath, [PROGRAM], {
+      encoding: 'utf8',
+      env: environment,
+    });
+    deepStrictEqual(
+      {
+        used: [used.status, used.stdout],
+        files: filesBelow(path.join(kept, 'acceptance-7-2-macos-Ab12')),
+        bare: [bare.status, bare.stderr],
+      },
+      {
+        used: [
+          0,
+          `launch-logs: kept 2 files of ${path.join(base, 'acceptance-7-2-macos-Ab12')} in ${kept}\n`,
+        ],
+        files: KEPT_RUN,
+        bare: [2, 'usage: node tools/launch-logs.ts <folder>\n'],
+      },
+    );
+  });
+});

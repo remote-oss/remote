@@ -4831,6 +4831,37 @@ export async function quickPickDetailHover(
   return hover;
 }
 
+/** How the second line of a quick pick row fits its row: the CSS that cuts a long line, and whether the line runs past the row. */
+export interface QuickPickDetailFit {
+  textOverflow: string;
+  whiteSpace: string;
+  overflows: boolean;
+}
+
+/**
+ * How the second line of the row labelled `label` of the quick pick open in window `name` fits its row, read from the
+ * line's text box: its computed `text-overflow` and `white-space`, and whether its text is wider than the box shows.
+ * None when the row has no second line.
+ */
+export async function quickPickDetailFit(
+  name: string,
+  label: string,
+): Promise<QuickPickDetailFit | undefined> {
+  const read = await evaluate<QuickPickDetailFit | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const line = row?.querySelector('.quick-input-list-label-meta .monaco-icon-label-container');
+      if (line === null || line === undefined) {
+        return null;
+      }
+      const style = getComputedStyle(line);
+      return {textOverflow: style.textOverflow, whiteSpace: style.whiteSpace, overflows: line.scrollWidth > line.clientWidth};
+    })()`,
+  );
+  return read ?? undefined;
+}
+
 /**
  * The whole quick pick open in window `name`, in list order, however many rows its virtualized list renders at once.
  * The list reveals its rows only to the pick's arrow key (a wheel moves it not at all), so the read walks the focus

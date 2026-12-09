@@ -37,6 +37,7 @@ import {
   firstRowOf,
   wholeTableOf,
 } from '../windows/troubleshooting-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const ACCOUNT = 'harness-nofetch';
 const ALIAS = 'nofetch';
@@ -141,7 +142,7 @@ describe('a host with no downloader on its login PATH (card #2854, F-2402)', fun
             curlOutsidePath: '/opt/fetch-off/curl\n',
             question: `Could not establish connection to "${ALIAS}": ${NO_DOWNLOADER}`,
             // The order the harness records a failure dialog's buttons in, as every row of this suite has it.
-            buttons: ['Close Remote', 'Retry', 'More Actions...'],
+            buttons: coreButtons(['Close Remote', 'Retry', 'More Actions...']),
           },
         );
       } finally {

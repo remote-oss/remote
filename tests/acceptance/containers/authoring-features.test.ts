@@ -30,6 +30,8 @@ import {
   pressQuickPickTitleButton,
   quickPickChecks,
   quickPickChrome,
+  type QuickPickDetailFit,
+  quickPickDetailFit,
   quickPickDetailHover,
   quickPickFacts,
   quickPickOf,
@@ -59,6 +61,9 @@ const execFileAsync = promisify(execFile);
 const GIT_FEATURE = 'Git (from source)';
 
 const LAB_OPTIONS = 'Lab Options';
+
+/** The Feature of the run's index whose description is wider than a quick pick. */
+const LONG_FEATURE = 'Adobe Community Kit';
 
 const DOCKER_IN_DOCKER = 'Docker (Docker-in-Docker)';
 
@@ -163,7 +168,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
     });
   });
 
-  it('F-0804 AC-2 (owners-part): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, the run’s own Feature remote-oss-run with none, a Feature of a collection that is not on github.com no owner, and one of devcontainers-extra its owner with no badge, and each shows its served description as its second line and as the hover text of that line, and a Feature with none shows neither', async () => {
+  it('F-0804 AC-2 (owners): a reference Feature shows devcontainers with the badge, a community Feature its owner with none, the run’s own Feature remote-oss-run with none, a Feature of a collection that is not on github.com no owner, and one of devcontainers-extra its owner with no badge, and each shows its served description as its second line and as the hover text of that line, and a Feature with none shows neither', async () => {
     const served = JSON.parse(
       readFileSync(
         path.join(
@@ -226,6 +231,29 @@ describe('Select Features in the wizard (card containers-88)', function () {
           shown.map(([label]) => descriptionOf(label) ?? ''),
         ],
       );
+    });
+  });
+
+  it('F-0804 AC-2 (long-detail): a Feature whose description is wider than the list shows it on one second line, cut with an ellipsis where its row ends', async () => {
+    await withWindow('f88-long', {}, async window => {
+      await startedWith(window, 'bare-lab');
+      await screenWith(window, FEATURES);
+      await clearQuickPickInput(window);
+      await typeInQuickPick(window, LONG_FEATURE);
+      let shown: QuickPickDetailFit | undefined;
+      await waitFor(
+        `the second line of ${LONG_FEATURE}`,
+        async () => {
+          shown = await quickPickDetailFit(window, LONG_FEATURE);
+          return shown !== undefined;
+        },
+        10_000,
+      );
+      deepStrictEqual(shown, {
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+        overflows: true,
+      });
     });
   });
 

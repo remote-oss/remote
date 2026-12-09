@@ -164,6 +164,8 @@ class FakeHarness implements HarnessDependencies {
   readonly launched: Array<string | undefined> = [];
   /** The files of the run's folder as the first launch found them, by name. */
   readonly firstLaunchFiles = new Map<string, string>();
+  /** The files each plain launch leaves in the run's folder, by their path below it, with their text. */
+  readonly leftFiles = new Map<string, string>();
   readonly answers = new Map<string, CommandResult>();
   /** What each launch with stand-ins found in its extensions folder when it started, by label: the stand-in's manifest, the list's last entry. */
   readonly standInFound = new Map<string, [unknown, unknown]>();
@@ -420,6 +422,11 @@ class FakeHarness implements HarnessDependencies {
   ): Promise<AttemptResult> => {
     this.variables = variables;
     this.launched.push(launch.label);
+    for (const [file, text] of this.leftFiles) {
+      const left = path.join(variables.HARNESS_RUN_FOLDER, file);
+      mkdirSync(path.dirname(left), {recursive: true});
+      writeFileSync(left, text);
+    }
     if (launch.kind === 'plain' && launch.standIns !== undefined) {
       const folder = path.join(
         variables.HARNESS_RUN_FOLDER,
@@ -1895,6 +1902,7 @@ describe('acceptance', () => {
             'wsl-nodistro',
           ].map(wslOnly),
           containersOnly('containers-wsl'),
+          containersOnly('containers-distro-only'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),
           ...[
@@ -2224,6 +2232,56 @@ describe('acceptance', () => {
           harness.variables?.HARNESS_HOSTLESS,
         ],
         [true, true, undefined],
+      );
+    });
+
+    it("#5035: with REMOTE_OSS_LOGS_FOLDER set, the run keeps its windows' agent events and its editors' main logs there, and nothing else, before it removes its folder", async () => {
+      const kept = path.join(workspace.root, 'kept');
+      harness.leftFiles.set(
+        path.join('ssh-core', 'agent', 'local.events.jsonl'),
+        '{"event":"activated"}\n',
+      );
+      harness.leftFiles.set(
+        path.join('user-data-ssh-core', 'logs', '20261209T1', 'main.log'),
+        'main\n',
+      );
+      harness.leftFiles.set(
+        path.join('user-data-ssh-core', 'logs', '20261209T1', 'renderer.log'),
+        'renderer\n',
+      );
+      const before = process.env.REMOTE_OSS_LOGS_FOLDER;
+      process.env.REMOTE_OSS_LOGS_FOLDER = kept;
+      try {
+        await runAcceptance(workspace.root, harness, 'vscodium', ['ssh-core']);
+      } finally {
+        if (before === undefined) {
+          delete process.env.REMOTE_OSS_LOGS_FOLDER;
+        } else {
+          process.env.REMOTE_OSS_LOGS_FOLDER = before;
+        }
+      }
+      const runFolder = harness.variables?.HARNESS_RUN_FOLDER ?? '';
+      deepStrictEqual(
+        {
+          removed: !existsSync(runFolder),
+          kept: readdirSync(path.join(kept, path.basename(runFolder)), {
+            recursive: true,
+          })
+            .map(String)
+            .sort(),
+        },
+        {
+          removed: true,
+          kept: [
+            'ssh-core',
+            path.join('ssh-core', 'agent'),
+            path.join('ssh-core', 'agent', 'local.events.jsonl'),
+            'user-data-ssh-core',
+            path.join('user-data-ssh-core', 'logs'),
+            path.join('user-data-ssh-core', 'logs', '20261209T1'),
+            path.join('user-data-ssh-core', 'logs', '20261209T1', 'main.log'),
+          ],
+        },
       );
     });
 

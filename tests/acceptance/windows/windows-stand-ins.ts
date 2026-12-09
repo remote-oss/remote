@@ -96,6 +96,7 @@ static class Answer {
 /** Compiles `source` into the program `output` with the .NET Framework's compiler, which every Windows client has. */
 export function compileWindowsProgram(source: string, output: string): void {
   const compiler = path.join(
+    // windows-form: the Windows image's system folder when WINDIR is unset: the compiler is found there
     process.env.WINDIR ?? 'C:\\Windows',
     'Microsoft.NET',
     'Framework64',

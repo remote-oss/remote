@@ -127,21 +127,23 @@ function foldersNamed(
     .sort();
 }
 
-/**
- * The user-data folders of the run `runId` under `temporaryFolder`: every one in each folder named as the run names
- * its folder.
- */
-export function runUserDataFolders(
-  temporaryFolder: string,
-  runId: string,
-): string[] {
+/** The folders of the run `runId` under `temporaryFolder`: each named as the run names its folder. */
+export function runFoldersOf(temporaryFolder: string, runId: string): string[] {
   const prefix = `acceptance-${runId}-`;
   return foldersNamed(
     temporaryFolder,
     name =>
       name.startsWith(prefix) &&
       /^[A-Za-z0-9]+$/.test(name.slice(prefix.length)),
-  ).flatMap(runFolder =>
+  );
+}
+
+/** The user-data folders of the run `runId` under `temporaryFolder`: every one in each of the run's folders. */
+export function runUserDataFolders(
+  temporaryFolder: string,
+  runId: string,
+): string[] {
+  return runFoldersOf(temporaryFolder, runId).flatMap(runFolder =>
     foldersNamed(runFolder, name => USER_DATA_FOLDER.test(name)),
   );
 }

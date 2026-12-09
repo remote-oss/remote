@@ -145,6 +145,13 @@ describe('the connector nested in an SSH window (card #3245)', () => {
     );
   });
 
+  it('F-1302 AC-4, card #4979: the held connection of a connect on the SSH host says its engine runs there, with the program the settings name', async () => {
+    const {scene} = sshScene();
+    await scene.connector.connect(nestedInput({}));
+    const held = scene.connector.heldConnection();
+    deepStrictEqual([held?.dockerPath, held?.engineHost], ['docker', 'ssh']);
+  });
+
   it('F-1302 R-89: a connect over the SSH host’s engine tells the local shutdown helper nothing, where the same connect on this machine registers its connection, container and project', async () => {
     const {scene, local} = await connectedOverSshAndLocally();
     deepStrictEqual(
@@ -375,6 +382,23 @@ describe('the connector of an attached container nested in an SSH window (card #
         scene.connector.routedAlias(),
       ],
       [true, ['docker', 'sh'], [], true, [CONTAINER_ID], [], 'devbox'],
+    );
+  });
+
+  it('F-0601 AC-25, card #4979: the held connection of an attached container on the SSH host says its engine runs there, with the program the settings name, and an attach on this machine says local', async () => {
+    const {scene} = attachedOverSsh('running');
+    await scene.connector.connect(attachedInput({}));
+    const local = attachedOverSsh('running').scene;
+    await local.connector.connect(inputOf(ATTACHED));
+    deepStrictEqual(
+      [scene, local].map(each => {
+        const held = each.connector.heldConnection();
+        return [held?.dockerPath, held?.engineHost];
+      }),
+      [
+        ['docker', 'ssh'],
+        ['docker', 'local'],
+      ],
     );
   });
 

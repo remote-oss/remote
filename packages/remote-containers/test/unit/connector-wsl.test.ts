@@ -140,6 +140,26 @@ describe('the connector’s engine host per command (card containers-203, F-0207
     );
   });
 
+  it('F-0207 BR-3, card #4979: the held connection of a connect with executeInWSL on says its engine runs in the distro, and one with it off says this machine', async () => {
+    const distro = wslScene({
+      executeInWSL: true,
+      executeInWSLDistro: 'debian',
+    });
+    await distro.scene.connector.connect(inputOf(PAYLOAD));
+    const local = wslScene({executeInWSL: false, executeInWSLDistro: ''});
+    await local.scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [distro, local].map(each => {
+        const held = each.scene.connector.heldConnection();
+        return [held?.dockerPath, held?.engineHost];
+      }),
+      [
+        ['docker', 'distro'],
+        ['docker', 'local'],
+      ],
+    );
+  });
+
   it('F-0207 BR-15, F-0411 AC-25: the CLI in the distro is given the folder and the configuration file as the distro reads them, the label pair names the Windows folder and the file in the distro, and only the pinned variables cross', async () => {
     const {scene, cliEnvironments} = wslScene({
       executeInWSL: true,

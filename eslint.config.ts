@@ -12,6 +12,7 @@ import {commentsPlugin} from './tools/eslint-plugins/comments.ts';
 import {layoutPlugin} from './tools/eslint-plugins/layout.ts';
 import {namesPlugin} from './tools/eslint-plugins/names.ts';
 import {testsPlugin} from './tools/eslint-plugins/tests.ts';
+import {windowsFormsPlugin} from './tools/eslint-plugins/windows-forms.ts';
 
 const PLATFORM_MESSAGE =
   'Read the platform and the home folder in a composition root and pass them in (ADR-0013).';
@@ -315,6 +316,18 @@ export default defineConfig(
         {args: 'after-used', ignoreRestSiblings: false},
       ],
       'no-unreachable': 'error',
+    },
+  },
+  {
+    // The rows that run on a Windows or a macOS host, where the forms these rules name differ from a Linux host's.
+    files: ['tests/acceptance/**/*.ts'],
+    plugins: {'windows-forms': windowsFormsPlugin},
+    rules: {
+      'windows-forms/client-path': 'error',
+      'windows-forms/command-script': 'error',
+      'windows-forms/button-order': 'error',
+      'windows-forms/host-path': 'error',
+      'windows-forms/exception-reason': 'error',
     },
   },
   {

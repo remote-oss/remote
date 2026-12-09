@@ -86,6 +86,7 @@
         "ssh-windows-client/*.test.ts",
         "mac-host/*.test.ts",
         "containers-wsl/*.test.ts",
+        "containers-wsl-distro-only/*.test.ts",
         "containers-desktop/*.test.ts",
         "explorer-trust/*.test.ts",
         "explorer-trust-pickers/*.test.ts",
