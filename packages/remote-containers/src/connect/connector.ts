@@ -570,7 +570,7 @@ export interface SshConnectDependencies {
   /** The host of one resolve's exec server, for the outer authority `outer`; the exec server is never kept. */
   hostOf(
     server: ExecServer,
-    outer: DecodedTarget,
+    outer: DecodedTarget | undefined,
   ): Promise<SshHost | SshHostFailed>;
   /** The engine variables the user's settings set, without the editor's environment: the host's own are its own. */
   engineSettings(): EngineEnvironment;
@@ -1666,15 +1666,19 @@ export function containerConnectorOf(
   }
 
   /**
-   * The SSH host of a connect whose authority has the outer hop `outer`, made from the exec server this resolve was
-   * handed, or the failure to give: no exec server, or a host that could not be made.
+   * The SSH host of a connect that was handed the exec server of an outer hop, whose name `outer` gives when the
+   * window's folder has it, made from that exec server, or the failure to give: no exec server, or a host that could
+   * not be made.
    */
   async function sshRouteOf(
     input: ConnectInput,
-    outer: DecodedTarget,
+    outer: DecodedTarget | undefined,
   ): Promise<{route: SshHost} | {failed: Failed}> {
     const {sshHosts} = dependencies;
-    if (sshHosts === undefined || !('kind' in outer.target)) {
+    if (
+      sshHosts === undefined ||
+      (outer !== undefined && !('kind' in outer.target))
+    ) {
       return {failed: remoteEngine()};
     }
     if (input.execServer === undefined) {
@@ -3890,7 +3894,11 @@ export function containerConnectorOf(
           await leaveShutdown();
         }
         let route: SshHost | undefined;
-        if (target.outer !== undefined) {
+        if (
+          target.outer === undefined
+            ? input.execServer !== undefined
+            : target.outer.family !== 'wsl'
+        ) {
           const outcome = await sshRouteOf(input, target.outer);
           if ('failed' in outcome) {
             // A refused route has taken the rebuild's intent, as a failed check does: a Retry reconnects without it.
@@ -3995,6 +4003,9 @@ export function containerConnectorOf(
           await failShutdown();
         }
         return result;
+      } catch (caught) {
+        logger.error(`${phase} failed: ${reasonOf(caught)}`);
+        throw caught;
       } finally {
         logger.info(`${phase}: ${String(dependencies.clock() - began)} ms`);
         if (running === controller) {

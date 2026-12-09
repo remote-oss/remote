@@ -56,6 +56,7 @@ import {
   createDistroInventory,
   createPathMapper,
   createWslRunner,
+  installWslElevated,
   localFiles,
   localSession,
   localSpawner,
@@ -410,7 +411,13 @@ import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
 import {installDocker, questionIn} from './engine/install-docker.ts';
+import type {Argv, TerminalOutcome} from './wsl-install/platform-install.ts';
 import {installDockerInWSL} from './wsl-install/command.ts';
+import {
+  type RebootGuardPorts,
+  rebootOwed,
+  rememberRebootAsked,
+} from './wsl-install/reboot-guard.ts';
 import {downloadInstaller} from './engine/installer-download.ts';
 import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
 import {trySample} from './volumes/try-sample.ts';
@@ -1008,6 +1015,43 @@ function engineSources(): EngineSources {
     tlsVerify: configuration.get('docker.tlsVerify'),
     processEnvironment: process.env,
   };
+}
+
+/** The key of the global state that keeps the boot a reboot was asked for in. */
+const REBOOT_ASKED_KEY = 'remote-containers.installDockerInWSL.rebootAsked';
+
+/** The title of the notification of Install Docker in WSL: the command's own name, which the step follows. */
+const INSTALL_NOTIFICATION_TITLE = 'Installing Docker in WSL';
+
+/** Runs `argv` in a terminal of the editor, and resolves when that terminal closes; a cancellation closes it. */
+function runInTerminal(
+  argv: Argv,
+  cancellation: AbortSignal,
+): Promise<TerminalOutcome> {
+  const [shellPath, ...shellArgs] = argv;
+  const terminal = vscode.window.createTerminal({
+    name: translate(INSTALL_NOTIFICATION_TITLE),
+    shellPath,
+    shellArgs,
+  });
+  terminal.show();
+  return new Promise(resolve => {
+    const closed = vscode.window.onDidCloseTerminal(each => {
+      if (each === terminal) {
+        closed.dispose();
+        resolve({kind: 'exited', status: terminal.exitStatus?.code});
+      }
+    });
+    cancellation.addEventListener(
+      'abort',
+      () => {
+        closed.dispose();
+        terminal.dispose();
+        resolve({kind: 'cancelled'});
+      },
+      {once: true},
+    );
+  });
 }
 
 /** What Install Docker in WSL reads: `wsl.exe` through this Windows' own runner, and the build of this Windows. */
@@ -1732,14 +1776,44 @@ export async function activate(
       }
       /** Install Docker in WSL: the checks of what this Windows has, and the install they call for. */
       async function installDockerInWSLCommand(): Promise<void> {
+        const reboot: RebootGuardPorts = {
+          now: Date.now,
+          uptimeSeconds: os.uptime,
+          read: () => context.globalState.get<number>(REBOOT_ASKED_KEY),
+          write: bootTime => {
+            void context.globalState.update(REBOOT_ASKED_KEY, bootTime);
+          },
+        };
+        const session = localSession(process.env);
         await vscode.window.withProgress(
-          {location: vscode.ProgressLocation.Notification, cancellable: false},
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: translate(INSTALL_NOTIFICATION_TITLE),
+            cancellable: false,
+          },
           async progress => {
             await installDockerInWSL(
               {
                 ...wslReadsOf(),
                 logger: served.logger,
-                rebootRequested: () => false,
+                rebootRequested: () => rebootOwed(reboot),
+                rememberRebootAsked: () => {
+                  rememberRebootAsked(reboot);
+                },
+                installElevated: cancellation =>
+                  installWslElevated(
+                    {spawner: localSpawner, session},
+                    cancellation,
+                  ),
+                terminal: (argv, cancellation) =>
+                  runInTerminal(argv, cancellation),
+                rebootDialog: async message => {
+                  await vscode.window.showInformationMessage(
+                    message,
+                    {modal: true},
+                    'OK',
+                  );
+                },
                 progress: text => {
                   progress.report({message: text});
                 },
@@ -1913,10 +1987,18 @@ export async function activate(
           },
         };
       }
+      /** The window's own remote authority when it is an SSH or tunnel window, which an explore window's authority is nested in. */
+      function routedAuthority(): string | undefined {
+        const remoteName = vscode.env.remoteName;
+        return remoteName === 'ssh-remote' || remoteName === 'tunnel'
+          ? vscode.env.remoteAuthority
+          : undefined;
+      }
       /** Explore in Dev Container on a row of the Dev Volumes view: the row's volume, with no picker. */
       const exploreRow = exploreRowOf({
         engine: () => volumeEngine?.(),
         pinned: windowPinnedEngine,
+        outer: routedAuthority,
         reload: async address => {
           await vscode.commands.executeCommand(
             'vscode.openFolder',
