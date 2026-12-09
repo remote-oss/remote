@@ -117,7 +117,7 @@ describe('Reopen in Container on an SSH host that has no Docker program to run (
     }
   });
 
-  it('F-0201 AC-13 (c4953-default-docker): the default docker that the host lacks shows S145 alone, with no Command not found sentence, and OK alone on every attempt, and OK leaves the window on the host', async () => {
+  it('F-0201 AC-13 (c4953-default-docker): the default docker that the host lacks shows S145 alone (the one text the editor draws as the detail), with no Command not found sentence, and OK alone on every attempt, and OK leaves the window on the host', async () => {
     const found = (
       await onContainerAs(
         engineHost().engine.container,
@@ -138,8 +138,8 @@ describe('Reopen in Container on an SSH host that has no Docker program to run (
     try {
       deepStrictEqual(await reopenTwice('c4953-default-docker'), {
         shown: Array.from({length: 2}, () => ({
-          message: MESSAGE,
-          details: '',
+          message: '',
+          details: MESSAGE,
           buttons: ['OK'],
           primary: 'OK',
           kind: 'error',
