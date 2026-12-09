@@ -350,5 +350,8 @@
   "Docker is already installed in WSL.": "Docker is already installed in WSL.",
   "Path: {0}": "Path: {0}",
   "Unsupported WSL distribution.": "Unsupported WSL distribution.",
-  "WSL 2 distro required.": "WSL 2 distro required."
+  "WSL 2 distro required.": "WSL 2 distro required.",
+  "Installing Docker in WSL": "Installing Docker in WSL",
+  "Installing WSL.": "Installing WSL.",
+  "Please reboot your machine to finalize the WSL setup.": "Please reboot your machine to finalize the WSL setup."
 }
