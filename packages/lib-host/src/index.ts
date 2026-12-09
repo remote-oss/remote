@@ -37,7 +37,7 @@ export {
 } from './host-channel.ts';
 export {
   localChannel,
-  PIPE_CLOSE_GRACE_MILLISECONDS,
+  STDIO_DRAIN_MILLISECONDS,
   type LocalChannelOptions,
 } from './local-channel.ts';
 export {hasTrimmedSegment, spawnDirectoryOf} from './spawn-directory.ts';

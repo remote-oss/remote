@@ -148,8 +148,8 @@ export function localChannel(options: LocalChannelOptions): HostChannel {
   };
 }
 
-/** How long a run waits for its pipes to close after its main process exits, when a background child holds them open. */
-export const PIPE_CLOSE_GRACE_MILLISECONDS = 500;
+/** How long a process's standard streams may stay open after its exit before another process is taken to hold them. */
+export const STDIO_DRAIN_MILLISECONDS = 500;
 
 /** What a run of a script is done with. */
 interface Shell {
@@ -225,7 +225,8 @@ function runShell(
       }
       closeTimer = setTimeout(() => {
         finish(code, exitSignal);
-      }, PIPE_CLOSE_GRACE_MILLISECONDS);
+        child.stdout.destroy();
+      }, STDIO_DRAIN_MILLISECONDS);
     });
     child.once('close', finish);
   });

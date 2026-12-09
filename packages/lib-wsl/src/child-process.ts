@@ -4,7 +4,7 @@
  */
 
 import type {ChildProcessWithoutNullStreams} from 'node:child_process';
-import {PIPE_CLOSE_GRACE_MILLISECONDS} from 'lib-host';
+import {STDIO_DRAIN_MILLISECONDS} from 'lib-host';
 import type {WslProcess} from './process-port.ts';
 
 /** The process port of `child`, which has started. */
@@ -35,7 +35,10 @@ export function wslProcessOf(
       child.once('exit', (status: number | null) => {
         timer = setTimeout(() => {
           tell(status);
-        }, PIPE_CLOSE_GRACE_MILLISECONDS);
+          child.stdin.destroy();
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, STDIO_DRAIN_MILLISECONDS);
       });
       child.once('close', tell);
     },
