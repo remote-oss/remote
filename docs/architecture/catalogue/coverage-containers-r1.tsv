@@ -887,7 +887,7 @@ F-0501.AC-8	acceptance
 F-0501.AC-9	core	core: an authority nothing resolves opens a local empty window
 F-0501.AC-10	core	core: a single-colon vscode-remote argument read as a local path
 F-0501.AC-11	todo	
-F-0501.AC-12	todo	
+F-0501.AC-12	acceptance	
 F-0501.AC-13	todo	
 F-0501.AC-14	todo	
 F-0501.AC-15	acceptance	
