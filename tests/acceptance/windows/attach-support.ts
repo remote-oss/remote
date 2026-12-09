@@ -33,6 +33,7 @@ import {
 } from './harness.ts';
 import {
   answerDialog,
+  answerFolderDialog,
   chooseQuickPickRow,
   dialogOf,
   editorTabNames,
@@ -135,6 +136,17 @@ async function chosenRow(label: string): Promise<void> {
   );
 }
 
+/** Waits until the open picker of the window `local` lists a row named `label` (the picker lists every running container). */
+async function listedInPicker(label: string): Promise<void> {
+  await waitForQuickPick('local', 60_000);
+  await waitFor(
+    `the picker to list ${label}`,
+    async () =>
+      (await quickPickRows('local')).some(entry => entry.label === label),
+    60_000,
+  );
+}
+
 /**
  * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, and waits
  * until a row named `label` is listed (the picker lists every running container, so it is not the one row).
@@ -145,19 +157,49 @@ export async function openedPickerListing(label: string): Promise<void> {
     () => answerDialog('local', 'Got It'),
     () => undefined,
   );
-  await waitForQuickPick('local', 60_000);
-  await waitFor(
-    `the picker to list ${label}`,
-    async () =>
-      (await quickPickRows('local')).some(entry => entry.label === label),
-    60_000,
-  );
+  await listedInPicker(label);
 }
 
 /** Opens the picker as above and picks the row `label`. */
 export async function pickedContainerAmong(label: string): Promise<void> {
   await openedPickerListing(label);
   await chosenRow(label);
+}
+
+/**
+ * Picks the row `label` of the picker as `pickedContainerAmong` does, and gives the text of the dialog that came before the
+ * picker, which it answers with Got It: the warning of the first attach of a profile, or none when no dialog came. A pick
+ * that finds the picker open at once waits for no dialog.
+ */
+export async function pickedContainerReporting(
+  label: string,
+): Promise<string | undefined> {
+  await startInWindow('local', ATTACH_COMMAND);
+  await waitFor(
+    'the warning or the picker',
+    async () =>
+      (await dialogOf('local')) !== undefined ||
+      (await quickPickOf('local')) !== undefined,
+    60_000,
+  );
+  const warning = (await dialogOf('local'))?.message;
+  if (warning !== undefined) {
+    await answerDialog('local', 'Got It');
+  }
+  await listedInPicker(label);
+  await chosenRow(label);
+  return warning;
+}
+
+/** Opens the folder `folder` in the attached window `window` with the folder dialog. */
+export async function openedFolderIn(
+  window: string,
+  folder: string,
+): Promise<void> {
+  void inWindow(window, 'workbench.action.files.openFolder').catch(
+    () => undefined,
+  );
+  await answerFolderDialog(window, folder);
 }
 
 /** The attach configuration file of the container `name`, in the extension's global storage of the run. */

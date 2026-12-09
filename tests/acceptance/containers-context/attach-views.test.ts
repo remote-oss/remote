@@ -1,13 +1,25 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   attachedAfter,
   attachedWindow,
+  attachedWindowOpening,
+  attachFileNameOf,
   attachFileOf,
+  attachStorage,
   docker,
   listingOnly,
+  openedFolderIn,
+  pickedContainerReporting,
   removeGroup,
+  reopenedWindow,
   started,
 } from '../windows/attach-support.ts';
 import {
@@ -22,14 +34,17 @@ import {
   closeWindow,
   hexOf,
   inWindow,
+  openWindowNames,
   reloadWindow,
   variable,
   waitFor,
+  windowState,
 } from '../windows/harness.ts';
 import {
   dialogOf,
   collapsedRow,
   expandedRow,
+  pageText,
   pressEscape,
   rememberPage,
   rowInlineActions,
@@ -59,6 +74,42 @@ function imageLabel(): string {
 function openingFolder(name: string, folder: string): void {
   mkdirSync(path.dirname(attachFileOf(name)), {recursive: true});
   writeFileSync(attachFileOf(name), JSON.stringify({workspaceFolder: folder}));
+}
+
+/**
+ * Makes the container `name` of group `group` list alone, opens `/tmp` and then `/var` in a window attached to it with the
+ * folder dialog, and closes the window: the history of the name holds both, `/var` last, and none is active. No attach
+ * file of the profile is there before, so the window's own writes make the image file, as a user's opening does.
+ */
+async function foldersOpenedInTurn(
+  name: string,
+  group: string,
+  listed: (name: string, group: string) => Promise<void>,
+): Promise<void> {
+  rmSync(attachStorage('imageConfigs'), {recursive: true, force: true});
+  rmSync(attachStorage('nameConfigs'), {recursive: true, force: true});
+  await listed(name, group);
+  const image = await docker('inspect', '--format', '{{.Config.Image}}', name);
+  const imageFile = path.join(
+    attachStorage('imageConfigs'),
+    attachFileNameOf(image),
+  );
+  const open = openWindowNames();
+  let window = await attachedWindowOpening(name, open);
+  for (const folder of ['/tmp', '/var']) {
+    await openedFolderIn(window, folder);
+    await waitFor(
+      `the image file to hold ${folder}`,
+      () =>
+        Promise.resolve(
+          existsSync(imageFile) &&
+            readFileSync(imageFile, 'utf8').includes(`"${folder}"`),
+        ),
+      120_000,
+    );
+    window = await reopenedWindow(window, open);
+  }
+  await closeWindow(window);
 }
 
 describe('The views of attached containers (card containers-165, #2032)', function () {
@@ -571,6 +622,96 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       );
     } finally {
       await removeGroup('closed');
+    }
+  });
+
+  it('F-0901 AC-20 (c165-closed-last-active): a window that attaches to the container again after the window of two opened folders was closed opens directly into the last folder, and its view lists both in the order they had with the last one active', async () => {
+    const name = 'c5108-last';
+    try {
+      await foldersOpenedInTurn(name, 'last', listed);
+      const reattached = await attachedWindowOpening(name, openWindowNames());
+      windows.push(reattached);
+      const rows = await rowsOfOpenedView(reattached, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      deepStrictEqual(
+        [
+          (await windowState(reattached)).folders.map(
+            folder => new URL(folder).pathname,
+          ),
+          rows
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => [each.label, each.icon]),
+        ],
+        [
+          ['/var'],
+          [
+            ['var', 'folder-active.svg'],
+            ['tmp', 'folder.svg'],
+          ],
+        ],
+      );
+    } finally {
+      await removeGroup('last');
+    }
+  });
+
+  it('F-0902 AC-21 (c165-stored-other-image): a container that takes the name of one attached before with another image and has no file of the name lists the earlier folders as child rows, and attaching to it shows no dialog and lands on no folder', async () => {
+    const name = 'c5108-image';
+    const other = 'c5108-other-image:latest';
+    await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), other);
+    try {
+      await foldersOpenedInTurn(name, 'image', listed);
+      await removeGroup('image');
+      await started(name, 'image', other);
+      await setUserSetting(
+        'dev.containers.dockerPath',
+        listingOnly(name, 'image'),
+      );
+      await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === other && each.expanded !== undefined),
+      );
+      await expandedRow('local', VIEW, other);
+      const listing = await rowsOfOpenedView('local', shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const warnings: Array<string | undefined> = [];
+      const attached = await attachedAfter(async () => {
+        warnings.push(await pickedContainerReporting(`/${name}`));
+      }, openWindowNames());
+      windows.push(attached);
+      const text = await pageText(attached);
+      const own = await rowsOfOpenedView(attached, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      deepStrictEqual(
+        [
+          listing
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => each.label),
+          warnings,
+          await dialogOf('local'),
+          (await windowState(attached)).folders,
+          text.includes('Connected to remote.'),
+          own
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => [each.label, each.icon]),
+        ],
+        [
+          ['var', 'tmp'],
+          [undefined],
+          undefined,
+          [],
+          true,
+          [
+            ['var', 'folder.svg'],
+            ['tmp', 'folder.svg'],
+          ],
+        ],
+      );
+    } finally {
+      await removeGroup('image');
+      await docker('rmi', other).catch(() => undefined);
     }
   });
 
