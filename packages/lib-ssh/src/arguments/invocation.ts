@@ -117,6 +117,7 @@ export function buildInvocation(request: InvocationRequest): Invocation {
     argumentList.push('-T');
   }
   argumentList.push(...attemptOptions(request));
+  argumentList.push('-o', 'ForwardAgent=yes');
   if (
     request.effective.remoteCommand !== undefined &&
     !request.settings.remoteCommandInEffect
