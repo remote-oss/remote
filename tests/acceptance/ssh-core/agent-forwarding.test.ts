@@ -6,7 +6,6 @@ import {promisify} from 'node:util';
 import {
   agentAdd,
   closeWindow,
-  connectionLog,
   connectedWithin,
   fingerprintOf,
   inWindow,
@@ -530,10 +529,6 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
           await connectedOn(alias, alias);
           try {
             const listed = await listedKeys(alias);
-            process.stderr.write(`MEASURE ${alias} ${listed}\n`);
-            process.stderr.write(
-              `CONNLOG ${alias}\n${connectionLog().join('\n')}\n`,
-            );
             seen.push([
               alias,
               listed.includes(other),
