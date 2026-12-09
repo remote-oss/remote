@@ -26,11 +26,14 @@ make every bare name a planting point. The rule costs one function call per spaw
 1. **Windows system programs** (`wsl.exe`, `wslconfig.exe`, `taskkill.exe`, `powershell.exe` and any other program
    shipped in the system folder) start by `<SystemRoot>\System32\…`. Windows PowerShell's path is
    `<SystemRoot>\System32\WindowsPowerShell\v1.0\powershell.exe`. `SystemRoot` comes from the process environment, and is
-   `C:\Windows` when it isn't set. One lib-host function, `systemProgramPath(name, environment)`, builds the path, and
+   `C:\Windows` when it isn't set. On Windows both functions read `SystemRoot` and `PATH` from the environment by name
+   case-insensitively, since a copied environment may hold `Path` or `SYSTEMROOT`. One lib-host function, `systemProgramPath(name, environment)`, builds the path, and
    lib-wsl's own `systemProgramPath` folds into it.
 2. **Other programs looked up on `PATH`** (`ssh`, `docker`, `git` and the like) go through one lib-host function,
    `programOnPath(name, environment)`:
-   - it walks `PATH` only, skipping empty and relative entries, and never the current folder;
+   - it walks `PATH` only, skipping empty and relative entries, and never the current folder. Before the absolute
+     test it strips one pair of surrounding double quotes from an entry, as libuv does, so a quoted entry is still
+     searched;
    - it tries the name as given when it has an extension, otherwise `.com` and then `.exe` (libuv's order). It never
      uses `PATHEXT`: a `.cmd` or `.bat` can't start without a shell, and we never start one through a shell;
    - the caller spawns the absolute result, and a name that isn't found gives the caller's existing "not found"
@@ -38,9 +41,10 @@ make every bare name a planting point. The rule costs one function call per spaw
 3. **A configured program** (a setting's value) that holds a path separator is used as given, since the user chose
    that file. A configured bare name goes through `programOnPath`.
 4. **A tool we start that starts a program for us** gets that program's absolute path wherever the tool takes one.
-   The dev container CLI gets `--docker-path` (ADR-0009).
+   The dev container CLI gets `--docker-path` and `--docker-compose-path` (ADR-0009).
 5. **A command line we send into a terminal** names the absolute program, quoted for that terminal's shell by the
-   quoting the package already uses.
+   quoting the package already uses. In a PowerShell terminal it's run with the call operator,
+   `& '<absolute path>' <arguments>`, since a quoted path alone is a string, and with arguments it's a parse error.
 6. **Linux and macOS are unchanged.** `execvp` doesn't search the current folder unless `PATH` names it.
 
 ## Options considered
@@ -65,4 +69,5 @@ make every bare name a planting point. The rule costs one function call per spaw
 A guard row, the source scan #5275 specifies, holds that every shipped spawn's program on Windows comes from
 `systemProgramPath`, `programOnPath` or a configured path holding a separator. A unit row per function covers an empty
 and a relative `PATH` entry, a planted file in the current folder that is never chosen, an unset `SystemRoot`, and
-`.com` before `.exe`.
+`.com` before `.exe`, a quoted `PATH` entry, `Path` and `SYSTEMROOT` spelled otherwise, and a PowerShell terminal's
+line starting with `& `.
