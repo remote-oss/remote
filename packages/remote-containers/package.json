@@ -230,6 +230,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.revealLogTerminal",
+        "title": "%commands.revealLogTerminal.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.explorerVolumesRefresh",
         "title": "%commands.explorerVolumesRefresh.title%",
         "category": "Dev Containers",

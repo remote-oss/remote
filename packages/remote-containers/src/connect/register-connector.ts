@@ -33,7 +33,7 @@ import {attachedTargetOf} from '../attach/payload.ts';
 import {k8sLabelOf} from '../attach/k8s-label.ts';
 import {k8sPickKeyOf} from '../attach/k8s-pick-record.ts';
 import {k8sTargetOf, podShaped} from '../attach/k8s-payload.ts';
-import {runtimeCommands} from '../identifiers.generated.ts';
+import {commands} from '../identifiers.generated.ts';
 import type {Forwarder} from '../ports/forwarder.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {attachRecoveryPresenterOf} from '../surfaces/attach-recovery.ts';
@@ -67,7 +67,7 @@ const PROGRESS_DELAY_MILLISECONDS = 500;
  * serve the window.
  */
 export const RESOLVER_EDITOR_OPTIONS: ResolverEditorOptions = {
-  detailsCommand: runtimeCommands.revealLogTerminal,
+  detailsCommand: commands.revealLogTerminal.id,
 };
 
 /**
@@ -121,11 +121,10 @@ function configFileOf(folder: DevContainerFolder): string {
   return folder.configFile.fsPath ?? folder.configFile.path;
 }
 
-/** What the activation hands over: whether the proposed resolvers API is there, and the log to reveal. */
+/** What the activation hands over: whether the proposed resolvers API is there, and the log. */
 export interface ConnectorServed {
   /** Whether the editor grants the resolvers proposal. */
   resolversGranted: boolean;
-  revealLog(): void;
   /** The extension's log, for a canonical mapping that failed. */
   logger: Logger;
 }
@@ -205,13 +204,6 @@ export async function registerContainerResolver(
       workspaceSuffixOf(identity, translate),
     );
   }
-  // First, before anything that can fail: the command only shows the log, so it works without the proposals.
-  const logCommand = host.commands.registerCommand(
-    runtimeCommands.revealLogTerminal,
-    () => {
-      served.revealLog();
-    },
-  );
   const dialogPresenter = recoveryPresenterOf(
     {...host.presenter, disconnected: registerDisconnectedLabel},
     () => currentTarget(),
@@ -371,7 +363,6 @@ export async function registerContainerResolver(
       disposed = true;
       label?.dispose();
       exploredLabel = false;
-      logCommand.dispose();
       if (registration.kind === 'registered') {
         registration.resolver.dispose();
       }

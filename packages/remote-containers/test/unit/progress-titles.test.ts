@@ -3,7 +3,7 @@ import type {PhaseName} from 'lib-authority';
 import {phaseTitleOf, startTitleOf} from '../../src/connect/progress-titles.ts';
 
 const START =
-  '[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal)';
+  '[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 
 const OTHER_PHASES: readonly PhaseName[] = [
   'initializing',
