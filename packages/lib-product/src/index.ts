@@ -21,6 +21,7 @@ export {
 export {
   ACTIVE_LICENCE_RULES,
   allowedRedirectHosts,
+  clientArchiveFileName,
   type LicenceRuleName,
   REFERENCE_LAYOUT_APPLICATION_NAMES,
   keepsReferenceLayout,
@@ -50,5 +51,4 @@ export {
   resolveServerArchive,
   type SkippedSource,
   type TemplateProblem,
-  updateServicePlatform,
 } from './resolve.ts';

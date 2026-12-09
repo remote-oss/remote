@@ -12,7 +12,7 @@ import {
 } from './expand.ts';
 import type {OverridePolicy, SettingsLayer} from './policies.ts';
 import type {ResolutionStep} from './resolution-step.ts';
-import {BUILT_IN_SOURCES} from './product-table.ts';
+import {BUILT_IN_SOURCES, updateServicePlatform} from './product-table.ts';
 import type {ProductProfile} from './profile.ts';
 import {
   type RedirectRule,
@@ -70,16 +70,6 @@ export type ArchiveResolution =
       readonly settingKey: string;
       readonly problem: TemplateProblem;
     };
-
-/** The update service's platform token for the host's operating system and architecture: `linux-alpine` for Alpine on x64, else the two joined by a dash. */
-export function updateServicePlatform(
-  operatingSystem: string,
-  architecture: string,
-): string {
-  return operatingSystem === 'alpine' && architecture === 'x64'
-    ? 'linux-alpine'
-    : `${operatingSystem}-${architecture}`;
-}
 
 /** A place the archive may come from: the text of its template, and the placeholder names the text may use. */
 interface Source {

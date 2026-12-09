@@ -9,6 +9,7 @@ import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import {
   type ArchiveResolution,
+  clientArchiveFileName,
   type LicenceFacts,
   OVERRIDE_POLICIES,
   type OverridePolicy,
@@ -16,7 +17,6 @@ import {
   type ProductProfile,
   resolveServerArchive,
   serverDataFolderNameOrDefault,
-  updateServicePlatform,
   userRedirectHosts,
 } from 'lib-product';
 import {settings} from '../identifiers.generated.ts';
@@ -289,16 +289,16 @@ export function containersOverridePolicy(
   return policy;
 }
 
-/**
- * The name an archive is kept under on the client: `vscode-server-{platform}[-{quality}].tar.gz` for every product, with
- * the update service's platform token and no quality for stable; the folder keeps products apart (ADR-0006 rule 4).
- */
+/** The name an archive is kept under on the client: one name for every product, with the update service's platform token (ADR-0006 rule 4). */
 function archiveNameOf(
   profile: ProductProfile,
   platform: ReturnType<typeof templatePlatformOf>,
 ): string {
-  const suffix = profile.quality === 'stable' ? '' : `-${profile.quality}`;
-  return `vscode-server-${updateServicePlatform(platform.operatingSystem, platform.architecture)}${suffix}.tar.gz`;
+  return clientArchiveFileName(
+    platform.operatingSystem,
+    platform.architecture,
+    profile.quality,
+  );
 }
 
 /** The parameters of every script of one connect; the tree is the same in all of them but the discovery probe. */
