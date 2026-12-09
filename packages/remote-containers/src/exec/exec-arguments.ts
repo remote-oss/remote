@@ -98,12 +98,16 @@ export function dialArguments(
   ];
 }
 
-/** Runs the relay host with the installed server's `node`, listening for each of `kinds` in a folder of its own. */
+/**
+ * Runs the relay host with the installed server's `node`, listening for each of `kinds` in a folder of its own. The
+ * program is `script` itself, so that no file is written first; a first argument of its own stands where the script's
+ * path would, so that the kinds are the arguments from the third on.
+ */
 export function relayHostArguments(
   containerId: string,
   user: string,
   nodePath: string,
-  scriptPath: string,
+  script: string,
   kinds: readonly string[],
 ): string[] {
   return [
@@ -113,7 +117,9 @@ export function relayHostArguments(
     user,
     containerId,
     nodePath,
-    scriptPath,
+    '-e',
+    script,
+    'relay-host',
     ...kinds,
   ];
 }

@@ -74,6 +74,7 @@
         "ssh-downloaders/*.test.ts",
         "ssh-containers/*.test.ts",
         "ssh-containers-engine/*.test.ts",
+        "ssh-containers-exec/*.test.ts",
         "terminal-pick/*.test.ts",
         "preconnect/*.test.ts",
         "explorer/*.test.ts",

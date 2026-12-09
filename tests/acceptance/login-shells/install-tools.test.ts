@@ -11,6 +11,7 @@ import {readFileSync} from 'node:fs';
 import {
   appendScript,
   closeWindow,
+  connected,
   onHost,
   onHostAs,
   openWindow,
@@ -32,6 +33,9 @@ const WGETRC =
 const DOWNLOAD_FAILED =
   'Could not establish connection to "harness": Downloading VS Code Server failed. Please try again later.';
 
+/** The buttons of that dialog, in the order the product passes them. */
+const DOWNLOAD_FAILED_BUTTONS = ['Close Remote', 'Retry', 'More Actions...'];
+
 /** The requests of the download host so far, one text each: its time, the path and the user agent. */
 function requests(): string[] {
   return readFileSync(variable('HARNESS_DOWNLOADS_LOG'), 'utf8')
@@ -52,7 +56,7 @@ async function connectedFrom(
   name: string,
   source: string,
   settings: Readonly<Record<string, unknown>> = {},
-): Promise<{outcome: string; agents: string[]}> {
+): Promise<{outcome: string; buttons: string[]; agents: string[]}> {
   const saved = readUserSettings();
   try {
     await freshHost();
@@ -66,16 +70,19 @@ async function connectedFrom(
     const mark = requests().length;
     appendScript(dismissals(name));
     await openWindow('harness', name);
+    // The connect's progress ends when the connect fails, before the failure dialog is built, so the end of the progress
+    // says nothing: the window is connected when it is on the remote and a file it writes reaches the host.
     await waitFor(
       `${name} to connect or to show its dialog`,
-      () =>
+      async () =>
         recordLines('failureDialog', name).length > 0 ||
-        recordLines('progressEnd', name).length > 0,
+        (await connected(name)),
       180_000,
     );
     const dialog = recordLines('failureDialog', name)[0]?.question;
     return {
       outcome: dialog ?? 'connected',
+      buttons: recordLines('failureDialog', name)[0]?.buttons ?? [],
       agents: agentsAfter(mark, `/${source}/`),
     };
   } finally {
@@ -159,8 +166,13 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
     await withTools({curl: true, wget: true}, async () => {
       const seen = await connectedFrom('c3868-wget-fails', 'busy');
       deepStrictEqual(
-        [seen.outcome, seen.agents.length > 0, seen.agents.every(isWget)],
-        [DOWNLOAD_FAILED, true, true],
+        [
+          seen.outcome,
+          seen.buttons,
+          seen.agents.length > 0,
+          seen.agents.every(isWget),
+        ],
+        [DOWNLOAD_FAILED, DOWNLOAD_FAILED_BUTTONS, true, true],
         `the user agents: ${JSON.stringify(seen.agents)}`,
       );
     });
@@ -171,7 +183,10 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
     const seen = await connectedFrom('c3868-wgetrc-used', 'ok', {
       'remote.SSH.useCurlAndWgetConfigurationFiles': true,
     });
-    deepStrictEqual([seen.outcome, seen.agents], [DOWNLOAD_FAILED, []]);
+    deepStrictEqual(
+      [seen.outcome, seen.buttons, seen.agents],
+      [DOWNLOAD_FAILED, DOWNLOAD_FAILED_BUTTONS, []],
+    );
   });
 });
 

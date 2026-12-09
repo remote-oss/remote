@@ -4,6 +4,8 @@ import {
   DIALOG_READING_EXPRESSION,
   missingDockerReading,
   readingOf,
+  cloneFailureButtons,
+  recoveryButtons,
   recoveryDialog,
   type PageDialog,
 } from '../tests/acceptance/windows/dialog-reading.ts';
@@ -166,6 +168,41 @@ describe('the dialog the window shows, read at one instant (card #3600)', () => 
       'Edit devcontainer.json Locally',
       'More Actions...',
     ]);
+  });
+
+  it('#4941: the generic dialog’s buttons are those of the recovery dialog, Retry first on Windows and last elsewhere', () => {
+    deepStrictEqual(
+      [
+        recoveryButtons('linux'),
+        recoveryButtons('win32'),
+        recoveryButtons('linux'),
+      ],
+      [
+        recoveryDialog('Because.', 'linux').buttons,
+        recoveryDialog('Because.', 'win32').buttons,
+        ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+      ],
+    );
+  });
+
+  it('#4949: the failure dialog of a clone has its four buttons with Retry last elsewhere and first on Windows, whose cancel button is third', () => {
+    deepStrictEqual(
+      [cloneFailureButtons('linux'), cloneFailureButtons('win32')],
+      [
+        [
+          'Close Remote',
+          'Edit devcontainer.json in Recovery Container',
+          'More Actions...',
+          'Retry',
+        ],
+        [
+          'Retry',
+          'Edit devcontainer.json in Recovery Container',
+          'Close Remote',
+          'More Actions...',
+        ],
+      ],
+    );
   });
 
   it('#3600: a page without an open dialog gives none', () => {

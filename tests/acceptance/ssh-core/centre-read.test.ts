@@ -6,6 +6,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {closeWindow, inWindow} from '../windows/harness.ts';
 import {
+  centreFacts,
   closeNotificationCentre,
   notificationCentre,
   openNotificationCentre,
@@ -78,6 +79,27 @@ describe('the notification-centre read leaves the centre as it found it (card #4
           ),
         ],
         [[], [`${TITLE} toast`]],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+    }
+  });
+
+  it('#4984 (c4984-centre-facts): a notification the window raises while its notification centre is open with nothing in it is read once, with its severity, after the centre is closed', async () => {
+    const name = await emptyLocalWindow();
+    try {
+      const before = await centreFacts(name);
+      await openNotificationCentre(name);
+      await inWindow(name, 'acceptance.agent.probeNotices', TITLE, 0);
+      await closeNotificationCentre(name);
+      deepStrictEqual(
+        [
+          before,
+          (await centreFacts(name))
+            .filter(each => each.message === `${TITLE} toast`)
+            .map(each => [each.message, each.severity]),
+        ],
+        [[], [[`${TITLE} toast`, 'info']]],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);

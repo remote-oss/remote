@@ -9,6 +9,10 @@
  * for a command that ran and succeeded, reads as a plain exit 0 (see `pty-hangup.ts`); each such read is one more
  * marker line on stderr, for the host to log.
  *
+ * It keeps the CLI's compiled code in a cache folder the host names in `REMOTE_OSS_COMPILE_CACHE`, which the CLI's start
+ * would otherwise compile again each time. The cache is switched on here, never through `NODE_COMPILE_CACHE` or
+ * `NODE_OPTIONS`, which the CLI would pass on to the user's `initializeCommand`; a failure to keep it is silent.
+ *
  * It answers the spawns of one program in the CLI's place, with no output and a successful exit, when the host names it
  * in `REMOTE_OSS_NO_ENGINE`: a read of a configuration before its folder is trusted must consult no engine, but the
  * CLI asks the Docker program it is given for the container of the folder even then.
@@ -44,9 +48,21 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 /** Where the editor keeps `node-pty`: handed by the host, and removed so no child of the CLI sees it. */
 const editorModules = process.env.REMOTE_OSS_EDITOR_MODULES;
 delete process.env.REMOTE_OSS_EDITOR_MODULES;
+/** Where the CLI's compiled code is cached, handed by the host and removed so no child of the CLI sees it. */
+const compileCache = process.env.REMOTE_OSS_COMPILE_CACHE;
+delete process.env.REMOTE_OSS_COMPILE_CACHE;
 /** The program whose spawns are answered here, handed by the host and removed so no child of the CLI sees it. */
 const noEngine = process.env.REMOTE_OSS_NO_ENGINE;
 delete process.env.REMOTE_OSS_NO_ENGINE;
+
+if (
+  compileCache !== undefined &&
+  compileCache !== '' &&
+  typeof module.enableCompileCache === 'function'
+) {
+  // The CLI's bundle is compiled once per version: a failure to keep its cache leaves it compiled at each start.
+  module.enableCompileCache(compileCache);
+}
 
 if (noEngine !== undefined && noEngine !== '') {
   const spawn = childProcess.spawn.bind(childProcess);

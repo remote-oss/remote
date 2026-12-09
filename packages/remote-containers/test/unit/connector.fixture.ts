@@ -249,6 +249,10 @@ export interface Scene {
   relayHostStart: RelayHostStart;
   /** How many times a started relay host was ended. */
   relayHostsEnded: number;
+  /** When a row sets it, starting a relay host waits for it. */
+  relayHostHold: Promise<void> | undefined;
+  /** How many times the remote user's id was read. */
+  userIdReads: number;
   revealed: number;
   /** What the shutdown helper was told, in order, and how many configuration reads had started at each message. */
   shutdownSent: ShutdownRequest[];
@@ -408,6 +412,7 @@ export const STARTED_SERVER: ServerResult = {
 /** Dialogs that show nothing and answer that nobody chose. */
 function silentDialogs() {
   return {
+    installInWSL: () => Promise.resolve(),
     revealLog: () => undefined,
     openExternal: () => Promise.resolve(undefined),
     showError: () => Promise.resolve(undefined),
@@ -576,6 +581,8 @@ export function sceneOf(
       host: {variables: {}, dispose: () => undefined},
     },
     relayHostsEnded: 0,
+    relayHostHold: undefined,
+    userIdReads: 0,
     revealed: 0,
     shutdownSent: [],
     registerAnswer: () => Promise.resolve(),
@@ -708,6 +715,7 @@ export function sceneOf(
         return;
       }
       if (script.trim() === 'id -u && id -G') {
+        scene.userIdReads += 1;
         process.print(`${scene.remoteUserId}\n${scene.remoteGroups}\n`);
         process.exit(0);
         return;
@@ -1195,9 +1203,10 @@ export function sceneOf(
         readAllowList: () => Promise.resolve(undefined),
       };
     },
-    startRelayHost: request => {
+    startRelayHost: async request => {
       scene.relayHostRequests.push(request);
       scene.lifecycleRuns.push('relay host');
+      await scene.relayHostHold;
       const start = scene.relayHostStart;
       return Promise.resolve(
         start.kind === 'failed'

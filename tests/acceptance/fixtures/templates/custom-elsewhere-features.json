@@ -1,0 +1,18 @@
+{
+  "namespace": "remote-oss-elsewhere/features",
+  "name": "The acceptance run's own Features from outside github.com",
+  "repository": "https://gitlab.com/remote-oss-elsewhere/features",
+  "features": [
+    {
+      "id": "elsewhere-tool",
+      "version": "1.0.0",
+      "name": "Elsewhere Tool",
+      "description": "The acceptance run's own Feature from a collection that is not on github.com."
+    },
+    {
+      "id": "elsewhere-bare",
+      "version": "1.0.0",
+      "name": "Elsewhere Bare"
+    }
+  ]
+}

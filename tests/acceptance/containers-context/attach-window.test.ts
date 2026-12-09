@@ -13,7 +13,7 @@ import {
   closedWindowsBut,
   docker,
   listingOnly,
-  pickedContainer,
+  pickedContainerAmong,
   removeGroup,
   started,
   terminalEnvironment,
@@ -383,7 +383,7 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
       const activations = windowEvents(first).filter(
         each => each.event === 'activated',
       ).length;
-      await pickedContainer(`/${NAME}`);
+      await pickedContainerAmong(`/${NAME}`);
       await waitFor(
         'the second window',
         () =>
@@ -760,7 +760,7 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
       const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
       mkdirSync(storage('nameConfigs'), {recursive: true});
       writeFileSync(namedFile, '{"remoteUser": "nosuchuser"}');
-      await pickedContainer(`/${NAME}`);
+      await pickedContainerAmong(`/${NAME}`);
       const shown = await waitForDialogElsewhere(
         'local',
         240_000,

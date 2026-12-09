@@ -38,7 +38,7 @@ the rulings stays here.
   - F-0101 AC-20 has the offer wait for the Docker CLI's answer (observed after 12.3 to 12.6 s with a CLI that waits
     12 s), while commands from the palette work meanwhile. Ours decides from the folder's files alone, so the offer shows
     within a second whatever `dev.containers.dockerPath` names, a slow CLI, a missing path or a daemon that is not
-    there, and shows no Docker error at startup (athena on #1808). Rows: `ruling-1808-no-docker-wait`.
+    there, and shows no Docker error at startup (athena on #1808). Rows: `ruling-1808-no-docker-wait-part`.
 
 - **Reopen in Container checks Docker and reads the configuration before the window reloads.** When that takes longer
   than half a second, a "Reading Dev Container Configuration" notification shows meanwhile, with Cancel.

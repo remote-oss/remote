@@ -467,9 +467,6 @@ describe('Reopen in Container', () => {
         state.remoteName = 'dev-container';
       },
       state => {
-        state.remoteName = 'wsl';
-      },
-      state => {
         state.remoteName = 'attached-container';
       },
       state => {
@@ -1372,7 +1369,7 @@ describe('Reopen in Container in an SSH window', () => {
     );
   });
 
-  it('F-1302 AC-6: a WSL window is not offered the command, so the route is not asked for; nor is a local window routed', async () => {
+  it('F-0107, F-1301 BR-9: a WSL window is offered the command but asks for no exec server, as its distro is reached through wsl.exe; a local window is not routed', async () => {
     const wslWindow = sshWindow();
     wslWindow.remoteName = 'wsl';
     const plainFile = setup();
@@ -1384,6 +1381,77 @@ describe('Reopen in Container in an SSH window', () => {
         plainFile.calls.includes('hostRoute'),
       ],
       [false, false],
+    );
+  });
+});
+
+describe('Reopen in Container in a WSL window', () => {
+  /** A window on the folder `folder` of the distro of a `wsl+<distro>` window. */
+  function wslWindow(folder = FOLDER): Setup {
+    const state = setup();
+    state.remoteName = 'wsl';
+    state.folders = [{scheme: 'vscode-remote', fsPath: folder, path: folder}];
+    return state;
+  }
+
+  it('F-1301 BR-9, F-0201 BR-11 7.E13: the distro is reached before the trust check, the first check runs on its ports and never asks for an exec server, and the reload has no outer hop', async () => {
+    const state = wslWindow();
+    await reopened(state);
+    const parameter = state.commands[0]?.parameters[0] as
+      {authority: string} | undefined;
+    deepStrictEqual(
+      [
+        state.calls.slice(0, 3),
+        state.calls.includes('hostRoute'),
+        state.commands.map(each => each.command),
+        parameter?.authority.startsWith('dev-container+'),
+        parameter?.authority.includes('@'),
+      ],
+      [
+        ['distroRoute', 'ensureTrusted', 'distro engine'],
+        false,
+        ['vscode.openFolder'],
+        true,
+        false,
+      ],
+    );
+  });
+
+  it('F-1301 BR-9, F-0201 BR-11 7.E14: a folder under /mnt is first checked in the distro, as a distro folder is', async () => {
+    const state = wslWindow('/mnt/c/work/proj');
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls.slice(0, 3), state.calls.includes('hostRoute')],
+      [['distroRoute', 'ensureTrusted', 'distro engine'], false],
+    );
+  });
+
+  it('F-1301 BR-9: the rebuild variants take the same route', async () => {
+    const state = wslWindow();
+    await reopened(state, {buildNoCache: true});
+    deepStrictEqual(
+      [
+        state.calls[0],
+        state.calls.includes('hostRoute'),
+        state.commands.length,
+      ],
+      ['distroRoute', false, 1],
+    );
+  });
+
+  it('F-1301 BR-9: a distro that cannot be reached shows its reason in one dialog, and the window is left as it was', async () => {
+    const state = wslWindow();
+    state.route = {kind: 'refused', reason: 'WSL holds no distro named Gone'};
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.shown, state.commands],
+      [
+        ['distroRoute'],
+        [
+          'error Dev Containers could not use the remote host of this window. WSL holds no distro named Gone',
+        ],
+        [],
+      ],
     );
   });
 });

@@ -37,7 +37,7 @@ on:
       windows-launches:
         description: The launches of the Windows jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-wsl-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass
+        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-wsl-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass
       macos-launches:
         description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them; empty runs the every-night groups and the containers half macos-half names
         type: string
@@ -73,14 +73,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: groups
         env:
-          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-wsl-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass' }}
+          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-wsl-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass' }}
           # macOS's groups: those that run every night, and the containers groups in two halves of about the same
           # measured minutes (about 890 each on run 47838168317, a file new since then at its launch's ratio, #4706);
           # the schedule runs one half a night. A launch whose passing rows ran over 120 minutes there in a group of
           # several is a group of its own, so the target splits it by file
           MACOS_EVERY: 'local,remote,mac-host,explorer-stand-in;extensionpack,extensionpack-german,extensionpack-partial'
           MACOS_EVEN: 'containers-a;containers-volume;containers-first-clone,ssh-containers-engine;containers-ports;containers-ssh-noclient,containers-ssh-engine,ssh-containers;containers-features,containers-env-socket;containers-ports-ctx'
-          MACOS_ODD: 'containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-volume-trust,containers-config,containers-explorer;containers-context;containers-view;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown'
+          MACOS_ODD: 'containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-first-pr;containers-view;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown'
           MACOS_TEXT: ${{ inputs.macos-launches }}
           MACOS_HALF: ${{ inputs.macos-half }}
           SCHEDULE: ${{ github.event.schedule }}
@@ -167,14 +167,15 @@ jobs:
       HOSTLESS: ${{ contains(matrix.group.launches, 'wsl-absent') || contains(matrix.group.launches, 'wsl-nodistro') }}
     steps:
       # wsl-absent's rows read a machine without WSL: the job uninstalls it before anything else, with no restart, and
-      # goes on only once wsl.exe --status ends non-zero with the not-installed sentence. wsl.exe may print UTF-16LE, so
-      # its NULs are dropped before the sentence is looked for.
+      # goes on only once wsl.exe --status ends non-zero with the not-installed sentence. Without WSL, wsl.exe prints
+      # that sentence on its error output, in UTF-16LE, so both outputs are read and their NULs dropped before it is
+      # looked for.
       - name: WSL uninstalled, for the wsl-absent launch
         if: contains(env.LAUNCHES, 'wsl-absent')
         run: |
           wsl.exe --uninstall
           "wsl.exe --uninstall ended $LASTEXITCODE"
-          $status = "$(wsl.exe --status)" -replace "`0", ''
+          $status = "$(wsl.exe --status 2>&1)" -replace "`0", ''
           $statusCode = $LASTEXITCODE
           "wsl.exe --status ended ${statusCode}: $status"
           if ($statusCode -eq 0 -or -not $status.Contains('Windows Subsystem for Linux is not installed')) { 'WSL is still installed'; exit 1 }
@@ -197,7 +198,8 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: The Linux side, an Ubuntu distro in WSL2 with its own Docker engine
         if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
         timeout-minutes: 30
@@ -468,8 +470,9 @@ jobs:
           if (Test-Path $kept) { Copy-Item $kept (Join-Path $ssh 'sshd_config') -Force }
           Remove-Item (Join-Path $ssh 'administrators_authorized_keys') -Force -ErrorAction SilentlyContinue
           Remove-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
-      # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465)
-      - if: always()
+      # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465). A
+      # job that stopped before its install ran nothing and has no pnpm to clean with.
+      - if: always() && steps.install.outcome == 'success'
         run: pnpm acceptance:clean${{ env.HOSTLESS == 'true' && ' --hostless' || '' }}
       - name: No acceptance distro is left after the clean-up
         if: always() && env.HOSTLESS != 'true'

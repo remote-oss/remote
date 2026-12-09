@@ -89,6 +89,7 @@ function scene(
   const events: string[] = [];
   const commands = cleanUpCommandsOf({
     engine: () => hostWorld(world),
+    setTimer: () => () => undefined,
     program: () => 'docker',
     check: cancellation => {
       events.push(`check ${String(cancellation.aborted)}`);

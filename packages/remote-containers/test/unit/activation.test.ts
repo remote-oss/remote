@@ -29,6 +29,7 @@ function preflightOf(label: string): PreflightDependencies {
     },
     dockerPath: () => label,
     dialogs: {
+      installInWSL: () => Promise.resolve(),
       showError: () => Promise.resolve(undefined),
       showModal: () => Promise.resolve(undefined),
       openExternal: () => Promise.resolve(undefined),

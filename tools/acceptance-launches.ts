@@ -680,6 +680,36 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/**
+ * The token for what a `PATH` adds on Windows so that the login terminal's `powershell.exe` is found there: the
+ * separator and the folder of Windows PowerShell; nothing elsewhere. It holds no `docker`.
+ */
+const POWERSHELL_PATH_TOKEN = '<powershell-path>';
+
+/** The launches of an SSH host that is also an engine, with an editor that has no engine of its own: the PATH is the run's ssh-only folder. */
+const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
+  ...RENDERER_LAUNCH,
+  withExtensions: ['remote-oss.remote-containers'],
+  registry: true,
+  templates: true,
+  settings: {
+    ...RENDERER_LAUNCH.settings,
+    'window.dialogStyle': 'custom',
+    'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
+  },
+  // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
+  // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back. On Windows
+  // the PATH also names the folder of PowerShell, which the login terminal runs ssh through by its bare name.
+  environment: {
+    PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin${POWERSHELL_PATH_TOKEN}`,
+    HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+    // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
+    // runner) does not hand it to this editor, which has no engine.
+    DOCKER_HOST: '',
+    VSCODE_CLI: '1',
+  },
+};
+
 /** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
 const PATH_SEPARATOR_TOKEN = '<pathsep>';
 
@@ -726,6 +756,7 @@ export function withRunTokens<Value>(
   platform: string = process.platform,
   probes?: PathProbes,
   programFiles: string = process.env.ProgramFiles ?? '',
+  systemRoot: string = process.env.SystemRoot ?? 'C:\\Windows',
 ): Value {
   const without = withoutDocker(searchPath, platform, probes);
   return withStrings(value, text =>
@@ -737,6 +768,12 @@ export function withRunTokens<Value>(
         withoutGit(searchPath, platform, programFiles),
       )
       .replaceAll(DOCKER_FOLDER_TOKEN, without.folder)
+      .replaceAll(
+        POWERSHELL_PATH_TOKEN,
+        platform === 'win32'
+          ? `;${systemRoot}\\System32\\WindowsPowerShell\\v1.0`
+          : '',
+      )
       .replaceAll(PATH_SEPARATOR_TOKEN, platform === 'win32' ? ';' : ':')
       .replaceAll(RUN_PATH_TOKEN, searchPath),
   );
@@ -744,9 +781,10 @@ export function withRunTokens<Value>(
 
 /**
  * The harness variables a launch's settings and host setup may name, as `${<name>}`: the download host's bases (a WSL
- * distro's too), its port and its certificate file, and the pinned OpenSSH client's path.
+ * distro's too), its port and its certificate file, the pinned OpenSSH client's path, and the client's commit.
  */
 const HARNESS_BASE_NAMES: readonly string[] = [
+  'HARNESS_CLIENT_COMMIT',
   'HARNESS_DOWNLOADS_BRIDGE',
   'HARNESS_DOWNLOADS_HTTP',
   'HARNESS_DOWNLOADS_HTTPS',
@@ -1588,27 +1626,18 @@ export function launchesOf(root: string): Launch[] {
     // The same with an SSH host that is also an engine, and an editor whose PATH holds the SSH client and no
     // `docker`, with no DOCKER_HOST: a container that starts can only have come from the host's own engine.
     {
-      ...RENDERER_LAUNCH,
+      ...SSH_ENGINE_LAUNCH,
       label: 'ssh-containers-engine',
       suite: 'ssh-containers-engine',
-      withExtensions: ['remote-oss.remote-containers'],
-      registry: true,
-      templates: true,
-      settings: {
-        ...RENDERER_LAUNCH.settings,
-        'window.dialogStyle': 'custom',
-        'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
-      },
-      // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
-      // rows' own process has this PATH too, so the run's own is named as HARNESS_RUN_PATH for them to put back.
-      environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/ssh-only-bin`,
-        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
-        // Empty, which the Docker CLI reads as unset: a run that starts with a DOCKER_HOST (the engine stand-in of a Windows
-        // runner) does not hand it to this editor, which has no engine.
-        DOCKER_HOST: '',
-        VSCODE_CLI: '1',
-      },
+    },
+    // The same on the CLI-source editor, so that its windows have the exec server that Explore a Volume reaches the host's
+    // Docker by. Named only, as `cli-path`: a run that names no launch needs no CLI archives' token; CI's parts make it.
+    {
+      ...SSH_ENGINE_LAUNCH,
+      label: 'ssh-containers-exec',
+      suite: 'ssh-containers-exec',
+      cliSource: true as const,
+      namedOnly: true,
     },
     {
       label: 'no-proposals',
@@ -2089,6 +2118,14 @@ export function launchesOf(root: string): Launch[] {
       suite: 'containers-volume',
       files: ['clone-warning.test.ts'],
     },
+    // The pull request command's warning row asserts the same never-asked profile and gives the warning, which the rows
+    // of the launch above would meet given: it has a launch of its own.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-first-pr',
+      suite: 'containers-volume',
+      files: ['clone-pull-request-warning.test.ts'],
+    },
     // Explore a Volume opens its window in Restricted Mode, which only a launch with workspace trust on shows; the other
     // volume rows run with trust off, as a folder of theirs needs no trust question.
     {
@@ -2229,8 +2266,12 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-context',
       suite: 'containers-context',
-      // A Docker configuration of its own, so that a row can create, use and delete a context without touching the machine's.
-      environment: {DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`},
+      // A Docker configuration of its own, so that a row can create, use and delete a context without touching the machine's,
+      // and the variable `R` that a `${localEnv:R}` in an attach file reads.
+      environment: {
+        DOCKER_CONFIG: `${RUN_FOLDER_TOKEN}/docker-config`,
+        ['R']: 'hostval',
+      },
     },
     // The editor starts with a DOCKER_HOST and a DOCKER_CONTEXT of its own: the host is the address its rows publish a daemon on.
     {

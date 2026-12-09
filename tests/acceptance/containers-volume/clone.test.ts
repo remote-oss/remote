@@ -7,13 +7,13 @@ import {
   closeWindow,
   connectedToContainer,
   openEmptyWindows,
-  startInWindow,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {openMemoryWindow, setUserSetting} from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {cloneFailureButtons} from '../windows/dialog-reading.ts';
+import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
 import {startUidUpdateRepository} from '../windows/broken-repository.ts';
 import {
   ALPINE_OPTION,
@@ -21,11 +21,9 @@ import {
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
 import {
-  CLONE_WARNING,
   FOLDER,
   REPOSITORY,
   bootstrapContainers,
-  cloneWarningGiven,
   clonedVolumes,
   containersWith,
   dockerLines,
@@ -36,7 +34,7 @@ import {
   answerDialog,
   chooseQuickPickRow,
   pressEscape,
-  quickPickOf,
+  quickPickFacts,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -115,26 +113,6 @@ function repositoryRoot(name: string, folders: readonly string[]): string {
   }
   return root;
 }
-/**
- * The four buttons of the clone failure's dialog in the order the platform lays them out: Windows puts the primary button
- * first and the cancel button third (observed on the Windows job), so `coreButtons`, which keeps the other buttons in
- * order, does not give it.
- */
-const CLONE_FAILURE_BUTTONS = {
-  win32: [
-    'Retry',
-    'Edit devcontainer.json in Recovery Container',
-    'Close Remote',
-    'More Actions...',
-  ],
-  other: [
-    'Close Remote',
-    'Edit devcontainer.json in Recovery Container',
-    'More Actions...',
-    'Retry',
-  ],
-};
-
 /** Whether the dev container of the clone in `volume` runs a `-uid` image, and the ids of its `node` account. */
 async function accountOf(
   volume: string,
@@ -173,42 +151,6 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(REPOSITORY);
     await removeClone(NO_BRANCH);
     await removeClone(BARE);
-  });
-
-  it('F-0106 AC-11 (c171-warning-part): in a fresh profile the clone warning modal asks before any source picker, with its message, detail and the buttons Learn More, Cancel and Got It', async () => {
-    // The row asserts a profile that never gave the warning: a launch whose earlier row gave it fails here, with the
-    // reason, rather than in the dialog wait below.
-    if (await cloneWarningGiven()) {
-      throw new Error(
-        'precondition: the clone warning was already given in this profile',
-      );
-    }
-    const local = await openMemoryWindow();
-    try {
-      await startInWindow(
-        local,
-        'remote-containers.openRepositoryInUniqueVolume',
-      );
-      const dialog = await waitForDialog(local, 120_000);
-      deepStrictEqual(
-        {
-          message: dialog.message,
-          detail: dialog.details,
-          buttons: dialog.buttons,
-          sourcePick: (await quickPickOf(local)) !== undefined,
-        },
-        {
-          message: CLONE_WARNING,
-          detail:
-            'Only clone a repository in a Dev Container if you trust its authors.',
-          buttons: ['Learn More', 'Cancel', 'Got It'],
-          sourcePick: false,
-        },
-      );
-      await answerDialog(local, 'Cancel');
-    } finally {
-      await closeWindow(local);
-    }
   });
 
   it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
@@ -287,10 +229,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       {
         detail: true,
         branch: true,
-        buttons:
-          CLONE_FAILURE_BUTTONS[
-            process.platform === 'win32' ? 'win32' : 'other'
-          ],
+        buttons: cloneFailureButtons(),
         volumes: [`${FOLDER}-no-such-branch-c151-<digest> true`],
         folder: '',
         bootstraps: 0,
@@ -438,6 +377,34 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(left);
   });
 
+  it('F-0802 AC-1 (c151-no-config-screen): a clone with no configuration opens the template screen: non-modal, one choice, the template placeholder, no Back button, titled as the add command is', async () => {
+    const known = openEmptyWindows();
+    await removeClone(BARE);
+    await startClone(BARE);
+    await waitForQuickPick(BARE_FOLDER, 900_000);
+    const facts = await quickPickFacts(BARE_FOLDER);
+    await pressEscape(BARE_FOLDER);
+    await waitForDialog(BARE_FOLDER);
+    await answerDialog(BARE_FOLDER, 'Cancel');
+    let left = '';
+    await waitFor(
+      'an empty local window',
+      () => {
+        left = openEmptyWindows().find(each => !known.includes(each)) ?? '';
+        return left !== '';
+      },
+      60_000,
+    );
+    deepStrictEqual(facts, {
+      title: 'Add Dev Container Configuration Files',
+      placeholder:
+        'Select a container configuration template or enter a custom template id',
+      titleButtons: [],
+      multiSelect: false,
+    });
+    await closeWindow(left);
+  });
+
   it('F-0701 AC-8 (c151-template-part): a template picked for a clone with no configuration is written into the clone, and the window connects to its container', async () => {
     await removeClone(BARE);
     await startClone(BARE);
@@ -510,7 +477,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
     const expected = {
       devContainers: 1,
-      configFile: `file://${file}`,
+      configFile: configFileUriOf(file),
       workspace: 'volume',
       remoteName: 'dev-container',
     };

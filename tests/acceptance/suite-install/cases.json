@@ -91,6 +91,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"],
       "noStages": ["Downloading VS Code Server locally"]
     },
@@ -151,6 +152,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"]
     },
     {
@@ -162,6 +164,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"]
     },
     {
@@ -207,7 +210,7 @@
       "setup": ["rm -f /home/harness/.wgetrc"],
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Failed to install the VS Code Server.",
-      "leftovers": "/home/harness/.vscodium-server-insiders"
+      "noUnpackStage": "/home/harness/.vscodium-server-insiders"
     },
     {
       "label": "install-repaired-prime",
@@ -227,9 +230,17 @@
       "settings": {
         "remote.SSH.serverDownloadUrlTemplate": "${HARNESS_DOWNLOADS_HTTP}/ok/${os}-${arch}/${commit}"
       },
+      "setup": [
+        "mkdir -p '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}.stage.424242/bin'",
+        "printf 'planted truncated server binary of card 4828\\n' > '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}.stage.424242/bin/codium-server-insiders'",
+        "mkdir -p '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}'",
+        "printf 'planted downloaded archive of card 4828\\n' > '/home/harness/.vscodium-server-insiders/bin/${HARNESS_CLIENT_COMMIT}/.archive.424242'",
+        "chown -R harness:harness /home/harness/.vscodium-server-insiders"
+      ],
       "keepFiles": true,
       "outcome": "connected",
       "installedIn": "/home/harness/.vscodium-server-insiders",
+      "plantedTruncated": true,
       "needs": "install-repaired-prime"
     },
     {

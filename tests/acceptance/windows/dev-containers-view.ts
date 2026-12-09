@@ -4,7 +4,6 @@
  */
 
 import {execFile} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -23,6 +22,7 @@ import {
   waitForDialog,
 } from './renderer.ts';
 import {editorFolderOf} from './editor-folder.ts';
+import {scriptProgram} from './script-program.ts';
 
 /** The name of the view. */
 export const VIEW = 'Dev Containers';
@@ -96,11 +96,11 @@ export async function rowsWhen(
 
 /** A program for `dev.containers.dockerPath` that runs `intercept` first, and then passes the call on to docker. */
 export function dockerWrapper(name: string, intercept: string): string {
-  const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), name);
-  writeFileSync(wrapper, `#!/bin/sh\n${intercept}\nexec docker "$@"\n`, {
-    mode: 0o755,
-  });
-  return wrapper;
+  return scriptProgram(
+    variable('HARNESS_RUN_FOLDER'),
+    name,
+    `${intercept}\nexec docker "$@"`,
+  );
 }
 
 const execFileAsync = promisify(execFile);
@@ -127,12 +127,17 @@ export function idOf(container: string): Promise<string> {
 
 /**
  * Creates a container of the run named `runScopedName(base)` that the view lists as a dev container by the folder name
- * `base`, with `command` run in it. `started` false only creates it. `extra` is added to `docker create` before the image.
+ * `base`, with `command` run in it. `started` false only creates it. `extra` is added to `docker create` before the image,
+ * which is the run's dev container image unless `image` names another.
  */
 export async function made(
   base: string,
   command: readonly string[],
-  options: {started?: boolean; extra?: readonly string[]} = {},
+  options: {
+    started?: boolean;
+    extra?: readonly string[];
+    image?: string;
+  } = {},
 ): Promise<string> {
   const container = runScopedName(base);
   await docker(
@@ -144,7 +149,7 @@ export async function made(
     '--label',
     `devcontainer.local_folder=${editorFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), base))}`,
     ...(options.extra ?? []),
-    variable('HARNESS_DEVCONTAINER_IMAGE'),
+    options.image ?? variable('HARNESS_DEVCONTAINER_IMAGE'),
     ...command,
   );
   return container;

@@ -248,6 +248,28 @@ describe('the boolean screen of a template (card containers-87)', () => {
     );
   });
 
+  it('F-0804 AC-2: an item’s detail is the second line of its row, and an item with none has none', () => {
+    const {quick, picker} = sceneOf();
+    pickBooleans(
+      {
+        ...BOOLEANS,
+        items: [
+          {key: 'with', label: 'with', detail: 'More text', checked: false},
+          {key: 'without', label: 'without', checked: false},
+        ],
+      },
+      quick,
+      NEVER,
+    ).catch(() => undefined);
+    deepStrictEqual(
+      picker().items.map(entry => [entry.label, entry.detail]),
+      [
+        ['with', 'More text'],
+        ['without', undefined],
+      ],
+    );
+  });
+
   it('F-0803 6.1 step 3: OK gives the keys of the checked items', async () => {
     const {quick, picker} = sceneOf();
     const answer = pickBooleans(BOOLEANS, quick, NEVER);
