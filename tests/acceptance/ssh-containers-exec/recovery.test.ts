@@ -1,7 +1,8 @@
 /**
  * @fileoverview A failed build from a window on an SSH host that is also an engine, with no Docker on this machine
  * (card #5025, F-1302 AC-27): the failure dialog offers to edit the configuration on the SSH host, never a Recovery
- * Container, and that button reopens the folder on the host with the configuration and the build's log open.
+ * Container, and that button reopens the folder on the host, through the authority the window had, with the configuration
+ * and the build's log open.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
@@ -96,21 +97,32 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
           ),
         WINDOW_READS_FOLDER_MILLISECONDS,
       );
+      const opened = (await windowState(FOLDER)).remoteAuthority;
       await reopenStarted(FOLDER);
       const dialog = await waitForDialog(FOLDER, DIALOG_MILLISECONDS);
       const primary = await primaryButtonOf(FOLDER);
       await answerDialog(FOLDER, 'Edit devcontainer.json in SSH');
       await waitFor(
-        `window ${FOLDER} to show the configuration beside the build’s log`,
-        async () =>
-          (await activeEditorOf(FOLDER)) === CONFIGURATION &&
-          (await editorGroups(FOLDER)).length === 2,
+        `window ${FOLDER} to show the configuration`,
+        async () => (await activeEditorOf(FOLDER)) === CONFIGURATION,
         EDIT_MILLISECONDS,
+      );
+      const authority = (await windowState(FOLDER)).remoteAuthority;
+      // A value, not a throw: the one comparison then shows the authority even when the log never comes beside it.
+      const beside = await waitFor(
+        `window ${FOLDER} to show the configuration beside the build’s log`,
+        async () => (await editorGroups(FOLDER)).length === 2,
+        EDIT_MILLISECONDS,
+      ).then(
+        () => true,
+        () => false,
       );
       const state = await windowState(FOLDER);
       const [first = [], second = []] = await editorGroups(FOLDER);
       deepStrictEqual(
         {
+          authority,
+          beside,
           buttons: dialog.buttons,
           primary,
           remoteName: state.remoteName,
@@ -123,6 +135,8 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
           shown: await notifications(FOLDER),
         },
         {
+          authority: opened,
+          beside: true,
           buttons: coreButtons([
             'Edit devcontainer.json in SSH',
             'More Actions...',
