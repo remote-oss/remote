@@ -224,7 +224,7 @@ F-2201.AC-19	acceptance
 F-2201.AC-20	unit	
 F-2201.AC-21	acceptance	
 F-2201.AC-22	acceptance	
-F-2201.AC-23	todo	
+F-2201.AC-23	acceptance	
 F-2201.AC-24	unit	
 F-2201.AC-25	unit	
 F-2201.AC-26	acceptance	
@@ -233,7 +233,7 @@ F-2201.AC-28	acceptance
 F-2201.AC-29	acceptance	
 F-2201.AC-30	unit	
 F-2201.AC-31	acceptance	
-F-2201.AC-32	todo	
+F-2201.AC-32	open	(connect-commands), (unparsable-file)
 F-2201.AC-33	acceptance	
 F-2201.AC-34	acceptance	
 F-2201.AC-35	acceptance	
@@ -311,7 +311,7 @@ F-2204.AC-26	acceptance
 F-2204.AC-27	acceptance	
 F-2204.AC-28	acceptance	
 F-2204.AC-29	acceptance	
-F-2204.AC-30	todo	
+F-2204.AC-30	open	(plus-input), (first-child)
 F-2204.AC-31	acceptance	
 F-2204.AC-32	unit	
 F-2204.AC-33	acceptance	
