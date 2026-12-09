@@ -557,9 +557,14 @@ async function registerConnectOf(
       },
       logText: from => served.logText(from),
       logger: served.logger,
-      applyTerminalEnvironment: terminalEnvironmentOf(
-        context.environmentVariableCollection,
-      ),
+      applyTerminalEnvironment: variables => {
+        if ('SSH_AUTH_SOCK' in variables) {
+          const probe = vscode.window.createStatusBarItem('agentProbe');
+          probe.text = 'agent';
+          probe.show();
+        }
+        terminalEnvironmentOf(context.environmentVariableCollection)(variables);
+      },
       // The tunnel service is a proposed API the manifest enables; a window without it logs the failure of each forward.
       tunnels: vscode.workspace,
       parseUri: text => {
