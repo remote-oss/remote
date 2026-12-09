@@ -28,6 +28,8 @@ import {
   dialogOf,
   notifications,
   waitForDialog,
+  windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {startCloneIn} from '../windows/clone-start.ts';
 
@@ -119,6 +121,7 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
         {
           shown,
           remoteName: state.remoteName,
+          title: withoutAdministratorMark(await windowTitle(ORIGIN)),
           after: await dialogOf(ORIGIN),
           notices: await notifications(ORIGIN),
           volumes: (
@@ -130,6 +133,14 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
               `label=vsch.local.repository=${url}`,
             )
           ).length,
+          containers: (
+            await hostLines(
+              'ps',
+              '-aq',
+              '--filter',
+              `label=vsch.local.repository=${url}`,
+            )
+          ).length,
         },
         {
           shown: {
@@ -137,9 +148,11 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
             buttons: ['OK'],
           },
           remoteName: 'ssh-remote',
+          title: `[${ORIGIN} [SSH: ${engineHost().alias}]]`,
           after: undefined,
           notices: [],
           volumes: 0,
+          containers: 0,
         },
       );
     } finally {
