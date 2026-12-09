@@ -21,6 +21,7 @@ import {
   notifications,
   terminalFocused,
   terminalTabsOf,
+  windowTitle,
   terminalText,
 } from '../windows/renderer.ts';
 
@@ -94,6 +95,11 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
     const window = await openFolderWindow(devContainerFolder('c186-editor'));
     try {
       await setUserSetting('terminal.integrated.defaultLocation', 'editor');
+      // The harness title names the folder only; the active editor's name follows it, so the row reads the tab's name there.
+      await setUserSetting(
+        'window.title',
+        '[${rootName}] ${activeEditorShort}',
+      );
       await inWindow(window, REVEAL);
       await waitFor(
         'the Dev Containers editor tab',
@@ -106,11 +112,15 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           .filter(each => each === EDITOR_TAB),
         panel: await terminalTabsOf(window),
         active: await activeEditorTab(window),
+        title: await windowTitle(window),
       };
       await inWindow(window, REVEAL);
-      const again = (await editorTabNames(window))
-        .flat()
-        .filter(each => each === EDITOR_TAB).length;
+      const again = {
+        tabs: (await editorTabNames(window))
+          .flat()
+          .filter(each => each === EDITOR_TAB).length,
+        active: await activeEditorTab(window),
+      };
       await inWindow(window, 'workbench.action.closeActiveEditor');
       await waitFor(
         'the tab to close',
@@ -137,14 +147,20 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           banner: BANNER.test(await terminalText(window)),
         },
         {
-          opened: {tabs: [EDITOR_TAB], panel: [], active: EDITOR_TAB},
-          again: 1,
+          opened: {
+            tabs: [EDITOR_TAB],
+            panel: [],
+            active: EDITOR_TAB,
+            title: `[c186-editor] ${EDITOR_TAB}`,
+          },
+          again: {tabs: 1, active: EDITOR_TAB},
           names: ['Dev Containers'],
           banner: true,
         },
       );
     } finally {
       await setUserSetting('terminal.integrated.defaultLocation', undefined);
+      await setUserSetting('window.title', undefined);
       await closeWindow(window).catch(() => undefined);
     }
   });
