@@ -221,6 +221,28 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
     );
   });
 
+  it('F-0205 AC-3: the relay ends when a spawn throws, and the throw goes on', async () => {
+    const {relays, ports} = sceneOf([FIRST]);
+    const engine = askingEngine(
+      {
+        run: () => Promise.resolve({kind: 'failed', detail: ''}),
+        spawn: () => Promise.reject(new Error('the spawn failed')),
+      },
+      ports,
+      'view',
+    );
+    const thrown = await engine
+      .spawn(['events'], {cancellation: CANCELLATION})
+      .then(
+        () => 'returned',
+        (caught: unknown) => (caught as Error).message,
+      );
+    deepStrictEqual(
+      [thrown, relays.map(relay => relay.closed)],
+      ['the spawn failed', [true]],
+    );
+  });
+
   it('F-0205 AC-3: a spawn’s relay lives until its process exits, and a spawn that failed ends it at once', async () => {
     const {relays, ports} = sceneOf([FIRST, FIRST]);
     const live = liveProcess();
