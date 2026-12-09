@@ -400,6 +400,28 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
     deepStrictEqual(failedKind(result), 'remoteEngine');
   });
 
+  it('F-1302 AC-12: a volume target over a route, in a connector made with no volume support, is the remote-engine failure, and no host is asked for its engine', async () => {
+    const {scene, seen} = sshScene();
+    const result = await scene.connector.connect(volumeInput());
+    deepStrictEqual(
+      [failedKind(result), seen.dockerPaths, scene.engineFiles],
+      ['remoteEngine', [], []],
+    );
+  });
+
+  it('F-1302 AC-12: a payload that is neither a folder nor a volume target, over a route, is the remote-engine failure, and no host engine is made', async () => {
+    const {scene, seen} = sshScene(undefined, true);
+    const result = await scene.connector.connect({
+      ...inputOf('not-a-target'),
+      target: {payload: 'not-a-target', outer: OUTER},
+      execServer: {},
+    });
+    deepStrictEqual(
+      [failedKind(result), seen.dockerPaths, scene.engineFiles],
+      ['remoteEngine', [], []],
+    );
+  });
+
   it('F-0705 AC-26: an explored volume over the SSH host runs its definition from the host’s storage, on the host’s engine and CLI, and registers nothing with the local shutdown helper', async () => {
     const {scene, seen, routeCalls} = sshScene(undefined, true);
     const result = await scene.connector.connect(volumeInput(EXPLORED));
