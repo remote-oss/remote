@@ -124,6 +124,8 @@ export interface ScriptParameters {
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */
     useConfigurationFiles: boolean;
+    /** Whether only `wget` downloads on the host, a `curl` that is there going unused (WSL's in-distro fallback). */
+    wgetOnly?: boolean;
     timeoutSeconds: number;
   };
   lock: {
@@ -191,6 +193,7 @@ const INSTALL_OUTCOMES: StepOutcomes = {
     {key: 'install.missing', only: POSIX_ONLY},
     ...UNPACK_FACTS,
     'server.downloadStatus',
+    'server.downloadError',
     'timing.download',
     'timing.install',
   ],
@@ -430,6 +433,7 @@ export function parameterValuesOf(
       'USE_CONFIGURATION_FILES',
       yesNo(parameters.downloader.useConfigurationFiles),
     ],
+    ['WGET_ONLY', yesNo(parameters.downloader.wgetOnly === true)],
     ['DOWNLOAD_SECONDS', parameters.downloader.timeoutSeconds],
     ['LOCK_METHOD', parameters.lock.method],
     ['LOCK_IN_TEMPORARY', yesNo(parameters.lock.inTemporaryFolder)],
