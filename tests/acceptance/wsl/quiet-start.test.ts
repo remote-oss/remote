@@ -9,7 +9,7 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
-import {notificationCentre} from '../windows/renderer.ts';
+import {notificationCentre, rememberPage} from '../windows/renderer.ts';
 
 /** How long a new window gets to start the extension and anything it would start, before the row reads. */
 const QUIET_MILLISECONDS = 20_000;
@@ -71,6 +71,8 @@ describe('the WSL extension in a window that does nothing WSL-related (card #446
         runCommand('wsl.exe', ['--terminate', name]);
       }
       const before = runningAmong([wsl2, wsl1]);
+      // The new window's page has the title of the local window's, so the local one is remembered before it opens.
+      await rememberPage('local');
       const known = openEmptyWindows();
       const samples = sampler([wsl2, wsl1]);
       await inWindow('local', 'workbench.action.newWindow');

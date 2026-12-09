@@ -13,8 +13,8 @@ type CheckEnd = 'proceed' | 'stopped';
 
 /** What the dialog and its quick pick need of a window that has a remote. */
 export interface RemoteWindowPorts {
-  /** Whether the window that triggered the check has a remote, read at each check. */
-  hasRemote(): boolean;
+  /** The remote of the window that triggered the check (`ssh-remote`, `wsl`, …), none for a local one, read at each check. */
+  remoteName(): string | undefined;
   /** Shows the modal error; resolves with the chosen button's label, or undefined. */
   showError(
     message: string,

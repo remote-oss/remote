@@ -8,6 +8,7 @@ import {
   machineSettingOf,
   removeGroup,
 } from '../windows/attach-support.ts';
+import {forwardByHand} from '../windows/forward-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {openWindowNames, waitFor} from '../windows/harness.ts';
 import {
@@ -17,7 +18,6 @@ import {
 } from '../windows/renderer.ts';
 import {
   echoes,
-  ensureListening,
   listenInTerminal,
   portsOf,
   rowsWhen,
@@ -136,9 +136,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
         {portsAttributes: {[String(port)]: {onAutoForward: 'notify'}}},
       );
       const attributes = await machineSettingOf(NAME, 'remote.portsAttributes');
-      await ensureListening(containerId, port, () =>
-        listenInTerminal(window, containerId, port),
-      );
+      await listenInTerminal(window, containerId, port);
       await forwardedWhen(window, ports => ports.includes(String(port)));
       await showPorts(window);
       const rows = await rowsWhen(window, shown =>
@@ -188,14 +186,10 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       // The third port starts listening once the first two have been seen: core decides what to show for the ports it
       // detects together, and a notice for the unconfigured port that is detected with a silent one is not given.
       for (const port of [ignored, silent]) {
-        await ensureListening(containerId, port, () =>
-          listenInTerminal(window, containerId, port),
-        );
+        await listenInTerminal(window, containerId, port);
       }
       await forwardedWhen(window, ports => ports.includes(String(silent)));
-      await ensureListening(containerId, other, () =>
-        listenInTerminal(window, containerId, other),
-      );
+      await listenInTerminal(window, containerId, other);
       await forwardedWhen(window, ports =>
         [silent, other].every(port => ports.includes(String(port))),
       );
@@ -226,6 +220,36 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       await removeGroup('ports');
     }
   });
+  it('F-0602 AC-14 (c3829-no-forward-write-back): a port forwarded by hand and one forwarded automatically leave the image file as it was, with no forwardPorts', async () => {
+    const manual = await lowPort();
+    const automatic = await lowPort([manual]);
+    const open = openWindowNames();
+    try {
+      const {window, containerId, imageFile} = await attachedWithFile(
+        NAME,
+        'ports',
+        [],
+        {
+          remoteUser: 'root',
+        },
+      );
+      const before = readFileSync(imageFile, 'utf8');
+      await forwardByHand(window, manual);
+      await listenInTerminal(window, containerId, automatic);
+      const forwarded = await forwardedWhen(window, ports =>
+        [manual, automatic].every(port => ports.includes(String(port))),
+      );
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      const after = readFileSync(imageFile, 'utf8');
+      deepStrictEqual(
+        [forwarded.sort(), after.includes('forwardPorts'), after === before],
+        [[String(manual), String(automatic)].sort(), false, true],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('ports');
+    }
+  });
 
   // Skipped: the attached families' registration (connect/register-connector.ts:464-470) never calls the
   // forwarder, so an attach window forwards nothing its file declares, where the F-0602 spec forwards the
@@ -240,9 +264,7 @@ describe('The port attributes of an attach file (card #3829, F-0602)', function 
       const {window, containerId} = await attachedWithFile(NAME, 'ports', [], {
         forwardPorts: ['localhost:8123'],
       });
-      await ensureListening(containerId, 8123, () =>
-        listenInTerminal(window, containerId, 8123),
-      );
+      await listenInTerminal(window, containerId, 8123);
       await showPorts(window);
       const rows = await rowsWhen(window, shown =>
         portsOf(shown).includes('8123'),

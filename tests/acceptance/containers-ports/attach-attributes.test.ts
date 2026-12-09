@@ -24,7 +24,6 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
-  ensureListening,
   freePort,
   listenInTerminal,
   localPortOf,
@@ -96,9 +95,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
         const before = portsOf(
           await rowsWhen(window, shown => portsOf(shown).includes(column)),
         ).sort();
-        await ensureListening(containerId, port, () =>
-          listenInTerminal(window, containerId, port),
-        );
+        await listenInTerminal(window, containerId, port);
         await rowsWhen(window, shown =>
           shown.some(each => each.runningProcess !== ''),
         );

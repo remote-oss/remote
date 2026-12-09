@@ -16,6 +16,9 @@
   "Check the license for details.": "Check the license for details.",
   "Docker returned an error.": "Docker returned an error.",
   "Docker version 17.12.0 or later required.": "Docker version 17.12.0 or later required.",
+  "Docker version 17.12.0 or later required on remote host.": "Docker version 17.12.0 or later required on remote host.",
+  "Dev Containers require Docker to run.": "Dev Containers require Docker to run.",
+  "Do you want to install Docker in WSL?": "Do you want to install Docker in WSL?",
   "Docker Compose required": "Docker Compose required",
   "Docker Compose returned an error.": "Docker Compose returned an error.",
   "Show Log": "Show Log",
@@ -336,7 +339,5 @@
   "WSL not found after install.": "WSL not found after install.",
   "No WSL distro found after install.": "No WSL distro found after install.",
   "WSL version 2 is required to run Docker and that is only available since Windows build {0}.": "WSL version 2 is required to run Docker and that is only available since Windows build {0}.",
-  "Distro must not start with a dash: {0}": "Distro must not start with a dash: {0}",
-  "Dev Containers require Docker to run.": "Dev Containers require Docker to run.",
-  "Do you want to install Docker in WSL?": "Do you want to install Docker in WSL?"
+  "Distro must not start with a dash: {0}": "Distro must not start with a dash: {0}"
 }

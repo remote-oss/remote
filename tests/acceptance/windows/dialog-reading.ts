@@ -31,6 +31,36 @@ export interface DialogReading {
   kind: DialogKind | undefined;
 }
 
+/**
+ * The dialog a local window shows when the Docker program `written` names isn't there (F-0201 BR-11): on Windows the
+ * offer of Docker in WSL (7.E10), elsewhere 7.E1, whose detail names the value unless it is `docker`.
+ */
+export function missingDockerReading(
+  written: string,
+  platform: string = process.platform,
+): DialogReading {
+  if (platform === 'win32') {
+    return {
+      message: 'Dev Containers require Docker to run.',
+      details: 'Do you want to install Docker in WSL?',
+      buttons: coreButtons(['Cancel', 'Install'], platform),
+      primary: 'Install',
+      kind: 'info',
+    };
+  }
+  const licence = 'Check the license for details.';
+  return {
+    message: 'Docker version 17.12.0 or later required.',
+    details:
+      written === 'docker'
+        ? licence
+        : `Command not found: '${written}'. ${licence}`,
+    buttons: coreButtons(['License', 'Cancel', 'Install'], platform),
+    primary: 'Install',
+    kind: 'error',
+  };
+}
+
 /** The page-side reading of the open dialog: `null` when none is open. */
 export const DIALOG_READING_EXPRESSION = `(() => {
   const box = document.querySelector('${DIALOG_BOX}');
@@ -60,6 +90,14 @@ export function readingOf(page: PageDialog | null): DialogReading | undefined {
       };
 }
 
+/** The buttons of F-0410's generic dialog in the order `platform` draws them: "Retry", the primary one, first on Windows. */
+export function recoveryButtons(platform: string = process.platform): string[] {
+  return coreButtons(
+    ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    platform,
+  );
+}
+
 /**
  * F-0410's generic dialog with `details`, as the rows expect to read it on `platform` (F-0412 AC-10, AC-38): no message
  * line, the error icon, its three buttons in the order the platform draws them and "Retry" the primary one.
@@ -71,10 +109,7 @@ export function recoveryDialog(
   return {
     message: '',
     details,
-    buttons: coreButtons(
-      ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-      platform,
-    ),
+    buttons: recoveryButtons(platform),
     primary: 'Retry',
     kind: 'error',
   };

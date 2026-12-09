@@ -14,6 +14,7 @@ import {
   waitFor,
   windowNames,
 } from '../windows/harness.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 import {dockerExeStandIn} from '../windows/docker-exe-stand-in.ts';
 import {
   openFolderWindow,
@@ -294,11 +295,7 @@ describe('Dev Containers on Docker Desktop for Windows: the engine and the progr
           connectingSeconds: 3,
           openingRemote: true,
           dialogAfterReload: true,
-          buttons: [
-            'Retry',
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-          ],
+          buttons: recoveryButtons(),
         },
       );
     } finally {

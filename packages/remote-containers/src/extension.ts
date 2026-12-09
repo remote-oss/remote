@@ -452,6 +452,7 @@ import {
   type TerminalPort,
 } from './surfaces/lifecycle-terminal.ts';
 import {recoveryPortsOf} from './surfaces/recovery-editor.ts';
+import {reshownPickOf} from './surfaces/reshown-pick.ts';
 import {ensureTrusted} from './trust/trust-gate.ts';
 import {openOwnSettings} from './settings/settings-command.ts';
 
@@ -1275,6 +1276,10 @@ export async function activate(
         {
           ...cliPathsOf(context.extensionPath, vscode.env.appRoot),
           node: process.execPath,
+          compileCache: path.join(
+            context.globalStorageUri.fsPath,
+            'cli-compile-cache',
+          ),
         },
         environment,
         systemCliPorts,
@@ -1536,7 +1541,6 @@ export async function activate(
         logFailure,
       }),
     preflight: logger => {
-      const wslReads = wslReadsOf();
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         engineFor: file =>
@@ -1552,8 +1556,21 @@ export async function activate(
                 ...items,
               ),
             ),
+          showModal: async (icon, message, detail, buttons) =>
+            (
+              await (
+                icon === 'info'
+                  ? vscode.window.showInformationMessage
+                  : vscode.window.showErrorMessage
+              )(...modalArguments(message, detail), ...buttons)
+            )?.title,
           openExternal: address =>
             Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
+          installInWSL: async () => {
+            await vscode.commands.executeCommand(
+              commands.installDockerInWSL.id,
+            );
+          },
           revealLog: () => {
             logChannel?.show(true);
           },
@@ -1568,25 +1585,8 @@ export async function activate(
         clock: Date.now,
         logger,
         searchPath: () => process.env.PATH ?? '',
-        ...(process.platform === 'win32'
-          ? {
-              wslInstall: {
-                offered: async cancellation =>
-                  vscode.workspace
-                    .getConfiguration()
-                    .get(settings.executeInWSL.id) !== true &&
-                  (await wslReads.inventory.presence(cancellation)).kind ===
-                    'present',
-                install: async () => {
-                  await vscode.commands.executeCommand(
-                    commands.installDockerInWSL.id,
-                  );
-                },
-              },
-            }
-          : {}),
         remote: {
-          hasRemote: () => vscode.env.remoteName !== undefined,
+          remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>
             (
               await vscode.window.showErrorMessage(
@@ -1598,10 +1598,7 @@ export async function activate(
             vscode.commands.executeCommand('workbench.action.remote.close'),
           openRecent: () =>
             vscode.commands.executeCommand('workbench.action.openRecent'),
-          pick: (placeholder, labels) =>
-            Promise.resolve(
-              vscode.window.showQuickPick(labels, {placeHolder: placeholder}),
-            ),
+          pick: reshownPickOf(vscode.window),
         },
       };
       const desktop = desktopPortsOf(process.platform);
@@ -2390,6 +2387,7 @@ export async function activate(
                 {
                   ...over.preflight,
                   dialogs: {
+                    ...over.preflight.dialogs,
                     ...dialogs,
                     openExternal: address =>
                       Promise.resolve(
@@ -4643,6 +4641,7 @@ export async function activate(
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
       cancellation: rowActionsStop.signal,
+      setTimer: nodeTimer,
     });
     volumeListing = listing;
     volumeEngine = () =>
@@ -4653,6 +4652,7 @@ export async function activate(
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
           .written,
       confirm: confirmation => confirmedIn(vscode.window, confirmation),
+      setTimer: nodeTimer,
       listed: () => listing,
       showError: text => {
         void vscode.window.showErrorMessage(text);
@@ -4707,8 +4707,10 @@ export async function activate(
           executableOf(windowEngine.dockerPath(), undefined, process.platform)
             .written,
         cancellation: rowActionsStop.signal,
+        setTimer: nodeTimer,
       });
     cleanUp = cleanUpCommandsOf({
+      setTimer: nodeTimer,
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
       program: () =>
         executableOf(windowEngine.dockerPath(), undefined, process.platform)
@@ -4742,8 +4744,6 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
-      platform: process.platform,
-      environment: process.env,
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),

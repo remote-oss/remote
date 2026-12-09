@@ -9,18 +9,19 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {setUserSetting} from './folder-windows.ts';
-import {newlyOpenWindows} from './new-windows.ts';
+import {activationLines, newlyOpenWindows} from './new-windows.ts';
 import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
 import {
   containersLog,
   containersLogSince,
   containersLogStampedSince,
+  editorProduct,
+  inWindow,
   runLabelArguments,
   startInWindow,
   variable,
   waitFor,
   closeWindow,
-  inWindow,
   messagesSince,
   openWindowNames,
   recordLines,
@@ -31,6 +32,8 @@ import {
 import {
   answerDialog,
   chooseQuickPickRow,
+  dialogOf,
+  notificationCentre,
   pressEscape,
   pageAddresses,
   pageTitles,
@@ -38,6 +41,8 @@ import {
   quickPickRows,
   rememberPage,
   rememberPageAt,
+  terminalText,
+  typeInTerminal,
   waitForDialog,
   waitForQuickPick,
 } from './renderer.ts';
@@ -126,26 +131,11 @@ async function chosenRow(label: string): Promise<void> {
   );
 }
 
-/** Runs the attach command in the window `local`, accepts the warning when it comes, and waits for the one row. */
-export async function openedPicker(): Promise<void> {
-  await startInWindow('local', ATTACH_COMMAND);
-  await waitForDialog('local', 60_000).then(
-    () => answerDialog('local', 'Got It'),
-    () => undefined,
-  );
-  await waitForQuickPick('local', 60_000);
-  await waitFor(
-    'the picker to fill',
-    async () => (await quickPickRows('local')).length === 1,
-    30_000,
-  );
-}
-
 /**
- * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, waits until
- * a row named `label` is listed (the picker lists every running container, so it is not the one row), and picks it.
+ * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, and waits
+ * until a row named `label` is listed (the picker lists every running container, so it is not the one row).
  */
-export async function pickedContainerAmong(label: string): Promise<void> {
+export async function openedPickerListing(label: string): Promise<void> {
   await startInWindow('local', ATTACH_COMMAND);
   await waitForDialog('local', 60_000).then(
     () => answerDialog('local', 'Got It'),
@@ -158,12 +148,11 @@ export async function pickedContainerAmong(label: string): Promise<void> {
       (await quickPickRows('local')).some(entry => entry.label === label),
     60_000,
   );
-  await chosenRow(label);
 }
 
-/** Opens the picker as above and picks the one row `label`. */
-export async function pickedContainer(label: string): Promise<void> {
-  await openedPicker();
+/** Opens the picker as above and picks the row `label`. */
+export async function pickedContainerAmong(label: string): Promise<void> {
+  await openedPickerListing(label);
   await chosenRow(label);
 }
 
@@ -188,7 +177,7 @@ export function attachedWindow(
   known: readonly string[] = openWindowNames(),
   opened?: (window: string) => Promise<void>,
 ): Promise<string> {
-  return attachedAfter(() => pickedContainer(`/${name}`), known, opened);
+  return attachedAfter(() => pickedContainerAmong(`/${name}`), known, opened);
 }
 
 /**
@@ -219,7 +208,7 @@ export async function connectedWindow(
       ]),
     );
     throw new Error(
-      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
+      `${caught instanceof Error ? caught.message : String(caught)}; window ${attached}, the open windows with their remote names ${JSON.stringify(remotes)}, the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}, the activations and deactivations of every window seen, with their times ${JSON.stringify(windowNames().flatMap(each => activationLines(each, windowEvents(each))))}, the pages now ${JSON.stringify(await pageTitles().catch((reading: unknown) => [`unreadable: ${String(reading)}`]))}`,
       {cause: caught},
     );
   }
@@ -297,6 +286,32 @@ export async function attachedAfter(
 }
 
 /**
+ * Picks the container `name` in the attach picker and waits for a window that is open now and none of `open`, then for it
+ * to connect as an attached container (`connectedWindow`: the attach has applied its files), remembers its page and gives
+ * its name. A window that opens the folder of a window closed earlier has that window's name again, so it is told by
+ * being open and not by being new.
+ */
+export async function attachedWindowOpening(
+  name: string,
+  open: readonly string[],
+): Promise<string> {
+  const mark = containersLog().length;
+  await pickedContainerAmong(`/${name}`);
+  let attached = '';
+  await waitFor(
+    'a window to open',
+    () => {
+      attached = openWindowNames().find(each => !open.includes(each)) ?? '';
+      return Promise.resolve(attached !== '');
+    },
+    120_000,
+  );
+  await connectedWindow(attached, mark);
+  await rememberPage(attached);
+  return attached;
+}
+
+/**
  * Waits for the window that a folder opened in the attached window `previous` becomes: the window reloads, and the new one
  * takes the folder's name once its agent activates. It is open and none of `known`.
  */
@@ -340,15 +355,102 @@ export async function closedWindowsBut(
   );
 }
 
-/** The folder of the image files in the extension's global storage. */
-function imageFolder(): string {
+/** What the remote user's machine settings in the container `name` hold: none while the file is missing. */
+export async function machineSettingsOf(
+  name: string,
+  user = 'root',
+): Promise<Record<string, unknown> | undefined> {
+  const home = user === 'root' ? '/root' : `/home/${user}`;
+  const text = await docker(
+    'exec',
+    name,
+    'sh',
+    '-c',
+    `cat ${home}/${editorProduct().serverDataFolderName}/data/Machine/settings.json 2>/dev/null || true`,
+  );
+  return text === ''
+    ? undefined
+    : (JSON.parse(text) as Record<string, unknown>);
+}
+
+/** Core's own progress while a window activates its extensions: it is listed for a moment after any connect. */
+const CORE_ACTIVATION_PROGRESS = 'Activating Extensions...';
+
+/**
+ * What window `name` shows of its own accord once it has connected: the modal dialog, if any, and the notification
+ * centre once core's activation progress has left it, within 30 s.
+ */
+export async function noticesOf(
+  name: string,
+): Promise<{dialog: string | undefined; notices: string[]}> {
+  let notices: string[] = [];
+  await waitFor(
+    `core's ${CORE_ACTIVATION_PROGRESS} to leave the notification centre of ${name}`,
+    async () => {
+      notices = await notificationCentre(name);
+      return !notices.includes(CORE_ACTIVATION_PROGRESS);
+    },
+    30_000,
+  );
+  return {dialog: (await dialogOf(name))?.message, notices};
+}
+
+/** The folder of the files of `kind` (`imageConfigs` or `nameConfigs`) in the extension's global storage. */
+export function attachStorage(kind: string): string {
   return path.join(
     variable('HARNESS_USER_DATA'),
     'User',
     'globalStorage',
     'remote-oss.remote-containers',
-    'imageConfigs',
+    kind,
   );
+}
+
+/** The file name of an image as the extension writes it. */
+export function attachFileNameOf(image: string): string {
+  return `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`;
+}
+
+/** Opens a terminal in window `name`, as a user does. */
+export async function openedTerminal(name: string): Promise<void> {
+  await inWindow(name, 'workbench.action.terminal.new');
+  await waitFor(
+    `the shell of the terminal of ${name} to show its prompt`,
+    async () => (await terminalText(name)).trim() !== '',
+    60_000,
+  );
+  await new Promise(resolve => setTimeout(resolve, 1000));
+}
+
+/**
+ * What the shell of the terminal of window `name` prints for `expression` (shell text), after `label`: the line the
+ * terminal shows once the command has run, not the echo of the typed command.
+ */
+export async function printedInTerminal(
+  name: string,
+  label: string,
+  expression: string,
+): Promise<string> {
+  await typeInTerminal(name, `printf '${label}:%s\\n' "${expression}"\n`);
+  let found = '';
+  await waitFor(
+    `the line ${label}: in the terminal of ${name}`,
+    async () => {
+      const line = (await terminalText(name))
+        .split('\n')
+        .map(each => each.trim())
+        .find(each => each.startsWith(`${label}:`) && !each.includes('printf'));
+      found = line?.slice(label.length + 1) ?? '';
+      return line !== undefined;
+    },
+    60_000,
+  );
+  return found;
+}
+
+/** The folder of the image files in the extension's global storage. */
+function imageFolder(): string {
+  return attachStorage('imageConfigs');
 }
 
 /**

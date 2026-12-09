@@ -446,6 +446,37 @@ describe('the CLI host over a spawned node (card containers-04)', () => {
     );
   });
 
+  it("card #4814: the spawn's environment carries REMOTE_OSS_COMPILE_CACHE when the paths name a cache folder, and no other variable of the cache", async () => {
+    const fake = fakeSystem();
+    const running = nodeCliHost(
+      {...PATHS, compileCache: '/storage/cli-compile-cache'},
+      {},
+      fake.ports,
+    ).run([], () => undefined, new AbortController().signal);
+    fake.exit(0);
+    await running;
+    const env = (fake.spawns[0]?.options as {env: Record<string, string>}).env;
+    deepStrictEqual(
+      [
+        env.REMOTE_OSS_COMPILE_CACHE,
+        Object.keys(env).filter(name => name.startsWith('NODE_')),
+      ],
+      ['/storage/cli-compile-cache', []],
+    );
+  });
+
+  it("card #4814: without a cache folder the spawn's environment has no cache variable", async () => {
+    const fake = fakeSystem();
+    const running = bareRun(fake);
+    fake.exit(0);
+    await running;
+    deepStrictEqual(
+      'REMOTE_OSS_COMPILE_CACHE' in
+        (fake.spawns[0]?.options as {env: Record<string, string>}).env,
+      false,
+    );
+  });
+
   /** The BUILDKIT_PROGRESS of the environment a run spawns the CLI with, given the editor's own environment. */
   async function spawnedProgress(
     editorEnvironment: Record<string, string>,
