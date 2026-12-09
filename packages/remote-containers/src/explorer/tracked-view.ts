@@ -32,14 +32,21 @@ export interface TrackedPorts {
   logger: Logger;
 }
 
+/**
+ * What started a rebuild: the user (the view shown, the Refresh action, the welcome link) or the window (a change of
+ * the engine, of the Docker program or of the trust, the Docker events). Only the user's may open a box with an SSH
+ * client's question.
+ */
+export type Trigger = 'user' | 'background';
+
 /** A view kept current. */
 export interface Tracked<Result> {
   /** Ends when the view is disposed. */
   signal: AbortSignal;
-  /** Rebuilds now, or joins the rebuild that is running. */
-  rebuild: () => Promise<Result>;
+  /** Rebuilds now, or joins the rebuild that is running, unless that one is background work and this is the user's. */
+  rebuild: (trigger: Trigger) => Promise<Result>;
   /** Rebuilds for a change that has been made: a rebuild that is running may have read before it, so another follows. */
-  changed: () => Promise<Result>;
+  changed: (trigger: Trigger) => Promise<Result>;
   /** Registers a listener of the editor for the rows that were replaced. */
   onDidChangeTreeData: (listener: () => void) => {dispose(): void};
   /** Calls every registered listener. */
@@ -57,7 +64,7 @@ export interface Tracked<Result> {
 export function trackedOf<Result>(
   ports: TrackedPorts,
   name: string,
-  build: (cancellation: AbortSignal) => Promise<Result>,
+  build: (cancellation: AbortSignal, trigger: Trigger) => Promise<Result>,
 ): Tracked<Result> {
   const listeners = new Set<() => void>();
   const stopping = new AbortController();
@@ -68,29 +75,36 @@ export function trackedOf<Result>(
     run.abort();
   });
   let reading: Promise<Result> | undefined;
+  let readingFor: Trigger = 'background';
   let visible = false;
   let engineChange: {dispose(): void} | undefined;
   let subscriptions: Array<{dispose(): void}> = [];
   let followed: EditorTreeView | undefined;
 
-  const events = ports.events.watch(() => rebuild());
+  const events = ports.events.watch(() => rebuild('background'));
 
   /** Whether a change came while a rebuild ran, which the rebuild may have read before. */
   let changedWhileReading = false;
 
-  function rebuild(): Promise<Result> {
+  function rebuild(trigger: Trigger): Promise<Result> {
     if (reading !== undefined) {
-      return reading;
+      // Background work could not ask the user's questions, so the user's rebuild follows it instead of joining it.
+      return trigger === 'user' && readingFor === 'background'
+        ? reading.then(
+            () => rebuild(trigger),
+            () => rebuild(trigger),
+          )
+        : reading;
     }
     const cancellation = run.signal;
     sequence += 1;
     const mine = sequence;
     const started = (async () => {
       try {
-        let result = await build(cancellation);
+        let result = await build(cancellation, trigger);
         while (changedWhileReading && !cancellation.aborted) {
           changedWhileReading = false;
-          result = await build(cancellation);
+          result = await build(cancellation, trigger);
         }
         if (visible && !stopping.signal.aborted) {
           events.start();
@@ -103,11 +117,12 @@ export function trackedOf<Result>(
       }
     })();
     reading = started;
+    readingFor = trigger;
     return started;
   }
 
-  function rebuildLogged(): void {
-    rebuild().catch((caught: unknown) => {
+  function rebuildLogged(trigger: Trigger): void {
+    rebuild(trigger).catch((caught: unknown) => {
       ports.logger.error(
         `the ${name} view could not be rebuilt: ${caught instanceof Error ? caught.message : String(caught)}`,
       );
@@ -122,9 +137,16 @@ export function trackedOf<Result>(
     events.stop();
     const stale = reading;
     if (stale === undefined) {
-      rebuildLogged();
+      rebuildLogged('background');
     } else {
-      stale.then(rebuildLogged, rebuildLogged);
+      stale.then(
+        () => {
+          rebuildLogged('background');
+        },
+        () => {
+          rebuildLogged('background');
+        },
+      );
     }
   }
 
@@ -138,15 +160,15 @@ export function trackedOf<Result>(
     run = new AbortController();
     reading = undefined;
     changedWhileReading = false;
-    rebuildLogged();
+    rebuildLogged('background');
   }
 
   return {
     signal: stopping.signal,
     rebuild,
-    changed: () => {
+    changed: trigger => {
       changedWhileReading = reading !== undefined;
-      return rebuild();
+      return rebuild(trigger);
     },
     onDidChangeTreeData: listener => {
       listeners.add(listener);
@@ -168,7 +190,7 @@ export function trackedOf<Result>(
           visible = isVisible;
           if (isVisible) {
             events.start();
-            rebuildLogged();
+            rebuildLogged('user');
             // A switch of the Docker context is followed only while the view is shown.
             engineChange ??= ports.onEngineChange(engineMayHaveChanged);
           } else {

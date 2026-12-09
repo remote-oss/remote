@@ -231,6 +231,10 @@ function portsOf(scene: Scene): TargetsViewPorts {
       scene.engineFiles.push(file);
       return engineOf(scene, 'setting');
     },
+    backgroundEngineFor: file => {
+      scene.engineFiles.push(file);
+      return engineOf(scene, 'background');
+    },
     exists: file => Promise.resolve(scene.existing.has(file)),
     now: () => CLOCK,
     trusted: () => scene.trusted,
@@ -591,7 +595,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
-  it('F-0201 AC-20 (c4962-joins-new): the end of the superseded listing leaves the new listing running, and a refresh joins it instead of starting a second one', async () => {
+  it('F-0201 AC-20 (c4962-joins-new): the end of the superseded listing leaves the new listing running, and a refresh that comes during it follows it with one read of its own, since only a read the user started may ask a question', async () => {
     const scene = await supersededScene();
     const superseded = scene.view.refresh();
     await settled();
@@ -603,7 +607,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     scene.release();
     await joined;
     await settled();
-    deepStrictEqual(scene.listed(), 2);
+    deepStrictEqual(scene.listed(), 3);
   });
 
   it('F-0201 AC-20 (c4962-no-reread): a change that comes after the supersession makes the new listing read once more, and the superseded one does not read again', async () => {
@@ -905,7 +909,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     await settled();
     deepStrictEqual(
       [scene.runs, Object.keys(scene.docker)],
-      [['setting ps', 'setting inspect'], []],
+      [['background ps', 'background inspect'], []],
     );
   });
 
@@ -1053,8 +1057,44 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual(
       [scene.runs, scene.docker.setting?.processes.map(each => each.killed)],
       [
-        ['setting ps', 'setting inspect'],
+        ['background ps', 'background inspect'],
         [true, false],
+      ],
+    );
+  });
+
+  it('F-0205 AC-26, AC-47, AC-55: what the user started (the view shown, a Refresh) reads with the engine that may ask a question, and what the window started (a change of the engine, of the Docker program or of the trust, a Docker event) reads with the one that may not', async () => {
+    const scene = sceneOf();
+    const {view} = await populatedAndVisible(scene);
+    async function read(start: () => unknown): Promise<string[]> {
+      scene.runs.length = 0;
+      await start();
+      await settled();
+      return scene.runs.filter(run => run.endsWith(' ps'));
+    }
+    const shownAgain = await read(() => {
+      scene.visibility[0]?.(false);
+      scene.visibility[0]?.(true);
+    });
+    const refreshed = await read(() => view.refresh());
+    const engineChanged = await read(() => scene.engineListeners[0]?.());
+    const pathChanged = await read(() => scene.pathListeners[0]?.());
+    const trustGranted = await read(() => scene.trustListeners[0]?.());
+    const event = await read(() => {
+      scene.docker.setting?.processes
+        .at(-1)
+        ?.print('{"Type":"container","Action":"start"}\n');
+      scene.timers.at(-1)?.callback();
+    });
+    deepStrictEqual(
+      [shownAgain, refreshed, engineChanged, pathChanged, trustGranted, event],
+      [
+        ['setting ps'],
+        ['setting ps'],
+        ['background ps'],
+        ['background ps'],
+        ['background ps'],
+        ['background ps'],
       ],
     );
   });
@@ -1303,7 +1343,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     scene.runs.length = 0;
     await view.changed();
     view.dispose();
-    deepStrictEqual([before, scene.runs], [[], ['setting ps']]);
+    deepStrictEqual([before, scene.runs], [[], ['background ps']]);
   });
 
   it('F-0901 AC-13 (c165-changed-part): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
@@ -1321,7 +1361,7 @@ describe('the Dev Containers view (card containers-30)', () => {
       [afterChange, scene.runs],
       [
         ['setting ps', 'setting inspect', 'setting ps', 'setting inspect'],
-        ['setting ps', 'setting inspect'],
+        ['background ps', 'background inspect'],
       ],
     );
   });
