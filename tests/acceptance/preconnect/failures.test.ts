@@ -12,6 +12,7 @@ import {
   recordLines,
   waitFor,
 } from '../windows/harness.ts';
+import {runCommand} from '../../../tools/command-runner.ts';
 import {tableShown} from '../windows/troubleshooting-support.ts';
 import {
   answerEntry,
@@ -21,6 +22,8 @@ import {
   fixtureFolder,
   logSince,
   markerOf,
+  openConnected,
+  platformScript,
   withSetting,
   writeScript,
 } from './support.ts';
@@ -39,14 +42,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   afterEach(closeAllButLocal);
 
-  it('F-2108 AC-19, AC-21 (exit-one): a script that exits with 1 fails the connect with the status, the dialog offers the three buttons, and the log has the output, the error and the summary', async function () {
-    if (process.platform === 'win32') {
-      // Windows runs a .ps1 through PowerShell: card #5167.
-      this.skip();
-    }
-    const script = writeScript(
-      'exit-one.sh',
+  it('F-2108 AC-19, AC-21 (exit-one): a script that exits with 1 fails the connect with the status, the dialog offers the three buttons, and the log has the output, the error and the summary', async () => {
+    const script = platformScript(
+      'exit-one',
       'echo out-line\necho err-line >&2\nexit 1',
+      "Write-Output 'out-line'\n[Console]::Error.WriteLine('err-line')\nexit 1",
     );
     appendScript([answerEntry('pf19', 'Allow'), ...dismissals('pf19')]);
     const mark = connectionLog().length;
@@ -75,12 +75,12 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 AC-22 (retry): Retry asks again', async function () {
-    if (process.platform === 'win32') {
-      // Windows runs a .ps1 through PowerShell: card #5167.
-      this.skip();
-    }
-    const script = writeScript('retry.sh', 'echo ran >> "$MARKER"\nexit 1');
+  it('F-2108 AC-22 (retry): Retry asks again', async () => {
+    const script = platformScript(
+      'retry',
+      'echo ran >> "$MARKER"\nexit 1',
+      "Add-Content -LiteralPath $MARKER -Value 'ran'\nexit 1",
+    );
     appendScript([
       answerEntry('pf22', 'Allow'),
       {
@@ -106,14 +106,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it("F-2108 AC-23 (retry-remembered): after Don't Ask Again on a failing script, Retry runs it with no dialog", async function () {
-    if (process.platform === 'win32') {
-      // Windows runs a .ps1 through PowerShell: card #5167.
-      this.skip();
-    }
-    const script = writeScript(
-      'retry-always.sh',
+  it("F-2108 AC-23 (retry-remembered): after Don't Ask Again on a failing script, Retry runs it with no dialog", async () => {
+    const script = platformScript(
+      'retry-always',
       'echo ran >> "$MARKER"\nexit 1',
+      "Add-Content -LiteralPath $MARKER -Value 'ran'\nexit 1",
     );
     appendScript([
       answerEntry('pf23', "Allow and Don't Ask Again"),
@@ -323,12 +320,8 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 AC-20 (table): a script that exits with 1 leaves the PreconnectScriptFailure row of the troubleshooting table with its message and the three mitigations in order', async function () {
-    if (process.platform === 'win32') {
-      // Windows runs a .ps1 through PowerShell: card #5167.
-      this.skip();
-    }
-    const script = writeScript('table-exit-one.sh', 'exit 1');
+  it('F-2108 AC-20 (table): a script that exits with 1 leaves the PreconnectScriptFailure row of the troubleshooting table with its message and the three mitigations in order', async () => {
+    const script = platformScript('table-exit-one', 'exit 1', 'exit 1');
     appendScript([answerEntry('pf20', 'Allow'), ...dismissals('pf20')]);
     await withSetting(script, () => failureOf('pf20'));
     const before = readUserSettings();
@@ -350,5 +343,66 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
         before,
       ],
     );
+  });
+  it('F-2108 7.E1 (#5165 comment 7563700387, ps1-runs): on a Windows client a .ps1 confirmed with Allow runs through PowerShell, the window connects and the log names the script', async function () {
+    if (process.platform !== 'win32') {
+      // A Windows client's row: the script runs through powershell.exe.
+      this.skip();
+    }
+    const script = writeScript(
+      'ps1-runs.ps1',
+      "Set-Content -LiteralPath $MARKER -Value 'ran'",
+    );
+    appendScript([answerEntry('pf7a', 'Allow')]);
+    const mark = connectionLog().length;
+    await withSetting(script, () => openConnected('pf7a'));
+    deepStrictEqual(
+      [
+        markerOf(script),
+        logSince(mark).some(line =>
+          line.includes(`running the pre-connection script ${script}`),
+        ),
+      ],
+      ['ran\n', true],
+    );
+  });
+
+  it('F-2108 7.E1 (#5165 comment 7563700387, ps1-all-signed): on a Windows client under the AllSigned policy an unsigned .ps1 fails the connect, PowerShell’s refusal is in the log and the script does not run', async function () {
+    if (process.platform !== 'win32') {
+      // A Windows client's row: the script runs through powershell.exe.
+      this.skip();
+    }
+    const policyArguments = ['-NoProfile', '-Command'];
+    const before = runCommand('powershell.exe', [
+      ...policyArguments,
+      'Get-ExecutionPolicy -Scope CurrentUser',
+    ]).stdout.trim();
+    runCommand('powershell.exe', [
+      ...policyArguments,
+      'Set-ExecutionPolicy AllSigned -Scope CurrentUser -Force',
+    ]);
+    try {
+      const script = writeScript(
+        'ps1-all-signed.ps1',
+        "Set-Content -LiteralPath $MARKER -Value 'ran'",
+      );
+      appendScript([answerEntry('pf7b', 'Allow'), ...dismissals('pf7b')]);
+      const mark = connectionLog().length;
+      const dialog = await withSetting(script, () => failureOf('pf7b'));
+      const refusals = logSince(mark).filter(
+        line =>
+          line.startsWith('[preconnect (stderr)]') &&
+          line.includes('cannot be loaded'),
+      );
+      deepStrictEqual(
+        [dialog.question, refusals.length > 0, markerOf(script)],
+        [failedWith('non-zero exit code 1'), true, undefined],
+      );
+    } finally {
+      runCommand('powershell.exe', [
+        ...policyArguments,
+        `Set-ExecutionPolicy ${before} -Scope CurrentUser -Force`,
+      ]);
+    }
   });
 });
