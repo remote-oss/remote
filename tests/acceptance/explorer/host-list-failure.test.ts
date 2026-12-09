@@ -10,14 +10,16 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {
   closeWindow,
+  connectionLog,
   inWindow,
   readUserSettings,
   restoreUserSettings,
   userSettings,
   variable,
+  waitFor,
   windowEvents,
 } from '../windows/harness.ts';
-import {notifications, titleAction} from '../windows/renderer.ts';
+import {notifications, titleAction, treeMessage} from '../windows/renderer.ts';
 import {rowsOf, rowsSettled, VIEW} from '../windows/explorer-rows.ts';
 import {reloadedWindow} from './reloaded-window.ts';
 
@@ -28,6 +30,13 @@ const FILE = path.join(variable('HARNESS_RUN_FOLDER'), 'hosts-35');
 const START = 'hosts-start';
 
 const REFRESH = 'Refresh';
+
+/** How many times the companion has logged that it could not read the host list in this launch. */
+function unreadLists(): number {
+  return connectionLog().filter(line =>
+    line.includes('The Remotes view gets no hosts: '),
+  ).length;
+}
 
 /** Polls until the window's agent has activated, for up to a minute. */
 async function windowActive(name: string): Promise<void> {
@@ -50,7 +59,7 @@ describe('the host list when the configuration file can’t be read (card connec
     reloaded = await reloadedWindow();
   });
 
-  it('F-5102 AC-35, F-2201 AC-23 (unparsable-refresh): a refresh with the file now unparsable keeps the names last read from it, and no notification shows', async () => {
+  it('F-5102 AC-35, F-2201 AC-23 (unparsable-refresh): a refresh with the file now unparsable keeps the names last read from it, adds no row, and neither a notification nor a message of the view shows', async () => {
     writeFileSync(FILE, 'Host keep-a\nHost keep-b\n');
     const saved = readUserSettings();
     try {
@@ -59,9 +68,21 @@ describe('the host list when the configuration file can’t be read (card connec
       await titleAction(reloaded, VIEW, REFRESH);
       await rowsSettled(reloaded, rowsOf(['keep-a', 'keep-b'], undefined));
       writeFileSync(FILE, 'Host "unterminated\n');
+      const answered = unreadLists();
       await titleAction(reloaded, VIEW, REFRESH);
+      // The rows already read keep-a and keep-b, so they settle at once: the reads wait for the companion to log that it could not read the file.
+      await waitFor(
+        'the refresh to be answered with the file unreadable',
+        () => Promise.resolve(unreadLists() > answered),
+        30_000,
+      );
+      // The log line comes before the view draws the answer: the rows are read once it has had the time to.
+      await new Promise(resolve => setTimeout(resolve, 4_000));
       await rowsSettled(reloaded, rowsOf(['keep-a', 'keep-b'], undefined));
-      deepStrictEqual(await notifications(reloaded), []);
+      deepStrictEqual(
+        [await notifications(reloaded), await treeMessage(reloaded, VIEW)],
+        [[], undefined],
+      );
     } finally {
       restoreUserSettings(saved);
     }
