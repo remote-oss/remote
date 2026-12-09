@@ -18,6 +18,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -143,8 +144,8 @@ describe('Attached containers that changed after the pick (card containers-163, 
           ),
         ],
         [
-          `Cannot attach to the container ${image} (c163-stopped), it is not running.`,
-          ['Close Remote', 'More Actions...', 'Start Container'],
+          `Cannot attach to the container ${image} (c163-stopped)${engineSuffix()}, it is not running.`,
+          coreButtons(['Close Remote', 'More Actions...', 'Start Container']),
           1,
           'true',
         ],
@@ -175,7 +176,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
         [dialog.details, dialog.buttons],
         [
           'Cannot attach to the container with name/id /c163-removed, it no longer exists.',
-          ['Close Remote', 'More Actions...', 'Choose Container'],
+          coreButtons(['Close Remote', 'More Actions...', 'Choose Container']),
         ],
       );
     } finally {
@@ -207,10 +208,10 @@ describe('Attached containers that changed after the pick (card containers-163, 
       );
       await answerDialogAt(address, 'Close Remote');
       deepStrictEqual(
-        [dialog.details, dialog.buttons.toSorted()],
+        [dialog.details, dialog.buttons],
         [
           'An error occurred attaching to the container.',
-          ['Close Remote', 'More Actions...', 'Retry'].toSorted(),
+          coreButtons(['Close Remote', 'More Actions...', 'Retry']),
         ],
       );
     } finally {
