@@ -58,7 +58,7 @@ describe('the starting folder of Open Workspace in Container (card #3256)', () =
     };
   }
 
-  it('F-0404 BR-9, AC-32 (c3256-start-folder): the first folder with a host path, and the local home when there is none or the folder lives only in a volume', () => {
+  it('F-0404 BR-9, AC-32 (c3256-start-folder): the first folder with a host path, and the local home when there is none, the folder lives only in a volume, or the window is on another remote', () => {
     deepStrictEqual(
       [
         startFolderOf(
@@ -89,8 +89,19 @@ describe('the starting folder of Open Workspace in Container (card #3256)', () =
           ),
         ),
         startFolderOf(windowOf('dev-container', [], undefined)),
+        startFolderOf(
+          windowOf('ssh-remote', [{scheme: 'file', fsPath: '/w/a'}]),
+        ),
       ],
-      ['/w/a', '/w/b', '/home/u', '/host/proj', '/home/u', '/home/u'],
+      [
+        '/w/a',
+        '/w/b',
+        '/home/u',
+        '/host/proj',
+        '/home/u',
+        '/home/u',
+        '/home/u',
+      ],
     );
   });
 });
@@ -104,6 +115,18 @@ describe('Open Workspace in Container (card #3256)', () => {
     deepStrictEqual(
       [state.calls, starts, state.commands],
       [['firstCheck undefined'], [], []],
+    );
+  });
+
+  it('F-0101 AC-15, F-0404 5.0 (c3256-open-gate): without the proposals the command calls nothing but setupAgain, before the engine check and the dialog', async () => {
+    const state = setup();
+    state.missing = ['resolvers'];
+    state.missingAfter = ['resolvers'];
+    const {handler, starts} = commandOf(state);
+    await handler();
+    deepStrictEqual(
+      [state.calls, starts, state.commands],
+      [['setupAgain'], [], []],
     );
   });
 
