@@ -82,16 +82,24 @@ function openingFolder(name: string, folder: string): void {
   writeFileSync(attachFileOf(name), JSON.stringify({workspaceFolder: folder}));
 }
 
+/** The rows of the folders `/var` and `/tmp` among `shown`, each as its label and icon, in the order the view lists them. */
+function folderRowsOf(shown: readonly RowDetails[]): string[][] {
+  return shown
+    .filter(each => ['var', 'tmp'].includes(each.label))
+    .map(each => [each.label, each.icon]);
+}
+
 /**
  * Makes the container `name` of group `group` list alone, opens `/tmp` and then `/var` in a window attached to it with the
- * folder dialog, and closes the window: the history of the name holds both, `/var` last, and none is active. No attach
- * file of the profile is there before, so the window's own writes make the image file, as a user's opening does.
+ * folder dialog, reads the folder rows its view lists, and closes the window: the history of the name holds both, `/var`
+ * last, and none is active. No attach file of the profile is there before, so the window's own writes make the image
+ * file, as a user's opening does. Gives the rows read, each as its label and icon.
  */
 async function foldersOpenedInTurn(
   name: string,
   group: string,
   listed: (name: string, group: string) => Promise<void>,
-): Promise<void> {
+): Promise<string[][]> {
   rmSync(attachStorage('imageConfigs'), {recursive: true, force: true});
   rmSync(attachStorage('nameConfigs'), {recursive: true, force: true});
   await listed(name, group);
@@ -125,7 +133,11 @@ async function foldersOpenedInTurn(
     window = await reopenedWindow(window, open);
     await rememberPageAt(window, page);
   }
+  const shown = await rowsOfOpenedView(window, rows =>
+    ['var', 'tmp'].every(label => rows.some(each => each.label === label)),
+  );
   await closeWindow(window);
+  return folderRowsOf(shown);
 }
 
 describe('The views of attached containers (card containers-165, #2032)', function () {
@@ -641,30 +653,41 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-20 (c165-closed-last-active): a window that attaches to the container again after the window of two opened folders was closed opens directly into the last folder, and its view lists both in the order they had with the last one active', async () => {
+  it('F-0901 AC-20 (c165-closed-last-active): after two folders were opened in turn and their window closed, a window that attaches to the container again lists the same folders in the same order and opens directly into the last one, and removing the container takes its row and both folders away', async () => {
     const name = 'c5108-last';
     try {
-      await foldersOpenedInTurn(name, 'last', listed);
+      const before = await foldersOpenedInTurn(name, 'last', listed);
       const reattached = await attachedWindowOpening(name, openWindowNames());
       windows.push(reattached);
       const rows = await rowsOfOpenedView(reattached, shown =>
         ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
       );
+      const reattachedFolders = (await windowState(reattached)).folders.map(
+        folder => new URL(folder).pathname,
+      );
+      await closeWindow(windows.pop() ?? reattached);
+      await docker('rm', '-f', name);
+      const removed = await rowsOfOpenedView(
+        'local',
+        shown => shown.every(each => each.description !== name),
+        120_000,
+        true,
+      );
       deepStrictEqual(
         [
-          (await windowState(reattached)).folders.map(
-            folder => new URL(folder).pathname,
-          ),
-          rows
-            .filter(each => ['var', 'tmp'].includes(each.label))
-            .map(each => [each.label, each.icon]),
+          before,
+          reattachedFolders,
+          folderRowsOf(rows),
+          removed.some(each => ['var', 'tmp'].includes(each.label)),
         ],
         [
-          ['/var'],
           [
             ['var', 'folder-active.svg'],
             ['tmp', 'folder.svg'],
           ],
+          ['/var'],
+          before,
+          false,
         ],
       );
     } finally {
