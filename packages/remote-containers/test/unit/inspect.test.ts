@@ -30,6 +30,15 @@ const IMAGE = {
   children: [],
 };
 
+/** The Volume row of the Details view, whose description is the name of the volume the container mounts. */
+const VOLUME = {
+  id: 'mounts/volume-0/volume',
+  label: 'Volume',
+  description: 'data-volume',
+  viewItem: 'volume',
+  children: [],
+};
+
 /** The engine's answer when `docker` could not be started. */
 const NOT_RUNNING: EngineRunOutcome = {kind: 'failed', detail: 'no docker'};
 
@@ -121,14 +130,29 @@ describe('Inspect of the Dev Containers view (card containers-104)', () => {
     );
   });
 
-  it('F-0902 AC-56: anything else than a container row or an Image row with a reference does nothing at all', async () => {
+  it('F-0902 AC-40: the Volume row of the Details view is inspected as a volume, by the name it shows', async () => {
+    const {scene, inspect} = sceneOf(finished(0, '[{"Name":"data-volume"}]'));
+    await inspect(VOLUME);
+    await inspect({...VOLUME, description: '-dashed'});
+    deepStrictEqual(scene.events, [
+      'volume inspect -- data-volume',
+      'open {\n\t"Name": "data-volume"\n}',
+      'volume inspect -- -dashed',
+      'open {\n\t"Name": "data-volume"\n}',
+    ]);
+  });
+
+  it('F-0902 AC-56: anything else than a container row, an Image row with a reference, a Dev Volumes row or a Volume row with a name does nothing at all', async () => {
     const {scene, inspect} = sceneOf(finished(0, '[{}]'));
     for (const argument of [
       undefined,
       'target',
-      {...IMAGE, viewItem: 'volume'},
+      {...IMAGE, viewItem: 'mountPerformance'},
       {...IMAGE, description: ''},
       {...IMAGE, description: 3},
+      {...VOLUME, description: ''},
+      {...VOLUME, description: 3},
+      {...VOLUME, viewItem: 'bind'},
       {id: 'g', label: 'Group', rows: []},
     ]) {
       await inspect(argument);
