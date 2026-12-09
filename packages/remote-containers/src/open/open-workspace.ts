@@ -58,7 +58,7 @@ export function startFolderOf(window: StartWindow): string {
       : window.remoteName() === undefined
         ? window.folders().find(folder => folder.scheme === 'file')?.fsPath
         : undefined;
-  return own ?? window.homeFolder();
+  return own ?? window.folders()[0]?.path ?? window.homeFolder();
 }
 
 /** The handler of the command over `ports`. A call made while another runs returns at once. */
