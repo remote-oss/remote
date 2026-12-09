@@ -64,7 +64,7 @@ describe('Clean Up in a dev container window on an SSH host that is also an engi
     await host?.stop();
   });
 
-  it('F-0905 AC-1, F-1302 (c4979-clean-up-on-host): Clean Up Dev Containers in a dev container window on the host lists the host’s stopped dev container, with no Docker dialog of this machine', async () => {
+  it('F-0905 AC-1, F-1302 (c4979-clean-up-on-host-part): Clean Up Dev Containers in a dev container window on the host lists the host’s stopped dev container, with no Docker dialog of this machine', async () => {
     const engineHost = host;
     if (engineHost === undefined) {
       throw new Error('the engine host did not start');
