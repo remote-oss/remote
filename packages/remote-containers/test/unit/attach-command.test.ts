@@ -53,7 +53,6 @@ function engineOf(
 ): {engine: EngineHost; calls: string[][]} {
   const calls: string[][] = [];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       calls.push([...argv]);
       if (argv[0] === 'ps') {

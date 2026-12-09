@@ -205,7 +205,6 @@ export async function sshHostOf(
     volume: VolumeConfiguration | undefined,
   ): CliBridge {
     const host: CliHost = {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
         const found = await placed(cancellation);
         return found === undefined

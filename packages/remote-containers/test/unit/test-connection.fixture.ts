@@ -24,7 +24,6 @@ export function scriptedHost(script: ShellScript): {
   const record = {spawned: [] as string[][], killed: 0};
   const held: Array<() => void> = [];
   const host: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: () => {
       return Promise.resolve({kind: 'failed', detail: 'not used'});
     },

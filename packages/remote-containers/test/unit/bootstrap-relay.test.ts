@@ -80,7 +80,6 @@ async function sceneOf(
     knownHostsAsked: 0,
   };
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: () => Promise.reject(new Error('not used')),
     spawn: () => Promise.reject(new Error('not used')),
   };

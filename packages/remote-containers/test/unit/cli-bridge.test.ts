@@ -59,7 +59,6 @@ function setup(
   const removed: string[] = [];
   const sink = new MemorySink();
   const host: CliHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (cliArguments, onLine, cancellation, onStdin, environment) => {
       stdinOf.push(onStdin);
       environments.push(environment);
@@ -319,7 +318,6 @@ describe('the CLI bridge (card containers-04)', () => {
   it('C3: a failed removal that throws something else is logged as text', async () => {
     const sink = new MemorySink();
     const bridge = cliBridgeOf(
-      // eslint-disable-next-line id-length -- the port's method is named run
       {run: ending(UP_LINE)},
       {readText: () => Promise.resolve('{"name": "${localEnv:V:d}"}')},
       {

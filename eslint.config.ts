@@ -204,6 +204,7 @@ export default defineConfig(
   tseslint.configs.stylisticTypeChecked,
   jsdoc.configs['flat/recommended-typescript-error'],
   {
+    linterOptions: {reportUnusedDisableDirectives: 'error'},
     languageOptions: {
       globals: globals.node,
       parserOptions: {
