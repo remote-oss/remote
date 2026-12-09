@@ -135,6 +135,10 @@ describe('a configuration file that is not at a well-known location (card #3080,
     }
   });
 
+  it('F-0207 AC-18 (c3080-main): a configuration in .devcontainer/devcontainer.json gets the reopen notification, and Reopen in Container resolves the container', async () => {
+    await resolvedWith('c3080-main', '.devcontainer/devcontainer.json');
+  });
+
   it('F-0207 AC-18 (c3080-dotfile): a configuration in .devcontainer.json gets the reopen notification, and Reopen in Container resolves the container with no wizard', async () => {
     await resolvedWith('c3080-dotfile', '.devcontainer.json');
   });
