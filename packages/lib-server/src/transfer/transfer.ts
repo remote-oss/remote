@@ -1032,12 +1032,6 @@ async function stepwiseRun(
           ...(archiveFile === undefined
             ? {}
             : {input: {kind: 'file', localFile: archiveFile}}),
-          onLine: line => {
-            const progress = parseProgressLine(line);
-            if (progress !== undefined) {
-              dependencies.onPhase({kind: 'progress', ...progress});
-            }
-          },
         },
       ),
     input.cancellation,
