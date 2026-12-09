@@ -3,6 +3,9 @@ import type {Connected, DecodedTarget, Failed} from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
+import {attachedPayloadOf} from '../../src/attach/payload.ts';
+import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
+import {attachedAnswerOf} from './attach.fixture.ts';
 import {
   inputOf,
   leaveRebuildIntent,
@@ -29,7 +32,7 @@ interface Seen {
 }
 
 /** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`; with volumes, a clone can connect. */
-function sshScene(failure?: string, volumes = false) {
+function sshScene(failure?: string, volumes = false, attached = false) {
   const seen: Seen = {servers: [], dockerPaths: []};
   const hostFolders: {exists: boolean} = {exists: true};
   const routeCalls: string[] = [];
@@ -38,6 +41,7 @@ function sshScene(failure?: string, volumes = false) {
     {},
     {
       volumes,
+      attached,
       sshHosts: (engine, bridge) => ({
         hostOf: (server: ExecServer) => {
           seen.servers.push(server);
@@ -335,6 +339,78 @@ function localCalls(scene: {volumeCalls: string[]}): string[] {
     LOCAL_ONLY.some(name => call.startsWith(name)),
   );
 }
+
+describe('the connector of an attached container nested in an SSH window (card #5040)', () => {
+  const ATTACHED = attachedPayloadOf({containerName: '/web'});
+  const CONTAINER_ID = 'a'.repeat(64);
+
+  /** A scene whose SSH host's engine knows the container `web` in `state`. */
+  function attachedOverSsh(state: string | undefined) {
+    const found = sshScene(undefined, false, true);
+    found.scene.attachPicks.push(attachPickKeyOf({containerName: '/web'}));
+    found.scene.bootstrapAnswer = attachedAnswerOf(state, CONTAINER_ID);
+    return found;
+  }
+
+  /** A connect of the attached payload nested in `outer`, handed `execServer`. */
+  function attachedInput(execServer: object | undefined) {
+    return {
+      ...inputOf(ATTACHED),
+      target: {payload: ATTACHED, outer: OUTER},
+      ...(execServer === undefined ? {} : {execServer}),
+    };
+  }
+
+  it('F-0601 AC-25: an attached payload handed an exec server connects with the host’s engine, shell and CLI, never this machine’s, and tells the local shutdown helper nothing', async () => {
+    const {scene, seen, routeCalls} = attachedOverSsh('running');
+    const result = await scene.connector.connect(attachedInput({}));
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        seen.dockerPaths,
+        scene.engineFiles,
+        routeCalls.length > 0,
+        scene.setUps,
+        scene.shutdownSent,
+        scene.connector.routedAlias(),
+      ],
+      [true, ['docker', 'sh'], [], true, [CONTAINER_ID], [], 'devbox'],
+    );
+  });
+
+  it('F-0601 AC-25: an attached payload with no exec server is the remote-engine failure, and no host is made', async () => {
+    const {scene, seen} = attachedOverSsh('running');
+    const result = await scene.connector.connect(attachedInput(undefined));
+    deepStrictEqual([failedKind(result), seen.servers], ['remoteEngine', []]);
+  });
+
+  it('F-0601 AC-69 (c): a container that is not running on the host fails the connect with the dialog naming the host, never starting it by itself', async () => {
+    const {scene} = attachedOverSsh('exited');
+    const result = await scene.connector.connect(attachedInput({}));
+    deepStrictEqual(
+      [
+        'reason' in result ? result.reason : undefined,
+        scene.setUps,
+        scene.engineCalls.some(call => call.argv[0] === 'start'),
+      ],
+      [{id: 'S054', values: ['alpine:latest', 'web', ' @ devbox']}, [], false],
+    );
+  });
+
+  it('F-0601 AC-25: an attached payload with no outer hop and no exec server is unchanged: this machine’s engine, and no host asked', async () => {
+    const {scene, seen} = attachedOverSsh('running');
+    const result = await scene.connector.connect(inputOf(ATTACHED));
+    deepStrictEqual(
+      [
+        'connectionToken' in result,
+        seen.servers,
+        scene.engineFiles.length > 0,
+        scene.connector.routedAlias(),
+      ],
+      [true, [], true, undefined],
+    );
+  });
+});
 
 describe('the connector of a clone in a volume nested in an SSH window (card #4391)', () => {
   it('F-1302 AC-12: the clone is built on the SSH host: its engine, its CLI bridge, its stand-in folder and its build context are the route’s, and none of the local ones is made', async () => {

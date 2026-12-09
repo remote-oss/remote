@@ -124,6 +124,8 @@ async function registeredWith(
     pickAnswers?: string[];
     family?: (connector: ContainerConnector) => AttachedFamily;
     container?: {image: string; name: string};
+    /** The SSH host the connect went through. */
+    host?: string;
     /** Runs while the connect is under way, before it answers. */
     duringConnect?: () => void;
   } = {},
@@ -151,6 +153,7 @@ async function registeredWith(
       options.container === undefined
         ? undefined
         : {...options.container, id: 'a'.repeat(64)},
+    routedAlias: () => options.host,
     startAttachedContainer: () => {
       events.push('startContainer');
       return Promise.resolve(false);
@@ -419,6 +422,34 @@ describe('the registration of the attached families (card containers-163, ruling
     );
   });
 
+  it('F-0601 AC-25 (c0601-ssh-label): a window attached through an SSH host labels its container with that host, and one that went through none labels it with no host', async () => {
+    const through = await registeredWith({
+      picks: [PICK_KEY],
+      answer: attachFailed(),
+      button: 'More Actions...',
+      container: {image: 'nginx:1', name: 'web'},
+      host: 'engine-host',
+    });
+    await through.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    const local = await registeredWith({
+      picks: [PICK_KEY],
+      answer: attachFailed(),
+      button: 'More Actions...',
+      container: {image: 'nginx:1', name: 'web'},
+    });
+    await local.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    deepStrictEqual(
+      [through.formatters, local.formatters].map(formatters =>
+        formatters.map(each =>
+          JSON.stringify(each).includes(
+            'Container nginx:1 (web) @ engine-host',
+          ),
+        ),
+      ),
+      [[true], [false]],
+    );
+  });
+
   it('F-0601 AC-32, AC-33, AC-35 (c163-presenter): the shared presenter acts through the host: Start Container, Choose Container, Close Remote, and the quick pick of More Actions... with Reload Window, Open Recent and Open Documentation', async () => {
     const calls: string[] = [];
     const cases: Array<[Failed, string, string[]]> = [
@@ -468,6 +499,7 @@ describe('the registration of the attached families (card containers-163, ruling
     const family = attachedContainerFamilyOf(
       {
         attachedContainer: () => undefined,
+        routedAlias: () => undefined,
       } as unknown as ContainerConnector,
       template => template,
     );

@@ -1,0 +1,225 @@
+/**
+ * @fileoverview Attach to Running Container... in a window on an SSH host that is also an engine (card #5040, F-0601
+ * AC-25 and AC-69 case (c)): the picker lists the host's own running containers, the new window opens on the nested
+ * authority `attached-container+<hex>@ssh-remote+<host>` and connects through the host's exec server, and a container
+ * stopped after the picker showed gives the dialog that names the host.
+ *
+ * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch. The host is a
+ * Linux container of the job's own engine.
+ */
+
+import {deepStrictEqual} from 'node:assert';
+import {
+  editorEngine,
+  putRunEnvironmentBack,
+  type SshEngineHost,
+  sshEngineHost,
+  writeSshOnlyFolder,
+} from '../windows/engine-fixture.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {
+  closeWindow,
+  connectedToContainer,
+  openWindowNames,
+  runLabelArguments,
+  runScopedName,
+  startInWindow,
+  variable,
+  waitFor,
+  windowState,
+} from '../windows/harness.ts';
+import {
+  allQuickPickRows,
+  answerDialog,
+  chooseQuickPickRow,
+  statusBarText,
+  waitForDialog,
+  waitForQuickPick,
+  windowTitle,
+} from '../windows/renderer.ts';
+
+const COMMAND = 'remote-containers.attachToRunningContainer';
+const ATTACH = 'c0601-ssh-attach';
+const STOPPED = 'c0601-ssh-stopped-part';
+const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
+/** The `Host` name the harness gives the SSH engine host. */
+const HOST = 'engine-host';
+
+describe('Attach to Running Container... in a window on an SSH host that is also an engine (card #5040)', function () {
+  this.timeout(900_000);
+  let host: SshEngineHost | undefined;
+
+  before(async () => {
+    putRunEnvironmentBack();
+    writeSshOnlyFolder();
+    host = await sshEngineHost();
+    // The host fetches the server itself on the exec-server path, from the download host's name the host's container resolves.
+    await setUserSetting(
+      SERVER_TEMPLATE,
+      `${variable('HARNESS_DOWNLOADS_HTTP')}/ok/` + '${os}-${arch}/${commit}',
+    );
+  });
+
+  after(async () => {
+    await setUserSetting(SERVER_TEMPLATE, undefined);
+    await host?.stop();
+  });
+
+  function engineHost(): SshEngineHost {
+    if (host === undefined) {
+      throw new Error('the engine host did not start');
+    }
+    return host;
+  }
+
+  /** Runs a container `name` on the host that does nothing, labelled so the run's clean-up removes it. */
+  async function runOnHost(name: string): Promise<void> {
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    await engineHost().holdsDevContainerImage();
+    await engineHost().inHost(
+      'docker',
+      'run',
+      '-d',
+      '--name',
+      name,
+      ...runLabelArguments(),
+      image,
+      'sleep',
+      'infinity',
+    );
+  }
+
+  /** Opens the picker in window `window`, accepts the warning when it comes, and gives the picker's rows. */
+  async function pickerRows(
+    window: string,
+    name: string,
+  ): Promise<Array<{label: string; description: string}>> {
+    await startInWindow(window, COMMAND);
+    await waitForDialog(window, 60_000).then(
+      () => answerDialog(window, 'Got It'),
+      () => undefined,
+    );
+    await waitForQuickPick(window, 120_000);
+    await waitFor(
+      `the picker to list /${name}`,
+      async () =>
+        (await allQuickPickRows(window)).some(
+          entry => entry.label === `/${name}`,
+        ),
+      120_000,
+    );
+    return (await allQuickPickRows(window)).map(entry => ({
+      label: entry.label,
+      description: entry.description,
+    }));
+  }
+
+  /** The window that opened since `before`, once it has opened. */
+  async function newWindowSince(before: readonly string[]): Promise<string> {
+    let opened = '';
+    await waitFor(
+      'the attached window',
+      () => {
+        opened = openWindowNames().find(each => !before.includes(each)) ?? '';
+        return Promise.resolve(opened !== '');
+      },
+      240_000,
+    );
+    return opened;
+  }
+
+  it('F-0601 AC-25 (c0601-ssh-attach): a container of the host picked in an SSH window opens a new window on the nested authority over the host’s engine, labelled with the host, the SSH window left as it was, and the editor having no engine of its own', async () => {
+    const name = runScopedName(ATTACH);
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    await runOnHost(name);
+    await engineHost().open(ATTACH);
+    let attached = '';
+    try {
+      const before = openWindowNames();
+      const sshBefore = await windowState(ATTACH);
+      const rows = await pickerRows(ATTACH, name);
+      await chooseQuickPickRow(ATTACH, `/${name}`);
+      attached = await newWindowSince(before);
+      await connectedToContainer(attached, 300_000).catch(
+        async (caught: unknown) => {
+          throw new Error(
+            `${String(caught)}; the window reads ${JSON.stringify(await windowState(attached))}`,
+            {cause: caught},
+          );
+        },
+      );
+      const state = await windowState(attached);
+      const shown = await statusBarText(attached, 'status.host');
+      const label = `Container ${image} (${name}) @ ${HOST}`;
+      const sshAfter = await windowState(ATTACH);
+      deepStrictEqual(
+        {
+          pickerRow: rows
+            .find(entry => entry.label === `/${name}`)
+            ?.description.startsWith(`${image} `),
+          remoteName: state.remoteName,
+          titled: (await windowTitle(attached)).includes(label),
+          indicator: label.startsWith(shown.replace(/…$/, '').trim()),
+          sshWindow: {
+            open: openWindowNames().includes(ATTACH),
+            remoteName: sshAfter.remoteName,
+            folders: sshAfter.folders,
+          },
+          editor: await editorEngine(),
+        },
+        {
+          pickerRow: true,
+          remoteName: 'attached-container',
+          titled: true,
+          indicator: true,
+          sshWindow: {
+            open: true,
+            remoteName: sshBefore.remoteName,
+            folders: sshBefore.folders,
+          },
+          editor: {dockerHost: null, dockerPrograms: []},
+        },
+      );
+    } finally {
+      if (attached !== '') {
+        await closeWindow(attached).catch(() => undefined);
+      }
+      await closeWindow(ATTACH).catch(() => undefined);
+      await engineHost()
+        .inHost('docker', 'rm', '-f', name)
+        .catch(() => undefined);
+    }
+  });
+
+  it('F-0601 AC-69 (c0601-ssh-stopped-part) (c): a container of the host stopped after the picker showed, then picked, gives the dialog whose detail names the host', async () => {
+    const name = runScopedName(STOPPED);
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    await runOnHost(name);
+    await engineHost().open(STOPPED);
+    let attached = '';
+    try {
+      const before = openWindowNames();
+      await pickerRows(STOPPED, name);
+      await engineHost().inHost('docker', 'stop', '-t', '0', name);
+      await chooseQuickPickRow(STOPPED, `/${name}`);
+      attached = await newWindowSince(before);
+      const dialog = await waitForDialog(attached, 240_000);
+      deepStrictEqual(
+        [dialog.message, dialog.details]
+          .join(' ')
+          .includes(
+            `Cannot attach to the container ${image} (${name}) @ ${HOST}, it is not running.`,
+          ),
+        true,
+      );
+    } finally {
+      if (attached !== '') {
+        await closeWindow(attached).catch(() => undefined);
+      }
+      await closeWindow(STOPPED).catch(() => undefined);
+      await engineHost()
+        .inHost('docker', 'rm', '-f', name)
+        .catch(() => undefined);
+    }
+  });
+});

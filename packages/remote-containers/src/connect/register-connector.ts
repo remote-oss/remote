@@ -456,6 +456,7 @@ export function attachedContainerFamilyOf(
           : {image: found.image, name: found.name},
         target,
         translate,
+        connector.routedAlias(),
       );
     },
   };
