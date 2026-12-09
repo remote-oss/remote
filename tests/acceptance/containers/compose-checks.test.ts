@@ -276,25 +276,43 @@ describe('the checks of a Compose configuration before and while it connects (ca
     );
   });
 
-  it('F-0301 AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
+  /** What the dialog of Reopen in Container on a Compose folder with no `workspaceFolder` shows, and the window's title while it is open. */
+  async function precedenceScene(
+    label: string,
+    configuration: Readonly<Record<string, unknown>>,
+  ): Promise<{
+    lines: string[];
+    buttons: string[];
+    titleBefore: string;
+    titleOpen: string;
+  }> {
     const folder = composeFolder({
-      name: 'c143-precedence',
+      name: label,
       place: 'devcontainer',
-      configuration: {
-        dockerComposeFile: 'missing.yml',
-        workspaceFolder: undefined,
-      },
+      configuration: {...configuration, workspaceFolder: undefined},
     });
     const name = await openFolderWindow(folder);
     const titleBefore = await windowTitle(name);
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     running.catch(() => undefined);
     const dialog = await waitForDialog(name, 60_000);
-    const shown = [dialog.message, dialog.details].filter(line => line !== '');
     const titleOpen = await windowTitle(name);
     await answerDialog(name, 'Cancel');
     await running.catch(() => undefined);
     await closeWindow(name);
+    return {
+      lines: [dialog.message, dialog.details].filter(line => line !== ''),
+      buttons: [...dialog.buttons],
+      titleBefore,
+      titleOpen,
+    };
+  }
+
+  it('F-0301 AC-64, AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and an image that is a number in a Compose configuration with no workspaceFolder shows the invalid-configuration dialog, not S412, each with the window titled by its folder while it is open, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
+    const missing = await precedenceScene('c143-precedence', {
+      dockerComposeFile: 'missing.yml',
+    });
+    const number = await precedenceScene('c143-image-number', {image: 42});
     const bare = path.join(variable('HARNESS_RUN_FOLDER'), 'c143-bare');
     mkdirSync(path.join(bare, '.devcontainer'), {recursive: true});
     writeFileSync(
@@ -312,13 +330,27 @@ describe('the checks of a Compose configuration before and while it connects (ca
     await closeWindow(second);
     deepStrictEqual(
       [
-        shown,
-        titleOpen === titleBefore,
+        missing.lines,
+        [missing.titleOpen, missing.titleOpen === missing.titleBefore],
+        number.lines,
+        number.buttons,
+        [number.titleOpen, number.titleOpen === number.titleBefore],
         shownSecond !== undefined,
         after.remote,
         after.editor?.endsWith('.devcontainer/devcontainer.json'),
       ],
-      [[S412], true, true, null, true],
+      [
+        [S412],
+        ['[c143-precedence]', true],
+        [
+          `Configuration "${path.join(variable('HARNESS_RUN_FOLDER'), 'c143-image-number', '.devcontainer', 'devcontainer.json')}" not valid.`,
+        ],
+        recoveryButtons(),
+        ['[c143-image-number]', true],
+        true,
+        null,
+        true,
+      ],
     );
   });
 });
