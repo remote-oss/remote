@@ -20,6 +20,7 @@ import {
   withSettings,
   writeStandIns,
 } from '../windows/askpass-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 describe('the user’s askpass setting with an SSH_ASKPASS of one space (card #2596, F-2309)', function () {
   this.timeout(300_000);
@@ -61,7 +62,7 @@ describe('the user’s askpass setting with an SSH_ASKPASS of one space (card #2
         dialog: {
           message: '',
           details: deniedDetails('askpass-pw'),
-          buttons: ['Retry', 'More Actions...', 'Close Remote'],
+          buttons: coreButtons(['Retry', 'More Actions...', 'Close Remote']),
         },
         inputs: [],
         askpass: [' '],

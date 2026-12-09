@@ -34,10 +34,13 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  missingDockerReading,
+  recoveryDialog,
+  type DialogReading,
+} from '../windows/dialog-reading.ts';
 import {
   containerLabel,
-  coreButtons,
   engineSuffix,
   recordedFolderOf,
   skipUntilEngineFakes,
@@ -102,13 +105,7 @@ async function bogusDockerPathShowsDialog(
     console.log(
       `containers-09 row 8: the dialog's buttons in DOM order: ${JSON.stringify(shown[0]?.buttons)}`,
     );
-    const expectedDialog: DialogReading = {
-      message: 'Docker version 17.12.0 or later required.',
-      details: `Command not found: '${bogus}'. Check the license for details.`,
-      buttons: coreButtons(['License', 'Cancel', 'Install']),
-      primary: 'Install',
-      kind: 'error',
-    };
+    const expectedDialog: DialogReading = missingDockerReading(bogus);
     deepStrictEqual(
       {
         dialogs: shown,
@@ -561,8 +558,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
             ['dev-container', true, true, undefined],
           ],
           dialog: [
-            'Docker version 17.12.0 or later required.',
-            "Command not found: 'tools/dk'. Check the license for details.",
+            missingDockerReading('tools/dk').message,
+            missingDockerReading('tools/dk').details,
           ],
           welcome:
             'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',

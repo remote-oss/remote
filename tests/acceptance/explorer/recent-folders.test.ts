@@ -84,6 +84,7 @@ import {stateKeyNames} from '../windows/global-state.ts';
 import {openMemoryWindow, writeMemoryFile} from '../windows/folder-windows.ts';
 import {readStateDatabase} from '../windows/state-database.ts';
 import {reloadedWindow} from './reloaded-window.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The view's actions and refresh, and the host of a second, reachable alias. */
 const CURRENT = 'Connect in Current Window...';
@@ -2576,7 +2577,7 @@ describe('the recent folders under a target (card coverage-122)', function () {
         ],
         [
           true,
-          ['Close Remote', 'Retry', 'More Actions...'],
+          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
           [],
           [first, second],
           'ssh-remote+harness',

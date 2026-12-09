@@ -4,13 +4,17 @@
  */
 
 import type {Logger} from 'lib-log';
+import type {ErrorButton} from '../surfaces/choose.ts';
 import {
   BUTTON_LINKS,
+  type CheckHost,
+  checkHostOf,
   composeDialogOf,
   dashHostDialogOf,
   dialogOf,
   type EngineButton,
   type EngineDialog,
+  missingCliPlaceOf,
   type Translate,
 } from '../surfaces/engine-dialogs.ts';
 import {
@@ -56,7 +60,19 @@ export interface EngineDialogPort {
     detail: string,
     items: readonly string[],
   ): Promise<string | undefined>;
+  /**
+   * Shows a modal dialog with `icon`, its detail and its buttons, a button marked as the close affordance standing for
+   * the dialog's own close; the chosen button's title, or undefined when the user cancelled.
+   */
+  showModal(
+    icon: 'error' | 'info',
+    message: string,
+    detail: string,
+    buttons: readonly ErrorButton[],
+  ): Promise<string | undefined>;
   openExternal(address: string): Promise<unknown>;
+  /** Runs Install Docker in WSL. */
+  installInWSL(): Promise<void>;
   revealLog(): void;
 }
 
@@ -78,6 +94,8 @@ export interface PreflightDependencies {
   searchPath(): string;
   /** The boxes an SSH endpoint's questions open; a query's timer waits while one is open. */
   boxes?: BoxCounter;
+  /** Where the check runs, when the window's remote name doesn't say it: a held engine's host. */
+  checkHost?: CheckHost;
   /**
    * The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as
    * local. `started` is called once a Docker run it makes has started.
@@ -166,6 +184,13 @@ async function chosen(
     dependencies.dialogs.revealLog();
     return 'stopped';
   }
+  if (action === 'close') {
+    return 'stopped';
+  }
+  if (action === 'installInWSL') {
+    await dependencies.dialogs.installInWSL();
+    return 'stopped';
+  }
   await dependencies.dialogs.openExternal(BUTTON_LINKS[action]);
   return 'stopped';
 }
@@ -175,11 +200,23 @@ async function shown(
   dependencies: PreflightDependencies,
   dialog: EngineDialog,
 ): Promise<FirstCheckResult> {
-  const label = await dependencies.dialogs.showError(
-    dialog.message,
-    dialog.detail,
-    dialog.buttons.map(button => button.label),
-  );
+  const closes = dialog.buttons.some(button => button.action === 'close');
+  const label =
+    dialog.icon === 'error' && !closes
+      ? await dependencies.dialogs.showError(
+          dialog.message,
+          dialog.detail,
+          dialog.buttons.map(button => button.label),
+        )
+      : await dependencies.dialogs.showModal(
+          dialog.icon,
+          dialog.message,
+          dialog.detail,
+          dialog.buttons.map(button => ({
+            title: button.label,
+            isCloseAffordance: button.action === 'close',
+          })),
+        );
   return chosen(
     dependencies,
     dialog.buttons.find(button => button.label === label),
@@ -344,9 +381,15 @@ export async function firstCheckEnd(
   if (seen.outcome === 'passed') {
     return 'passed';
   }
-  if (seen.outcome === 'engineError' && dependencies.remote?.hasRemote()) {
+  const {remote} = dependencies;
+  const remoteName = remote?.remoteName();
+  if (
+    seen.outcome === 'engineError' &&
+    remote !== undefined &&
+    remoteName !== undefined
+  ) {
     const remoteEnd = await remoteEngineErrorShown({
-      ports: dependencies.remote,
+      ports: remote,
       translate: dependencies.translate,
       openExternal: dependencies.dialogs.openExternal.bind(
         dependencies.dialogs,
@@ -359,6 +402,10 @@ export async function firstCheckEnd(
     seen.outcome,
     executable.written,
     dependencies.translate,
+    missingCliPlaceOf(
+      dependencies.checkHost ?? checkHostOf(remoteName),
+      dependencies.platform,
+    ),
   );
   return afterDialog(await shown(dependencies, dialog));
 }

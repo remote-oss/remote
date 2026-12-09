@@ -159,7 +159,11 @@ describe('the port attributes of an attach file act as the configuration’s (ca
       await attached(
         {otherPortsAttributes: {requireLocalPort: true}},
         async ({window}) => {
-          const attributes = await machineSettingOf(NAME, OTHER_SETTING);
+          const attributes = await machineSettingOf(
+            NAME,
+            OTHER_SETTING,
+            value => JSON.stringify(value) === '{"requireLocalPort":true}',
+          );
           // Core shows this dialog at most once in 10 s, counted from when the window's tunnel model began, so a forward
           // made in the first seconds of the window gets the fallback port and no dialog.
           await new Promise(resolve =>

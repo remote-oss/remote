@@ -4,10 +4,12 @@ import path from 'node:path';
 import {parse} from 'yaml';
 import {
   BUTTON_LINKS,
+  checkHostOf,
   dashHostDialogOf,
   dialogOf,
   ENGINE_LINKS,
   ENGINE_TEMPLATES,
+  missingCliPlaceOf,
 } from '../../src/surfaces/engine-dialogs.ts';
 
 const BUNDLE = JSON.parse(
@@ -70,7 +72,7 @@ describe('the dialogs of the first check', () => {
     ],
   ] as const) {
     it(`F-0201 3.4: ${outcome} for ${written} shows its texts and buttons`, () => {
-      const dialog = dialogOf(outcome, written, identity);
+      const dialog = dialogOf(outcome, written, identity, 'local');
       deepStrictEqual(
         {
           message: dialog.message,
@@ -146,8 +148,8 @@ describe('the dialogs of an ssh Docker host (card containers-173)', () => {
   it('F-0205 AC-7, AC-44, AC-12a: each has its message, its detail and Show Log', () => {
     deepStrictEqual(
       [
-        dialogOf('sshDenied', 'docker', identity),
-        dialogOf('sshTooMany', 'docker', identity),
+        dialogOf('sshDenied', 'docker', identity, 'local'),
+        dialogOf('sshTooMany', 'docker', identity, 'local'),
         dashHostDialogOf('-badhost', identity),
       ].map(dialog => [
         dialog.message,
@@ -171,6 +173,99 @@ describe('the dialogs of an ssh Docker host (card containers-173)', () => {
           [['Show Log', 'showLog']],
         ],
       ],
+    );
+  });
+});
+
+describe('the dialog of a Docker program that is not there, by where the window is (card #4902)', () => {
+  it('F-0201 BR-11: a Remote - WSL window checks in its distro, an SSH or Tunnels window on its host, and a local or container window of any kind on this machine', () => {
+    deepStrictEqual(
+      [
+        undefined,
+        'dev-container',
+        'attached-container',
+        'k8s-container',
+        'wsl',
+        'ssh-remote',
+        'tunnel',
+      ].map(checkHostOf),
+      ['local', 'local', 'local', 'local', 'distro', 'remote', 'remote'],
+    );
+  });
+
+  it('F-0201 BR-11, AC-56: a check on this machine is windows on Windows and local elsewhere, on a remote host remote, and in a distro wsl', () => {
+    deepStrictEqual(
+      [
+        missingCliPlaceOf('local', 'win32'),
+        missingCliPlaceOf('local', 'linux'),
+        missingCliPlaceOf('remote', 'win32'),
+        missingCliPlaceOf('distro', 'win32'),
+      ],
+      ['windows', 'local', 'remote', 'wsl'],
+    );
+  });
+
+  it('F-0201 BR-11, 7.E9, 7.E10, 7.E13: a remote window shows S145 with the value unless it is docker and OK alone; a Windows window the info dialog S116, S132 with Install that runs Install Docker in WSL, a WSL window the same dialog with Install that opens the install page; a local window elsewhere 7.E1', () => {
+    deepStrictEqual(
+      (
+        [
+          ['remote', 'dk'],
+          ['remote', 'docker'],
+          ['windows', 'dk'],
+          ['wsl', '/nonexistent/docker'],
+          ['local', 'dk'],
+        ] as const
+      ).map(([place, written]) => {
+        const dialog = dialogOf('notFound', written, identity, place);
+        return [
+          dialog.icon,
+          dialog.message,
+          dialog.detail,
+          dialog.buttons.map(button => [button.label, button.action]),
+        ];
+      }),
+      [
+        [
+          'error',
+          'Docker version 17.12.0 or later required on remote host.',
+          "Command not found: 'dk'.",
+          [['OK', 'close']],
+        ],
+        [
+          'error',
+          'Docker version 17.12.0 or later required on remote host.',
+          '',
+          [['OK', 'close']],
+        ],
+        [
+          'info',
+          'Dev Containers require Docker to run.',
+          'Do you want to install Docker in WSL?',
+          [['Install', 'installInWSL']],
+        ],
+        [
+          'info',
+          'Dev Containers require Docker to run.',
+          'Do you want to install Docker in WSL?',
+          [['Install', 'openInstall']],
+        ],
+        [
+          'error',
+          'Docker version 17.12.0 or later required.',
+          "Command not found: 'dk'. Check the license for details.",
+          [
+            ['Install', 'openInstall'],
+            ['License', 'openLicence'],
+          ],
+        ],
+      ],
+    );
+  });
+
+  it('F-0201 BR-11: a remote window shows the dialog of any other outcome as a local one does', () => {
+    deepStrictEqual(
+      dialogOf('tooOld', 'docker', identity, 'remote'),
+      dialogOf('tooOld', 'docker', identity, 'local'),
     );
   });
 });

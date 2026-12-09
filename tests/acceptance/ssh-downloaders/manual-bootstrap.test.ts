@@ -74,6 +74,7 @@ import {
   firstRowOf,
   wholeTableOf,
 } from '../windows/troubleshooting-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const ALIAS = 'harness';
 
@@ -308,7 +309,7 @@ describe('the manual local bootstrap: the switch, the warning and the missing ar
           },
           {
             question: MISSING,
-            buttons: ['Close Remote', 'Retry', 'More Actions...'],
+            buttons: coreButtons(['Close Remote', 'Retry', 'More Actions...']),
             soon: true,
           },
         );

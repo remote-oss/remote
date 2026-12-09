@@ -15,6 +15,7 @@ import {
   type RecordLine,
 } from './harness.ts';
 import {freshHost, INSTALL_MILLISECONDS} from './maintenance.ts';
+import {coreButtons} from './platform-forms.ts';
 import {storedPlatformOf} from './stored-platform.ts';
 
 /** The question of the platform pick of the host `harness`. */
@@ -171,7 +172,7 @@ describe('the platform pick in socket mode (card coverage-81)', function () {
       [dialog?.question, dialog?.buttons, storedPlatformOf(userSettingsFile())],
       [
         'Could not establish connection to "harness": Connecting was canceled.',
-        ['Close Remote', 'Retry', 'More Actions...'],
+        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         undefined,
       ],
     );
@@ -199,7 +200,7 @@ describe('the platform pick in socket mode (card coverage-81)', function () {
       [dialog?.question, dialog?.buttons, storedPlatformOf(userSettingsFile())],
       [
         'Could not establish connection to "harness".',
-        ['Close Remote', 'Retry', 'More Actions...'],
+        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         undefined,
       ],
     );

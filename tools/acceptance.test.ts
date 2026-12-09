@@ -666,6 +666,7 @@ const LAUNCH_ORDER = [
     'containers-agent-dead',
     'containers-volume',
     'containers-first-clone',
+    'containers-first-pr',
     'containers-volume-trust',
     'containers-config',
   ],
@@ -1894,6 +1895,7 @@ describe('acceptance', () => {
             'wsl-nodistro',
           ].map(wslOnly),
           containersOnly('containers-wsl'),
+          containersOnly('containers-distro-only'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),
           ...[
@@ -1929,6 +1931,7 @@ describe('acceptance', () => {
             'containers-agent-dead',
             'containers-volume',
             'containers-first-clone',
+            'containers-first-pr',
             'containers-volume-trust',
             'containers-config',
           ].map(containersOnly),

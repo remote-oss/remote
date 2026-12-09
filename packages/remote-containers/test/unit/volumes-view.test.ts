@@ -32,6 +32,8 @@ const HELD: HeldConnection = {
   remoteWorkspaceFolder: '/workspaces/held',
   engine: IDLE_ENGINE,
   shell: IDLE_ENGINE,
+  dockerPath: 'docker',
+  engineHost: 'local',
   remoteUser: 'root',
   configFile: '/held/devcontainer.json',
   created: false,

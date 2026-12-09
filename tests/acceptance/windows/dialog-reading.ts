@@ -31,6 +31,36 @@ export interface DialogReading {
   kind: DialogKind | undefined;
 }
 
+/**
+ * The dialog a local window shows when the Docker program `written` names isn't there (F-0201 BR-11): on Windows the
+ * offer of Docker in WSL (7.E10), elsewhere 7.E1, whose detail names the value unless it is `docker`.
+ */
+export function missingDockerReading(
+  written: string,
+  platform: string = process.platform,
+): DialogReading {
+  if (platform === 'win32') {
+    return {
+      message: 'Dev Containers require Docker to run.',
+      details: 'Do you want to install Docker in WSL?',
+      buttons: coreButtons(['Cancel', 'Install'], platform),
+      primary: 'Install',
+      kind: 'info',
+    };
+  }
+  const licence = 'Check the license for details.';
+  return {
+    message: 'Docker version 17.12.0 or later required.',
+    details:
+      written === 'docker'
+        ? licence
+        : `Command not found: '${written}'. ${licence}`,
+    buttons: coreButtons(['License', 'Cancel', 'Install'], platform),
+    primary: 'Install',
+    kind: 'error',
+  };
+}
+
 /** The page-side reading of the open dialog: `null` when none is open. */
 export const DIALOG_READING_EXPRESSION = `(() => {
   const box = document.querySelector('${DIALOG_BOX}');
@@ -58,6 +88,29 @@ export function readingOf(page: PageDialog | null): DialogReading | undefined {
         primary: page.primary ?? undefined,
         kind: page.kind ?? undefined,
       };
+}
+
+/**
+ * The four buttons of the failure dialog of a clone or a volume's bootstrap in the order `platform` draws them: Windows
+ * puts "Retry", the primary button, first and the cancel button third (observed on the Windows job), so `coreButtons`,
+ * which keeps the other buttons in order, does not give it.
+ */
+export function cloneFailureButtons(
+  platform: string = process.platform,
+): string[] {
+  return platform === 'win32'
+    ? [
+        'Retry',
+        'Edit devcontainer.json in Recovery Container',
+        'Close Remote',
+        'More Actions...',
+      ]
+    : [
+        'Close Remote',
+        'Edit devcontainer.json in Recovery Container',
+        'More Actions...',
+        'Retry',
+      ];
 }
 
 /** The buttons of F-0410's generic dialog in the order `platform` draws them: "Retry", the primary one, first on Windows. */

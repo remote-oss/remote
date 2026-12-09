@@ -152,6 +152,7 @@ import {
   effectiveExtensions,
   settingEntries,
 } from '../extensions/extension-list.ts';
+import {requireLocalPortSettings} from '../ports/port-attributes.ts';
 import {configurationSettings} from '../settings/configuration-settings.ts';
 import {layeredMcp} from '../settings/layer-settings.ts';
 import {devPortOf} from './dev-port.ts';
@@ -350,6 +351,10 @@ export interface HeldConnection {
   engine: EngineHost;
   /** The `sh` of the host the engine runs on: the program the engine's `docker` is, started in its place. */
   shell: EngineHost;
+  /** The program the engine runs, as the connect resolved it: `dev.containers.dockerPath`, or the pod's or Apple container's own. */
+  dockerPath: string;
+  /** Where the engine runs: this machine, an SSH or Tunnels host, or a WSL distro. */
+  engineHost: 'local' | 'ssh' | 'distro';
   /** The user the connection works as. */
   remoteUser: string;
   /** The local path of the configuration file the connection was made for. */
@@ -379,6 +384,17 @@ export interface ContainerConnector extends Connector {
   attemptIdentity(): WindowIdentity | undefined;
   /** The ports the connection the window holds declared; nothing before the first connect. */
   heldPorts(): DeclaredPorts | undefined;
+  /**
+   * Removes `requireLocalPort` from the container's machine settings, when they hold it: the first step of the
+   * declared forwards on every connect, since core applies it when it forwards a port. It never rejects.
+   */
+  clearRequireLocalPort(): Promise<void>;
+  /**
+   * Sets the port attributes the connect left out, `requireLocalPort` among them, in the container's machine settings,
+   * once the connection's declared forwards have settled. Nothing when the window holds no connection or the
+   * configuration has none to set; it never rejects.
+   */
+  restoreRequireLocalPort(): Promise<void>;
   /** The connection the window holds; nothing before the first connect, and nothing once it is given back. */
   heldConnection(): HeldConnection | undefined;
   /** Calls the listener when the connection the window holds is made or given back; gives the way to stop listening. */
@@ -558,7 +574,7 @@ export interface SshConnectDependencies {
   /** The host of one resolve's exec server, for the outer authority `outer`; the exec server is never kept. */
   hostOf(
     server: ExecServer,
-    outer: DecodedTarget,
+    outer: DecodedTarget | undefined,
   ): Promise<SshHost | SshHostFailed>;
   /** The engine variables the user's settings set, without the editor's environment: the host's own are its own. */
   engineSettings(): EngineEnvironment;
@@ -761,6 +777,8 @@ interface Tools {
   engine: EngineHost;
   /** The `sh` of the host the engine runs on. */
   shell: EngineHost;
+  /** Where the engine runs. */
+  engineHost: HeldConnection['engineHost'];
   bridge: CliBridge;
   /** The paths the CLI is given in a distro, and the folder its label names; none on the local host. */
   distroPaths?: DistroPaths | undefined;
@@ -854,6 +872,8 @@ interface ChannelTargetBase {
     | 'containerId'
     | 'engine'
     | 'shell'
+    | 'dockerPath'
+    | 'engineHost'
     | 'configFile'
     | 'created'
     | 'serviceDockerfile'
@@ -895,6 +915,8 @@ interface Held {
   startedAt: string;
   engine: EngineHost;
   shell: EngineHost;
+  dockerPath: string;
+  engineHost: HeldConnection['engineHost'];
   remoteUser: string;
   /** Reads the state of the target the connection holds: a container's, or a pod's. */
   inspect: (cancellation: AbortSignal) => Promise<Inspected>;
@@ -1649,20 +1671,25 @@ export function containerConnectorOf(
       configFile,
       engine: withEnvironment(route.engineFor(dockerPath), () => environment),
       shell: route.engineFor('sh'),
+      engineHost: 'ssh',
       bridge: route.cliFor(environment),
     };
   }
 
   /**
-   * The SSH host of a connect whose authority has the outer hop `outer`, made from the exec server this resolve was
-   * handed, or the failure to give: no exec server, or a host that could not be made.
+   * The SSH host of a connect that was handed the exec server of an outer hop, whose name `outer` gives when the
+   * window's folder has it, made from that exec server, or the failure to give: no exec server, or a host that could
+   * not be made.
    */
   async function sshRouteOf(
     input: ConnectInput,
-    outer: DecodedTarget,
+    outer: DecodedTarget | undefined,
   ): Promise<{route: SshHost} | {failed: Failed}> {
     const {sshHosts} = dependencies;
-    if (sshHosts === undefined || !('kind' in outer.target)) {
+    if (
+      sshHosts === undefined ||
+      (outer !== undefined && !('kind' in outer.target))
+    ) {
       return {failed: remoteEngine()};
     }
     if (input.execServer === undefined) {
@@ -1712,6 +1739,7 @@ export function containerConnectorOf(
           configFile,
           engine,
           shell: dependencies.engineFor('sh'),
+          engineHost: 'local',
           bridge: dependencies.cliFor(environment),
         }
       : {
@@ -1720,6 +1748,7 @@ export function containerConnectorOf(
           configFile,
           engine,
           shell: host.shell,
+          engineHost: 'distro',
           bridge: host.cliFor(host.environment),
           distroPaths: host.paths,
         };
@@ -2251,6 +2280,8 @@ export function containerConnectorOf(
         prepared,
         engine,
         shell: tools.shell,
+        dockerPath: tools.dockerPath,
+        engineHost: tools.engineHost,
         bridge,
         cliTarget: cliTargetOf(folder, tools),
         settings,
@@ -2279,6 +2310,8 @@ export function containerConnectorOf(
     engine: EngineHost;
     /** The `sh` of the host the engine runs on. */
     shell: EngineHost;
+    dockerPath: string;
+    engineHost: HeldConnection['engineHost'];
     /** The CLI and its target for the reads after `up`. */
     bridge: CliBridge;
     cliTarget: CliTarget;
@@ -2494,6 +2527,8 @@ export function containerConnectorOf(
           containerId: prepared.containerId,
           engine,
           shell: context.shell,
+          dockerPath: context.dockerPath,
+          engineHost: context.engineHost,
           configFile: context.configFile,
           created: prepared.created,
           serviceDockerfile: prepared.serviceDockerfile,
@@ -2786,6 +2821,7 @@ export function containerConnectorOf(
           : {}),
         devPort: devPortOf(merged),
         machineSettings: configurationSettings(merged),
+        lateMachineSettings: requireLocalPortSettings(merged),
         mcpConfiguration: layeredMcp(merged),
         created: tail.created,
         beforeStart: async files => {
@@ -3070,6 +3106,8 @@ export function containerConnectorOf(
         prepared,
         engine,
         shell: dependencies.engineFor('sh'),
+        dockerPath: dockerFile,
+        engineHost: route === undefined ? 'local' : 'ssh',
         bridge,
         cliTarget: {
           workspaceFolder: definition.folder,
@@ -3446,6 +3484,8 @@ export function containerConnectorOf(
         prepared: resolution.outcome,
         engine,
         shell: dependencies.engineFor('sh'),
+        dockerPath: dockerFile,
+        engineHost: route === undefined ? 'local' : 'ssh',
         bridge: pass.bridge,
         cliTarget: pass.target,
         settings,
@@ -3640,6 +3680,8 @@ export function containerConnectorOf(
           containerId: container.id,
           engine,
           shell: dependencies.engineFor('sh'),
+          dockerPath: dockerFile,
+          engineHost: 'local',
           configFile: step.configFile ?? '',
           created: false,
           serviceDockerfile: undefined,
@@ -3728,6 +3770,8 @@ export function containerConnectorOf(
     gate: PickGate;
     /** The program that runs `exec`, as an engine. */
     engine: EngineHost;
+    /** The program's name, as the held connection says it. */
+    program: string;
     commands: ExecCommands;
     /** What the log calls the target. */
     described: string;
@@ -3794,6 +3838,8 @@ export function containerConnectorOf(
           containerId: identity,
           engine: exec.engine,
           shell: exec.engine,
+          dockerPath: exec.program,
+          engineHost: 'local',
           configFile: '',
           created: false,
           serviceDockerfile: undefined,
@@ -3818,6 +3864,7 @@ export function containerConnectorOf(
         pickKey: k8sPickKeyOf(target),
         gate: pods,
         engine: pods.kubectl,
+        program: 'kubectl',
         commands: k8sExecCommands(target),
         described: target.podname,
         dialer: (nodePath, relayScriptPath) =>
@@ -3841,6 +3888,7 @@ export function containerConnectorOf(
         pickKey: applePickKeyOf(target),
         gate: apple,
         engine: apple.container,
+        program: 'container',
         commands: appleExecCommands(target),
         described: target.name,
         dialer: (nodePath, relayScriptPath) =>
@@ -3877,7 +3925,11 @@ export function containerConnectorOf(
           await leaveShutdown();
         }
         let route: SshHost | undefined;
-        if (target.outer !== undefined) {
+        if (
+          target.outer === undefined
+            ? input.execServer !== undefined
+            : target.outer.family !== 'wsl'
+        ) {
           const outcome = await sshRouteOf(input, target.outer);
           if ('failed' in outcome) {
             // A refused route has taken the rebuild's intent, as a failed check does: a Retry reconnects without it.
@@ -3982,6 +4034,9 @@ export function containerConnectorOf(
           await failShutdown();
         }
         return result;
+      } catch (caught) {
+        logger.error(`${phase} failed: ${reasonOf(caught)}`);
+        throw caught;
       } finally {
         logger.info(`${phase}: ${String(dependencies.clock() - began)} ms`);
         if (running === controller) {
@@ -4011,6 +4066,14 @@ export function containerConnectorOf(
     heldIdentity: () => held?.identity,
     attemptIdentity: () => attemptIdentity,
     heldPorts: () => held?.ports,
+    clearRequireLocalPort: async () => {
+      const current = held;
+      await current?.server.requireLocalPort?.clear(current.lifetime.signal);
+    },
+    restoreRequireLocalPort: async () => {
+      const current = held;
+      await current?.server.requireLocalPort?.restore(current.lifetime.signal);
+    },
     heldConnection: () =>
       held === undefined
         ? undefined
@@ -4020,6 +4083,8 @@ export function containerConnectorOf(
             remoteWorkspaceFolder: held.remoteWorkspaceFolder,
             engine: held.engine,
             shell: held.shell,
+            dockerPath: held.dockerPath,
+            engineHost: held.engineHost,
             remoteUser: held.remoteUser,
             configFile: held.configFile,
             created: held.created,

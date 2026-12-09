@@ -57,6 +57,7 @@ function serverOf(
   reads: string[] = [],
   spawned: string[][] = [],
   tree: HostTree = {folders: [], removed: [], written: {}, failWrite: false},
+  environments: Array<Record<string, string> | undefined> = [],
 ): ExecServer {
   return {
     spawn: (
@@ -65,6 +66,7 @@ function serverOf(
       options?: {env?: Record<string, string>},
     ) => {
       spawned.push([program, ...programArguments]);
+      environments.push(options?.env);
       return tree.shell === undefined
         ? Promise.reject(new Error('the host refused the spawn'))
         : localExecServer({
@@ -305,6 +307,44 @@ describe('the SSH side of the connector (card #3245)', () => {
     deepStrictEqual(
       [result.kind, tokens, spawned[0]?.slice(4, 5)],
       ['spawnFailed', ['token'], ['/srv/node']],
+    );
+  });
+
+  it('F-0705 AC-26: the variables a bridge was made with reach the CLI the host runs, the ones with no value left out and the ones of the run on top', async () => {
+    const environments: Array<Record<string, string> | undefined> = [];
+    const {made} = composed(
+      serverOf(
+        {USER: 'dev'},
+        {},
+        'linux',
+        [],
+        [],
+        {folders: [], removed: [], written: {}, failWrite: false},
+        environments,
+      ),
+      {
+        placement: {
+          kind: 'placed',
+          placed: {
+            node: '/srv/node',
+            entry: '/srv/cli/devcontainer.js',
+            preload: '/srv/cli/preload.js',
+            editorModules: '/srv/node_modules',
+          },
+        },
+      },
+    );
+    await (
+      await hostOf(made)
+    )
+      .cliFor({REMOTE_OSS_INSPECT_VOLUME: 'data', UNSET: undefined})
+      .readConfiguration(TARGET, undefined, () => undefined, NEVER);
+    deepStrictEqual(
+      [
+        environments[0]?.REMOTE_OSS_INSPECT_VOLUME,
+        environments[0] !== undefined && 'UNSET' in environments[0],
+      ],
+      ['data', false],
     );
   });
 

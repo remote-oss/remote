@@ -24,7 +24,12 @@ import {
   openWorkspaceWindow,
   removeContainers,
 } from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  coreButtons,
+  engineMountSourceOf,
+  engineSuffix,
+  recordedFolderOf,
+} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerNotification,
@@ -39,6 +44,7 @@ import {
   waitForDialog,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {closeScreen, rowsOf} from '../windows/authoring-support.ts';
 import {showsNotice} from './resolve-support.ts';
@@ -735,7 +741,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
       await closeWindow(window).catch(() => undefined);
     }
     deepStrictEqual(shown, [
-      `The workspace could fail to open in a container: Folder '${path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`)}' is not a subfolder of shared root folder '${folder}'.`,
+      `The workspace could fail to open in a container: Folder '${recordedFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`))}' is not a subfolder of shared root folder '${recordedFolderOf(folder)}'.`,
       coreButtons(['Cancel', 'Continue']),
       null,
       [],
@@ -766,7 +772,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
       const containers = await devContainersOf(folder);
       shown = [
         dialog.details,
-        await windowTitle(remote),
+        withoutAdministratorMark(await windowTitle(remote)),
         containers.length,
         await bindSources(containers[0] ?? ''),
         (await windowState(remote)).folders
@@ -779,10 +785,10 @@ describe('multi-root workspaces (card coverage-104)', function () {
       await removeContainers(folder);
     }
     deepStrictEqual(shown, [
-      `The workspace could fail to open in a container: Folder '${path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`)}' is not a subfolder of shared root folder '${folder}'.`,
-      `[${label} (Workspace) [Dev Container: Continue]]`,
+      `The workspace could fail to open in a container: Folder '${recordedFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`))}' is not a subfolder of shared root folder '${recordedFolderOf(folder)}'.`,
+      `[${label} (Workspace) [Dev Container: Continue${engineSuffix()}]]`,
       1,
-      [folder],
+      [engineMountSourceOf(folder)],
       [`/workspaces/${label}-out`, `/workspaces/${label}/${label}-a`],
     ]);
   });

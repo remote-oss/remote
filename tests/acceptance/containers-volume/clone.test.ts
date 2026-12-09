@@ -12,6 +12,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
+import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
 import {startUidUpdateRepository} from '../windows/broken-repository.ts';
 import {
@@ -29,7 +30,6 @@ import {
   removeClone,
   startClone,
 } from './volume-clones.ts';
-import {cloneFailureButtons} from './clone-fixtures.ts';
 import {
   answerDialog,
   chooseQuickPickRow,

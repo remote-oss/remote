@@ -10,11 +10,17 @@ import {
 import path from 'node:path';
 import {
   attachedWindow,
+  attachedWindowOpening,
+  attachFileNameOf as fileNameOf,
+  attachStorage as storage,
   connectedWindow,
   closedWindowsBut,
   reopenedWindow,
   docker,
+  machineSettingsOf,
+  noticesOf,
   pickedContainerAmong,
+  previewOf,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -37,6 +43,7 @@ import {
   variable,
   waitFor,
   windowNames,
+  windowState,
 } from '../windows/harness.ts';
 import {
   answerDialog,
@@ -48,6 +55,7 @@ import {
   editorTabs,
   pressEscape,
   paletteRows,
+  pageText,
   problemsOf,
   quickPickFacts,
   quickPickOf,
@@ -60,17 +68,6 @@ import {
 const NAME = 'c3829-files';
 const PICKER = 'remote-containers.openAttachDevContainerFile';
 const NAMED = 'remote-containers.openAttachConfigByNameFile';
-
-/** The folder of the files of `kind` in the extension's global storage. */
-function storage(kind: string): string {
-  return path.join(
-    variable('HARNESS_USER_DATA'),
-    'User',
-    'globalStorage',
-    'remote-oss.remote-containers',
-    kind,
-  );
-}
 
 /** Removes every attach file of the profile, so that each row starts from none. */
 function clearedFiles(): void {
@@ -85,11 +82,6 @@ function withoutComment(text: string): string {
 
 /** The text of a file the extension makes: an opening brace, a line end of the client's platform, a closing brace. */
 const NEW_FILE = process.platform === 'win32' ? '{\r\n}' : '{\n}';
-
-/** The file name of an image as the extension writes it. */
-function fileNameOf(image: string): string {
-  return `${image.replaceAll(':', '%3a').replaceAll('/', '%2f')}.json`;
-}
 
 /** Opens the folder `folder` in the attached window `window` with the folder dialog. */
 async function openFolderIn(window: string, folder: string): Promise<void> {
@@ -179,6 +171,120 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     }
   });
 
+  it('F-0602 AC-3 (c3829-workspace-folder-title): with workspaceFolder /root in the applicable file the attached window opens /root and is titled root [Container image (name)] as the launch’s title shows it, and an attach again after the window is closed gives the same', async () => {
+    await started(NAME, 'files');
+    const image = await docker(
+      'inspect',
+      '--format',
+      '{{.Config.Image}}',
+      NAME,
+    );
+    mkdirSync(storage('imageConfigs'), {recursive: true});
+    writeFileSync(
+      path.join(storage('imageConfigs'), fileNameOf(image)),
+      '{"workspaceFolder": "/root"}',
+    );
+    const open = openWindowNames();
+    // The launch's window.title setting puts the root name, which core makes `root [Container image (name)]`, in brackets.
+    const titled = `[root [Container ${image} (${NAME})]]`;
+    try {
+      const reads: unknown[] = [];
+      for (let attach = 0; attach < 2; attach += 1) {
+        const window = await attachedWindowOpening(NAME, openWindowNames());
+        await waitFor(
+          'the title to name the folder /root',
+          async () => (await windowTitle(window)).includes('[Container '),
+          60_000,
+        );
+        reads.push([
+          (await windowTitle(window)).slice(0, titled.length),
+          (await windowState(window)).folders.map(
+            folder => new URL(folder).pathname,
+          ),
+        ]);
+        await closeWindow(window);
+      }
+      deepStrictEqual(reads, [
+        [titled, ['/root']],
+        [titled, ['/root']],
+      ]);
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0602 AC-4 (c3829-no-folder): with no attach file the attached window has no folder and shows core’s Connected to remote and Open Folder', async () => {
+    await started(NAME, 'files');
+    const open = openWindowNames();
+    try {
+      const window = await attachedWindowOpening(NAME, open);
+      let text = '';
+      await waitFor(
+        'core’s welcome text for a window with no folder',
+        async () => {
+          text = await pageText(window);
+          return text.includes('Connected to remote.');
+        },
+        60_000,
+      );
+      deepStrictEqual(
+        [
+          (await windowState(window)).folders,
+          text.includes('Connected to remote.'),
+          text.includes('Open Folder'),
+        ],
+        [[], true, true],
+      );
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('files');
+    }
+  });
+
+  it('F-0602 AC-17 (c3829-name-file-new-image): a file of the name applies in full to a container of another image with the same name, and no dialog or notice shows', async () => {
+    const other = 'c3829-other-image:latest';
+    await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), other);
+    mkdirSync(storage('nameConfigs'), {recursive: true});
+    writeFileSync(
+      path.join(storage('nameConfigs'), `${NAME}.json`),
+      '{"settings": {"editor.fontSize": 19}}',
+    );
+    const open = openWindowNames();
+    try {
+      const reads: unknown[] = [];
+      for (const image of [variable('HARNESS_DEVCONTAINER_IMAGE'), other]) {
+        await removeGroup('files');
+        await started(NAME, 'files', image);
+        const window = await attachedWindowOpening(NAME, openWindowNames());
+        await waitFor(
+          'the machine settings to hold the file’s settings',
+          async () =>
+            (await machineSettingsOf(NAME))?.['editor.fontSize'] === 19,
+          120_000,
+        );
+        reads.push([
+          await docker('inspect', '--format', '{{.Config.Image}}', NAME),
+          (await machineSettingsOf(NAME))?.['editor.fontSize'],
+          await noticesOf(window),
+        ]);
+        await closeWindow(window);
+      }
+      deepStrictEqual(reads, [
+        [
+          variable('HARNESS_DEVCONTAINER_IMAGE'),
+          19,
+          {dialog: undefined, notices: []},
+        ],
+        [other, 19, {dialog: undefined, notices: []}],
+      ]);
+    } finally {
+      await closedWindowsBut(open);
+      await removeGroup('files');
+      await docker('rmi', other).catch(() => undefined);
+    }
+  });
+
   it('F-0602 AC-13, AC-15 (c3829-write-back): with a workspaceFolder in the attach file the window opens that folder; saving the remote machine settings copies them whole into the file and mirrors a removed key, and opening another folder replaces the file’s workspaceFolder and keeps its comment and its other keys', async () => {
     await started(NAME, 'files');
     const image = await docker(
@@ -202,7 +308,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       }
     }, 1);
     try {
-      const attached = await attachedWindow(NAME, open);
+      const attached = await attachedWindowOpening(NAME, open);
       await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
       await waitFor(
         'the title to name the folder /root',
@@ -365,7 +471,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
     const open = openWindowNames();
     try {
-      const attached = await attachedWindow(NAME, open);
+      const attached = await attachedWindowOpening(NAME, open);
       await openFolderIn(attached, '/tmp');
       await waitFor(
         'the image file to hold /tmp',
@@ -785,18 +891,6 @@ const SEED_CONTENT = '{"workspaceFolder": "/seed"}';
 /** The file AC-56 puts in the folder of `kind`, which it removes after. */
 function seedFile(kind: string): string {
   return path.join(storage(kind), 'c3829-seed-56.json');
-}
-
-/** Waits until window `name` shows `file` as a preview tab, as the tab names itself. */
-async function previewOf(name: string, file: string): Promise<void> {
-  await waitFor(
-    `${file} to open as a preview tab`,
-    async () =>
-      (await editorTabNames(name))
-        .flat()
-        .some(label => label === `${file}, preview`),
-    60_000,
-  );
 }
 
 /**

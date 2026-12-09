@@ -2,7 +2,9 @@ import {deepStrictEqual} from 'node:assert';
 import {runInNewContext} from 'node:vm';
 import {
   DIALOG_READING_EXPRESSION,
+  missingDockerReading,
   readingOf,
+  cloneFailureButtons,
   recoveryButtons,
   recoveryDialog,
   type PageDialog,
@@ -183,6 +185,26 @@ describe('the dialog the window shows, read at one instant (card #3600)', () => 
     );
   });
 
+  it('#4949: the failure dialog of a clone has its four buttons with Retry last elsewhere and first on Windows, whose cancel button is third', () => {
+    deepStrictEqual(
+      [cloneFailureButtons('linux'), cloneFailureButtons('win32')],
+      [
+        [
+          'Close Remote',
+          'Edit devcontainer.json in Recovery Container',
+          'More Actions...',
+          'Retry',
+        ],
+        [
+          'Retry',
+          'Edit devcontainer.json in Recovery Container',
+          'Close Remote',
+          'More Actions...',
+        ],
+      ],
+    );
+  });
+
   it('#3600: a page without an open dialog gives none', () => {
     deepStrictEqual([read(null), readingOf(null)], [null, undefined]);
   });
@@ -214,6 +236,41 @@ describe('the dialog the window shows, read at one instant (card #3600)', () => 
           kind: undefined,
         },
         {message: 'm', details: '', buttons: [], primary: '', kind: 'warning'},
+      ],
+    );
+  });
+});
+
+describe('the missing-Docker dialog of a local window (card #4902)', () => {
+  it('F-0201 BR-11: on Windows the info offer of Docker in WSL, and elsewhere 7.E1 naming the value unless it is docker', () => {
+    deepStrictEqual(
+      [
+        missingDockerReading('dk', 'win32'),
+        missingDockerReading('dk', 'linux'),
+        missingDockerReading('docker', 'darwin'),
+      ],
+      [
+        {
+          message: 'Dev Containers require Docker to run.',
+          details: 'Do you want to install Docker in WSL?',
+          buttons: ['Install', 'Cancel'],
+          primary: 'Install',
+          kind: 'info',
+        },
+        {
+          message: 'Docker version 17.12.0 or later required.',
+          details: "Command not found: 'dk'. Check the license for details.",
+          buttons: ['License', 'Cancel', 'Install'],
+          primary: 'Install',
+          kind: 'error',
+        },
+        {
+          message: 'Docker version 17.12.0 or later required.',
+          details: 'Check the license for details.',
+          buttons: ['License', 'Cancel', 'Install'],
+          primary: 'Install',
+          kind: 'error',
+        },
       ],
     );
   });

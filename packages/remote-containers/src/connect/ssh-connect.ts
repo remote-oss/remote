@@ -26,8 +26,8 @@ import type {BuildContext} from '../volumes/bootstrap-start.ts';
 import type {ContextSources} from '../volumes/build-context.ts';
 import {hostFolderMade, hostStorageFolder} from './host-folder.ts';
 import type {ExploreDefinitionPorts} from '../volumes/explore-definition.ts';
+import {definedEntries, type EngineHost} from '../engine/engine-host.ts';
 import {execServerEngineHost} from '../engine/exec-server-engine-host.ts';
-import type {EngineHost} from '../engine/engine-host.ts';
 
 /** A signal that never aborts, for the override files' calls, which are short and end with the run. */
 const NEVER = new AbortController().signal;
@@ -212,7 +212,7 @@ export async function sshHostOf(
               onLine,
               cancellation,
               onStdin,
-              extra,
+              {...definedEntries(environment), ...extra},
             );
       },
     };

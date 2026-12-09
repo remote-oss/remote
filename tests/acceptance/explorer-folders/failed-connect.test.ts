@@ -30,6 +30,7 @@ import {
 import {HOST} from '../windows/explorer-commands.ts';
 import {connectedTo} from '../windows/explorer-folders.ts';
 import {VIEW} from '../windows/explorer-rows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 const EXPLORER = 'remote-oss.remote-explorer';
 
@@ -133,7 +134,7 @@ describe('the explorer beside a failing connection (card coverage-102, part 3c)'
           [
             1,
             `Could not establish connection to "${host}"${reason}`,
-            ['Retry', 'More Actions...', 'Close Remote'],
+            coreButtons(['Retry', 'More Actions...', 'Close Remote']),
             [],
           ],
         );

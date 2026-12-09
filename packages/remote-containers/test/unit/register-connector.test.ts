@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {
   type ConnectPhase,
   type Connected,
+  type ContainerTarget,
   type DecodedTarget,
   encodeAuthority,
   type Failed,
@@ -24,7 +25,10 @@ import {
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
 import type {ContainerConnector} from '../../src/connect/connector.ts';
 import type {DeclaredPorts} from '../../src/ports/declared-forwards.ts';
-import {registerContainerResolver} from '../../src/connect/register-connector.ts';
+import {
+  labelledTarget,
+  registerContainerResolver,
+} from '../../src/connect/register-connector.ts';
 
 const AUTHORITY = encodeAuthority({
   family: 'dev-container',
@@ -66,6 +70,8 @@ async function registered(
     known?: Record<string, unknown>;
     /** What the state's update rejects with. */
     updateRejection?: unknown;
+    /** The URI of the folder the window opened. */
+    workspace?: string;
   } = {},
 ) {
   const warned: string[] = [];
@@ -78,6 +84,8 @@ async function registered(
   };
   const events: string[] = [];
   const forwarded: Array<DeclaredPorts | undefined> = [];
+  /** The forwarder's settling and the connector's completion of the port attributes, in the order they happened. */
+  const afterForwards: string[] = [];
   const shown: string[][] = [];
   const requests: ProgressRequest[] = [];
   let portsViewCalls = 0;
@@ -89,7 +97,10 @@ async function registered(
   /** What the recovery window was asked to do, in order. */
   const recoveryCalls: string[] = [];
   const commands = new Map<string, () => unknown>();
-  const recording = recordingResolverEditor(events);
+  const recording = recordingResolverEditor(events, {
+    windowId: 'window-1',
+    ...(options.workspace === undefined ? {} : {workspace: options.workspace}),
+  });
   const listeners: Array<(phase: ConnectPhase) => void> = [];
   let connectCount = 0;
   const connector: ContainerConnector = {
@@ -123,6 +134,14 @@ async function registered(
     heldIdentity: () => identity,
     attemptIdentity: () => options.attemptIdentity,
     heldPorts: () => options.ports,
+    clearRequireLocalPort: () => {
+      afterForwards.push('requireLocalPort cleared');
+      return Promise.resolve();
+    },
+    restoreRequireLocalPort: () => {
+      afterForwards.push('requireLocalPort restored');
+      return Promise.resolve();
+    },
     canonicalPathOf: options.canonical ?? (() => Promise.resolve(undefined)),
     onPhase: listener => {
       listeners.push(listener);
@@ -234,9 +253,11 @@ async function registered(
       }),
       translate: template => template,
       forwarder: {
-        forward: declared => {
+        forward: async (declared, attributes) => {
           forwarded.push(declared);
-          return Promise.resolve();
+          await attributes.clear();
+          afterForwards.push('forwards settled');
+          await attributes.restore();
         },
       },
       portsView: {
@@ -274,6 +295,7 @@ async function registered(
     result,
     events,
     forwarded,
+    afterForwards,
     shown,
     portsViewCalls: () => portsViewCalls,
     requests,
@@ -318,10 +340,14 @@ async function settledResolve(
   seen: Awaited<ReturnType<typeof registered>>,
   attempt: number,
   authority = AUTHORITY,
+  execServer?: object,
 ): Promise<void> {
   await seen.recording
     .registered()
-    ?.resolve(authority, {resolveAttempt: attempt})
+    ?.resolve(authority, {
+      resolveAttempt: attempt,
+      ...(execServer === undefined ? {} : {execServer}),
+    })
     .catch(() => undefined);
 }
 
@@ -389,6 +415,27 @@ describe('the registration of the container connector (card containers-08)', () 
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 2});
     deepStrictEqual(seen.forwarded, [ports, ports]);
+  });
+
+  it('F-1101 AC-7: the connection’s requireLocalPort is cleared before the declared forwards and restored after them, once for each resolve', async () => {
+    const seen = await registered({
+      ports: {
+        forwardPorts: [3000],
+        portsAttributes: undefined,
+        otherPortsAttributes: undefined,
+      },
+    });
+    await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
+    await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 2});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    deepStrictEqual(seen.afterForwards, [
+      'requireLocalPort cleared',
+      'forwards settled',
+      'requireLocalPort restored',
+      'requireLocalPort cleared',
+      'forwards settled',
+      'requireLocalPort restored',
+    ]);
   });
 
   it('F-1101 AC-1: a resolve that fails forwards nothing', async () => {
@@ -549,6 +596,60 @@ describe('the registration of the container connector (card containers-08)', () 
     const seen = await registered();
     await settledResolve(seen, 1, volumeAuthorityOf(true));
     deepStrictEqual(seen.suffixesAtConnect, [['Inspect Volume']]);
+  });
+
+  it('F-0705 AC-26: the label of a window nested in an SSH window names the authority with its outer hop, as the editor’s window has it, whether the editor handed the hop over or left it to the resolve', () => {
+    const outer: DecodedTarget = {
+      family: 'ssh-remote',
+      target: {kind: 'plain', text: 'engine-host'},
+      rawHostString: 'engine-host',
+    };
+    function labelled(target: ContainerTarget, rawHostString: string): string {
+      return labelledTarget({family: 'dev-container', target, rawHostString})
+        .rawHostString;
+    }
+    deepStrictEqual(
+      [
+        labelled({payload: '7b7d', outer}, '7b7d'),
+        labelled({payload: '7b7d', outer}, '7b7d@ssh-remote+engine-host'),
+        labelled({payload: '7b7d'}, '7b7d'),
+      ],
+      ['7b7d@ssh-remote+engine-host', '7b7d@ssh-remote+engine-host', '7b7d'],
+    );
+  });
+
+  /** The URI of a folder of the window whose authority is `authority` nested in the SSH window of `engine-host`. */
+  function nestedWorkspaceOf(authority: string): string {
+    return `vscode-remote://${encodeURIComponent(`${authority}@ssh-remote+engine-host`)}/volume`;
+  }
+
+  it('F-0705 AC-26: each label a window nested in an SSH window registers, the explore one at its resolve, the one when it settles connected and the one of a disconnected window, names its authority with the outer hop', async () => {
+    const exploring = await registered({
+      workspace: nestedWorkspaceOf(volumeAuthorityOf(true)),
+    });
+    await settledResolve(exploring, 1, volumeAuthorityOf(true), {});
+    const settled = await registered({
+      identity: {name: 'Proj', context: undefined},
+      workspace: nestedWorkspaceOf(FOLDER_AUTHORITY),
+    });
+    await settledResolve(settled, 1, FOLDER_AUTHORITY, {});
+    const disconnected = await registered({
+      failure: containerSetupFailed(),
+      dialog: 'escape',
+      attemptIdentity: {name: 'Proj', context: undefined},
+      workspace: nestedWorkspaceOf(FOLDER_AUTHORITY),
+    });
+    await settledResolve(disconnected, 1, FOLDER_AUTHORITY, {});
+    deepStrictEqual(
+      [exploring, settled, disconnected].map(seen =>
+        seen.formatters.map(formatter => formatter.authority),
+      ),
+      [
+        Array(2).fill(`${volumeAuthorityOf(true)}@ssh-remote+engine-host`),
+        [`${FOLDER_AUTHORITY}@ssh-remote+engine-host`],
+        [`${FOLDER_AUTHORITY}@ssh-remote+engine-host`],
+      ],
+    );
   });
 
   it('F-0705 AC-7 (card #3988): a volume window that does not explore, and a folder window, have no label when their resolve begins', async () => {

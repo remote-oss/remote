@@ -19,7 +19,7 @@ const VOLUME_ROW = {
 type Answer = EngineRunOutcome | Error | {refusal: string} | 'noProgram';
 
 /** The command over recording ports; `answer` is what the engine does with the one inspect. */
-function scene(answer: Answer) {
+function scene(answer: Answer, outer?: string) {
   const events: string[] = [];
   const engine: EngineHost = {
     // eslint-disable-next-line id-length -- the port's method is named run
@@ -39,6 +39,7 @@ function scene(answer: Answer) {
   const command = exploreRowOf({
     engine: () => (answer === 'noProgram' ? undefined : engine),
     pinned: () => Promise.resolve({context: 'work'}),
+    outer: () => outer,
     reload: address => {
       events.push(`reload ${address}`);
       return Promise.resolve();
@@ -69,6 +70,15 @@ describe('Explore in Dev Container on a Dev Volumes row (card #3830)', () => {
     deepStrictEqual(events, [
       'run volume inspect data',
       `reload ${inspectWindowUriOf(inspectTargetOf('data', {context: 'work'}))}`,
+    ]);
+  });
+
+  it('F-0705 AC-26: in an SSH window the explore window’s address ends in the window’s own authority, so the editor resolves that hop first', async () => {
+    const {command, events} = scene(FOUND, 'ssh-remote+engine-host');
+    await command(VOLUME_ROW);
+    deepStrictEqual(events, [
+      'run volume inspect data',
+      `reload ${inspectWindowUriOf(inspectTargetOf('data', {context: 'work'}), 'ssh-remote+engine-host')}`,
     ]);
   });
 

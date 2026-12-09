@@ -140,6 +140,26 @@ describe('the connector’s engine host per command (card containers-203, F-0207
     );
   });
 
+  it('F-0207 BR-3, card #4979: the held connection of a connect with executeInWSL on says its engine runs in the distro, and one with it off says this machine', async () => {
+    const distro = wslScene({
+      executeInWSL: true,
+      executeInWSLDistro: 'debian',
+    });
+    await distro.scene.connector.connect(inputOf(PAYLOAD));
+    const local = wslScene({executeInWSL: false, executeInWSLDistro: ''});
+    await local.scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [distro, local].map(each => {
+        const held = each.scene.connector.heldConnection();
+        return [held?.dockerPath, held?.engineHost];
+      }),
+      [
+        ['docker', 'distro'],
+        ['docker', 'local'],
+      ],
+    );
+  });
+
   it('F-0207 BR-15, F-0411 AC-25: the CLI in the distro is given the folder and the configuration file as the distro reads them, the label pair names the Windows folder and the file in the distro, and only the pinned variables cross', async () => {
     const {scene, cliEnvironments} = wslScene({
       executeInWSL: true,
@@ -313,6 +333,35 @@ describe('the connector’s engine host per command (card containers-203, F-0207
         'devcontainer.local_folder=\\\\wsl.localhost\\Debian\\home\\u\\proj',
         [],
       ],
+    );
+  });
+
+  it('F-1301 BR-9, F-0201 BR-11 7.E14: a wsl window’s folder under /mnt connects as a local Windows folder: its second check, engine and CLI run on this machine, and nothing runs in WSL', async () => {
+    const {scene, started, distroClis} = wslScene(
+      {executeInWSL: false, executeInWSLDistro: ''},
+      'win32',
+    );
+    const payload = devContainerPayloadOf({
+      ...FOLDER,
+      hostPath: '/mnt/c/work/proj',
+      configFile: {
+        $mid: 1,
+        scheme: 'vscode-remote',
+        external:
+          'vscode-remote://wsl%2BDebian/mnt/c/work/proj/.devcontainer/devcontainer.json',
+        path: '/mnt/c/work/proj/.devcontainer/devcontainer.json',
+      },
+    });
+    const result = await scene.connector.connect(inputOf(payload));
+    deepStrictEqual(
+      [
+        failedKind(result),
+        processes(started),
+        distroClis,
+        scene.engineFiles.length > 0,
+        scene.cliEnvironments.length > 0,
+      ],
+      ['connected', [], [], true, true],
     );
   });
 
