@@ -23,8 +23,8 @@ const GIT_STEP = [
 /** The path Git names when it refuses a repository for its owner. */
 const DUBIOUS = /detected dubious ownership in repository at '([^']+)'/;
 
-/** Whether the host folder belongs to the host's user; `unreadable` when that could not be told. */
-export type HostOwner = 'owned' | 'foreign' | 'unreadable';
+/** Whether the host folder belongs to the host's user, or why that could not be told. */
+export type HostOwner = 'owned' | {foreign: string} | {unreadable: string};
 
 /** What the step needs: the target's channels and engine, and the decision about the host folder. */
 export interface SafeDirectoryPorts {
@@ -167,7 +167,7 @@ export async function addSafeDirectory(
     const owner = await ports.ownerOf(mount.source);
     if (owner !== 'owned') {
       logger.info(
-        `safe directory: ${path} is left as it is: ${owner === 'foreign' ? 'its host folder is not the host user’s' : 'its host owner could not be read'}`,
+        `safe directory: ${path} is left as it is: ${'foreign' in owner ? `its host folder is not the host user’s (${owner.foreign})` : `its host owner could not be read: ${owner.unreadable}`}`,
       );
       return;
     }
@@ -206,19 +206,59 @@ export async function addSafeDirectory(
 /** The script of the host owner read on a POSIX host: `$1` is the folder; GNU `stat` first, the BSD one after. */
 const POSIX_OWNER_SCRIPT = [
   'owner=$(stat -c %u -- "$1" 2>/dev/null || stat -f %u -- "$1" 2>/dev/null) || exit 3',
-  'if [ "$owner" = "$(id -u)" ]; then echo owned; else echo foreign; fi',
+  'echo "owner=$owner user=$(id -u)"',
 ].join('\n');
 
-/** The script of the host owner read on Windows: the folder is in `REMOTE_OSS_FOLDER`, never in the text. */
-const WINDOWS_OWNER_SCRIPT =
-  "if ((Get-Acl -LiteralPath $env:REMOTE_OSS_FOLDER).Owner -eq [Security.Principal.WindowsIdentity]::GetCurrent().Name) { 'owned' } else { 'foreign' }";
+/**
+ * The script of the host owner read on Windows: the folder is in `REMOTE_OSS_FOLDER`, never in the text. It prints the
+ * owner's SID, the current user's SID and whether the user's token holds `BUILTIN\Administrators`, which is what Git for
+ * Windows compares.
+ */
+const WINDOWS_OWNER_SCRIPT = [
+  '$owner = (Get-Acl -LiteralPath $env:REMOTE_OSS_FOLDER).GetOwner([Security.Principal.SecurityIdentifier])',
+  '$user = [Security.Principal.WindowsIdentity]::GetCurrent()',
+  "$admins = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')",
+  '"owner=$owner user=$($user.User) admin=$($user.Groups.Contains($admins))"',
+].join('\n');
+
+/** The SID of `BUILTIN\Administrators`. */
+const ADMINISTRATORS = 'S-1-5-32-544';
+
+/** The facts the owner read prints: who owns the folder, who the user is, and whether the user's token holds the administrators. */
+const OWNER_FACTS = /^owner=(\S+) user=(\S+)(?: admin=(True|False))?$/i;
+
+/**
+ * Whether the folder is the user's, from what the read printed: the owner is the user, or on Windows the administrators
+ * with the user a member (Git for Windows' own rule).
+ */
+export function ownerOfFacts(
+  platform: 'posix' | 'windows',
+  printed: string,
+): HostOwner | undefined {
+  const facts = OWNER_FACTS.exec(printed.trim());
+  const [, owner = '', user = '', admin = ''] = facts ?? [];
+  if (facts === null) {
+    return undefined;
+  }
+  const member =
+    platform === 'windows' &&
+    owner === ADMINISTRATORS &&
+    admin.toLowerCase() === 'true';
+  return owner === user || member
+    ? 'owned'
+    : {
+        foreign: `owner ${owner}, user ${user}${admin === '' ? '' : `, administrators ${admin}`}`,
+      };
+}
 
 /** A program run on the host the bind source is on. */
 export type HostProgram = (
   program: string,
   argv: readonly string[],
   environment: Readonly<Record<string, string>>,
-) => Promise<{status: number | undefined; stdout: string} | undefined>;
+) => Promise<
+  {status: number | undefined; stdout: string; stderr: string} | undefined
+>;
 
 /** The drive folders a Windows engine shows a mount's source under: Docker Desktop's, its older one and WSL's. */
 const DRIVE_FOLDER =
@@ -239,23 +279,38 @@ export function windowsPathOf(source: string): string | undefined {
     : `${drive.toUpperCase()}:\\${rest.replaceAll('/', '\\')}`;
 }
 
-/** What the owner read's program printed for `source`; none when the platform has no path for it or the program did not run. */
-function ownerOutcomeOf(
+/** What the owner read's program printed for `source`, or why there is none. */
+async function ownerOutcomeOf(
   platform: 'posix' | 'windows',
   run: HostProgram,
   source: string,
-): ReturnType<HostProgram> {
+): Promise<
+  | {
+      status: number | undefined;
+      stdout: string;
+      stderr: string;
+      program: string;
+    }
+  | string
+> {
+  const program = platform === 'posix' ? 'sh' : 'powershell';
+  let outcome: Awaited<ReturnType<HostProgram>>;
   if (platform === 'posix') {
-    return run('sh', ['-c', POSIX_OWNER_SCRIPT, 'sh', source], {});
+    outcome = await run(program, ['-c', POSIX_OWNER_SCRIPT, 'sh', source], {});
+  } else {
+    const windowsPath = windowsPathOf(source);
+    if (windowsPath === undefined) {
+      return `${source} is not a path of a Windows drive`;
+    }
+    outcome = await run(
+      program,
+      ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_OWNER_SCRIPT],
+      {REMOTE_OSS_FOLDER: windowsPath},
+    );
   }
-  const windowsPath = windowsPathOf(source);
-  return windowsPath === undefined
-    ? Promise.resolve(undefined)
-    : run(
-        'powershell',
-        ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_OWNER_SCRIPT],
-        {REMOTE_OSS_FOLDER: windowsPath},
-      );
+  return outcome === undefined
+    ? `${program} did not run for ${source}`
+    : {...outcome, program};
 }
 
 /** The owner read of the host `platform` names, over `run`; Windows reads the source's Windows path or nothing. */
@@ -265,12 +320,15 @@ export function ownerReadOf(
 ): SafeDirectoryPorts['ownerOf'] {
   return async source => {
     const outcome = await ownerOutcomeOf(platform, run, source);
-    if (outcome?.status !== 0) {
-      return 'unreadable';
+    if (typeof outcome === 'string') {
+      return {unreadable: outcome};
     }
-    const printed = outcome.stdout.trim();
-    return printed === 'owned' || printed === 'foreign'
-      ? printed
-      : 'unreadable';
+    const decided =
+      outcome.status === 0 ? ownerOfFacts(platform, outcome.stdout) : undefined;
+    return (
+      decided ?? {
+        unreadable: `${outcome.program} read ${source} and ended ${String(outcome.status)} printing "${outcome.stdout.trim().slice(0, 200)}" and "${outcome.stderr.trim().slice(0, 200)}"`,
+      }
+    );
   };
 }

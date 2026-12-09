@@ -3836,7 +3836,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
 
   it('F-0411 BR-13 (safe-wired-foreign): the host shell says the folder is not the host user’s: nothing runs as root', async () => {
     const scene = refusedScene();
-    scene.ownerText = 'foreign';
+    scene.ownerText = 'owner=0 user=1000';
     await connected(scene);
     deepStrictEqual(scene.safeRootCalls, []);
   });
@@ -3850,7 +3850,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
         Destination: '/workspaces/proj',
       },
     ]);
-    scene.ownerText = 'foreign';
+    scene.ownerText = 'owner=0 user=1000';
     await connected(scene);
     const read = scene.engineCalls.find(call => call.argv[0] === '-NoProfile');
     deepStrictEqual(

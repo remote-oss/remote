@@ -6,6 +6,7 @@ import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
 import {
   addSafeDirectory,
   type HostOwner,
+  ownerOfFacts,
   ownerReadOf,
   windowsPathOf,
 } from '../../src/personalization/safe-directory.ts';
@@ -125,23 +126,23 @@ describe('the Git safe directory of the workspace folder (F-0411 BR-13)', () => 
   });
 
   it('F-0411 BR-13 (safe-foreign): a host folder that is not the host user’s gets no entry, and one line says so', async () => {
-    const seen = await run({owner: 'foreign'});
+    const seen = await run({owner: {foreign: 'owner 1, user 2'}});
     deepStrictEqual(
       [seen.added, seen.log.at(-1)],
       [
         [],
-        `safe directory: ${FOLDER} is left as it is: its host folder is not the host user’s`,
+        `safe directory: ${FOLDER} is left as it is: its host folder is not the host user’s (owner 1, user 2)`,
       ],
     );
   });
 
   it('F-0411 BR-13 (safe-unreadable): a host owner that cannot be read gets no entry, and one line says so', async () => {
-    const seen = await run({owner: 'unreadable'});
+    const seen = await run({owner: {unreadable: 'powershell ended 5'}});
     deepStrictEqual(
       [seen.added, seen.log.at(-1)],
       [
         [],
-        `safe directory: ${FOLDER} is left as it is: its host owner could not be read`,
+        `safe directory: ${FOLDER} is left as it is: its host owner could not be read: powershell ended 5`,
       ],
     );
   });
@@ -213,7 +214,7 @@ describe('the Git safe directory of the workspace folder (F-0411 BR-13)', () => 
   it('F-0411 BR-13 (safe-foreign-root): the owner is asked about the mount’s source, whether the mount is a git root above the opened folder or a configured workspace mount, and a foreign source gets no entry', async () => {
     const gitRoot = await run({
       folder: '/workspaces/repo/sub',
-      owner: 'foreign',
+      owner: {foreign: 'owner 1, user 2'},
       mounts: [
         {
           Type: 'bind',
@@ -229,7 +230,7 @@ describe('the Git safe directory of the workspace folder (F-0411 BR-13)', () => 
     });
     const configured = await run({
       folder: '/work',
-      owner: 'foreign',
+      owner: {foreign: 'owner 1, user 2'},
       mounts: [{Type: 'bind', Source: '/srv/foreign', Destination: '/work'}],
       gitStep: {
         lines: ["fatal: detected dubious ownership in repository at '/work'"],
@@ -339,15 +340,22 @@ describe('the host owner read of the safe directory (F-0411 BR-13)', () => {
     ) {
       return ownerReadOf(platform, (program, argv, environment) => {
         asked.push([program, argv, environment]);
-        return Promise.resolve({status, stdout: `${printed}\n`});
+        return Promise.resolve({
+          status,
+          stdout: `${printed}\n`,
+          stderr: '',
+        });
       });
     }
     const oddFolder = "C:\\work\\it's $x `y`";
     const answers = [
-      await reading('posix', 'owned')("/host/it's $x"),
-      await reading('windows', 'foreign')(oddFolder),
+      await reading('posix', 'owner=1000 user=1000')("/host/it's $x"),
+      await reading(
+        'windows',
+        'owner=S-1-5-21-2 user=S-1-5-21-1 admin=False',
+      )(oddFolder),
       await reading('posix', 'who')('/host/work'),
-      await reading('posix', 'owned', 3)('/host/work'),
+      await reading('posix', 'owner=1 user=1', 3)('/host/work'),
     ];
     deepStrictEqual(
       [
@@ -359,7 +367,17 @@ describe('the host owner read of the safe directory (F-0411 BR-13)', () => {
         asked[1]?.[2],
       ],
       [
-        ['owned', 'foreign', 'unreadable', 'unreadable'],
+        [
+          'owned',
+          {foreign: 'owner S-1-5-21-2, user S-1-5-21-1, administrators False'},
+          {
+            unreadable: 'sh read /host/work and ended 0 printing "who" and ""',
+          },
+          {
+            unreadable:
+              'sh read /host/work and ended 3 printing "owner=1 user=1" and ""',
+          },
+        ],
         "/host/it's $x",
         false,
         'powershell',
@@ -374,7 +392,36 @@ describe('the host owner read of the safe directory (F-0411 BR-13)', () => {
       await ownerReadOf('posix', () => Promise.resolve(undefined))(
         '/host/work',
       ),
-      'unreadable',
+      {unreadable: 'sh did not run for /host/work'},
+    );
+  });
+});
+
+describe('who owns a folder, from what the host read printed (F-0411 BR-13)', () => {
+  it('F-0411 BR-13 (owner-sid): the folder is the user’s when its owner is the user, or on Windows the administrators with the user a member; another user’s, or the administrators without the user a member, is not', () => {
+    const user = 'S-1-5-21-1-1001';
+    deepStrictEqual(
+      [
+        ownerOfFacts('windows', `owner=${user} user=${user} admin=False`),
+        ownerOfFacts('windows', `owner=S-1-5-32-544 user=${user} admin=True`),
+        ownerOfFacts('windows', `owner=S-1-5-32-544 user=${user} admin=False`),
+        ownerOfFacts(
+          'windows',
+          `owner=S-1-5-21-1-1002 user=${user} admin=True`,
+        ),
+        ownerOfFacts('posix', 'owner=0 user=1000'),
+        ownerOfFacts('posix', 'owner=1000 user=1000'),
+        ownerOfFacts('posix', 'who knows'),
+      ],
+      [
+        'owned',
+        'owned',
+        {foreign: `owner S-1-5-32-544, user ${user}, administrators False`},
+        {foreign: `owner S-1-5-21-1-1002, user ${user}, administrators True`},
+        {foreign: 'owner 0, user 1000'},
+        'owned',
+        undefined,
+      ],
     );
   });
 });
@@ -407,8 +454,11 @@ describe('the Windows path of a mount source (F-0411 BR-13)', () => {
     const asked: string[] = [];
     const answer = await ownerReadOf('windows', program => {
       asked.push(program);
-      return Promise.resolve({status: 0, stdout: 'owned\n'});
+      return Promise.resolve({status: 0, stdout: 'owned\n', stderr: ''});
     })('/home/me/repo');
-    deepStrictEqual([answer, asked], ['unreadable', []]);
+    deepStrictEqual(
+      [answer, asked],
+      [{unreadable: '/home/me/repo is not a path of a Windows drive'}, []],
+    );
   });
 });

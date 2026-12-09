@@ -2817,7 +2817,11 @@ export function containerConnectorOf(
         windows ? dependencies.engineFor(program) : tools.shell
       ).run(argv, {kind: 'none'}, {environment, cancellation});
       return outcome.kind === 'ran'
-        ? {status: outcome.status, stdout: outcome.stdout}
+        ? {
+            status: outcome.status,
+            stdout: outcome.stdout,
+            stderr: outcome.stderr,
+          }
         : undefined;
     }
     return ownerReadOf(windows ? 'windows' : 'posix', run);

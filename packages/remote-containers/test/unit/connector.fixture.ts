@@ -649,7 +649,7 @@ export function sceneOf(
     safeHold: undefined,
     safeGit: {status: 0, text: '/workspaces/work'},
     mountsText: '[]',
-    ownerText: 'owned',
+    ownerText: 'owner=1000 user=1000',
     safeRootCalls: [],
     globalHelperStatus: 0,
     personalize: () => Promise.resolve(),
