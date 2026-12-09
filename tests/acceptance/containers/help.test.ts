@@ -411,10 +411,8 @@ describe('the help commands of Dev Containers (card containers-218)', function (
         async () => (await issueReporterWindows()) === 1,
         60_000,
       );
-      // The reporter window holds the display's focus; the command runs again by its id, which needs no focus.
-      void inWindow(name, 'remote-containers.reportIssue').catch(
-        () => undefined,
-      );
+      // The reporter window holds the display's focus; the command runs again by its id, which needs no focus, and returns while the first reporter is still open, so its outcome is awaited.
+      await inWindow(name, 'remote-containers.reportIssue');
       await new Promise(resolve => setTimeout(resolve, 10_000));
       deepStrictEqual(
         {
