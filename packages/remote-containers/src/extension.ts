@@ -136,6 +136,11 @@ import {configFilesOf, configSurfacesOf} from './config/config-ports.ts';
 import type {ConfigFiles} from './config/discovery.ts';
 import {type Candidate, discoverConfigurations} from './config/discovery.ts';
 import {
+  editorListing,
+  type EditorFileSystem,
+} from './config/editor-config-files.ts';
+import {remoteLinesOfGitConfig} from './config/git-config-remotes.ts';
+import {
   type DiagnosticsHost,
   featureDiagnosticsProviderOf,
 } from './config/feature-diagnostics-provider.ts';
@@ -1289,6 +1294,12 @@ export async function activate(
   /** The configurations the remotes of `folder` map to under the roots of the setting; none while it is untrusted. */
   function mirroredFor(
     logger: Logger,
+    remotesOf: (directory: string) => Promise<string | undefined> = directory =>
+      gitRemotesOf(
+        nodeEngineHost('git'),
+        directory,
+        AbortSignal.timeout(GIT_READ_MILLISECONDS),
+      ),
   ): (folder: string) => Promise<Candidate[]> {
     return folder =>
       mirroredCandidatesOf(
@@ -1298,12 +1309,7 @@ export async function activate(
             repositoryRootsOf(
               effectiveSetting(settings.repositoryConfigurationPaths),
             ),
-          remotes: directory =>
-            gitRemotesOf(
-              nodeEngineHost('git'),
-              directory,
-              AbortSignal.timeout(GIT_READ_MILLISECONDS),
-            ),
+          remotes: remotesOf,
           list: target => configFiles.list(target),
           compare: collate,
           home: os.homedir(),
@@ -1525,6 +1531,34 @@ export async function activate(
       translate,
     };
   }
+  /** The editor's file system over the host `authority` names, by the host's path in URI form. */
+  function hostFileSystem(authority: string): EditorFileSystem {
+    return {
+      readDirectory: path =>
+        vscode.workspace.fs.readDirectory(
+          vscode.Uri.from({scheme: 'vscode-remote', authority, path}),
+        ),
+    };
+  }
+  /** The remotes of a Git folder on the host `authority` names, read from its `.git/config` through the editor. */
+  function hostRemotesOf(
+    authority: string,
+  ): (directory: string) => Promise<string | undefined> {
+    return async directory => {
+      try {
+        const bytes = await vscode.workspace.fs.readFile(
+          vscode.Uri.from({
+            scheme: 'vscode-remote',
+            authority,
+            path: `${directory}/.git/config`,
+          }),
+        );
+        return remoteLinesOfGitConfig(new TextDecoder().decode(bytes));
+      } catch {
+        return undefined;
+      }
+    };
+  }
   /** Offers to reopen the window's folder in its container, over what the window holds now. */
   function offerReopenFor(
     logger: Logger,
@@ -1533,7 +1567,7 @@ export async function activate(
     return offerReopen(
       {
         window: {
-          remote: vscode.env.remoteName !== undefined,
+          remoteName: vscode.env.remoteName,
           workspace:
             vscode.workspace.workspaceFile === undefined
               ? 'none'
@@ -1544,7 +1578,11 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        configurationKind: async (folder, external) => {
+        configurationKind: async (root, external) => {
+          // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
+          // external sources are this machine's, whichever root they are asked about.
+          const onHost = root.scheme === 'vscode-remote';
+          const folder = onHost ? root.path : root.fsPath;
           if (
             external &&
             (await slotOf(storedLookup.root, folder, userDataStore)) !==
@@ -1552,11 +1590,26 @@ export async function activate(
           ) {
             return 'external';
           }
-          if (external && (await mirroredFor(logger)(folder)).length > 0) {
+          if (
+            external &&
+            (
+              await mirroredFor(
+                logger,
+                onHost ? hostRemotesOf(root.authority) : undefined,
+              )(folder)
+            ).length > 0
+          ) {
             return 'external';
           }
-          return (await discoverConfigurations(folder, configFiles, collate))
-            .length > 0
+          return (
+            await discoverConfigurations(
+              folder,
+              onHost
+                ? editorListing(hostFileSystem(root.authority))
+                : configFiles,
+              collate,
+            )
+          ).length > 0
             ? 'folder'
             : 'none';
         },
