@@ -53,12 +53,12 @@ runLauncher(process.argv.slice(2), {
     (await execFileAsync(process.execPath, [cliEntry, ...argv])).stdout,
   runCli: argv =>
     new Promise(resolve => {
-      spawn(process.execPath, [cliEntry, ...argv], {stdio: 'inherit'}).on(
-        'close',
-        code => {
-          resolve(code ?? 1);
-        },
-      );
+      spawn(process.execPath, [cliEntry, ...argv], {
+        stdio: 'inherit',
+        cwd: os.tmpdir(),
+      }).on('close', code => {
+        resolve(code ?? 1);
+      });
     }),
   launchEditor: address => {
     spawn(
