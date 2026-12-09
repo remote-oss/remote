@@ -89,6 +89,16 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       );
     });
 
+    it('F-6304 BR-12 (con3-disable-telemetry): with the option on the server starts with --disable-telemetry (the exact list above has none without it)', () => {
+      const parameters = parametersFor();
+      parameters.start.disableTelemetry = true;
+      startFacts(parameters);
+      deepStrictEqual(
+        launcherArguments().includes('--disable-telemetry'),
+        true,
+      );
+    });
+
     it('R-68: the licence terms are not accepted for the user', () => {
       startFacts(parametersFor());
       deepStrictEqual(

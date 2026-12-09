@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   activeEditorOf,
@@ -15,6 +15,7 @@ import {
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   answerDialog,
+  answerDialogAt,
   dialogHasMessageLine,
   dialogOf,
   editorTabs,
@@ -22,7 +23,9 @@ import {
   notifications,
   primaryButtonOf,
   statusBarText,
+  titledPagesAt,
   waitForDialog,
+  waitForDialogElsewhere,
   windowTitle,
 } from '../windows/renderer.ts';
 import {
@@ -276,25 +279,72 @@ describe('the checks of a Compose configuration before and while it connects (ca
     );
   });
 
-  it('F-0301 AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
+  /**
+   * What the dialog of Reopen in Container on a Compose folder with no `workspaceFolder` shows, and the title of the
+   * page that shows it. S412 shows in the window before the reload; the invalid-configuration dialog shows after it, in
+   * the reloaded page, where no extension has activated, so `reloaded` reads it from that page.
+   */
+  async function precedenceScene(
+    label: string,
+    configuration: Readonly<Record<string, unknown>>,
+    answer: string,
+    reloaded: boolean,
+  ): Promise<{
+    lines: string[];
+    buttons: string[];
+    titleBefore: string;
+    titleOpen: string;
+    unchanged: boolean;
+    containers: string[];
+  }> {
     const folder = composeFolder({
-      name: 'c143-precedence',
+      name: label,
       place: 'devcontainer',
-      configuration: {
-        dockerComposeFile: 'missing.yml',
-        workspaceFolder: undefined,
-      },
+      configuration: {...configuration, workspaceFolder: undefined},
     });
+    const file = path.join(folder, '.devcontainer', 'devcontainer.json');
+    const before = readFileSync(file, 'utf8');
     const name = await openFolderWindow(folder);
     const titleBefore = await windowTitle(name);
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     running.catch(() => undefined);
-    const dialog = await waitForDialog(name, 60_000);
-    const shown = [dialog.message, dialog.details].filter(line => line !== '');
-    const titleOpen = await windowTitle(name);
-    await answerDialog(name, 'Cancel');
+    let dialog;
+    let titleOpen;
+    if (reloaded) {
+      const found = await waitForDialogElsewhere('local', 90_000);
+      dialog = found.dialog;
+      titleOpen = (await titledPagesAt([found.address]))[0]?.[0] ?? '';
+      await answerDialogAt(found.address, answer);
+    } else {
+      dialog = await waitForDialog(name, 60_000);
+      titleOpen = await windowTitle(name);
+      await answerDialog(name, answer);
+    }
     await running.catch(() => undefined);
-    await closeWindow(name);
+    await closeWindow(name).catch(() => undefined);
+    return {
+      lines: [dialog.message, dialog.details].filter(line => line !== ''),
+      buttons: [...dialog.buttons],
+      titleBefore,
+      titleOpen,
+      unchanged: readFileSync(file, 'utf8') === before,
+      containers: await composeContainersOfRun(),
+    };
+  }
+
+  it('F-0301 AC-64, AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and an image that is a number in a Compose configuration with no workspaceFolder shows the invalid-configuration dialog, not S412, each with the window titled by its folder while it is open, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
+    const missing = await precedenceScene(
+      'c143-precedence',
+      {dockerComposeFile: 'missing.yml'},
+      'Cancel',
+      false,
+    );
+    const number = await precedenceScene(
+      'c143-image-number',
+      {image: 42},
+      'Edit devcontainer.json Locally',
+      true,
+    );
     const bare = path.join(variable('HARNESS_RUN_FOLDER'), 'c143-bare');
     mkdirSync(path.join(bare, '.devcontainer'), {recursive: true});
     writeFileSync(
@@ -312,13 +362,35 @@ describe('the checks of a Compose configuration before and while it connects (ca
     await closeWindow(second);
     deepStrictEqual(
       [
-        shown,
-        titleOpen === titleBefore,
+        missing.lines,
+        [missing.titleOpen, missing.titleOpen === missing.titleBefore],
+        [missing.unchanged, missing.containers],
+        number.lines,
+        number.buttons,
+        [
+          ['/', 'c143-image-number'].some(root =>
+            number.titleOpen.startsWith(`[${root}]`),
+          ),
+          number.unchanged,
+          number.containers,
+        ],
         shownSecond !== undefined,
         after.remote,
         after.editor?.endsWith('.devcontainer/devcontainer.json'),
       ],
-      [[S412], true, true, null, true],
+      [
+        [S412],
+        ['[c143-precedence]', true],
+        [true, []],
+        [
+          `Configuration "${path.join(variable('HARNESS_RUN_FOLDER'), 'c143-image-number', '.devcontainer', 'devcontainer.json')}" not valid.`,
+        ],
+        recoveryButtons(),
+        [true, true, []],
+        true,
+        null,
+        true,
+      ],
     );
   });
 });

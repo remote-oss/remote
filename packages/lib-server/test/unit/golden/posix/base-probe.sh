@@ -15,6 +15,7 @@ INSTALL_TREE=''
 PROXY_HTTP=''
 PROXY_HTTPS=''
 USE_CONFIGURATION_FILES='no'
+WGET_ONLY='no'
 DOWNLOAD_SECONDS='30'
 LOCK_METHOD='link'
 LOCK_IN_TEMPORARY='no'
@@ -53,6 +54,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s

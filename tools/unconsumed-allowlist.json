@@ -243,6 +243,14 @@
     {
       "package": "remote-wsl",
       "kind": "module",
+      "key": "src/proxy/relay.ts",
+      "card": "#5225",
+      "slice": "remote-wsl",
+      "decision": "D5r's fixed relay text, its wsl.exe arguments and its readiness marker; the dial and the helper of con-5 (#5225) consume them and remove this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
       "key": "src/proxy/server-stop.ts",
       "card": "#5225",
       "slice": "remote-wsl",
@@ -390,6 +398,13 @@
       "key": "src/wsl-install/existing-docker.ts",
       "card": "#4912",
       "slice": "Install Docker in WSL (F-0204)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/server/background-download.ts",
+      "card": "#5227",
+      "slice": "wsl connect (D7b)"
     }
   ]
 }

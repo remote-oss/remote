@@ -15,6 +15,7 @@ INSTALL_TREE=''
 PROXY_HTTP=''
 PROXY_HTTPS=''
 USE_CONFIGURATION_FILES='no'
+WGET_ONLY='no'
 DOWNLOAD_SECONDS='30'
 LOCK_METHOD='link'
 LOCK_IN_TEMPORARY='no'
@@ -53,6 +54,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s
@@ -259,7 +263,7 @@ fetch_archive() {
     else
       wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     fi
-  elif have curl; then
+  elif [ "$WGET_ONLY" != yes ] && have curl; then
     if [ "$USE_CONFIGURATION_FILES" = yes ]; then
       curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     else
@@ -294,6 +298,7 @@ fetch_archive() {
     progress download 100
   fi
   [ "$FETCH_STATUS" = 0 ] && return 0
+  fact server.downloadError "$(printf '%s\n' "$FETCH_ERROR" | grep -vi 'location:' | sed 's/?[^[:space:]]*//g' | tail -c 500)"
   LAST_RESPONSE=$(printf '%s\n' "$FETCH_ERROR" | grep -o 'HTTP/1\.[01] [0-9][0-9][0-9]' | tail -n 1)
   case $LAST_RESPONSE in
     'HTTP/1.0 404' | 'HTTP/1.1 404') fact server.downloadStatus 404 ;;
@@ -470,7 +475,7 @@ prepare_environment
 if [ -n "$ARCHIVE_PATH" ]; then
   ARCHIVE=$ARCHIVE_PATH
 else
-  have wget || have curl || { clear_staging; leave NoDownloaderAvailable; }
+  have_downloader || { clear_staging; leave NoDownloaderAvailable; }
   ARCHIVE=$CLI_STAGING.archive.$$
   FETCH_PROGRESS=yes
   fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || { rm -f "$ARCHIVE"; clear_staging; leave ServerDownloadFailed; }
