@@ -26,6 +26,7 @@ import {
   openWindowNames,
   reloadWindow,
   recordLines,
+  rendererLines,
   windowNames,
   windowEvents,
   windowState,
@@ -215,6 +216,34 @@ export async function connectedWindow(
       {cause: caught},
     );
   }
+}
+
+/** Whether the line of the window's renderer log says its extension host socket connected: the window's transport is made when this comes. */
+export function transportConnectedLine(line: string): boolean {
+  return /Creating a socket \(renderer-ExtensionHost-[^)]+\) was successful/.test(
+    line,
+  );
+}
+
+/** The milliseconds `transportConnected` waits for a window's transport by default: two minutes, the bound one unit row pins, so a shorter bound cannot pass unnoticed (card #4999). */
+export const TRANSPORT_WAIT_MILLISECONDS = 120_000;
+
+/**
+ * Waits until the window `window` has its transport connected: its extension host socket made it, as the window's
+ * renderer log says. A container removed or stopped before this ends dies while the window has no connection to lose,
+ * and the editor's reconnect dialog — the only path that reaches one — never opens (card #4999). `reads` gives the
+ * window's renderer log lines and `milliseconds` how long to wait, so that a unit row can give others.
+ */
+export async function transportConnected(
+  window: string,
+  reads: () => string[] = () => rendererLines(window),
+  milliseconds = TRANSPORT_WAIT_MILLISECONDS,
+): Promise<void> {
+  await waitFor(
+    `the window ${window} to connect its transport`,
+    () => reads().some(transportConnectedLine),
+    milliseconds,
+  );
 }
 
 /**

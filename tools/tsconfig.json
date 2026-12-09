@@ -76,6 +76,9 @@
     "../tests/acceptance/windows/stored-platform.ts",
     "../tests/acceptance/windows/write-access.ts",
     "../tests/acceptance/windows/engine-publish.ts",
+    "../tests/acceptance/windows/attach-support.ts",
+    "../tests/acceptance/windows/dev-containers-view.ts",
+    "../tests/acceptance/windows/folder-windows.ts",
     "../tests/acceptance/extensionpack/obsolete-folders.ts",
     "../packages/lib-companion/src/payloads.ts"
   ],

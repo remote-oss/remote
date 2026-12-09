@@ -5,6 +5,7 @@ import {
   openedPickerListing,
   removeGroup,
   started,
+  transportConnected,
 } from '../windows/attach-support.ts';
 import {
   closeWindow,
@@ -64,6 +65,9 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await rememberPage('local');
     await started('c163-stale', 'stale');
     stale = await attachedWindow('c163-stale', windowNames());
+    // The removal must not land before the window's transport is connected: a container that dies during the first
+    // connect leaves the editor no reconnect dialog to open (card #4999).
+    await transportConnected(stale);
     // With no engine to ask, the window cannot tell that the container is gone, so the editor's reconnect dialog opens.
     const saved = readUserSettings();
     try {
