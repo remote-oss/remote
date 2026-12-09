@@ -22,6 +22,8 @@ import {
 } from '../windows/folder-windows.ts';
 import {rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
 import {
+  pageOf,
+  rememberPageAt,
   rowContextMenu,
   rowInlineActions,
   rowTooltip,
@@ -58,9 +60,13 @@ describe('a dev container opened from a workspace file in the view (card #5108)'
     let remote = '';
     try {
       const local = await openWorkspaceWindow(file);
+      // The window reloads in place into its container, so its page is the one the new name takes: another remote window
+      // that is still open (an attached one of an earlier file) gives the title lookup two pages to choose from.
+      const page = await pageOf(local);
       // In its container the window has no folders when its agent starts, so it is named after the workspace file's folder.
       remote = path.basename(outer);
       await startInWindow(local, 'remote-containers.reopenInContainer');
+      await rememberPageAt(remote, page);
       await connectedToContainer(remote);
       const [containerId = ''] = await devContainersOf(outer);
       const {stdout} = await execFileAsync('docker', [
