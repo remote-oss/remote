@@ -203,10 +203,10 @@ describe('Attached containers that changed after the pick (card containers-163, 
       );
       await answerDialogAt(address, 'Close Remote');
       deepStrictEqual(
-        [dialog.details, dialog.buttons],
+        [dialog.details, dialog.buttons.toSorted()],
         [
           'An error occurred attaching to the container.',
-          ['Close Remote', 'More Actions...', 'Retry'],
+          ['Close Remote', 'More Actions...', 'Retry'].toSorted(),
         ],
       );
     } finally {

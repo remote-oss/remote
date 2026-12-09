@@ -38,6 +38,7 @@ const FLAGGED: ReadonlyArray<readonly [string, string]> = [
   ['localhost:5000/a', S179],
   ['a:1/b', S179],
   ['a\\b', S179],
+  // windows-form: the input the check must refuse on every host, whose drive form is the point of the row
   ['C:\\x', S179],
   ['fish', S220],
   ['homebrew', S220],

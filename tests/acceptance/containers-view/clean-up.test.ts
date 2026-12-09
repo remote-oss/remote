@@ -529,6 +529,7 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
       return name;
     }
     const windows = await labelled('c168-windows', {
+      // windows-form: the label a Windows client wrote, which the row reads on every host
       'devcontainer.local_folder': 'c:\\Users\\me\\src\\win-dd-basic',
     });
     const recovery = await labelled('c168-recovery', {
@@ -736,5 +737,59 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
       [seen.flat(), storedNow() === before, await stateOf(drop)],
       [[], true, 'gone'],
     );
+  });
+});
+
+describe('Clean Up Dev Volumes with a missing Docker program (card #5034)', function () {
+  this.timeout(600_000);
+
+  before(async () => {
+    await rememberPage(LOCAL);
+    mkdirSync(path.join(variable('HARNESS_RUN_FOLDER')), {recursive: true});
+  });
+
+  it('F-0201 AC-49 (c4858-volumes-kept): with dockerPath set to a missing executable, Clean Up Dev Volumes shows the missing-Docker dialog before any picker, Cancel removes no volume, and the same window then runs the command again with the setting cleared and lists that volume', async () => {
+    const volume = await volumeOf('c4858-kept');
+    const bogus = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c4858-no-such-docker',
+    );
+    try {
+      await setUserSetting('dev.containers.dockerPath', bogus);
+      await startInWindow(LOCAL, CLEAN_VOLUMES);
+      const dialog = await waitForDialog(LOCAL, 60_000);
+      const pickedDuring = (await quickPickOf(LOCAL)) !== undefined;
+      await answerDialog(LOCAL, 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 1_500));
+      const dialogAfter = (await dialogOf(LOCAL)) !== undefined;
+      const pickedAfter = (await quickPickOf(LOCAL)) !== undefined;
+      const kept = await volumeExists(volume);
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      const second = await picker(CLEAN_VOLUMES);
+      await pressEscape(LOCAL);
+      deepStrictEqual(
+        {
+          message: dialog.message,
+          details: dialog.details,
+          pickedDuring,
+          dialogAfter,
+          pickedAfter,
+          kept,
+          listed: second.rows.some(entry => entry.label === volume),
+        },
+        {
+          message: missingDockerReading(bogus).message,
+          details: missingDockerReading(bogus).details,
+          pickedDuring: false,
+          dialogAfter: false,
+          pickedAfter: false,
+          kept: true,
+          listed: true,
+        },
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      await docker('volume', 'rm', '-f', volume).catch(() => undefined);
+    }
   });
 });

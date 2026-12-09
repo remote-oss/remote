@@ -9,6 +9,8 @@ import {
   type OpenOutcome,
 } from 'lib-authority';
 import type {Logger} from 'lib-log';
+import {HOST_TEMPLATES} from '../open/reopen.ts';
+import type {HostRouteOutcome, RoutedHost} from '../open/reopen-ports.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -19,6 +21,7 @@ import {
 } from './config-files.ts';
 import {type AttachItem, type AttachRow, runningItemsOf} from './containers.ts';
 import {attachedSuffixOf} from './label.ts';
+
 import {attachPickKeyOf} from './pick-record.ts';
 import {type AttachedTarget, attachedPayloadOf} from './payload.ts';
 
@@ -57,6 +60,12 @@ export interface AttachPorts {
   ): Promise<'passed' | 'ignored' | 'stopped'>;
   /** The engine of the window; none when the settings name no Docker program. */
   engine(): EngineHost | undefined;
+  /** The name of the remote the window is on; none for a local window. */
+  remoteName(): string | undefined;
+  /** Asks the editor for the exec server of the window's authority and makes the host's ports from it. */
+  hostRoute(): Promise<HostRouteOutcome>;
+  /** The engine and the checks of the host a route reaches. */
+  routed(route: RoutedHost): Pick<AttachPorts, 'engine' | 'checks'>;
   /** Opens the picker, empty and busy. */
   openPicker(): AttachPicker;
   /** Shows a modal with a detail and one button. */
@@ -114,12 +123,25 @@ export async function attachToRunningContainer(
   ports: AttachPorts,
 ): Promise<void> {
   const {translate, logger} = ports;
+  // The window's host is reached before anything else, so a refusal leaves the window as it was.
+  const route =
+    ports.remoteName() === 'ssh-remote' ? await ports.hostRoute() : undefined;
+  if (route?.kind === 'refused') {
+    await ports.showModal(
+      translate(HOST_TEMPLATES.refused),
+      route.reason,
+      translate(COMMAND_TEMPLATES.confirm),
+    );
+    return;
+  }
   if (!(await ports.warning())) {
     return;
   }
-  const engine = ports.engine();
+  const active =
+    route === undefined ? ports : {...ports, ...ports.routed(route)};
+  const engine = active.engine();
   const opened: {picker?: AttachPicker} = {};
-  const checked = await ports.checks(ports.cancellation, () => {
+  const checked = await active.checks(ports.cancellation, () => {
     opened.picker ??= ports.openPicker();
   });
   if (engine === undefined || checked === 'stopped') {
@@ -156,7 +178,7 @@ export async function attachToRunningContainer(
   if (item === undefined) {
     return;
   }
-  await attachTo(ports, item, 'new');
+  await attachTo(ports, item, 'new', undefined, route);
 }
 
 /** Opens a window on `item` after the checks: the container is the one the user picked, in the window `target`. */
@@ -165,10 +187,12 @@ async function attachTo(
   item: AttachItem,
   target: AttachWindow,
   chosenFolder?: string,
+  route?: RoutedHost,
 ): Promise<void> {
   const {translate, logger} = ports;
   const folder = chosenFolder ?? (await folderOf(ports, item));
-  const pinned = await ports.pinnedEngine();
+  // The host's engine is its own: the engine this window is pinned to does not reach it.
+  const pinned = route === undefined ? await ports.pinnedEngine() : {};
   const wslRoot = ports.wslRoot();
   const attached: AttachedTarget = {
     containerName: `/${item.name}`,
@@ -178,12 +202,17 @@ async function attachTo(
   const payload = attachedPayloadOf(attached);
   const decoded: DecodedTarget = {
     family: 'attached-container',
-    target: {payload},
+    target: {payload, ...(route === undefined ? {} : {outer: route.outer})},
     rawHostString: payload,
   };
   ports.registerLabel(
     decoded,
-    attachedSuffixOf({image: item.image, name: item.name}, pinned, translate),
+    attachedSuffixOf(
+      {image: item.image, name: item.name},
+      pinned,
+      translate,
+      route?.host.alias,
+    ),
   );
   await ports.recordPick(attachPickKeyOf(attached));
   const opened = await ports.openWindow(

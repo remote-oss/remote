@@ -30,6 +30,7 @@ describe('the devcontainer launcher from Git Bash on Windows (card #4852)', func
   this.timeout(300_000);
   let root = '';
   let cliBin = '';
+  // windows-form: this suite runs on Windows only, and Git for Windows installs under the Program Files folder
   const bash = path.join(
     process.env.ProgramFiles ?? 'C:\\Program Files',
     'Git',

@@ -38,7 +38,9 @@ const TABLE: ReadonlyArray<
   ['/tmp/trailing/', '', '/tmp/trailing/', '/tmp/trailing/'],
   ['', '', '/', '/'],
   ['~/tilde', 'tilde', '/~/tilde', '/~/tilde'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:\\Users\\x\\proj', 'proj', 'c:\\Users\\x\\proj', 'c:\\Users\\x\\proj'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['c:/Users/x/fwd', 'fwd', 'c:/Users/x/fwd', 'c:\\Users\\x\\fwd'],
   ['/srv/ünïcødé/Ω', 'Ω', '/srv/ünïcødé/Ω', '/srv/ünïcødé/Ω'],
   [

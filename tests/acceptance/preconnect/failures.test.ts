@@ -24,6 +24,7 @@ import {
   withSetting,
   writeScript,
 } from './support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The question of a failure dialog on the host `harness` with this text after the host's name. */
 function failedWith(text: string): string {
@@ -56,7 +57,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       ],
       [
         failedWith('non-zero exit code 1'),
-        ['Close Remote', 'Retry', 'More Actions...'],
+        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         [
           '[preconnect] out-line',
           '[preconnect (stderr)] err-line',

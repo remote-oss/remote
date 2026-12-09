@@ -184,6 +184,7 @@ export function resolverEditorOf(
       editor.RemoteAuthorityResolverError.TemporarilyNotAvailable(message),
     windowId: () => editor.env.sessionId,
     windowWorkspace: () => workspaceOf(editor),
+    windowAuthority: () => editor.env.remoteAuthority,
     reloadWindow: () =>
       editor.commands.executeCommand('workbench.action.reloadWindow'),
     closeRemote: () =>

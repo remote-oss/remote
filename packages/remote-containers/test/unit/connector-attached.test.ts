@@ -5,10 +5,9 @@ import {
   requirementsNotMet,
   serverFailed,
 } from '../../src/connect/failures.ts';
-import type {EngineRunOutcome} from '../../src/engine/engine-host.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
-import {exits, inspectedJson} from './attach.fixture.ts';
+import {attachedAnswerOf, exits} from './attach.fixture.ts';
 import {attachedReadyTarget} from '../../src/connect/attached-bridge.ts';
 import {
   ATTACH_RUN_COPY,
@@ -26,23 +25,7 @@ const NAME_FILE = '/storage-of-the-fixture/nameConfigs/web.json';
 function attachedScene(state: string | undefined, alpine = 1): Scene {
   const scene = sceneOf({}, {attached: true});
   scene.attachPicks.push(PICK_KEY);
-  scene.bootstrapAnswer = (argv): EngineRunOutcome | undefined => {
-    if (argv[0] === 'inspect') {
-      return state === undefined || argv[3] !== 'web'
-        ? {kind: 'ran', status: 1, stdout: '', stderr: 'No such container'}
-        : exits(0, inspectedJson('web', CONTAINER_ID, state));
-    }
-    if (argv[0] === 'exec' && argv.includes('sh')) {
-      return exits(0, 'node\n');
-    }
-    if (argv[0] === 'exec' && argv.includes('id')) {
-      return exits(0, '1000\n');
-    }
-    if (argv[0] === 'exec') {
-      return exits(alpine);
-    }
-    return argv[0] === 'start' || argv[0] === 'unpause' ? exits(0) : undefined;
-  };
+  scene.bootstrapAnswer = attachedAnswerOf(state, CONTAINER_ID, alpine);
   return scene;
 }
 
