@@ -3097,8 +3097,9 @@ describe('the launch with no runner', () => {
 describe('the dialogs of the launches read through the renderer (card #5062)', () => {
   it('#5062: every launch with a debugging port draws core’s dialogs in the window, where a row reads them, and no other launch sets the style', () => {
     const all = launchesOf(REPOSITORY_ROOT);
-    const drawn = (launch: Launch) =>
-      settingsOfLaunch(launch)['window.dialogStyle'] === 'custom';
+    function drawn(launch: Launch): boolean {
+      return settingsOfLaunch(launch)['window.dialogStyle'] === 'custom';
+    }
     deepStrictEqual(
       [
         all.filter(
