@@ -63,8 +63,7 @@ function outerOfWindow(
   handed: string,
   windowAuthority: string | undefined,
 ): DecodedTarget | undefined {
-  return windowAuthority !== undefined &&
-    windowAuthority.startsWith(`${handed}@`)
+  return windowAuthority?.startsWith(`${handed}@`) === true
     ? outerOfAuthority(decoded.family, windowAuthority)
     : undefined;
 }

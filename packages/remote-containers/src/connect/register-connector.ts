@@ -530,7 +530,11 @@ export async function registerAttachedResolver(
       return;
     }
     label?.dispose();
-    label = registerAuthorityLabel(host.labels, decoded, suffix);
+    label = registerAuthorityLabel(
+      host.labels,
+      labelledTarget(decoded),
+      suffix,
+    );
   }
   const presenter = attachRecoveryPresenterOf(
     {

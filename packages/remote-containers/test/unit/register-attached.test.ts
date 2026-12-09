@@ -126,6 +126,8 @@ async function registeredWith(
     container?: {image: string; name: string};
     /** The SSH host the connect went through. */
     host?: string;
+    /** The window's own authority, which a nested resolve takes its outer hop from. */
+    windowAuthority?: string;
     /** Runs while the connect is under way, before it answers. */
     duringConnect?: () => void;
   } = {},
@@ -136,7 +138,12 @@ async function registeredWith(
   const formatters: ResourceLabelFormatter[] = [];
   const held = new Set<ResourceLabelFormatter>();
   const connects: string[] = [];
-  const recording = recordingResolverEditor(events);
+  const recording = recordingResolverEditor(events, {
+    windowId: 'window-1',
+    ...(options.windowAuthority === undefined
+      ? {}
+      : {authority: options.windowAuthority}),
+  });
   const listeners: Array<(phase: ConnectPhase) => void> = [];
   const connector = Object.assign(quietConnector(), {
     connect: () => {
@@ -245,7 +252,10 @@ async function registeredWith(
   /** Resolves the authority as the editor does; a refusal or a failure is the resolver's error, which the rows don't read. */
   async function resolve(authority: string, resolveAttempt: number) {
     try {
-      await recording.registered()?.resolve(authority, {resolveAttempt});
+      await recording.registered()?.resolve(authority, {
+        resolveAttempt,
+        ...(options.windowAuthority === undefined ? {} : {execServer: {}}),
+      });
     } catch {
       events.push('refused');
     }
@@ -447,6 +457,20 @@ describe('the registration of the attached families (card containers-163, ruling
         ),
       ),
       [[true], [false]],
+    );
+  });
+
+  it('F-0601 AC-25 (c0601-ssh-label-authority): a window whose resolve nests in an SSH window labels the authority the window has, with its host, and not the one the editor handed over without it', async () => {
+    const seen = await registeredWith({
+      picks: [PICK_KEY],
+      container: {image: 'nginx:1', name: 'web'},
+      host: 'engine-host',
+      windowAuthority: `${authorityOf('attached-container', PAYLOAD)}@ssh-remote+engine-host`,
+    });
+    await seen.resolve(authorityOf('attached-container', PAYLOAD), 1);
+    deepStrictEqual(
+      seen.held().map(each => each.authority),
+      [`${authorityOf('attached-container', PAYLOAD)}@ssh-remote+engine-host`],
     );
   });
 
