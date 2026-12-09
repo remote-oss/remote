@@ -534,7 +534,8 @@
       "engine-down.test.ts": 0.3,
       "install-docker.test.ts": 0.3,
       "offered.test.ts": 0.5,
-      "open-config-file.test.ts": 0.2
+      "open-config-file.test.ts": 0.2,
+      "reopen-notification.test.ts": 0.5
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
     "ssh-containers-exec": {
@@ -728,7 +729,8 @@
       "help-picker.test.ts": "core's Help and feedback quick pick of the extensionpack launch (card containers-218, AC-24), with no hosted measurement yet"
     },
     "ssh-containers": {
-      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet"
+      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet",
+      "reopen-notification.test.ts": "not measured: an estimate for the two rows of F-0402 AC-16 that read the notification of a plain Remote - SSH window, with no hosted measurement yet"
     }
   }
 }
