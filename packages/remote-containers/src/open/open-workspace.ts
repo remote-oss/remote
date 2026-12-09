@@ -11,7 +11,6 @@ import {openPathAllowed} from './open-gate.ts';
 import {type OpenCommandPorts, reloadOnPath} from './open-chosen.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
 import {hostFolderOfAuthority} from './window-folder.ts';
-import {workspaceFoldersAccepted} from './workspace-folders.ts';
 
 /** The title of the command, which the log names. */
 const TITLE = 'Open Workspace in Container';
@@ -87,9 +86,6 @@ export function openWorkspaceInContainer(
     }
     if (picked.scheme !== 'file') {
       logger.info(`${TITLE} needs a local workspace file`);
-      return;
-    }
-    if (!(await workspaceFoldersAccepted(ports, picked.fsPath))) {
       return;
     }
     await reloadOnPath(ports, {
