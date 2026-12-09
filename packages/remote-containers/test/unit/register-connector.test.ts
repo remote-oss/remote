@@ -2,7 +2,6 @@ import {deepStrictEqual} from 'node:assert';
 import {
   type ConnectPhase,
   type Connected,
-  type ConnectInput,
   type ContainerTarget,
   type DecodedTarget,
   encodeAuthority,
@@ -23,6 +22,7 @@ import {
   containerUnusable,
   type FailedContainer,
 } from '../../src/connect/failures.ts';
+import {inputOf} from './connector.fixture.ts';
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
 import type {ContainerConnector} from '../../src/connect/connector.ts';
 import type {DeclaredPorts} from '../../src/ports/declared-forwards.ts';
@@ -562,8 +562,9 @@ describe('the registration of the container connector (card containers-08)', () 
       target: {kind: 'plain', text: 'engine-host'},
       rawHostString: 'engine-host',
     };
-    const input = (target: ContainerTarget, rawHostString: string) =>
-      ({target, rawHostString}) as ConnectInput;
+    function input(target: ContainerTarget, rawHostString: string) {
+      return inputOf(rawHostString, {target});
+    }
     deepStrictEqual(
       [
         labelledHostOf(input({payload: '7b7d', outer}, '7b7d')),
