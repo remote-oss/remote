@@ -39,6 +39,7 @@
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
     "packages/remote-ssh/test/unit/link-command.test.ts": 7,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
+    "packages/remote-wsl/test/unit/relay.test.ts": 3,
     "tools/acceptance-clients.test.ts": 27,
     "tools/acceptance-downloads.test.ts": 2,
     "tools/apt-fetch.test.ts": 8,

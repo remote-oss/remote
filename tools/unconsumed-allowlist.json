@@ -242,6 +242,14 @@
     },
     {
       "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/proxy/relay.ts",
+      "card": "#5225",
+      "slice": "remote-wsl",
+      "decision": "D5r's fixed relay text, its wsl.exe arguments and its readiness marker; the dial and the helper of con-5 (#5225) consume them and remove this entry"
+    },
+    {
+      "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "noWSLPath",
       "card": "#2387",
