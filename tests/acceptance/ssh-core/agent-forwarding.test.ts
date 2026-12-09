@@ -42,6 +42,9 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+/** The line that gives ssh an agent of its own: it forwards a named agent only when it has one. */
+const OWN_AGENT = 'IdentityAgent $HARNESS_AGENT_SOCKET';
+
 /** The alias that forwards the run's agent. */
 const FORWARDING = 'agentfwd';
 
@@ -509,13 +512,13 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
       const file = writeConfig('c99-other-agent', [
         hostBlock(
           'c99-other-path',
-          [`ForwardAgent ${socket}`],
-          ['ForwardAgent'],
+          [`ForwardAgent ${socket}`, OWN_AGENT],
+          ['ForwardAgent', 'IdentityAgent'],
         ),
         hostBlock(
           'c99-other-name',
-          ['ForwardAgent $HARNESS_OTHER_AGENT_SOCKET'],
-          ['ForwardAgent'],
+          ['ForwardAgent $HARNESS_OTHER_AGENT_SOCKET', OWN_AGENT],
+          ['ForwardAgent', 'IdentityAgent'],
         ),
       ]);
       const other = await fingerprintOf(otherKey);
