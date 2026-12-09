@@ -8,7 +8,10 @@ import {runUnderDeadline, type SetTimer} from '../engine/query-deadline.ts';
 import type {FolderHistory} from '../attach/folder-history.ts';
 import type {HeldConnection} from '../connect/connector.ts';
 import {dockerConnectionOf} from './docker-connection.ts';
+import {freshOutcome} from '../engine/asking-engine.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
+import type {QuestionOutcome} from '../engine/ssh-questions.ts';
+import {failureWelcomeOf, type ShownBefore} from './credentials-welcome.ts';
 import {executableOf} from '../engine/executable.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
 import {
@@ -123,8 +126,15 @@ export interface TargetsViewPorts extends TrackedPorts {
   folderHistory(): Promise<FolderHistory>;
   /** The Docker CLI for a program, for what the user started: it may open a box with an SSH client's question. */
   engineFor(file: string): EngineHost;
-  /** The Docker CLI for a program, for what the window started on its own: it opens no box. */
-  backgroundEngineFor(file: string): EngineHost;
+  /**
+   * The Docker CLI for a program, for a listing started by `trigger`: the user's may open a box, the window's own opens
+   * none. What the questions of its processes come to is added to `outcome`.
+   */
+  engineObservedFor(
+    file: string,
+    trigger: Trigger,
+    outcome: QuestionOutcome,
+  ): EngineHost;
   /** Whether a file exists on this machine. */
   exists(file: string): Promise<boolean>;
   now(): number;
@@ -204,6 +214,14 @@ export function engineOfWindow(
   return executable.kind === 'spawn'
     ? ports.engineFor(executable.file)
     : undefined;
+}
+
+/** What the view shows: its rows, or the welcome of a failed listing. */
+function shownBefore(tree: TargetsTree | undefined): ShownBefore {
+  return tree?.welcome === 'needsDockerStartOrInstall' ||
+    tree?.welcome === 'needsSSHCredentials'
+    ? tree.welcome
+    : 'listing';
 }
 
 /** Shows the view when core registered it; otherwise shows nothing and returns undefined. */
@@ -307,11 +325,13 @@ export async function showTargets(
     trigger: Trigger,
   ): Promise<TargetsTree> {
     const held = dockerConnectionOf(ports.held());
+    const outcome = freshOutcome();
     const containers = await listedBy(
       engineOfWindow(
-        trigger === 'user'
-          ? ports
-          : {...ports, engineFor: file => ports.backgroundEngineFor(file)},
+        {
+          ...ports,
+          engineFor: file => ports.engineObservedFor(file, trigger, outcome),
+        },
         held,
       ),
       cancellation,
@@ -337,6 +357,11 @@ export async function showTargets(
       now: ports.now(),
       translate: ports.translate,
       platform: ports.platform,
+      failureWelcome: failureWelcomeOf(
+        trigger === 'user' ? 'view' : 'automatic',
+        outcome,
+        shownBefore(current),
+      ),
     });
     if (cancellation.aborted) {
       return next;

@@ -181,7 +181,7 @@ describe('Configure Container Features: after the write (card containers-150, pa
     }
   });
 
-  it('F-0807 AC-25, AC-26 (c150-local): in a window with no container no rebuild notification shows, and the Dev Containers log records the version check of the written configuration; a Finish that changes nothing logs none', async () => {
+  it('F-0807 AC-25, AC-26 (c150-local): in a window with no container no rebuild notification shows, and the Dev Containers log records the version check of the written configuration; a Finish that changes nothing writes the file again and logs one more (5.0 step 8, #3580)', async () => {
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c150-local');
     mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
     writeFileSync(
@@ -208,16 +208,20 @@ describe('Configure Container Features: after the write (card containers-150, pa
       inWindow(window, COMMAND).catch(() => undefined);
       await screenWith(window, FEATURES_PLACEHOLDER);
       await pressQuickPickTitleButton(window, 'Finish');
-      await new Promise(resolve => setTimeout(resolve, 5000));
+      function checksAfter(): string[] {
+        return containersLog()
+          .slice(quiet)
+          .filter(line => line.includes('the version check of'));
+      }
+      await waitFor(
+        'the version check of the second Finish in the log',
+        () => checksAfter().length > 0,
+        120_000,
+      );
+      const second = await noticesAfter(window, 5);
       deepStrictEqual(
-        [
-          notices,
-          lines.length,
-          containersLog()
-            .slice(quiet)
-            .filter(line => line.includes('the version check of')),
-        ],
-        [[], 1, []],
+        [notices, lines.length, checksAfter().length, second],
+        [[], 1, 1, []],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);

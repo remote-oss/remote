@@ -336,6 +336,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.installUserCLI",
+        "title": "%commands.installUserCLI.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.openAttachConfigByNameFile",
         "title": "%commands.openAttachConfigByNameFile.title%",
         "category": "Dev Containers"
@@ -573,6 +578,10 @@
         {
           "command": "remote-containers.attachToK8sContainerFromViewlet",
           "when": "false"
+        },
+        {
+          "command": "remote-containers.installUserCLI",
+          "when": "!remote-containers:standingDown"
         },
         {
           "command": "remote-containers.attachToAppleContainer",
