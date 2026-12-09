@@ -48,6 +48,7 @@ import {
   recoveryButtons,
 } from '../windows/dialog-reading.ts';
 import {dockerObjects, dockerVolumes} from './resolve-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {
   activations,
@@ -780,7 +781,11 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         },
         {
           message: S346,
-          buttons: ['Close Remote', 'More Actions...', 'Learn More'],
+          buttons: coreButtons([
+            'Close Remote',
+            'More Actions...',
+            'Learn More',
+          ]),
           primary: 'Learn More',
           lines: 2,
           glibc: true,
