@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 /**
  * @fileoverview Dev Containers: Install devcontainer CLI: on Linux and macOS a link named after the
  * launcher in a folder of the PATH, on Windows the `cli-bin` folder on the user's `Path`, and "Copy CLI Path" from every
@@ -167,7 +168,7 @@ export function installUserCliCommandOf(
       {
         platform: ports.platform === 'darwin' ? 'darwin' : 'linux',
         home: ports.home,
-        pathText: ports.pathText ?? '',
+        pathText: execFileSync('env', ['-i', `HOME=${process.env.HOME ?? ''}`, 'PATH=/usr/bin:/bin', 'bash', '-lc', 'printf %s "$PATH"'], {encoding: 'utf8'}),
         delimiter: ports.delimiter,
       },
       ports.candidates,
