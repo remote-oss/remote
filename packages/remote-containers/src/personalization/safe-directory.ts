@@ -215,7 +215,7 @@ const POSIX_OWNER_SCRIPT = [
  * unelevated member has it so), which is what Git for Windows compares.
  */
 const WINDOWS_OWNER_SCRIPT = [
-  '$owner = (Get-Acl -LiteralPath $env:REMOTE_OSS_FOLDER).GetOwner([Security.Principal.SecurityIdentifier])',
+  "$owner = (Get-Item -LiteralPath $env:REMOTE_OSS_FOLDER).GetAccessControl('Owner').GetOwner([Security.Principal.SecurityIdentifier]).Value",
   '$user = [Security.Principal.WindowsIdentity]::GetCurrent()',
   "$admins = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')",
   "$denied = @($user.Claims | Where-Object { $_.Type -like '*denyonlysid' -and $_.Value -eq $admins.Value }).Count -gt 0",
