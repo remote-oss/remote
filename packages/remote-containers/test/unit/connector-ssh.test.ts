@@ -384,11 +384,14 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
     );
   });
 
-  it('F-1302 AC-12: the CLI that runs in the routed clone’s bootstrap container is started on the SSH host, not on this machine', async () => {
+  it('F-1302 AC-12: a routed clone starts no program on this machine: its engine is the host’s, and the CLI that runs in its bootstrap container is started with the host’s system calls', async () => {
     const {scene} = sshScene(undefined, true);
     scene.bootstrapAnswer = bootstrapStarts;
     await scene.connector.connect(volumeInput());
-    deepStrictEqual(scene.bridgePorts, [HOST_PORTS]);
+    deepStrictEqual(
+      {bridgePorts: scene.bridgePorts, localEngine: scene.engineFiles},
+      {bridgePorts: [HOST_PORTS], localEngine: []},
+    );
   });
 
   it('F-1302 AC-12: the routed clone’s stand-in folder is removed when the resolve fails', async () => {
