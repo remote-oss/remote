@@ -48,7 +48,7 @@ export interface ErrorFacts {
 export const ERROR: readonly ErrorFacts[] = [
   {
     message: NOT_DETECTED,
-    source: 'WSL',
+    source: 'Source: WSL',
     severity: 'error',
     buttons: [
       {label: 'Install Now', primary: true},
@@ -95,7 +95,7 @@ export function guardAbsent(): void {
 }
 
 /** The notifications of window `name` that show the error, with their source, severity and buttons. */
-export async function errorsOf(name: string): Promise<ErrorFacts[]> {
+async function errorsOf(name: string): Promise<ErrorFacts[]> {
   return (await toastFacts(name))
     .filter(each => each.message === NOT_DETECTED)
     .map(({message, source, severity, buttons}) => ({

@@ -3,14 +3,13 @@ import {existsSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {inWindow, variable, waitFor} from '../windows/harness.ts';
-import {answerToast, notificationCentre} from '../windows/renderer.ts';
+import {answerNotification, notificationCentre} from '../windows/renderer.ts';
 import {openedUrls} from '../windows/web-ui-support.ts';
 import {
   ERROR,
   INSTALL_PAGE,
   NOT_DETECTED,
   QUIET,
-  errorsOf,
   guardAbsent,
   observe,
   watching,
@@ -29,22 +28,21 @@ describe('the Documentation button on a machine with no WSL (card #4290, F-6101,
       inWindow('local', 'remote-wsl.connect'),
     );
     const read = await watching('local');
-    await answerToast('local', NOT_DETECTED, 'Documentation');
+    await answerNotification('local', NOT_DETECTED, 'Documentation');
     await waitFor(
       'the page in the recording browser',
       () => openedUrls().length > 0,
       30_000,
     );
     await delay(3000);
+    const centre = await notificationCentre('local');
     deepStrictEqual(
       {
         offered: offered.errors,
         opened: openedUrls(),
         quiet: await read(),
-        errorsLeft: (await errorsOf('local')).length,
-        otherNotifications: (await notificationCentre('local')).filter(
-          text => text !== NOT_DETECTED,
-        ),
+        errorsLeft: centre.filter(text => text === NOT_DETECTED).length,
+        otherNotifications: centre.filter(text => text !== NOT_DETECTED),
       },
       {
         offered: ERROR,
