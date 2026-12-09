@@ -262,7 +262,7 @@ async function openedFolder(folder: string): Promise<{
 const OTHER = `${PROJECT}/other.json`;
 
 describe('the launcher’s commands (card containers-211)', () => {
-  it('F-1201 AC-32: open prints one banner line and launches the editor on the folder’s address, exiting 0', async () => {
+  it('F-1201 AC-32 (c211-open-launcher-part): open prints one banner line and launches the editor on the folder’s address, exiting 0', async () => {
     const session = launcherOf({[CONFIG]: '{}'}, [PROJECT]);
     const status = await runLauncher(['open', 'proj'], session.ports);
     deepStrictEqual(
