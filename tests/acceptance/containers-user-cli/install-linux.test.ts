@@ -14,76 +14,21 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
+import {closeWindow, variable} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
+import {answerDialog, dialogOf} from '../windows/renderer.ts';
 import {
-  answerDialog,
-  dialogDetailLines,
-  dialogKindOf,
-  dialogOf,
-  primaryButtonOf,
-  waitForDialog,
-} from '../windows/renderer.ts';
+  dialogShown,
+  runCommand,
+  secondLine,
+  type Shown,
+} from '../windows/install-cli-support.ts';
 
 /** How long a closed dialog is watched for something to follow it. */
 const SETTLE_MILLISECONDS = 3000;
 
 const HOME = path.join(variable('HARNESS_RUN_FOLDER'), 'home');
-/** The detail of a success: the command's name is the launcher's, which an Insiders editor names `devcontainer-insiders`. */
-function secondLine(command: string): string[] {
-  return [
-    `Try running '${command} --help'`,
-    'Note: you may need to restart your shell for PATH changes to take effect',
-  ];
-}
-
-/** What a dialog shows, as a row compares it. */
-interface Shown {
-  message: string;
-  details: string[];
-  buttons: string[];
-  primary: string | undefined;
-  kind: string | undefined;
-}
-
-/** Waits for the dialog of window `name` whose message, or its one line of text, is `text`, and reads it; a timeout names the dialog it saw last. */
-async function dialogShown(name: string, text: string): Promise<Shown> {
-  let seen = 'no dialog';
-  try {
-    await waitFor(
-      `the dialog "${text}" in ${name}`,
-      async () => {
-        const dialog = await dialogOf(name);
-        seen = dialog === undefined ? 'no dialog' : JSON.stringify(dialog);
-        const shownText =
-          dialog?.message === '' ? dialog.details : dialog?.message;
-        return shownText === text;
-      },
-      60_000,
-    );
-  } catch (caught) {
-    throw new Error(`${String(caught)}; the last dialog seen: ${seen}`, {
-      cause: caught,
-    });
-  }
-  const dialog = await waitForDialog(name);
-  return {
-    message: dialog.message,
-    details: await dialogDetailLines(name),
-    buttons: [...dialog.buttons],
-    primary: await primaryButtonOf(name),
-    kind: await dialogKindOf(name),
-  };
-}
-
-/** Runs the command in `name` without waiting: its dialog holds the call open. */
-function runCommand(name: string): Promise<void> {
-  const running = inWindow(name, 'remote-containers.installUserCLI');
-  running.catch(() => undefined);
-  return running.then(() => undefined);
-}
-
 describe('Install devcontainer CLI in a window with a home of its own (card #3828, F-1201)', function () {
   this.timeout(600_000);
   let folder = '';
