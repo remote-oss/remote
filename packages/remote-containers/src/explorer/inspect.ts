@@ -1,6 +1,6 @@
 /**
  * @fileoverview Inspect, for a container row of the Dev Containers view, a volume row of the Dev Volumes view and the
- * Image row of the Details view: it runs Docker's inspect on the view's own engine and opens the first object of the
+ * Image and Volume rows of the Details view: it runs Docker's inspect on the view's own engine and opens the first object of the
  * reply as an untitled JSON document, indented with tabs. The Image row is asked about by the id of the image the
  * container runs, not by the image name the row shows, which `docker rmi` may have removed. Every call opens a new
  * document, and a call without such a row does nothing at all.
@@ -30,7 +30,10 @@ export interface InspectPorts {
   cancellation: AbortSignal;
 }
 
-/** The Docker arguments for the target a command was given; none when it is neither a container row, an Image row nor a volume row. */
+/**
+ * The Docker arguments for the target a command was given; none when it is neither a container row, an Image row, a
+ * volume row of the Dev Volumes view nor a Volume row of the Details view that shows its name.
+ */
 function inspectArgumentsOf(argument: unknown): string[] | undefined {
   const container = containerRowOf(argument);
   if (container !== undefined) {
@@ -40,13 +43,20 @@ function inspectArgumentsOf(argument: unknown): string[] | undefined {
   if (volume !== undefined) {
     return ['volume', 'inspect', '--', volume];
   }
-  const imageRow = recordOf(argument);
-  return imageRow?.viewItem === 'image' &&
-    typeof imageRow.description === 'string' &&
-    imageRow.description !== '' &&
-    typeof imageRow.imageId === 'string' &&
-    imageRow.imageId !== ''
-    ? ['image', 'inspect', imageRow.imageId]
+  const detailsRow = recordOf(argument);
+  if (
+    typeof detailsRow?.description !== 'string' ||
+    detailsRow.description === ''
+  ) {
+    return undefined;
+  }
+  if (detailsRow.viewItem === 'volume') {
+    return ['volume', 'inspect', '--', detailsRow.description];
+  }
+  return detailsRow.viewItem === 'image' &&
+    typeof detailsRow.imageId === 'string' &&
+    detailsRow.imageId !== ''
+    ? ['image', 'inspect', detailsRow.imageId]
     : undefined;
 }
 

@@ -291,25 +291,28 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
     }
   });
 
-  it('F-2103 AC-21 (c3027-no-mode-part): a connected window shows nowhere which bootstrap mode it took', async () => {
-    await freshHost();
-    await userSettings({...PLATFORMS, [SETTING]: undefined});
-    const name = 'c3027-no-mode';
-    await openWindow('harness', name);
-    try {
-      await connectedWithin(name, INSTALL_MILLISECONDS);
-      deepStrictEqual(
-        {
-          mentions: /exec server|legacy|bootstrap/iu.exec(
-            await pageText(name),
-          )?.[0],
-          indicator: await connectedIndicator(name),
-        },
-        {mentions: undefined, indicator: 'SSH: harness'},
-      );
-    } finally {
-      await closeWindow(name).catch(() => undefined);
+  it('F-2103 AC-21 (c3027-no-mode): a connected window shows nowhere which bootstrap mode it took, with the exec server and with the legacy install', async () => {
+    for (const mode of [true, false] as const) {
+      await freshHost();
+      await userSettings({...PLATFORMS, [SETTING]: mode});
+      const name = `c3027-no-mode-${mode ? 'on' : 'off'}`;
+      await openWindow('harness', name);
+      try {
+        await connectedWithin(name, INSTALL_MILLISECONDS);
+        deepStrictEqual(
+          {
+            mentions: /exec server|legacy|bootstrap/iu.exec(
+              await pageText(name),
+            )?.[0],
+            indicator: await connectedIndicator(name),
+          },
+          {mentions: undefined, indicator: 'SSH: harness'},
+        );
+      } finally {
+        await closeWindow(name).catch(() => undefined);
+      }
     }
+    await userSettings({...PLATFORMS, [SETTING]: undefined});
   });
 
   it('F-2103 AC-25 (c3027-ride-reload): a second window that rides another window’s connection reconnects after a reload with no new SSH login', async () => {

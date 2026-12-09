@@ -192,17 +192,6 @@ export async function pickedContainerReporting(
   return warning;
 }
 
-/** Opens the folder `folder` in the attached window `window` with the folder dialog. */
-export async function openedFolderIn(
-  window: string,
-  folder: string,
-): Promise<void> {
-  void inWindow(window, 'workbench.action.files.openFolder').catch(
-    () => undefined,
-  );
-  await answerFolderDialog(window, folder);
-}
-
 /** The attach configuration file of the container `name`, in the extension's global storage of the run. */
 export function attachFileOf(name: string): string {
   return path.join(
@@ -791,4 +780,15 @@ export async function terminalEnvironment(
         line.slice(line.indexOf('=') + 1),
       ]),
   );
+}
+
+/** Opens the folder `folder` in the attached window `window` with the folder dialog. */
+export async function openFolderIn(
+  window: string,
+  folder: string,
+): Promise<void> {
+  void inWindow(window, 'workbench.action.files.openFolder').catch(
+    () => undefined,
+  );
+  await answerFolderDialog(window, folder);
 }

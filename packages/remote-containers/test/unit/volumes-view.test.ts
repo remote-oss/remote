@@ -58,6 +58,8 @@ interface Scene {
   pathListeners: Array<() => void>;
   trustListeners: Array<() => void>;
   disposed: string[];
+  /** The trigger of each listing the view asked for. */
+  triggers: string[];
   timers: Array<() => void>;
   sink: MemorySink;
 }
@@ -80,6 +82,7 @@ function sceneOf(): Scene {
     pathListeners: [],
     trustListeners: [],
     disposed: [],
+    triggers: [],
     timers: [],
     sink: new MemorySink(),
   };
@@ -126,18 +129,21 @@ function portsOf(scene: Scene): VolumesViewPorts & {
         return fakeTreeView(scene, 'tree');
       },
     },
-    listing: () => ({
-      volumes: async () => {
-        scene.reads += 1;
-        await scene.holdRead;
-        if (!Array.isArray(scene.volumes)) {
-          // eslint-disable-next-line @typescript-eslint/only-throw-error -- a failure that is no Error is the case under test
-          throw scene.volumes;
-        }
-        return scene.volumes;
-      },
-      containers: () => Promise.resolve(scene.containers),
-    }),
+    listing: trigger => {
+      scene.triggers.push(trigger);
+      return {
+        volumes: async () => {
+          scene.reads += 1;
+          await scene.holdRead;
+          if (!Array.isArray(scene.volumes)) {
+            // eslint-disable-next-line @typescript-eslint/only-throw-error -- a failure that is no Error is the case under test
+            throw scene.volumes;
+          }
+          return scene.volumes;
+        },
+        containers: () => Promise.resolve(scene.containers),
+      };
+    },
     events,
     held: () => scene.held,
     now: () => CLOCK,
@@ -352,6 +358,34 @@ describe('the Dev Volumes view (card containers-167)', () => {
       [afterPath, afterTrust, whileHeld, await namesOf(scene)],
       [['after-path', 'plain'], ['after-trust'], ['after-trust'], ['during']],
     );
+  });
+
+  it('F-0205 AC-26, AC-47, AC-55: the first fill, the view shown and a Refresh list with the engine that may ask a question; a Docker event, a change of the engine, of the Docker program or of the trust, with the one that may not', async () => {
+    const scene = sceneOf();
+    scene.volumes = [volume('plain')];
+    const view = await showVolumes(portsOf(scene));
+    const seen: string[][] = [[...scene.triggers]];
+    async function triggers(start: () => unknown): Promise<string[]> {
+      scene.triggers.length = 0;
+      await start();
+      await settled();
+      return [...new Set(scene.triggers)];
+    }
+    seen.push(await triggers(() => scene.visibility[0]?.(true)));
+    seen.push(await triggers(() => view?.refresh()));
+    seen.push(await triggers(() => scene.rebuild?.()));
+    seen.push(await triggers(() => scene.engineListeners[0]?.()));
+    seen.push(await triggers(() => scene.pathListeners[0]?.()));
+    seen.push(await triggers(() => scene.trustListeners[0]?.()));
+    deepStrictEqual(seen, [
+      ['user'],
+      ['user'],
+      ['user'],
+      ['background'],
+      ['background'],
+      ['background'],
+      ['background'],
+    ]);
   });
 
   it('F-0904 AC-1: a view that core has not registered shows nothing, and one that registers later is shown and refreshed through the handle', async () => {

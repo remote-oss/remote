@@ -261,17 +261,20 @@ async function pickedNode(
 }
 
 /**
- * The images the Node and Go samples' dev containers use, as their repositories pin them. A runner that holds neither
- * pulls them inside the first row that connects to each sample, and a pull can outlast a row's 600 s and the launch's
- * quiet limit (the 12-09 macOS night: the Go image took over 11 minutes, c158-connect timed out and the launch was
- * ended in c158-switch, card #5015). They are pulled once here, with a line a minute so the launch is not quiet, so a
- * row's own time is the pick, the clone and the connect.
+ * The images the Node and Go samples' dev containers use, as their repositories pin them, and the `alpine:3.20` the
+ * rows' own volume reads run in (`docker run --rm --volume … alpine:3.20 stat …`). A runner that holds none of them
+ * pulls them inside the first row that needs each, and a pull can outlast a row's 600 s and the launch's quiet limit
+ * (the 12-09 macOS night: the Go image took over 11 minutes, c158-connect timed out and the launch was ended in
+ * c158-switch, card #5015; the same night a resolver that timed out failed the alpine pull inside c158-again, card
+ * #5162). They are pulled once here, with a line a minute so the launch is not quiet, so a row's own time is the
+ * pick, the clone and the connect.
  */
 const SAMPLE_IMAGES = [
   'mcr.microsoft.com/devcontainers/javascript-node:5-26-trixie',
   'mcr.microsoft.com/devcontainers/go:2-1.27-trixie',
+  'alpine:3.20',
 ];
-/** How long the two pulls may take together: a runner's pull of one has taken 11 minutes. */
+/** How long the pulls may take together: a runner's pull of one has taken 11 minutes. */
 const PULL_MILLISECONDS = 1_500_000;
 
 /** Pulls `image`, printing a line a minute until it is here and one when it is. */

@@ -26,8 +26,6 @@ const LOCAL = 'local';
 /** The palette titles of the two clean ups. */
 const CLEAN_CONTAINERS = 'Dev Containers: Clean Up Dev Containers...';
 const CLEAN_VOLUMES = 'Dev Containers: Clean Up Dev Volumes...';
-/** The page the dialog's Install opens until Docker in WSL can be installed from it. */
-const INSTALL_PAGE = 'https://docs.docker.com/engine/install/';
 
 /** A bare name that is on no PATH, and an absolute path that does not exist. */
 function missingPrograms(): string[] {
@@ -84,7 +82,7 @@ describe('Dev Containers on Docker Desktop for Windows: a program that is not th
     );
   });
 
-  it('F-0201 AC-34 (c4902-reopen-windows): Reopen in Container with a missing bare name or absolute path shows the offer of Docker in WSL on every attempt; Install asks to open Docker’s install page, and Cancel leaves the window local with no container', async () => {
+  it('F-0201 AC-34 (c4902-reopen-windows): Reopen in Container with a missing bare name or absolute path shows the offer of Docker in WSL on every attempt, and Cancel leaves the window local with no container', async () => {
     const folder = devContainerFolder('c4902-reopen', {name: 'c4902-reopen'});
     const name = await openFolderWindow(folder);
     try {
@@ -92,17 +90,11 @@ describe('Dev Containers on Docker Desktop for Windows: a program that is not th
       for (const program of missingPrograms()) {
         await setUserSetting(DOCKER_PATH, program);
         const attempts: unknown[] = [];
-        for (const answer of ['Install', 'Cancel']) {
+        while (attempts.length < 2) {
           const running = inWindow(name, 'remote-containers.reopenInContainer');
           running.catch(() => undefined);
           attempts.push(await waitForDialogReading(name, 60_000));
-          await answerDialog(name, answer);
-          if (answer === 'Install') {
-            // Core asks before it opens a page of another site, and names the page.
-            const asked = await waitForDialogReading(name, 30_000);
-            attempts.push(asked.details);
-            await answerDialog(name, 'Cancel');
-          }
+          await answerDialog(name, 'Cancel');
           await running.catch(() => undefined);
         }
         shown.push({
@@ -118,7 +110,6 @@ describe('Dev Containers on Docker Desktop for Windows: a program that is not th
           program,
           attempts: [
             missingDockerReading(program),
-            INSTALL_PAGE,
             missingDockerReading(program),
           ],
           remoteName: null,

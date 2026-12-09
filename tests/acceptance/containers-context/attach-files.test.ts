@@ -19,7 +19,7 @@ import {
   docker,
   machineSettingsOf,
   noticesOf,
-  openedFolderIn,
+  openFolderIn,
   pickedContainerAmong,
   previewOf,
   removeGroup,
@@ -336,7 +336,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           );
         });
       }
-      await openedFolderIn(attached, '/tmp');
+      await openFolderIn(attached, '/tmp');
       await waitFor(
         'the file to hold /tmp',
         () =>
@@ -483,7 +483,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const open = openWindowNames();
     try {
       const attached = await attachedWindowOpening(NAME, open);
-      await openedFolderIn(attached, '/tmp');
+      await openFolderIn(attached, '/tmp');
       await waitFor(
         'the image file to hold /tmp',
         () =>
@@ -501,7 +501,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       mkdirSync(storage('nameConfigs'), {recursive: true});
       writeFileSync(namedFile, '// mine\n{"remoteUser": "root"}');
       const reloaded = await reopenedWindow(attached, open);
-      await openedFolderIn(reloaded, '/var');
+      await openFolderIn(reloaded, '/var');
       await waitFor(
         'the name file to hold /var',
         () =>

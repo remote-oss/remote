@@ -4927,6 +4927,29 @@ export async function detailedQuickPickRows(
   );
 }
 
+/** What the filter highlights in a row of a quick pick: the matched pieces of its label and of its second line. */
+export interface QuickPickHighlights {
+  label: string;
+  /** The pieces of the label the filter marks, in order. */
+  inLabel: string[];
+  /** The pieces of the second line the filter marks, in order. */
+  inDetail: string[];
+}
+
+/** The rows of the quick pick open in window `name` with the text the filter highlights in each one's label and second line; none when no quick pick is open. */
+export async function quickPickHighlights(
+  name: string,
+): Promise<QuickPickHighlights[]> {
+  return evaluate<QuickPickHighlights[]>(
+    name,
+    `[...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].map(row => ({
+      label: row.querySelector('.label-name')?.textContent ?? '',
+      inLabel: [...row.querySelectorAll('.label-name .highlight')].filter(each => each.closest('.quick-input-list-label-meta') === null).map(each => each.textContent ?? ''),
+      inDetail: [...row.querySelectorAll('.quick-input-list-label-meta .monaco-icon-label .highlight')].map(each => each.textContent ?? ''),
+    }))`,
+  );
+}
+
 /**
  * The text of the hover that the second line of the row labelled `label` of the quick pick open in window `name`
  * draws when the mouse rests on it, within 3 s of the mouse arriving; the mouse is then taken off the pick. Empty when
