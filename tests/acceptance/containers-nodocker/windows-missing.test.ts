@@ -100,6 +100,8 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
       if (onPath !== undefined) {
         throw new Error(`the PATH of the window holds docker, in ${onPath}`);
       }
+      // A window still settling its title is read after a pause; a failure shows both titles.
+      await new Promise(resolve => setTimeout(resolve, 5_000));
       const title = await windowTitle(name);
       const volumes = await dockerVolumes();
       const expected = missingDockerReading('docker');
@@ -127,7 +129,7 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
           fileDialogAfter: await folderDialogOpen(name),
           after: await dialogOf(name),
           notices: await notificationCentre(name),
-          title: (await windowTitle(name)) === title,
+          title: await windowTitle(name),
           remoteName: (await windowState(name)).remoteName,
           containers: await devContainersOf(folder),
           volumes: await dockerVolumes(),
@@ -139,7 +141,7 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
           fileDialogAfter: false,
           after: undefined,
           notices: noticesBefore,
-          title: true,
+          title,
           remoteName: null,
           containers: [],
           volumes,
