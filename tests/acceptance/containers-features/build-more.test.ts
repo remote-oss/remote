@@ -11,6 +11,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {userIdSyncs} from '../windows/platform-forms.ts';
 import {
   featureBuilds,
   forgetImages,
@@ -24,6 +25,8 @@ import {
 } from './features-support.ts';
 
 const execFileAsync = promisify(execFile);
+
+const SYNCS = userIdSyncs();
 
 /** The ids of the Feature entries of the metadata, in order. */
 function idsOf(entries: ReadonlyArray<Record<string, unknown>>): unknown[] {
@@ -255,12 +258,22 @@ describe('what a build with Features makes and keeps (card containers-93)', func
           '-<hash>',
         ),
       ],
-      [
-        ['vsc-c93-ac51a-<hash>-features', 'vsc-c93-ac51a-<hash>-features-uid'],
-        'vsc-c93-ac51a-<hash>-features-uid',
-        ['vsc-c93-ac51b-<hash>-features'],
-        'vsc-c93-ac51b-<hash>-features',
-      ],
+      SYNCS
+        ? [
+            [
+              'vsc-c93-ac51a-<hash>-features',
+              'vsc-c93-ac51a-<hash>-features-uid',
+            ],
+            'vsc-c93-ac51a-<hash>-features-uid',
+            ['vsc-c93-ac51b-<hash>-features'],
+            'vsc-c93-ac51b-<hash>-features',
+          ]
+        : [
+            ['vsc-c93-ac51a-<hash>-features'],
+            'vsc-c93-ac51a-<hash>-features',
+            ['vsc-c93-ac51b-<hash>-features'],
+            'vsc-c93-ac51b-<hash>-features',
+          ],
     );
   });
 
@@ -290,10 +303,12 @@ describe('what a build with Features makes and keeps (card containers-93)', func
         (await imagesOf('vsc-c93-ac52')).map(strip),
         strip(await inspected(built.containerId, '{{.Config.Image}}')),
       ],
-      [
-        ['vsc-c93-ac52-<hash>', 'vsc-c93-ac52-<hash>-uid'],
-        'vsc-c93-ac52-<hash>-uid',
-      ],
+      SYNCS
+        ? [
+            ['vsc-c93-ac52-<hash>', 'vsc-c93-ac52-<hash>-uid'],
+            'vsc-c93-ac52-<hash>-uid',
+          ]
+        : [['vsc-c93-ac52-<hash>'], 'vsc-c93-ac52-<hash>'],
     );
   });
 });
