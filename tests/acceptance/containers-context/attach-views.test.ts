@@ -44,9 +44,11 @@ import {
   dialogOf,
   collapsedRow,
   expandedRow,
+  pageAddresses,
   pageText,
   pressEscape,
   rememberPage,
+  rememberPageAt,
   rowInlineActions,
   remoteExplorerSections,
   rowMenuAction,
@@ -96,7 +98,16 @@ async function foldersOpenedInTurn(
     attachFileNameOf(image),
   );
   const open = openWindowNames();
+  const pagesBefore = await pageAddresses();
   let window = await attachedWindowOpening(name, open);
+  // A window that opens a folder reloads into the same page but takes the folder's name, which an earlier row's window
+  // of that name may have claimed already, so the page is remembered for each name the window takes.
+  const [page, ...others] = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  if (page === undefined || others.length > 0) {
+    throw new Error(`the attach opened ${String(others.length + 1)} pages`);
+  }
   for (const folder of ['/tmp', '/var']) {
     await openedFolderIn(window, folder);
     await waitFor(
@@ -109,6 +120,7 @@ async function foldersOpenedInTurn(
       120_000,
     );
     window = await reopenedWindow(window, open);
+    await rememberPageAt(window, page);
   }
   await closeWindow(window);
 }
