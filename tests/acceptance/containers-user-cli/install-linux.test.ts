@@ -26,6 +26,9 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 
+/** How long a closed dialog is watched for something to follow it. */
+const SETTLE_MILLISECONDS = 3000;
+
 const HOME = path.join(variable('HARNESS_RUN_FOLDER'), 'home');
 /** The detail of a success: the command's name is the launcher's, which an Insiders editor names `devcontainer-insiders`. */
 function secondLine(command: string): string[] {
@@ -181,30 +184,47 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       name,
       'The devcontainer CLI needs to be included your PATH',
     );
+    const homeBefore = readdirSync(HOME, {recursive: true}).sort();
+    await answerDialog(name, 'Cancel');
+    await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
+    const afterCancel = [
+      await dialogOf(name),
+      readdirSync(HOME, {recursive: true}).sort(),
+    ];
+    void runCommand(name);
+    const again = await dialogShown(
+      name,
+      'The devcontainer CLI needs to be included your PATH',
+    );
     await answerDialog(name, 'Cancel');
     const copied = shown[1];
     const command =
       /try running '(devcontainer(?:-insiders)?) --help'$/u.exec(
         copied?.details[0] ?? '',
       )?.[1] ?? '';
-    deepStrictEqual(shown, [
-      {
-        message: '',
-        details: ['The devcontainer CLI needs to be included your PATH'],
-        buttons: coreButtons(['Cancel', 'Copy CLI Path']),
-        primary: 'Copy CLI Path',
-        kind: 'info',
-      },
-      {
-        message: 'The devcontainer CLI path has been copied to the clipboard',
-        details: [
-          `After adding to your PATH, try running '${command} --help'`,
-          'Note: you may need to restart your shell for PATH changes to take effect',
-        ],
-        buttons: ['OK'],
-        primary: 'OK',
-        kind: 'info',
-      },
-    ]);
+    deepStrictEqual(
+      [...shown, afterCancel, again],
+      [
+        {
+          message: '',
+          details: ['The devcontainer CLI needs to be included your PATH'],
+          buttons: coreButtons(['Cancel', 'Copy CLI Path']),
+          primary: 'Copy CLI Path',
+          kind: 'info',
+        },
+        {
+          message: 'The devcontainer CLI path has been copied to the clipboard',
+          details: [
+            `After adding to your PATH, try running '${command} --help'`,
+            'Note: you may need to restart your shell for PATH changes to take effect',
+          ],
+          buttons: ['OK'],
+          primary: 'OK',
+          kind: 'info',
+        },
+        [undefined, homeBefore],
+        shown[0],
+      ],
+    );
   });
 });
