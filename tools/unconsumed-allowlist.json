@@ -382,6 +382,13 @@
       "key": "src/wsl-install/existing-docker.ts",
       "card": "#4912",
       "slice": "Install Docker in WSL (F-0204)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/connect/silence-watchdog.ts",
+      "card": "#5229",
+      "slice": "wsl connect (F-6208 BR-9)"
     }
   ]
 }
