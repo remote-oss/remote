@@ -51,6 +51,15 @@ import {
   titleAction,
 } from '../windows/renderer.ts';
 
+/** The inline actions of a folder row in a trusted local folder window, which every other window's must equal. */
+const FOLDER_ACTIONS = [
+  'Connect in Current Window...',
+  'Connect in New Window...',
+];
+
+/** The context menu of a folder row in a trusted local folder window: the actions, then the removal. */
+const FOLDER_MENU = [...FOLDER_ACTIONS, 'Remove from Recent List'];
+
 /** The display name of the explorer in the Extensions view. */
 const EXPLORER_NAME = 'Remote Explorer';
 
@@ -233,8 +242,17 @@ describe('the explorer in Restricted Mode (card coverage-25c, part b)', function
         {
           trust: [restrictedTrust, trustedTrust],
           rows: [restrictedRead[0], trustedRead[0], localRead[0], sshRead[0]],
-          actions: [restrictedRead[1], localRead[1], sshRead[1]],
-          menus: [restrictedRead[2], localRead[2], sshRead[2]],
+          authorities: [
+            (await windowState(emptyLocal)).remoteAuthority,
+            (await windowState(emptySsh)).remoteAuthority,
+          ],
+          actions: [
+            restrictedRead[1],
+            trustedRead[1],
+            localRead[1],
+            sshRead[1],
+          ],
+          menus: [restrictedRead[2], trustedRead[2], localRead[2], sshRead[2]],
         },
         {
           trust: [false, true],
@@ -244,8 +262,14 @@ describe('the explorer in Restricted Mode (card coverage-25c, part b)', function
             [newer, older],
             [newer, older],
           ],
-          actions: [trustedRead[1], trustedRead[1], trustedRead[1]],
-          menus: [trustedRead[2], trustedRead[2], trustedRead[2]],
+          authorities: [null, 'ssh-remote+harness'],
+          actions: [
+            FOLDER_ACTIONS,
+            FOLDER_ACTIONS,
+            FOLDER_ACTIONS,
+            FOLDER_ACTIONS,
+          ],
+          menus: [FOLDER_MENU, FOLDER_MENU, FOLDER_MENU, FOLDER_MENU],
         },
       );
     } finally {
