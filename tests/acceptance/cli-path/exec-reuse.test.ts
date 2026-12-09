@@ -211,8 +211,8 @@ describe('the exec-server mode across windows and modes (card #3028, F-2103)', f
           120_000,
           closeAllButLocal,
         );
-        const afterClose = (await serverIds()).filter(id =>
-          servers.includes(id),
+        const afterClose = (await serverIds()).filter(processId =>
+          servers.includes(processId),
         );
         await stamped(
           rowName,
