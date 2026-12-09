@@ -9,6 +9,8 @@ import {
   attachToRunningContainer,
 } from '../../src/attach/attach-command.ts';
 import type {AttachItem} from '../../src/attach/containers.ts';
+import {HOST_TEMPLATES} from '../../src/open/reopen.ts';
+import type {HostRouteOutcome} from '../../src/open/reopen-ports.ts';
 import {attachSourceOf, runningItemsOf} from '../../src/attach/containers.ts';
 import {
   ATTACH_TRUST_KEY,
@@ -330,6 +332,11 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     modals: Array<[string, string, string]>;
     refused: boolean;
     recorded: string[];
+    /** The remote the window is on, and what the editor's exec server for it comes to. */
+    remote: string | undefined;
+    route: HostRouteOutcome | undefined;
+    /** The engine of the host a route reaches. */
+    hostEngine: EngineHost | undefined;
   }
 
   function sceneOf(containers: readonly unknown[]): Scene {
@@ -353,6 +360,9 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       modals: [],
       refused: false,
       recorded: [],
+      remote: undefined,
+      route: undefined,
+      hostEngine: undefined,
     };
   }
 
@@ -369,6 +379,23 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         return Promise.resolve(scene.warning);
       },
       engine: () => scene.engine,
+      remoteName: () => scene.remote,
+      hostRoute: () => {
+        scene.events.push('hostRoute');
+        return Promise.resolve(
+          scene.route ?? {kind: 'refused', reason: 'no route'},
+        );
+      },
+      routed: () => ({
+        engine: () => {
+          scene.events.push('routed engine');
+          return scene.hostEngine;
+        },
+        checks: () => {
+          scene.events.push('routed checks');
+          return Promise.resolve('passed');
+        },
+      }),
       checks: (cancellation, started) => {
         scene.events.push('checks');
         if (scene.spawns) {
@@ -664,6 +691,100 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       ],
       ['{"containerName":"/web","cwd":"\\\\\\\\wsl.localhost\\\\Ubuntu"}', 1],
     );
+  });
+
+  /** A route to the host `engine-host`, as the editor's exec server for an SSH window gives it. */
+  function routedTo(): HostRouteOutcome {
+    const outer = decodeAuthority('ssh-remote+engine-host');
+    if ('malformed' in outer) {
+      throw new Error('the outer authority is malformed');
+    }
+    return {
+      kind: 'routed',
+      outer,
+      host: {alias: 'engine-host'},
+      ports: {},
+    } as unknown as HostRouteOutcome;
+  }
+
+  const PICKED_WEB = {
+    label: '/web',
+    description: '',
+    containerId: fullId('a'),
+    image: 'nginx:1',
+    name: 'web',
+  };
+
+  it('F-0601 AC-25 (c0601-ssh-attach-unit): in an SSH window the host is reached first, the picker lists the host’s containers through its engine and its checks, the authority nests the SSH one and the label ends @ host', async () => {
+    const scene = sceneOf([]);
+    scene.remote = 'ssh-remote';
+    scene.route = routedTo();
+    scene.hostEngine = engineOf([fullId('a')], [NGINX]).engine;
+    scene.picked = PICKED_WEB;
+    await attach(scene);
+    const decoded = decodeAuthority(scene.opened[0]?.[0] ?? '');
+    deepStrictEqual(
+      [
+        scene.events,
+        scene.filled.map(each => each.label),
+        scene.opened[0]?.[0].endsWith('@ssh-remote+engine-host'),
+        'malformed' in decoded ? decoded : decoded.family,
+        scene.labels.map(([, suffix]) => suffix),
+        scene.windows,
+      ],
+      [
+        [
+          'hostRoute',
+          'warning',
+          'routed engine',
+          'routed checks',
+          'picker open',
+          'picker fill',
+          'record',
+          'open',
+        ],
+        ['/web'],
+        true,
+        'attached-container',
+        ['Container nginx:1 (web) @ engine-host'],
+        ['new'],
+      ],
+    );
+  });
+
+  it('F-0601 AC-25: a refused host route shows one dialog with the reason, and nothing else runs', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.remote = 'ssh-remote';
+    scene.route = {kind: 'refused', reason: 'no exec server'};
+    await attach(scene);
+    deepStrictEqual(
+      [scene.events, scene.modals, scene.opened],
+      [
+        ['hostRoute', 'modal'],
+        [[HOST_TEMPLATES.refused, 'no exec server', 'OK']],
+        [],
+      ],
+    );
+  });
+
+  it('F-0601 AC-25: a local window and a WSL window ask no host route and nest no authority', async () => {
+    const seen: unknown[] = [];
+    for (const remote of [undefined, 'wsl']) {
+      const scene = sceneOf([NGINX]);
+      scene.remote = remote;
+      scene.picked = PICKED_WEB;
+      await attach(scene);
+      const decoded = decodeAuthority(scene.opened[0]?.[0] ?? '');
+      seen.push([
+        scene.events.includes('hostRoute'),
+        scene.opened[0]?.[0].includes('@ssh-remote'),
+        'malformed' in decoded ? decoded : 'outer' in decoded.target,
+      ]);
+    }
+    deepStrictEqual(seen, [
+      [false, false, false],
+      [false, false, false],
+    ]);
   });
 
   it('F-0601 BR-8: a WSL window’s authority gives the distro’s UNC root, and no other window gives one', () => {

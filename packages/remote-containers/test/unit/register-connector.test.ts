@@ -129,6 +129,7 @@ async function registered(
     handOverShutdown: () => Promise.resolve(),
     releaseHandOverShutdown: () => Promise.resolve(),
     attachedContainer: () => undefined,
+    routedAlias: () => undefined,
     startAttachedContainer: () => Promise.resolve(false),
     failedContainer: () => options.failedContainer,
     heldIdentity: () => identity,

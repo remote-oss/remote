@@ -3331,6 +3331,31 @@ export async function activate(
         return {
           warning: () => attachWarningAsked(context.globalState),
           recordPick: key => recordPickForNewWindow(key),
+          remoteName: () => vscode.env.remoteName,
+          hostRoute,
+          routed: route => ({
+            engine: () => {
+              const executable = executableOf(
+                route.ports.settings.dockerPath(),
+                undefined,
+                route.ports.platform,
+              );
+              return executable.kind === 'spawn'
+                ? withEnvironment(
+                    route.host.engineFor(executable.file),
+                    () => sshHosts?.engineSettings() ?? {},
+                  )
+                : undefined;
+            },
+            checks: async cancellation =>
+              (await route.ports.engine.firstCheck(
+                undefined,
+                route.ports.dialogs,
+                cancellation,
+              )) === 'proceed'
+                ? 'passed'
+                : 'stopped',
+          }),
           engine: () =>
             engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
           checks: (cancellation, started) =>
