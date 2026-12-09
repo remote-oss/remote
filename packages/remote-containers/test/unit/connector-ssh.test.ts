@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import type {Connected, DecodedTarget, Failed} from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
+import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {
   inputOf,
@@ -28,6 +29,12 @@ interface Seen {
   dockerPaths: string[];
 }
 
+/** The system calls of the SSH host, which the routed bootstrap's CLI must be started with. */
+const HOST_PORTS: NodeCliPorts = {
+  spawn: () => Promise.resolve({kind: 'failed', message: 'the host'}),
+  killGroup: () => undefined,
+};
+
 /** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`; with volumes, a clone can connect. */
 function sshScene(failure?: string, volumes = false) {
   const seen: Seen = {servers: [], dockerPaths: []};
@@ -50,6 +57,7 @@ function sshScene(failure?: string, volumes = false) {
               seen.dockerPaths.push(dockerPath);
               return engine;
             },
+            cliPorts: HOST_PORTS,
             pathExists: () => Promise.resolve(hostFolders.exists),
             cliFor: environment => {
               routeCalls.push(
@@ -374,6 +382,13 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
         shutdown: [],
       },
     );
+  });
+
+  it('F-1302 AC-12: the CLI that runs in the routed clone’s bootstrap container is started on the SSH host, not on this machine', async () => {
+    const {scene} = sshScene(undefined, true);
+    scene.bootstrapAnswer = bootstrapStarts;
+    await scene.connector.connect(volumeInput());
+    deepStrictEqual(scene.bridgePorts, [HOST_PORTS]);
   });
 
   it('F-1302 AC-12: the routed clone’s stand-in folder is removed when the resolve fails', async () => {

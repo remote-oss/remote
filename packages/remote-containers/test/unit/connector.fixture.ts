@@ -16,6 +16,7 @@ import type {
   CliTarget,
 } from '../../src/cli/cli-arguments.ts';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
+import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import type {ContainerEnvironment} from '../../src/relays/container-environment.ts';
 import type {CliBridge} from '../../src/cli/cli-bridge.ts';
 import {markerInspectArguments} from '../../src/cli/cli-markers.ts';
@@ -175,6 +176,8 @@ export interface Scene {
   attemptsBegun: number;
   engineCalls: EngineCall[];
   engineFiles: string[];
+  /** The system calls each bootstrap bridge was given, none for the client's own. */
+  bridgePorts: Array<NodeCliPorts | undefined>;
   cliEnvironments: Array<Readonly<Record<string, string | undefined>>>;
   inspect: InspectState;
   /** What the version query answers: its status and stderr. */
@@ -460,6 +463,7 @@ function volumeDependenciesOf(
       scene.volumeCalls.push(
         `bootstrapBridge ${bootstrap} ${placedCli.node} ${workspace.workspaceFolder} ${engine.dockerPath}`,
       );
+      scene.bridgePorts.push(engine.ports);
       return bridge;
     },
     hostBridge: (configText, workspace) => {
@@ -539,6 +543,7 @@ export function sceneOf(
     attemptsBegun: 0,
     engineCalls: [],
     engineFiles: [],
+    bridgePorts: [],
     cliEnvironments: [],
     inspect: {answer: {status: 'running', startedAt: '2026-10-14T10:00:00Z'}},
     version: {status: 0, stderr: ''},

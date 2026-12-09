@@ -31,6 +31,14 @@ function hostAnswering(outcome: EngineRunOutcome) {
     cliFor: () => {
       throw new Error('no CLI in these rows');
     },
+    cliPorts: {
+      spawn: () => {
+        throw new Error(
+          'the rows of the pre-check do not start a program on the host',
+        );
+      },
+      killGroup: () => undefined,
+    },
     volumeBridgeFor: () => {
       throw new Error(
         "the rows of the pre-check do not use the host's volumeBridgeFor",
