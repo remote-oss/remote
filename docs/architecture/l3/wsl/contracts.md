@@ -223,7 +223,11 @@ Rules:
 - The settings are read at each resolve, folder values included before trust (F-6304 BR-9). Changes take effect only
   at a fresh server start (F-6601 BR-6).
 - A failed client download is logged with its specific reason (F-6301 Q1 (b), provisional) and never shown.
-- In `stepwise` mode a failed client download also falls back to `wget` in the distro (F-6304 Q2 (b), provisional).
+- ~~In `stepwise` mode a failed client download also falls back to `wget` in the distro (F-6304 Q2 (b), provisional).~~
+  Superseded 2026-11-12 by `reading-2348-scriptless-no-fallback` (brief-wsl-connect §3; F-6304 Q2 answered (a)): in
+  `stepwise` mode a failed client download fails the connect, with no fallback in the distro.
+- `requirementsCheck` follows the mode: `none` in `stepwise` (F-6304 AC-7, AC-24). The Alpine `libstdc++` probe is an
+  install step in both modes, before unpack, and is not part of `requirementsCheck` (amended 2026-12-09, #5222/#5223).
 
 ### D7b background-download
 
