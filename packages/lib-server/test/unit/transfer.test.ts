@@ -20,6 +20,7 @@ import {
   PROGRESS_PREFIX,
   RESULT_BEGIN,
   RESULT_END,
+  stepwiseTransfer,
   transfer,
   type TransferOutcome,
   type TransferPhase,
@@ -215,6 +216,8 @@ interface Setup {
   sessionLock?: boolean;
   /** The user's archive of a manual bootstrap. */
   bootstrapArchive?: string;
+  /** Runs the stepwise install instead of the single-script one. */
+  stepwise?: boolean;
   /** Paths where an entry that is not a file is, such as a folder. */
   entries?: string[];
   /** How staging that archive ends; it fails when absent. */
@@ -227,6 +230,9 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
     platformHint: setup.windows === true ? 'windows' : 'linux',
     scripts: setup.answers ?? (setup.installs ?? [INSTALLED]).map(answering),
     copies: setup.copies ?? [{matches: () => true, ending: {kind: 'copied'}}],
+    localFiles: new Map(
+      setup.stepwise === true ? [[LOCAL_FILE, new Uint8Array()]] : [],
+    ),
     hostPaths: new Map(
       setup.inPlace === true
         ? [[setup.cache?.kind === 'kept' ? KEPT : LOCAL_FILE, IN_PLACE]]
@@ -240,7 +246,7 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
   const sink = new MemorySink();
   const results = [...(setup.downloadResults ?? [DOWNLOADED])];
   let netrcReads = 0;
-  const outcome = await transfer(
+  const outcome = await (setup.stepwise === true ? stepwiseTransfer : transfer)(
     {
       plan: plan(setup.plan),
       parameters: {
@@ -2394,5 +2400,117 @@ describe('a manual bootstrap (F-2406, ruling-2878-manual-bootstrap)', () => {
         intoInstall: true,
       },
     );
+  });
+});
+
+/** The step each script the channel ran is, by what only that step's body holds. */
+function stepwiseStepsOf(channel: RecordingChannel): string[] {
+  return scriptsOf(channel).map(script => {
+    if (script.includes('cat >"$STAGING.archive"')) {
+      return 'unpack';
+    }
+    return script.includes('ASIDE=') ? 'activate' : 'prepare';
+  });
+}
+
+/** What each stepwise step prints, in order: the staging folder made, the archive unpacked, the folder put in place. */
+const STEPWISE_OK = [
+  block('Ok', 'server.stagingDir=/staging'),
+  block('Ok'),
+  block('Ok', `server.installDir=${INSTALL_FOLDER}`),
+] as const;
+
+describe('the stepwise install (card #5222, con-2)', () => {
+  it('(con2-steps) the host is asked to prepare, to unpack and to activate, in that order, and the install folder is reported', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: STEPWISE_OK,
+    });
+    deepStrictEqual(
+      [stepwiseStepsOf(channel), outcome],
+      [
+        ['prepare', 'unpack', 'activate'],
+        {kind: 'transferred', installFolder: INSTALL_FOLDER},
+      ],
+    );
+  });
+
+  it('(con2-steps) the unpack step reads the client archive on its standard input', async () => {
+    const {channel} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: STEPWISE_OK,
+    });
+    deepStrictEqual(
+      channel.calls.flatMap(call =>
+        call.operation === 'runScript' ? [call.request.input] : [],
+      )[1],
+      {kind: 'file', localFile: LOCAL_FILE},
+    );
+  });
+
+  it('(con2-no-fallback) a failed client download fails the install with its own kind, though the plan allows the host a try, and the host runs no step', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client', ...FALLBACK},
+      downloadResults: [{kind: 'failed', detail: 'fetch failed'}],
+    });
+    deepStrictEqual(
+      [failureOf(outcome), scriptsOf(channel)],
+      [{kind: 'localDownload', cause: 'network', detail: 'fetch failed'}, []],
+    );
+  });
+
+  it('(con2-no-fallback) the single-script install of the same plan falls back to the host after the same failure', async () => {
+    const {channel} = await runTransfer({
+      plan: {where: 'client', ...FALLBACK},
+      downloadResults: [{kind: 'failed', detail: 'fetch failed'}],
+    });
+    deepStrictEqual(installsOf(channel).length, 1);
+  });
+
+  it('(con2-steps) a prepare step that fails ends the install before the unpack', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: [block('CreateInstallDirFailed')],
+    });
+    deepStrictEqual(
+      [stepwiseStepsOf(channel), outcome.kind],
+      [['prepare'], 'failed'],
+    );
+  });
+
+  it('(con2-steps) an unpack step that fails ends the install before the activate, with its facts', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: [
+        STEPWISE_OK[0],
+        block('UnpackFailed', 'install.unpackStep=stage'),
+      ],
+    });
+    deepStrictEqual(
+      [stepwiseStepsOf(channel), failureOf(outcome)],
+      [['prepare', 'unpack'], {kind: 'unpack', step: 'stage'}],
+    );
+  });
+
+  it('(con2-steps) the install says it is installing once, when the archive reaches the host', async () => {
+    const {phases} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: STEPWISE_OK,
+    });
+    deepStrictEqual(
+      phases.filter(phase => phase.kind === 'installing'),
+      [{kind: 'installing'}],
+    );
+  });
+
+  it('(con2-single-unchanged) the single-script install is one install script and nothing else', async () => {
+    const {channel} = await runTransfer();
+    deepStrictEqual(scriptsOf(channel).length, 1);
   });
 });

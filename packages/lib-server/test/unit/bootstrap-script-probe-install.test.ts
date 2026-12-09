@@ -1331,6 +1331,15 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       deepStrictEqual(callsOf(host)[0], 'sourced');
     });
 
+    it('(con2-setup-once) the environment setup is not sourced when the archive is on the host and nothing is downloaded', () => {
+      const setup = path.join(path.dirname(host.callsFile), 'setup.sh');
+      writeFileSync(setup, `echo sourced >>${host.callsFile}\n`);
+      const parameters = copiedParameters(true);
+      parameters.environmentSetup = setup;
+      runScript(host, single('install'), parameters);
+      deepStrictEqual(callsOf(host), []);
+    });
+
     it('F-2508: the environment setup is not sourced when the server is reused', () => {
       runScript(host, single('install'), parametersFor());
       const setup = path.join(path.dirname(host.callsFile), 'setup.sh');

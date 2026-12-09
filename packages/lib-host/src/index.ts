@@ -35,7 +35,11 @@ export {
   type ScriptRequest,
   type SessionLock,
 } from './host-channel.ts';
-export {localChannel, type LocalChannelOptions} from './local-channel.ts';
+export {
+  localChannel,
+  PIPE_CLOSE_GRACE_MILLISECONDS,
+  type LocalChannelOptions,
+} from './local-channel.ts';
 export {hasTrimmedSegment, spawnDirectoryOf} from './spawn-directory.ts';
 export {
   endProcessGroup,

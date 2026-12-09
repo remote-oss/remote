@@ -149,6 +149,7 @@ export {
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
   relayArchive,
+  stepwiseTransfer,
   transfer,
   type TransferDependencies,
   type TransferFailure,

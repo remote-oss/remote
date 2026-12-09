@@ -73,8 +73,9 @@ const WSL_PREFETCH_SETTING_KEY = 'remote.WSL.downloadInBackground';
 
 /**
  * The WSL policy: a silent download in the distro after the client, the distro's environment
- * setup, and the background download for the next product update. The install mode, and the
- * cleanup that goes with it, come from the extension's script-less startup setting.
+ * setup, and the background download for the next product update. The install mode, the cleanup that goes with it
+ * and the requirements check (none in the stepwise mode, which runs no compatibility check) come from the extension's
+ * script-less startup setting.
  */
 export function wslPolicy(input: {
   scriptLessStartup: boolean;
@@ -86,7 +87,7 @@ export function wslPolicy(input: {
     cache: 'kept',
     verification: ['headerHash', 'lengthOnly'],
     environmentSetup: input.environmentSetupPath,
-    requirementsCheck: 'bundledHelperPlusAlpineProbe',
+    requirementsCheck: scriptLess ? 'none' : 'bundledHelperPlusAlpineProbe',
     allowedExtraStartOptions: ['fileWatcherPolling'],
     extensionEntries: 'identifiersOnly',
     installUmask: 'inherit',

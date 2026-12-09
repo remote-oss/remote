@@ -29,6 +29,22 @@ describe('policy rows (card server-01 table)', () => {
     );
   });
 
+  it('(con2-requirements) wslPolicy({scriptLessStartup: true}) runs no compatibility check: requirementsCheck none', () => {
+    deepStrictEqual(
+      wslPolicy({scriptLessStartup: true, environmentSetupPath: undefined})
+        .requirementsCheck,
+      'none',
+    );
+  });
+
+  it('(con2-requirements) wslPolicy({scriptLessStartup: false}) keeps the helper and the Alpine probe: requirementsCheck bundledHelperPlusAlpineProbe', () => {
+    deepStrictEqual(
+      wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
+        .requirementsCheck,
+      'bundledHelperPlusAlpineProbe',
+    );
+  });
+
   it('wslPolicy(...) prefetch -> onProductUpdate with the WSL background-download values', () => {
     const record = wslPolicy({
       scriptLessStartup: false,

@@ -52,3 +52,18 @@ describe('wslProcessOf', () => {
     await rejects(live.write(new Uint8Array(8)));
   });
 });
+
+describe('wslProcessOf with a child that holds the pipe', () => {
+  it('(con2-pipe-held) reports the exit status after the grace, with the output read, not when the child ends', async () => {
+    const started = Date.now();
+    const result = await shellRun(
+      'sleep 30 &\nprintf "%s\\n" held\nexit 3',
+      '',
+    );
+    const waited = Date.now() - started;
+    deepStrictEqual(
+      [result.printed, result.status, waited >= 400 && waited < 5000],
+      ['held\n', 3, true],
+    );
+  });
+});

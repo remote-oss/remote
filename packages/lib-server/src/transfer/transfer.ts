@@ -27,6 +27,7 @@ import {
 } from '../lifecycle/runtime.ts';
 import type {Verification} from '../policy/record.ts';
 import type {ScriptParameters} from '../scripts/bootstrap.ts';
+import type {StepwiseAction} from '../scripts/steps.ts';
 import {
   parseProgressLine,
   type ProgressStep,
@@ -920,20 +921,37 @@ async function viaBootstrap(
  * then either becomes the cache entry by a rename or is deleted when the transfer ends. An entry that was found and
  * that the host cannot unpack is deleted and downloaded once more, so a bad entry does not fail every later connect.
  */
-async function viaClient(
+function viaClient(
   input: TransferInput,
   dependencies: TransferDependencies,
 ): Promise<TransferOutcome> {
   if (input.bootstrapArchive !== undefined) {
     return viaBootstrap(input, dependencies, input.bootstrapArchive);
   }
+  return viaClientTo(input, dependencies, file =>
+    deliver(input, dependencies, file),
+  );
+}
+
+/** What the client's archive is handed to once it is a file on the client: the host's install of it. */
+type ArchiveHandler = (localFile: string) => Promise<TransferOutcome>;
+
+/**
+ * The client's part of an install: the archive from the cache or from a download, checked, and handed to `deliverFile`.
+ * Nothing is tried on the host when it fails.
+ */
+async function viaClientTo(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+  deliverFile: ArchiveHandler,
+): Promise<TransferOutcome> {
   const {cache} = input;
   if (
     cache.kind === 'kept' &&
     (await dependencies.files.exists(cache.archivePath))
   ) {
     if (await keptArchiveIsAsVerified(cache, dependencies.files)) {
-      const found = await deliver(input, dependencies, cache.archivePath);
+      const found = await deliverFile(cache.archivePath);
       if (!unpackFailed(found)) {
         return found.kind === 'transferred'
           ? {...found, fromCache: true}
@@ -955,7 +973,7 @@ async function viaClient(
       return failure;
     }
     if (cache.kind === 'none') {
-      return await deliver(input, dependencies, temporary);
+      return await deliverFile(temporary);
     }
     await cache.hashes.record(
       cache.archivePath,
@@ -966,7 +984,7 @@ async function viaClient(
       temporary,
       cache.archivePath,
     );
-    return notKept ?? (await deliver(input, dependencies, cache.archivePath));
+    return notKept ?? (await deliverFile(cache.archivePath));
   } finally {
     await removeQuietly(dependencies.files, temporary);
   }
@@ -990,4 +1008,78 @@ export async function transfer(
     return outcome;
   }
   return (first === 'host' ? viaClient : viaHost)(input, dependencies);
+}
+
+/** The script run of one stepwise step: the step, and what it reads on its standard input. */
+async function stepwiseRun(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+  step: StepwiseAction,
+  archiveFile?: string,
+): Promise<TransferOutcome> {
+  const parameters: ScriptParameters = {
+    ...input.parameters,
+    archiveUrl: input.plan.address,
+  };
+  const stepRun = await dependencies.lockLoop(
+    () =>
+      runStep(
+        dependencies.channel,
+        {installMode: 'stepwise', step},
+        parameters,
+        {
+          cancellation: input.cancellation,
+          ...(archiveFile === undefined
+            ? {}
+            : {input: {kind: 'file', localFile: archiveFile}}),
+          onLine: line => {
+            const progress = parseProgressLine(line);
+            if (progress !== undefined) {
+              dependencies.onPhase({kind: 'progress', ...progress});
+            }
+          },
+        },
+      ),
+    input.cancellation,
+  );
+  return outcomeOf(stepRun, input.plan);
+}
+
+/**
+ * Installs the client's archive on the host in separate steps: the staging folder is made, the archive is streamed into
+ * the unpack step's standard input, and the unpacked folder is renamed into place; this window unpacked it, so it is never reported as installed by another. The first step that does not end well
+ * ends the install.
+ */
+async function unpackStepwise(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+  localFile: string,
+): Promise<TransferOutcome> {
+  dependencies.onPhase({kind: 'installing'});
+  const prepared = await stepwiseRun(input, dependencies, 'prepare');
+  if (prepared.kind === 'failed') {
+    return prepared;
+  }
+  const unpacked = await stepwiseRun(input, dependencies, 'unpack', localFile);
+  if (unpacked.kind === 'failed') {
+    return unpacked;
+  }
+  const activated = await stepwiseRun(input, dependencies, 'activate');
+  return activated.kind === 'transferred'
+    ? {kind: 'transferred', installFolder: activated.installFolder}
+    : activated;
+}
+
+/**
+ * Installs the server archive on the host in the stepwise mode: the client downloads the archive or finds it in its
+ * cache, and the host is never asked to download. A download that fails on the client fails the transfer with its own
+ * kind, whatever the plan says about a fallback.
+ */
+export function stepwiseTransfer(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+): Promise<TransferOutcome> {
+  return viaClientTo(input, dependencies, file =>
+    unpackStepwise(input, dependencies, file),
+  );
 }
