@@ -319,7 +319,7 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     );
   });
 
-  it('F-1201 AC-46, AC-47 (c211-characters): a space, a $ and quotes in the folder name are kept in the authority, and the path is percent-encoded', async () => {
+  it('F-1201 AC-46, AC-47 (c211-characters-part): a space, a $ and quotes in the folder name are kept in the authority, and the path is percent-encoded', async () => {
     const results: unknown[] = [];
     for (const name of ['c211 sp ace', 'c211 d$lar', `c211 q'uote"d`]) {
       const folder = project(name);
