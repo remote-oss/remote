@@ -9,17 +9,13 @@ import {spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {REPOSITORY_ROOT} from './repository.ts';
-import {stepScript} from './workflow-steps.ts';
+import {stepScript, workflowText} from './workflow-steps.ts';
 
 /** The step's name in platform.yml. */
 const STEP_NAME = "Mozilla's scheduled tasks are disabled for the launches";
 
 /** platform.yml's text. */
-const PLATFORM_WORKFLOW = readFileSync(
-  path.join(REPOSITORY_ROOT, '.github', 'workflows', 'platform.yml'),
-  'utf8',
-);
+const PLATFORM_WORKFLOW = workflowText('platform.yml');
 
 /** A task under \Mozilla\ as the stand-ins hold it. */
 interface FakeTask {

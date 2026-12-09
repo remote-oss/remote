@@ -47,7 +47,7 @@ const HELPER_BUNDLE = path.join(BUNDLES, 'connection-helper.js');
 const ASKPASS_BUNDLE = path.join(BUNDLES, 'askpass.js');
 
 /** How long a helper stays after its last window leaves, in milliseconds: long enough to carry a reload. */
-const GRACE_MILLISECONDS = 3000;
+const GRACE_MILLISECONDS = 5000;
 
 /** The waits of the window's client of the helper, as the extension's own (#253 Q10). */
 const HELPER_WAITS = {
