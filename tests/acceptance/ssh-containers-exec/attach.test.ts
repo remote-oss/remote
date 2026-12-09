@@ -16,10 +16,10 @@ import {
   sshEngineHost,
   writeSshOnlyFolder,
 } from '../windows/engine-fixture.ts';
+import {attachedAfter} from '../windows/attach-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
-  connectedToContainer,
   openWindowNames,
   runLabelArguments,
   runScopedName,
@@ -31,9 +31,13 @@ import {
 import {
   allQuickPickRows,
   answerDialog,
+  answerDialogAt,
+  dialogReadingAt,
+  pageAddresses,
   chooseQuickPickRow,
   statusBarText,
   waitForDialog,
+  waitForDialogElsewhere,
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
@@ -114,20 +118,6 @@ describe('Attach to Running Container... in a window on an SSH host that is also
     }));
   }
 
-  /** The window that opened since `before`, once it has opened. */
-  async function newWindowSince(before: readonly string[]): Promise<string> {
-    let opened = '';
-    await waitFor(
-      'the attached window',
-      () => {
-        opened = openWindowNames().find(each => !before.includes(each)) ?? '';
-        return Promise.resolve(opened !== '');
-      },
-      240_000,
-    );
-    return opened;
-  }
-
   it('F-0601 AC-25 (c0601-ssh-attach): a container of the host picked in an SSH window opens a new window on the nested authority over the host’s engine, labelled with the host, the SSH window left as it was, and the editor having no engine of its own', async () => {
     const name = runScopedName(ATTACH);
     const image = variable('HARNESS_DEVCONTAINER_IMAGE');
@@ -137,17 +127,12 @@ describe('Attach to Running Container... in a window on an SSH host that is also
     try {
       const before = openWindowNames();
       const sshBefore = await windowState(ATTACH);
-      const rows = await pickerRows(ATTACH, name);
-      await chooseQuickPickRow(ATTACH, `/${name}`);
-      attached = await newWindowSince(before);
-      await connectedToContainer(attached, 300_000).catch(
-        async (caught: unknown) => {
-          throw new Error(
-            `${String(caught)}; the window reads ${JSON.stringify(await windowState(attached))}`,
-            {cause: caught},
-          );
-        },
-      );
+      let rows: Array<{label: string; description: string}> = [];
+      // The window is told by its name and its fresh page: it has no folder and its title is as blank as the one beside it.
+      attached = await attachedAfter(async () => {
+        rows = await pickerRows(ATTACH, name);
+        await chooseQuickPickRow(ATTACH, `/${name}`);
+      }, before);
       const state = await windowState(attached);
       const shown = await statusBarText(attached, 'status.host');
       const label = `Container ${image} (${name}) @ ${HOST}`;
@@ -198,14 +183,22 @@ describe('Attach to Running Container... in a window on an SSH host that is also
     await engineHost().open(STOPPED);
     let attached = '';
     try {
+      const earlierPages = await pageAddresses();
       const before = openWindowNames();
       await pickerRows(STOPPED, name);
       await engineHost().inHost('docker', 'stop', '-t', '0', name);
       await chooseQuickPickRow(STOPPED, `/${name}`);
-      attached = await newWindowSince(before);
-      const dialog = await waitForDialog(attached, 240_000);
+      // A window that fails to attach has no agent to name it by: its dialog is read at the page the wait finds.
+      const shown = await waitForDialogElsewhere(
+        STOPPED,
+        240_000,
+        earlierPages,
+      );
+      attached = openWindowNames().find(each => !before.includes(each)) ?? '';
+      const reading = await dialogReadingAt(shown.address);
+      await answerDialogAt(shown.address, 'Close Remote');
       deepStrictEqual(
-        [dialog.message, dialog.details]
+        [reading?.message, reading?.details]
           .join(' ')
           .includes(
             `Cannot attach to the container ${image} (${name}) @ ${HOST}, it is not running.`,
