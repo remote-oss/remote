@@ -15,7 +15,6 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {parse as parseYaml} from 'yaml';
 import {launchesOf, type Launch} from './acceptance-launches.ts';
 import {describePosixClientPaths} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -37,6 +36,7 @@ import {
   targetOf,
   tokenNames,
 } from './remote-target.ts';
+import {stepScript} from './workflow-steps.ts';
 
 /** A target as a targets file gives it, with placeholders for its address and keys. */
 const ENTRY: TargetEntry = {
@@ -397,20 +397,13 @@ describe('remote-target (#3899)', () => {
         path.join(REPOSITORY_ROOT, 'tools', 'remote-target', 'windows.ps1'),
         'utf8',
       );
-      const workflow = parseYaml(
+      const install = stepScript(
         readFileSync(
           path.join(REPOSITORY_ROOT, '.github', 'workflows', 'platform.yml'),
           'utf8',
         ),
-      ) as {
-        jobs: Record<string, {steps?: Array<{name?: string; run?: string}>}>;
-      };
-      const install =
-        Object.values(workflow.jobs)
-          .flatMap(entry => entry.steps ?? [])
-          .find(
-            step => step.name === "Docker's buildx plugin for the Windows CLI",
-          )?.run ?? '';
+        "Docker's buildx plugin for the Windows CLI",
+      );
       deepStrictEqual(
         {
           file:

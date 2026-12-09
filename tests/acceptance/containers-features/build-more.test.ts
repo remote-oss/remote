@@ -11,6 +11,13 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {
+  composeFolder,
+  dockerRun,
+  openedCompose,
+  removeComposeContainers,
+  serviceContainerOf,
+} from '../windows/compose-support.ts';
 import {userIdSyncs} from '../windows/platform-forms.ts';
 import {
   featureBuilds,
@@ -277,7 +284,7 @@ describe('what a build with Features makes and keeps (card containers-93)', func
     );
   });
 
-  it('F-0414 AC-52 (dockerfile-tags-part): a Dockerfile configuration with a Feature builds into vsc-<name>-<hash> and makes no -features image, and runs its -uid image where the CLI syncs the account to the host’s ids and the built image itself where it does not', async () => {
+  it('F-0414 AC-52 (dockerfile-tags): a Dockerfile configuration with a Feature builds into vsc-<name>-<hash> and makes no -features image, and runs its -uid image where the CLI syncs the account to the host’s ids and the built image itself where it does not', async () => {
     await forgetImages('vsc-c93-ac52');
     const built = await build(
       'c93-ac52',
@@ -310,5 +317,50 @@ describe('what a build with Features makes and keeps (card containers-93)', func
           ]
         : [['vsc-c93-ac52-<hash>'], 'vsc-c93-ac52-<hash>'],
     );
+  });
+
+  it('F-0414 AC-52 (compose-tags): a Compose configuration whose app service has an image and one local Feature builds into vsc-<name>-<hash>, which holds the Feature, and makes no -features image; the container runs its -uid image where the CLI syncs the account to the host’s ids and the built image itself where it does not, and db stays on its own image', async () => {
+    await forgetImages('vsc-c93-ac52c');
+    const folder = composeFolder({
+      name: 'c93-ac52c',
+      place: 'devcontainer',
+      configuration: {features: {'./user': {}}, remoteUser: 'worker'},
+    });
+    writeUserFeature(folder);
+    try {
+      const opened = await openedCompose(folder);
+      function strip(image: string): string {
+        return image.replace(/-[0-9a-f]{8,}/, '-<hash>');
+      }
+      const names = await imagesOf('vsc-c93-ac52c');
+      const plain = names.find(each => !each.endsWith('-uid')) ?? '';
+      const database = await serviceContainerOf(opened.project, 'db');
+      deepStrictEqual(
+        [
+          names.map(strip),
+          strip(await inspected(opened.containerId, '{{.Config.Image}}')),
+          await dockerRun(
+            'run',
+            '--rm',
+            '--entrypoint',
+            'sh',
+            plain,
+            '-c',
+            'test -f /usr/local/share/remote-oss-run/user.env && echo marked',
+          ),
+          await inspected(database, '{{.Config.Image}}'),
+        ],
+        [
+          SYNCS
+            ? ['vsc-c93-ac52c-<hash>', 'vsc-c93-ac52c-<hash>-uid']
+            : ['vsc-c93-ac52c-<hash>'],
+          SYNCS ? 'vsc-c93-ac52c-<hash>-uid' : 'vsc-c93-ac52c-<hash>',
+          'marked',
+          variable('HARNESS_DEVCONTAINER_IMAGE'),
+        ],
+      );
+    } finally {
+      await removeComposeContainers();
+    }
   });
 });

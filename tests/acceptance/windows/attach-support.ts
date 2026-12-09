@@ -10,7 +10,7 @@ import {promisify} from 'node:util';
 import {dockerWrapper} from './dev-containers-view.ts';
 import {setUserSetting} from './folder-windows.ts';
 import {activationLines, newlyOpenWindows} from './new-windows.ts';
-import {chosenUntilClosed, resolveBegan} from './pick-retry.ts';
+import {chosenUntilClosed, pageOpenedSince} from './pick-retry.ts';
 import {
   containersLog,
   containersLogSince,
@@ -124,14 +124,15 @@ const ATTACH_COMMAND = 'remote-containers.attachToRunningContainer';
  * Chooses the row `label` of the picker of the window `local`, again while the picker still lists it and no attach has
  * begun (#4802). Local's picker can go on listing the row after a choice that took effect, once the window it opened has
  * the focus, so a pick that lists the row does not by itself say the Enter was lost: the choice took effect when the
- * Dev Containers log says a window began to resolve its remote, and choosing again then opens a second window.
+ * renderer has a page it did not have at the choice, and choosing again then opens a second window; a log line does not
+ * say which window resolves.
  */
 async function chosenRow(label: string): Promise<void> {
-  const mark = containersLog().length;
+  const pagesBefore = await pageAddresses();
   await chosenUntilClosed(
     () => chooseQuickPickRow('local', label),
     async () =>
-      !resolveBegan(containersLogSince(mark)) &&
+      !pageOpenedSince(pagesBefore, await pageAddresses()) &&
       ((await quickPickOf('local'))?.items.includes(label) ?? false),
   );
 }
@@ -268,6 +269,7 @@ async function missingWindowFacts(
     `the rows of local's quick pick now ${JSON.stringify((await quickPickRows('local').catch(() => [])).map(each => each.label))}`,
     `the Dev Containers log since the attach ${JSON.stringify(containersLogStampedSince(mark).slice(-25))}`,
     `every window seen, with its activations and deactivations ${JSON.stringify(windowNames().map(each => [each, counted(each, 'activated'), counted(each, 'deactivated')]))}`,
+    `each window's activations and deactivations with their times ${JSON.stringify(windowNames().flatMap(each => activationLines(each, windowEvents(each))))}`,
   ].join('; ');
 }
 

@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   chosenUntilClosed,
-  resolveBegan,
+  pageOpenedSince,
 } from '../tests/acceptance/windows/pick-retry.ts';
 
 const QUICK = {attempts: 3, settleMilliseconds: 30, pollMilliseconds: 5};
@@ -114,18 +114,15 @@ describe('the choice of a row of a quick pick that is made again while the row i
     deepStrictEqual([failure, choices], ['the quick pick is not ready', 2]);
   });
 
-  it('card #4884: a log that holds the start of a resolve says the choice took effect, and one without it does not', () => {
+  it('card #5124: a page that was not there at the choice says it took effect, and a reloaded window’s page does not', () => {
     deepStrictEqual(
       [
-        resolveBegan([]),
-        resolveBegan(['the containers could not be listed: exit status 1']),
-        resolveBegan([
-          'Dev Containers 0.1.0 in VSCodium - Insiders 1',
-          'Resolving Remote',
-        ]),
-        resolveBegan(['Resolving Remote: 8775 ms']),
+        pageOpenedSince([], []),
+        pageOpenedSince(['ws://a'], ['ws://a']),
+        pageOpenedSince(['ws://a', 'ws://b'], ['ws://a']),
+        pageOpenedSince(['ws://a'], ['ws://a', 'ws://c']),
       ],
-      [false, false, true, false],
+      [false, false, false, true],
     );
   });
 });
