@@ -1,7 +1,7 @@
 /**
- * @fileoverview A remote-internal command in a fresh window (card coverage-32): the keybinding's
- * remote-internal command activates the extension in a window where it is not active yet, and nothing of the
- * run's state changes.
+ * @fileoverview A fresh window (card coverage-32): the keybinding's remote-internal command activates the extension in
+ * a window where it is not active yet, and nothing of the run's state changes; the Remotes view and the host picker, in
+ * a fresh window, write nothing of the extension, and a connect leaves the picker's order as it was.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -15,13 +15,19 @@ import {
 import {userInfo} from 'node:os';
 import path from 'node:path';
 import {
+  appendScript,
   closeWindow,
+  connectedWithin,
+  hostAliases,
   inWindow,
+  nextEmptyWindow,
+  recordLines,
   remoteSshActive,
   variable,
   windowEvents,
   windowState,
 } from './harness.ts';
+import {stateKeys} from './explorer-commands.ts';
 
 /** How long a wait for the fresh window lasts, in milliseconds. */
 const WAIT_MILLISECONDS = 60_000;
@@ -70,24 +76,55 @@ async function agentActivated(name: string): Promise<void> {
   }
 }
 
+/** The extension's identifier, under which its global state is kept. */
+const EXTENSION_ID = 'remote-oss.remote-ssh';
+
+/** The question of the host picker. */
+const HOST_QUESTION = 'Select configured SSH host or enter user@host';
+
+/** What the extension may not change in a fresh profile: the run's SSH configuration and `settings.json` bytes, the extension's global-storage folder, the account's own `~/.ssh/config` and the state keys of the extension. */
+async function profileFacts() {
+  return {
+    sshConfig: readFileSync(variable('HARNESS_SSH_CONFIG')),
+    settings: readFileSync(
+      path.join(variable('HARNESS_USER_DATA'), 'User', 'settings.json'),
+    ),
+    storage: keptEntries(
+      path.join(
+        variable('HARNESS_USER_DATA'),
+        'User',
+        'globalStorage',
+        EXTENSION_ID,
+      ),
+    ),
+    account: accountConfig(),
+    stateKeys: await stateKeys(EXTENSION_ID),
+  };
+}
+
+/** The items of the host picker of window `name`, opened and dismissed, or opened and answered with the host `label`. */
+async function pickedItems(
+  name: string,
+  label?: string,
+): Promise<string[] | undefined> {
+  appendScript([
+    {
+      surface: 'hostPick',
+      match: HOST_QUESTION,
+      answer: label === undefined ? 'dismiss' : {label},
+      window: name,
+    },
+  ]);
+  await inWindow(name, 'opensshremotes.openEmptyWindow');
+  return recordLines('hostPick', name).at(-1)?.items;
+}
+
 describe('a remote-internal command in a fresh window (F-2202)', function () {
   this.timeout(180000);
 
   it("F-2202 AC-24: a keybinding's remote-internal.getConfiguredHostnames activates the extension in a fresh window and changes nothing", async () => {
     const runFolder = variable('HARNESS_RUN_FOLDER');
-    const sshConfig = variable('HARNESS_SSH_CONFIG');
-    const userData = variable('HARNESS_USER_DATA');
-    const settingsPath = path.join(userData, 'User', 'settings.json');
-    const storagePath = path.join(
-      userData,
-      'User',
-      'globalStorage',
-      'remote-oss.remote-ssh',
-    );
-    const sshBytes = readFileSync(sshConfig);
-    const settingsBytes = readFileSync(settingsPath);
-    const storage = keptEntries(storagePath);
-    const account = accountConfig();
+    const facts = await profileFacts();
 
     const folder = path.join(runFolder, 'fr1');
     mkdirSync(folder, {recursive: true});
@@ -105,22 +142,33 @@ describe('a remote-internal command in a fresh window (F-2202)', function () {
       [
         [before.remoteName, activeBefore],
         activeAfter,
-        [
-          readFileSync(sshConfig),
-          readFileSync(settingsPath),
-          keptEntries(storagePath),
-          accountConfig(),
-        ],
+        await profileFacts(),
         readFileSync(path.join(folder, 'usable.txt'), 'utf8'),
       ],
-      [
-        [null, false],
-        true,
-        [sshBytes, settingsBytes, storage, account],
-        'usable',
-      ],
+      [[null, false], true, facts, 'usable'],
     );
 
     await closeWindow('fr1');
+  });
+
+  it('F-2202 AC-23 (c2202-fresh-profile): in a fresh profile the view and the picker write no file, setting, storage folder or state entry of the extension, and a connect leaves the picker’s order unchanged', async () => {
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'fr2');
+    mkdirSync(folder, {recursive: true});
+    await inWindow('local', 'acceptance.agent.openWindow', `file://${folder}`);
+    await agentActivated('fr2');
+    const before = await profileFacts();
+    await inWindow('fr2', 'workbench.view.remote');
+    const firstItems = await pickedItems('fr2');
+    const after = await profileFacts();
+    const [alias] = hostAliases();
+    const name = await nextEmptyWindow(() => void pickedItems('fr2', alias));
+    await connectedWithin(name, 120_000);
+    await closeWindow(name);
+    const thirdItems = await pickedItems('fr2');
+    await closeWindow('fr2');
+    deepStrictEqual(
+      {facts: after, order: thirdItems},
+      {facts: before, order: firstItems},
+    );
   });
 });
