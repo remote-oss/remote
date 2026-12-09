@@ -334,16 +334,16 @@ const ROWS: Row[] = [
     },
   },
   {
-    name: 'F-0807 5.0 step 8: a features property with no value and nothing picked writes the same bytes',
+    name: 'containers-150: a features property with no value and nothing picked writes the same bytes (the key is present, so not BR-9; 5.0 step 8)',
     text: '{\n  "features": {"a"\n}\n}',
     picks: picks([], []),
     expected: {kind: 'edited', text: '{\n  "features": {"a"\n}\n}'},
   },
   {
-    name: 'F-0807 5.0 step 8: an empty features object and nothing picked writes the same bytes',
-    text: fileWith('{}'),
+    name: 'F-0807 5.0 step 8, BR-9: an empty "features" object and nothing picked writes the same bytes; only an absent key writes nothing',
+    text: '{\n  "features": {}\n}',
     picks: picks([], []),
-    expected: {kind: 'edited', text: fileWith('{}')},
+    expected: {kind: 'edited', text: '{\n  "features": {}\n}'},
   },
 ];
 
