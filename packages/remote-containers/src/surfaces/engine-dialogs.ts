@@ -189,7 +189,7 @@ export function dialogOf(
       buttons: [{label: text('S247'), action: 'close'}],
     };
   }
-  if (place === 'windows' || place === 'wsl') {
+  if (place === 'wsl') {
     return {
       icon: 'info',
       message: text('S116'),
