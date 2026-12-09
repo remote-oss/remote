@@ -14,6 +14,7 @@ import {
   previewOf,
   printedInTerminal,
   reloadedAttached,
+  openedRemoteSettings,
   reloadedAttachedWindow,
   removeGroup,
   started,
@@ -107,7 +108,7 @@ async function installedWhen(
 
 /** Opens the remote machine settings of attached window `window` and saves font size `size` as its whole text. */
 async function saveRemoteSettings(window: string, size: number): Promise<void> {
-  await inWindow(window, 'workbench.action.openRemoteSettingsFile');
+  await openedRemoteSettings(window);
   await inWindow(window, 'editor.action.selectAll');
   await inWindow(window, 'editor.action.insertSnippet', {
     snippet: `{"editor.fontSize": ${String(size)}}`,
@@ -449,7 +450,7 @@ describe('Variables, reloads and the user in an attach file (card #3829, F-0602)
     }
   });
 
-  it.skip('F-0602 AC-45 (c3829-named-then-save): waits for #4496 (a save after the name file exists lands in neither file): with only an image file, Open Named Container Configuration File makes the name file, and the saved remote settings land in it, before and after a reload, with the image file as it was', async () => {
+  it.skip('F-0602 AC-45 (c3829-named-then-save): waits for #5066 (unskipped, it times out at 60 s waiting for the name file to open as a preview tab after Open Named Container Configuration File, before any save): with only an image file, Open Named Container Configuration File makes the name file, and the saved remote settings land in it, before and after a reload, with the image file as it was', async () => {
     await started(FIRST, GROUP);
     const image = await docker(
       'inspect',
