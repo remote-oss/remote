@@ -1,8 +1,8 @@
 /**
- * @fileoverview F-0201 AC-14 with Docker entirely absent from a Windows client (#4954): with no `docker.exe` on the
- * editor's PATH and default settings, Reopen in Container in a folder trusted for it offers Docker in WSL (7.E10), and
- * Cancel closes it with the window local and nothing made. Other clients have their own dialog for an absent Docker
- * (AC-15), so this row runs on Windows.
+ * @fileoverview F-0201 AC-14 and F-0404 AC-26 with Docker entirely absent from a Windows client (#4954, #5158): with no
+ * `docker.exe` on the editor's PATH and default settings, Reopen in Container in a folder trusted for it (7.E10), and
+ * Open Workspace in Container before its file dialog, offer Docker in WSL, and Cancel closes it with the window local
+ * and nothing made. Other clients have their own dialog for an absent Docker (AC-15), so these rows run on Windows.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -28,8 +28,10 @@ import {
 import {
   answerDialog,
   dialogOf,
+  folderDialogOpen,
   waitForDialog,
   waitForDialogReading,
+  windowTitle,
 } from '../windows/renderer.ts';
 
 describe('a Windows client with no Docker at all and default settings (#4954, F-0201 AC-14)', function () {
@@ -75,6 +77,64 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
           volumes: await dockerVolumes(),
         },
         {dialog: expected, remoteName: null, containers: [], volumes},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-0404 AC-26 (c3256-no-docker-windows): with no docker.exe on the PATH and default settings, Open Workspace in Container offers Docker in WSL before any file dialog, and Cancel leaves the window as it was', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    putDockerBack();
+    await setUserSetting('dev.containers.dockerPath', undefined);
+    const folder = devContainerFolder('c3256-no-docker-windows', {
+      name: 'c3256-no-docker-windows',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const onPath = await dockerFolderInWindow(name);
+      if (onPath !== undefined) {
+        throw new Error(`the PATH of the window holds docker, in ${onPath}`);
+      }
+      const title = await windowTitle(name);
+      const volumes = await dockerVolumes();
+      const expected = missingDockerReading('docker');
+      const running = inWindow(name, 'remote-containers.openWorkspace');
+      running.catch(() => undefined);
+      await waitFor(
+        `the offer of Docker in WSL in ${name}`,
+        async () => (await dialogOf(name))?.message === expected.message,
+        60_000,
+      );
+      const fileDialogBefore = await folderDialogOpen(name);
+      const dialog = await waitForDialogReading(name);
+      await answerDialog(name, 'Cancel');
+      await running.catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 3_000));
+      deepStrictEqual(
+        {
+          dialog,
+          fileDialogBefore,
+          fileDialogAfter: await folderDialogOpen(name),
+          after: await dialogOf(name),
+          title: (await windowTitle(name)) === title,
+          remoteName: (await windowState(name)).remoteName,
+          containers: await devContainersOf(folder),
+          volumes: await dockerVolumes(),
+        },
+        {
+          dialog: expected,
+          fileDialogBefore: false,
+          fileDialogAfter: false,
+          after: undefined,
+          title: true,
+          remoteName: null,
+          containers: [],
+          volumes,
+        },
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
