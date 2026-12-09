@@ -40,6 +40,7 @@ import {
   pressEscape,
   quickPickFacts,
   statusBarText,
+  windowTitle,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -174,6 +175,7 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
     await engineHost().inHost('docker', 'volume', 'create', volume);
     await engineHost().open(EXPLORE);
     try {
+      const windowsBefore = openWindowNames().length;
       await startInWindow(EXPLORE, COMMAND);
       await waitForQuickPick(EXPLORE, 120_000);
       await chooseQuickPickRow(EXPLORE, ` ${volume}`);
@@ -193,6 +195,8 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
       const state = await windowState(EXPLORED);
       const connected = {
         remoteName: state.remoteName,
+        title: await windowTitle(EXPLORED),
+        windows: openWindowNames().length - windowsBefore,
         indicator: await statusBarText(EXPLORED, 'status.host'),
         mounted: (
           await engineHost().inHost(
@@ -221,6 +225,8 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
         {
           connected: {
             remoteName: 'dev-container',
+            title: '[volume [Inspect Volume]]',
+            windows: 0,
             indicator: 'Inspect Volume',
             mounted: 1,
             editor: {dockerHost: null, dockerPrograms: []},
