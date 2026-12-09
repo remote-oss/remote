@@ -486,7 +486,28 @@ async function triggersIn(
     }
     // Open in Container from the container's row, in a window opened on the folder: the last, since it may start it.
     const opener = await openFolderWindow(folder);
-    await putIn(folder, state).catch(() => undefined);
+    await putIn(folder, state).catch((caught: unknown) => {
+      console.log(
+        `${base}: the container could not be put in its state: ${String(caught)}`,
+      );
+    });
+    // A run whose view never draws the container names, by this line, what the folder had when the wait began.
+    const held = await devContainersOf(folder);
+    console.log(
+      `${base}: containers of the folder before the view wait: ${JSON.stringify(
+        await Promise.all(
+          held.map(async each => [
+            each,
+            await docker(
+              'inspect',
+              '--format',
+              '{{.Name}} {{.State.Status}}',
+              each,
+            ).catch(() => 'unreadable'),
+          ]),
+        ),
+      )}`,
+    );
     await inWindow(opener, 'workbench.view.remote');
     // The view draws the container as it ran first: its row is used once it shows the state it is in now. A removed
     // container's row may never come back, so that run waits only for the view to have drawn.
