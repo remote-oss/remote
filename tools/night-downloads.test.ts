@@ -1,5 +1,5 @@
 import {deepStrictEqual, ok} from 'node:assert';
-import {spawn} from 'node:child_process';
+import {execFile} from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -8,6 +8,7 @@ import {
   readdirSync,
   writeFileSync,
 } from 'node:fs';
+import {once} from 'node:events';
 import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import path from 'node:path';
@@ -150,22 +151,16 @@ class FakeNight implements DownloadTools {
 function runProgram(
   programArguments: string[],
   environment: Record<string, string>,
-): Promise<{status: number | null; stdout: string; stderr: string}> {
+): Promise<{status: number; stdout: string; stderr: string}> {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, [PROGRAM, ...programArguments], {
-      env: {...process.env, ...environment},
-    });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString();
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on('close', status => {
-      resolve({status, stdout, stderr});
-    });
+    execFile(
+      process.execPath,
+      [PROGRAM, ...programArguments],
+      {env: {...process.env, ...environment}},
+      (failure, stdout, stderr) => {
+        resolve({status: Number(failure?.code ?? 0), stdout, stderr});
+      },
+    );
   });
 }
 
@@ -531,14 +526,15 @@ describe('night-downloads (#5058)', () => {
             : ARCHIVE,
         );
       });
-      await new Promise<void>(resolve =>
-        server.listen(0, '127.0.0.1', resolve),
-      );
-      base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const {port} = server.address() as AddressInfo;
+      base = `http://127.0.0.1:${String(port)}`;
     });
 
     after(async () => {
-      await new Promise(resolve => server.close(resolve));
+      server.close();
+      await once(server, 'close');
     });
 
     it('downloads the night given into the folder given, with the token, and ends 0', async () => {
