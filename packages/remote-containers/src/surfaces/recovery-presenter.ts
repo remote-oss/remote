@@ -73,8 +73,8 @@ export interface RecoveryPorts {
   /** Opens the folder `folder` of the SSH host reached through the outer authority `authority`, in this window. */
   openInSsh(authority: string, folder: string): PromiseLike<unknown>;
   reloadWindow(): PromiseLike<unknown>;
-  /** Reloads this window into the recovery container of the volume it is a clone in. */
-  openRecoveryContainer(): PromiseLike<unknown>;
+  /** Reloads this window into the recovery container of the volume it is a clone in, which shows the failed attempt's log `logFile` when there is one. */
+  openRecoveryContainer(logFile: string | undefined): PromiseLike<unknown>;
   /** Closes the remote connection, leaving an empty local window, as core's own command does. */
   closeRemote(): PromiseLike<unknown>;
   openRecent(): PromiseLike<unknown>;
@@ -176,7 +176,7 @@ export function recoveryPresenterOf(
     } else if (item?.action === 'openRecent') {
       await ports.openRecent();
     } else if (item?.action === 'recovery') {
-      await ports.openRecoveryContainer();
+      await ports.openRecoveryContainer(attemptFile);
     } else if (item?.action === 'openRepository') {
       ports.logger.info('Open Repository opens nothing further');
     } else if (item?.action === 'openDocumentation') {
@@ -243,7 +243,7 @@ export function recoveryPresenterOf(
       } else if (button?.action === 'closeRemote') {
         await ports.closeRemote();
       } else if (button?.action === 'recovery') {
-        await ports.openRecoveryContainer();
+        await ports.openRecoveryContainer(attemptFile);
       } else if (button?.action === 'learnMore') {
         await ports.openExternal(button.address ?? CONTAINERS_REQUIREMENTS);
         ports.disconnected();

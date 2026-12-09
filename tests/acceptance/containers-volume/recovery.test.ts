@@ -28,6 +28,7 @@ import {
   answerToast,
   connectedIndicator,
   dialogOf,
+  editorGroupLabels,
   editorTabs,
   paletteRows,
   pressEscape,
@@ -604,7 +605,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
   });
 
-  it('F-0410 AC-16, F-0704 AC-25 (c4403-identity-part): the recovery window is labelled Recovery Container, opens the configuration in a preview tab and shows the notice with Reopen in Container first', async () => {
+  it('F-0410 AC-16, F-0704 AC-25 (c4403-identity-part): the recovery window is labelled Recovery Container, opens the configuration in a preview tab, the failed attempt’s log in a second group beside it, and shows the notice with Reopen in Container first', async () => {
     await removeClone(repository.url);
     await reachRecovery(repository.url, FIRST);
     const buttons = await shownNotice(FIRST);
@@ -616,8 +617,21 @@ describe('The recovery container (card containers-160, part A)', function () {
         ),
       60_000,
     );
+    // The log opens after the configuration, so the row waits for it before reading the groups.
+    await waitFor(
+      'the attempt’s log in a second editor group',
+      async () =>
+        (await editorGroupLabels(FIRST).catch(() => []))[1]?.some(label =>
+          label.startsWith('dev-containers-attempt-'),
+        ) === true,
+      60_000,
+    );
+    const groups = await editorGroupLabels(FIRST);
     const configuration = (await editorTabs(FIRST)).find(each =>
       each.label.startsWith('devcontainer'),
+    );
+    const log = (await editorTabs(FIRST)).find(each =>
+      each.label.startsWith('dev-containers-attempt-'),
     );
     const facts = {
       title: (await windowTitle(FIRST)).includes('[Recovery Container]'),
@@ -626,6 +640,9 @@ describe('The recovery container (card containers-160, part A)', function () {
       ),
       buttons,
       preview: configuration?.preview,
+      groups: groups.length,
+      logAlone: groups[1]?.length,
+      logPreview: log?.preview,
     };
     await closeWindow(FIRST);
     deepStrictEqual(facts, {
@@ -636,6 +653,9 @@ describe('The recovery container (card containers-160, part A)', function () {
         {label: "Don't Show Again", primary: false},
       ],
       preview: true,
+      groups: 2,
+      logAlone: 1,
+      logPreview: true,
     });
   });
 

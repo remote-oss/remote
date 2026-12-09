@@ -36,30 +36,44 @@ const RECOVERY: DevContainerVolume = {
   recovery: true,
 };
 
-/** What the opener did in a window of authority `remoteAuthority`: the picks, the editor calls and the log. */
-async function openedFrom(remoteAuthority: string | undefined): Promise<{
+/** What the opener did in a window of authority `remoteAuthority` that failed with the attempt's log `logFile`: the picks, the editor calls and the log. */
+async function openedFrom(
+  remoteAuthority: string | undefined,
+  logFile?: string,
+  keepRefusal?: Error | string,
+): Promise<{
   calls: string[];
   logLines: string[];
   levels: string[];
 }> {
   const sink = new MemorySink();
   const calls: string[] = [];
-  await openRecoveryContainer({
-    logger: createLogger(sink, {minimumLevel: () => 'info'}),
-    remoteAuthority,
-    recordPick: volumeName => {
-      calls.push(`pick ${volumeName}`);
-      return Promise.resolve();
+  await openRecoveryContainer(
+    {
+      logger: createLogger(sink, {minimumLevel: () => 'info'}),
+      remoteAuthority,
+      recordPick: volumeName => {
+        calls.push(`pick ${volumeName}`);
+        return Promise.resolve();
+      },
+      keepLog: (volumeName, file) => {
+        calls.push(`log ${volumeName} ${file}`);
+        return keepRefusal === undefined
+          ? Promise.resolve()
+          : // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the row feeds a rejection that is not an Error
+            Promise.reject(keepRefusal);
+      },
+      openFolder: uri => {
+        calls.push(`open ${uri}`);
+        return Promise.resolve();
+      },
+      reloadWindow: () => {
+        calls.push('reload');
+        return Promise.resolve();
+      },
     },
-    openFolder: uri => {
-      calls.push(`open ${uri}`);
-      return Promise.resolve();
-    },
-    reloadWindow: () => {
-      calls.push('reload');
-      return Promise.resolve();
-    },
-  });
+    logFile,
+  );
   return {
     calls,
     logLines: sink.lines.map(line => line.message),
@@ -86,6 +100,56 @@ describe('Edit devcontainer.json in Recovery Container from a failing volume win
         ],
         levels: ['info'],
       },
+    );
+  });
+
+  it('F-0410 AC-16: the attempt’s log is left for the recovery window of the volume right after the pick, before the folder opens or the window reloads', async () => {
+    const log = '/logs/dev-containers-attempt-1.log';
+    const recoveryUri = volumeWindowUriOf(RECOVERY);
+    deepStrictEqual(
+      [
+        (await openedFrom(`dev-container+${volumePayloadOf(CLONE)}`, log))
+          .calls,
+        (await openedFrom(`dev-container+${volumePayloadOf(RECOVERY)}`, log))
+          .calls,
+      ],
+      [
+        ['pick r-volume', `log r-volume ${log}`, `open ${recoveryUri}`],
+        ['pick r-volume', `log r-volume ${log}`, 'reload'],
+      ],
+    );
+  });
+
+  it('F-0410 AC-16: a log that cannot be left is a warning, and the recovery window still opens', async () => {
+    const opened = await openedFrom(
+      `dev-container+${volumePayloadOf(CLONE)}`,
+      '/logs/a.log',
+      new Error('disk full'),
+    );
+    deepStrictEqual(
+      [opened.calls.at(-1), opened.logLines, opened.levels],
+      [
+        `open ${volumeWindowUriOf(RECOVERY)}`,
+        [
+          'the log of the attempt could not be kept for the recovery window: disk full',
+        ],
+        ['warn'],
+      ],
+    );
+  });
+
+  it('F-0410 AC-16: a log refused with a text that is not an error is warned by that text', async () => {
+    deepStrictEqual(
+      (
+        await openedFrom(
+          `dev-container+${volumePayloadOf(CLONE)}`,
+          '/logs/a.log',
+          'quota',
+        )
+      ).logLines,
+      [
+        'the log of the attempt could not be kept for the recovery window: quota',
+      ],
     );
   });
 
