@@ -18,7 +18,7 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {closeAllButLocal} from '../windows/maintenance.ts';
+import {closeAllButLocal, serverMainProcesses} from '../windows/maintenance.ts';
 import {dialogOf, notifications} from '../windows/renderer.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {
@@ -162,6 +162,89 @@ describe('the exec-server mode across windows and modes (card #3028, F-2103)', f
       } finally {
         await closeWindow('c3028-reuse-second').catch(() => undefined);
       }
+    });
+  });
+
+  it('F-2103 AC-33 (c3028-outlives): in exec mode and in legacy mode, a connection that ends with its window closed leaves the server process running, and the next connect reuses that process with no download', async () => {
+    await keepingSettings(async () => {
+      const rowName = 'c3028-outlives';
+      const modes = [
+        {mode: 'exec', settings: {...PLATFORMS}, serverIds: execServerPids},
+        {
+          mode: 'legacy',
+          settings: {...PLATFORMS, 'remote.SSH.useExecServer': false},
+          serverIds: serverMainProcesses,
+        },
+      ];
+      const measured = [];
+      const expected = [];
+      const stages: string[] = [];
+      for (const {mode, settings, serverIds} of modes) {
+        const first = `c3028-outlives-${mode}-first`;
+        const second = `c3028-outlives-${mode}-second`;
+        await stamped(
+          rowName,
+          `the host is made fresh (${mode})`,
+          120_000,
+          freshExecHost,
+        );
+        await userSettings(settings);
+        await stamped(rowName, `the first window opens (${mode})`, 60_000, () =>
+          openWindow('harness', first),
+        );
+        let servers: number[];
+        let firstStages: string[];
+        try {
+          await stamped(rowName, `the first connect (${mode})`, 130_000, () =>
+            connectedWithin(first, 120_000),
+          );
+          servers = await serverIds();
+          firstStages = stagesOf(first);
+        } finally {
+          await closeWindow(first).catch(() => undefined);
+        }
+        // No helper of the first window is left, so what the host runs after is the server alone.
+        await stamped(
+          rowName,
+          `no helper is left (${mode})`,
+          120_000,
+          closeAllButLocal,
+        );
+        const afterClose = await serverIds();
+        await stamped(
+          rowName,
+          `the second window opens (${mode})`,
+          60_000,
+          () => openWindow('harness', second),
+        );
+        try {
+          await stamped(rowName, `the second connect (${mode})`, 130_000, () =>
+            connectedWithin(second, 120_000),
+          );
+          measured.push({
+            mode,
+            servers: servers.length,
+            firstDownloads: firstStages.includes(DOWNLOADING),
+            afterClose,
+            reused: await serverIds(),
+            downloads: stagesOf(second).includes(DOWNLOADING),
+          });
+          expected.push({
+            mode,
+            servers: 1,
+            firstDownloads: true,
+            afterClose: servers,
+            reused: servers,
+            downloads: false,
+          });
+          stages.push(
+            `${mode}: the first window's stages ${JSON.stringify(firstStages)}; the second window's ${JSON.stringify(stagesOf(second))}`,
+          );
+        } finally {
+          await closeWindow(second).catch(() => undefined);
+        }
+      }
+      await sameOrTell(measured, expected, stages.join('; '));
     });
   });
 
