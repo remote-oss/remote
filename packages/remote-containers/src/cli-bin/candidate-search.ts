@@ -40,6 +40,14 @@ export async function candidateFolderOf(
     path.posix.join(search.home, 'bin'),
     path.posix.join(search.home, '.local', 'bin'),
   ];
+  if (
+    search.platform === 'darwin' &&
+    entries.includes(SYSTEM_FOLDER) &&
+    (await ports.kindOf(SYSTEM_FOLDER)) === 'folder' &&
+    (await ports.writable(SYSTEM_FOLDER))
+  ) {
+    return SYSTEM_FOLDER;
+  }
   for (const name of homeNames) {
     if (!entries.includes(name)) {
       continue;
