@@ -475,7 +475,7 @@ function startBody(start: StartParameters, installTree: string): string[] {
     '  take_start_lock_or_finish',
     '  RUNNING_PID=$(cat "$PID_FILE" 2>/dev/null)',
     'fi',
-    'if is_server_process "$RUNNING_PID" "$INSTALL_DIR"; then',
+    'if false; then',
     '  SERVER_PID=$RUNNING_PID',
     '  LAUNCHED=no',
     'else',
