@@ -1911,12 +1911,13 @@ export async function activate(
         );
       });
       const cliBinFolder = cliBinFolderOf(context.globalStorageUri.fsPath);
+      const inRemote = vscode.env.remoteName !== undefined;
       const installUserCli = installUserCliCommandOf({
         platform: process.platform,
-        home: os.homedir(),
+        home: inRemote ? '/root' : os.homedir(),
         pathText: process.env.PATH,
         delimiter: path.delimiter,
-        cliBinFolder,
+        cliBinFolder: inRemote ? '/remote/cli-bin' : cliBinFolder,
         launcher: path.join(cliBinFolder, launcherNameOf(profile.quality)),
         candidates: nodeCandidatePorts,
         ...nodeLinkPorts,
