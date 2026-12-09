@@ -2466,20 +2466,25 @@ describe('the ports cases', () => {
 
   it("#2453: every port the tunnel range rows name is above the launch's window ports and below the client's ephemeral range, so no outgoing connection of the client can hold one", () => {
     const [, lastWindowPort = 0] = WINDOW_PORT_RANGE.split('-').map(Number);
-    const named = (
-      readFileSync(
-        path.join(
-          REPOSITORY_ROOT,
-          'tests',
-          'acceptance',
-          'ssh-core',
-          'tunnel-ranges.test.ts',
-        ),
-        'utf8',
-      ).match(/\b\d{5}\b/gu) ?? []
+    const source = readFileSync(
+      path.join(
+        REPOSITORY_ROOT,
+        'tests',
+        'acceptance',
+        'ssh-core',
+        'tunnel-ranges.test.ts',
+      ),
+      'utf8',
+    );
+    // F-2104 AC-18's values are the spec's and no socket ever binds them: the row asserts that no window uses one. Exactly the numbers of `NAMED_PORTS` are left out.
+    const neverBound = (
+      /const NAMED_PORTS = \[([^\]]*)\]/u.exec(source)?.[1] ?? ''
     )
+      .split(',')
+      .map(Number);
+    const named = (source.match(/\b\d{5}\b/gu) ?? [])
       .map(Number)
-      .filter(port => port <= 65_535);
+      .filter(port => port <= 65_535 && !neverBound.includes(port));
     deepStrictEqual(
       [
         named.length > 0,

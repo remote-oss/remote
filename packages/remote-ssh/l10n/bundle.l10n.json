@@ -170,5 +170,6 @@
   "Message": "Message",
   "Mitigations": "Mitigations",
   "Resources": "Resources",
-  "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.": "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed."
+  "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.": "TCP port forwarding appears to be disabled on the remote host. Ensure that the sshd_config has `AllowTcpForwarding yes`. Contact your system administrator if needed.",
+  "Unsupported script type. Provide a .ps1 script on Windows.": "Unsupported script type. Provide a .ps1 script on Windows."
 }

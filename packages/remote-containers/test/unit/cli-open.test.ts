@@ -169,7 +169,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-33, BR-19: workspaceFolder is substituted with the folder, its basename and the environment, an unknown variable and containerEnv give nothing, and empty segments go', async () => {
+  it('F-1201 AC-33, BR-19 (c211-workspace-folder): workspaceFolder is substituted with the folder, its basename and the environment, an unknown variable and containerEnv give nothing, and empty segments go', async () => {
     const text =
       '{"workspaceFolder": "/w//${localWorkspaceFolderBasename}/${localEnv:C211_SET}/${containerEnv:HOME}/${localEnv:C211_UNSET:dflt}/x${localWorkspaceFolder}"}';
     const plan = await planOf(
