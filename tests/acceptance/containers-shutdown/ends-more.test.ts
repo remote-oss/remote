@@ -12,7 +12,9 @@ import {
   reopenInContainer,
   startInWindow,
   variable,
+  windowNames,
 } from '../windows/harness.ts';
+import {attachedWindowOpening} from '../windows/attach-support.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
   answerDialog,
@@ -181,6 +183,26 @@ describe('more of what ends a window decides when its container stops (card cont
     } finally {
       rmSync(flag, {force: true});
       await setUserSetting('dev.containers.dockerPath', undefined);
+    }
+  });
+
+  it('F-0417 AC-14 (m14-attach-stays): with an attach window connected to the container of a dev container window, closing the dev container window leaves the container Up, and closing the attach window afterwards leaves it Up for 100 s', async () => {
+    const connected = await connectedWindow('c69-m14');
+    const name = 'c69-m14-shared';
+    try {
+      await execFileAsync('docker', ['rename', connected.containerId, name]);
+      const attached = await attachedWindowOpening(name, windowNames());
+      await closeWindow(connected.window);
+      const afterOwner = await watched(connected.containerId, 40, Date.now());
+      await closeWindow(attached);
+      const afterAttach = await watched(connected.containerId, 105, Date.now());
+      deepStrictEqual(
+        [stayedRunning(afterOwner), stayedRunning(afterAttach)],
+        [true, true],
+        JSON.stringify([afterOwner, afterAttach]),
+      );
+    } finally {
+      await removeContainersOf(connected.folder);
     }
   });
 

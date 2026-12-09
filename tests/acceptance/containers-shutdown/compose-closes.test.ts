@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
 import {closeWindow, variable} from '../windows/harness.ts';
+import {dialogOf, notifications} from '../windows/renderer.ts';
 import {
   composeFolder,
   composeNetworks,
@@ -10,9 +11,12 @@ import {
   serviceContainerOf,
 } from '../windows/compose-support.ts';
 import {
+  closedAndWatched,
   COMPOSE_STOP_WINDOW,
+  connectedWindow,
   eventsSince,
   lifecycleEvents,
+  removeContainersOf,
   stayedRunning,
   stoppedWithin,
   watched,
@@ -188,6 +192,48 @@ describe('what closing a Compose window does to its project (card containers-144
     deepStrictEqual(
       {running: outcomes.map(stayedRunning), events},
       {running: [true, true], events: [[], []]},
+    );
+  });
+  it('F-0417 AC-9 (v9): stopCompose on an image configuration and stopContainer on a Compose one connect with no dialog and no notification, and the close stops each as its own kind does: the image container Exited (0) 10 to 15 s later, the Compose service killed with exit 137', async () => {
+    const image = await connectedWindow('c144-v9-image', {
+      shutdownAction: 'stopCompose',
+    });
+    let imageShown;
+    let imageStopped;
+    try {
+      imageShown = [
+        await dialogOf(image.window),
+        await notifications(image.window),
+      ];
+      imageStopped = stoppedWithin(await closedAndWatched(image, 20), 0);
+    } finally {
+      await removeContainersOf(image.folder);
+    }
+    const opened = await openedCompose(
+      composeFolder({
+        name: 'c144-v9-compose',
+        place: 'devcontainer',
+        configuration: {shutdownAction: 'stopContainer'},
+      }),
+    );
+    const composeShown = [
+      await dialogOf(opened.name),
+      await notifications(opened.name),
+    ];
+    await closeWindow(opened.name);
+    const composeStopped = stoppedWithin(
+      await watched(opened.containerId, 22, Date.now()),
+      137,
+      COMPOSE_STOP_WINDOW,
+    );
+    deepStrictEqual(
+      {imageShown, imageStopped, composeShown, composeStopped},
+      {
+        imageShown: [undefined, []],
+        imageStopped: true,
+        composeShown: [undefined, []],
+        composeStopped: true,
+      },
     );
   });
 });
