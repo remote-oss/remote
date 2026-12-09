@@ -40,9 +40,9 @@ export const WSL_RESOLVER_OPTIONS: Required<
   progressDelayMilliseconds: WSL_PROGRESS_DELAY_MILLISECONDS,
 };
 
-/** `registered` as the link of the progress title that shows the log, with the characters that end a link's text escaped. */
+/** `registered` as the link of the progress title that shows the log, with each backslash, bracket and parenthesis escaped in one pass. */
 export function distroLink(registered: string): string {
-  const escaped = registered.replaceAll(/[\])]/g, '\\$&');
+  const escaped = registered.replaceAll(/[\\[\]()]/g, '\\$&');
   return `[${escaped}](command:${SHOW_LOG_COMMAND})`;
 }
 

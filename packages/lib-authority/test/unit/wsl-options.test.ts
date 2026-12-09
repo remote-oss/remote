@@ -16,6 +16,16 @@ describe('the WSL family’s settings for the resolver host (card #5224, con-4)'
     );
   });
 
+  it('(con4-title-link) a distro name holding [ and ( and a backslash has each escaped once, in one pass', () => {
+    deepStrictEqual(
+      [distroLink('a[b(c'), distroLink('a\\b')],
+      [
+        '[a\\[b\\(c](command:remote-wsl.showLog)',
+        '[a\\\\b](command:remote-wsl.showLog)',
+      ],
+    );
+  });
+
   it('(con4-bar) the distro starting leaves the bar indefinite', () => {
     deepStrictEqual(
       barPositionOf({name: 'startingSubsystem'}, false),
