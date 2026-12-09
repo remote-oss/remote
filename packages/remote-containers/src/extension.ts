@@ -72,8 +72,22 @@ import {
 import {standDownHost} from 'lib-standdown';
 import {containersChannelPortFor} from './acceptance-log.ts';
 import {activateContainers} from './activation.ts';
-import {refreshCliBin} from './cli-bin/cli-bin.ts';
+import {
+  cliBinFolderOf,
+  launcherNameOf,
+  refreshCliBin,
+} from './cli-bin/cli-bin.ts';
+import {
+  type InstallDialog,
+  installUserCliCommandOf,
+} from './cli-bin/install-command.ts';
 import {nodeCliBinFs} from './cli-bin/node-cli-bin-fs.ts';
+import {
+  nodeCandidatePorts,
+  nodeLinkPorts,
+  runPathProgram,
+} from './cli-bin/node-install-fs.ts';
+import {userPathOf} from './cli-bin/windows-path.ts';
 import {
   type SerializedUri,
   serializedUriOf,
@@ -721,6 +735,27 @@ async function modalShown(
           ...items,
         );
   return chosen?.title;
+}
+
+/** One dialog of the install command: the primary button first and the one that closes it, Cancel or the only one. */
+async function installDialogShown(
+  dialog: InstallDialog,
+): Promise<string | undefined> {
+  const cancel = translate('Cancel');
+  const closing = dialog.buttons.includes(cancel) ? cancel : dialog.buttons[0];
+  const items = [
+    dialog.primary,
+    ...dialog.buttons.filter(title => title !== dialog.primary),
+  ].map(title => ({title, isCloseAffordance: title === closing}));
+  return (
+    await vscode.window.showInformationMessage(
+      ...modalArguments(
+        dialog.message,
+        dialog.detail === '' ? undefined : dialog.detail,
+      ),
+      ...items,
+    )
+  )?.title;
 }
 
 /** What the editor asks of a tree whose nodes are `Node`. */
@@ -1867,6 +1902,23 @@ export async function activate(
         served.logger.warn(
           `the devcontainer launchers could not be written: ${caught instanceof Error ? caught.message : String(caught)}`,
         );
+      });
+      const cliBinFolder = cliBinFolderOf(context.globalStorageUri.fsPath);
+      const installUserCli = installUserCliCommandOf({
+        platform: process.platform,
+        home: os.homedir(),
+        pathText: process.env.PATH,
+        delimiter: path.delimiter,
+        cliBinFolder,
+        launcher: path.join(cliBinFolder, launcherNameOf(profile.quality)),
+        candidates: nodeCandidatePorts,
+        ...nodeLinkPorts,
+        userPath: userPathOf(runPathProgram),
+        writeClipboard: text =>
+          Promise.resolve(vscode.env.clipboard.writeText(text)),
+        show: dialog => installDialogShown(dialog),
+        translate,
+        logger: served.logger,
       });
       // The two edit-session commands are registered and hidden; no proposal is requested, so the editor never offers them.
       const dormantCommand = {execute: () => Promise.resolve()};
@@ -3702,6 +3754,7 @@ export async function activate(
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
         attachToAppleContainer: {execute: () => appleAttach()},
+        installUserCLI: {execute: () => installUserCli()},
         attachToK8sContainerFromViewlet: {
           execute: (argument?: unknown) => kubernetes.fromViewlet(argument),
         },
