@@ -1,9 +1,23 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, reopenStarted, variable} from '../windows/harness.ts';
+import {
+  activeEditorOf,
+  closeWindow,
+  devContainersOf,
+  reopenInContainer,
+  reopenStarted,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
-import {pressEscape, statusItem, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  dialogOf,
+  pressEscape,
+  statusItem,
+  waitForDialog,
+} from '../windows/renderer.ts';
 import {
   composeContainersOfRun,
   composeFolder,
@@ -47,8 +61,8 @@ async function createdAtOf(volume: string): Promise<string | undefined> {
   }
 }
 
-/** A Compose folder whose primary service `app` mounts the volume `cache` at `/vscode/cache`. */
-function reservedVolumeFolder(name: string): string {
+/** A Compose folder whose primary service `app` mounts the volume `cache` at `target`. */
+function reservedVolumeFolder(name: string, target = '/vscode/cache'): string {
   const folder = composeFolder({name, place: 'devcontainer'});
   const labels = [
     `remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
@@ -66,7 +80,7 @@ function reservedVolumeFolder(name: string): string {
       '    command: sleep infinity',
       '    volumes:',
       `      - "..:/workspaces/${name}"`,
-      '      - "cache:/vscode/cache"',
+      `      - "cache:${target}"`,
       '    labels:',
       labels,
       'volumes:',
@@ -75,6 +89,19 @@ function reservedVolumeFolder(name: string): string {
     ].join('\n'),
   );
   return folder;
+}
+
+/** A Compose folder named `name` whose `label` kind (a devcontainer.json `mounts` entry or a service volume) mounts `target`. */
+function volumeFolderOf(label: string, name: string, target: string): string {
+  return label === 'mounts'
+    ? composeFolder({
+        name,
+        place: 'devcontainer',
+        configuration: {
+          mounts: [`type=volume,source=${name}-own,target=${target}`],
+        },
+      })
+    : reservedVolumeFolder(name, target);
 }
 
 describe('the vscode volume of a Compose project (card containers-143, part D)', function () {
@@ -187,6 +214,107 @@ describe('the vscode volume of a Compose project (card containers-143, part D)',
         createdAfter,
       ],
       [[], createdBefore],
+    );
+  });
+  it('F-0419 AC-44 (c44-compose-kinds): with cacheVolume false a devcontainer.json mounts entry and a compose service volume at /vscode are no collision: each window connects, the service has the mount as written, and the vscode volume is as it was', async () => {
+    await setUserSetting('dev.containers.cacheVolume', false);
+    const createdBefore = await createdAtOf('vscode');
+    const found = [];
+    for (const [label, folder] of [
+      [
+        'mounts',
+        composeFolder({
+          name: 'c44-compose-mounts',
+          place: 'devcontainer',
+          configuration: {
+            mounts: ['type=volume,source=c44-compose-own,target=/vscode'],
+          },
+        }),
+      ],
+      ['volumes', reservedVolumeFolder('c44-compose-volumes', '/vscode')],
+    ] as const) {
+      const opened = await openedCompose(folder);
+      const mount = (await mountsOf(opened.containerId)).find(
+        each => each.Destination === '/vscode',
+      );
+      found.push({
+        label,
+        dialog: await dialogOf(opened.name),
+        mount: [
+          mount?.Name?.endsWith(
+            label === 'mounts' ? 'c44-compose-own' : 'cache',
+          ),
+          mount?.RW,
+        ],
+        vscodeVolume: await createdAtOf('vscode'),
+      });
+      await closeWindow(opened.name);
+    }
+    await dockerRun('volume', 'rm', '--force', 'c44-compose-own').catch(
+      () => undefined,
+    );
+    deepStrictEqual(found, [
+      {
+        label: 'mounts',
+        dialog: undefined,
+        mount: [true, true],
+        vscodeVolume: createdBefore,
+      },
+      {
+        label: 'volumes',
+        dialog: undefined,
+        mount: [true, true],
+        vscodeVolume: createdBefore,
+      },
+    ]);
+  });
+
+  it('F-0419 AC-43 (c43-compose-kinds): after the colliding devcontainer.json mounts entry or compose service volume is retargeted outside /vscode, Reopen in Container connects with the vscode volume at /vscode', async () => {
+    const found = [];
+    for (const label of ['mounts', 'volumes']) {
+      const name = `c43-compose-${label}`;
+      const folder = volumeFolderOf(label, name, '/vscode/x');
+      const window = await openFolderWindow(folder);
+      await reopenStarted(window);
+      const shown = await waitForDialog(window, 180_000);
+      await answerDialog(window, 'Edit devcontainer.json Locally');
+      await waitFor(
+        'the configuration file to be open in a local window',
+        async () =>
+          (await activeEditorOf(window).catch(() => null)) ===
+          path.join(folder, '.devcontainer', 'devcontainer.json'),
+        60_000,
+      );
+      const before = await composeContainersOfRun();
+      volumeFolderOf(label, name, '/data');
+      await reopenInContainer(window);
+      const [containerId = ''] = await devContainersOf(folder);
+      const mount = (await mountsOf(containerId)).find(
+        each => each.Destination === '/vscode',
+      );
+      found.push({
+        label,
+        dialog: shown.details,
+        before,
+        vscode: [mount?.Name, mount?.RW],
+      });
+      await closeWindow(window);
+      await removeComposeContainers();
+      await dockerRun('volume', 'rm', '--force', `${name}-own`).catch(
+        () => undefined,
+      );
+    }
+    deepStrictEqual(
+      found,
+      ['mounts', 'volumes'].map(label => ({
+        label,
+        dialog:
+          label === 'mounts'
+            ? "'mounts' mounts '/vscode/x': '/vscode' and the paths below it are reserved for the cache volume while dev.containers.cacheVolume is true."
+            : "'services.app.volumes' mounts '/vscode/x': '/vscode' and the paths below it are reserved for the cache volume while dev.containers.cacheVolume is true.",
+        before: [],
+        vscode: ['vscode', true],
+      })),
     );
   });
 });
