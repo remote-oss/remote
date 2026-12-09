@@ -129,7 +129,7 @@ export interface BrokenRepository {
 }
 
 /** The files of a repository the run serves, by their paths in it. */
-type RepositoryFiles = Readonly<Record<string, string>>;
+export type RepositoryFiles = Readonly<Record<string, string>>;
 
 /**
  * The files of a repository whose configuration asks for the account id update: a Node.js sample's image, whose remote
@@ -258,6 +258,16 @@ export async function serverAddressOf(
   return stdout.trim();
 }
 
+/** The address on this machine's loopback that the daemon of the container `name` is published on. */
+async function loopbackAddressOf(name: string): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'port',
+    name,
+    `${DAEMON_PORT}/tcp`,
+  ]);
+  return `127.0.0.1:${stdout.trim().split('\n')[0]?.split(':').at(-1) ?? ''}`;
+}
+
 /** The longest the client's own `git` gets to list the served repository, which a reachable address answers at once. */
 const REACH_SECONDS = 10;
 
@@ -288,6 +298,7 @@ async function startServing(
   kind: string,
   script: string,
   checked: string,
+  loopbackOnly = false,
 ): Promise<{name: string; address: string; stop: () => Promise<void>}> {
   const name = containerName(kind);
   await execFileAsync('docker', ['rm', '-f', name]);
@@ -297,7 +308,11 @@ async function startServing(
     '--name',
     name,
     '--read-only',
-    ...(PUBLISHED ? ['--publish', DAEMON_PORT] : []),
+    ...(loopbackOnly
+      ? ['--publish', `127.0.0.1::${DAEMON_PORT}`]
+      : PUBLISHED
+        ? ['--publish', DAEMON_PORT]
+        : []),
     '--tmpfs',
     '/tmp:exec',
     '--tmpfs',
@@ -321,7 +336,9 @@ async function startServing(
     script,
   ]);
   await waitForDaemon(name, checked);
-  const address = await serverAddressOf(name);
+  const address = loopbackOnly
+    ? await loopbackAddressOf(name)
+    : await serverAddressOf(name);
   try {
     await requireReach(`git://${address}/${checked}.git`);
   } catch (failure) {
@@ -381,12 +398,26 @@ export interface ServedRepository {
   stop(): Promise<void>;
 }
 
-/** Starts serving the repository whose configuration asks for the account id update, `uid-true`, and returns it. */
-export async function startUidUpdateRepository(): Promise<ServedRepository> {
+/**
+ * Starts serving the repository `repository` with `files`, from a container of its own for `kind`, and returns it. With
+ * `loopbackOnly`, only this machine reaches it: its port is published on this machine's loopback alone.
+ */
+export async function startServedRepository(
+  kind: string,
+  repository: string,
+  files: RepositoryFiles,
+  options: {loopbackOnly?: boolean} = {},
+): Promise<ServedRepository> {
   const {address, stop} = await startServing(
-    'uid-update',
-    serveScript([{name: 'uid-true', files: UID_UPDATE_FILES}]),
-    'uid-true',
+    kind,
+    serveScript([{name: repository, files}]),
+    repository,
+    options.loopbackOnly,
   );
-  return {url: `git://${address}/uid-true.git`, stop};
+  return {url: `git://${address}/${repository}.git`, stop};
+}
+
+/** Starts serving the repository whose configuration asks for the account id update, `uid-true`, and returns it. */
+export function startUidUpdateRepository(): Promise<ServedRepository> {
+  return startServedRepository('uid-update', 'uid-true', UID_UPDATE_FILES);
 }
