@@ -14,7 +14,10 @@ import {
   variable,
   windowNames,
 } from '../windows/harness.ts';
-import {attachedWindowOpening} from '../windows/attach-support.ts';
+import {
+  attachedWindowOpening,
+  closedWindowsBut,
+} from '../windows/attach-support.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
   answerDialog,
@@ -187,6 +190,7 @@ describe('more of what ends a window decides when its container stops (card cont
   });
 
   it('F-0417 AC-14 (m14-attach-stays): with an attach window connected to the container of a dev container window, closing the dev container window leaves the container Up, and closing the attach window afterwards leaves it Up for 100 s', async () => {
+    await closedWindowsBut(['local']);
     const connected = await connectedWindow('c69-m14');
     const name = 'c69-m14-shared';
     try {
