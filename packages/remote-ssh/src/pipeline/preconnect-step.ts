@@ -199,12 +199,6 @@ export function preconnectStep(
       return notAPath(alias, choice);
     }
     const expanded = expandedPath(choice.path, ports.home);
-    if (
-      ports.platform === 'windows' &&
-      path.win32.extname(expanded).toLowerCase() !== '.ps1'
-    ) {
-      return failed({id: 'S153', values: []}, textOfId('S153', english));
-    }
     const stored = ports.approvals.hashFor(expanded);
     let changed = false;
     if (stored !== undefined) {
@@ -221,6 +215,12 @@ export function preconnectStep(
       changed = true;
     }
     const answer = await askUser(expanded, changed, cancellation);
+    if (
+      ports.platform === 'windows' &&
+      path.win32.extname(expanded).toLowerCase() !== '.ps1'
+    ) {
+      return failed({id: 'S153', values: []}, textOfId('S153', english));
+    }
     if (answer === 'aborted') {
       return {kind: 'failed', failure: {kind: 'preconnectFailed'}};
     }
