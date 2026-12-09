@@ -214,7 +214,7 @@ Parameters handed to `lib-server`: the remote-wsl row of A's policy record (`../
 | override policy | none, or `remote.WSL.serverDownloadUrlTemplate`, user layer, template form (R-27, **provisional** on the register, dossier question 2) | F-6301 BR-12, ADR-0006 decision 2 |
 | `installMode` | `stepwise` when `scriptLessStartup` is true, else `singleScript` (read here, passed in) | F-6304 BR-1 |
 | environment setup | `<home>/<serverDataFolderName>/server-env-setup`, sourced before install and before start, never on reuse | F-6303 BR-1 to BR-5 |
-| `requirementsCheck` | `bundledHelperPlusAlpineProbe`: the server's requirements helper (exit 99 refuses the start with its output), then the Alpine `libstdc++` probe (result logged, never blocking); amended 2026-10-20, #253 | F-6302 BR-6, 7.E1, 7.E4 |
+| `requirementsCheck` | `bundledHelperPlusAlpineProbe`: the server's requirements helper (exit 99 refuses the start with its output), then the Alpine `libstdc++` probe, which runs before unpack and blocks with F-6208 AC-24's dialog (F-6302 AC-5; amended 2026-11-12, brief-wsl-connect §2, reversing "result logged, never blocking"); in `stepwise` mode the helper doesn't run (F-6304 AC-7, AC-24); amended 2026-10-20, #253 | F-6302 BR-6, 7.E1, 7.E4 |
 | start options and `allowedExtraStartOptions` (`fileWatcherPolling`) | bind `127.0.0.1`, random port, connection token, `--telemetry-level off`; extra: `--file-watcher-polling <ms>` only for WSL 1 with polling true, interval normalised (non-number → 5000; ceil; at least 500) | F-6201 BR-7; R-83; F-6601 BR-1 to BR-4 |
 | `cleanup` | `singleScript`: `onlyCurrentKeepLeftovers`; `stepwise`: `onlyCurrentRemoveLeftovers` | F-6304 BR-7, BR-8, AC-9 |
 | licence | `sourceBased` (R-80) through V6 | R-68 |
@@ -226,8 +226,9 @@ Rules:
 - ~~In `stepwise` mode a failed client download also falls back to `wget` in the distro (F-6304 Q2 (b), provisional).~~
   Superseded 2026-11-12 by `reading-2348-scriptless-no-fallback` (brief-wsl-connect §3; F-6304 Q2 answered (a)): in
   `stepwise` mode a failed client download fails the connect, with no fallback in the distro.
-- `requirementsCheck` follows the mode: `none` in `stepwise` (F-6304 AC-7, AC-24). The Alpine `libstdc++` probe is an
-  install step in both modes, before unpack, and is not part of `requirementsCheck` (amended 2026-12-09, #5222/#5223).
+- `requirementsCheck` follows the mode (amended 2026-12-09, #5222/#5223). In `stepwise` mode its helper half doesn't
+  run: no compatibility check, and none in the log (F-6304 AC-7, AC-24). Its Alpine `libstdc++` probe runs in both
+  modes, as an install step before unpack, and blocks (F-6302 AC-5).
 
 ### D7b background-download
 

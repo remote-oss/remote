@@ -45,8 +45,9 @@ Rules:
 - A channel never retries by itself.
 - **A run settles when its main process exits** (amended 2026-12-09, brief-wsl-connect §3, #5222/#5223), for the
   implementations whose process is local: lib-host's local channel and remote-wsl's D4. It settles at the pipes'
-  close, or 500 ms after the main process's exit if a background child still holds a pipe open, keeping the output
-  read until then. A child that outlives the run is not waited for. Channels over a network session (SSH, `docker
+  close, or `STDIO_DRAIN_MILLISECONDS` (500 ms, task-connect-51's constant: a normal process's last output arrives
+  within it) after the main process's exit if a background child still holds a pipe open, keeping the output read
+  until then. A child that outlives the run is not waited for. Channels over a network session (SSH, `docker
   exec`) settle when the session reports the exit, as before.
 - Failure kinds are closed: an implementation maps every error to one of the six kinds and keeps the original
   message as detail.
