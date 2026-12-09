@@ -412,16 +412,23 @@ jobs:
       # The image's Mozilla tasks start Firefox on a schedule of their own, and the launches' guard fails a run in which
       # any real browser starts: Firefox's Default Browser Agent started one 11 s after a green launch's last row
       # (#5039). Every task under \Mozilla\ is disabled before the launches and an agent already running is stopped, so
-      # the guard stays strict. The step prints each task's state and fails if one is not disabled.
+      # the guard stays strict. Disabling a task doesn't end an instance already running, whose State stays Running
+      # (#5140): the task is disabled first, so no trigger starts it again, then a running instance is ended. The step
+      # prints each task's state and whether it is enabled, and fails if one is still enabled
+      # (tools/mozilla-tasks.test.ts).
       - name: Mozilla's scheduled tasks are disabled for the launches
         run: |
           $tasks = @(Get-ScheduledTask -TaskPath '\Mozilla\' -ErrorAction SilentlyContinue)
           if ($tasks.Count -eq 0) { 'no scheduled task under \Mozilla\' }
           $left = @()
           foreach ($task in $tasks) {
-            $state = ($task | Disable-ScheduledTask).State
-            "$($task.TaskPath)$($task.TaskName): $state"
-            if ("$state" -ne 'Disabled') { $left += $task.TaskName }
+            $task | Disable-ScheduledTask | Out-Null
+            if ((Get-ScheduledTask -TaskPath $task.TaskPath -TaskName $task.TaskName).State -eq 'Running') {
+              $task | Stop-ScheduledTask
+            }
+            $now = Get-ScheduledTask -TaskPath $task.TaskPath -TaskName $task.TaskName
+            "$($task.TaskPath)$($task.TaskName): $($now.State), enabled $($now.Settings.Enabled)"
+            if ($now.Settings.Enabled -ne $false) { $left += $task.TaskName }
           }
           Get-Process -Name default-browser-agent -ErrorAction SilentlyContinue | ForEach-Object {
             Stop-Process -Id $_.Id -Force
