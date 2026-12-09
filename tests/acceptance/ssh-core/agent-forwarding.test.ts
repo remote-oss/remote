@@ -267,7 +267,8 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
     }
   });
 
-  it('F-2311 AC-12 (c99-agent-unreachable): with ForwardAgent yes and the agent socket naming no agent, the window connects with no link, no agent in a new terminal and nothing shown', async () => {
+  // ssh takes IdentityAgent over SSH_AUTH_SOCK and asks to forward only when it has a reachable agent: measured on OpenSSH 10.2p1 in #5135 comment 7563866943; the runner's `ssh -V` is OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024 (job 148689114287). The client reads no SSH_AUTH_SOCK of the local machine (the guard row local-agent-socket.test.ts), so the window's own variable cannot change the plan.
+  it('F-2311 AC-12 (c99-agent-unreachable): with ForwardAgent yes and an IdentityAgent naming no agent, the window connects with no link, no agent in a new terminal and nothing shown; the editor’s own SSH_AUTH_SOCK form is covered by convergence: IdentityAgent precedence + no local read (guard row)', async () => {
     const dead = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c99-dead-agent.sock',
