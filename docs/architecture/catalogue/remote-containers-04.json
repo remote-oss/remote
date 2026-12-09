@@ -193,7 +193,7 @@
   "label": "spec:reviewed",
   "title": "Dev Container Features at build time",
   "epic": "E04",
-  "acCount": 52,
+  "acCount": 53,
   "surfaces": {
    "commands": [
     "remote-containers.configureContainerFeatures"
