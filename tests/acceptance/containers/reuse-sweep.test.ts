@@ -303,6 +303,7 @@ async function triggersIn(
   compose = false,
 ): Promise<TriggerOutcome> {
   const base = `c70-trig-${compose ? 'compose-' : ''}${state}`;
+  const startedAt = Date.now();
   const outcome: TriggerOutcome = {
     triggers: [],
     found: [],
@@ -348,6 +349,10 @@ async function triggersIn(
     shownBefore: readonly string[] = [],
   ): Promise<void> {
     outcome.triggers.push(trigger);
+    // A run cut at the row's time limit names the trigger it was in by the last of these lines.
+    console.log(
+      `${base}: ${trigger} read after ${String(Math.round((Date.now() - startedAt) / 1000))} s`,
+    );
     if (trigger === 'attach') {
       outcome.attachDialogRead = shownBefore.some(text =>
         text.includes(ATTACH_WARNING),
@@ -396,6 +401,9 @@ async function triggersIn(
     ? await composeScene(base)
     : await connectedWindow(base);
   const {name, folder} = scene;
+  console.log(
+    `${base}: window open after ${String(Math.round((Date.now() - startedAt) / 1000))} s`,
+  );
   try {
     await inWindow('local', 'workbench.view.remote');
     await rowsWhen('local', rows => rows.some(entry => entry.label === base));
