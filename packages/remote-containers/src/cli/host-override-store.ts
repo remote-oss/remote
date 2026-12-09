@@ -13,6 +13,16 @@ import type {OverrideStore} from './override-files.ts';
 const WRITTEN_PREFIX = 'override=';
 
 /**
+ * The shell line that ends a script with status 1 and a message when the folder named by `name` (a shell word) is no
+ * directory of the user alone: one that someone else owns, or whose group or others have any permission. A set group
+ * or sticky bit does not count against it: a home folder that sets the group bit hands it to every folder made under
+ * it.
+ */
+export function userAloneCheck(name: string): string {
+  return `[ -n "$(find "${name}" -maxdepth 0 -type d -user "$(id -un)" 2>/dev/null)" ] && case "$(ls -ld "${name}" | cut -c5-10)" in --[-S]---|--[-S]--T) ;; *) false ;; esac || { echo "the folder ${name} is not a directory of the user alone" >&2; exit 1; }`;
+}
+
+/**
  * Writes standard input to a file of the name `OVERRIDE_NAME` in the user's override folder, made when it is missing,
  * and prints the file's path. The mask leaves the folders to the user alone and the file to the user's reading and
  * writing; a folder the user does not own alone is no place for the text.
@@ -24,7 +34,7 @@ const WRITE_SCRIPT = [
   'folder="$base/cli-overrides"',
   'mkdir -p "$folder"',
   'for checked in "$base" "$folder"; do',
-  '  [ -n "$(find "$checked" -maxdepth 0 -type d -user "$(id -un)" -perm 700 2>/dev/null)" ] || { echo "the folder $checked is not a directory of the user alone" >&2; exit 1; }',
+  `  ${userAloneCheck('$checked')}`,
   'done',
   'file="$folder/$OVERRIDE_NAME.json"',
   'cat > "$file"',

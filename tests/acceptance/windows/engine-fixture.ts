@@ -188,22 +188,42 @@ function endedWell(child: ChildProcess, step: string): Promise<void> {
   });
 }
 
-/** Pipes `docker save` of `image` run in `reading` into `docker load` run in `writing`, with no shell between them: a `PATH` of the platform's own form stays out of any command line. */
+/**
+ * Pipes `docker save` of `image` run in `reading` into the Docker command `loading` run in `writing`, which reads the
+ * image on its standard input, with no shell between them: a `PATH` of the platform's own form stays out of any command
+ * line.
+ */
 async function imageCopied(
   image: string,
   reading: NodeJS.ProcessEnv,
   writing: NodeJS.ProcessEnv,
+  loading: readonly string[] = ['load'],
 ): Promise<void> {
   const save = spawn('docker', ['save', image], {
     env: reading,
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const load = spawn('docker', ['load'], {
+  const load = spawn('docker', [...loading], {
     env: writing,
     stdio: ['pipe', 'ignore', 'inherit'],
   });
   save.stdout.pipe(load.stdin);
   await Promise.all([endedWell(save, 'save'), endedWell(load, 'load')]);
+}
+
+/**
+ * The environment to read the run's dev container image with: the image is in the run's own engine, so where the run
+ * has a DOCKER_HOST that is the one to read it from, and where it has none the launch's own must not be.
+ */
+function runImageSource(): NodeJS.ProcessEnv {
+  const source: NodeJS.ProcessEnv = {...process.env};
+  delete source.DOCKER_CONTEXT;
+  delete source.DOCKER_HOST;
+  const ownHost = ownEngineEnvironment().DOCKER_HOST;
+  if (ownHost !== undefined) {
+    source.DOCKER_HOST = ownHost;
+  }
+  return source;
 }
 
 /**
@@ -215,16 +235,7 @@ async function holdMarker(
   marker: string,
 ): Promise<void> {
   const image = variable('HARNESS_DEVCONTAINER_IMAGE');
-  // The image is in the run's own engine: where the run has a DOCKER_HOST that is the one to read it from, and where it
-  // has none the launch's own must not be.
-  const source: NodeJS.ProcessEnv = {...process.env};
-  delete source.DOCKER_CONTEXT;
-  delete source.DOCKER_HOST;
-  const ownHost = ownEngineEnvironment().DOCKER_HOST;
-  if (ownHost !== undefined) {
-    source.DOCKER_HOST = ownHost;
-  }
-  await imageCopied(image, source, {...process.env, ...client});
+  await imageCopied(image, runImageSource(), {...process.env, ...client});
   await dockerWith(client, 'tag', image, `${marker}:only`);
   await dockerWith(
     client,
@@ -949,6 +960,8 @@ export interface SshEngineHost {
   open(folder: string): Promise<void>;
   /** The output of `command` run on the host as its docker account. */
   inHost(...command: string[]): Promise<string>;
+  /** Loads the run's dev container image into the host's own daemon, so that a container of it starts there without a pull. */
+  holdsDevContainerImage(): Promise<void>;
   /** Puts the run's ssh_config back and removes the host. */
   stop(): Promise<void>;
 }
@@ -990,6 +1003,13 @@ export async function sshEngineHost(): Promise<SshEngineHost> {
       openWindow(ENGINE_HOST_ALIAS, window, 'engine', engine.container),
     inHost: (...command) =>
       onContainerAs(engine.container, 'engine', ...command),
+    holdsDevContainerImage: () =>
+      imageCopied(
+        variable('HARNESS_DEVCONTAINER_IMAGE'),
+        runImageSource(),
+        runImageSource(),
+        ['exec', '-i', engine.container, 'docker', 'load'],
+      ),
     stop: async () => {
       writeFileSync(config, original);
       await engine.stop();

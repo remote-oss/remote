@@ -1997,10 +1997,18 @@ export async function activate(
           },
         };
       }
+      /** The window's own remote authority when it is an SSH or tunnel window, which an explore window's authority is nested in. */
+      function routedAuthority(): string | undefined {
+        const remoteName = vscode.env.remoteName;
+        return remoteName === 'ssh-remote' || remoteName === 'tunnel'
+          ? vscode.env.remoteAuthority
+          : undefined;
+      }
       /** Explore in Dev Container on a row of the Dev Volumes view: the row's volume, with no picker. */
       const exploreRow = exploreRowOf({
         engine: () => volumeEngine?.(),
         pinned: windowPinnedEngine,
+        outer: routedAuthority,
         reload: async address => {
           await vscode.commands.executeCommand(
             'vscode.openFolder',
