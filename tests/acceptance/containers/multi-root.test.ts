@@ -23,6 +23,7 @@ import {
   openMemoryWindow,
   openWorkspaceWindow,
   removeContainers,
+  setUserSetting,
 } from '../windows/folder-windows.ts';
 import {
   coreButtons,
@@ -30,11 +31,15 @@ import {
   engineSuffix,
 } from '../windows/platform-forms.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 import {
   answerDialog,
+  answerFileDialog,
   answerNotification,
   notificationButtons,
   notificationCentre,
+  folderDialogFacts,
+  folderDialogOpen,
   notificationLinks,
   type NotificationLink,
   pressEscape,
@@ -903,5 +908,141 @@ describe('multi-root workspaces (card coverage-104)', function () {
       null,
     ];
     deepStrictEqual(seen, [shown, shown]);
+  });
+});
+
+/** Runs Open Workspace in Container in window `name` without waiting for it, which a reload would end unanswered. */
+function startOpenWorkspace(name: string): Promise<void> {
+  const running = inWindow(name, 'remote-containers.openWorkspace');
+  running.catch(() => undefined);
+  return running;
+}
+
+describe('Open Workspace in Container (card #3256)', function () {
+  this.timeout(900_000);
+
+  it('F-0404 AC-1, AC-15 (c3256-dialog): the command opens a file dialog at the window’s first folder, placeholder, buttons and all, with nothing picked, also when the window shows the workspace that would be picked', async () => {
+    const workspace = workspaceWith('c3256-dialog', {'c3256-dialog-a': false});
+    const window = await openWorkspaceWindow(workspace.file);
+    const windows = [window];
+    let facts: [boolean, string, string[], string[]];
+    try {
+      void startOpenWorkspace(window);
+      await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
+      const shown = await folderDialogFacts(window);
+      facts = [
+        shown.value.replace(/\/$/, '') ===
+          path.join(workspace.folder, 'c3256-dialog-a'),
+        shown.placeholder,
+        shown.buttons,
+        shown.titleButtons,
+      ];
+      await pressEscape(window);
+    } finally {
+      await closeOpenWindows(windows);
+    }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [[true, 'Folder path', ['Open'], ['Hide dot files']], []],
+    );
+  });
+
+  it('F-0404 AC-2, AC-3 (c3256-connect): picking a saved workspace whose shared root has a configuration reloads the window into one dev container, titled as the workspace, with the shared root as its one bind mount', async () => {
+    const workspace = workspaceWith('c3256-connect', {
+      'c3256-connect-a': false,
+      'c3256-connect-b': false,
+    });
+    configurationAt(
+      workspace.folder,
+      '.devcontainer/devcontainer.json',
+      'Opened',
+    );
+    const window = await openFolderWindow(
+      devContainerFolder('c3256-connect-from'),
+    );
+    // In its container the window has no folders when its agent starts, so it is named after the workspace file's folder.
+    const remote = path.basename(workspace.folder);
+    const windows = [remote, window];
+    let facts: [string | null, string, number, string[]];
+    try {
+      void startOpenWorkspace(window);
+      await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
+      await answerFileDialog(window, workspace.file);
+      await connectedToContainer(remote);
+      const containers = await devContainersOf(workspace.folder);
+      facts = [
+        (await windowState(remote)).remoteName,
+        await windowTitle(remote),
+        containers.length,
+        await bindSources(containers[0] ?? ''),
+      ];
+    } finally {
+      await closeOpenWindows(windows);
+      await removeContainers(workspace.folder);
+    }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [
+        [
+          'dev-container',
+          '[c3256-connect (Workspace) [Dev Container: Opened]]',
+          1,
+          [workspace.folder],
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-0404 AC-20 (c3256-no-configuration): a workspace file whose shared root has no configuration opens the Add Dev Container Configuration Files pick, and Escape leaves the window local and unchanged', async () => {
+    const workspace = workspaceWith('c3256-none', {'c3256-none-a': false});
+    const window = await openFolderWindow(
+      devContainerFolder('c3256-none-from'),
+    );
+    const windows = [window];
+    let facts: [string | undefined, string | null, boolean];
+    try {
+      const title = await windowTitle(window);
+      void startOpenWorkspace(window);
+      await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
+      await answerFileDialog(window, workspace.file);
+      await waitForQuickPick(window, 180_000);
+      const pick = await quickPickFacts(window);
+      await pressEscape(window);
+      facts = [
+        pick?.title,
+        (await windowState(window)).remoteName,
+        (await windowTitle(window)) === title,
+      ];
+    } finally {
+      await closeOpenWindows(windows);
+    }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [[WHERE.title, null, true], []],
+    );
+  });
+
+  it('F-0404 AC-29 (c3256-no-docker-first): with a docker that does not exist the engine dialog shows and no file dialog opens', async () => {
+    const bogus = path.join(variable('HARNESS_RUN_FOLDER'), 'c3256-no-docker');
+    await setUserSetting('dev.containers.dockerPath', bogus);
+    const window = await openFolderWindow(
+      devContainerFolder('c3256-docker-from'),
+    );
+    const windows = [window];
+    let facts: [string, boolean];
+    try {
+      void startOpenWorkspace(window);
+      const shown = await waitForDialog(window, 60_000);
+      await answerDialog(window, 'Cancel');
+      facts = [shown.message, await folderDialogOpen(window)];
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      await closeOpenWindows(windows);
+    }
+    deepStrictEqual(
+      [facts, windows.filter(isOpen)],
+      [[missingDockerReading(bogus).message, false], []],
+    );
   });
 });

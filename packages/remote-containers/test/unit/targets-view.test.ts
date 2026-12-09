@@ -23,6 +23,7 @@ import {
   REGISTRATION_POLL_MILLISECONDS,
   REGISTRATION_POLLS,
 } from '../../src/explorer/when-registered.ts';
+import type {QuestionOutcome} from '../../src/engine/ssh-questions.ts';
 import type {TargetRow} from '../../src/explorer/targets-model.ts';
 import {fakeEngine, type FakeEngine} from './fake-engine.ts';
 import {fakeTreeView} from './fake-tree-view.ts';
@@ -110,6 +111,8 @@ interface Scene {
   runs: string[];
   signals: AbortSignal[];
   engineFiles: string[];
+  /** The outcome each listing was given to fill in. */
+  outcomes: QuestionOutcome[];
   contexts: Array<[string, boolean]>;
   created: Array<{viewId: string; provider: TargetsProvider}>;
   visibility: Array<(visible: boolean) => void>;
@@ -148,6 +151,7 @@ function sceneOf(): Scene {
     runs: [],
     signals: [],
     engineFiles: [],
+    outcomes: [],
     contexts: [],
     created: [],
     visibility: [],
@@ -230,6 +234,11 @@ function portsOf(scene: Scene): TargetsViewPorts {
     engineFor: file => {
       scene.engineFiles.push(file);
       return engineOf(scene, 'setting');
+    },
+    engineObservedFor: (file, trigger, outcome) => {
+      scene.engineFiles.push(file);
+      scene.outcomes.push(outcome);
+      return engineOf(scene, trigger === 'user' ? 'setting' : 'background');
     },
     exists: file => Promise.resolve(scene.existing.has(file)),
     now: () => CLOCK,
@@ -591,7 +600,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
-  it('F-0201 AC-20 (c4962-joins-new): the end of the superseded listing leaves the new listing running, and a refresh joins it instead of starting a second one', async () => {
+  it('F-0201 AC-20 (c4962-joins-new): the end of the superseded listing leaves the new listing running, and a refresh that comes during it follows it with one read of its own, since only a read the user started may ask a question', async () => {
     const scene = await supersededScene();
     const superseded = scene.view.refresh();
     await settled();
@@ -603,7 +612,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     scene.release();
     await joined;
     await settled();
-    deepStrictEqual(scene.listed(), 2);
+    deepStrictEqual(scene.listed(), 3);
   });
 
   it('F-0201 AC-20 (c4962-no-reread): a change that comes after the supersession makes the new listing read once more, and the superseded one does not read again', async () => {
@@ -905,7 +914,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     await settled();
     deepStrictEqual(
       [scene.runs, Object.keys(scene.docker)],
-      [['setting ps', 'setting inspect'], []],
+      [['background ps', 'background inspect'], []],
     );
   });
 
@@ -1053,10 +1062,86 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual(
       [scene.runs, scene.docker.setting?.processes.map(each => each.killed)],
       [
-        ['setting ps', 'setting inspect'],
+        ['background ps', 'background inspect'],
         [true, false],
       ],
     );
+  });
+
+  it('F-0205 AC-26, AC-47, AC-55: what the user started (the view shown, a Refresh) reads with the engine that may ask a question, and what the window started (a change of the engine, of the Docker program or of the trust, a Docker event) reads with the one that may not', async () => {
+    const scene = sceneOf();
+    const {view} = await populatedAndVisible(scene);
+    async function read(start: () => unknown): Promise<string[]> {
+      scene.runs.length = 0;
+      await start();
+      await settled();
+      return scene.runs.filter(run => run.endsWith(' ps'));
+    }
+    const shownAgain = await read(() => {
+      scene.visibility[0]?.(false);
+      scene.visibility[0]?.(true);
+    });
+    const refreshed = await read(() => view.refresh());
+    const engineChanged = await read(() => scene.engineListeners[0]?.());
+    const pathChanged = await read(() => scene.pathListeners[0]?.());
+    const trustGranted = await read(() => scene.trustListeners[0]?.());
+    const event = await read(() => {
+      scene.docker.setting?.processes
+        .at(-1)
+        ?.print('{"Type":"container","Action":"start"}\n');
+      scene.timers.at(-1)?.callback();
+    });
+    deepStrictEqual(
+      [shownAgain, refreshed, engineChanged, pathChanged, trustGranted, event],
+      [
+        ['setting ps'],
+        ['setting ps'],
+        ['background ps'],
+        ['background ps'],
+        ['background ps'],
+        ['background ps'],
+      ],
+    );
+  });
+
+  it('F-0205 AC-11, AC-19, AC-26, AC-47, BR-20: a failed listing shows the generic welcome after a box was answered or dismissed, the credentials welcome after the window’s own listing was refused or a remembered answer failed again, and a user’s listing that meets a remembered decline leaves what the view showed', async () => {
+    const scene = sceneOf();
+    const {view, provider} = await shown(scene);
+    scene.visibility[0]?.(true);
+    function failingWith(flags: Partial<QuestionOutcome>): void {
+      scene.listing = () => {
+        Object.assign(scene.outcomes.at(-1) ?? {}, flags);
+        return {kind: 'ran', status: 1, stdout: '', stderr: 'denied'};
+      };
+    }
+    function welcomeNow(): string | undefined {
+      return scene.contexts.slice(-4).find(([, value]) => value)?.[0];
+    }
+    async function after(
+      flags: Partial<QuestionOutcome>,
+      start: () => unknown,
+    ): Promise<string | undefined> {
+      failingWith(flags);
+      await start();
+      await settled();
+      return welcomeNow();
+    }
+    const seen = [
+      await after({boxClosed: true}, () => provider.getChildren(undefined)),
+      await after({declinedApplied: true, refused: true}, () => view.refresh()),
+      await after({refused: true}, () => scene.engineListeners[0]?.()),
+      await after({declinedApplied: true, refused: true}, () => view.refresh()),
+      await after({replayed: true}, () => view.refresh()),
+      await after({boxClosed: true}, () => view.refresh()),
+    ];
+    deepStrictEqual(seen, [
+      'remote-containers:needsDockerStartOrInstall',
+      'remote-containers:needsDockerStartOrInstall',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsDockerStartOrInstall',
+    ]);
   });
 
   it('F-0205 BR-17, BR-19: in a dev container window a change of the engine changes nothing: no read and the events process stays', async () => {
@@ -1303,7 +1388,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     scene.runs.length = 0;
     await view.changed();
     view.dispose();
-    deepStrictEqual([before, scene.runs], [[], ['setting ps']]);
+    deepStrictEqual([before, scene.runs], [[], ['background ps']]);
   });
 
   it('F-0901 AC-13 (c165-changed-part): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
@@ -1321,7 +1406,7 @@ describe('the Dev Containers view (card containers-30)', () => {
       [afterChange, scene.runs],
       [
         ['setting ps', 'setting inspect', 'setting ps', 'setting inspect'],
-        ['setting ps', 'setting inspect'],
+        ['background ps', 'background inspect'],
       ],
     );
   });

@@ -12,6 +12,7 @@ import {
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
 import {
+  builtServiceLines,
   composeFolder,
   dockerRun,
   openedCompose,
@@ -317,6 +318,91 @@ describe('what a build with Features makes and keeps (card containers-93)', func
           ]
         : [['vsc-c93-ac52-<hash>'], 'vsc-c93-ac52-<hash>'],
     );
+  });
+
+  it('F-0414 AC-53 (compose-build-service): a Compose service given by build: and one local Feature keeps Compose’s own image name, which holds the Dockerfile’s and the Feature’s effects, with the -uid image run where the CLI syncs the ids and no plain vsc- tag and no -features; with updateRemoteUserUID false, and with the sync where the CLI does not make a -uid image, there is no vsc- image and the Compose-named image runs', async () => {
+    const results = [];
+    for (const sync of [undefined, false]) {
+      const name = `c93-ac53-${sync === undefined ? 'sync' : 'off'}`;
+      await forgetImages(`vsc-${name}`);
+      const folder = composeFolder({
+        name,
+        place: 'devcontainer',
+        composeText: [
+          'services:',
+          ...builtServiceLines(
+            'app',
+            ['      context: .'],
+            ['    volumes:', `      - "..:/workspaces/${name}"`],
+          ),
+          '',
+        ].join('\n'),
+        configuration: {
+          features: {'./user': {}},
+          remoteUser: 'worker',
+          ...(sync === undefined ? {} : {updateRemoteUserUID: sync}),
+        },
+      });
+      writeFileSync(
+        path.join(folder, '.devcontainer', 'Dockerfile'),
+        `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN echo dockerfile > /dockerfile.marker\n`,
+      );
+      writeUserFeature(folder);
+      try {
+        const opened = await openedCompose(folder);
+        const named = `${opened.project}-app`;
+        const composeNamed =
+          (
+            await dockerRun('image', 'ls', '--format', '{{.Repository}}', named)
+          ).trim() === named;
+        const vscTags = (await imagesOf(`vsc-${name}`)).map(each =>
+          each.replace(/-[0-9a-f]{8,}/, '-<hash>'),
+        );
+        const markers = await dockerRun(
+          'run',
+          '--rm',
+          '--entrypoint',
+          'sh',
+          named,
+          '-c',
+          'cat /dockerfile.marker; test -f /usr/local/share/remote-oss-run/user.env && echo feature',
+        );
+        const running = await inspected(
+          opened.containerId,
+          '{{.Config.Image}}',
+        );
+        results.push({
+          sync: sync ?? 'default',
+          composeName: composeNamed,
+          markers: markers.trim().split('\n'),
+          vscTags,
+          runsComposeImage: running.startsWith(named),
+          runsUid: running.startsWith('vsc-')
+            ? running.replace(/-[0-9a-f]{8,}/, '-<hash>')
+            : '',
+        });
+      } finally {
+        await removeComposeContainers();
+      }
+    }
+    deepStrictEqual(results, [
+      {
+        sync: 'default',
+        composeName: true,
+        markers: ['dockerfile', 'feature'],
+        vscTags: SYNCS ? [`vsc-c93-ac53-sync-<hash>-uid`] : [],
+        runsComposeImage: !SYNCS,
+        runsUid: SYNCS ? 'vsc-c93-ac53-sync-<hash>-uid' : '',
+      },
+      {
+        sync: false,
+        composeName: true,
+        markers: ['dockerfile', 'feature'],
+        vscTags: [],
+        runsComposeImage: true,
+        runsUid: '',
+      },
+    ]);
   });
 
   it('F-0414 AC-52 (compose-tags): a Compose configuration whose app service has an image and one local Feature builds into vsc-<name>-<hash>, which holds the Feature, and makes no -features image; the container runs its -uid image where the CLI syncs the account to the host’s ids and the built image itself where it does not, and db stays on its own image', async () => {

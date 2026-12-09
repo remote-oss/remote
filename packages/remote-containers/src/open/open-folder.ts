@@ -4,39 +4,18 @@
  * trust is asked by the resolve that follows, after the window has switched.
  */
 
-import {devContainerTargetOf} from '../authority/payload.ts';
 import {invocationGuardOf} from './invocation-guard.ts';
 import {checkedProgramOf} from './engine-program.ts';
 import {openPathAllowed} from './open-gate.ts';
-import {chooseOrAuthor} from './author-first.ts';
-import {reloadIntoContainer} from './reload.ts';
+import {hostFolderOfAuthority} from './window-folder.ts';
+import {type OpenCommandPorts, reloadOnPath} from './open-chosen.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
 
 /** The title of the command, which the log names. */
 const TITLE = 'Open Folder in Container';
 
-/** The dev container authority's prefix. */
-const AUTHORITY_PREFIX = 'dev-container+';
-
 /** What the command reads of the window and the editor, beside what Reopen in Container already uses. */
-export interface OpenFolderPorts extends Pick<
-  ReopenPorts,
-  | 'gate'
-  | 'config'
-  | 'settings'
-  | 'engine'
-  | 'platform'
-  | 'dialogs'
-  | 'progress'
-  | 'clock'
-  | 'bridge'
-  | 'problematic'
-  | 'requirements'
-  | 'opener'
-  | 'authoring'
-  | 'shutdown'
-  | 'logger'
-> {
+export interface OpenFolderPorts extends OpenCommandPorts {
   window: {
     remoteName(): string | undefined;
     /** The window's `vscode-remote` authority, when it has one. */
@@ -63,11 +42,7 @@ export function openFolderInContainer(
   /** The local folder the window shows: a container window's host folder, or a local window's only folder. */
   function ownFolder(): string | undefined {
     if (window.remoteName() === 'dev-container') {
-      const authority = window.remoteAuthority() ?? '';
-      const target = devContainerTargetOf(
-        authority.slice(AUTHORITY_PREFIX.length),
-      );
-      return 'hostPath' in target ? target.hostPath : undefined;
+      return hostFolderOfAuthority(window.remoteAuthority());
     }
     const [only, ...others] = window.folders();
     return window.remoteName() === undefined &&
@@ -101,40 +76,11 @@ export function openFolderInContainer(
       logger.info('the folder is already open in this container');
       return;
     }
-    const folder = picked.fsPath;
-    const {choice, progress} = await chooseOrAuthor(
-      ports,
-      () => Promise.resolve('proceed'),
-      {
-        title: TITLE,
-        folder,
-        dockerPath: dockerFile,
-        hostRequirements: {
-          stage: 'file',
-          ports: ports.requirements,
-          base: undefined,
-        },
-      },
-    );
-    let reloaded = false;
-    try {
-      if (choice.kind !== 'chosen') {
-        return;
-      }
-      reloaded = await reloadIntoContainer(ports, {
-        target: 'current',
-        title: TITLE,
-        folder,
-        dockerFile,
-        chosen: choice,
-        progress,
-      });
-    } finally {
-      progress.close();
-      if (!reloaded) {
-        await ports.shutdown.releaseHandOver();
-      }
-    }
+    await reloadOnPath(ports, {
+      title: TITLE,
+      folder: picked.fsPath,
+      dockerFile,
+    });
   }
 
   return () => guard.invoke(TITLE, attempt);

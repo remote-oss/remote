@@ -42,6 +42,7 @@ import {
 } from './host-requirements.ts';
 import {idLabels} from '../lifecycle/labels.ts';
 import {dashHostOf, sshHostOf} from './ssh-endpoint.ts';
+import type {QuestionOutcome} from './ssh-questions.ts';
 import {apiCheckSkipped} from './version-reply.ts';
 import {
   remoteEngineErrorShown,
@@ -94,6 +95,8 @@ export interface PreflightDependencies {
   searchPath(): string;
   /** The boxes an SSH endpoint's questions open; a query's timer waits while one is open. */
   boxes?: BoxCounter;
+  /** The engine for a program whose questions' outcomes are added to `outcome`, for an operation that shows them. */
+  observedEngineFor?(file: string, outcome: QuestionOutcome): EngineHost;
   /** Where the check runs, when the window's remote name doesn't say it: a held engine's host. */
   checkHost?: CheckHost;
   /**

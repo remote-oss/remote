@@ -376,6 +376,7 @@ export interface HarnessVariables {
   /** The run's own ssh-agent, named for every launch's processes, and its socket for the tests; VSCodium run only. */
   SSH_AUTH_SOCK?: string;
   HARNESS_AGENT_SOCKET?: string;
+  HARNESS_OTHER_AGENT_SOCKET?: string;
   /** The file with the bare passphrase of the run's passphrase key, mode 600; VSCodium run only. */
   HARNESS_PASSPHRASE_FILE?: string;
 }
@@ -1744,6 +1745,10 @@ async function prepare(
       : {
           SSH_AUTH_SOCK: agentSocket,
           HARNESS_AGENT_SOCKET: agentSocket,
+          HARNESS_OTHER_AGENT_SOCKET: path.join(
+            path.dirname(agentSocket),
+            'other.sock',
+          ),
           HARNESS_PASSPHRASE_FILE: keys.passphraseFile,
         }),
   };

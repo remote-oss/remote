@@ -8,7 +8,10 @@ import {runUnderDeadline, type SetTimer} from '../engine/query-deadline.ts';
 import type {FolderHistory} from '../attach/folder-history.ts';
 import type {HeldConnection} from '../connect/connector.ts';
 import {dockerConnectionOf} from './docker-connection.ts';
+import {freshOutcome} from '../engine/asking-engine.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
+import type {QuestionOutcome} from '../engine/ssh-questions.ts';
+import {failureWelcomeOf, type ShownBefore} from './credentials-welcome.ts';
 import {executableOf} from '../engine/executable.ts';
 import {contextKeys, views} from '../identifiers.generated.ts';
 import {
@@ -28,6 +31,7 @@ import {
   type EditorTreeView,
   type TrackedPorts,
   trackedOf,
+  type Trigger,
 } from './tracked-view.ts';
 import {whenRegistered} from './when-registered.ts';
 import {
@@ -120,8 +124,17 @@ export interface TargetsViewPorts extends TrackedPorts {
   folders(): readonly string[];
   /** The folders opened in attached containers, which the profile keeps. */
   folderHistory(): Promise<FolderHistory>;
-  /** The Docker CLI for a program. */
+  /** The Docker CLI for a program, for what the user started: it may open a box with an SSH client's question. */
   engineFor(file: string): EngineHost;
+  /**
+   * The Docker CLI for a program, for a listing started by `trigger`: the user's may open a box, the window's own opens
+   * none. What the questions of its processes come to is added to `outcome`.
+   */
+  engineObservedFor(
+    file: string,
+    trigger: Trigger,
+    outcome: QuestionOutcome,
+  ): EngineHost;
   /** Whether a file exists on this machine. */
   exists(file: string): Promise<boolean>;
   now(): number;
@@ -201,6 +214,14 @@ export function engineOfWindow(
   return executable.kind === 'spawn'
     ? ports.engineFor(executable.file)
     : undefined;
+}
+
+/** What the view shows: its rows, or the welcome of a failed listing. */
+function shownBefore(tree: TargetsTree | undefined): ShownBefore {
+  return tree?.welcome === 'needsDockerStartOrInstall' ||
+    tree?.welcome === 'needsSSHCredentials'
+    ? tree.welcome
+    : 'listing';
 }
 
 /** Shows the view when core registered it; otherwise shows nothing and returns undefined. */
@@ -299,10 +320,20 @@ export async function showTargets(
   }
 
   /** Reads the engine and the window, builds the next tree and swaps it in. */
-  async function build(cancellation: AbortSignal): Promise<TargetsTree> {
+  async function build(
+    cancellation: AbortSignal,
+    trigger: Trigger,
+  ): Promise<TargetsTree> {
     const held = dockerConnectionOf(ports.held());
+    const outcome = freshOutcome();
     const containers = await listedBy(
-      engineOfWindow(ports, held),
+      engineOfWindow(
+        {
+          ...ports,
+          engineFor: file => ports.engineObservedFor(file, trigger, outcome),
+        },
+        held,
+      ),
       cancellation,
     );
     const next = targetsTreeOf({
@@ -326,6 +357,11 @@ export async function showTargets(
       now: ports.now(),
       translate: ports.translate,
       platform: ports.platform,
+      failureWelcome: failureWelcomeOf(
+        trigger === 'user' ? 'view' : 'automatic',
+        outcome,
+        shownBefore(current),
+      ),
     });
     if (cancellation.aborted) {
       return next;
@@ -351,16 +387,16 @@ export async function showTargets(
   const treeView = editor.createTreeView(views.targetsContainers, {
     onDidChangeTreeData: tracked.onDidChangeTreeData,
     getChildren: async node =>
-      childrenOf(current ?? (await tracked.rebuild()), node),
+      childrenOf(current ?? (await tracked.rebuild('user')), node),
     getTreeItem: specOf,
   });
   tracked.follow(treeView);
   return {
     refresh: async () => {
-      await tracked.rebuild();
+      await tracked.rebuild('user');
     },
     changed: async () => {
-      await tracked.changed();
+      await tracked.changed('background');
     },
     dispose: tracked.dispose,
   };

@@ -56,9 +56,13 @@ export async function chosenUntilClosed(
 }
 
 /**
- * Whether the lines of the Dev Containers log say a window began to resolve its remote: a choice of an attach row took
- * effect then, whatever local's picker still lists. The log line is the start of every attach's resolve.
+ * Whether a choice of an attach row took effect: the renderer has a page that was not among `before`, the pages at the
+ * choice. Only a new window adds a page; a window that reloads keeps its own, so another window's reconnect does not
+ * count (#4884: the pick may go on listing the row once the new window has the focus).
  */
-export function resolveBegan(lines: readonly string[]): boolean {
-  return lines.includes('Resolving Remote');
+export function pageOpenedSince(
+  before: readonly string[],
+  now: readonly string[],
+): boolean {
+  return now.some(address => !before.includes(address));
 }

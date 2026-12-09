@@ -72,8 +72,22 @@ import {
 import {standDownHost} from 'lib-standdown';
 import {containersChannelPortFor} from './acceptance-log.ts';
 import {activateContainers} from './activation.ts';
-import {refreshCliBin} from './cli-bin/cli-bin.ts';
+import {
+  cliBinFolderOf,
+  launcherNameOf,
+  refreshCliBin,
+} from './cli-bin/cli-bin.ts';
+import {
+  type InstallDialog,
+  installUserCliCommandOf,
+} from './cli-bin/install-command.ts';
 import {nodeCliBinFs} from './cli-bin/node-cli-bin-fs.ts';
+import {
+  nodeCandidatePorts,
+  nodeLinkPorts,
+  runPathProgram,
+} from './cli-bin/node-install-fs.ts';
+import {userPathOf} from './cli-bin/windows-path.ts';
 import {
   type SerializedUri,
   serializedUriOf,
@@ -136,6 +150,11 @@ import {configFilesOf, configSurfacesOf} from './config/config-ports.ts';
 import type {ConfigFiles} from './config/discovery.ts';
 import {type Candidate, discoverConfigurations} from './config/discovery.ts';
 import {
+  editorListing,
+  type EditorFileSystem,
+} from './config/editor-config-files.ts';
+import {remoteLinesOfGitConfig} from './config/git-config-remotes.ts';
+import {
   type DiagnosticsHost,
   featureDiagnosticsProviderOf,
 } from './config/feature-diagnostics-provider.ts';
@@ -177,7 +196,11 @@ import {
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
 import {wslConnectDependenciesOf} from './connect/wsl-connect.ts';
-import {folderDialogOptions} from './open/folder-dialog.ts';
+import {
+  folderDialogOptions,
+  workspaceDialogOptions,
+} from './open/folder-dialog.ts';
+import {openWorkspaceInContainer} from './open/open-workspace.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
   type EngineSources,
@@ -194,7 +217,11 @@ import type {EngineHost} from './engine/engine-host.ts';
 import {wslEngineHost} from './engine/wsl-engine-host.ts';
 import type {TargetsViewPorts} from './explorer/targets-view.ts';
 import {desktopPortsOf} from './engine/desktop-host.ts';
+import {askingEngine} from './engine/asking-engine.ts';
+import {memoizedEndpoint} from './engine/endpoint-memo.ts';
 import {nodeEngineHost} from './engine/node-engine-host.ts';
+import {boxPointerOf, emptyPromptOf} from './engine/question-texts.ts';
+import {createQuestionRouter} from './engine/ssh-questions.ts';
 import {
   composeCheck,
   containerRequirements,
@@ -206,7 +233,11 @@ import {
   imageMissingReason,
   type PreflightDependencies,
 } from './engine/preflight.ts';
-import {type AskpassRelay, openAskpassRelay} from './volumes/askpass-relay.ts';
+import {
+  type AskpassRelay,
+  type AskpassRelayPorts,
+  openAskpassRelay,
+} from './volumes/askpass-relay.ts';
 import {
   CLONE_TRUST_KEY,
   CLONE_TRUST_PAGE,
@@ -337,7 +368,11 @@ import {wslRootOf} from './attach/payload.ts';
 import type {Translate} from './surfaces/engine-dialogs.ts';
 import {filled} from './surfaces/filled.ts';
 import {composeRouteOf} from './engine/compose-route.ts';
-import {effectiveEngineKey, endpointInEffect} from './engine/engine-key.ts';
+import {
+  effectiveEngineKey,
+  endpointInEffect,
+  endpointKeyOf,
+} from './engine/engine-key.ts';
 import {programSpawns} from './engine/program-spawns.ts';
 import {dashHostOf} from './engine/ssh-endpoint.ts';
 import {engineWatchOf} from './engine/engine-watch.ts';
@@ -700,6 +735,27 @@ async function modalShown(
           ...items,
         );
   return chosen?.title;
+}
+
+/** One dialog of the install command: the primary button first and the one that closes it, Cancel or the only one. */
+async function installDialogShown(
+  dialog: InstallDialog,
+): Promise<string | undefined> {
+  const cancel = translate('Cancel');
+  const closing = dialog.buttons.includes(cancel) ? cancel : dialog.buttons[0];
+  const items = [
+    dialog.primary,
+    ...dialog.buttons.filter(title => title !== dialog.primary),
+  ].map(title => ({title, isCloseAffordance: title === closing}));
+  return (
+    await vscode.window.showInformationMessage(
+      ...modalArguments(
+        dialog.message,
+        dialog.detail === '' ? undefined : dialog.detail,
+      ),
+      ...items,
+    )
+  )?.title;
 }
 
 /** What the editor asks of a tree whose nodes are `Node`. */
@@ -1289,6 +1345,12 @@ export async function activate(
   /** The configurations the remotes of `folder` map to under the roots of the setting; none while it is untrusted. */
   function mirroredFor(
     logger: Logger,
+    remotesOf: (directory: string) => Promise<string | undefined> = directory =>
+      gitRemotesOf(
+        nodeEngineHost('git'),
+        directory,
+        AbortSignal.timeout(GIT_READ_MILLISECONDS),
+      ),
   ): (folder: string) => Promise<Candidate[]> {
     return folder =>
       mirroredCandidatesOf(
@@ -1298,12 +1360,7 @@ export async function activate(
             repositoryRootsOf(
               effectiveSetting(settings.repositoryConfigurationPaths),
             ),
-          remotes: directory =>
-            gitRemotesOf(
-              nodeEngineHost('git'),
-              directory,
-              AbortSignal.timeout(GIT_READ_MILLISECONDS),
-            ),
+          remotes: remotesOf,
           list: target => configFiles.list(target),
           compare: collate,
           home: os.homedir(),
@@ -1525,6 +1582,34 @@ export async function activate(
       translate,
     };
   }
+  /** The editor's file system over the host `authority` names, by the host's path in URI form. */
+  function hostFileSystem(authority: string): EditorFileSystem {
+    return {
+      readDirectory: path =>
+        vscode.workspace.fs.readDirectory(
+          vscode.Uri.from({scheme: 'vscode-remote', authority, path}),
+        ),
+    };
+  }
+  /** The remotes of a Git folder on the host `authority` names, read from its `.git/config` through the editor. */
+  function hostRemotesOf(
+    authority: string,
+  ): (directory: string) => Promise<string | undefined> {
+    return async directory => {
+      try {
+        const bytes = await vscode.workspace.fs.readFile(
+          vscode.Uri.from({
+            scheme: 'vscode-remote',
+            authority,
+            path: `${directory}/.git/config`,
+          }),
+        );
+        return remoteLinesOfGitConfig(new TextDecoder().decode(bytes));
+      } catch {
+        return undefined;
+      }
+    };
+  }
   /** Offers to reopen the window's folder in its container, over what the window holds now. */
   function offerReopenFor(
     logger: Logger,
@@ -1533,7 +1618,7 @@ export async function activate(
     return offerReopen(
       {
         window: {
-          remote: vscode.env.remoteName !== undefined,
+          remoteName: vscode.env.remoteName,
           workspace:
             vscode.workspace.workspaceFile === undefined
               ? 'none'
@@ -1544,7 +1629,11 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        configurationKind: async (folder, external) => {
+        configurationKind: async (root, external) => {
+          // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
+          // external sources are this machine's, whichever root they are asked about.
+          const onHost = root.scheme === 'vscode-remote';
+          const folder = onHost ? root.path : root.fsPath;
           if (
             external &&
             (await slotOf(storedLookup.root, folder, userDataStore)) !==
@@ -1552,11 +1641,26 @@ export async function activate(
           ) {
             return 'external';
           }
-          if (external && (await mirroredFor(logger)(folder)).length > 0) {
+          if (
+            external &&
+            (
+              await mirroredFor(
+                logger,
+                onHost ? hostRemotesOf(root.authority) : undefined,
+              )(folder)
+            ).length > 0
+          ) {
             return 'external';
           }
-          return (await discoverConfigurations(folder, configFiles, collate))
-            .length > 0
+          return (
+            await discoverConfigurations(
+              folder,
+              onHost
+                ? editorListing(hostFileSystem(root.authority))
+                : configFiles,
+              collate,
+            )
+          ).length > 0
             ? 'folder'
             : 'none';
         },
@@ -1577,6 +1681,51 @@ export async function activate(
     platform: process.platform,
     environment: process.env,
   });
+  /** The window's one router of the questions an SSH Docker endpoint asks, whose memory and boxes every operation shares. */
+  const questionRouter = createQuestionRouter({
+    openBox: (prompt, masked) =>
+      Promise.resolve(
+        vscode.window.showInputBox({
+          prompt,
+          password: masked,
+          ignoreFocusOut: false,
+        }),
+      ),
+    windowFocused: () => vscode.window.state.focused,
+    pointAtBox: closed => {
+      void vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: boxPointerOf(translate),
+        },
+        () => closed,
+      );
+    },
+    emptyPrompt: emptyPromptOf(translate),
+  });
+  /** An askpass relay of `kind` in this user's runtime folder, whose questions go to `askUser`. */
+  function openRelayFor(
+    kind: string,
+    askUser: AskpassRelayPorts['askUser'],
+    logLine: (line: string) => void,
+  ): Promise<AskpassRelay> {
+    const folder = runtimeFolder(process.platform, process.env, os.tmpdir());
+    const nonce = randomBytes(16).toString('hex');
+    return openAskpassRelay({
+      port: nodeEndpointPort(process.platform),
+      files: nodeLauncherFiles,
+      scheduler: {setTimer: nodeTimer},
+      places: {
+        endpoint: askpassEndpointPath(process.platform, folder, kind, nonce),
+        runtimeFolder: folder,
+        runtime: process.execPath,
+        program: path.join(context.extensionPath, 'dist', 'askpass.js'),
+      },
+      newNonce: () => nonce,
+      askUser,
+      logLine,
+    });
+  }
   const {openInformationAboutMountPerformance, ...activationCommands} =
     commands;
   const result = await activateContainers({
@@ -1621,7 +1770,7 @@ export async function activate(
         dataFolderName: () => Promise.resolve(profile.dataFolderName),
         logFailure,
       }),
-    preflight: logger => {
+    preflight: (logger, mode) => {
       const dependencies: PreflightDependencies = {
         platform: process.platform,
         engineFor: file =>
@@ -1683,7 +1832,7 @@ export async function activate(
         },
       };
       const desktop = desktopPortsOf(process.platform);
-      return {
+      const plain: PreflightDependencies = {
         ...dependencies,
         endpoint: (base, cancellation, started) =>
           endpointInEffect(
@@ -1694,6 +1843,50 @@ export async function activate(
             started,
           ),
         ...(desktop === undefined ? {} : {desktop}),
+      };
+      const endpointNow = memoizedEndpoint({
+        read: cancellation =>
+          endpointInEffect(
+            engineSources(),
+            dependencies,
+            engineBaseOf({
+              folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+              trusted: vscode.workspace.isTrusted,
+            }),
+            cancellation,
+          ),
+        key: cancellation =>
+          endpointKeyOf(
+            engineSources(),
+            dependencies,
+            engineBaseOf({
+              folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+              trusted: vscode.workspace.isTrusted,
+            }),
+            cancellation,
+          ),
+        clock: Date.now,
+      });
+      const asking = {
+        router: questionRouter,
+        endpoint: endpointNow,
+        openRelay: (
+          answering: (question: string) => Promise<string | undefined>,
+        ) =>
+          openRelayFor(
+            'ssh',
+            question => answering(question.text),
+            line => {
+              logger.info(line);
+            },
+          ),
+      };
+      return {
+        ...plain,
+        boxes: questionRouter,
+        engineFor: file => askingEngine(plain.engineFor(file), asking, mode),
+        observedEngineFor: (file, outcome) =>
+          askingEngine(plain.engineFor(file), asking, mode, outcome),
       };
     },
     handlers: served => {
@@ -1712,6 +1905,23 @@ export async function activate(
           `the devcontainer launchers could not be written: ${caught instanceof Error ? caught.message : String(caught)}`,
         );
       });
+      const cliBinFolder = cliBinFolderOf(context.globalStorageUri.fsPath);
+      const installUserCli = installUserCliCommandOf({
+        platform: process.platform,
+        home: os.homedir(),
+        pathText: process.env.PATH,
+        delimiter: path.delimiter,
+        cliBinFolder,
+        launcher: path.join(cliBinFolder, launcherNameOf(profile.quality)),
+        candidates: nodeCandidatePorts,
+        ...nodeLinkPorts,
+        userPath: userPathOf(runPathProgram),
+        writeClipboard: text =>
+          Promise.resolve(vscode.env.clipboard.writeText(text)),
+        show: dialog => installDialogShown(dialog),
+        translate,
+        logger: served.logger,
+      });
       // The two edit-session commands are registered and hidden; no proposal is requested, so the editor never offers them.
       const dormantCommand = {execute: () => Promise.resolve()};
       function firstFolder(): string | undefined {
@@ -1723,7 +1933,8 @@ export async function activate(
           withAmbientContext(
             engineEnvironment(engineSources()),
             await currentContext(
-              served.preflight,
+              // The context's name and endpoint are read from the local store: no endpoint is reached.
+              served.preflightIn('automatic'),
               engineBaseOf({
                 folder: firstFolder(),
                 trusted: vscode.workspace.isTrusted,
@@ -1743,7 +1954,7 @@ export async function activate(
           engineReady: async () =>
             route === undefined
               ? (await firstCheck(
-                  served.preflight,
+                  served.preflightIn('command'),
                   engineBaseOf({
                     folder: firstFolder(),
                     trusted: vscode.workspace.isTrusted,
@@ -1865,7 +2076,11 @@ export async function activate(
           architecture: process.arch,
           storageFolder: context.globalStorageUri.fsPath,
           dockerResolves: () =>
-            dockerResolves(served.preflight, new AbortController().signal),
+            // Only whether `docker` starts: no endpoint is reached.
+            dockerResolves(
+              served.preflightIn('automatic'),
+              new AbortController().signal,
+            ),
           openExternal: address =>
             Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
           withProgress: (title, work) =>
@@ -2071,9 +2286,9 @@ export async function activate(
         const engine = routed === undefined ? await windowPinnedEngine() : {};
         const preflight =
           routed === undefined
-            ? served.preflight
+            ? served.preflightIn('command')
             : {
-                ...served.preflight,
+                ...served.preflightIn('command'),
                 engineFor: (file: string) =>
                   withEnvironment(
                     routed.host.engineFor(file),
@@ -2285,33 +2500,13 @@ export async function activate(
       }
       /** The askpass relay of a clone's check, its endpoint in this user's runtime folder. */
       function openCloneRelay(): Promise<AskpassRelay> {
-        const folder = runtimeFolder(
-          process.platform,
-          process.env,
-          os.tmpdir(),
-        );
-        const nonce = randomBytes(16).toString('hex');
-        return openAskpassRelay({
-          port: nodeEndpointPort(process.platform),
-          files: nodeLauncherFiles,
-          scheduler: {setTimer: nodeTimer},
-          places: {
-            endpoint: askpassEndpointPath(
-              process.platform,
-              folder,
-              'clone',
-              nonce,
-            ),
-            runtimeFolder: folder,
-            runtime: process.execPath,
-            program: path.join(context.extensionPath, 'dist', 'askpass.js'),
-          },
-          newNonce: () => nonce,
-          askUser: question => askCloneQuestion(question),
-          logLine: line => {
+        return openRelayFor(
+          'clone',
+          question => askCloneQuestion(question),
+          line => {
             served.logger.info(line);
           },
-        });
+        );
       }
       /** One question of a clone's check, shown as its kind says; the answer, or nothing when dismissed. */
       async function askCloneQuestion(question: {
@@ -2414,7 +2609,7 @@ export async function activate(
       );
       /** What the Reopen command reads of the machine its folder is on: this one, or the host of an SSH window. */
       interface ReopenOver {
-        preflight: typeof served.preflight;
+        preflight: ReturnType<typeof served.preflightIn>;
         bridge: CliBridge;
         files: ConfigFiles;
         readText: (file: string) => Promise<string | undefined>;
@@ -2645,7 +2840,7 @@ export async function activate(
         readFile: (file: string) => readFile(file),
       };
       const localReopen = reopenPortsOver({
-        preflight: served.preflight,
+        preflight: served.preflightIn('command'),
         bridge,
         files: configFiles,
         readText: textReader(localFileSystem.readFile),
@@ -2764,7 +2959,7 @@ export async function activate(
         } as const;
         return {
           ...reopenPortsOver({
-            preflight: {...served.preflight, engineFor},
+            preflight: {...served.preflightIn('command'), engineFor},
             bridge: hostBridge,
             files: configFilesOf(
               {
@@ -2794,7 +2989,7 @@ export async function activate(
         window: {
           serializedFile: file => reopenPorts.window.serializedFile(file),
         },
-        engineFor: file => served.preflight.engineFor(file),
+        engineFor: file => served.preflightIn('command').engineFor(file),
         exists: file =>
           Promise.resolve(vscode.workspace.fs.stat(vscode.Uri.file(file))).then(
             () => true,
@@ -2814,6 +3009,24 @@ export async function activate(
           const [picked] =
             (await vscode.window.showOpenDialog({
               ...folderDialogOptions(translate),
+              defaultUri: vscode.Uri.file(start),
+            })) ?? [];
+          return picked === undefined
+            ? undefined
+            : {scheme: picked.scheme, fsPath: picked.fsPath};
+        },
+      });
+      const openWorkspace = openWorkspaceInContainer({
+        ...reopenPorts,
+        window: {
+          ...reopenPorts.window,
+          remoteAuthority: () => vscode.env.remoteAuthority,
+          homeFolder: () => os.homedir(),
+        },
+        pickWorkspaceFile: async start => {
+          const [picked] =
+            (await vscode.window.showOpenDialog({
+              ...workspaceDialogOptions(translate),
               defaultUri: vscode.Uri.file(start),
             })) ?? [];
           return picked === undefined
@@ -3388,10 +3601,13 @@ export async function activate(
                 : 'stopped',
           }),
           engine: () =>
-            engineOfWindow(windowEnginePortsOf(served.preflight), undefined),
+            engineOfWindow(
+              windowEnginePortsOf(served.preflightIn('command')),
+              undefined,
+            ),
           checks: (cancellation, started) =>
             firstCheckEnd(
-              served.preflight,
+              served.preflightIn('command'),
               engineBaseOf({
                 folder: firstFolder(),
                 trusted: vscode.workspace.isTrusted,
@@ -3456,6 +3672,7 @@ export async function activate(
         reopenInWSL: {execute: reopenOrigin.reopenInWSL},
         reopenInTunnel: {execute: reopenOrigin.reopenInTunnel},
         openFolder: {execute: openFolder},
+        openWorkspace: {execute: openWorkspace},
         switchContainer: {execute: switchContainerHandler},
         addExtensionToConfig: {
           execute: async (extension?: unknown) => {
@@ -3539,6 +3756,7 @@ export async function activate(
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
         attachToAppleContainer: {execute: () => appleAttach()},
+        installUserCLI: {execute: () => installUserCli()},
         attachToK8sContainerFromViewlet: {
           execute: (argument?: unknown) => kubernetes.fromViewlet(argument),
         },
@@ -4168,7 +4386,7 @@ export async function activate(
           return false;
         }
       },
-      preflight: served.preflight,
+      preflight: served.preflightIn('command'),
       agentRelay: () => ({
         kind: agentRelayKind({
           logger: served.logger,
@@ -4263,7 +4481,7 @@ export async function activate(
           {
             logger: served.logger,
             setTimer: (milliseconds, callback) =>
-              served.preflight.setTimer(milliseconds, callback),
+              served.setTimer(milliseconds, callback),
           },
           request,
         ),
@@ -4720,11 +4938,14 @@ export async function activate(
       createTreeView: <Node>(viewId: string, provider: TreeProvider<Node>) =>
         treeViewOf(viewId, provider, context.extensionUri),
     };
-    const windowEngine = windowEnginePortsOf(served.preflight);
+    const viewEngine = windowEnginePortsOf(served.preflightIn('view'));
+    const commandEngine = windowEnginePortsOf(served.preflightIn('command'));
+    // The stream of container events is background work that no user action started.
+    const eventsEngine = windowEnginePortsOf(served.preflightIn('automatic'));
     const containerEvents = sharedContainerEvents({
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(eventsEngine, connector.heldConnection()),
       setTimer: (milliseconds, callback) =>
-        served.preflight.setTimer(milliseconds, callback),
+        served.setTimer(milliseconds, callback),
       logger,
     });
     const engineWatch = engineWatchOf({
@@ -4755,7 +4976,8 @@ export async function activate(
       engineKey: () =>
         effectiveEngineKey(
           engineSources(),
-          served.preflight,
+          // The engine watch reads the key through the CLI's context commands: no endpoint is reached.
+          served.preflightIn('automatic'),
           {
             folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
             trusted: vscode.workspace.isTrusted,
@@ -4763,7 +4985,7 @@ export async function activate(
           new AbortController().signal,
         ),
       setTimer: (milliseconds, callback) =>
-        served.preflight.setTimer(milliseconds, callback),
+        served.setTimer(milliseconds, callback),
       logger,
     });
     /** What changes the engine a view lists: the Docker context, the Docker program and the workspace's trust. */
@@ -4788,7 +5010,7 @@ export async function activate(
       editor: explorerEditor,
       dashHost: async () =>
         dashHostOf(
-          await served.preflight.endpoint?.(
+          await served.preflightIn('automatic').endpoint?.(
             engineBaseOf({
               folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
               trusted: vscode.workspace.isTrusted,
@@ -4802,7 +5024,12 @@ export async function activate(
       held: () => connector.heldConnection(),
       folderHistory: () =>
         Promise.resolve(storedHistoryOf(context.globalState)),
-      ...windowEngine,
+      ...viewEngine,
+      engineObservedFor: (file, trigger, outcome) =>
+        served
+          .preflightIn(trigger === 'user' ? 'view' : 'automatic')
+          .observedEngineFor?.(file, outcome) ??
+        (trigger === 'user' ? viewEngine : eventsEngine).engineFor(file),
       events: containerEvents,
       exists: file =>
         Promise.resolve(vscode.workspace.fs.stat(vscode.Uri.file(file))).then(
@@ -4811,27 +5038,35 @@ export async function activate(
         ),
       now: Date.now,
       setTimer: (milliseconds, callback) =>
-        served.preflight.setTimer(milliseconds, callback),
+        served.setTimer(milliseconds, callback),
       ...windowChanges,
       translate,
       logger,
     });
     const rowActionsStop = new AbortController();
     const listing = engineListingOf({
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(viewEngine, connector.heldConnection()),
       program: () =>
-        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+        executableOf(viewEngine.dockerPath(), undefined, process.platform)
+          .written,
+      cancellation: rowActionsStop.signal,
+      setTimer: nodeTimer,
+    });
+    const backgroundListing = engineListingOf({
+      engine: () => engineOfWindow(eventsEngine, connector.heldConnection()),
+      program: () =>
+        executableOf(eventsEngine.dockerPath(), undefined, process.platform)
           .written,
       cancellation: rowActionsStop.signal,
       setTimer: nodeTimer,
     });
     volumeListing = listing;
     volumeEngine = () =>
-      engineOfWindow(windowEngine, connector.heldConnection());
+      engineOfWindow(commandEngine, connector.heldConnection());
     rowActions = rowActionsOf({
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(commandEngine, connector.heldConnection()),
       program: () =>
-        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+        executableOf(commandEngine.dockerPath(), undefined, process.platform)
           .written,
       confirm: confirmation => confirmedIn(vscode.window, confirmation),
       setTimer: nodeTimer,
@@ -4846,9 +5081,9 @@ export async function activate(
       cancellation: rowActionsStop.signal,
     });
     removeVolume = removeVolumeOf({
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(commandEngine, connector.heldConnection()),
       program: () =>
-        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+        executableOf(commandEngine.dockerPath(), undefined, process.platform)
           .written,
       containers: () => listing.containers(),
       confirm: confirmation => confirmedIn(vscode.window, confirmation),
@@ -4868,12 +5103,12 @@ export async function activate(
     });
     volumesView = showVolumesWhenRegistered({
       editor: explorerEditor,
-      listing: () => listing,
+      listing: trigger => (trigger === 'user' ? listing : backgroundListing),
       events: containerEvents,
       held: () => connector.heldConnection(),
       now: Date.now,
       setTimer: (milliseconds, callback) =>
-        served.preflight.setTimer(milliseconds, callback),
+        served.setTimer(milliseconds, callback),
       ...windowChanges,
       translate,
       logger,
@@ -4882,24 +5117,30 @@ export async function activate(
       engineListingOf({
         engine: () =>
           engineFor(
-            executableOf(windowEngine.dockerPath(), undefined, process.platform)
-              .written,
+            executableOf(
+              commandEngine.dockerPath(),
+              undefined,
+              process.platform,
+            ).written,
           ),
         program: () =>
-          executableOf(windowEngine.dockerPath(), undefined, process.platform)
+          executableOf(commandEngine.dockerPath(), undefined, process.platform)
             .written,
         cancellation: rowActionsStop.signal,
         setTimer: nodeTimer,
       });
     cleanUp = cleanUpCommandsOf({
       setTimer: nodeTimer,
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(commandEngine, connector.heldConnection()),
       program: () =>
-        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+        executableOf(commandEngine.dockerPath(), undefined, process.platform)
           .written,
       check: cancellation =>
         firstCheck(
-          heldCheckDependencies(served.preflight, connector.heldConnection()),
+          heldCheckDependencies(
+            served.preflightIn('command'),
+            connector.heldConnection(),
+          ),
           engineBaseOf({
             folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
             trusted: vscode.workspace.isTrusted,
@@ -4928,9 +5169,9 @@ export async function activate(
       cancellation: rowActionsStop.signal,
     });
     inspectRow = inspectOf({
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(commandEngine, connector.heldConnection()),
       program: () =>
-        executableOf(windowEngine.dockerPath(), undefined, process.platform)
+        executableOf(commandEngine.dockerPath(), undefined, process.platform)
           .written,
       open: async content => {
         const document = await vscode.workspace.openTextDocument({
@@ -4963,10 +5204,10 @@ export async function activate(
       now: Date.now,
     });
     showContainerLog = containerLogOf({
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(commandEngine, connector.heldConnection()),
       engineFile: () => {
         const executable = executableOf(
-          windowEngine.dockerPath(),
+          commandEngine.dockerPath(),
           undefined,
           process.platform,
         );
@@ -4991,11 +5232,11 @@ export async function activate(
           vscode.commands.executeCommand(`${views.detailsContainers}.focus`),
       },
       held: () => connector.heldConnection(),
-      engine: () => engineOfWindow(windowEngine, connector.heldConnection()),
+      engine: () => engineOfWindow(viewEngine, connector.heldConnection()),
       onHeldChanged: listener => connector.onHeldChanged(listener),
       events: containerEvents,
       setTimer: (milliseconds, callback) =>
-        served.preflight.setTimer(milliseconds, callback),
+        served.setTimer(milliseconds, callback),
       translate,
       logger,
     });

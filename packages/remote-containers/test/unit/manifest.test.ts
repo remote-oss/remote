@@ -54,6 +54,16 @@ const REBUILD_COMMANDS = [
   },
 ];
 
+/** The names of the menus that hold an entry for `command`. */
+function menusOf(
+  menus: Record<string, Array<Record<string, unknown>>>,
+  command: string,
+): string[] {
+  return Object.entries(menus)
+    .filter(([, entries]) => entries.some(entry => entry.command === command))
+    .map(([menu]) => menu);
+}
+
 /** Orders menu entries by the number after the `@` of their group. */
 function byGroupOrder(
   first: {group?: string},
@@ -190,11 +200,11 @@ const REOPEN_ROW_ENTRIES = [
   },
 ];
 
-/** The Inspect entry of the Details view's Image row. */
+/** The Inspect entry of the Details view's Image row and of each of its Volume rows. */
 const DETAILS_IMAGE_INSPECT = {
   command: 'remote-containers.inspectDockerResource',
   group: '1_container@5',
-  when: 'view == detailsContainers && viewItem == image && !remote-containers:standingDown',
+  when: 'view == detailsContainers && viewItem =~ /^(image|volume)$/ && !remote-containers:standingDown',
 };
 
 /** The inline information action of the hint row under a bind mount in the Details view. */
@@ -231,6 +241,7 @@ const ENGLISH = {
   'commands.Reopeninssh.title': 'Reopen Folder in SSH',
   'commands.Reopenintunnel.title': 'Reopen Folder in Tunnel',
   'commands.Openfolder.title': 'Open Folder in Container...',
+  'commands.openWorkspace.title': 'Open Workspace in Container...',
   'commands.Createdevcontainerfile.title':
     'Add Dev Container Configuration Files...',
   'commands.Rebuildcontainer.title': 'Rebuild Container',
@@ -435,6 +446,11 @@ describe('the manifest', () => {
             category: 'Dev Containers',
           },
           {
+            command: 'remote-containers.openWorkspace',
+            title: '%commands.openWorkspace.title%',
+            category: 'Dev Containers',
+          },
+          {
             command: 'remote-containers.createDevContainerFile',
             title: '%commands.Createdevcontainerfile.title%',
             category: 'Dev Containers',
@@ -552,6 +568,10 @@ describe('the manifest', () => {
             },
             {
               command: 'remote-containers.openFolder',
+              when: OPEN_FOLDER_WHEN,
+            },
+            {
+              command: 'remote-containers.openWorkspace',
               when: OPEN_FOLDER_WHEN,
             },
             {
@@ -2679,7 +2699,11 @@ describe('where Try a Dev Container Sample is offered (card containers-158)', ()
   });
 });
 
-describe('where Switch Container is offered (F-0407 AC-1)', () => {
+/**
+ * Where the manifest offers `command`: the remote names among a local, dev container, WSL, SSH, tunnel and attached
+ * container window whose palette entry holds, the command's declaration, and whether the remote indicator lists it.
+ */
+function offeredIn(command: string): [string[], unknown, boolean] {
   const contributes = MANIFEST.contributes as {
     commands: Array<{command: string; title: string; category: string}>;
     menus: {
@@ -2687,39 +2711,37 @@ describe('where Switch Container is offered (F-0407 AC-1)', () => {
       'statusBar/remoteIndicator': Array<{command: string}>;
     };
   };
-  const COMMAND = 'remote-containers.switchContainer';
+  const entry = contributes.menus.commandPalette.find(
+    each => each.command === command,
+  );
+  const pattern = /remoteName =~ \/(.*?)\//.exec(entry?.when ?? '')?.[1] ?? '';
+  return [
+    [
+      '',
+      'dev-container',
+      'wsl',
+      'ssh-remote',
+      'tunnel',
+      'attached-container',
+    ].filter(name => new RegExp(pattern).test(name)),
+    contributes.commands.find(each => each.command === command),
+    contributes.menus['statusBar/remoteIndicator'].some(
+      each => each.command === command,
+    ),
+  ];
+}
 
+describe('where Switch Container is offered (F-0407 AC-1)', () => {
   it('F-0407 AC-1: the palette offers it in a dev container window only, with the title and category of the command, and the remote indicator does not', () => {
-    const entry = contributes.menus.commandPalette.find(
-      each => each.command === COMMAND,
-    );
-    const pattern =
-      /remoteName =~ \/(.*?)\//.exec(entry?.when ?? '')?.[1] ?? '';
-    deepStrictEqual(
-      [
-        [
-          '',
-          'dev-container',
-          'wsl',
-          'ssh-remote',
-          'tunnel',
-          'attached-container',
-        ].filter(name => new RegExp(pattern).test(name)),
-        contributes.commands.find(each => each.command === COMMAND),
-        contributes.menus['statusBar/remoteIndicator'].some(
-          each => each.command === COMMAND,
-        ),
-      ],
-      [
-        ['dev-container'],
-        {
-          command: COMMAND,
-          title: '%commands.switchContainer.title%',
-          category: 'Dev Containers',
-        },
-        false,
-      ],
-    );
+    deepStrictEqual(offeredIn('remote-containers.switchContainer'), [
+      ['dev-container'],
+      {
+        command: 'remote-containers.switchContainer',
+        title: '%commands.switchContainer.title%',
+        category: 'Dev Containers',
+      },
+      false,
+    ]);
   });
 });
 
@@ -2758,9 +2780,7 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
       configuration: {properties: Record<string, unknown>};
     };
     const command = 'remote-containers.attachToAppleContainer';
-    const inMenus = Object.entries(contributes.menus)
-      .filter(([, entries]) => entries.some(entry => entry.command === command))
-      .map(([menu]) => menu);
+    const inMenus = menusOf(contributes.menus, command);
     deepStrictEqual(
       [
         contributes.commands.find(entry => entry.command === command),
@@ -2799,5 +2819,48 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
         '**Experimental:** Enable support for attaching to Apple Containerization containers. Requires the `container` command to be available on macOS.',
       ],
     );
+  });
+
+  it('F-1201 AC-1: the install command is in the Command Palette alone, with no condition but the other extension standing in', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+    };
+    const command = 'remote-containers.installUserCLI';
+    const inMenus = menusOf(contributes.menus, command);
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')['commands.installUserCLI.title'],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        inMenus,
+      ],
+      [
+        {
+          command,
+          title: '%commands.installUserCLI.title%',
+          category: 'Dev Containers',
+        },
+        'Install devcontainer CLI',
+        {command, when: '!remote-containers:standingDown'},
+        ['commandPalette'],
+      ],
+    );
+  });
+});
+
+describe('where Open Workspace in Container is offered (card #3256, F-0404 3.1)', () => {
+  it('F-0404 3.1 (c3256-palette): the palette offers it in a local window and a dev container window, as Open Folder in Container does, with the title and category of the command and no remote indicator entry of its own', () => {
+    deepStrictEqual(offeredIn('remote-containers.openWorkspace'), [
+      ['', 'dev-container'],
+      {
+        command: 'remote-containers.openWorkspace',
+        title: '%commands.openWorkspace.title%',
+        category: 'Dev Containers',
+      },
+      false,
+    ]);
   });
 });

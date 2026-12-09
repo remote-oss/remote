@@ -116,6 +116,8 @@ export interface BooleanScreen {
   keepOpen?: true;
   /** True for a screen that starts with no row focused. */
   unfocused?: true;
+  /** True on Select Features: the filter also matches the second line of a row, never its description. */
+  matchOnDetail?: true;
 }
 
 /** What a boolean screen ends with. */
@@ -313,6 +315,7 @@ export function pickBooleans(
       }));
       picker.title = screen.title;
       picker.placeholder = screen.placeholder;
+      picker.matchOnDetail = screen.matchOnDetail === true;
       picker.canSelectMany = true;
       if (screen.keepOpen === true) {
         picker.ignoreFocusOut = true;
