@@ -3175,7 +3175,7 @@ describe('the platform cases (card coverage-12)', () => {
     );
   });
 
-  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also the run’s PATH with no docker (and the docker folder named for the rows) and the editor told it was started from a command line, so that it keeps that PATH, containers-volume the download host’s stand-in for GitHub’s API (#1975), containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, containers-ssh-noclient a PATH of docker alone, and containers-k8s (#3773) its cluster’s KUBECONFIG and the pinned kubectl first on its PATH, and no other containers launch sets an environment', () => {
+  it('containers-72, containers-70, containers-80, tooling-92, #3172: containers-desktop puts Docker Desktop’s client directory first on the editor’s PATH, containers and containers-features put a recording xdg-open of the run’s folder first on the editor’s PATH, containers-features also trusts the run’s download host certificate, the two index launches name the catalogue address they fail on, the three killed launches name their cases, containers-context and containers-trust give the Docker configuration of their own, containers-context also the variable R that the ${localEnv:R} of F-0602 AC-42 reads, containers-config sets a host variable and an empty one for the references of coverage-112 and turns the harness’s echo relay on, containers-nodocker also the run’s PATH with no docker (and the docker folder named for the rows) and the editor told it was started from a command line, so that it keeps that PATH, containers-volume the download host’s stand-in for GitHub’s API (#1975), containers-ssh-engine also the run’s ssh first on its PATH, containers-ssh-env-host that and the SSH host’s address as DOCKER_HOST, containers-ssh-noclient a PATH of docker alone, and containers-k8s (#3773) its cluster’s KUBECONFIG and the pinned kubectl first on its PATH, and no other containers launch sets an environment', () => {
     deepStrictEqual(
       launches
         .filter(launch => launch.label.startsWith('containers'))
@@ -3251,7 +3251,10 @@ describe('the platform cases (card coverage-12)', () => {
         ['containers-killed-23', {HARNESS_KILLED_CASE: '23'}],
         ['containers-killed-35', {HARNESS_KILLED_CASE: '35'}],
         ['containers-killed-43', {HARNESS_KILLED_CASE: '43'}],
-        ['containers-context', {DOCKER_CONFIG: '<run>/docker-config'}],
+        [
+          'containers-context',
+          {DOCKER_CONFIG: '<run>/docker-config', ['R']: 'hostval'},
+        ],
         [
           'containers-env-host',
           {

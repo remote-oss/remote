@@ -157,10 +157,10 @@
     "containers-context": {
       "attach-apply.test.ts": 16,
       "attach-connect.test.ts": 0.9,
-      "attach-views.test.ts": 19.4,
       "attach-files.test.ts": 5.4,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
+      "attach-variables.test.ts": 12.4,
       "attach-views.test.ts": 19.4,
       "attach-window.test.ts": 20.3,
       "config-watch-reuse.test.ts": 1.3,
