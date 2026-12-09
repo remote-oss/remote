@@ -29,6 +29,10 @@ import {
 } from '../windows/display.ts';
 import {paletteItems, runFromPalette} from '../windows/palette.ts';
 import {
+  resetTrustedDomains,
+  trustedThrough,
+} from '../windows/trusted-domains.ts';
+import {
   dialogOf,
   focusWindow,
   harnessFocusReads,
@@ -46,6 +50,9 @@ const HELP_COMMANDS = {
   settings: 'opensshremotes.settings',
   feedback: 'opensshremotes.provideFeedback',
 } as const;
+
+/** The site every help link of the extension is on. */
+const HELP_LINKS = 'https://github.com';
 
 /** The `@ext:` filter of "Remote-SSH: Settings": the extension and its two pack companions, in pack order. */
 const SETTINGS_FILTER =
@@ -99,6 +106,12 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
   before(async () => {
     // One renderer call to the run's `local` window, so that an empty window opened later is not ambiguous with it.
     await statusBarText('local', 'status.host').catch(() => '');
+    // The help links' domain is trusted, so core's link prompt (Editor limitation #5073) does not stand in the rows' way.
+    await trustedThrough('local', 'Remote-SSH: Help', HELP_LINKS);
+  });
+
+  after(async () => {
+    await resetTrustedDomains('local');
   });
 
   it('F-2004 AC-1 (c2486-listed-part): in an empty and a local folder window, the palette lists Help and Settings', async () => {
