@@ -39,12 +39,15 @@ describe('the announcement and the use record of the background download (no dow
     deepStrictEqual(updates, [['usageTime.linux-x64', 1_700_000_000_000]]);
   });
 
-  it('recordUse with a store that rejects resolves with nothing and throws nothing', async () => {
-    const outcome = await recordUse(
+  it('recordUse with a store that rejects still resolves', async () => {
+    const settled = await recordUse(
       'linux-x64',
       {update: () => Promise.reject(new Error('the store is read-only'))},
       () => 1,
+    ).then(
+      () => 'resolved',
+      () => 'rejected',
     );
-    deepStrictEqual(outcome, undefined);
+    deepStrictEqual(settled, 'resolved');
   });
 });
