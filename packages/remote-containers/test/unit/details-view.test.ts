@@ -500,6 +500,54 @@ describe('the Details view (card containers-33)', () => {
     deepStrictEqual(view.shownContainerId(), scene.held.containerId);
   });
 
+  /** The rows of the sections of `provider`, each with its description and its depth, and the title the section was given. */
+  async function treeOf(
+    scene: Scene,
+    provider: DetailsProvider,
+  ): Promise<{title: string | undefined; rows: string[]}> {
+    async function below(
+      parents: readonly DetailsRow[],
+      depth: number,
+    ): Promise<string[]> {
+      const lines: string[] = [];
+      for (const parent of parents) {
+        lines.push(`${String(depth)} ${parent.label}: ${parent.description}`);
+        lines.push(
+          ...(await below(await provider.getChildren(parent), depth + 1)),
+        );
+      }
+      return lines;
+    }
+    return {
+      title: scene.titles.at(-1),
+      rows: await below(await provider.getChildren(undefined), 1),
+    };
+  }
+
+  it('F-0903 AC-19 (c165-shown-held-attached): a window attached to the container, which has no folder of its own, shows the title, Attributes and Mounts that the window of its dev container shows, read from the container by its id', async () => {
+    const own = sceneOf();
+    own.held = connectionOf(own);
+    const attached = sceneOf();
+    attached.held = {
+      ...connectionOf(attached),
+      hostPath: '',
+      remoteWorkspaceFolder: '',
+      configFile: '',
+    };
+    const {provider: ownProvider} = await shown(own);
+    const {provider: attachedProvider} = await shown(attached);
+    const ownTree = await treeOf(own, ownProvider);
+    const attachedTree = await treeOf(attached, attachedProvider);
+    deepStrictEqual(
+      [
+        attachedTree,
+        attached.runs.filter(run => run.includes('inspect')),
+        ownTree.rows.some(line => line.startsWith('1 Mounts')),
+      ],
+      [ownTree, [['inspect', '--type', 'container', CONTAINER]], true],
+    );
+  });
+
   it('F-0902 AC-28: Show Details again on the same row leaves the one tree, reads it again and focuses again', async () => {
     const scene = sceneOf();
     const {view, provider} = await shown(scene);
