@@ -31,6 +31,7 @@ import {hintRecords, type HintRecords} from '../windows/hint-store.ts';
 import {tableShown} from '../windows/troubleshooting-support.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {changedKeyHostsFile} from '../../../tools/acceptance-keys.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The text of the log line that names the forwarding setting. */
 const SETTING_LINE = 'TCP port forwarding appears to be disabled';
@@ -525,7 +526,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       [
         [
           'Could not establish connection to "changedkey": Port forwarding is disabled.',
-          ['Close Remote', 'Retry', 'More Actions...'],
+          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         ],
         true,
         [['MitmPortForwardingDisabled', 'Port forwarding is disabled']],
@@ -543,7 +544,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       [
         [
           'Could not establish connection to "changedkey": Port forwarding is disabled.',
-          ['Close Remote', 'Retry', 'More Actions...'],
+          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         ],
         [['MitmPortForwardingDisabled', 'Port forwarding is disabled']],
       ],

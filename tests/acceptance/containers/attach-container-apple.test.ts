@@ -91,6 +91,7 @@ describe('Attach to Running Apple Container on a client that is not macOS, after
     rmSync(path.join(folder, 'calls'), {force: true});
     if (windows) {
       const handedOn = path.join(
+        // windows-form: the Windows image's system folder when WINDIR is unset: the row finds Windows tools there
         process.env.WINDIR ?? 'C:\\Windows',
         'System32',
         'whoami.exe',

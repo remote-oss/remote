@@ -40,6 +40,7 @@ export function compiledCsharp(
   const output = path.join(folder, program);
   writeFileSync(source, text);
   const compiler = path.join(
+    // windows-form: the Windows image's system folder when WINDIR is unset: the stand-in finds Windows tools there
     process.env.WINDIR ?? 'C:\\Windows',
     'Microsoft.NET',
     'Framework64',

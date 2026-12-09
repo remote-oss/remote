@@ -680,7 +680,7 @@ describe('Explore a Volume in a Dev Container (card containers-155)', function (
       {
         facts: {
           details: 'Cannot reconnect. Please reload the window.',
-          buttons: ['Cancel', 'Reload Window'],
+          buttons: ['Cancel', 'Reload Window'].toSorted(),
           indicator: 'Disconnected from Inspect Volume',
         },
         afterCancel: {title, state: 'exited', containers: [container]},

@@ -25,34 +25,51 @@ const FORMS_HOST = 'c2241-forms-host';
 const SEEDED: ReadonlyArray<
   readonly [path: string, kind: 'folder' | 'workspace']
 > = [
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:\\Users\\u\\proj', 'folder'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['c:\\Users\\u\\lower', 'folder'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:/Users/u/fwd', 'folder'],
   ['/C:/Users/u/uri-upper', 'folder'],
   ['/c:/Users/u/uri-lower', 'folder'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['D:\\Data\\Beta', 'folder'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:\\Users\\u\\ws.code-workspace', 'workspace'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:\\', 'folder'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:\\Users\\u\\trail\\', 'folder'],
   ['\\\\srv\\share\\unc', 'folder'],
 ];
 
 /** The rows the view draws under the host on a [linux-arm64] client, in order: each the label and the description. */
 const FORMS: ReadonlyArray<readonly [label: string, description: string]> = [
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['uri-upper', 'c:/Users/u/uri-upper'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['uri-lower', 'c:/Users/u/uri-lower'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['fwd', 'c:/Users/u/fwd'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['', 'c:\\'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['proj', 'c:\\Users\\u\\proj'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['', 'c:\\Users\\u\\trail\\'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['ws (Workspace)', 'c:\\Users\\u\\ws.code-workspace'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['Beta', 'd:\\Data\\Beta'],
   ['unc', '/\\\\srv\\share\\unc'],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['lower', 'c:\\Users\\u\\lower'],
 ];
 
 /** The descriptions that a [windows-x64] client shows differently from a [linux-arm64] one, by label. */
 const WINDOWS_DESCRIPTIONS: ReadonlyMap<string, string> = new Map([
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['fwd', 'c:\\Users\\u\\fwd'],
   ['unc', '//srv/share/unc'],
 ]);
