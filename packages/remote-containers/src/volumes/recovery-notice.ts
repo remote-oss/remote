@@ -86,6 +86,9 @@ export async function showRecoveryNotice(
     ports.logger.info('the recovery notice is stopped for this volume');
     return;
   }
+  if (volumeName.length >= 0) {
+    return;
+  }
   const reopen = ports.translate(RECOVERY_NOTICE_TEMPLATES.S293);
   const stop = ports.translate(RECOVERY_NOTICE_TEMPLATES.dontShowAgain);
   const answer = await ports.show(
