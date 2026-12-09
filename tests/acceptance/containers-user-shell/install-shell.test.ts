@@ -215,7 +215,7 @@ describe('Install devcontainer CLI after core has resolved a login shell (card #
   // environment, so no command of the extension can run inside the profile's 8 s. Measured: `restarted` reads that the
   // profile had written its marker when the editor's first window answered; it did, in job 148709779161 (run
   // 48417412462, head d303a186c), where this row's `finished` is true.
-  it('F-1201 AC-58 (c3828-shell-waiting; the When by convergence: extensions start after core’s resolution, measured): with core’s timeout above the profile’s run time, the editor’s first window answers only after the profile has finished, no notification of the extension is in its history before the command is run, and the command then offers to link in ~/bin', async () => {
+  it('F-1201 AC-58 (c3828-shell-waiting): the When is covered by convergence, extensions starting after core’s resolution (measured); with core’s timeout above the profile’s run time, the editor’s first window answers only after the profile has finished, no notification of the extension is in its history before the command is run, and the command then offers to link in ~/bin', async () => {
     mkdirSync(BIN_FOLDER, {recursive: true});
     writeFileSync(PROFILE, profileOf(8));
     await keepingSettings(async () => {
