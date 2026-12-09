@@ -15,8 +15,11 @@ import {
   type RowDetails,
   titleActions,
   welcomeLink,
+  welcomeLinks,
   welcomeText,
   rowTooltipAfterRebuild,
+  cancelFolderDialog,
+  folderDialogOpen,
 } from '../windows/renderer.ts';
 import {
   openFolderWindow,
@@ -31,6 +34,12 @@ const execFileAsync = promisify(execFile);
 /** The words of the welcome text when the window has a folder and no container exists (F-0901 3.3 #2, with the links of unregistered commands as plain words). */
 const WELCOME_WITH_FOLDER =
   "Get started with containers by running one of the Dev Containers commands. You can reopen the current folder in a container, or open another folder in a container. Open Folder in Container If you're new to containers and want to try a sample, there are several to choose from.";
+
+/** The words of the links of the welcome text when the window has a folder and no container exists: the two whose commands the release registers, the other two being plain words until card #1979 (`newContainer`) and card #1980 (`trySample`) link them. */
+const WELCOME_WITH_FOLDER_LINKS = [
+  'reopen the current folder in a container',
+  'Open Folder in Container',
+];
 
 /** The words of the welcome text when the window has no folder and no container exists (F-0901 3.3 #3: without the reopen clause and the sample link). */
 const WELCOME_WITHOUT_FOLDER =
@@ -129,6 +138,22 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
       await inWindow(name, 'workbench.view.remote');
       const words = await welcomeWords(name);
       await waitFor(
+        'the title actions of the view to go',
+        async () => (await titleActions(name, VIEW)).length === 0,
+        10_000,
+      );
+      deepStrictEqual(
+        [words, await welcomeLinks(name, VIEW), await titleActions(name, VIEW)],
+        [WELCOME_WITH_FOLDER, WELCOME_WITH_FOLDER_LINKS, []],
+      );
+      await welcomeLink(name, VIEW, 'Open Folder in Container');
+      await waitFor(
+        'the folder dialog of the Open Folder in Container link',
+        () => folderDialogOpen(name),
+        30_000,
+      );
+      await cancelFolderDialog(name);
+      await waitFor(
         `the reopen link in window ${name}`,
         async () => {
           try {
@@ -145,7 +170,6 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
         30_000,
       );
       await connectedToContainer(name);
-      deepStrictEqual(words, WELCOME_WITH_FOLDER);
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
