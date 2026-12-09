@@ -13,7 +13,7 @@ import {
 } from './after-install.ts';
 
 /** The English templates of the install of the platform, by their string ids. */
-export const PLATFORM_INSTALL_TEMPLATES = {
+const PLATFORM_INSTALL_TEMPLATES = {
   S208: 'Installing WSL.',
   S274: 'Please reboot your machine to finalize the WSL setup.',
 } as const;

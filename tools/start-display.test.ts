@@ -7,6 +7,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -43,6 +44,7 @@ const MACHINE_PROGRAMS = [
   'mktemp',
   'rm',
   'sed',
+  'id',
   'tail',
   'tee',
   'timeout',
@@ -53,7 +55,9 @@ const MACHINE_PROGRAMS = [
  * The stand-ins, each a bash script that writes its arguments as one line of the call log. apt-get prints
  * $STAND_IN_UPDATE_LOG on each update when it is set, fails the first $STAND_IN_FAILED_UPDATES updates, prints
  * $STAND_IN_INSTALL_LOG and fails the first $STAND_IN_FAILED_INSTALLS installs, or prints it and never returns from the
- * first $STAND_IN_HANGING_INSTALLS; sleep returns at once.
+ * first $STAND_IN_HANGING_INSTALLS, refuses an install with no source when $STAND_IN_KEPT_REFUSED is set, and an
+ * install that keeps its files in a folder leaves there a fetched file, apt's lock and its partial folder; sleep
+ * returns at once.
  */
 const STAND_INS: Readonly<Record<string, string>> = {
   sudo: 'while [[ $1 == *=* ]]; do export "$1"; shift; done\nexec "$@"',
@@ -71,7 +75,17 @@ const STAND_INS: Readonly<Record<string, string>> = {
     '  [ "$count" -gt "${STAND_IN_HANGING_INSTALLS:-0}" ] || { echo "${STAND_IN_INSTALL_LOG:-}"; exec tail -f /dev/null; }',
     '  [ "$count" -gt "${STAND_IN_FAILED_INSTALLS:-0}" ] || { echo "${STAND_IN_INSTALL_LOG:-}"; exit 100; }',
     'fi',
+    'if [[ " $* " == *"-no-sources "* ]] && [ -n "${STAND_IN_KEPT_REFUSED:-}" ]; then',
+    '  echo "E: Unable to correct problems, you have held broken packages."; exit 100',
+    'fi',
+    'for option in "$@"; do',
+    '  if [[ $option == Dir::Cache::Archives=* ]] && [[ " $* " == *" install "* ]]; then',
+    '    folder=${option#*=}',
+    '    : >"${folder}xdotool_1_amd64.deb"; : >"${folder}lock"; mkdir -p "${folder}partial"',
+    '  fi',
+    'done',
   ].join('\n'),
+  chown: 'echo "chown $*" >>"$STAND_IN_CALLS"',
   'apt-cache': 'echo "apt-cache $*" >>"$STAND_IN_CALLS"',
   dpkg: 'echo "dpkg $*" >>"$STAND_IN_CALLS"\n[ "$1" != --print-architecture ] || echo amd64',
   sleep: 'echo "sleep $*" >>"$STAND_IN_CALLS"',
@@ -100,22 +114,28 @@ async function servedDisplay(machine: Machine): Promise<Server> {
   return server;
 }
 
-/** Runs the script on `machine`, with `failedUpdates` updates failing first and `environment` added. */
+/** Runs the script with `parameters` on `machine`, with `failedUpdates` updates failing first and `environment` added. */
 async function displayRun(
   machine: Machine,
   failedUpdates = 0,
   environment: Readonly<Record<string, string>> = {},
+  parameters: readonly string[] = [],
 ): Promise<ScriptRun> {
   const server = await servedDisplay(machine);
   try {
-    return runOnMachine(SCRIPT, machine, {
-      START_DISPLAY_SOCKET: path.join(machine.base, 'X99'),
-      START_DISPLAY_APT_SOURCES: machine.aptFolder,
-      START_DISPLAY_OS_RELEASE: machine.release,
-      APT_MIRROR_TEMP: machine.base,
-      STAND_IN_FAILED_UPDATES: String(failedUpdates),
-      ...environment,
-    });
+    return runOnMachine(
+      SCRIPT,
+      machine,
+      {
+        START_DISPLAY_SOCKET: path.join(machine.base, 'X99'),
+        START_DISPLAY_APT_SOURCES: machine.aptFolder,
+        START_DISPLAY_OS_RELEASE: machine.release,
+        APT_MIRROR_TEMP: machine.base,
+        STAND_IN_FAILED_UPDATES: String(failedUpdates),
+        ...environment,
+      },
+      parameters,
+    );
   } finally {
     server.close();
   }
@@ -137,10 +157,17 @@ function ownOptions(machine: Machine): string {
   ].join(' ');
 }
 
-/** The apt-get call of `command` as the script makes it, with the options that point at the install's own folder. */
-function aptCall(machine: Machine, command: string): string {
+/**
+ * The apt-get call of `command` as the script makes it, with the options that point at the install's own folder, and
+ * those that keep the fetched files in `packageFiles` when it names that folder.
+ */
+function aptCall(machine: Machine, command: string, packageFiles = ''): string {
   const fixed = `-o DPkg::Lock::Timeout=300 ${STALL_OPTIONS} -o Dpkg::Use-Pty=0`;
-  return `apt-get ${command} ${fixed} ${ownOptions(machine)}${command === 'install' ? ' -y xdotool x11-utils wmctrl' : ''}`;
+  const kept =
+    packageFiles === ''
+      ? ''
+      : ` -o Dir::Cache::Archives=${packageFiles}/ -o APT::Keep-Downloaded-Packages=true`;
+  return `apt-get ${command} ${fixed} ${ownOptions(machine)}${kept}${command === 'install' ? ' -y xdotool x11-utils wmctrl' : ''}`;
 }
 
 /** A hosted image's Ubuntu source, which names its archive through the mirror list in the machine's folder. */
@@ -363,6 +390,175 @@ describePosixClientPaths('start-display (card #3235)', () => {
           `apt-get install -o DPkg::Lock::Timeout=300 ${STALL_OPTIONS} -o Dpkg::Use-Pty=0 -y xdotool x11-utils wmctrl`,
         ],
         ownFolder: false,
+      },
+    );
+  });
+});
+
+/** The Ubuntu archive in the apt folder's sources.list. */
+const ARCHIVE_LIST = {
+  'sources.list': 'deb http://archive.ubuntu.com/ubuntu noble main universe\n',
+};
+
+/** The install the script makes from the files of the cache's folder, with no update and no source to fetch from. */
+function keptCall(machine: Machine, files: readonly string[]): string {
+  const none = path.join(machine.logs, 'start-display-no-sources');
+  return `${aptCall(machine, 'install').replace(' -y ', ` -o Dir::Etc::sourcelist=${none}/sources.list -o Dir::Etc::sourceparts=${none} -y `)} ${files.join(' ')}`;
+}
+
+/** The call that gives the folder `packageFiles` to the job's user. */
+function userCall(packageFiles: string): string {
+  return `chown -R ${String(process.getuid?.())}:${String(process.getgid?.())} ${packageFiles}`;
+}
+
+/** The calls of a run that install, configure what dpkg left unpacked, or give files to the job's user. */
+function installCalls(scriptRun: ScriptRun): string[] {
+  return scriptRun.calls.filter(
+    call =>
+      call.startsWith('apt-get') ||
+      call.startsWith('chown') ||
+      call === 'dpkg --configure -a',
+  );
+}
+
+describe("start-display: the display's packages that a job's cache keeps (#3880)", () => {
+  let machine: Machine | undefined;
+
+  afterEach(() => {
+    if (machine !== undefined) {
+      removeMachine(machine);
+      machine = undefined;
+    }
+  });
+
+  it('--cache-key prints the image, its version and the packages the machine lacks, and an empty key when it names no version or lacks no package', async () => {
+    machine = machineWith(ARCHIVE_LIST);
+    const image = {ImageOS: 'ubuntu24', ImageVersion: '20261130.1'};
+    const runs = [
+      await displayRun(machine, 0, image, ['--cache-key']),
+      await displayRun(machine, 0, {ImageOS: 'ubuntu24'}, ['--cache-key']),
+    ];
+    for (const program of ['xdotool', 'xprop', 'wmctrl']) {
+      writeFileSync(path.join(machine.base, 'bin', program), '#!/bin/bash\n', {
+        mode: 0o755,
+      });
+    }
+    runs.push(await displayRun(machine, 0, image, ['--cache-key']));
+    deepStrictEqual(
+      runs.map(each => [each.status, each.output, each.calls]),
+      [
+        [0, 'key=ubuntu24-20261130.1-xdotool+x11-utils+wmctrl\n', []],
+        [0, 'key=\n', []],
+        [0, 'key=\n', []],
+      ],
+    );
+  });
+
+  it("with the cache's files in its folder, the packages are installed from those files alone, with no update and no fetch", async () => {
+    machine = machineWith(ARCHIVE_LIST);
+    const packageFiles = path.join(machine.base, 'display-packages');
+    const files = ['wmctrl_1_amd64.deb', 'xdotool_1_amd64.deb'].map(name =>
+      path.join(packageFiles, name),
+    );
+    mkdirSync(packageFiles);
+    for (const file of files) {
+      writeFileSync(file, '');
+    }
+    const outcome = await displayRun(machine, 0, {
+      START_DISPLAY_PACKAGE_FILES: packageFiles,
+    });
+    deepStrictEqual(
+      {
+        status: outcome.status,
+        calls: installCalls(outcome),
+        installed:
+          /^start-display: installed xdotool x11-utils wmctrl from the 2 files of the cache in \d+ s$/mu.test(
+            outcome.output,
+          ),
+      },
+      {status: 0, calls: [keptCall(machine, files)], installed: true},
+    );
+  });
+
+  it("files that don't install are fetched again into the folder, which then holds the fetched files, the job's user's, without apt's lock and partial folder", async () => {
+    machine = machineWith(ARCHIVE_LIST);
+    const packageFiles = path.join(machine.base, 'display-packages');
+    const stale = path.join(packageFiles, 'wmctrl_0_amd64.deb');
+    mkdirSync(packageFiles);
+    writeFileSync(stale, '');
+    const outcome = await displayRun(machine, 0, {
+      START_DISPLAY_PACKAGE_FILES: packageFiles,
+      STAND_IN_KEPT_REFUSED: '1',
+    });
+    deepStrictEqual(
+      {
+        status: outcome.status,
+        calls: installCalls(outcome),
+        refused: outcome.output.includes(
+          "start-display: the cache's files did not install xdotool x11-utils wmctrl, so they are fetched",
+        ),
+        folder: readdirSync(packageFiles).sort(),
+      },
+      {
+        status: 0,
+        calls: [
+          keptCall(machine, [stale]),
+          aptCall(machine, 'update', packageFiles),
+          aptCall(machine, 'install', packageFiles),
+          userCall(packageFiles),
+        ],
+        refused: true,
+        folder: ['wmctrl_0_amd64.deb', 'xdotool_1_amd64.deb'],
+      },
+    );
+  });
+
+  it("an install from the cache's files that is ended at its limit is followed by dpkg --configure -a before the first attempt's update, since dpkg may have been unpacking", async () => {
+    machine = machineWith(ARCHIVE_LIST);
+    const packageFiles = path.join(machine.base, 'display-packages');
+    const file = path.join(packageFiles, 'wmctrl_1_amd64.deb');
+    mkdirSync(packageFiles);
+    writeFileSync(file, '');
+    const outcome = await displayRun(machine, 0, {
+      START_DISPLAY_PACKAGE_FILES: packageFiles,
+      APT_CALL_SECONDS: '1',
+      STAND_IN_HANGING_INSTALLS: '1',
+    });
+    deepStrictEqual(
+      {status: outcome.status, calls: installCalls(outcome)},
+      {
+        status: 0,
+        calls: [
+          keptCall(machine, [file]),
+          'dpkg --configure -a',
+          aptCall(machine, 'update', packageFiles),
+          aptCall(machine, 'install', packageFiles),
+          userCall(packageFiles),
+        ],
+      },
+    );
+  });
+
+  it('with no folder yet, as on a cache miss, the packages are fetched into it, and the folder is made', async () => {
+    machine = machineWith(ARCHIVE_LIST);
+    const packageFiles = path.join(machine.base, 'display-packages');
+    const outcome = await displayRun(machine, 0, {
+      START_DISPLAY_PACKAGE_FILES: packageFiles,
+    });
+    deepStrictEqual(
+      {
+        status: outcome.status,
+        calls: installCalls(outcome),
+        folder: readdirSync(packageFiles),
+      },
+      {
+        status: 0,
+        calls: [
+          aptCall(machine, 'update', packageFiles),
+          aptCall(machine, 'install', packageFiles),
+          userCall(packageFiles),
+        ],
+        folder: ['xdotool_1_amd64.deb'],
       },
     );
   });

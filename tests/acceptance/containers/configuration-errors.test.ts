@@ -28,6 +28,7 @@ import {
   windowTitle,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 describe('F-0301 configuration errors (card containers-50)', function () {
   this.timeout(900_000);
@@ -85,7 +86,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
 
   const FAILED_SETUP = {
     details: 'An error occurred setting up the container.',
-    buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    buttons: recoveryButtons(),
   };
 
   /** The configuration of a folder whose `image` is a number, which the connect rejects before the CLI runs. */

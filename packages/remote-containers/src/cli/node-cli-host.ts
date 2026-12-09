@@ -83,7 +83,7 @@ function warningOfHangup(line: string): string | undefined {
 
 /** The CLI host: `node` is the editor's own executable, run as plain Node. */
 export function nodeCliHost(
-  paths: CliPaths & {node: string},
+  paths: CliPaths & {node: string; compileCache?: string},
   editorEnvironment: Readonly<Record<string, string | undefined>>,
   ports: NodeCliPorts,
 ): CliHost {
@@ -130,6 +130,9 @@ export function nodeCliHost(
             ...environment,
             ELECTRON_RUN_AS_NODE: '1',
             REMOTE_OSS_EDITOR_MODULES: paths.editorModules,
+            ...(paths.compileCache === undefined
+              ? {}
+              : {REMOTE_OSS_COMPILE_CACHE: paths.compileCache}),
           },
         },
       );

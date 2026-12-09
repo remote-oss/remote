@@ -13,6 +13,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   dialogOf,
@@ -23,6 +24,7 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
+  CLONE_WARNING,
   clonedVolumes,
   containersWith,
   dockerLines,
@@ -31,29 +33,19 @@ import {
 import {
   commitFiles,
   FIXTURE_CONFIGURATION,
+  PULL_REQUEST_COMMAND,
+  PULL_REQUEST_MESSAGE_VALID,
   serveRepository,
 } from './clone-fixtures.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** The command the rows run. */
-const COMMAND = 'remote-containers.openPullRequestInVolume';
-
 /** The public repository the rows clone: it has a dev container configuration, and the stand-in knows its pull requests 1 and 2. */
 const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
 const FOLDER = 'vscode-remote-try-node';
 
-/** The text of the clone warning, which shows once in the profile. */
-const CLONE_WARNING =
-  'Cloning a repository in a Dev Container may execute arbitrary code.';
-
-/** The message of the input box while the text passes the live check, and while it doesn't. */
-const MESSAGE_VALID =
-  "Enter a GitHub pull request url (Press 'Enter' to confirm or 'Escape' to cancel)";
+/** The message of the input box while the text fails the live check. */
 const MESSAGE_INVALID = 'Invalid pull request url';
-
-/** The placeholder of the input box. */
-const PLACEHOLDER = 'e.g. https://github.com/owner/repo/pull/123';
 
 /** The pull request texts the rows clone, as typed. */
 const TYPED_ONE = `${REPOSITORY}/pull/1`;
@@ -62,7 +54,19 @@ const TYPED_TWO = 'github.com/microsoft/vscode-remote-try-node/pull/1/files';
 /** Opens a new local window and runs the command in it, once its agent is up. */
 async function startCommand(): Promise<string> {
   const local = await openMemoryWindow();
-  await startInWindow(local, COMMAND);
+  await startInWindow(local, PULL_REQUEST_COMMAND);
+  // The first command of a profile asks the clone warning, which the first-pull-request launch's row reads: the rows
+  // here take it as given, whichever of them or of the other volume files runs first.
+  await waitFor(
+    'the clone warning or the input box',
+    async () =>
+      (await dialogOf(local)) !== undefined ||
+      (await inputBoxOf(local)) !== undefined,
+    60_000,
+  );
+  if ((await dialogOf(local))?.message === CLONE_WARNING) {
+    await answerDialog(local, 'Got It');
+  }
   return local;
 }
 
@@ -138,63 +142,6 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     await removeClone(TYPED_TWO);
   });
 
-  it('F-0703 AC-2, AC-3 (c153-box): the trust dialog shows before the input box in a profile that has not accepted it, and not again once it has; the box has no title, no items, the placeholder and the message of the text it holds', async () => {
-    const local = await startCommand();
-    await waitFor(
-      'the clone warning',
-      async () => (await dialogOf(local)) !== undefined,
-      60_000,
-    );
-    const warned = {
-      dialog: (await dialogOf(local))?.message,
-      boxWhileAsked: await inputBoxOf(local),
-    };
-    await answerDialog(local, 'Got It');
-    await waitFor(
-      'the input box',
-      async () => (await inputBoxOf(local)) !== undefined,
-      60_000,
-    );
-    const opened = await inputBoxOf(local);
-    await pressEscape(local);
-    await waitFor(
-      'the input box to close',
-      async () => (await inputBoxOf(local)) === undefined,
-      30_000,
-    );
-    await startInWindow(local, COMMAND);
-    await waitFor(
-      'the input box again',
-      async () => (await inputBoxOf(local)) !== undefined,
-      60_000,
-    );
-    const again = {dialog: await dialogOf(local)};
-    await pressEscape(local);
-    deepStrictEqual(
-      {
-        warned,
-        opened: {
-          title: opened?.title,
-          items: opened?.items,
-          placeholder: opened?.placeholder,
-          message: opened?.message,
-        },
-        again,
-      },
-      {
-        warned: {dialog: CLONE_WARNING, boxWhileAsked: undefined},
-        opened: {
-          title: '',
-          items: 0,
-          placeholder: PLACEHOLDER,
-          message: MESSAGE_VALID,
-        },
-        again: {dialog: undefined},
-      },
-    );
-    await closeWindow(local);
-  });
-
   it('F-0703 AC-4, AC-28, AC-14 (c153-live): the message follows the text as it is typed, Enter on a failing text does nothing, and Escape closes the box with no dialog, no reload and no Docker object', async () => {
     const local = await startCommand();
     await waitFor(
@@ -226,7 +173,9 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     const messages: Array<[string, string]> = [];
     for (const text of [...failing, ...passing]) {
       await typeInQuickPick(local, text);
-      const expected = failing.includes(text) ? MESSAGE_INVALID : MESSAGE_VALID;
+      const expected = failing.includes(text)
+        ? MESSAGE_INVALID
+        : PULL_REQUEST_MESSAGE_VALID;
       await waitForMessage(local, expected);
       messages.push([text, (await inputBoxOf(local))?.message ?? '']);
     }
@@ -256,7 +205,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
       {
         messages: [...failing, ...passing].map(text => [
           text,
-          failing.includes(text) ? MESSAGE_INVALID : MESSAGE_VALID,
+          failing.includes(text) ? MESSAGE_INVALID : PULL_REQUEST_MESSAGE_VALID,
         ]),
         afterEnter: {open: true, dialog: undefined},
         closed: {dialog: undefined, remoteName: null, volumes: []},
@@ -358,7 +307,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
             message: '',
             details:
               "The extension 'Dev Containers' wants to sign in using GitHub.",
-            buttons: ['Cancel', 'Allow'],
+            buttons: coreButtons(['Cancel', 'Allow']),
           },
           volumes: [],
           bootstraps: 0,

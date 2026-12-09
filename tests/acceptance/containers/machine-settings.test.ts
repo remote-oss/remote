@@ -24,6 +24,7 @@ import {
   statusItem,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {recoveryDialog} from '../windows/dialog-reading.ts';
 import {docker} from './resolve-support.ts';
 
 /** The setting whose entries every layer adds to. */
@@ -578,7 +579,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
     deepStrictEqual(seen, {
       settingsBlocked: {
         details: S034,
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: recoveryDialog(S034).buttons,
         indicator: 'Opening Remote...',
         running: 'true',
         notices: [],
@@ -586,7 +587,7 @@ describe('the machine settings of a new container (card #3990, F-0506)', functio
       },
       mcpBlocked: {
         details: S034,
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: recoveryDialog(S034).buttons,
         indicator: 'Opening Remote...',
         running: 'true',
         notices: [],

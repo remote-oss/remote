@@ -53,10 +53,11 @@ interface Scene {
   argvs: string[][];
   aborted: boolean[];
   dialogs: Array<[string, string, readonly string[]]>;
+  /** The icon and the close affordances of each dialog shown with its own icon or close. */
+  modals: Array<[string, string[]]>;
   opened: string[];
   logRevealed: number;
-  /** How many times the dialog asked whether Install Docker in WSL is offered, and how many times it was run. */
-  offers: number;
+  /** How many times a dialog's button ran Install Docker in WSL. */
   installs: number;
   lines: string[];
   timers: Array<{milliseconds: number; callback: () => void; stopped: boolean}>;
@@ -73,8 +74,6 @@ function sceneOf(
     endpoint?: string;
     /** Whether the endpoint lookup never ends until its cancellation aborts. */
     endpointHangs?: boolean;
-    /** Whether WSL is usable, when the scene is a Windows that can install Docker in it. */
-    wslUsable?: boolean;
   } = {},
 ): Scene {
   const sink = new MemorySink();
@@ -84,9 +83,9 @@ function sceneOf(
     argvs: [],
     aborted: [],
     dialogs: [],
+    modals: [],
     opened: [],
     logRevealed: 0,
-    offers: 0,
     installs: 0,
     lines: [],
     timers: [],
@@ -118,9 +117,23 @@ function sceneOf(
       scene.dialogs.push([message, detail, items]);
       return Promise.resolve(choices.shift());
     },
+    showModal: (icon, message, detail, buttons) => {
+      scene.dialogs.push([message, detail, buttons.map(each => each.title)]);
+      scene.modals.push([
+        icon,
+        buttons
+          .filter(each => each.isCloseAffordance === true)
+          .map(each => each.title),
+      ]);
+      return Promise.resolve(choices.shift());
+    },
     openExternal: address => {
       scene.opened.push(address);
       return Promise.resolve(undefined);
+    },
+    installInWSL: () => {
+      scene.installs += 1;
+      return Promise.resolve();
     },
     revealLog: () => {
       scene.logRevealed += 1;
@@ -145,20 +158,6 @@ function sceneOf(
     clock: () => 0,
     logger: createLogger(sink, {minimumLevel: () => 'debug'}),
     searchPath: () => '/usr/bin:/bin',
-    ...(options.wslUsable === undefined
-      ? {}
-      : {
-          wslInstall: {
-            offered: () => {
-              scene.offers += 1;
-              return Promise.resolve(options.wslUsable === true);
-            },
-            install: () => {
-              scene.installs += 1;
-              return Promise.resolve();
-            },
-          },
-        }),
     ...(options.endpointHangs === true
       ? {
           endpoint: (base: string | undefined, cancellation: AbortSignal) =>
@@ -272,58 +271,6 @@ describe('the first check', () => {
       ]);
     });
   }
-
-  it('F-0204 AC-20, AC-24: on a Windows where WSL is usable, a Docker that is not found shows the message and the question of Install Docker in WSL with Install and Cancel', async () => {
-    const scene = sceneOf(
-      {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
-      {wslUsable: true, choices: [undefined]},
-    );
-    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
-    deepStrictEqual(scene.dialogs, [
-      [
-        'Dev Containers require Docker to run.',
-        'Do you want to install Docker in WSL?',
-        ['Install', 'Cancel'],
-      ],
-    ]);
-  });
-
-  for (const [button, installs] of [
-    ['Install', 1],
-    ['Cancel', 0],
-  ] as const) {
-    it(`F-0204 AC-20: ${button} in that dialog ${installs === 1 ? 'runs Install Docker in WSL' : 'leaves the state unchanged'} and stops the check, and no page opens`, async () => {
-      const scene = sceneOf(
-        {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
-        {wslUsable: true, choices: [button]},
-      );
-      deepStrictEqual(
-        [
-          await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
-          scene.installs,
-          scene.opened,
-        ],
-        ['stopped', installs, []],
-      );
-    });
-  }
-
-  it('F-0204 AC-20: with WSL not usable the dialog is the one of every platform, and another outcome never asks', async () => {
-    const missing = sceneOf(
-      {'--version': {kind: 'failed', detail: 'spawn docker ENOENT'}},
-      {wslUsable: false},
-    );
-    await firstCheck(missing.dependencies, undefined, NEVER_ABORTED);
-    const broken = sceneOf(
-      {'--version': finished(0), [STRUCTURED.join(' ')]: finished(1, '', 'x')},
-      {wslUsable: true},
-    );
-    await firstCheck(broken.dependencies, undefined, NEVER_ABORTED);
-    deepStrictEqual(
-      [missing.dialogs, missing.offers, broken.offers],
-      [[notFoundDialog('Check the license for details.')], 1, 0],
-    );
-  });
 
   it('F-0201 AC-7, AC-32: permission denied names docker whatever the value, and Documentation opens its address', async () => {
     const scene = sceneOf(
@@ -770,42 +717,42 @@ describe('the second check', () => {
   });
 });
 
-describe('the first check, when Docker Desktop is started (card containers-200)', () => {
-  /** Start data for a host whose application is installed, with the given bound. */
-  function desktopOf(
-    started: () => void,
-    waits: number[],
-    options: {running?: boolean; limit?: number} = {},
-  ): NonNullable<PreflightDependencies['desktop']> {
-    return {
-      data: {
-        application: 'C:/Docker.exe',
-        start: {program: 'Docker.exe', parameters: []},
-        listing: {
-          program: 'tasklist',
-          parameters: [],
-          processName: 'Docker.exe',
-        },
-        recheckIntervalMilliseconds: 5,
-        rechecks: {
-          running: {kind: 'count', limit: options.limit ?? 2},
-          started: {kind: 'count', limit: options.limit ?? 2},
-        },
+/** Start data for a host whose application is installed, with the given bound. */
+function desktopOf(
+  started: () => void,
+  waits: number[],
+  options: {running?: boolean; limit?: number} = {},
+): NonNullable<PreflightDependencies['desktop']> {
+  return {
+    data: {
+      application: 'C:/Docker.exe',
+      start: {program: 'Docker.exe', parameters: []},
+      listing: {
+        program: 'tasklist',
+        parameters: [],
+        processName: 'Docker.exe',
       },
-      installed: () => Promise.resolve(true),
-      running: () => Promise.resolve(options.running ?? false),
-      start: () => {
-        started();
-        return Promise.resolve();
+      recheckIntervalMilliseconds: 5,
+      rechecks: {
+        running: {kind: 'count', limit: options.limit ?? 2},
+        started: {kind: 'count', limit: options.limit ?? 2},
       },
-      wait: milliseconds => {
-        waits.push(milliseconds);
-        return Promise.resolve();
-      },
-      now: () => 0,
-    };
-  }
+    },
+    installed: () => Promise.resolve(true),
+    running: () => Promise.resolve(options.running ?? false),
+    start: () => {
+      started();
+      return Promise.resolve();
+    },
+    wait: milliseconds => {
+      waits.push(milliseconds);
+      return Promise.resolve();
+    },
+    now: () => 0,
+  };
+}
 
+describe('the first check, when Docker Desktop is started (card containers-200)', () => {
   const DOWN = finished(
     1,
     '',
@@ -1588,9 +1535,9 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
     ['Retry', 'Close Remote', 'More Actions...'],
   ];
 
-  /** A scene whose window has a remote iff `hasRemote`, whose pick answers `picks`, and the calls its remote saw. */
+  /** A scene whose window's remote is `remoteName`, whose pick answers `picks`, and the calls its remote saw. */
   function remoteSceneOf(
-    hasRemote: boolean,
+    remoteName: string | undefined,
     choices: Array<string | undefined>,
     picks: Array<string | undefined> = [],
   ): Scene & {
@@ -1605,7 +1552,7 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
     scene.dependencies = {
       ...scene.dependencies,
       remote: {
-        hasRemote: () => hasRemote,
+        remoteName: () => remoteName,
         showError: (message, detail, buttons) => {
           scene.dialogs.push([
             message,
@@ -1637,7 +1584,7 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
   }
 
   it('AC-16b: the daemon down shows the already-remote dialog with Retry, Close Remote and More Actions..., no Cancel, and Escape stops', async () => {
-    const scene = remoteSceneOf(true, [undefined]);
+    const scene = remoteSceneOf('ssh-remote', [undefined]);
     deepStrictEqual(
       [
         await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
@@ -1649,13 +1596,13 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
   });
 
   it('AC-16: a window with no remote keeps the local dialog', async () => {
-    const scene = remoteSceneOf(false, [undefined]);
+    const scene = remoteSceneOf(undefined, [undefined]);
     await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
     deepStrictEqual(scene.dialogs, [ERROR_DIALOG]);
   });
 
   it('AC-16b: Retry checks again and shows the same dialog while the daemon is still down', async () => {
-    const scene = remoteSceneOf(true, ['Retry', 'Retry', undefined]);
+    const scene = remoteSceneOf('ssh-remote', ['Retry', 'Retry', undefined]);
     await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
     deepStrictEqual(scene.dialogs, [
       REMOTE_DIALOG,
@@ -1665,7 +1612,7 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
   });
 
   it('AC-16b: Close Remote closes the remote and stops', async () => {
-    const scene = remoteSceneOf(true, ['Close Remote']);
+    const scene = remoteSceneOf('ssh-remote', ['Close Remote']);
     deepStrictEqual(
       [
         await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
@@ -1677,7 +1624,7 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
 
   it('AC-16b: More Actions... picks among Retry, Open Recent... and Open Documentation; Open Documentation shows the pick again, Open Recent... opens the recent list, Retry checks again, and Escape stops', async () => {
     const scene = remoteSceneOf(
-      true,
+      'ssh-remote',
       [
         'More Actions...',
         'More Actions...',
@@ -1711,6 +1658,135 @@ describe('the first check in a window that has a remote (F-0705 AC-16b, card #39
           'Pick an action to help resolve the problem.',
           ['Retry', 'Open Recent...', 'Open Documentation'],
         ],
+      ],
+    );
+  });
+});
+
+describe('the dialog of a Docker program that is not there, by where the window is (card #4902)', () => {
+  const INSTALL_DIALOG: [string, string, readonly string[]] = [
+    'Dev Containers require Docker to run.',
+    'Do you want to install Docker in WSL?',
+    ['Install'],
+  ];
+
+  /** A scene whose `dk` is not there, in a window whose remote is `remoteName`, in an editor on `platform`. */
+  function placedSceneOf(
+    remoteName: string | undefined,
+    platform: string,
+    choices: Array<string | undefined>,
+  ): Scene {
+    const scene = sceneOf(
+      {'--version': {kind: 'failed', detail: 'spawn dk ENOENT'}},
+      {values: ['dk'], choices},
+    );
+    scene.dependencies = {
+      ...scene.dependencies,
+      platform,
+      remote: {
+        remoteName: () => remoteName,
+        showError: () => Promise.resolve(undefined),
+        closeRemote: () => Promise.resolve(),
+        openRecent: () => Promise.resolve(),
+        pick: () => Promise.resolve(undefined),
+      },
+    };
+    return scene;
+  }
+
+  it('F-0201 AC-34, 7.E10: a local window on Windows, with Docker Desktop installed or without it, shows the info dialog with Install, and Install runs Install Docker in WSL, opens no page and stops without starting Docker Desktop', async () => {
+    const seen: unknown[] = [];
+    for (const installed of [false, true]) {
+      const scene = placedSceneOf(undefined, 'win32', ['Install']);
+      let started = 0;
+      if (installed) {
+        scene.dependencies.desktop = desktopOf(() => {
+          started += 1;
+        }, []);
+      }
+      seen.push([
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.dialogs,
+        scene.modals,
+        scene.opened,
+        scene.installs,
+        started,
+      ]);
+    }
+    deepStrictEqual(
+      seen,
+      Array.from({length: 2}, () => [
+        'stopped',
+        [INSTALL_DIALOG],
+        [['info', []]],
+        [],
+        1,
+        0,
+      ]),
+    );
+  });
+
+  it("F-0204 AC-20: in a Remote - WSL window Install opens Docker's install page and does not run Install Docker in WSL", async () => {
+    const scene = placedSceneOf('wsl', 'win32', ['Install']);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.opened,
+        scene.installs,
+      ],
+      ['stopped', ['https://docs.docker.com/engine/install/'], 0],
+    );
+  });
+
+  it('F-0201 AC-28, 7.E13: a Remote - WSL window shows the same dialog, and Cancel stops with nothing opened', async () => {
+    const scene = placedSceneOf('wsl', 'win32', [undefined]);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.dialogs,
+        scene.modals,
+        scene.opened,
+      ],
+      ['stopped', [INSTALL_DIALOG], [['info', []]], []],
+    );
+  });
+
+  it('F-0201 AC-13, 7.E9: an SSH window shows S145 with the value and OK alone, as the close, and OK stops', async () => {
+    const scene = placedSceneOf('ssh-remote', 'linux', ['OK']);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.dialogs,
+        scene.modals,
+        scene.opened,
+      ],
+      [
+        'stopped',
+        [
+          [
+            'Docker version 17.12.0 or later required on remote host.',
+            "Command not found: 'dk'.",
+            ['OK'],
+          ],
+        ],
+        [['error', ['OK']]],
+        [],
+      ],
+    );
+  });
+
+  it('F-0201 AC-2: a local window on Linux keeps the 7.E1 dialog, shown as an error with its buttons', async () => {
+    const scene = placedSceneOf(undefined, 'linux', [undefined]);
+    await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+    deepStrictEqual(
+      [scene.dialogs, scene.modals],
+      [
+        [
+          notFoundDialog(
+            "Command not found: 'dk'. Check the license for details.",
+          ),
+        ],
+        [],
       ],
     );
   });

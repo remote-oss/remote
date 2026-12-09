@@ -106,6 +106,9 @@ const CUSTOM_FEATURE_IDS = [
   'remote-oss-community/features/add-community',
   'remote-oss-community/features/add-community-tool',
   'remote-oss-community/features/adobe-community-kit',
+  'remote-oss-elsewhere/features/elsewhere-tool',
+  'remote-oss-elsewhere/features/elsewhere-bare',
+  'devcontainers-extra/features/extra-tool',
 ];
 
 /** The folders of the run's published Features, in name order. */
@@ -615,8 +618,8 @@ describe('the run templates', () => {
           templates?: Array<{id: string}>;
         }>;
       };
-      const featureCollections = index.collections.slice(-2);
-      const templates = index.collections.at(-3);
+      const featureCollections = index.collections.slice(-4);
+      const templates = index.collections.at(-5);
       deepStrictEqual(
         [
           registry,
