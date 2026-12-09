@@ -320,7 +320,7 @@ describe('what a build with Features makes and keeps (card containers-93)', func
     );
   });
 
-  it('F-0414 AC-53 (compose-build-service): a Compose service given by build: and one local Feature keeps Compose’s own image name, which holds the Dockerfile’s and the Feature’s effects, with the -uid image run where the CLI syncs the ids and no plain vsc- tag and no -features; with updateRemoteUserUID false there is no vsc- image and the Compose-named image runs', async () => {
+  it('F-0414 AC-53 (compose-build-service): a Compose service given by build: and one local Feature keeps Compose’s own image name, which holds the Dockerfile’s and the Feature’s effects, with the -uid image run where the CLI syncs the ids and no plain vsc- tag and no -features; with updateRemoteUserUID false, and with the sync where the CLI does not make a -uid image, there is no vsc- image and the Compose-named image runs', async () => {
     const results = [];
     for (const sync of [undefined, false]) {
       const name = `c93-ac53-${sync === undefined ? 'sync' : 'off'}`;
@@ -350,20 +350,12 @@ describe('what a build with Features makes and keeps (card containers-93)', func
       writeUserFeature(folder);
       try {
         const opened = await openedCompose(folder);
-        const named =
+        const named = `${opened.project}-app`;
+        const composeNamed =
           (
-            await dockerRun(
-              'image',
-              'ls',
-              '--filter',
-              `label=com.docker.compose.project=${opened.project}`,
-              '--format',
-              '{{.Repository}}',
-            )
-          )
-            .split('\n')
-            .find(each => each !== '' && !each.startsWith('vsc-')) ?? '';
-        const vsc = (await imagesOf(`vsc-${name}`)).map(each =>
+            await dockerRun('image', 'ls', '--format', '{{.Repository}}', named)
+          ).trim() === named;
+        const vscTags = (await imagesOf(`vsc-${name}`)).map(each =>
           each.replace(/-[0-9a-f]{8,}/, '-<hash>'),
         );
         const markers = await dockerRun(
@@ -381,9 +373,9 @@ describe('what a build with Features makes and keeps (card containers-93)', func
         );
         results.push({
           sync: sync ?? 'default',
-          composeName: named.startsWith(opened.project),
+          composeName: composeNamed,
           markers: markers.trim().split('\n'),
-          vsc,
+          vscTags,
           runsComposeImage: running.startsWith(named),
           runsUid: running.startsWith('vsc-')
             ? running.replace(/-[0-9a-f]{8,}/, '-<hash>')
@@ -398,7 +390,7 @@ describe('what a build with Features makes and keeps (card containers-93)', func
         sync: 'default',
         composeName: true,
         markers: ['dockerfile', 'feature'],
-        vsc: SYNCS ? [`vsc-c93-ac53-sync-<hash>-uid`] : [],
+        vscTags: SYNCS ? [`vsc-c93-ac53-sync-<hash>-uid`] : [],
         runsComposeImage: !SYNCS,
         runsUid: SYNCS ? 'vsc-c93-ac53-sync-<hash>-uid' : '',
       },
@@ -406,7 +398,7 @@ describe('what a build with Features makes and keeps (card containers-93)', func
         sync: false,
         composeName: true,
         markers: ['dockerfile', 'feature'],
-        vsc: [],
+        vscTags: [],
         runsComposeImage: true,
         runsUid: '',
       },
