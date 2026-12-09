@@ -1453,13 +1453,18 @@ export async function helpPanelRows(
 
 /**
  * Clicks with the mouse the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`, which
- * selects and focuses it. Its rows hold their text in `.help-item-label`, so the row is found there, where
- * `clickRowLabel` finds no `.label-name`; it waits for the row to be drawn, like `clickRowLabel` does.
+ * selects and focuses it, and gives back the point the click landed on. Its rows hold their text in
+ * `.help-item-label`, so the row is found there, where `clickRowLabel` finds no `.label-name`. The click waits for
+ * the row's stillness: the list drops a click that lands while the pane is still settling after its expansion, so
+ * the row's place is read twice, a poll apart, and the click waits until the two reads give the same box — the row
+ * did not move between the two reads, and the click lands where the row was. Each call starts by clearing the
+ * stored place, so the two reads are the call's own; a read that finds no one row drawn clears it.
  */
 async function clickHelpPanelRow(
   name: string,
   rowLabel: string,
-): Promise<void> {
+): Promise<{x: number; y: number}> {
+  await evaluate<undefined>(name, 'window.remoteOssHelpRowPlace = undefined;');
   const point = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of the Help and feedback pane in window ${name}`,
@@ -1470,10 +1475,15 @@ async function clickHelpPanelRow(
           const pane = ${paneExpression('Help and feedback')};
           const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)});
           if (rows.length !== 1) {
+            window.remoteOssHelpRowPlace = undefined;
             return null;
           }
           const box = rows[0].querySelector('.help-item-label').getBoundingClientRect();
-          return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+          const place = {x: box.x, y: box.y, width: box.width, height: box.height};
+          const last = window.remoteOssHelpRowPlace;
+          const still = last !== undefined && last.label === ${JSON.stringify(rowLabel)} && last.place.x === place.x && last.place.y === place.y && last.place.width === place.width && last.place.height === place.height;
+          window.remoteOssHelpRowPlace = {label: ${JSON.stringify(rowLabel)}, place};
+          return still ? {x: place.x + place.width / 2, y: place.y + place.height / 2} : null;
         })()`,
       );
       return found ?? undefined;
@@ -1487,25 +1497,50 @@ async function clickHelpPanelRow(
       params: {type, ...point, button: 'left', clickCount: 1},
     })),
   );
+  return point;
 }
 
 /**
- * Whether the one row labelled `rowLabel` of the "Help and feedback" pane of window `name` is the one its list has
- * selected. The pane's rows select on a click, and the selected row is what an Enter then activates.
+ * What the list of the "Help and feedback" pane of window `name` holds after the click on the one row labelled
+ * `rowLabel`: whether that row is the selected one, whether its box still holds the point the click landed on, and
+ * the label of the row the list holds selected, or none. The pane's rows select on a click, and the selected row is
+ * what an Enter then activates.
  */
-async function helpRowSelected(
+async function helpRowSelection(
   name: string,
   rowLabel: string,
-): Promise<boolean> {
-  return evaluate<boolean>(
+  point: {x: number; y: number},
+): Promise<{
+  selected: boolean;
+  boxHoldsPoint: boolean;
+  selectedRow: string | null;
+}> {
+  return evaluate<{
+    selected: boolean;
+    boxHoldsPoint: boolean;
+    selectedRow: string | null;
+  }>(
     name,
     `(() => {
       const pane = ${paneExpression('Help and feedback')};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(
+      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])];
+      const row = rows.find(
         candidate =>
           candidate.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)},
       );
-      return row !== undefined && row.classList.contains('selected');
+      const box = row?.querySelector('.help-item-label')?.getBoundingClientRect();
+      const boxHoldsPoint =
+        box !== undefined &&
+        ${JSON.stringify(point.x)} >= box.x &&
+        ${JSON.stringify(point.x)} <= box.x + box.width &&
+        ${JSON.stringify(point.y)} >= box.y &&
+        ${JSON.stringify(point.y)} <= box.y + box.height;
+      const chosen = rows.find(candidate => candidate.classList.contains('selected'));
+      return {
+        selected: row !== undefined && row.classList.contains('selected'),
+        boxHoldsPoint,
+        selectedRow: chosen?.querySelector('.help-item-label')?.textContent ?? null,
+      };
     })()`,
   );
 }
@@ -1514,24 +1549,38 @@ async function helpRowSelected(
  * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: the click on the row
  * selects it and activates it at once — the activation opens the row's pick, or the row's link — so no key follows the
  * click, and an Enter there would be the pick's own accept of the row it has focused. The list drops a click that
- * lands while it is still settling after the pane's expansion, so a dropped click is repeated, up to five, with a
- * short pause between the attempts, until the row is the selected one.
+ * lands while it is still settling after the pane's expansion: every click waits for the row's stillness before it
+ * lands (`clickHelpPanelRow`), and a click still dropped is repeated, up to five, with a short pause between the
+ * attempts, until the row is the selected one. When the row never becomes selected, the error names what each
+ * attempt read: the point its click landed on, whether the row's box at the selection read still held that point,
+ * and the row the list held selected, or none.
  */
 export async function activateHelpPanelRow(
   name: string,
   rowLabel: string,
 ): Promise<void> {
+  const attempts: Array<{
+    point: {x: number; y: number};
+    boxHoldsPoint: boolean;
+    selectedRow: string | null;
+  }> = [];
   let selected = false;
   for (let attempt = 0; attempt < 5 && !selected; attempt += 1) {
-    await clickHelpPanelRow(name, rowLabel);
-    selected = await helpRowSelected(name, rowLabel);
+    const point = await clickHelpPanelRow(name, rowLabel);
+    const selection = await helpRowSelection(name, rowLabel, point);
+    selected = selection.selected;
+    attempts.push({
+      point,
+      boxHoldsPoint: selection.boxHoldsPoint,
+      selectedRow: selection.selectedRow,
+    });
     if (!selected) {
       await new Promise(resolve => setTimeout(resolve, 300));
     }
   }
   if (!selected) {
     throw new Error(
-      `the ${rowLabel} row of the Help and feedback pane of window ${name} never became its list's selected row`,
+      `the ${rowLabel} row of the Help and feedback pane of window ${name} never became its list's selected row; the attempts read, in order: ${JSON.stringify(attempts)}`,
     );
   }
 }

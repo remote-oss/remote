@@ -316,7 +316,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
     );
   });
 
-  it('F-0703 AC-7, AC-18, AC-24, AC-25 (c153-clone-part): a typed pull request clones the base repository into a volume named and labelled from the text and the segment as typed and connects the reloaded window; the same text again reuses it, and the other text of the same pull request is a second volume', async () => {
+  it('F-0703 AC-18, AC-24 (c153-clone-part): a typed pull request clones the base repository into a volume named and labelled from the text and the segment as typed and connects the reloaded window; the same text again reuses it, and the other text of the same pull request is a second volume', async () => {
     const local = await startCommand();
     await waitFor(
       'the input box',

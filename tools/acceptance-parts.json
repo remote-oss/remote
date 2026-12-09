@@ -280,7 +280,7 @@
       "worktree-trust.test.ts": 0.6
     },
     "containers-view": {
-      "clean-up.test.ts": 0.8,
+      "clean-up.test.ts": 0.9,
       "install-docker.test.ts": 0.7,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 1.9,
@@ -294,7 +294,7 @@
       "bootstrap-clone.test.ts": 8,
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
-      "clone-pull-request-head.test.ts": 15,
+      "clone-pull-request-head.test.ts": 3.2,
       "clone.test.ts": 0.9,
       "history.test.ts": 8,
       "ownership.test.ts": 8,
@@ -537,6 +537,7 @@
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
     "ssh-containers-exec": {
+      "attach.test.ts": 6,
       "clean-up.test.ts": 1,
       "explore-volume.test.ts": 5,
       "missing-docker.test.ts": 0.6

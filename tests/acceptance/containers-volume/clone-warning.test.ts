@@ -17,7 +17,13 @@ import {
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
-import {answerDialog, quickPickOf, waitForDialog} from '../windows/renderer.ts';
+import {
+  answerDialog,
+  inputBoxOf,
+  quickPickOf,
+  waitForDialog,
+} from '../windows/renderer.ts';
+import {PULL_REQUEST_COMMAND} from './clone-fixtures.ts';
 import {
   CLONE_WARNING,
   FOLDER,
@@ -47,7 +53,7 @@ describe('The clone warning in a profile that never gave it (card containers-171
     await removeClone(REPOSITORY);
   });
 
-  it('F-0106 AC-11 (c171-warning-part): in a fresh profile the clone warning modal asks before any source picker, with its message, detail and the buttons Learn More, Cancel and Got It', async () => {
+  it('F-0106 AC-11 (c171-warning): in a fresh profile each of the two clone commands shows the clone warning modal before any source picker or input box, with its message, detail and the buttons Learn More, Cancel and Got It, and Cancel leaves the profile’s record unset', async () => {
     // The row asserts a profile that never gave the warning: a launch whose earlier row gave it fails here, with the
     // reason, rather than in the dialog wait below.
     if (await cloneWarningGiven()) {
@@ -55,32 +61,55 @@ describe('The clone warning in a profile that never gave it (card containers-171
         'precondition: the clone warning was already given in this profile',
       );
     }
-    const local = await openMemoryWindow();
-    try {
-      await startInWindow(
-        local,
-        'remote-containers.openRepositoryInUniqueVolume',
-      );
-      const dialog = await waitForDialog(local, 120_000);
-      deepStrictEqual(
-        {
+    /** Reads one clone command's warning modal in a memory window of its own, then cancels it. */
+    async function warningOf(command: string, readInputBox: boolean) {
+      const local = await openMemoryWindow();
+      try {
+        await startInWindow(local, command);
+        const dialog = await waitForDialog(local, 120_000);
+        const read = {
           message: dialog.message,
-          detail: dialog.details,
+          details: dialog.details,
           buttons: dialog.buttons,
           sourcePick: (await quickPickOf(local)) !== undefined,
-        },
+          ...(readInputBox
+            ? {inputBox: (await inputBoxOf(local)) !== undefined}
+            : {}),
+        };
+        await answerDialog(local, 'Cancel');
+        return read;
+      } finally {
+        await closeWindow(local);
+      }
+    }
+    const recordBefore = await cloneWarningGiven();
+    const first = await warningOf(
+      'remote-containers.openRepositoryInUniqueVolume',
+      false,
+    );
+    const second = await warningOf(PULL_REQUEST_COMMAND, true);
+    deepStrictEqual(
+      [recordBefore, first, second, await cloneWarningGiven()],
+      [
+        false,
         {
           message: CLONE_WARNING,
-          detail:
+          details:
             'Only clone a repository in a Dev Container if you trust its authors.',
           buttons: coreButtons(['Learn More', 'Cancel', 'Got It']),
           sourcePick: false,
         },
-      );
-      await answerDialog(local, 'Cancel');
-    } finally {
-      await closeWindow(local);
-    }
+        {
+          message: CLONE_WARNING,
+          details:
+            'Only clone a repository in a Dev Container if you trust its authors.',
+          buttons: coreButtons(['Learn More', 'Cancel', 'Got It']),
+          sourcePick: false,
+          inputBox: false,
+        },
+        false,
+      ],
+    );
   });
 
   it('F-0106 AC-17 (c171-crafted-part): a clone window opened from a link, in a profile that never gave the warning, asks it before any Docker object; Cancel leaves an empty local window with nothing cloned', async () => {
