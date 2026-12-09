@@ -2,6 +2,8 @@ import {deepStrictEqual} from 'node:assert';
 import {
   type ConnectPhase,
   type Connected,
+  type ConnectInput,
+  type ContainerTarget,
   type DecodedTarget,
   encodeAuthority,
   type Failed,
@@ -24,7 +26,10 @@ import {
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
 import type {ContainerConnector} from '../../src/connect/connector.ts';
 import type {DeclaredPorts} from '../../src/ports/declared-forwards.ts';
-import {registerContainerResolver} from '../../src/connect/register-connector.ts';
+import {
+  labelledHostOf,
+  registerContainerResolver,
+} from '../../src/connect/register-connector.ts';
 
 const AUTHORITY = encodeAuthority({
   family: 'dev-container',
@@ -549,6 +554,26 @@ describe('the registration of the container connector (card containers-08)', () 
     const seen = await registered();
     await settledResolve(seen, 1, volumeAuthorityOf(true));
     deepStrictEqual(seen.suffixesAtConnect, [['Inspect Volume']]);
+  });
+
+  it('F-0705 AC-26: the label of an exploring window nested in an SSH window names the authority with its outer hop, as the editor’s window has it, whether the editor handed the hop over or left it to the resolve', () => {
+    const outer: DecodedTarget = {
+      family: 'ssh-remote',
+      target: {kind: 'plain', text: 'engine-host'},
+      rawHostString: 'engine-host',
+    };
+    const input = (target: ContainerTarget, rawHostString: string) =>
+      ({target, rawHostString}) as ConnectInput;
+    deepStrictEqual(
+      [
+        labelledHostOf(input({payload: '7b7d', outer}, '7b7d')),
+        labelledHostOf(
+          input({payload: '7b7d', outer}, '7b7d@ssh-remote+engine-host'),
+        ),
+        labelledHostOf(input({payload: '7b7d'}, '7b7d')),
+      ],
+      ['7b7d@ssh-remote+engine-host', '7b7d@ssh-remote+engine-host', '7b7d'],
+    );
   });
 
   it('F-0705 AC-7 (card #3988): a volume window that does not explore, and a folder window, have no label when their resolve begins', async () => {

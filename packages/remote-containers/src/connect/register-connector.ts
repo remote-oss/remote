@@ -8,6 +8,7 @@
 import {appleLabelOf} from '../attach/apple-label.ts';
 import {appleTargetOf, applePickKeyOf} from '../attach/apple-payload.ts';
 import {
+  type ConnectInput,
   type ContainerTarget,
   type DecodedTarget,
   type LabelFormatterHost,
@@ -69,6 +70,17 @@ const PROGRESS_DELAY_MILLISECONDS = 500;
 export const RESOLVER_EDITOR_OPTIONS: ResolverEditorOptions = {
   detailsCommand: runtimeCommands.revealLogTerminal,
 };
+
+/**
+ * The payload that names the window's authority for its label: the one the editor handed over, with the outer hop that
+ * was resolved before it added when the authority had none, since the window's own authority has it.
+ */
+export function labelledHostOf(input: ConnectInput): string {
+  const {outer} = input.target as ContainerTarget;
+  return outer === undefined || input.rawHostString.includes('@')
+    ? input.rawHostString
+    : `${input.rawHostString}@${encodeAuthority(outer)}`;
+}
 
 /** What the registration needs of the editor. */
 export interface ConnectorRegistrationHost {
@@ -230,7 +242,7 @@ export async function registerContainerResolver(
           host.labels,
           {
             family: 'dev-container',
-            rawHostString: input.rawHostString,
+            rawHostString: labelledHostOf(input),
             target: input.target,
           },
           workspaceSuffixOf(
