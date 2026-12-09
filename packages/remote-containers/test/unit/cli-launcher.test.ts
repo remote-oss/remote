@@ -493,6 +493,12 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
+  it('F-1201 AC-38: a bare build forwards no folder, so the CLI builds its own current directory', async () => {
+    const session = launcherOf({}, [], '/work/proj');
+    const status = await runLauncher(['build'], session.ports);
+    deepStrictEqual([status, session.cliCalls], [0, [['build']]]);
+  });
+
   it('F-1201 AC-38: build runs the CLI’s build on the translated arguments and gives its status', async () => {
     const session = launcherOf();
     const status = await runLauncher(

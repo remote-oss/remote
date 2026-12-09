@@ -456,4 +456,42 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
       [0, true, 1, true, true, true],
     );
   });
+
+  it('F-1201 AC-38 (c211-build-bare): build run inside the folder with no path builds that folder', async function () {
+    if (spawnSync('docker', ['version']).status !== 0) {
+      this.skip();
+    }
+    const folder = project(
+      'c211-build-bare',
+      '{"build": {"dockerfile": "Dockerfile"}}',
+    );
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      'FROM alpine:3.22\nLABEL c211bare=1\n',
+    );
+    const image = `c211-bare:${path.basename(root).toLowerCase()}`;
+    try {
+      const built = await devcontainer(
+        ['build', '--image-name', image],
+        folder,
+      );
+      deepStrictEqual(
+        [
+          built.status,
+          spawnSync('docker', [
+            'image',
+            'inspect',
+            image,
+            '--format',
+            '{{index .Config.Labels "c211bare"}}',
+          ])
+            .stdout.toString()
+            .trim(),
+        ],
+        [0, '1'],
+      );
+    } finally {
+      spawnSync('docker', ['rmi', '--force', image]);
+    }
+  });
 });
