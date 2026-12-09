@@ -230,7 +230,7 @@ async function inTerminal(
       );
     }
     await inWindow(window, 'workbench.action.terminal.sendSequence', {
-      text: `touch ${ready}\n`,
+      text: `true ${ready}\n`,
     });
     const until = Date.now() + TERMINAL_READY_RETRY_MILLISECONDS;
     while (!touched && Date.now() < until) {
