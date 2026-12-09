@@ -237,17 +237,20 @@ describe('the activation', () => {
     );
   });
 
-  it('containers-03: the served window carries the surroundings of the Docker checks, made once', async () => {
+  it('containers-03: the served window carries the surroundings of the Docker checks, made once for each mode', async () => {
     const {inputs, seen} = surroundings({otherRuns: false});
     const result = await activateContainers(inputs);
     deepStrictEqual(
       [
         result.kind === 'serving'
-          ? result.served.preflight.dockerPath()
+          ? result.served.preflightIn('command').dockerPath()
           : undefined,
+        result.kind === 'serving' &&
+          result.served.preflightIn('command') ===
+            result.served.preflightIn('command'),
         seen.events.filter(event => event === 'preflight'),
       ],
-      ['window', ['preflight']],
+      ['window', true, ['preflight', 'preflight']],
     );
   });
 

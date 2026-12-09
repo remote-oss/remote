@@ -168,11 +168,13 @@ export async function activateContainers<
       preflights.set(mode, made);
       return made;
     }
+    // The log is open, so the surroundings of background work are made now; those of the other modes when asked for.
+    const timing = preflightIn('automatic');
     const served: ServedWindow = {
       logger,
       preflightIn,
       setTimer: (milliseconds, callback) =>
-        preflightIn('automatic').setTimer(milliseconds, callback),
+        timing.setTimer(milliseconds, callback),
       missing,
       trust: inputs.trust,
       setupAgain: () => runSetup(ports, false),
