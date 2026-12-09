@@ -200,7 +200,7 @@ export function preconnectStep(
     }
     const expanded = expandedPath(choice.path, ports.home);
     if (
-      ports.platform === 'windows' &&
+      ports.platform === 'linux' &&
       path.win32.extname(expanded).toLowerCase() !== '.ps1'
     ) {
       return failed({id: 'S153', values: []}, textOfId('S153', english));
