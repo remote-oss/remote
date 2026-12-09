@@ -672,7 +672,7 @@ async function evaluate<Value>(
  * instants.
  */
 export interface FocusReads {
-  /** Asks the window manager to give window `name` the display's focus, bounded, so a manager that never confirms goes on as no answer. */
+  /** Asks the window manager to give window `name` the display's focus, bounded, so a manager that never confirms goes on as no answer; off Linux, where there is no key driver to ask, the window's page is asked for the focus over the protocol, as a click on the window does. */
   activate(name: string): Promise<ActivationOutcome>;
   /** Whether the page of window `name` holds the focus. */
   pageHasFocus(name: string): Promise<boolean>;
@@ -684,27 +684,35 @@ export interface FocusReads {
 
 /**
  * The reads of a focus wait over the harness's own display and pages. The activation reads the display through the
- * key driver, and Windows and macOS have no X display and no key driver, as `displayStepFor` says: there the
- * activation is inert — no window the manager holds and no confirmation — and the wait ends on the page's own
- * report of the focus, as it does everywhere else. The platform and the key driver are parameters, so a unit row can
- * stand each in for the row's own.
+ * key driver, and Windows and macOS have no X display and no key driver, as `displayStepFor` says: there the window's
+ * page is asked for the focus over the protocol, as a click on the window does, and the window the page belongs to
+ * comes to the front with it. The wait ends on the page's own report of the focus, as it does everywhere else, and a
+ * bring to front that fails is no answer, as the wait's other failed reads are. The platform, the key driver and the
+ * bring to front are parameters, so a unit row can stand each in for the row's own.
  */
 export function harnessFocusReads(
   platform: string = process.platform,
   driver: KeyDriver = drive,
+  bringToFront: (name: string) => Promise<void> = bringPageToFront,
 ): FocusReads {
   return {
-    activate: name =>
-      platform === 'linux'
-        ? activateWindowWithin(name, driver)
-        : Promise.resolve({
-            windowId: undefined,
-            confirmed: false,
-            candidates: [],
-          }),
+    activate: async name => {
+      if (platform === 'linux') {
+        return activateWindowWithin(name, driver);
+      }
+      await bringToFront(name).catch(() => undefined);
+      return {windowId: undefined, confirmed: false, candidates: []};
+    },
     pageHasFocus: name => evaluate<boolean>(name, 'document.hasFocus()'),
     activeWindowName,
   };
+}
+
+/** Brings the page of window `name` to the front over the protocol, as a click on the window does; the window the page belongs to comes to the front with it, so a window that holds the focus gives it to this one. */
+async function bringPageToFront(name: string): Promise<void> {
+  await dispatchAt(await pageOf(name), name, [
+    {method: 'Page.bringToFront', params: {}},
+  ]);
 }
 
 /** What a focus wait last read of the display, for its timeout: the window it held, the display's windows for the name and their managedness, whether the manager confirmed it, the active window, and the display's windows at the row's instants. */
