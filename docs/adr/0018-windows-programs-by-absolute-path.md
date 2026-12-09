@@ -33,13 +33,15 @@ make every bare name a planting point. The rule costs one function call per spaw
    `programOnPath(name, environment)`:
    - it walks `PATH` only, skipping empty and relative entries, and never the current folder. Before the absolute
      test it strips one pair of surrounding double quotes from an entry, as libuv does, so a quoted entry is still
-     searched;
+     searched. An entry's `%VAR%` isn't expanded, as libuv doesn't expand it;
    - it tries the name as given when it has an extension, otherwise `.com` and then `.exe` (libuv's order). It never
      uses `PATHEXT`: a `.cmd` or `.bat` can't start without a shell, and we never start one through a shell;
    - the caller spawns the absolute result, and a name that isn't found gives the caller's existing "not found"
      failure.
-3. **A configured program** (a setting's value) that holds a path separator is used as given, since the user chose
-   that file. A configured bare name goes through `programOnPath`.
+3. **A configured program** (a setting's value) is used as given only when it's absolute: a drive path (`C:\…`) or a
+   UNC path (`\\server\…`). A relative value holding a separator (`.\ssh.exe`, `bin\ssh`) would resolve against the
+   current folder, and a setting can come from a workspace. So it's refused with the caller's existing "not found"
+   failure, and the log names the setting. A configured bare name goes through `programOnPath`.
 4. **A tool we start that starts a program for us** gets that program's absolute path wherever the tool takes one.
    The dev container CLI gets `--docker-path` and `--docker-compose-path` (ADR-0009).
 5. **A command line we send into a terminal** names the absolute program, quoted for that terminal's shell by the
@@ -67,7 +69,8 @@ make every bare name a planting point. The rule costs one function call per spaw
 ## Check
 
 A guard row, the source scan #5275 specifies, holds that every shipped spawn's program on Windows comes from
-`systemProgramPath`, `programOnPath` or a configured path holding a separator. A unit row per function covers an empty
+`systemProgramPath`, `programOnPath` or an absolute configured path. It also refuses `spawn`'s `shell: true` form,
+`exec` and `execSync`, which look programs up through `cmd.exe` and the current folder whatever they're given. A unit row per function covers an empty
 and a relative `PATH` entry, a planted file in the current folder that is never chosen, an unset `SystemRoot`, and
-`.com` before `.exe`, a quoted `PATH` entry, `Path` and `SYSTEMROOT` spelled otherwise, and a PowerShell terminal's
+`.com` before `.exe`, a quoted `PATH` entry, a relative configured value refused, `Path` and `SYSTEMROOT` spelled otherwise, and a PowerShell terminal's
 line starting with `& `.
