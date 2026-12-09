@@ -228,7 +228,6 @@ async function registeredWith(
     connector,
     {
       resolversGranted: true,
-      revealLog: () => undefined,
       logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
     },
     {

@@ -50,6 +50,7 @@
       "attach-rows.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
+      "dotless-configuration.test.ts": 0.4,
       "authoring-feature-options.test.ts": 2.8,
       "authoring-features.test.ts": 1.7,
       "authoring-flows.test.ts": 0.8,
@@ -99,6 +100,7 @@
       "lifecycle-markers.test.ts": 0.7,
       "lifecycle-more.test.ts": 1.7,
       "lifecycle-order.test.ts": 2.6,
+      "log-terminal.test.ts": 0.5,
       "machine-settings.test.ts": 6,
       "mount-settings.test.ts": 1.5,
       "multi-root.test.ts": 12.2,
@@ -715,7 +717,8 @@
   },
   "bounds": {
     "containers-a": {
-      "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet"
+      "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet",
+      "log-terminal.test.ts": "not measured: an estimate for the rows of F-0104 that open the Dev Containers log terminal of a local window (card #2093), with no hosted measurement yet"
     },
     "containers-context": {
       "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",

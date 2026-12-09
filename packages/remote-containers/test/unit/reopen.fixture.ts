@@ -32,7 +32,7 @@ export const FOLDER = '/w/p';
 export const CONFIG = '/w/p/.devcontainer/devcontainer.json';
 /** The text of the progress that shows while the checks take long. */
 export const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 /** What the CLI reads of that configuration. */
 export const CONFIGURATION: ConfigurationResult = {
   kind: 'configuration',

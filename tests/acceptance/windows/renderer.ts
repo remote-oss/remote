@@ -2424,6 +2424,17 @@ export async function clickTerminalTab(
   );
 }
 
+/** The label of the selected tab of window `name`'s editor, the one shown; none when no tab is selected. With one group it is the active tab. */
+export async function activeEditorTab(
+  name: string,
+): Promise<string | undefined> {
+  const title = await evaluate<string | null>(
+    name,
+    `document.querySelector('.editor-group-container .tabs-container .tab[aria-selected="true"]')?.getAttribute('aria-label') ?? null`,
+  );
+  return title ?? undefined;
+}
+
 /** Whether the keyboard focus of window `name` is inside a terminal, as the page's active element tells it. */
 export async function terminalFocused(name: string): Promise<boolean> {
   return evaluate<boolean>(
