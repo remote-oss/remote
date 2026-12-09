@@ -5513,13 +5513,15 @@ const SLASH_AFTER_MILLISECONDS = 2000;
  * once, after {@link SLASH_AFTER_MILLISECONDS}, when the input holds it and the list stays the parent's, as it does for a
  * name that is not a folder (about one dialog in a hundred, measured on a folder that exists: the same text typed again
  * changes nothing for the dialog, a closing slash makes it list the folder), and nothing otherwise. The input is then
- * `typed/`, which the dialog takes for the same folder.
+ * `typed/`, which the dialog takes for the same folder. For a `file` the slash would name a folder that does not exist,
+ * so a path the input holds for that long with the parent's list is `'shown'`: the parent's list is a file's own.
  */
 export function retypingOf(
   typed: string,
   reading: FolderDialogReading,
   wait: FolderDialogWait,
   now: number,
+  file = false,
 ): 'shown' | {text: string} | undefined {
   if (reading.value.replace(/\/$/, '') !== typed.replace(/\/$/, '')) {
     wait.waitingSince = undefined;
@@ -5529,6 +5531,11 @@ export function retypingOf(
     return 'shown';
   }
   wait.waitingSince ??= now;
+  if (file) {
+    return now - wait.waitingSince > SLASH_AFTER_MILLISECONDS
+      ? 'shown'
+      : undefined;
+  }
   if (
     !wait.slashed &&
     !typed.endsWith('/') &&
@@ -5596,7 +5603,7 @@ async function keyInFolderDialog(
   name: string,
   key: 'Enter' | 'Escape' | undefined,
   typed?: string,
-  waiting?: {retries: number},
+  waiting?: {retries: number; file?: boolean},
 ): Promise<void> {
   await settled(
     () => `the folder dialog of window ${name}`,
@@ -5650,7 +5657,13 @@ async function keyInFolderDialog(
         `the folder dialog of window ${name} to show ${typed}${wait.slashed ? ' (typed again with a closing slash)' : ''}; it last read ${JSON.stringify(lastReading)}`,
       async () => {
         lastReading = await read();
-        const next = retypingOf(typed, lastReading, wait, Date.now());
+        const next = retypingOf(
+          typed,
+          lastReading,
+          wait,
+          Date.now(),
+          waiting.file === true,
+        );
         if (next === 'shown') {
           return true;
         }
@@ -6125,6 +6138,14 @@ export function answerFolderDialog(
   folder: string,
 ): Promise<void> {
   return keyInFolderDialog(name, 'Enter', folder, {retries: 3});
+}
+
+/**
+ * Types the path of the file `file` into window `name`'s dialog and confirms it, as Enter does with no item focused. The
+ * path is never typed again with a closing slash, which would name a folder that does not exist.
+ */
+export function answerFileDialog(name: string, file: string): Promise<void> {
+  return keyInFolderDialog(name, 'Enter', file, {retries: 3, file: true});
 }
 
 /** Closes window `name`'s folder dialog with Escape. */
