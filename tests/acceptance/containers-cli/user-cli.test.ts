@@ -14,6 +14,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {refreshCliBin} from '../../../packages/remote-containers/src/cli-bin/cli-bin.ts';
+import {cliPathsOf} from '../../../packages/remote-containers/src/cli/cli-paths.ts';
 import {nodeCliBinFs} from '../../../packages/remote-containers/src/cli-bin/node-cli-bin-fs.ts';
 import {recordedUntil} from './launch-record.ts';
 
@@ -40,6 +41,11 @@ interface Ran {
   stderr: string;
 }
 
+/** Whether the command list of a help has the line of `open`. */
+function listsOpen(text: string): boolean {
+  return text.split('\n').some(line => line.startsWith('  devcontainer open'));
+}
+
 describe('the devcontainer launcher from a shell (card containers-211)', function () {
   this.timeout(300_000);
   let root = '';
@@ -63,7 +69,7 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     const stub = path.join(root, 'editor-stub');
     writeFileSync(
       stub,
-      '#!/bin/sh\nif [ -n "$ELECTRON_RUN_AS_NODE" ]; then exec "$C211_NODE" "$@"; fi\nprintf "%s\\n" "$@" >> "$C211_RECORD"\n',
+      '#!/bin/sh\nif [ -n "$ELECTRON_RUN_AS_NODE" ]; then exec "$C211_NODE" "$@"; fi\nprintf "%s\\n" "$@" >> "$C211_RECORD"\nif [ -n "$C211_SLOW" ]; then sleep 20; fi\n',
     );
     chmodSync(stub, 0o755);
     await refreshCliBin(
@@ -91,11 +97,13 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
   async function devcontainer(
     argv: readonly string[],
     cwd: string = root,
+    extraEnvironment: NodeJS.ProcessEnv = {},
+    program: string = launcher,
   ): Promise<Ran> {
     try {
-      const done = await execFileAsync(launcher, argv, {
+      const done = await execFileAsync(program, argv, {
         cwd,
-        env: environment(),
+        env: {...environment(), ...extraEnvironment},
       });
       return {status: 0, stdout: done.stdout, stderr: done.stderr};
     } catch (failure) {
@@ -231,7 +239,7 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     ]);
   });
 
-  it('F-1201 AC-33, AC-34 (c211-config): --config puts the compact JSON of the folder and the file in the authority and takes the workspaceFolder from that file; a missing file is refused; a folder with no default file opens with the given one', async () => {
+  it('F-1201 AC-34 (c211-config): --config puts the compact JSON of the folder and the file in the authority and takes the workspaceFolder from that file; an existing file exits 0; a missing file is refused with its name on stderr and nothing started; a folder with no default file opens with the given one', async () => {
     const folder = project('c211-with');
     const other = path.join(folder, 'other.json');
     writeFileSync(other, '{"image": "y", "workspaceFolder": "/custom"}');
@@ -239,9 +247,18 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     const given = path.join(root, 'given.json');
     writeFileSync(given, '{"image": "z"}');
     const results: unknown[] = [];
-    await devcontainer(['open', 'c211-with', '--config', other]);
+    const existing = await devcontainer([
+      'open',
+      'c211-with',
+      '--config',
+      other,
+    ]);
     const [address = ''] = await launched();
-    results.push([decoded(address).payload, decoded(address).path]);
+    results.push([
+      existing.status,
+      decoded(address).payload,
+      decoded(address).path,
+    ]);
     rmSync(record, {force: true});
     const missing = await devcontainer([
       'open',
@@ -249,15 +266,20 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
       '--config',
       'nowhere.json',
     ]);
-    results.push([missing.status, await notLaunched()]);
+    results.push([
+      missing.status,
+      missing.stderr.includes('nowhere.json'),
+      await notLaunched(),
+    ]);
     await devcontainer(['open', 'c211-bare', '--config', given]);
     results.push(decoded((await launched())[0] ?? '').payload);
     deepStrictEqual(results, [
       [
+        0,
         `{"hostPath":"${folder}","configFile":{"$mid":1,"path":"${other}","scheme":"file"}}`,
         '/custom',
       ],
-      [1, []],
+      [1, true, []],
       `{"hostPath":"${bare}","configFile":{"$mid":1,"path":"${given}","scheme":"file"}}`,
     ]);
   });
@@ -353,6 +375,37 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     );
   });
 
+  it('F-1201 AC-32 (c211-open-returns): open returns without waiting for the editor: with an editor that stays 20 seconds after it started, the command exits 0 in under 10 seconds and the editor was started on the address', async () => {
+    const folder = project('c211-returns');
+    const before = Date.now();
+    const outcome = await devcontainer(['open', 'c211-returns'], root, {
+      C211_SLOW: '1',
+    });
+    const seconds = (Date.now() - before) / 1000;
+    const [address = ''] = await launched();
+    deepStrictEqual(
+      [outcome.status, seconds < 10, decoded(address).payload],
+      [0, true, folder],
+    );
+  });
+
+  it('F-1201 AC-14 (c211-plain-help): the command list of the bundled CLI run by itself has no open, and the launcher run through a link of the user’s has the open line', async () => {
+    const plainCli = await execFileAsync(
+      process.execPath,
+      [cliPathsOf(PACKAGE, '').entry, '--help'],
+      {env: environment()},
+    );
+    mkdirSync(path.join(root, 'bin'), {recursive: true});
+    const link = path.join(root, 'bin', 'devcontainer');
+    rmSync(link, {force: true});
+    symlinkSync(launcher, link);
+    const throughLink = await devcontainer(['--help'], root, {}, link);
+    deepStrictEqual(
+      [listsOpen(plainCli.stdout), listsOpen(throughLink.stdout)],
+      [false, true],
+    );
+  });
+
   it('F-1201 AC-31 (c211-help): the overview help lists open first and ends with the CLI’s version and the install folder; the help of open names its positional and options', async () => {
     const overview = await devcontainer(['--help']);
     const open = await devcontainer(['open', '--help']);
@@ -416,5 +469,43 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
       ],
       [0, true, 1, true, true, true],
     );
+  });
+
+  it('F-1201 AC-38 (c211-build-bare): build run inside the folder with no path builds that folder', async function () {
+    if (spawnSync('docker', ['version']).status !== 0) {
+      this.skip();
+    }
+    const folder = project(
+      'c211-build-bare',
+      '{"build": {"dockerfile": "Dockerfile"}}',
+    );
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      'FROM alpine:3.22\nLABEL c211bare=1\n',
+    );
+    const image = `c211-bare:${path.basename(root).toLowerCase()}`;
+    try {
+      const built = await devcontainer(
+        ['build', '--image-name', image],
+        folder,
+      );
+      deepStrictEqual(
+        [
+          built.status,
+          spawnSync('docker', [
+            'image',
+            'inspect',
+            image,
+            '--format',
+            '{{index .Config.Labels "c211bare"}}',
+          ])
+            .stdout.toString()
+            .trim(),
+        ],
+        [0, '1'],
+      );
+    } finally {
+      spawnSync('docker', ['rmi', '--force', image]);
+    }
   });
 });
