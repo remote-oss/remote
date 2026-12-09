@@ -14,8 +14,14 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
+import {
+  pollingWithNudge,
+  settingsNudgeOf,
+  touchedFile,
+} from '../../../tools/acceptance-settings-nudge.ts';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -2865,10 +2871,25 @@ async function readBackOfSetting(
   readBack: 'window' | 'file',
 ): Promise<void> {
   let read: unknown;
+  const nudge = settingsNudgeOf(
+    {
+      platform: process.platform,
+      now: Date.now,
+      touch: () => {
+        touchedFile(userSettingsFile(), {
+          exists: existsSync,
+          setTimes: utimesSync,
+          now: () => new Date(),
+        });
+      },
+      report: line => process.stderr.write(line),
+    },
+    key,
+  );
   try {
     await waitFor(
       `the local window to read ${key} as ${canonicalJson(value)}${readBack === 'file' ? ' (in the user settings)' : ''}`,
-      async () => {
+      pollingWithNudge(async () => {
         if (value === undefined || readBack === 'file') {
           return (
             (await userScopeHolds(settingsWindow(), key)) ===
@@ -2899,7 +2920,7 @@ async function readBackOfSetting(
         }
         read = outcome.found;
         return canonicalJson(read) === canonicalJson(value);
-      },
+      }, nudge),
       30_000,
     );
   } catch (caught) {
