@@ -2858,7 +2858,7 @@ const SETTING_NUDGE_MILLISECONDS = 5000;
 
 /**
  * Writes the user settings file again with the text it holds: a window on a Windows runner sometimes misses the change
- * event of a write (a failed read-back, #5200) and reads the value once the file is written again, as the facts of that
+ * event of a write (a failed read-back; the editor limitation #5203, evidence on #5200) and reads the value once the file is written again, as the facts of that
  * failure showed (a read 526 ms after a rewrite). Only the read-back on Windows calls it: the evidence of the missed
  * event is from Windows runs alone, and `userSettings` is shared by every launch on Linux and macOS.
  */
@@ -2891,6 +2891,9 @@ async function readBackOfSetting(
           Date.now() - nudgedAt >= SETTING_NUDGE_MILLISECONDS
         ) {
           nudgedAt = Date.now();
+          process.stderr.write(
+            `acceptance: the window has not read ${key} yet; the settings file is written again (editor limitation #5203)\n`,
+          );
           nudgeSettingsFile();
         }
         if (value === undefined || readBack === 'file') {
