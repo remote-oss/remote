@@ -2086,6 +2086,31 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
       },
     },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-shell',
+      suite: 'containers-user-shell',
+      workspaceTrust: true,
+      // Install devcontainer CLI reads the window's PATH after core has resolved the user's login shell, which core does
+      // at start unless it was told it was started from a command line. So there is no VSCODE_CLI here, the shell is
+      // bash, and the home is the run's own: its `.bash_profile`, which each row writes before it restarts the editor, is
+      // the only thing that can put `~/bin` on the PATH, which names no folder of the home. No row needs Docker.
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/home`,
+        SHELL: '/bin/bash',
+        PATH: RUN_PATH_TOKEN,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+        XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
+        XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
+        XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
+        XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
+        DOCKER_HOST: '',
+      },
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
     // What a container terminal sees of the host's ssh agent. The run's agent is reachable on the first launch;
     // the second starts with no SSH_AUTH_SOCK at all, the third with one that names a socket where no agent listens.
     {
