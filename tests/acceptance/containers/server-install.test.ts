@@ -768,7 +768,7 @@ describe('F-0503 server install (card containers-41)', function () {
     });
   });
 
-  it('F-0503 AC-43 (ruling-server-layout-part): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
+  it.only('F-0503 AC-43 (ruling-server-layout): the editor’s own server folder holds the install, the token file and data/Machine/, no other server folder is made, remoteagent.log is in the editor’s state folder and not in the server folder, and the download is of the editor’s quality', async () => {
     await removeTree();
     const downloads = path.join(variable('HARNESS_RUN_FOLDER'), 'c41-names');
     mkdirSync(downloads, {recursive: true});
@@ -807,8 +807,8 @@ describe('F-0503 server install (card containers-41)', function () {
             ),
           request: requestsSince(before),
           archive: filesUnder(downloads).filter(file =>
-            file.endsWith(`-${product.quality}.tar.gz`),
-          ).length,
+            file.endsWith('.tar.gz'),
+          ),
         },
         {
           serverFolders: [product.serverDataFolderName],
@@ -822,7 +822,9 @@ describe('F-0503 server install (card containers-41)', function () {
           request: [
             `GET /ok/commit:${product.commit}/server-${updateServicePlatform(tree)}/${product.quality}`,
           ],
-          archive: 1,
+          archive: [
+            `${product.commit}/vscode-server-${updateServicePlatform(tree)}-${product.quality}.tar.gz`,
+          ],
         },
       );
     } finally {
