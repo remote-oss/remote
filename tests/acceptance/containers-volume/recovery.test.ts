@@ -43,6 +43,7 @@ import {
   titleAction,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
@@ -60,22 +61,6 @@ const execFileAsync = promisify(execFile);
 /** The folder of the clone of `broken.git`, and of `broken-two.git`: the windows' names. */
 const FIRST = 'broken';
 const SECOND = 'broken-two';
-
-/** The failure dialog's buttons for a volume window, in the order the dialog lists them: core's order on Linux, and the one the Windows job observed. */
-const FOUR_BUTTONS =
-  process.platform === 'win32'
-    ? [
-        'Retry',
-        'Edit devcontainer.json in Recovery Container',
-        'Close Remote',
-        'More Actions...',
-      ]
-    : [
-        'Close Remote',
-        'Edit devcontainer.json in Recovery Container',
-        'More Actions...',
-        'Retry',
-      ];
 
 /** The title of the Details section of a recovery window: a container made for no folder is titled with its image. */
 const DETAILS_SECTION = 'vsc-volume-bootstrap:latest';
@@ -246,7 +231,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     deepStrictEqual(
       {buttons: dialog.buttons, items: labels},
       {
-        buttons: FOUR_BUTTONS,
+        buttons: cloneFailureButtons(),
         items: [
           'Reload Window',
           RECOVERY,
@@ -612,7 +597,7 @@ describe('The recovery container (card containers-160, part A)', function () {
       {
         first: SETUP_FAILED,
         second: SETUP_FAILED,
-        buttons: FOUR_BUTTONS,
+        buttons: cloneFailureButtons(),
         resolvedAgain: true,
         pulledAgain: true,
       },

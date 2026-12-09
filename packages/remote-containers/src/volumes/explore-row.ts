@@ -18,6 +18,8 @@ export interface ExploreRowPorts {
   engine(): EngineHost | undefined;
   /** The engine the explore window is pinned to. */
   pinned(): Promise<PinnedEngine>;
+  /** The authority of the SSH host whose volume the row is, which the explore window's authority is nested in; none for this machine's. */
+  outer(): string | undefined;
   /** Opens `address` in this window. */
   reload(address: string): Promise<void>;
   /** Reads the engine again and rebuilds the Dev Volumes view. */
@@ -83,7 +85,10 @@ export function exploreRowOf(
       return;
     }
     await ports.reload(
-      inspectWindowUriOf(inspectTargetOf(volumeName, await ports.pinned())),
+      inspectWindowUriOf(
+        inspectTargetOf(volumeName, await ports.pinned()),
+        ports.outer(),
+      ),
     );
   };
 }

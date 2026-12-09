@@ -344,6 +344,7 @@ describe('Remote - SSH, activated in the editor', () => {
         [
           rejected !== undefined,
           /eacces|permission/i.test(String(rejected)),
+          // windows-form: a path on the SSH host the row checks, which is a Linux host whatever the client is
           existsSync('/etc/c119-30'),
           vscode.window.activeTextEditor,
           script.record().filter(line => line.surface === 'notice').length,

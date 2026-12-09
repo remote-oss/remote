@@ -1,26 +1,20 @@
 import {deepStrictEqual} from 'node:assert';
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {existsSync, readdirSync, readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {
-  attachedWindowOpening,
-  attachFileNameOf,
+  attachedToIn,
   attachStorage,
   closedWindowsBut,
   docker,
-  listingOnly,
+  inContainer,
   machineSettingsOf,
   noticesOf,
   openedTerminal,
   printedInTerminal,
   removeGroup,
   started,
+  writeImageFile,
+  writeNameFile,
 } from '../windows/attach-support.ts';
 import {installedIn} from '../windows/container-extensions.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
@@ -48,30 +42,6 @@ const COUNT_FILE = '/tmp/c3829-attach-count';
 function clearedFiles(): void {
   rmSync(attachStorage('imageConfigs'), {recursive: true, force: true});
   rmSync(attachStorage('nameConfigs'), {recursive: true, force: true});
-}
-
-/** Writes the attach file of the name `name`: `content` as it is when it is text, as JSON otherwise. */
-function writeNameFile(name: string, content: unknown): void {
-  mkdirSync(attachStorage('nameConfigs'), {recursive: true});
-  writeFileSync(
-    path.join(attachStorage('nameConfigs'), `${name}.json`),
-    typeof content === 'string' ? content : JSON.stringify(content),
-  );
-}
-
-/** Writes the attach file of the image `image`. */
-function writeImageFile(image: string, content: unknown): void {
-  mkdirSync(attachStorage('imageConfigs'), {recursive: true});
-  writeFileSync(
-    path.join(attachStorage('imageConfigs'), attachFileNameOf(image)),
-    JSON.stringify(content),
-  );
-}
-
-/** Makes the picker list the container `name` alone, attaches to it in a new window and gives the window. */
-async function attachedTo(name: string): Promise<string> {
-  await setUserSetting('dev.containers.dockerPath', listingOnly(name, GROUP));
-  return attachedWindowOpening(name, openWindowNames());
 }
 
 /** The font size of the machine settings of container `name` once they hold a value, or none after `wait` ms. */
@@ -111,11 +81,6 @@ async function listedPorts(window: string, count: number): Promise<string[][]> {
   return rows.map(shown => [shown.port, shown.origin]);
 }
 
-/** What `docker exec` prints for `script` run as root in container `name`. */
-function inContainer(name: string, script: string): Promise<string> {
-  return docker('exec', name, 'sh', '-c', script);
-}
-
 describe('What an attach applies from the file (card #3829, F-0602)', function () {
   this.timeout(900_000);
 
@@ -139,20 +104,20 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
         settings: {'editor.fontSize': 17},
         extensions: ['editorconfig.editorconfig'],
       });
-      await closeWindow(await attachedTo(FIRST));
+      await closeWindow(await attachedToIn(GROUP, FIRST));
       const applied = [
         await fontSizeOf(FIRST),
         (await installedWith(FIRST, 'editorconfig.editorconfig-')).length,
       ];
       await removeGroup(GROUP);
       await started(SECOND, GROUP);
-      await closeWindow(await attachedTo(SECOND));
+      await closeWindow(await attachedToIn(GROUP, SECOND));
       writeNameFile(SECOND, {
         settings: {'editor.fontSize': 21},
         extensions: ['dracula-theme.theme-dracula'],
         postAttachCommand: 'touch /tmp/c3829-second-attach',
       });
-      const window = await attachedTo(SECOND);
+      const window = await attachedToIn(GROUP, SECOND);
       await waitFor(
         'the second attach to run its post-attach command',
         async () =>
@@ -186,7 +151,7 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
     try {
       const counts: number[] = [];
       for (let attach = 1; attach <= 3; attach += 1) {
-        const window = await attachedTo(FIRST);
+        const window = await attachedToIn(GROUP, FIRST);
         await waitFor(
           `the command to have run ${String(attach)} times`,
           async () =>
@@ -226,7 +191,7 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
       port: number,
     ): Promise<unknown> {
       writeNameFile(FIRST, ports ? {...file, forwardPorts: [port]} : file);
-      const window = await attachedTo(FIRST);
+      const window = await attachedToIn(GROUP, FIRST);
       await openedTerminal(window);
       const read = [
         await printedInTerminal(window, 'ENVA', '$ALPHA'),
@@ -288,7 +253,7 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
     writeImageFile(image, {settings: {'editor.fontSize': 17}});
     const open = openWindowNames();
     try {
-      const window = await attachedTo(FIRST);
+      const window = await attachedToIn(GROUP, FIRST);
       const size = await fontSizeOf(FIRST);
       await closeWindow(window);
       deepStrictEqual(
@@ -310,7 +275,7 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
     writeNameFile(FIRST, {extensions: ['ms-vscode.hexeditor@1.11.1']});
     const open = openWindowNames();
     try {
-      const window = await attachedTo(FIRST);
+      const window = await attachedToIn(GROUP, FIRST);
       const found = await installedWith(FIRST, 'ms-vscode.hexeditor-');
       await closeWindow(window);
       deepStrictEqual(
@@ -351,7 +316,7 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
         await removeGroup(GROUP);
         await started(name, GROUP);
         writeNameFile(name, text);
-        const window = await attachedTo(name);
+        const window = await attachedToIn(GROUP, name);
         reads.push([
           await fontSizeOf(name),
           ...(ports ? [await listedPorts(window, 1)] : []),
@@ -409,7 +374,7 @@ describe('What an attach applies from the file (card #3829, F-0602)', function (
           labels,
         );
         writeNameFile(FIRST, text);
-        const window = await attachedTo(FIRST);
+        const window = await attachedToIn(GROUP, FIRST);
         const installed = await installedWith(
           FIRST,
           'editorconfig.editorconfig-',

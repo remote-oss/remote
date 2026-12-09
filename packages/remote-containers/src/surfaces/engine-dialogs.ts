@@ -50,6 +50,7 @@ export type EngineButtonAction =
   | 'openLicence'
   | 'openPermission'
   | 'openCompose'
+  | 'installInWSL'
   | 'ignore'
   | 'showLog'
   | 'close';
@@ -70,7 +71,13 @@ export interface EngineDialog {
 
 /** The destination of a button that opens an address. */
 export const BUTTON_LINKS: Readonly<
-  Record<Exclude<EngineButtonAction, 'ignore' | 'showLog' | 'close'>, string>
+  Record<
+    Exclude<
+      EngineButtonAction,
+      'installInWSL' | 'ignore' | 'showLog' | 'close'
+    >,
+    string
+  >
 > = {
   openInstall: ENGINE_LINKS.install,
   openLicence: ENGINE_LINKS.licence,
@@ -81,20 +88,36 @@ export const BUTTON_LINKS: Readonly<
 /** Where the window the check runs for is, which decides the dialog of a Docker program that isn't there. */
 export type MissingCliPlace = 'local' | 'windows' | 'wsl' | 'remote';
 
+/** Where a first check runs its Docker program: this machine, an SSH or Tunnels host, or a WSL distro. */
+export type CheckHost = 'local' | 'remote' | 'distro';
+
 /**
- * The place of the Docker program a first check ran, for a window whose remote is `remoteName`, in an editor on
- * `platform`: a Remote - WSL window; an SSH or Tunnels window, whose checks run on its host; or this machine, on
- * Windows or elsewhere, for every other window. A container window of any kind, whatever host its engine is on, runs
- * its first checks with this machine's program.
+ * The check host of a plain window whose remote is `remoteName`: `wsl` a distro, `ssh-remote` and `tunnel` remote, any
+ * other this machine. A container window of any kind, whatever host its engine is on, runs its first checks with this
+ * machine's program.
  */
-export function missingCliPlaceOf(
-  remoteName: string | undefined,
-  platform: string,
-): MissingCliPlace {
+export function checkHostOf(remoteName: string | undefined): CheckHost {
   if (remoteName === 'wsl') {
-    return 'wsl';
+    return 'distro';
   }
   if (remoteName === 'ssh-remote' || remoteName === 'tunnel') {
+    return 'remote';
+  }
+  return 'local';
+}
+
+/**
+ * The place of a check run on `host`: a distro is `wsl`, a remote host `remote`, this machine `windows` on win32 and
+ * `local` elsewhere.
+ */
+export function missingCliPlaceOf(
+  host: CheckHost,
+  platform: string,
+): MissingCliPlace {
+  if (host === 'distro') {
+    return 'wsl';
+  }
+  if (host === 'remote') {
     return 'remote';
   }
   return platform === 'win32' ? 'windows' : 'local';
@@ -171,7 +194,9 @@ export function dialogOf(
       icon: 'info',
       message: text('S116'),
       detail: text('S132'),
-      buttons: [install],
+      buttons: [
+        place === 'windows' ? {...install, action: 'installInWSL'} : install,
+      ],
     };
   }
   return {

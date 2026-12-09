@@ -57,6 +57,8 @@ interface Scene {
   modals: Array<[string, string[]]>;
   opened: string[];
   logRevealed: number;
+  /** How many times a dialog's button ran Install Docker in WSL. */
+  installs: number;
   lines: string[];
   timers: Array<{milliseconds: number; callback: () => void; stopped: boolean}>;
 }
@@ -84,6 +86,7 @@ function sceneOf(
     modals: [],
     opened: [],
     logRevealed: 0,
+    installs: 0,
     lines: [],
     timers: [],
   };
@@ -127,6 +130,10 @@ function sceneOf(
     openExternal: address => {
       scene.opened.push(address);
       return Promise.resolve(undefined);
+    },
+    installInWSL: () => {
+      scene.installs += 1;
+      return Promise.resolve();
     },
     revealLog: () => {
       scene.logRevealed += 1;
@@ -1687,7 +1694,7 @@ describe('the dialog of a Docker program that is not there, by where the window 
     return scene;
   }
 
-  it("F-0201 AC-34, 7.E10: a local window on Windows, with Docker Desktop installed or without it, shows the info dialog with Install, and Install opens Docker's install page and stops without starting Docker Desktop", async () => {
+  it('F-0201 AC-34, 7.E10: a local window on Windows, with Docker Desktop installed or without it, shows the info dialog with Install, and Install runs Install Docker in WSL, opens no page and stops without starting Docker Desktop', async () => {
     const seen: unknown[] = [];
     for (const installed of [false, true]) {
       const scene = placedSceneOf(undefined, 'win32', ['Install']);
@@ -1702,6 +1709,7 @@ describe('the dialog of a Docker program that is not there, by where the window 
         scene.dialogs,
         scene.modals,
         scene.opened,
+        scene.installs,
         started,
       ]);
     }
@@ -1711,9 +1719,22 @@ describe('the dialog of a Docker program that is not there, by where the window 
         'stopped',
         [INSTALL_DIALOG],
         [['info', []]],
-        ['https://docs.docker.com/engine/install/'],
+        [],
+        1,
         0,
       ]),
+    );
+  });
+
+  it("F-0204 AC-20: in a Remote - WSL window Install opens Docker's install page and does not run Install Docker in WSL", async () => {
+    const scene = placedSceneOf('wsl', 'win32', ['Install']);
+    deepStrictEqual(
+      [
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.opened,
+        scene.installs,
+      ],
+      ['stopped', ['https://docs.docker.com/engine/install/'], 0],
     );
   });
 
@@ -1752,6 +1773,38 @@ describe('the dialog of a Docker program that is not there, by where the window 
         [],
       ],
     );
+  });
+
+  it("F-0201 BR-11, 7.E9, 7.E13: a container window whose check runs on a held engine shows that host's dialog, S145 with OK on an SSH host and the WSL dialog in a distro, and its remote name stays its own", async () => {
+    const seen: unknown[] = [];
+    for (const [checkHost, platform, choice] of [
+      ['remote', 'linux', 'OK'],
+      ['distro', 'win32', undefined],
+    ] as const) {
+      const scene = placedSceneOf('dev-container', platform, [choice]);
+      scene.dependencies = {...scene.dependencies, checkHost};
+      seen.push([
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.dialogs,
+        scene.modals,
+        scene.dependencies.remote?.remoteName(),
+      ]);
+    }
+    deepStrictEqual(seen, [
+      [
+        'stopped',
+        [
+          [
+            'Docker version 17.12.0 or later required on remote host.',
+            "Command not found: 'dk'.",
+            ['OK'],
+          ],
+        ],
+        [['error', ['OK']]],
+        'dev-container',
+      ],
+      ['stopped', [INSTALL_DIALOG], [['info', []]], 'dev-container'],
+    ]);
   });
 
   it('F-0201 AC-2: a local window on Linux keeps the 7.E1 dialog, shown as an error with its buttons', async () => {

@@ -238,12 +238,13 @@ describe("the run's template catalogue and registry (card tooling-57)", function
     }
   });
 
-  it("#1305: lab-depends-a pulls in lab-depends-e, and the seeded control manifest is the CLI's", async () => {
+  it("#1305: lab-depends-a pulls in lab-depends-e, and the CLI's output reads back the seeded manifest's advisory for lab-advised", async () => {
     await runTemplatesReady();
     const registry = variable('HARNESS_TEMPLATE_REGISTRY');
     const folder = devContainerFolder('c1305-up', {
       features: {
         [`${registry}/remote-oss-run/features/lab-depends-a:1`]: {},
+        [`${registry}/remote-oss-run/features/lab-advised:1`]: {},
       },
     });
     try {
@@ -256,6 +257,9 @@ describe("the run's template catalogue and registry (card tooling-57)", function
         [BUNDLED_CLI, 'up', '--workspace-folder', folder],
         {encoding: 'utf8'},
       );
+      // The advisory text exists only in the run's seed: the published manifest cannot name a feature of the run's
+      // registry, so the CLI's output carrying it is the CLI's own reading of the seed (card #4523).
+      const output = `${started.stdout}${started.stderr}`;
       const [container = ''] = await devContainersOf(folder);
       const environments = await Promise.all(
         ['lab-depends-a', 'lab-depends-e'].map(async feature => {
@@ -275,8 +279,10 @@ describe("the run's template catalogue and registry (card tooling-57)", function
           fresh,
           seeded.includes(`${registry}/remote-oss-run/features/lab-advised`),
           readFileSync(cachedManifestFile(), 'utf8') === seeded,
+          output.includes('The run’s advisory for lab-advised.'),
+          output.includes('introduced in 1.0.0, fixed in 1.0.1'),
         ],
-        [0, [true, true], true, true, true],
+        [0, [true, true], true, true, true, true, true],
       );
     } finally {
       await removeContainers(folder);

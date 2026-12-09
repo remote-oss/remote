@@ -11,6 +11,7 @@ import {connectionLog} from '../suite/harness.ts';
 import {requestsOfLaunch} from '../suite-install/install.ts';
 import {forbiddenAmong} from '../../../tools/forbidden-texts.ts';
 import casesFile from './cases.json' with {type: 'json'};
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** One failing connect of the run, as tests/acceptance/suite-failure/cases.json lists it. */
 interface FailureCase {
@@ -81,7 +82,7 @@ describe(`a failed connect to "${failure?.alias ?? 'unknown'}" (ruling 1)`, () =
   it('F-2601 AC-2, F-2606 AC-16: the dialog has exactly Close Remote, Retry and More Actions..., in that order', () => {
     deepStrictEqual(
       record.find(line => line.surface === 'failureDialog')?.buttons,
-      ['Close Remote', 'Retry', 'More Actions...'],
+      coreButtons(['Close Remote', 'Retry', 'More Actions...']),
     );
   });
 

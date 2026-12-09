@@ -55,7 +55,7 @@ import {
   VIEW,
   viewed,
 } from '../windows/dev-containers-view.ts';
-import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {coreButtons, skipUntilEngineFakes} from '../windows/platform-forms.ts';
 
 /** The words of the Remove Container confirmation (F-0902 AC-1). */
 const REMOVE_MESSAGE = 'Remove this container?';
@@ -127,7 +127,7 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
         {
           message: REMOVE_MESSAGE,
           details: REMOVE_DETAIL,
-          buttons: ['Cancel', 'Remove'],
+          buttons: coreButtons(['Cancel', 'Remove']),
           kind: 'warning',
         },
         ['exited', 'vm'],
@@ -244,7 +244,7 @@ describe('the Dev Containers rows’ menus, and Start, Stop and Remove Container
           {
             message: '',
             details: 'Cannot reconnect. Please reload the window.',
-            buttons: ['Cancel', 'Reload Window'],
+            buttons: coreButtons(['Cancel', 'Reload Window']),
             kind: 'error',
           },
           'Disconnected from Dev Container: Stop Other',

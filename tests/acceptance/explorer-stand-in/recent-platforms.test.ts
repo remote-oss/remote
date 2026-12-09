@@ -82,38 +82,55 @@ const ALPHABETICAL = [
 const FORMS: ReadonlyArray<
   readonly [recorded: string, label: string, linux: string, windows: string]
 > = [
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:\\Users\\u\\proj', 'proj', 'c:\\Users\\u\\proj', 'c:\\Users\\u\\proj'],
   [
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:\\Users\\u\\lower',
     'lower',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:\\Users\\u\\lower',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:\\Users\\u\\lower',
   ],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:/Users/u/fwd', 'fwd', 'c:/Users/u/fwd', 'c:\\Users\\u\\fwd'],
   [
     '/C:/Users/u/uri-upper',
     'uri-upper',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:/Users/u/uri-upper',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:/Users/u/uri-upper',
   ],
   [
     '/c:/Users/u/uri-lower',
     'uri-lower',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:/Users/u/uri-lower',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:/Users/u/uri-lower',
   ],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['D:\\Data\\Beta', 'Beta', 'd:\\Data\\Beta', 'd:\\Data\\Beta'],
   [
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'C:\\Users\\u\\ws.code-workspace',
     'ws (Workspace)',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:\\Users\\u\\ws.code-workspace',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:\\Users\\u\\ws.code-workspace',
   ],
+  // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
   ['C:\\', '', 'c:\\', 'c:\\'],
   [
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'C:\\Users\\u\\trail\\',
     '',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:\\Users\\u\\trail\\',
+    // windows-form: the Windows-form paths the recent-folders history must read and show, which are the data under test
     'c:\\Users\\u\\trail\\',
   ],
   ['\\\\srv\\share\\unc', 'unc', '/\\\\srv\\share\\unc', '//srv/share/unc'],
