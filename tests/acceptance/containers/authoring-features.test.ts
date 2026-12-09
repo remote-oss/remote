@@ -28,6 +28,8 @@ import {
   pressEscape,
   pressQuickPickOk,
   pressQuickPickTitleButton,
+  type QuickPickHighlights,
+  quickPickHighlights,
   quickPickChecks,
   quickPickChrome,
   type QuickPickDetailFit,
@@ -263,6 +265,7 @@ describe('Select Features in the wizard (card containers-88)', function () {
       await screenWith(window, FEATURES);
       const all = await allQuickPickRows(window);
       const seen: string[][] = [];
+      let marked: QuickPickHighlights[] = [];
       for (const typed of [
         'remote-oss-run',
         'Lab',
@@ -273,20 +276,36 @@ describe('Select Features in the wizard (card containers-88)', function () {
         await typeInQuickPick(window, typed);
         await new Promise(resolve => setTimeout(resolve, 1000));
         seen.push(await listedLabels(window));
+        if (typed === 'every shape of option') {
+          marked = await quickPickHighlights(window);
+        }
       }
+      // F-0804 AC-30: the fragment is highlighted in the second line of the one row, and nothing in its label.
       deepStrictEqual(
-        seen.map(labels => labels.toSorted()),
-        [
-          [],
-          all
-            .filter(entry =>
-              `${entry.label} ${entry.detail}`.toLowerCase().includes('lab'),
-            )
-            .map(entry => entry.label)
-            .toSorted(),
-          [LAB_OPTIONS],
-          [],
-        ],
+        {
+          listed: seen.map(labels => labels.toSorted()),
+          marked,
+        },
+        {
+          listed: [
+            [],
+            all
+              .filter(entry =>
+                `${entry.label} ${entry.detail}`.toLowerCase().includes('lab'),
+              )
+              .map(entry => entry.label)
+              .toSorted(),
+            [LAB_OPTIONS],
+            [],
+          ],
+          marked: [
+            {
+              label: LAB_OPTIONS,
+              inLabel: [],
+              inDetail: ['every shape of option'],
+            },
+          ],
+        },
       );
     });
   });
