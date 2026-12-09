@@ -4,7 +4,14 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync} from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
@@ -12,35 +19,55 @@ import {openFolderWindow} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
+  dialogDetailLines,
   dialogKindOf,
+  dialogOf,
   primaryButtonOf,
   waitForDialog,
 } from '../windows/renderer.ts';
 
 const HOME = path.join(variable('HARNESS_RUN_FOLDER'), 'home');
-const SECOND_LINE =
-  "Try running 'devcontainer --help'\nNote: you may need to restart your shell for PATH changes to take effect";
+/** The detail of a success: the command's name is the launcher's, which an Insiders editor names `devcontainer-insiders`. */
+function secondLine(command: string): string[] {
+  return [
+    `Try running '${command} --help'`,
+    'Note: you may need to restart your shell for PATH changes to take effect',
+  ];
+}
 
 /** What a dialog shows, as a row compares it. */
 interface Shown {
   message: string;
-  details: string;
+  details: string[];
   buttons: string[];
   primary: string | undefined;
   kind: string | undefined;
 }
 
-/** Waits for the dialog of window `name` whose message is `message`, and reads it. */
-async function dialogShown(name: string, message: string): Promise<Shown> {
-  await waitFor(
-    `the dialog "${message}" in ${name}`,
-    async () => (await waitForDialog(name)).message === message,
-    60_000,
-  );
+/** Waits for the dialog of window `name` whose message, or its one line of text, is `text`, and reads it; a timeout names the dialog it saw last. */
+async function dialogShown(name: string, text: string): Promise<Shown> {
+  let seen = 'no dialog';
+  try {
+    await waitFor(
+      `the dialog "${text}" in ${name}`,
+      async () => {
+        const dialog = await dialogOf(name);
+        seen = dialog === undefined ? 'no dialog' : JSON.stringify(dialog);
+        const shownText =
+          dialog?.message === '' ? dialog.details : dialog?.message;
+        return shownText === text;
+      },
+      60_000,
+    );
+  } catch (caught) {
+    throw new Error(`${String(caught)}; the last dialog seen: ${seen}`, {
+      cause: caught,
+    });
+  }
   const dialog = await waitForDialog(name);
   return {
     message: dialog.message,
-    details: dialog.details,
+    details: await dialogDetailLines(name),
     buttons: [...dialog.buttons],
     primary: await primaryButtonOf(name),
     kind: await dialogKindOf(name),
@@ -93,32 +120,33 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       ),
     );
     await answerDialog(name, 'OK');
-    const link = path.join(binFolder, 'devcontainer');
+    const [command] = readdirSync(binFolder);
+    const link = path.join(binFolder, command ?? 'devcontainer');
     deepStrictEqual(
       [
         shown,
         lstatSync(link).isSymbolicLink(),
-        readlinkSync(link).endsWith(path.join('cli-bin', 'devcontainer')),
+        readlinkSync(link).endsWith(path.join('cli-bin', command ?? '')),
       ],
       [
         [
           {
             message: 'The devcontainer CLI needs to be in your PATH',
-            details: `Create a symlink in ${binFolder}?`,
+            details: [`Create a symlink in ${binFolder}?`],
             buttons: coreButtons(['Copy CLI Path', 'Cancel', 'Create']),
             primary: 'Create',
             kind: 'info',
           },
           {
             message: `The devcontainer CLI has been symlinked in ${binFolder}`,
-            details: SECOND_LINE,
+            details: secondLine(command ?? ''),
             buttons: ['OK'],
             primary: 'OK',
             kind: 'info',
           },
           {
             message: `The devcontainer CLI is already symlinked in ${binFolder}`,
-            details: SECOND_LINE,
+            details: secondLine(command ?? ''),
             buttons: ['OK'],
             primary: 'OK',
             kind: 'info',
@@ -154,17 +182,25 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       'The devcontainer CLI needs to be included your PATH',
     );
     await answerDialog(name, 'Cancel');
+    const copied = shown[1];
+    const command =
+      /try running '(devcontainer(?:-insiders)?) --help'$/u.exec(
+        copied?.details[0] ?? '',
+      )?.[1] ?? '';
     deepStrictEqual(shown, [
       {
-        message: 'The devcontainer CLI needs to be included your PATH',
-        details: '',
+        message: '',
+        details: ['The devcontainer CLI needs to be included your PATH'],
         buttons: coreButtons(['Cancel', 'Copy CLI Path']),
         primary: 'Copy CLI Path',
         kind: 'info',
       },
       {
         message: 'The devcontainer CLI path has been copied to the clipboard',
-        details: `After adding to your PATH, try running 'devcontainer --help'\nNote: you may need to restart your shell for PATH changes to take effect`,
+        details: [
+          `After adding to your PATH, try running '${command} --help'`,
+          'Note: you may need to restart your shell for PATH changes to take effect',
+        ],
         buttons: ['OK'],
         primary: 'OK',
         kind: 'info',

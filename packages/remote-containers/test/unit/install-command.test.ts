@@ -354,6 +354,20 @@ describe('the install devcontainer CLI command', () => {
     );
   });
 
+  it('F-1201 AC-62, AC-66: on macOS a writable /usr/local/bin on the PATH is offered when neither home folder is', async () => {
+    const world = installWorld({
+      platform: 'darwin',
+      pathText: '/usr/local/bin',
+      entries: {'/usr/local/bin': FOLDER},
+      answers: ['Create', 'OK'],
+    });
+    await run(world);
+    deepStrictEqual(
+      [world.shown[0]?.detail, world.disk.get('/usr/local/bin/devcontainer')],
+      ['Create a symlink in /usr/local/bin?', {kind: 'link', target: LAUNCHER}],
+    );
+  });
+
   it('F-1201 AC-12, AC-25, AC-26: on Windows the dialog names no folder, Add puts the cli-bin folder on the user path once, and the next run says it is there', async () => {
     const world = installWorld({
       platform: 'win32',

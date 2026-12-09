@@ -55,21 +55,16 @@ function resultOf(
   operation: PathOperation,
   outcome: Awaited<ReturnType<PathProgram>>,
 ): 'present' | 'absent' | 'added' {
-  const printed = outcome?.stdout.trim();
   const expected =
     operation === 'has' ? ['present', 'absent'] : ['present', 'added'];
-  if (
-    outcome?.status !== 0 ||
-    printed === undefined ||
-    !expected.includes(printed)
-  ) {
+  if (outcome?.status !== 0 || !expected.includes(outcome.stdout.trim())) {
     throw new Error(
       outcome === undefined
         ? 'powershell did not run'
         : `powershell ended ${String(outcome.status)} printing "${outcome.stdout.trim().slice(0, 200)}" and "${outcome.stderr.trim().slice(0, 200)}"`,
     );
   }
-  return printed as 'present' | 'absent' | 'added';
+  return outcome.stdout.trim() as 'present' | 'absent' | 'added';
 }
 
 /** The user's `Path` over `run`: whether `folder` is on it, and putting it on. */

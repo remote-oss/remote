@@ -106,6 +106,17 @@ describe('a program of the install command', () => {
     deepStrictEqual(outcome, {status: 3, stdout: 'yes', stderr: ''});
   });
 
+  it('F-1201 AC-25: a program that ends cleanly has the status 0 and what it printed', async () => {
+    deepStrictEqual(
+      await runPathProgram(
+        process.execPath,
+        ['-e', 'process.stdout.write("done")'],
+        {},
+      ),
+      {status: 0, stdout: 'done', stderr: ''},
+    );
+  });
+
   it('F-1201 AC-12: a program that cannot start is none', async () => {
     deepStrictEqual(
       await runPathProgram(path.join(tmpdir(), 'no-such-program'), [], {}),
