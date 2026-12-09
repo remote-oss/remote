@@ -36,7 +36,7 @@ async function trustedDomainsTab(name: string): Promise<EditorTab | undefined> {
  * Trusted Domains" button, then the pick's "Trust <scheme>://<authority>" item. Core then opens the link, and asks
  * about that domain no more.
  */
-export async function trustFromLinkPrompt(
+async function trustFromLinkPrompt(
   name: string,
   url: string,
 ): Promise<void> {
