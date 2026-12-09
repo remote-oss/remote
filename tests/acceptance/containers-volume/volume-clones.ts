@@ -6,7 +6,7 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
-import {waitFor} from '../windows/harness.ts';
+import {waitFor, windowEvents} from '../windows/harness.ts';
 import {
   CLONE_WARNING,
   type StartedClone,
@@ -208,4 +208,11 @@ export function sampledWindow(name: string): () => Promise<Sampled> {
       dialogs: [...dialogs],
     };
   };
+}
+
+/** How many times the extension host of window `name` has activated or deactivated, which a reload does. */
+export function lifecycleOf(name: string): number {
+  return windowEvents(name).filter(
+    each => each.event === 'activated' || each.event === 'deactivated',
+  ).length;
 }

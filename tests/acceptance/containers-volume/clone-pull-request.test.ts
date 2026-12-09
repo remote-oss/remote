@@ -25,7 +25,12 @@ import {
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
-import {CLONE_WARNING, dockerLines, removeClone} from './volume-clones.ts';
+import {
+  CLONE_WARNING,
+  dockerLines,
+  lifecycleOf,
+  removeClone,
+} from './volume-clones.ts';
 import {
   commitFiles,
   FIXTURE_CONFIGURATION,
@@ -314,6 +319,7 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
       };
     }
     const before = await shown();
+    const events = lifecycleOf(local);
     await typeInQuickPick(
       local,
       'https://github.com/octocat/Hello-World/pull/999999',
@@ -328,7 +334,8 @@ describe('Clone GitHub Pull Request in Container Volume (card containers-153, pa
       30_000,
     );
     const failed = await shown();
+    const reloads = lifecycleOf(local) - events;
     await closeWindow(local);
-    deepStrictEqual([pending, failed], [before, before]);
+    deepStrictEqual([pending, failed, reloads], [before, before, 0]);
   });
 });
