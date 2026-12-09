@@ -109,7 +109,6 @@ export function nodeCliHost(
   }
 
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: async (
       cliArguments: readonly string[],
       onLine: (line: CliLine) => void,

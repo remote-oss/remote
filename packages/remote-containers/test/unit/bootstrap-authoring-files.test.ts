@@ -21,7 +21,6 @@ function filesOver(
   const files = bootstrapAuthoringFiles(
     {
       engine: {
-        // eslint-disable-next-line id-length -- the port's method is named run
         run: (argv, input) => {
           const script = String(argv.at(-2));
           const place = String(argv.at(-1));

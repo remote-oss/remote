@@ -109,16 +109,20 @@ const WELCOME_TEXTS = {
   },
   'viewsWelcome.targetsContainers.noContainersWithFolder': {
     message:
-      "Get started with containers by running one of the Dev Containers commands. You can [reopen the current folder in a container](command:remote-containers.reopenInContainer), or open another folder in a container.\n[Open Folder in Container](command:remote-containers.openFolder)\nIf you're new to containers and want to try a sample, there are several to choose from.",
+      "Get started with containers by running one of the Dev Containers commands. You can [reopen the current folder in a container](command:remote-containers.reopenInContainer), or open another folder in a container.\n[Open Folder in Container](command:remote-containers.openFolder)\nIf you're new to containers and want to [try a sample](command:remote-containers.trySample), there are several to choose from.",
     comment: [
       "{Locked='](command:remote-containers.reopenInContainer)'}",
       "{Locked='](command:remote-containers.openFolder)'}",
+      "{Locked='](command:remote-containers.trySample)'}",
     ],
   },
   'viewsWelcome.targetsContainers.noContainersWithoutFolder': {
     message:
-      "Get started with containers by running one of the Dev Containers commands. You can open an existing folder in a container.\n[Open Folder in Container](command:remote-containers.openFolder)\nIf you're new to containers and want to try a sample, there are several to choose from.",
-    comment: ["{Locked='](command:remote-containers.openFolder)'}"],
+      "Get started with containers by running one of the Dev Containers commands. You can open an existing folder in a container.\n[Open Folder in Container](command:remote-containers.openFolder)\nIf you're new to containers and want to [try a sample](command:remote-containers.trySample), there are several to choose from.",
+    comment: [
+      "{Locked='](command:remote-containers.openFolder)'}",
+      "{Locked='](command:remote-containers.trySample)'}",
+    ],
   },
 };
 
@@ -2133,6 +2137,8 @@ describe('the manifest', () => {
           'remote-containers.openFolder',
           'remote-containers.openRepositoryInUniqueVolume',
           'remote-containers.reopenInContainer',
+          'remote-containers.trySample',
+          'remote-containers.trySample',
           '~remote.helpPanel.focus',
         ],
         [

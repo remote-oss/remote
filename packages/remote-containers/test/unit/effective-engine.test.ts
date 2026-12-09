@@ -260,7 +260,6 @@ describe('the effective engine (card containers-133)', () => {
   it('F-0205 AC-34: an engine built over the environment reads it at each call, for a run and a spawn, and the caller’s variables win', async () => {
     const seen: Array<Readonly<Record<string, string>> | undefined> = [];
     const recorder: EngineHost = {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: (argv, input, options) => {
         seen.push(options.environment);
         return Promise.resolve({kind: 'failed', detail: ''});

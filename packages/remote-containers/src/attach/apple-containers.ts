@@ -156,7 +156,6 @@ export function appleEngineHostOf(
       : hostOf(program);
   }
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: async (argv, input, options) => {
       const host = await resolved();
       return typeof host === 'string'

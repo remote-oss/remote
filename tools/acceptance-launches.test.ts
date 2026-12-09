@@ -464,7 +464,10 @@ describe('the launches of the VSCodium run', () => {
       {
         kind: 'plain',
         debuggingPort: true,
-        settings: {'window.title': '[${rootName}]'},
+        settings: {
+          'window.title': '[${rootName}]',
+          'window.dialogStyle': 'custom',
+        },
         label: 'agent-notmp',
         suite: 'agent-notmp',
         hostBase: 'ubuntu-26.04',
@@ -1358,13 +1361,17 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
         [
           'explorer-trust',
           true,
-          {'window.title': '[${rootName}]${remoteName}'},
+          {
+            'window.title': '[${rootName}]${remoteName}',
+            'window.dialogStyle': 'custom',
+          },
         ],
         [
           'explorer-trust-pickers',
@@ -1379,6 +1386,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'workbench.commandPalette.history': 0,
             'security.workspace.trust.startupPrompt': 'once',
           },
@@ -1388,6 +1396,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'remote.SSH.useLocalServer': false,
             'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
           },
@@ -1407,6 +1416,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'workbench.commandPalette.history': 0,
             'security.workspace.trust.startupPrompt': 'never',
           },
@@ -1950,9 +1960,14 @@ describe('the launches of the VSCodium run', () => {
       ],
       [
         ['ssh-newclient', 'ssh-newclient-pickers'],
-        {'window.title': '[${rootName}]', 'remote.SSH.path': client},
         {
           'window.title': '[${rootName}]',
+          'window.dialogStyle': 'custom',
+          'remote.SSH.path': client,
+        },
+        {
+          'window.title': '[${rootName}]',
+          'window.dialogStyle': 'custom',
           'workbench.startupEditor': 'none',
           'workbench.commandPalette.history': 0,
         },
@@ -3038,6 +3053,7 @@ describe('the launch with no runner', () => {
           debuggingPort: true,
           settings: {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
           },
         },
         {
@@ -3054,6 +3070,7 @@ describe('the launch with no runner', () => {
           debuggingPort: true,
           settings: {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
           },
         },
       ],
@@ -3099,6 +3116,32 @@ describe('the launch with no runner', () => {
     deepStrictEqual(
       suitesOf(launches).filter(suite => suite === 'windows'),
       [],
+    );
+  });
+});
+
+describe('the dialogs of the launches read through the renderer (card #5062)', () => {
+  it('#5062: every launch with a debugging port draws core’s dialogs in the window, where a row reads them, and no other launch sets the style', () => {
+    const all = launchesOf(REPOSITORY_ROOT);
+    function drawn(launch: Launch): boolean {
+      return settingsOfLaunch(launch)['window.dialogStyle'] === 'custom';
+    }
+    deepStrictEqual(
+      [
+        all.filter(
+          launch =>
+            launch.kind === 'plain' &&
+            launch.debuggingPort === true &&
+            !drawn(launch),
+        ),
+        all.filter(
+          launch =>
+            !(launch.kind === 'plain' && launch.debuggingPort === true) &&
+            drawn(launch),
+        ),
+        drawn(launchLabelled(all, 'ssh-core')),
+      ],
+      [[], [], true],
     );
   });
 });
@@ -3391,6 +3434,7 @@ describe('the platform cases (card coverage-12)', () => {
           undefined,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'workbench.commandPalette.history': 0,
           },
         ],

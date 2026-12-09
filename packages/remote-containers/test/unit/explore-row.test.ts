@@ -22,7 +22,6 @@ type Answer = EngineRunOutcome | Error | {refusal: string} | 'noProgram';
 function scene(answer: Answer, outer?: string) {
   const events: string[] = [];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       events.push(`run ${argv.join(' ')}`);
       if (answer instanceof Error) {

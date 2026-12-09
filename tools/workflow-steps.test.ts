@@ -1,0 +1,34 @@
+import {deepStrictEqual} from 'node:assert';
+import {stepScript} from './workflow-steps.ts';
+
+/** A workflow of two jobs, one without steps, whose named steps are a script, a second of that name, and an action. */
+const WORKFLOW = [
+  'jobs:',
+  '  empty:',
+  '    runs-on: ubuntu-24.04',
+  '  build:',
+  '    steps:',
+  '      - uses: actions/checkout@v6',
+  '        name: The checkout',
+  '      - name: The build',
+  '        run: make',
+  '      - name: The build',
+  '        run: make again',
+].join('\n');
+
+describe("a workflow step's script, read by its name", () => {
+  it("gives the first step's script of that name, past a job without steps", () => {
+    deepStrictEqual(stepScript(WORKFLOW, 'The build'), 'make');
+  });
+
+  it('gives an empty script for a name no step has, or a step that runs an action', () => {
+    deepStrictEqual(
+      [stepScript(WORKFLOW, 'The test'), stepScript(WORKFLOW, 'The checkout')],
+      ['', ''],
+    );
+  });
+
+  it('gives an empty script for a workflow without jobs', () => {
+    deepStrictEqual(stepScript('on: push\n', 'The build'), '');
+  });
+});

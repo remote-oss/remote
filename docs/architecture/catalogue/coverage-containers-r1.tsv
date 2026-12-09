@@ -354,7 +354,7 @@ F-0402.AC-12	unit
 F-0402.AC-13	unit	
 F-0402.AC-14	unit	
 F-0402.AC-15	acceptance	
-F-0402.AC-16	todo	
+F-0402.AC-16	acceptance	
 F-0403.AC-1	acceptance	
 F-0403.AC-2	acceptance	
 F-0403.AC-3	core	core: the folder dialog's typing, descending, .. and confirming are core's file dialog
@@ -425,7 +425,7 @@ F-0408.AC-3	acceptance
 F-0408.AC-4	todo	
 F-0408.AC-5	acceptance	
 F-0408.AC-6	todo	
-F-0408.AC-7	todo	
+F-0408.AC-7	acceptance	
 F-0408.AC-8	acceptance	
 F-0408.AC-9	acceptance	
 F-0408.AC-10	acceptance	
@@ -668,7 +668,7 @@ F-0414.AC-48	acceptance
 F-0414.AC-49	acceptance	
 F-0414.AC-50	todo	
 F-0414.AC-51	acceptance	
-F-0414.AC-52	todo	
+F-0414.AC-52	acceptance	
 F-0415.AC-1	acceptance	
 F-0415.AC-2	acceptance	
 F-0415.AC-3	acceptance	
@@ -874,8 +874,8 @@ F-0419.AC-38	todo
 F-0419.AC-39	acceptance	
 F-0419.AC-40	acceptance	
 F-0419.AC-42	acceptance	
-F-0419.AC-43	todo	
-F-0419.AC-44	todo	
+F-0419.AC-43	acceptance	
+F-0419.AC-44	acceptance	
 F-0501.AC-1	acceptance	
 F-0501.AC-2	acceptance	
 F-0501.AC-3	todo	
@@ -1242,7 +1242,7 @@ F-0901.AC-3	todo
 F-0901.AC-4	unit	
 F-0901.AC-5	acceptance	
 F-0901.AC-6	acceptance	
-F-0901.AC-7	todo	
+F-0901.AC-7	acceptance	
 F-0901.AC-8	acceptance	
 F-0901.AC-9	unit	
 F-0901.AC-10	acceptance	
@@ -1251,7 +1251,7 @@ F-0901.AC-12	todo
 F-0901.AC-13	todo	
 F-0901.AC-14	todo	
 F-0901.AC-15	unit	
-F-0901.AC-16	todo	
+F-0901.AC-16	acceptance	
 F-0901.AC-17	todo	
 F-0901.AC-18	todo	
 F-0901.AC-19	todo	
@@ -1273,7 +1273,7 @@ F-0901.AC-34	todo
 F-0901.AC-35	unit	
 F-0901.AC-36	unit	
 F-0901.AC-37	acceptance	
-F-0901.AC-38	todo	
+F-0901.AC-38	unit	
 F-0901.AC-39	unit	
 F-0901.AC-40	unit	
 F-0901.AC-41	todo	
@@ -1304,15 +1304,15 @@ F-0902.AC-6	acceptance
 F-0902.AC-7	todo	
 F-0902.AC-8	todo	
 F-0902.AC-9	acceptance	
-F-0902.AC-10	todo	
+F-0902.AC-10	acceptance	
 F-0902.AC-11	acceptance	
 F-0902.AC-12	acceptance	
 F-0902.AC-13	acceptance	
 F-0902.AC-14	todo	
 F-0902.AC-17	acceptance	
 F-0902.AC-18	todo	
-F-0902.AC-19	todo	
-F-0902.AC-20	todo	
+F-0902.AC-19	acceptance	
+F-0902.AC-20	acceptance	
 F-0902.AC-21	todo	
 F-0902.AC-22	todo	
 F-0902.AC-23	todo	
@@ -1364,7 +1364,7 @@ F-0903.AC-15	todo
 F-0903.AC-16	todo	
 F-0903.AC-17	todo	
 F-0903.AC-18	core	core: the generated Focus on Details command and its listing in the palette
-F-0903.AC-19	todo	
+F-0903.AC-19	acceptance	
 F-0903.AC-20	todo	
 F-0903.AC-21	todo	
 F-0903.AC-22	todo	

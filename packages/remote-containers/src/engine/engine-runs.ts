@@ -63,6 +63,5 @@ export function spawnedEngineHost(
     };
   }
 
-  // eslint-disable-next-line id-length -- the port's method is named run
   return {run: runOnce, spawn};
 }

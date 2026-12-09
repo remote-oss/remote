@@ -43,7 +43,6 @@ function hostAnswering(
   seen: string[][] = [],
 ): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       seen.push([...argv]);
       return Promise.resolve(outcome);
@@ -206,7 +205,6 @@ describe('the container program as an engine (card 3033, second part)', () => {
     return program => {
       made.push(program);
       return {
-        // eslint-disable-next-line id-length -- the port's method is named run
         run: () =>
           Promise.resolve({kind: 'ran', status: 0, stdout: 'ran', stderr: ''}),
         spawn: () => Promise.resolve({kind: 'failed', detail: 'spawned'}),

@@ -19,7 +19,6 @@ function hostAnswering(outcome: EngineRunOutcome) {
     engineFor: program => {
       made.push(program);
       return {
-        // eslint-disable-next-line id-length -- the member of the host port
         run: (argv, input, options) => {
           runs.push({argv, environment: options.environment, input});
           return Promise.resolve(outcome);

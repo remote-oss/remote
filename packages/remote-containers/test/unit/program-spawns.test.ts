@@ -19,7 +19,6 @@ function engineOf(outcome: EngineRunOutcome | undefined): {
   return {
     aborted,
     engine: {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: (argv, input, options) =>
         outcome === undefined
           ? new Promise(resolve => {

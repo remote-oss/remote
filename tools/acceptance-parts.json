@@ -284,7 +284,7 @@
       "clean-up.test.ts": 0.9,
       "install-docker.test.ts": 0.7,
       "surfaces.test.ts": 0.2,
-      "targets-details-show.test.ts": 1.9,
+      "targets-details-show.test.ts": 2.7,
       "targets-events.test.ts": 0.9,
       "targets-row-actions.test.ts": 1.8,
       "targets-row-open.test.ts": 2.6,
@@ -534,7 +534,8 @@
       "engine-down.test.ts": 0.3,
       "install-docker.test.ts": 0.3,
       "offered.test.ts": 0.5,
-      "open-config-file.test.ts": 0.2
+      "open-config-file.test.ts": 0.2,
+      "reopen-notification.test.ts": 0.5
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
     "ssh-containers-exec": {
@@ -592,7 +593,7 @@
       "tunnel-refusals.test.ts": 6.8,
       "unparsable.test.ts": 0.1,
       "x11.test.ts": 10.2,
-      "help-commands.test.ts": 1.1,
+      "help-commands.test.ts": 3.0,
       "host-key.test.ts": 1,
       "askpass-absent.test.ts": 0.2,
       "control-persist.test.ts": 2.3,
@@ -728,7 +729,8 @@
       "help-picker.test.ts": "core's Help and feedback quick pick of the extensionpack launch (card containers-218, AC-24), with no hosted measurement yet"
     },
     "ssh-containers": {
-      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet"
+      "offered.test.ts": "two rows that read the commands a window on the plain harness account offers, with no hosted measurement yet",
+      "reopen-notification.test.ts": "not measured: an estimate for the two rows of F-0402 AC-16 that read the notification of a plain Remote - SSH window, with no hosted measurement yet"
     }
   }
 }

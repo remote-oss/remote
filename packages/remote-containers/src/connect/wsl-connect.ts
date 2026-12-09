@@ -124,7 +124,6 @@ export function wslConnectDependenciesOf(
         logLine: logger.info.bind(logger),
       });
       const host: CliHost = {
-        // eslint-disable-next-line id-length -- the port's method is named run
         run: async (cliArguments, onLine, cancellation, onStdin, extra) => {
           const placed = await placedIn(distro, channel, cancellation);
           return placed === undefined

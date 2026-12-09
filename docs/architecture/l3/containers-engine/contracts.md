@@ -394,6 +394,17 @@ export function joinedCandidates(local: readonly Candidate[], external: readonly
   in a local window of one folder.
 - The chosen candidate's own path is the payload's `configFile`; the reopen notification (F-0402) uses S368 whenever the folder's
   configuration is external, a stored one or a mirrored one, even when the folder has its own.
+- **The reopen notification in a plain remote window (F-0402 AC-16, PRE-4, BR-16; `ruling-3015-remote-reopen`).** `offerReopen`
+  skips a window only when its remote name is `dev-container` or `attached-container`; a window of `ssh-remote`, `wsl` or a
+  tunnel is offered like a local one. Its roots may be of scheme `file` or `vscode-remote`. The port
+  `configurationKind(root, external)` takes the whole root: a `file` root is read on this machine, as before; a `vscode-remote`
+  root is read through the editor's file system (`vscode.workspace.fs`, by the root's URI path), because Dev Containers runs on
+  the client (`extensionKind` ui) and the configuration is on the host (`editorListing`, `kindOfFileType`). The external sources
+  stay the client's: the user data store and `dev.containers.repositoryConfigurationPaths` are read locally, whichever root is
+  asked about; only the root's Git remotes are read from the host, from its `.git/config` through the editor
+  (`remoteLinesOfGitConfig`), so a host folder with no committed configuration still gets the repository configuration's wording
+  (AC-10) when its remote matches. The user data variant (a write to the extension's store, F-0801 AC-13) is offered in local windows only: F-0801 offers no S026 location in a remote window. "Reopen in Container" in such a window runs
+  the command as from any window, and answers as it does today there until F-1302 builds the SSH path.
 
 ## 9. Host paths (`src/host-path.ts`, reading-2828-host-paths on #2828)
 
