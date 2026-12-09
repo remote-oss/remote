@@ -14,6 +14,7 @@ import {
   type EditorTreeView,
   type TrackedPorts,
   trackedOf,
+  type Trigger,
 } from './tracked-view.ts';
 import {type ShownView, whenRegistered} from './when-registered.ts';
 
@@ -37,7 +38,8 @@ interface VolumesEditor {
 export interface VolumesViewPorts extends TrackedPorts {
   editor: VolumesEditor;
   /** The queries over the engine the window lists with now. */
-  listing(): Pick<EngineListing, 'volumes' | 'containers'>;
+  /** The queries of the engine, for what the user started or for what the window started on its own. */
+  listing(trigger: Trigger): Pick<EngineListing, 'volumes' | 'containers'>;
   now(): number;
   translate: Translate;
 }
@@ -72,9 +74,11 @@ export async function showVolumes(
   let current: readonly VolumeRow[] = [];
 
   /** The rows the engine's volumes make, or none when the engine can't be asked. */
-  async function read(): Promise<readonly VolumeRow[] | undefined> {
+  async function read(
+    trigger: Trigger,
+  ): Promise<readonly VolumeRow[] | undefined> {
     try {
-      const listing = ports.listing();
+      const listing = ports.listing(trigger);
       const [volumes, containers] = await Promise.all([
         listing.volumes(),
         listing.containers(),
@@ -93,7 +97,7 @@ export async function showVolumes(
     }
   }
 
-  const first = await read();
+  const first = await read('user');
   if (first === undefined) {
     return {
       refresh: () => Promise.reject(refreshMissingError()),
@@ -107,8 +111,11 @@ export async function showVolumes(
   );
 
   /** Reads the engine again and swaps the rows in: Docker lost since the start gives no rows and no welcome. */
-  async function build(cancellation: AbortSignal): Promise<void> {
-    const rows = await read();
+  async function build(
+    cancellation: AbortSignal,
+    trigger: Trigger,
+  ): Promise<void> {
+    const rows = await read(trigger);
     if (cancellation.aborted) {
       return;
     }
@@ -128,7 +135,12 @@ export async function showVolumes(
       getTreeItem: volumeItemOf,
     }),
   );
-  return {refresh: tracked.rebuild, dispose: tracked.dispose};
+  return {
+    refresh: async () => {
+      await tracked.rebuild('user');
+    },
+    dispose: tracked.dispose,
+  };
 }
 
 /** Shows the view as soon as core has registered it, looking again every second until it is there. */

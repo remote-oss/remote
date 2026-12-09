@@ -345,7 +345,11 @@ import {wslRootOf} from './attach/payload.ts';
 import type {Translate} from './surfaces/engine-dialogs.ts';
 import {filled} from './surfaces/filled.ts';
 import {composeRouteOf} from './engine/compose-route.ts';
-import {effectiveEngineKey, endpointInEffect} from './engine/engine-key.ts';
+import {
+  effectiveEngineKey,
+  endpointInEffect,
+  endpointKeyOf,
+} from './engine/engine-key.ts';
 import {programSpawns} from './engine/program-spawns.ts';
 import {dashHostOf} from './engine/ssh-endpoint.ts';
 import {engineWatchOf} from './engine/engine-watch.ts';
@@ -1759,7 +1763,16 @@ export async function activate(
             }),
             cancellation,
           ),
-        settings: () => JSON.stringify(engineEnvironment(engineSources())),
+        key: cancellation =>
+          endpointKeyOf(
+            engineSources(),
+            dependencies,
+            engineBaseOf({
+              folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+              trusted: vscode.workspace.isTrusted,
+            }),
+            cancellation,
+          ),
         clock: Date.now,
       });
       const asking = {
@@ -4881,6 +4894,7 @@ export async function activate(
       folderHistory: () =>
         Promise.resolve(storedHistoryOf(context.globalState)),
       ...viewEngine,
+      backgroundEngineFor: file => eventsEngine.engineFor(file),
       events: containerEvents,
       exists: file =>
         Promise.resolve(vscode.workspace.fs.stat(vscode.Uri.file(file))).then(
@@ -4899,6 +4913,14 @@ export async function activate(
       engine: () => engineOfWindow(viewEngine, connector.heldConnection()),
       program: () =>
         executableOf(viewEngine.dockerPath(), undefined, process.platform)
+          .written,
+      cancellation: rowActionsStop.signal,
+      setTimer: nodeTimer,
+    });
+    const backgroundListing = engineListingOf({
+      engine: () => engineOfWindow(eventsEngine, connector.heldConnection()),
+      program: () =>
+        executableOf(eventsEngine.dockerPath(), undefined, process.platform)
           .written,
       cancellation: rowActionsStop.signal,
       setTimer: nodeTimer,
@@ -4946,7 +4968,7 @@ export async function activate(
     });
     volumesView = showVolumesWhenRegistered({
       editor: explorerEditor,
-      listing: () => listing,
+      listing: trigger => (trigger === 'user' ? listing : backgroundListing),
       events: containerEvents,
       held: () => connector.heldConnection(),
       now: Date.now,

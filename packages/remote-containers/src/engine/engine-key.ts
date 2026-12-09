@@ -80,6 +80,31 @@ export async function effectiveEngineKey(
 }
 
 /**
+ * What the address the CLI talks to depends on: the engine environment, and the name of the current context unless the
+ * environment fixes the engine. Only `docker context show` runs. Undefined when the CLI gave nothing usable.
+ */
+export async function endpointKeyOf(
+  sources: EngineSources,
+  dependencies: PreflightDependencies,
+  base: string | undefined,
+  cancellation: AbortSignal,
+): Promise<string | undefined> {
+  const environment = engineEnvironment(sources);
+  const settings = JSON.stringify(environment);
+  if (
+    environment.DOCKER_HOST !== undefined ||
+    environment.DOCKER_CONTEXT !== undefined
+  ) {
+    return settings;
+  }
+  const state = await contextState(dependencies, base, cancellation);
+  if (state.kind === 'unreadable') {
+    return undefined;
+  }
+  return state.kind === 'noContexts' ? settings : `${settings}\n${state.name}`;
+}
+
+/**
  * The address the Docker CLI talks to: the `DOCKER_HOST` of the engine environment, else the endpoint of the
  * `DOCKER_CONTEXT`, else that of the current context; undefined when none can be read. `docker context inspect` reads the
  * local context store and reaches no engine. `started` is called once a Docker run it makes has started.

@@ -28,6 +28,7 @@ import {
   type EditorTreeView,
   type TrackedPorts,
   trackedOf,
+  type Trigger,
 } from './tracked-view.ts';
 import {whenRegistered} from './when-registered.ts';
 import {
@@ -120,8 +121,10 @@ export interface TargetsViewPorts extends TrackedPorts {
   folders(): readonly string[];
   /** The folders opened in attached containers, which the profile keeps. */
   folderHistory(): Promise<FolderHistory>;
-  /** The Docker CLI for a program. */
+  /** The Docker CLI for a program, for what the user started: it may open a box with an SSH client's question. */
   engineFor(file: string): EngineHost;
+  /** The Docker CLI for a program, for what the window started on its own: it opens no box. */
+  backgroundEngineFor(file: string): EngineHost;
   /** Whether a file exists on this machine. */
   exists(file: string): Promise<boolean>;
   now(): number;
@@ -299,10 +302,18 @@ export async function showTargets(
   }
 
   /** Reads the engine and the window, builds the next tree and swaps it in. */
-  async function build(cancellation: AbortSignal): Promise<TargetsTree> {
+  async function build(
+    cancellation: AbortSignal,
+    trigger: Trigger,
+  ): Promise<TargetsTree> {
     const held = dockerConnectionOf(ports.held());
     const containers = await listedBy(
-      engineOfWindow(ports, held),
+      engineOfWindow(
+        trigger === 'user'
+          ? ports
+          : {...ports, engineFor: file => ports.backgroundEngineFor(file)},
+        held,
+      ),
       cancellation,
     );
     const next = targetsTreeOf({
@@ -351,16 +362,16 @@ export async function showTargets(
   const treeView = editor.createTreeView(views.targetsContainers, {
     onDidChangeTreeData: tracked.onDidChangeTreeData,
     getChildren: async node =>
-      childrenOf(current ?? (await tracked.rebuild()), node),
+      childrenOf(current ?? (await tracked.rebuild('user')), node),
     getTreeItem: specOf,
   });
   tracked.follow(treeView);
   return {
     refresh: async () => {
-      await tracked.rebuild();
+      await tracked.rebuild('user');
     },
     changed: async () => {
-      await tracked.changed();
+      await tracked.changed('background');
     },
     dispose: tracked.dispose,
   };
