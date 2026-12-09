@@ -425,7 +425,7 @@ describe('the install devcontainer CLI command', () => {
     );
   });
 
-  it('F-1201 AC-29: the install command writes nothing under cli-bin, whichever way a run ends', async () => {
+  it('F-1201 AC-29 (c211-install-cli-bin-part): the install command writes nothing under cli-bin, whichever way a run ends', async () => {
     const outcomes: unknown[] = [];
     for (const answers of [
       ['Create', 'OK', 'OK'],

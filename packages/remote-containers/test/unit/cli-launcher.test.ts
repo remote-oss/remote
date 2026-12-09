@@ -372,7 +372,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-34: open with an existing --config exits 0 and launches with hostPath and configFile', async () => {
+  it('F-1201 AC-34 (c211-config-launcher-part): open with an existing --config exits 0 and launches with hostPath and configFile', async () => {
     const session = launcherOf({[CONFIG]: '{}', [OTHER]: '{}'}, [PROJECT]);
     const status = await runLauncher(
       ['open', 'proj', '--config', 'proj/other.json'],
@@ -449,7 +449,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-47 (c211-folder-quote): a folder named with a single or a double quote does not crash and calls no CLI', async () => {
+  it('F-1201 AC-47 (c211-folder-quote): a folder named with a single or a double quote does not crash, calls no CLI, and is launched on its address', async () => {
     const outcomes = [
       await openedFolder("/work/sq'uote"),
       await openedFolder('/work/dq"uote'),
@@ -460,15 +460,28 @@ describe('the launcher’s commands (card containers-211)', () => {
         outcome.complaints,
         outcome.cliCalls,
         outcome.payloads,
+        outcome.addresses,
       ]),
       [
-        [0, [BANNER], [], ["/work/sq'uote"]],
-        [0, [BANNER], [], ['/work/dq"uote']],
+        [
+          0,
+          [BANNER],
+          [],
+          ["/work/sq'uote"],
+          ["vscode-remote://dev-container%2B<hex>/workspaces/sq'uote"],
+        ],
+        [
+          0,
+          [BANNER],
+          [],
+          ['/work/dq"uote'],
+          ['vscode-remote://dev-container%2B<hex>/workspaces/dq%22uote'],
+        ],
       ],
     );
   });
 
-  it('F-1201 AC-48: open of a .code-workspace file beside .devcontainer prints the banner, exits 0 and opens the folder it is in', async () => {
+  it('F-1201 AC-48 (c211-workspace-file-part): open of a .code-workspace file beside .devcontainer prints the banner, exits 0 and opens the folder it is in', async () => {
     const session = launcherOf(
       {
         '/work/ws/.devcontainer/devcontainer.json': '{}',
@@ -571,7 +584,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-38: a bare build forwards no folder, so the CLI builds its own current directory', async () => {
+  it('F-1201 AC-38 (c211-build-bare-part): a bare build forwards no folder, so the CLI builds its own current directory', async () => {
     const session = launcherOf({}, [], '/work/proj');
     const status = await runLauncher(['build'], session.ports);
     deepStrictEqual([status, session.cliCalls], [0, [['build']]]);
