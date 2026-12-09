@@ -72,6 +72,16 @@ describe('the connect of an Apple container window (card 3033, second part)', ()
     );
   });
 
+  it('card #4979: a held Apple container connection holds container as its program and no engine of another host', async () => {
+    const scene = sceneOf({}, {apple: containerProgram('root')});
+    await scene.connector.connect(inputOf(PAYLOAD));
+    const held = scene.connector.heldConnection();
+    deepStrictEqual(
+      [held?.dockerPath, held?.engineHost],
+      ['container', 'local'],
+    );
+  });
+
   it('F-0605 AC-14: the relay is identified by the container’s name and no Docker call is made; the held connection is no Docker window and reads its state from the listing', async () => {
     const program = containerProgram('root');
     const scene = sceneOf({}, {apple: program});
