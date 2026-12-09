@@ -11,6 +11,13 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {
+  builtServiceLines,
+  composeFolder,
+  dockerRun,
+  openedCompose,
+  removeComposeContainers,
+} from '../windows/compose-support.ts';
 import {userIdSyncs} from '../windows/platform-forms.ts';
 import {
   featureBuilds,
@@ -310,5 +317,98 @@ describe('what a build with Features makes and keeps (card containers-93)', func
           ]
         : [['vsc-c93-ac52-<hash>'], 'vsc-c93-ac52-<hash>'],
     );
+  });
+
+  it('F-0414 AC-53 (compose-build-service): a Compose service given by build: and one local Feature keeps Compose’s own image name, which holds the Dockerfile’s and the Feature’s effects, with the -uid image run where the CLI syncs the ids and no plain vsc- tag and no -features; with updateRemoteUserUID false there is no vsc- image and the Compose-named image runs', async () => {
+    const results = [];
+    for (const sync of [undefined, false]) {
+      const name = `c93-ac53-${sync === undefined ? 'sync' : 'off'}`;
+      await forgetImages(`vsc-${name}`);
+      const folder = composeFolder({
+        name,
+        place: 'devcontainer',
+        composeText: [
+          'services:',
+          ...builtServiceLines(
+            'app',
+            ['      context: .'],
+            ['    volumes:', `      - "..:/workspaces/${name}"`],
+          ),
+          '',
+        ].join('\n'),
+        configuration: {
+          features: {'./user': {}},
+          remoteUser: 'worker',
+          ...(sync === undefined ? {} : {updateRemoteUserUID: sync}),
+        },
+      });
+      writeFileSync(
+        path.join(folder, '.devcontainer', 'Dockerfile'),
+        `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN echo dockerfile > /dockerfile.marker\n`,
+      );
+      writeUserFeature(folder);
+      try {
+        const opened = await openedCompose(folder);
+        const named =
+          (
+            await dockerRun(
+              'image',
+              'ls',
+              '--filter',
+              `label=com.docker.compose.project=${opened.project}`,
+              '--format',
+              '{{.Repository}}',
+            )
+          )
+            .split('\n')
+            .find(each => each !== '' && !each.startsWith('vsc-')) ?? '';
+        const vsc = (await imagesOf(`vsc-${name}`)).map(each =>
+          each.replace(/-[0-9a-f]{8,}/, '-<hash>'),
+        );
+        const markers = await dockerRun(
+          'run',
+          '--rm',
+          '--entrypoint',
+          'sh',
+          named,
+          '-c',
+          'cat /dockerfile.marker; test -f /usr/local/share/remote-oss-run/user.env && echo feature',
+        );
+        const running = await inspected(
+          opened.containerId,
+          '{{.Config.Image}}',
+        );
+        results.push({
+          sync: sync ?? 'default',
+          composeName: named.startsWith(opened.project),
+          markers: markers.trim().split('\n'),
+          vsc,
+          runsComposeImage: running.startsWith(named),
+          runsUid: running.startsWith('vsc-')
+            ? running.replace(/-[0-9a-f]{8,}/, '-<hash>')
+            : '',
+        });
+      } finally {
+        await removeComposeContainers();
+      }
+    }
+    deepStrictEqual(results, [
+      {
+        sync: 'default',
+        composeName: true,
+        markers: ['dockerfile', 'feature'],
+        vsc: SYNCS ? [`vsc-c93-ac53-sync-<hash>-uid`] : [],
+        runsComposeImage: !SYNCS,
+        runsUid: SYNCS ? 'vsc-c93-ac53-sync-<hash>-uid' : '',
+      },
+      {
+        sync: false,
+        composeName: true,
+        markers: ['dockerfile', 'feature'],
+        vsc: [],
+        runsComposeImage: true,
+        runsUid: '',
+      },
+    ]);
   });
 });
