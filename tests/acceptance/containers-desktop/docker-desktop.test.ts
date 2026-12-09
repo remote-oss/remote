@@ -123,9 +123,21 @@ describe('Dev Containers on Docker Desktop for Windows (card #3172)', function (
       const after = (await notificationCentre(name)).some(text =>
         text.includes(S356),
       );
+      const engine = {
+        desktop:
+          (await docker('info', '--format', '{{.OperatingSystem}}')) ===
+          'Docker Desktop',
+        wsl2: /microsoft-standard-WSL2/i.test(
+          await docker('info', '--format', '{{.KernelVersion}}'),
+        ),
+      };
       deepStrictEqual(
-        {content, s356: [before, after]},
-        {content: 'c3020 probe', s356: [false, false]},
+        {content, s356: [before, after], engine},
+        {
+          content: 'c3020 probe',
+          s356: [false, false],
+          engine: {desktop: true, wsl2: true},
+        },
       );
     } finally {
       if (name !== undefined) {
