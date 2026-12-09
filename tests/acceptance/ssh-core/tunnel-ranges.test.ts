@@ -383,7 +383,7 @@ describe('the local port range of a window (card coverage-79)', function () {
   });
 
   it('F-2104 AC-18 (c79-range-ignored): each of the criterion’s seven values that is not of the form first-last, or reversed, or outside the ports is ignored: no notification or dialog, a random port, and the log says so', async () => {
-    const seen: Array<[string, number, string[], string[]]> = [];
+    const seen: Array<[string, number, string[], string[], string[]]> = [];
     const ports: number[] = [];
     for (const [value] of IGNORED_RANGES) {
       await closeAllButLocal();
@@ -395,6 +395,7 @@ describe('the local port range of a window (card coverage-79)', function () {
         seen.push([
           value,
           recordLines('failureDialog', name).length,
+          recordLines('notice', name).map(line => line.question),
           await notifications(name),
           lines.filter(line => /range/i.test(line)),
         ]);
@@ -405,6 +406,7 @@ describe('the local port range of a window (card coverage-79)', function () {
     deepStrictEqual(
       [
         seen,
+        ports.every(Number.isInteger),
         ports.some(port => NAMED_PORTS.includes(port)),
         new Set(ports).size > 1,
       ],
@@ -413,8 +415,10 @@ describe('the local port range of a window (card coverage-79)', function () {
           value,
           0,
           [],
+          [],
           ignored(reason),
         ]),
+        true,
         false,
         true,
       ],
