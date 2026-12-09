@@ -70,6 +70,8 @@ async function registered(
     known?: Record<string, unknown>;
     /** What the state's update rejects with. */
     updateRejection?: unknown;
+    /** The URI of the folder the window opened. */
+    workspace?: string;
   } = {},
 ) {
   const warned: string[] = [];
@@ -93,7 +95,10 @@ async function registered(
   /** What the recovery window was asked to do, in order. */
   const recoveryCalls: string[] = [];
   const commands = new Map<string, () => unknown>();
-  const recording = recordingResolverEditor(events);
+  const recording = recordingResolverEditor(events, {
+    windowId: 'window-1',
+    ...(options.workspace === undefined ? {} : {workspace: options.workspace}),
+  });
   const listeners: Array<(phase: ConnectPhase) => void> = [];
   let connectCount = 0;
   const connector: ContainerConnector = {
@@ -322,10 +327,14 @@ async function settledResolve(
   seen: Awaited<ReturnType<typeof registered>>,
   attempt: number,
   authority = AUTHORITY,
+  execServer?: object,
 ): Promise<void> {
   await seen.recording
     .registered()
-    ?.resolve(authority, {resolveAttempt: attempt})
+    ?.resolve(authority, {
+      resolveAttempt: attempt,
+      ...(execServer === undefined ? {} : {execServer}),
+    })
     .catch(() => undefined);
 }
 
@@ -572,6 +581,40 @@ describe('the registration of the container connector (card containers-08)', () 
         labelled({payload: '7b7d'}, '7b7d'),
       ],
       ['7b7d@ssh-remote+engine-host', '7b7d@ssh-remote+engine-host', '7b7d'],
+    );
+  });
+
+  /** The URI of a folder of the window whose authority is `authority` nested in the SSH window of `engine-host`. */
+  function nestedWorkspaceOf(authority: string): string {
+    return `vscode-remote://${encodeURIComponent(`${authority}@ssh-remote+engine-host`)}/volume`;
+  }
+
+  it('F-0705 AC-26: each label a window nested in an SSH window registers, the explore one at its resolve, the one when it settles connected and the one of a disconnected window, names its authority with the outer hop', async () => {
+    const exploring = await registered({
+      workspace: nestedWorkspaceOf(volumeAuthorityOf(true)),
+    });
+    await settledResolve(exploring, 1, volumeAuthorityOf(true), {});
+    const settled = await registered({
+      identity: {name: 'Proj', context: undefined},
+      workspace: nestedWorkspaceOf(FOLDER_AUTHORITY),
+    });
+    await settledResolve(settled, 1, FOLDER_AUTHORITY, {});
+    const disconnected = await registered({
+      failure: containerSetupFailed(),
+      dialog: 'escape',
+      attemptIdentity: {name: 'Proj', context: undefined},
+      workspace: nestedWorkspaceOf(FOLDER_AUTHORITY),
+    });
+    await settledResolve(disconnected, 1, FOLDER_AUTHORITY, {});
+    deepStrictEqual(
+      [exploring, settled, disconnected].map(seen =>
+        seen.formatters.map(formatter => formatter.authority),
+      ),
+      [
+        Array(2).fill(`${volumeAuthorityOf(true)}@ssh-remote+engine-host`),
+        [`${FOLDER_AUTHORITY}@ssh-remote+engine-host`],
+        [`${FOLDER_AUTHORITY}@ssh-remote+engine-host`],
+      ],
     );
   });
 

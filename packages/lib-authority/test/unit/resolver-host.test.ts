@@ -2091,6 +2091,48 @@ describe('the resolver host: the outer authority’s exec server (card wsl-38)',
     deepStrictEqual(seen, Array(6).fill({payload: '7b7d'}));
   });
 
+  const ENGINE_HOST_OUTER = {
+    family: 'ssh-remote',
+    target: {kind: 'plain', text: 'engine-host'},
+    rawHostString: 'engine-host',
+  };
+
+  it('F-0705 AC-26: an authority that already has an outer hop keeps it, whatever the window’s folder has', async () => {
+    const context = await setup({family: 'dev-container'});
+    context.editor.workspace =
+      'vscode-remote://dev-container%2B7b7d@ssh-remote%2Bengine-host/volume';
+    await resolverOf(context.editor).resolve(
+      'dev-container+7b7d@ssh-remote+other',
+      {resolveAttempt: 1, execServer: OUTER},
+    );
+    deepStrictEqual(context.connector.inputs[0]?.target, {
+      payload: '7b7d',
+      outer: {
+        ...ENGINE_HOST_OUTER,
+        target: {kind: 'plain', text: 'other'},
+        rawHostString: 'other',
+      },
+    });
+  });
+
+  it('F-0705 AC-26: a window folder of another container family, a malformed one and one whose escape is bad leave the target as the editor gave it', async () => {
+    const seen: unknown[] = [];
+    for (const workspace of [
+      'vscode-remote://attached-container%2B7b7d@ssh-remote%2Bengine-host/volume',
+      'vscode-remote://nonsense%2B7b7d@ssh-remote%2Bengine-host/volume',
+      'vscode-remote://dev-container+7b7d@ssh-remote+engine-host%E0%A4%A/volume',
+    ]) {
+      const context = await setup({family: 'dev-container'});
+      context.editor.workspace = workspace;
+      await resolverOf(context.editor).resolve('dev-container+7b7d', {
+        resolveAttempt: 1,
+        execServer: OUTER,
+      });
+      seen.push(context.connector.inputs[0]?.target);
+    }
+    deepStrictEqual(seen, Array(3).fill({payload: '7b7d'}));
+  });
+
   it('wsl-38: a resolve without one gives the connector an input with no execServer key', async () => {
     const context = await setup();
     await resolve(context);
