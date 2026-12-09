@@ -19,9 +19,13 @@ const CHECK_STEP = 'The colima VM resolves the registry';
 /** The public resolvers the hosted job's start gives the VM, in order. */
 const RESOLVERS = ['1.1.1.1', '8.8.8.8'];
 
-/** What the colima stand-in holds: the VM's dnsmasq upstreams (none: no dnsmasq file), and the lookup's exit code. */
+/**
+ * What the colima stand-in holds: the VM's dnsmasq upstreams (none: no dnsmasq file), whether the VM has getent, and
+ * the exit code of getent's lookup.
+ */
 interface FakeMachine {
   upstreams: string[];
+  hasGetent: boolean;
   lookupCode: number;
 }
 
@@ -33,8 +37,9 @@ interface CheckEnd {
 }
 
 /**
- * A stand-in for colima: `ssh -- grep` prints the dnsmasq upstreams, or fails as grep does on a missing file, and
- * `ssh -- timeout 30 nslookup` answers or times out with the code it is given.
+ * A stand-in for colima: `ssh -- grep` prints the dnsmasq upstreams, or fails as grep does on a missing file;
+ * `command -v getent` prints its path, or fails when the VM has none; and `timeout 30 getent hosts` prints the address,
+ * fails with the code it is given, or fails as `timeout` does on a missing program (127).
  */
 const COLIMA_STAND_IN = [
   'colima() {',
@@ -43,8 +48,11 @@ const COLIMA_STAND_IN = [
   '    "ssh -- grep ^server= /etc/dnsmasq.d/01-colima.conf")',
   '      [ -n "$PROBE_UPSTREAMS" ] || { echo "grep: no such file" >&2; return 2; }',
   "      printf 'server=%s\\n' ${PROBE_UPSTREAMS//,/ } ;;",
-  '    "ssh -- timeout 30 nslookup registry-1.docker.io")',
-  '      if [ "$PROBE_LOOKUP" = 0 ]; then echo "Name: registry-1.docker.io"; else echo ";; connection timed out"; fi',
+  '    "ssh -- sh -c command -v getent")',
+  '      [ "$PROBE_GETENT" = yes ] && echo /usr/bin/getent ;;',
+  '    "ssh -- timeout 30 getent hosts registry-1.docker.io")',
+  '      [ "$PROBE_GETENT" = yes ] || { echo "timeout: failed to run command getent" >&2; return 127; }',
+  '      [ "$PROBE_LOOKUP" != 0 ] || echo "203.0.113.7     registry-1.docker.io"',
   '      return "$PROBE_LOOKUP" ;;',
   '    *) return 127 ;;',
   '  esac',
@@ -75,6 +83,7 @@ function runCheck(machine: FakeMachine): CheckEnd {
         env: {
           ...process.env,
           PROBE_UPSTREAMS: machine.upstreams.join(','),
+          PROBE_GETENT: machine.hasGetent ? 'yes' : 'no',
           PROBE_LOOKUP: String(machine.lookupCode),
           PROBE_CALLS: callsFile,
         },
@@ -94,11 +103,18 @@ function runCheck(machine: FakeMachine): CheckEnd {
   }
 }
 
-/** The two calls the check makes, in order. */
+/** The three calls the check makes, in order. */
 const CHECK_CALLS = [
   'ssh -- grep ^server= /etc/dnsmasq.d/01-colima.conf',
-  'ssh -- timeout 30 nslookup registry-1.docker.io',
+  'ssh -- sh -c command -v getent',
+  'ssh -- timeout 30 getent hosts registry-1.docker.io',
 ];
+
+/** What the stand-in prints for getent's path and for its lookup of the registry. */
+const RESOLVED = ['/usr/bin/getent', '203.0.113.7     registry-1.docker.io'];
+
+/** The lines a VM with both upstreams prints before its tool check. */
+const UPSTREAM_LINES = ['server=1.1.1.1', 'server=8.8.8.8'];
 
 describe("colima's resolvers on macOS (#5162)", function () {
   this.timeout(30_000);
@@ -112,32 +128,47 @@ describe("colima's resolvers on macOS (#5162)", function () {
     );
   });
 
-  it('a VM that resolves the registry passes the check, after the upstreams are shown', () => {
-    deepStrictEqual(runCheck({upstreams: RESOLVERS, lookupCode: 0}), {
-      status: 0,
-      lines: ['server=1.1.1.1', 'server=8.8.8.8', 'Name: registry-1.docker.io'],
-      calls: CHECK_CALLS,
-    });
+  it('a VM that resolves the registry passes the check, after its upstreams and getent are shown', () => {
+    deepStrictEqual(
+      runCheck({upstreams: RESOLVERS, hasGetent: true, lookupCode: 0}),
+      {status: 0, lines: [...UPSTREAM_LINES, ...RESOLVED], calls: CHECK_CALLS},
+    );
   });
 
   it("a VM image without colima's dnsmasq file shows no upstreams, and the lookup still decides", () => {
-    deepStrictEqual(runCheck({upstreams: [], lookupCode: 0}), {
+    deepStrictEqual(runCheck({upstreams: [], hasGetent: true, lookupCode: 0}), {
       status: 0,
-      lines: ['Name: registry-1.docker.io'],
+      lines: RESOLVED,
       calls: CHECK_CALLS,
     });
   });
 
-  it("a VM whose lookup times out fails the check with the resolver's error, not the rows' timeouts", () => {
-    deepStrictEqual(runCheck({upstreams: RESOLVERS, lookupCode: 124}), {
-      status: 1,
-      lines: [
-        'server=1.1.1.1',
-        'server=8.8.8.8',
-        ';; connection timed out',
-        "::error::colima's VM can't resolve registry-1.docker.io within 30 s, so every pull and build would time out (#5162)",
-      ],
-      calls: CHECK_CALLS,
-    });
+  it("a VM whose lookup fails fails the check with the resolver's error, not the rows' timeouts", () => {
+    deepStrictEqual(
+      runCheck({upstreams: RESOLVERS, hasGetent: true, lookupCode: 2}),
+      {
+        status: 1,
+        lines: [
+          ...UPSTREAM_LINES,
+          '/usr/bin/getent',
+          "::error::colima's VM can't resolve registry-1.docker.io within 30 s, so every pull and build would time out (#5162)",
+        ],
+        calls: CHECK_CALLS,
+      },
+    );
+  });
+
+  it('run 48406117864: a VM without the lookup tool fails the check as that, before any lookup, never as a broken resolver', () => {
+    deepStrictEqual(
+      runCheck({upstreams: RESOLVERS, hasGetent: false, lookupCode: 0}),
+      {
+        status: 1,
+        lines: [
+          ...UPSTREAM_LINES,
+          "::error::colima's VM has no getent, so this step can't check its resolver (#5162)",
+        ],
+        calls: CHECK_CALLS.slice(0, 2),
+      },
+    );
   });
 });

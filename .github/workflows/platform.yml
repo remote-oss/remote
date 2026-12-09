@@ -571,13 +571,19 @@ jobs:
           docker compose version
           docker-compose version
       # A VM that still can't resolve a registry fails here, as itself, and not as the rows' pull and build timeouts
-      # (#5162). The first line shows the resolvers colima gave the VM's dnsmasq; an image without one shows none.
+      # (#5162). The first line shows the resolvers colima gave the VM's dnsmasq; an image without one shows none. The
+      # lookup is getent's, through the VM's own resolver: colima's Ubuntu minimal image has no nslookup, host or dig
+      # (run 48406117864). A VM without getent fails as that, so a missing tool never reads as a broken resolver.
       # tools/colima-dns.test.ts runs this step's script with a stand-in for colima.
       - name: The colima VM resolves the registry
         timeout-minutes: 2
         run: |
           colima ssh -- grep '^server=' /etc/dnsmasq.d/01-colima.conf || true
-          if ! colima ssh -- timeout 30 nslookup registry-1.docker.io; then
+          if ! colima ssh -- sh -c 'command -v getent'; then
+            echo "::error::colima's VM has no getent, so this step can't check its resolver (#5162)"
+            exit 1
+          fi
+          if ! colima ssh -- timeout 30 getent hosts registry-1.docker.io; then
             echo "::error::colima's VM can't resolve registry-1.docker.io within 30 s, so every pull and build would time out (#5162)"
             exit 1
           fi
