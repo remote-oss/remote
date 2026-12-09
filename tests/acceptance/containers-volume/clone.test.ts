@@ -20,6 +20,8 @@ import {
 } from '../windows/broken-repository.ts';
 import {
   ALPINE_OPTION,
+  FEATURES_PLACEHOLDER,
+  pickShown,
   takeFeatureScreen,
   takeOptionScreen,
 } from '../windows/authoring-support.ts';
@@ -36,10 +38,17 @@ import {
 import {
   answerDialog,
   chooseQuickPickRow,
+  dialogOf,
+  notifications,
+  pageFocusFacts,
   pressEscape,
   quickPickFacts,
+  rememberPage,
+  statusBarText,
+  statusItem,
   waitForDialog,
   waitForQuickPick,
+  windowTitle,
 } from '../windows/renderer.ts';
 
 const execFileAsync = promisify(execFile);
@@ -69,6 +78,102 @@ async function folderOfVolume(volume: string, folder: string): Promise<string> {
     '-c',
     'ls -A "/w/$0" 2>/dev/null | tr "\\n" " " || echo missing; [ -d "/w/$0" ] || echo missing',
     folder,
+  ]);
+  return stdout.trim();
+}
+
+/** The top-level `name` of the configuration `.devcontainer/devcontainer.json` (comments allowed) of folder `folder` of volume `volume`. */
+async function configurationNameOf(
+  volume: string,
+  folder: string,
+): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'run',
+    '--rm',
+    '--volume',
+    `${volume}:/w`,
+    'alpine:3.20',
+    'cat',
+    `/w/${folder}/.devcontainer/devcontainer.json`,
+  ]);
+  const match = /^[ \t]?"name"\s*:\s*"([^"]*)"/m.exec(stdout);
+  if (match === null) {
+    throw new Error(`the configuration of ${folder} names no "name"`);
+  }
+  return String(match[1]);
+}
+
+/** Waits up to 10 s until the quick input of the folder window `name` holds the keyboard, or fails with the focus facts of its page. */
+async function waitForQuickInputFocus(name: string): Promise<void> {
+  const prefix = `[${name}]: `;
+  let facts = '';
+  try {
+    await waitFor(
+      `the quick input of window ${name} to hold the keyboard`,
+      async () => {
+        facts =
+          (await pageFocusFacts()).find(each => each.startsWith(prefix)) ?? '';
+        const active = (
+          JSON.parse(facts.slice(prefix.length)) as {active: string | null}
+        ).active;
+        return active?.includes('input') ?? false;
+      },
+      10_000,
+    );
+  } catch (caught) {
+    throw new Error(`${String(caught)}; the page’s focus facts: ${facts}`, {
+      cause: caught,
+    });
+  }
+}
+
+/** What `git` run with `gitArguments` in the folder `folder` of the workspaces of container `containerId` prints, the folder trusted whoever owns it. */
+async function gitOf(
+  containerId: string,
+  folder: string,
+  gitArguments: readonly string[],
+): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'exec',
+    containerId,
+    'git',
+    '-c',
+    `safe.directory=/workspaces/${folder}`,
+    '-C',
+    `/workspaces/${folder}`,
+    ...gitArguments,
+  ]);
+  return stdout;
+}
+
+/** The dialog that the quick pick or screen open in folder window `name` gives to Escape pressed once, after its input holds the keyboard. */
+async function escapedDialog(
+  name: string,
+): Promise<Awaited<ReturnType<typeof waitForDialog>>> {
+  await waitForQuickInputFocus(name);
+  await pressEscape(name);
+  return waitForDialog(name);
+}
+
+/** The facts of the pick that folder window `name` shows again after the screen before it closed: the screen's own closing is waited for, so the read is not of the screen that is leaving. */
+async function reopenedPick(name: string) {
+  await waitFor(
+    `the screen of window ${name} to close`,
+    async () => (await quickPickFacts(name)) === undefined,
+    15_000,
+  );
+  await waitForQuickPick(name, 60_000);
+  return quickPickFacts(name);
+}
+
+/** The value of the label `label` of volume `volume`. */
+async function labelOfVolume(volume: string, label: string): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'volume',
+    'inspect',
+    '--format',
+    `{{index .Labels "${label}"}}`,
+    volume,
   ]);
   return stdout.trim();
 }
@@ -156,8 +261,16 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await removeClone(BARE);
   });
 
-  it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url-part): a typed URL clones into a new unique volume through a bootstrap, connects the reloaded window, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
+  it('F-0701 AC-6, AC-7, F-0416 AC-41 (c151-clone-url): a typed URL clones into a new unique volume through a bootstrap, shows S074’s suffix while cloning, connects the reloaded window titled with the configuration’s name under the run’s title template, the host item naming it, the branch item showing the clone’s branch and the Synchronize Changes item shown, the same URL again reusing the volume with no new one, and the bootstrap is gone within 20 s; the clone’s non-root account keeps its own ids, from no -uid image', async () => {
     await startClone(REPOSITORY);
+    await waitFor(
+      'the cloning notification',
+      async () =>
+        (await notifications(FOLDER)).some(each =>
+          each.endsWith(': Cloning Repository'),
+        ),
+      300_000,
+    );
     await connectedToContainer(FOLDER, 900_000);
     const connectedAt = Date.now();
     await waitFor(
@@ -165,14 +278,43 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       async () => (await bootstrapContainers()).length === 0,
       20_000,
     );
+    const withinTwentySeconds = Date.now() - connectedAt <= 20_000;
     const volumes = await clonedVolumes(REPOSITORY);
     const volume = String(volumes[0]?.split(' ')[0]);
     const devContainers = await containersWith(
       `vsch.local.repository.volume=${volume}`,
     );
+    await waitFor(
+      'the branch item',
+      async () => (await statusBarText(FOLDER, 'status.scm.0')) !== '',
+      120_000,
+    );
     const account = await accountOf(volume);
+    const name = await configurationNameOf(volume, FOLDER);
+    const connected = {
+      title: await windowTitle(FOLDER),
+      host: await statusBarText(FOLDER, 'status.host'),
+      branch: await statusBarText(FOLDER, 'status.scm.0'),
+      synchronize: await statusItem(FOLDER, 'status.scm.1'),
+      cloned: (
+        await gitOf(String(devContainers[0]), FOLDER, [
+          'rev-parse',
+          '--abbrev-ref',
+          'HEAD',
+        ])
+      ).trim(),
+    };
+    await closeWindow(FOLDER);
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 600_000);
+    const reused = await clonedVolumes(REPOSITORY);
     deepStrictEqual(
       {
+        title: connected.title,
+        host: connected.host.endsWith(`Dev Container: ${name}`),
+        branch: connected.branch,
+        synchronize: connected.synchronize.ariaLabel,
+        reused,
         volumes: volumes.map(line =>
           line.replace(/-[0-9a-f]{64} /, '-<digest> '),
         ),
@@ -182,10 +324,15 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
           'devcontainer.config_file',
         ),
         remoteName: (await windowState(FOLDER)).remoteName,
-        withinTwentySeconds: Date.now() - connectedAt <= 20_000,
+        withinTwentySeconds,
         ...account,
       },
       {
+        title: `[${FOLDER} [Dev Container: ${name}]]`,
+        host: true,
+        branch: connected.cloned,
+        synchronize: `${FOLDER} (Git) - Synchronize Changes`,
+        reused: volumes,
         volumes: [`${FOLDER}-<digest> true`],
         devContainers: 1,
         configFile: `file://${CONFIG_IN_VOLUME}`,
@@ -198,13 +345,34 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(FOLDER);
   });
 
-  it('F-0701 AC-10, AC-33 (c151-no-branch-part): a branch that doesn’t exist fails with S193 and git’s text, leaves its volume an empty folder, and Close Remote leaves an empty local window', async () => {
+  it('F-0701 AC-10, AC-33 (c151-no-branch): a branch that doesn’t exist fails with S193 and git’s text, leaves its volume labeled with the branch and holding only the empty folder, with no container, and Close Remote leaves an empty local window with no Disconnected state between, titled under the run’s title template and its indicator showing only its remote icon', async () => {
+    await rememberPage('local');
     const known = openEmptyWindows();
     await startClone(NO_BRANCH);
     const dialog = await waitForDialog(FOLDER, 900_000);
     const volumes = await clonedVolumes(NO_BRANCH);
     const volume = String(volumes[0]?.split(' ')[0]);
     const folder = await folderOfVolume(volume, FOLDER);
+    const root = await folderOfVolume(volume, '');
+    const branchLabel = await labelOfVolume(
+      volume,
+      'vsch.local.repository.branch',
+    );
+    const containers = (
+      await containersWith(`vsch.local.repository.volume=${volume}`)
+    ).length;
+    const hostItems: Array<[number, string]> = [];
+    const polling = new AbortController();
+    const poll = (async () => {
+      while (!polling.signal.aborted) {
+        hostItems.push([
+          Date.now(),
+          await statusBarText(FOLDER, 'status.host').catch(() => ''),
+        ]);
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    })();
+    const clicked = Date.now();
     await answerDialog(FOLDER, 'Close Remote');
     let left = '';
     await waitFor(
@@ -215,6 +383,9 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       },
       60_000,
     );
+    polling.abort();
+    await poll;
+    const indicator = await statusItem(left, 'status.host');
     deepStrictEqual(
       {
         detail: dialog.details.startsWith('Git clone failed. '),
@@ -226,6 +397,16 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
           line.replace(/-[0-9a-f]{64} /, '-<digest> '),
         ),
         folder,
+        root,
+        branchLabel,
+        containers,
+        disconnected: hostItems
+          .filter(
+            ([when, text]) => when >= clicked && text.includes('Disconnected'),
+          )
+          .map(([, text]) => text),
+        title: await windowTitle(left),
+        indicator: [indicator.text, indicator.ariaLabel],
         bootstraps: (await bootstrapContainers()).length,
         remoteName: (await windowState(left)).remoteName,
       },
@@ -235,6 +416,12 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
         buttons: cloneFailureButtons(),
         volumes: [`${FOLDER}-no-such-branch-c151-<digest> true`],
         folder: '',
+        root: FOLDER,
+        branchLabel: 'no-such-branch-c151',
+        containers: 0,
+        disconnected: [],
+        title: '[]',
+        indicator: ['', 'remote'],
         bootstraps: 0,
         remoteName: null,
       },
@@ -339,12 +526,28 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     deepStrictEqual([all, running], [containers, containers]);
   });
 
-  it('F-0701 AC-9 (c151-no-config-part): a clone with no configuration opens the template picker; Escape shows S414, and Cancel leaves an empty local window, the volume kept with no configuration', async () => {
+  it('F-0701 AC-9 (c151-no-config): a clone with no configuration opens the template picker; steps 2, 4 and 5 (Escape on it, on its option screen or on its Select Features screen shows S414, Select Configuration reopens the same picker from scratch, and Cancel leaves an empty local window, the volume kept with no configuration); 6.1 step 6’s Escape is F-0805 AC-21’s, rc#161', async () => {
     const known = openEmptyWindows();
     await startClone(BARE);
     await waitForQuickPick(BARE_FOLDER, 900_000);
-    await pressEscape(BARE_FOLDER);
-    const dialog = await waitForDialog(BARE_FOLDER);
+    const first = await quickPickFacts(BARE_FOLDER);
+    const screens = [ALPINE_OPTION, FEATURES_PLACEHOLDER];
+    const dialogs = [];
+    const reopened = [];
+    for (const reached of [0, 1, 2]) {
+      if (reached > 0) {
+        await waitForQuickInputFocus(BARE_FOLDER);
+        await chooseQuickPickRow(BARE_FOLDER, 'Alpine');
+        for (const screen of screens.slice(0, reached - 1)) {
+          await takeOptionScreen(BARE_FOLDER, screen);
+        }
+        await pickShown(BARE_FOLDER, String(screens[reached - 1]));
+      }
+      dialogs.push(await escapedDialog(BARE_FOLDER));
+      await answerDialog(BARE_FOLDER, 'Select Configuration');
+      reopened.push(await reopenedPick(BARE_FOLDER));
+    }
+    dialogs.push(await escapedDialog(BARE_FOLDER));
     await answerDialog(BARE_FOLDER, 'Cancel');
     let left = '';
     await waitFor(
@@ -359,18 +562,24 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     const folder = await folderOfVolume(volume, BARE_FOLDER);
     deepStrictEqual(
       {
-        mustSelect: `${dialog.message} ${dialog.details}`.includes(
-          'You must select a container configuration since the repository does not contain a dev container configuration.',
+        reopened,
+        mustSelect: dialogs.map(dialog =>
+          `${dialog.message} ${dialog.details}`.includes(
+            'You must select a container configuration since the repository does not contain a dev container configuration.',
+          ),
         ),
-        buttons: dialog.buttons,
+        buttons: dialogs.map(dialog => dialog.buttons),
         readme: folder.split(' ').includes('README'),
         configuration: folder.includes('.devcontainer'),
         bootstraps: (await bootstrapContainers()).length,
         remoteName: (await windowState(left)).remoteName,
       },
       {
-        mustSelect: true,
-        buttons: coreButtons(['Cancel', 'Select Configuration']),
+        reopened: [first, first, first],
+        mustSelect: [true, true, true, true],
+        buttons: Array.from({length: 4}, () =>
+          coreButtons(['Cancel', 'Select Configuration']),
+        ),
         readme: true,
         configuration: false,
         bootstraps: 0,
@@ -408,17 +617,27 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(left);
   });
 
-  it('F-0701 AC-8 (c151-template-part): a template picked for a clone with no configuration is written into the clone, and the window connects to its container', async () => {
+  it('F-0701 AC-8 (c151-template): a template picked for a clone with no configuration is written into the clone with no dialog first, uncommitted, and the window connects to its container', async () => {
     await removeClone(BARE);
     await startClone(BARE);
     await waitForQuickPick(BARE_FOLDER, 900_000);
+    const dialogShown = (await dialogOf(BARE_FOLDER)) !== undefined;
     await chooseQuickPickRow(BARE_FOLDER, 'Alpine');
     await takeOptionScreen(BARE_FOLDER, ALPINE_OPTION);
     await takeFeatureScreen(BARE_FOLDER);
     await connectedToContainer(BARE_FOLDER, 900_000);
     const volume = String((await clonedVolumes(BARE))[0]?.split(' ')[0]);
+    const [devContainer = ''] = await containersWith(
+      `vsch.local.repository.volume=${volume}`,
+    );
+    const status = await gitOf(devContainer, BARE_FOLDER, [
+      'status',
+      '--porcelain',
+    ]);
     deepStrictEqual(
       {
+        dialogShown,
+        uncommitted: status.includes('?? .devcontainer/'),
         readme: (await folderOfVolume(volume, BARE_FOLDER))
           .split(' ')
           .includes('README'),
@@ -429,7 +648,13 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
           .includes('devcontainer.json'),
         remoteName: (await windowState(BARE_FOLDER)).remoteName,
       },
-      {readme: true, configuration: true, remoteName: 'dev-container'},
+      {
+        dialogShown: false,
+        uncommitted: true,
+        readme: true,
+        configuration: true,
+        remoteName: 'dev-container',
+      },
     );
     await closeWindow(BARE_FOLDER);
   });
