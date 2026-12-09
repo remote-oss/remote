@@ -90,6 +90,13 @@ describe('the connector of an attached container (card containers-163, #2030)', 
     deepStrictEqual(scene.globalScripts.length, 1);
   });
 
+  it('F-0411 BR-13 (safe-attached): an attach has no host folder, so phase P never asks Git about a safe directory', async () => {
+    const scene = attachedScene('running');
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.personalize();
+    deepStrictEqual([scene.safeScripts, scene.safeRootCalls], [[], []]);
+  });
+
   it('F-1001 AC-3, AC-4 (card containers-181): an attach runs the Git configuration copy in phase P, as for a dev container', async () => {
     const scene = attachedScene('running');
     await scene.connector.connect(inputOf(PAYLOAD));

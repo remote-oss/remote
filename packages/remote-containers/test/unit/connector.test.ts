@@ -1659,6 +1659,7 @@ describe('the container connector: the connect (card containers-08)', () => {
       'containerReady',
       'container c1c1c1c1c1c1 was newly started',
       'no extensions to install',
+      'safe directory: Git accepts /workspaces/proj',
       'the environment probe (loginInteractiveShell) took 25 ms and gave 2 variables',
       'Resolving Remote: 75 ms',
     ]);
@@ -2268,7 +2269,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
           resolve(STARTED_SERVER);
         };
       });
-    const result = await cancelledConnect(scene, gate, 4);
+    const result = await cancelledConnect(scene, gate, 7);
     deepStrictEqual(
       [failedKind(result), scene.relayRequests.length],
       ['cancelled', 0],
@@ -2303,7 +2304,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
       new Promise(resolve => {
         gate.release = resolve;
       });
-    const result = await cancelledConnect(scene, gate, 8);
+    const result = await cancelledConnect(scene, gate, 10);
     deepStrictEqual(
       [failedKind(result), scene.relays.map(relay => relay.closed)],
       ['cancelled', [1]],
@@ -3762,6 +3763,103 @@ describe('the container connector: the extensions cache after the start (#1810)'
         ).length,
       ],
       [1, true, 2, 1],
+    );
+  });
+
+  it('F-0411 BR-13 (safe-wired): the connect asks Git as the remote user about the workspace folder of a folder window, once, before it reports ready, and with Git accepting it nothing runs as root', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.safeScripts.length,
+        scene.safeScripts[0]?.includes(
+          '"REMOTE_OSS_FOLDER":"/workspaces/proj"',
+        ),
+        scene.safeRootCalls,
+      ],
+      [1, true, []],
+    );
+  });
+
+  it('F-0411 BR-13 (safe-before-ready): the connect waits for the safe-directory step: while Git’s answer is held the connect has not reported ready, and it reports ready once the answer comes', async () => {
+    const scene = sceneOf();
+    const gate: {release?: () => void} = {};
+    scene.safeHold = () =>
+      new Promise(resolve => {
+        gate.release = resolve;
+      });
+    const connecting = scene.connector.connect(inputOf(PAYLOAD));
+    let settled = false;
+    void connecting.then(() => {
+      settled = true;
+    });
+    for (let turn = 0; turn < 30; turn += 1) {
+      await tick();
+    }
+    const before = [
+      settled,
+      scene.safeScripts.length,
+      scene.relayRequests.length,
+    ];
+    gate.release?.();
+    const result = await connecting;
+    deepStrictEqual(
+      [before, 'connectionToken' in result],
+      [[false, 1, 0], true],
+    );
+  });
+
+  /** A scene whose Git refuses the workspace folder for its owner, on a bind mount of a host folder. */
+  function refusedScene(options: Parameters<typeof sceneOf>[1] = {}): Scene {
+    const scene = sceneOf({}, options);
+    scene.safeGit = {
+      status: 128,
+      text: "fatal: detected dubious ownership in repository at '/workspaces/proj'",
+    };
+    scene.mountsText = JSON.stringify([
+      {Type: 'bind', Source: '/host/proj', Destination: '/workspaces/proj'},
+    ]);
+    return scene;
+  }
+
+  it('F-0411 BR-13 (safe-wired-add): Git refusing the workspace folder for its owner, on a bind mount whose host folder the host user owns, adds the folder to the container’s system list once, as root, before the connect reports ready', async () => {
+    const scene = refusedScene();
+    await connected(scene);
+    deepStrictEqual(
+      scene.safeRootCalls.map(call => call.slice(-4)),
+      [
+        ['config', '--system', '--get-all', 'safe.directory'],
+        ['--system', '--add', 'safe.directory', '/workspaces/proj'],
+      ],
+    );
+  });
+
+  it('F-0411 BR-13 (safe-wired-foreign): the host shell says the folder is not the host user’s: nothing runs as root', async () => {
+    const scene = refusedScene();
+    scene.ownerText = 'owner=0 user=1000';
+    await connected(scene);
+    deepStrictEqual(scene.safeRootCalls, []);
+  });
+
+  it('F-0411 BR-13 (safe-wired-windows): on this machine’s Windows the owner is read from the Windows path of the mount’s source, a foreign repository root gets no entry, and the folder the window opened is never read', async () => {
+    const scene = refusedScene({clientPlatform: 'win32'});
+    scene.mountsText = JSON.stringify([
+      {
+        Type: 'bind',
+        Source: '/run/desktop/mnt/host/c/Users/other/repo',
+        Destination: '/workspaces/proj',
+      },
+    ]);
+    scene.ownerText = 'owner=0 user=1000';
+    await connected(scene);
+    const read = scene.engineCalls.find(call => call.argv[0] === '-NoProfile');
+    deepStrictEqual(
+      [
+        read?.environment,
+        scene.engineFiles.includes('powershell'),
+        scene.safeRootCalls,
+      ],
+      [{REMOTE_OSS_FOLDER: 'C:\\Users\\other\\repo'}, true, []],
     );
   });
 

@@ -314,6 +314,18 @@ export interface Scene {
   clientStatus: number;
   /** The scripts that set the remote user's global credential helper, each with its docker exec command line. */
   globalScripts: string[];
+  /** The scripts that asked Git as the remote user for the workspace folder's root, each with its environment. */
+  safeScripts: string[];
+  /** Holds the Git step until the promise it gives settles; none for a step that answers at once. */
+  safeHold: (() => Promise<void>) | undefined;
+  /** What Git answers it: its exit status and what it prints. */
+  safeGit: {status: number; text: string};
+  /** The mounts `docker inspect` lists, as JSON. */
+  mountsText: string;
+  /** What the host's shell prints for the owner read. */
+  ownerText: string;
+  /** The commands run in the container as root on the safe-directory list, as argv. */
+  safeRootCalls: string[][];
   /** The exit status of the global helper's script. */
   globalHelperStatus: number;
   /** What the phase after the first background run was handed; call it to run phase P. */
@@ -633,6 +645,12 @@ export function sceneOf(
     systemHelperStatus: 0,
     clientStatus: 0,
     globalScripts: [],
+    safeScripts: [],
+    safeHold: undefined,
+    safeGit: {status: 0, text: '/workspaces/work'},
+    mountsText: '[]',
+    ownerText: 'owner=1000 user=1000',
+    safeRootCalls: [],
     globalHelperStatus: 0,
     personalize: () => Promise.resolve(),
     hostConfigAsked: 0,
@@ -725,6 +743,15 @@ export function sceneOf(
         process.exit(0);
         return;
       }
+      if (script.includes('rev-parse --show-toplevel')) {
+        scene.safeScripts.push(
+          `${script}\n${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
+        );
+        await scene.safeHold?.();
+        process.print(`${scene.safeGit.text}\n`);
+        process.exit(scene.safeGit.status);
+        return;
+      }
       if (script.includes('git config --global --replace-all')) {
         scene.globalScripts.push(
           `${script}\n${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
@@ -785,6 +812,30 @@ export function sceneOf(
             stderr: 'Error: No such container',
           }
         : {kind: 'ran', status: 0, stdout: scene.markerInspect, stderr: ''};
+    }
+    if (argv[0] === 'inspect' && argv[2] === '{{json .Mounts}}') {
+      return {kind: 'ran', status: 0, stdout: scene.mountsText, stderr: ''};
+    }
+    if ((argv[0] === '-c' && argv[2] === 'sh') || argv[0] === '-NoProfile') {
+      return {
+        kind: 'ran',
+        status: 0,
+        stdout: `${scene.ownerText}\n`,
+        stderr: '',
+      };
+    }
+    if (
+      argv[0] === 'exec' &&
+      argv[2] === 'root' &&
+      argv.includes('safe.directory')
+    ) {
+      scene.safeRootCalls.push([...argv]);
+      return {
+        kind: 'ran',
+        status: argv.includes('--add') ? 0 : 1,
+        stdout: '',
+        stderr: '',
+      };
     }
     if (argv[0] === 'version') {
       return {
