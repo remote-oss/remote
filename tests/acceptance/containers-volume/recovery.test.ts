@@ -25,7 +25,8 @@ import {
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
 import {
   answerDialog,
-  answerToast,
+  answerNotification,
+  centreFacts,
   connectedIndicator,
   dialogOf,
   editorGroupLabels,
@@ -34,7 +35,6 @@ import {
   pressEscape,
   quickPickOf,
   quickPickRows,
-  toastFacts,
   waitForDialog,
   windowTitle,
   chooseQuickPickRow,
@@ -84,13 +84,13 @@ const NOTICE_START = 'This is a recovery container';
 /** The command that makes the notice show again for every volume. */
 const RESET = 'remote-containers.showRecoveryContainerNotificationReset';
 
-/** The recovery notices on screen in window `folder`: their buttons, each with whether it is the primary one. */
+/** The recovery notices in the notification centre of window `folder`, which keeps one after core hides its toast: their buttons, each with whether it is the primary one. */
 async function noticesOf(
   folder: string,
 ): Promise<Array<Array<{label: string; primary: boolean}>>> {
-  return (await toastFacts(folder))
-    .filter(toast => toast.message.startsWith(NOTICE_START))
-    .map(toast => toast.buttons);
+  return (await centreFacts(folder))
+    .filter(notice => notice.message.startsWith(NOTICE_START))
+    .map(notice => notice.buttons);
 }
 
 /** Waits until window `folder` shows the recovery notice, and gives its buttons. */
@@ -697,7 +697,7 @@ describe('The recovery container (card containers-160, part A)', function () {
         containers: await recoveryContainers(volume),
         startedAt: await inspected(String(container), '{{.State.StartedAt}}'),
       };
-      await answerToast(FIRST, NOTICE_START, "Don't Show Again");
+      await answerNotification(FIRST, NOTICE_START, "Don't Show Again");
       await reloadWindow(FIRST);
       await connectedToContainer(FIRST, 900_000);
       const quietAfterReload = await showsNoNotice(FIRST);
@@ -734,7 +734,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     await Promise.all([FIRST, SECOND].map(recover));
     try {
       await shownNotice(FIRST);
-      await answerToast(FIRST, NOTICE_START, "Don't Show Again");
+      await answerNotification(FIRST, NOTICE_START, "Don't Show Again");
       const otherShows = (await shownNotice(SECOND)).length > 0;
       await inWindow(SECOND, RESET);
       await reloadWindow(FIRST);
