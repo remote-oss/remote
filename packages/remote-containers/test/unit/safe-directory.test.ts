@@ -352,7 +352,7 @@ describe('the host owner read of the safe directory (F-0411 BR-13)', () => {
       await reading('posix', 'owner=1000 user=1000')("/host/it's $x"),
       await reading(
         'windows',
-        'owner=S-1-5-21-2 user=S-1-5-21-1 admin=False',
+        'owner=S-1-5-21-2 user=S-1-5-21-1 admin=no',
       )(oddFolder),
       await reading('posix', 'who')('/host/work'),
       await reading('posix', 'owner=1 user=1', 3)('/host/work'),
@@ -369,7 +369,7 @@ describe('the host owner read of the safe directory (F-0411 BR-13)', () => {
       [
         [
           'owned',
-          {foreign: 'owner S-1-5-21-2, user S-1-5-21-1, administrators False'},
+          {foreign: 'owner S-1-5-21-2, user S-1-5-21-1, administrators no'},
           {
             unreadable: 'sh read /host/work and ended 0 printing "who" and ""',
           },
@@ -402,12 +402,19 @@ describe('who owns a folder, from what the host read printed (F-0411 BR-13)', ()
     const user = 'S-1-5-21-1-1001';
     deepStrictEqual(
       [
-        ownerOfFacts('windows', `owner=${user} user=${user} admin=False`),
-        ownerOfFacts('windows', `owner=S-1-5-32-544 user=${user} admin=True`),
-        ownerOfFacts('windows', `owner=S-1-5-32-544 user=${user} admin=False`),
+        ownerOfFacts('windows', `owner=${user} user=${user} admin=no`),
         ownerOfFacts(
           'windows',
-          `owner=S-1-5-21-1-1002 user=${user} admin=True`,
+          `owner=S-1-5-32-544 user=${user} admin=enabled`,
+        ),
+        ownerOfFacts(
+          'windows',
+          `owner=S-1-5-32-544 user=${user} admin=denyonly`,
+        ),
+        ownerOfFacts('windows', `owner=S-1-5-32-544 user=${user} admin=no`),
+        ownerOfFacts(
+          'windows',
+          `owner=S-1-5-21-1-1002 user=${user} admin=enabled`,
         ),
         ownerOfFacts('posix', 'owner=0 user=1000'),
         ownerOfFacts('posix', 'owner=1000 user=1000'),
@@ -416,8 +423,11 @@ describe('who owns a folder, from what the host read printed (F-0411 BR-13)', ()
       [
         'owned',
         'owned',
-        {foreign: `owner S-1-5-32-544, user ${user}, administrators False`},
-        {foreign: `owner S-1-5-21-1-1002, user ${user}, administrators True`},
+        'owned',
+        {foreign: `owner S-1-5-32-544, user ${user}, administrators no`},
+        {
+          foreign: `owner S-1-5-21-1-1002, user ${user}, administrators enabled`,
+        },
         {foreign: 'owner 0, user 1000'},
         'owned',
         undefined,

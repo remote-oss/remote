@@ -211,21 +211,24 @@ const POSIX_OWNER_SCRIPT = [
 
 /**
  * The script of the host owner read on Windows: the folder is in `REMOTE_OSS_FOLDER`, never in the text. It prints the
- * owner's SID, the current user's SID and whether the user's token holds `BUILTIN\Administrators`, which is what Git for
- * Windows compares.
+ * owner's SID, the current user's SID and whether the user's token holds `BUILTIN\Administrators`, enabled or only to deny (an
+ * unelevated member has it so), which is what Git for Windows compares.
  */
 const WINDOWS_OWNER_SCRIPT = [
   '$owner = (Get-Acl -LiteralPath $env:REMOTE_OSS_FOLDER).GetOwner([Security.Principal.SecurityIdentifier])',
   '$user = [Security.Principal.WindowsIdentity]::GetCurrent()',
   "$admins = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')",
-  '"owner=$owner user=$($user.User) admin=$($user.Groups.Contains($admins))"',
+  "$denied = @($user.Claims | Where-Object { $_.Type -like '*denyonlysid' -and $_.Value -eq $admins.Value }).Count -gt 0",
+  "$admin = if ($user.Groups.Contains($admins)) { 'enabled' } elseif ($denied) { 'denyonly' } else { 'no' }",
+  '"owner=$owner user=$($user.User) admin=$admin"',
 ].join('\n');
 
 /** The SID of `BUILTIN\Administrators`. */
 const ADMINISTRATORS = 'S-1-5-32-544';
 
-/** The facts the owner read prints: who owns the folder, who the user is, and whether the user's token holds the administrators. */
-const OWNER_FACTS = /^owner=(\S+) user=(\S+)(?: admin=(True|False))?$/i;
+/** The facts the owner read prints: who owns the folder, who the user is, and how the user's token holds the administrators. */
+const OWNER_FACTS =
+  /^owner=(\S+) user=(\S+)(?: admin=(enabled|denyonly|no))?$/i;
 
 /**
  * Whether the folder is the user's, from what the read printed: the owner is the user, or on Windows the administrators
@@ -243,7 +246,7 @@ export function ownerOfFacts(
   const member =
     platform === 'windows' &&
     owner === ADMINISTRATORS &&
-    admin.toLowerCase() === 'true';
+    (admin.toLowerCase() === 'enabled' || admin.toLowerCase() === 'denyonly');
   return owner === user || member
     ? 'owned'
     : {
