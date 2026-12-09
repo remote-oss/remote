@@ -177,11 +177,8 @@ export async function takeFeatureScreen(
 
 const execFileAsync = promisify(execFile);
 
-/**
- * Removes the containers made for `folder`. The configuration a wizard writes carries no label of the run, so the
- * run's own clean-up does not find them, and one left behind holds the `vscode` volume.
- */
-async function removeContainersAt(folder: string): Promise<void> {
+/** The containers made for `folder`, in any state, whether or not the configuration carries a label of the run. */
+export async function containersAt(folder: string): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', [
     'ps',
     '--all',
@@ -189,7 +186,15 @@ async function removeContainersAt(folder: string): Promise<void> {
     '--filter',
     `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
-  const found = stdout.split('\n').filter(line => line !== '');
+  return stdout.split('\n').filter(line => line !== '');
+}
+
+/**
+ * Removes the containers made for `folder`. The configuration a wizard writes carries no label of the run, so the
+ * run's own clean-up does not find them, and one left behind holds the `vscode` volume.
+ */
+export async function removeContainersAt(folder: string): Promise<void> {
+  const found = await containersAt(folder);
   if (found.length > 0) {
     await execFileAsync('docker', ['rm', '--force', ...found]);
   }

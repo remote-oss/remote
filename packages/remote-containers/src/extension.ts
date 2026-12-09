@@ -72,8 +72,22 @@ import {
 import {standDownHost} from 'lib-standdown';
 import {containersChannelPortFor} from './acceptance-log.ts';
 import {activateContainers} from './activation.ts';
-import {refreshCliBin} from './cli-bin/cli-bin.ts';
+import {
+  cliBinFolderOf,
+  launcherNameOf,
+  refreshCliBin,
+} from './cli-bin/cli-bin.ts';
+import {
+  type InstallDialog,
+  installUserCliCommandOf,
+} from './cli-bin/install-command.ts';
 import {nodeCliBinFs} from './cli-bin/node-cli-bin-fs.ts';
+import {
+  nodeCandidatePorts,
+  nodeLinkPorts,
+  runPathProgram,
+} from './cli-bin/node-install-fs.ts';
+import {userPathOf} from './cli-bin/windows-path.ts';
 import {
   type SerializedUri,
   serializedUriOf,
@@ -182,7 +196,11 @@ import {
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
 import {wslConnectDependenciesOf} from './connect/wsl-connect.ts';
-import {folderDialogOptions} from './open/folder-dialog.ts';
+import {
+  folderDialogOptions,
+  workspaceDialogOptions,
+} from './open/folder-dialog.ts';
+import {openWorkspaceInContainer} from './open/open-workspace.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
   type EngineSources,
@@ -717,6 +735,27 @@ async function modalShown(
           ...items,
         );
   return chosen?.title;
+}
+
+/** One dialog of the install command: the primary button first and the one that closes it, Cancel or the only one. */
+async function installDialogShown(
+  dialog: InstallDialog,
+): Promise<string | undefined> {
+  const cancel = translate('Cancel');
+  const closing = dialog.buttons.includes(cancel) ? cancel : dialog.buttons[0];
+  const items = [
+    dialog.primary,
+    ...dialog.buttons.filter(title => title !== dialog.primary),
+  ].map(title => ({title, isCloseAffordance: title === closing}));
+  return (
+    await vscode.window.showInformationMessage(
+      ...modalArguments(
+        dialog.message,
+        dialog.detail === '' ? undefined : dialog.detail,
+      ),
+      ...items,
+    )
+  )?.title;
 }
 
 /** What the editor asks of a tree whose nodes are `Node`. */
@@ -1846,6 +1885,8 @@ export async function activate(
         ...plain,
         boxes: questionRouter,
         engineFor: file => askingEngine(plain.engineFor(file), asking, mode),
+        observedEngineFor: (file, outcome) =>
+          askingEngine(plain.engineFor(file), asking, mode, outcome),
       };
     },
     handlers: served => {
@@ -1863,6 +1904,23 @@ export async function activate(
         served.logger.warn(
           `the devcontainer launchers could not be written: ${caught instanceof Error ? caught.message : String(caught)}`,
         );
+      });
+      const cliBinFolder = cliBinFolderOf(context.globalStorageUri.fsPath);
+      const installUserCli = installUserCliCommandOf({
+        platform: process.platform,
+        home: os.homedir(),
+        pathText: process.env.PATH,
+        delimiter: path.delimiter,
+        cliBinFolder,
+        launcher: path.join(cliBinFolder, launcherNameOf(profile.quality)),
+        candidates: nodeCandidatePorts,
+        ...nodeLinkPorts,
+        userPath: userPathOf(runPathProgram),
+        writeClipboard: text =>
+          Promise.resolve(vscode.env.clipboard.writeText(text)),
+        show: dialog => installDialogShown(dialog),
+        translate,
+        logger: served.logger,
       });
       // The two edit-session commands are registered and hidden; no proposal is requested, so the editor never offers them.
       const dormantCommand = {execute: () => Promise.resolve()};
@@ -2958,6 +3016,24 @@ export async function activate(
             : {scheme: picked.scheme, fsPath: picked.fsPath};
         },
       });
+      const openWorkspace = openWorkspaceInContainer({
+        ...reopenPorts,
+        window: {
+          ...reopenPorts.window,
+          remoteAuthority: () => vscode.env.remoteAuthority,
+          homeFolder: () => os.homedir(),
+        },
+        pickWorkspaceFile: async start => {
+          const [picked] =
+            (await vscode.window.showOpenDialog({
+              ...workspaceDialogOptions(translate),
+              defaultUri: vscode.Uri.file(start),
+            })) ?? [];
+          return picked === undefined
+            ? undefined
+            : {scheme: picked.scheme, fsPath: picked.fsPath};
+        },
+      });
       const switchContainerHandler = switchContainer({
         ...reopenPorts,
         window: {
@@ -3596,6 +3672,7 @@ export async function activate(
         reopenInWSL: {execute: reopenOrigin.reopenInWSL},
         reopenInTunnel: {execute: reopenOrigin.reopenInTunnel},
         openFolder: {execute: openFolder},
+        openWorkspace: {execute: openWorkspace},
         switchContainer: {execute: switchContainerHandler},
         addExtensionToConfig: {
           execute: async (extension?: unknown) => {
@@ -3679,6 +3756,7 @@ export async function activate(
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
         attachToAppleContainer: {execute: () => appleAttach()},
+        installUserCLI: {execute: () => installUserCli()},
         attachToK8sContainerFromViewlet: {
           execute: (argument?: unknown) => kubernetes.fromViewlet(argument),
         },
@@ -4947,7 +5025,11 @@ export async function activate(
       folderHistory: () =>
         Promise.resolve(storedHistoryOf(context.globalState)),
       ...viewEngine,
-      backgroundEngineFor: file => eventsEngine.engineFor(file),
+      engineObservedFor: (file, trigger, outcome) =>
+        served
+          .preflightIn(trigger === 'user' ? 'view' : 'automatic')
+          .observedEngineFor?.(file, outcome) ??
+        (trigger === 'user' ? viewEngine : eventsEngine).engineFor(file),
       events: containerEvents,
       exists: file =>
         Promise.resolve(vscode.workspace.fs.stat(vscode.Uri.file(file))).then(

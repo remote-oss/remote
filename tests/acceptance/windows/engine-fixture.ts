@@ -347,7 +347,7 @@ export async function secondEngine(
 export const SSH_DEAD = 'ssh://engine@127.0.0.1:9';
 
 /** The image of the SSH Docker host, built from `tests/acceptance/ssh-engine` on the pinned second engine image. */
-const SSH_ENGINE_IMAGE = 'remote-oss-acceptance-ssh-engine:3';
+const SSH_ENGINE_IMAGE = 'remote-oss-acceptance-ssh-engine:4';
 
 /** The accounts of the SSH Docker host, each logging in one way (`tests/acceptance/ssh-engine/Dockerfile`). */
 export type EngineAccount =

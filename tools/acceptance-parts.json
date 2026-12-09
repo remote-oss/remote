@@ -227,6 +227,7 @@
       "clone-missing.test.ts": 0.3,
       "windows-missing.test.ts": 0.1
     },
+    "containers-user-cli": {"install-linux.test.ts": 3},
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
     "containers-ports": {
@@ -297,7 +298,7 @@
       "bootstrap.test.ts": 8,
       "clone-pull-request.test.ts": 15,
       "clone-pull-request-head.test.ts": 3.2,
-      "clone.test.ts": 0.9,
+      "clone.test.ts": 7.1,
       "history.test.ts": 8,
       "ownership.test.ts": 8,
       "recovery.test.ts": 18.4,

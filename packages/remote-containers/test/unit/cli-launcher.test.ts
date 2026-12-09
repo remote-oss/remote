@@ -99,9 +99,11 @@ describe('the help of the launcher (card containers-211)', () => {
         ),
         OPEN_HELP_TEXT.includes('path to project folder'),
         OPEN_HELP_TEXT.includes('[default: "."]'),
-        OPEN_HELP_TEXT.includes('Disable telemetry'),
-        OPEN_HELP_TEXT.includes(
-          'devcontainer.json path. The default is to use .devcontainer/devcontainer.json or, if that does not exist, .devcontainer.json in the workspace folder.',
+        lineOfOption('--disable-telemetry')?.endsWith(
+          'Disable telemetry  [boolean] [default: false]',
+        ),
+        lineOfOption('--config')?.endsWith(
+          'devcontainer.json path. The default is to use .devcontainer/devcontainer.json or, if that does not exist, .devcontainer.json in the workspace folder.  [string]',
         ),
       ],
       [true, true, true, true, true],
@@ -160,6 +162,11 @@ describe('the help of the launcher (card containers-211)', () => {
     );
   });
 });
+
+/** The line of the help of `open` that names `option`: the text also holds the positional's notes and -h. */
+function lineOfOption(option: string): string | undefined {
+  return OPEN_HELP_TEXT.split('\n').find(line => line.includes(option));
+}
 
 /** A launcher over a machine in memory, and what it did. */
 function launcherOf(

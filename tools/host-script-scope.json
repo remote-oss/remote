@@ -65,6 +65,12 @@
         "F-1008 AC-17 (c184a-windows-none): on Windows a distro with no display gives none, whatever Windows’ own DISPLAY is"
       ]
     },
+    "packages/remote-containers/test/unit/node-install-fs.test.ts": {
+      "rows": 3,
+      "windowsBranch": [
+        "F-1201 AC-12, AC-25, AC-26: on Windows the dialog names no folder, Add puts the cli-bin folder on the user path once, and the next run says it is there"
+      ]
+    },
     "packages/remote-containers/test/unit/wayland.test.ts": {
       "rows": 3,
       "windowsBranch": [
