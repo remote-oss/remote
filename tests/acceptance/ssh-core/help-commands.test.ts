@@ -36,6 +36,7 @@ import {
   answerDialog,
   dialogOf,
   focusWindow,
+  type GroupedQuickPickRow,
   harnessFocusReads,
   notifications,
   outputChannelOf,
@@ -55,7 +56,7 @@ const HELP_COMMANDS = {
   feedback: 'opensshremotes.provideFeedback',
 } as const;
 
-/** The manifest of the extension under test: the help URLs the commands open, and the keybindings the rows' direct invocations stand on. */
+/** The manifest of the extension under test: the help URLs the commands open, the keybindings the rows' direct invocations stand on, and the command titles the palette row reads icons from. */
 const MANIFEST = JSON.parse(
   readFileSync(
     path.join(
@@ -73,6 +74,7 @@ const MANIFEST = JSON.parse(
   contributes: {
     remoteHelp: {documentation: string; getStarted: string; feedback: string};
     keybindings?: ReadonlyArray<{command: string}>;
+    commands: Array<{command: string; title: string}>;
   };
 };
 
@@ -88,6 +90,39 @@ function helpCommandsNamedByKeybinding(): string[] {
   return Object.values(HELP_COMMANDS).filter(command =>
     named.some(binding => binding.command === command),
   );
+}
+
+/** The titles the manifest gives `commands`, with their `%key%` placeholders read from the manifest's English strings. */
+function manifestTitles(commands: readonly string[]): string[] {
+  const strings = JSON.parse(
+    readFileSync(
+      path.join(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        'packages',
+        'remote-ssh',
+        'package.nls.json',
+      ),
+      'utf8',
+    ),
+  ) as Record<string, string>;
+  return commands.map(command => {
+    const title =
+      MANIFEST.contributes.commands.find(each => each.command === command)
+        ?.title ?? '';
+    return strings[title.slice(1, -1)] ?? title;
+  });
+}
+
+/** The entries of a window's remote indicator menu whose labels name a help entry: AC-23's read of that menu. */
+function helpIndicatorLabels(
+  entries: readonly GroupedQuickPickRow[],
+): string[] {
+  return entries
+    .map(entry => entry.label.toLowerCase())
+    .filter(label => /help|documentation|feedback|get started/i.test(label));
 }
 
 /** The configurations of core's link protection a help row reads (Editor limitation #5073): no domain trusted, where core asks before a help link opens, and the help domain trusted, where it does not. */
@@ -197,7 +232,7 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     }
   });
 
-  it('F-2004 AC-1 (c2486-listed-part): in an empty and a local folder window, the palette lists Help and Settings', async () => {
+  it('F-2004 AC-1 (c2486-listed): in an empty, a local folder and an SSH window, the palette lists Help and Settings, whose titles carry no icon', async () => {
     await closeAllButLocal();
     const empty = await nextEmptyWindow(() =>
       inWindow('local', 'workbench.action.newWindow'),
@@ -205,10 +240,14 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     const runDir = path.join(variable('HARNESS_RUN_FOLDER'), 'c2486-listed');
     mkdirSync(runDir, {recursive: true});
     const folder = await openFolderWindow(runDir);
+    const sshWindow = 'c2486-listed-ssh';
+    await openWindow('harness', sshWindow);
+    await connectedWithin(sshWindow, 120_000);
     try {
-      const [emptyItems, folderItems] = [
+      const [emptyItems, folderItems, sshItems] = [
         await paletteItems(empty, 'Remote-SSH:'),
         await paletteItems(folder, 'Remote-SSH:'),
+        await paletteItems(sshWindow, 'Remote-SSH:'),
       ];
       deepStrictEqual(
         [
@@ -216,12 +255,18 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
           emptyItems.includes('Remote-SSH: Settings'),
           folderItems.includes('Remote-SSH: Help'),
           folderItems.includes('Remote-SSH: Settings'),
+          sshItems.includes('Remote-SSH: Help'),
+          sshItems.includes('Remote-SSH: Settings'),
+          manifestTitles([HELP_COMMANDS.help, HELP_COMMANDS.settings]).some(
+            title => title.includes('$('),
+          ),
         ],
-        [true, true, true, true],
+        [true, true, true, true, true, true, false],
       );
     } finally {
       await closeWindow(empty);
       await closeWindow(folder);
+      await closeWindow(sshWindow);
     }
   });
 
@@ -592,22 +637,25 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     );
   });
 
-  it('F-2004 AC-23 (c2486-indicator-part): the remote indicator menu of a local folder window holds no help, documentation or feedback entry', async () => {
+  it('F-2004 AC-23 (c2486-indicator): the remote indicator menus of a local folder window and a connected SSH window hold no help, documentation or feedback entry', async () => {
     const runDir = path.join(variable('HARNESS_RUN_FOLDER'), 'c2486-indicator');
     mkdirSync(runDir, {recursive: true});
     const folder = await openFolderWindow(runDir);
+    const sshWindow = 'c2486-indicator-ssh';
+    await openWindow('harness', sshWindow);
+    await connectedWithin(sshWindow, 120_000);
     try {
-      const rows = await indicatorGroups(folder);
+      const [folderRows, sshRows] = [
+        await indicatorGroups(folder),
+        await indicatorGroups(sshWindow),
+      ];
       deepStrictEqual(
-        rows
-          .map(entry => entry.label.toLowerCase())
-          .filter(label =>
-            /help|documentation|feedback|get started/i.test(label),
-          ),
-        [],
+        [helpIndicatorLabels(folderRows), helpIndicatorLabels(sshRows)],
+        [[], []],
       );
     } finally {
       await closeWindow(folder);
+      await closeWindow(sshWindow);
     }
   });
 
