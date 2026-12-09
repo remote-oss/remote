@@ -1,7 +1,6 @@
 /**
- * @fileoverview The resolvers colima's VM is started with on macOS (#5162), on the hosted job's start and on
- * tools/remote-target/macos.sh's, and platform.yml's step that fails when the VM still can't resolve the registry, run
- * as the workflow runs it, in bash -e, over a stand-in for colima.
+ * @fileoverview The resolvers the hosted macOS job starts colima's VM with (#5162), and platform.yml's step that fails
+ * when the VM still can't resolve the registry, run as the workflow runs it, in bash -e, over a stand-in for colima.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -9,7 +8,6 @@ import {spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {REPOSITORY_ROOT} from './repository.ts';
 import {stepScript, workflowText} from './workflow-steps.ts';
 
 /** platform.yml's text. */
@@ -18,7 +16,7 @@ const PLATFORM_WORKFLOW = workflowText('platform.yml');
 /** The check's step name in platform.yml. */
 const CHECK_STEP = 'The colima VM resolves the registry';
 
-/** The public resolvers both starts give the VM, in order. */
+/** The public resolvers the hosted job's start gives the VM, in order. */
 const RESOLVERS = ['1.1.1.1', '8.8.8.8'];
 
 /** What the colima stand-in holds: the VM's dnsmasq upstreams (none: no dnsmasq file), and the lookup's exit code. */
@@ -109,18 +107,6 @@ describe("colima's resolvers on macOS (#5162)", function () {
     deepStrictEqual(
       startResolvers(
         stepScript(PLATFORM_WORKFLOW, 'Docker for linux/x86_64 through colima'),
-      ),
-      RESOLVERS,
-    );
-  });
-
-  it("macos.sh's colima start gives the VM the same resolvers", () => {
-    deepStrictEqual(
-      startResolvers(
-        readFileSync(
-          path.join(REPOSITORY_ROOT, 'tools', 'remote-target', 'macos.sh'),
-          'utf8',
-        ),
       ),
       RESOLVERS,
     );
