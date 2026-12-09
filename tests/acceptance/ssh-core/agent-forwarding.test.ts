@@ -273,10 +273,11 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
       'c99-dead-agent.sock',
     );
     rmSync(dead, {force: true});
+    await agentAdd(keyFile(), {confirm: false});
     const file = writeConfig('c99-agent-unreachable', [
       hostBlock(
         'c99-agent-unreachable',
-        [`IdentityAgent ${dead}`, 'ForwardAgent yes'],
+        [`IdentityAgent ${variable('HARNESS_AGENT_SOCKET')}`, 'ForwardAgent yes'],
         ['IdentityAgent', 'ForwardAgent'],
       ),
     ]);
