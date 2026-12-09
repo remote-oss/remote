@@ -71,8 +71,8 @@ export type ArchiveResolution =
       readonly problem: TemplateProblem;
     };
 
-/** The platform name of the base-URL form: the update service's name for the host's operating system and architecture. */
-function baseUrlPlatform(
+/** The update service's platform token for the host's operating system and architecture: `linux-alpine` for Alpine on x64, else the two joined by a dash. */
+export function updateServicePlatform(
   operatingSystem: string,
   architecture: string,
 ): string {
@@ -119,7 +119,10 @@ function resolvedAt(
 }
 
 function baseUrlText(base: string, values: PlaceholderValues): string {
-  const platform = baseUrlPlatform(values.operatingSystem, values.architecture);
+  const platform = updateServicePlatform(
+    values.operatingSystem,
+    values.architecture,
+  );
   const archivePath = `/commit:${values.commit}/server-${platform}/${values.quality}`;
   return `${base.replace(/\/+$/, '')}${archivePath}`;
 }

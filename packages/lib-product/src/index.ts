@@ -50,4 +50,5 @@ export {
   resolveServerArchive,
   type SkippedSource,
   type TemplateProblem,
+  updateServicePlatform,
 } from './resolve.ts';

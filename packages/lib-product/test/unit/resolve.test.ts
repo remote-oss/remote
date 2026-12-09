@@ -7,6 +7,7 @@ import {
   type OverridePolicy,
   readProfile,
   resolveServerArchive,
+  updateServicePlatform,
 } from '../../src/index.ts';
 import {fixtureProfile} from './fixture.ts';
 
@@ -830,5 +831,20 @@ describe('resolveServerArchive', () => {
         ['productTemplate', 'https://mirror.example.invalid//server.tar.gz'],
       );
     });
+  });
+});
+
+describe('updateServicePlatform', () => {
+  it('F-0503 BR-5, #4730: the update service’s platform token is linux-alpine for Alpine on x64 and the two names joined by a dash for every other pair', () => {
+    deepStrictEqual(
+      [
+        ['alpine', 'x64'],
+        ['alpine', 'arm64'],
+        ['linux', 'x64'],
+      ].map(([operatingSystem = '', architecture = '']) =>
+        updateServicePlatform(operatingSystem, architecture),
+      ),
+      ['linux-alpine', 'alpine-arm64', 'linux-x64'],
+    );
   });
 });
