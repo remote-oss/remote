@@ -49,7 +49,6 @@ const OUTPUT_PREFIX = '[preconnect]';
 const POWERSHELL_ARGUMENTS = [
   '-NoProfile',
   '-NonInteractive',
-  '-File',
 ] as const;
 
 /** Where Windows keeps its folder when the environment names none. */
