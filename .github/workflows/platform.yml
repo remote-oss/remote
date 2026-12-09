@@ -403,6 +403,25 @@ jobs:
           "HARNESS_WINHOST_PORT=$port" >> $env:GITHUB_ENV
           "HARNESS_WINHOST_USER=$env:USERNAME" >> $env:GITHUB_ENV
           "HARNESS_WINHOST_IDENTITY=$key" >> $env:GITHUB_ENV
+      # The image's Mozilla tasks start Firefox on a schedule of their own, and the launches' guard fails a run in which
+      # any real browser starts: Firefox's Default Browser Agent started one 11 s after a green launch's last row
+      # (#5039). Every task under \Mozilla\ is disabled before the launches and an agent already running is stopped, so
+      # the guard stays strict. The step prints each task's state and fails if one is not disabled.
+      - name: Mozilla's scheduled tasks are disabled for the launches
+        run: |
+          $tasks = @(Get-ScheduledTask -TaskPath '\Mozilla\' -ErrorAction SilentlyContinue)
+          if ($tasks.Count -eq 0) { 'no scheduled task under \Mozilla\' }
+          $left = @()
+          foreach ($task in $tasks) {
+            $state = ($task | Disable-ScheduledTask).State
+            "$($task.TaskPath)$($task.TaskName): $state"
+            if ("$state" -ne 'Disabled') { $left += $task.TaskName }
+          }
+          Get-Process -Name default-browser-agent -ErrorAction SilentlyContinue | ForEach-Object {
+            Stop-Process -Id $_.Id -Force
+            "stopped default-browser-agent $($_.Id)"
+          }
+          if ($left.Count -gt 0) { "still enabled: $($left -join ', ')"; exit 1 }
       # Docker Desktop's engine takes a Windows client's drive paths as bind sources, and the distro's engine does not,
       # so the launches reach it through a stand-in on 127.0.0.1 that rewrites them to the distro's /mnt paths and logs
       # each rewrite (reading-2511-desktop-stand-in). A process started in one step is gone by the next, so the stand-in
