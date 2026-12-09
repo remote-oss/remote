@@ -5,6 +5,7 @@ import {
   openedPickerListing,
   removeGroup,
   started,
+  transportConnected,
 } from '../windows/attach-support.ts';
 import {
   closeWindow,
@@ -17,6 +18,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {DEAD, engineSettingsAre} from '../windows/engine-fixture.ts';
+import {coreButtons, engineSuffix} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -64,6 +66,9 @@ describe('Attached containers that changed after the pick (card containers-163, 
     await rememberPage('local');
     await started('c163-stale', 'stale');
     stale = await attachedWindow('c163-stale', windowNames());
+    // The removal must not land before the window's transport is connected: a container that dies during the first
+    // connect leaves the editor no reconnect dialog to open (card #4999).
+    await transportConnected(stale);
     // With no engine to ask, the window cannot tell that the container is gone, so the editor's reconnect dialog opens.
     const saved = readUserSettings();
     try {
@@ -139,8 +144,8 @@ describe('Attached containers that changed after the pick (card containers-163, 
           ),
         ],
         [
-          `Cannot attach to the container ${image} (c163-stopped), it is not running.`,
-          ['Close Remote', 'More Actions...', 'Start Container'],
+          `Cannot attach to the container ${image} (c163-stopped)${engineSuffix()}, it is not running.`,
+          coreButtons(['Close Remote', 'More Actions...', 'Start Container']),
           1,
           'true',
         ],
@@ -171,7 +176,7 @@ describe('Attached containers that changed after the pick (card containers-163, 
         [dialog.details, dialog.buttons],
         [
           'Cannot attach to the container with name/id /c163-removed, it no longer exists.',
-          ['Close Remote', 'More Actions...', 'Choose Container'],
+          coreButtons(['Close Remote', 'More Actions...', 'Choose Container']),
         ],
       );
     } finally {
@@ -203,10 +208,10 @@ describe('Attached containers that changed after the pick (card containers-163, 
       );
       await answerDialogAt(address, 'Close Remote');
       deepStrictEqual(
-        [dialog.details, dialog.buttons.toSorted()],
+        [dialog.details, dialog.buttons],
         [
           'An error occurred attaching to the container.',
-          ['Close Remote', 'More Actions...', 'Retry'].toSorted(),
+          coreButtons(['Close Remote', 'More Actions...', 'Retry']),
         ],
       );
     } finally {

@@ -13,7 +13,10 @@ import {type ExecServer, execServerChannel, hostAlias} from 'lib-server';
 import type {CliBridge} from '../cli/cli-bridge.ts';
 import {cliBridgeOf} from '../cli/cli-bridge.ts';
 import type {CliHost} from '../cli/cli-host.ts';
-import {execServerCliHost} from '../cli/exec-server-cli-host.ts';
+import {
+  execServerCliHost,
+  execServerCliPorts,
+} from '../cli/exec-server-cli-host.ts';
 import {hostOverrideStoreOf} from '../cli/host-override-store.ts';
 import {
   installRootOf,
@@ -21,6 +24,7 @@ import {
   type PlaceResult,
 } from '../cli/placed-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
+import type {NodeCliPorts} from '../cli/node-cli-ports.ts';
 import {CONTEXT_NAMES} from '../cli/cli-paths.ts';
 import type {BuildContext} from '../volumes/bootstrap-start.ts';
 import type {ContextSources} from '../volumes/build-context.ts';
@@ -54,6 +58,8 @@ export interface SshHost {
   engineFor(dockerPath: string): EngineHost;
   /** Whether a file or a folder exists on the host. */
   pathExists(place: string): Promise<boolean>;
+  /** The system calls of a program started on the host, for the CLI that runs in a container of the host's engine. */
+  cliPorts: NodeCliPorts;
   /** The CLI bridge on the host, for the environment its processes get. */
   cliFor(environment: Readonly<Record<string, string | undefined>>): CliBridge;
   /** The CLI bridge on the host for a clone in a volume: its configuration is `volume`'s text, rewritten as `volume` says. */
@@ -240,6 +246,7 @@ export async function sshHostOf(
   return {
     alias,
     engineFor: dockerPath => execServerEngineHost(server, dockerPath),
+    cliPorts: execServerCliPorts(server),
     pathExists: place =>
       server.fs.stat(place).then(
         () => true,

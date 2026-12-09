@@ -35,6 +35,7 @@ import {
 import type {VolumeWorkspace} from '../cli/override-pre-pass.ts';
 import type {BootstrapCli} from '../cli/bootstrap-cli.ts';
 import type {PlacedCli} from '../cli/cli-paths.ts';
+import type {NodeCliPorts} from '../cli/node-cli-ports.ts';
 import {
   bootstrapRemoveArguments,
   type BootstrapSettings,
@@ -440,15 +441,19 @@ export interface VolumeConnectDependencies {
   /** The text of the editor's file URI of the POSIX path `posixPath`. */
   fileUriText(posixPath: string): string;
   /**
-   * The bridge whose CLI runs in the bootstrap container, through `engine`'s program `dockerPath`, the configuration
-   * rewritten for `workspace`.
+   * The bridge whose CLI runs in the bootstrap container, through `engine`'s program `dockerPath` started with `ports`
+   * (the SSH host's, on a route), the configuration rewritten for `workspace`.
    */
   bootstrapBridge(
     bootstrap: string,
     placedCli: PlacedCli,
     workspace: VolumeWorkspace,
     environment: Readonly<Record<string, string | undefined>>,
-    engine: {host: EngineHost; dockerPath: string},
+    engine: {
+      host: EngineHost;
+      dockerPath: string;
+      ports: NodeCliPorts | undefined;
+    },
   ): CliBridge;
   /** Places the CLI over `channel`, root's in the bootstrap container of a custom image whose check found a `node` or not. */
   bootstrapCli(
@@ -3334,6 +3339,7 @@ export function containerConnectorOf(
               {
                 host: engine,
                 dockerPath: dockerFile,
+                ports: route?.cliPorts,
               },
             ),
         dependencies.lifecyclePresenter,

@@ -12,12 +12,11 @@ import {nodeCliHost} from './node-cli-host.ts';
 import type {NodeCliPorts} from './node-cli-ports.ts';
 import type {PlacedCli} from './cli-paths.ts';
 
-/** The CLI at `placed`, run through `server`; a host whose environment can't be read fails the run's start. */
-export function execServerCliHost(
-  server: Pick<ExecServer, 'spawn' | 'env'>,
-  placed: PlacedCli,
-): CliHost {
-  const ports: NodeCliPorts = {
+/** The system calls of a CLI host that run through `server`: a program starts on the host, and its tree ends there. */
+export function execServerCliPorts(
+  server: Pick<ExecServer, 'spawn'>,
+): NodeCliPorts {
+  return {
     spawn: async (program, programArguments, options) => {
       const spawned = await spawnOnHost(server, {
         command: [program, ...programArguments],
@@ -57,6 +56,14 @@ export function execServerCliHost(
       }
     },
   };
+}
+
+/** The CLI at `placed`, run through `server`; a host whose environment can't be read fails the run's start. */
+export function execServerCliHost(
+  server: Pick<ExecServer, 'spawn' | 'env'>,
+  placed: PlacedCli,
+): CliHost {
+  const ports = execServerCliPorts(server);
   return {
     // eslint-disable-next-line id-length -- the port's method is named run
     run: async (cliArguments, onLine, cancellation, onStdin, environment) => {
