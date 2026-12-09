@@ -33,6 +33,7 @@ import {
 } from './harness.ts';
 import {
   answerDialog,
+  answerFolderDialog,
   chooseQuickPickRow,
   dialogOf,
   editorTabNames,
@@ -747,4 +748,15 @@ export async function terminalEnvironment(
         line.slice(line.indexOf('=') + 1),
       ]),
   );
+}
+
+/** Opens the folder `folder` in the attached window `window` with the folder dialog. */
+export async function openFolderIn(
+  window: string,
+  folder: string,
+): Promise<void> {
+  void inWindow(window, 'workbench.action.files.openFolder').catch(
+    () => undefined,
+  );
+  await answerFolderDialog(window, folder);
 }
