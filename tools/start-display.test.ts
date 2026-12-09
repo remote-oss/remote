@@ -411,10 +411,13 @@ function userCall(packageFiles: string): string {
   return `chown -R ${String(process.getuid?.())}:${String(process.getgid?.())} ${packageFiles}`;
 }
 
-/** The calls of a run that install or give files to the job's user. */
+/** The calls of a run that install, configure what dpkg left unpacked, or give files to the job's user. */
 function installCalls(scriptRun: ScriptRun): string[] {
   return scriptRun.calls.filter(
-    call => call.startsWith('apt-get') || call.startsWith('chown'),
+    call =>
+      call.startsWith('apt-get') ||
+      call.startsWith('chown') ||
+      call === 'dpkg --configure -a',
   );
 }
 
@@ -506,6 +509,32 @@ describe("start-display: the display's packages that a job's cache keeps (#3880)
         ],
         refused: true,
         folder: ['wmctrl_0_amd64.deb', 'xdotool_1_amd64.deb'],
+      },
+    );
+  });
+
+  it("an install from the cache's files that is ended at its limit is followed by dpkg --configure -a before the first attempt's update, since dpkg may have been unpacking", async () => {
+    machine = machineWith(ARCHIVE_LIST);
+    const packageFiles = path.join(machine.base, 'display-packages');
+    const file = path.join(packageFiles, 'wmctrl_1_amd64.deb');
+    mkdirSync(packageFiles);
+    writeFileSync(file, '');
+    const outcome = await displayRun(machine, 0, {
+      START_DISPLAY_PACKAGE_FILES: packageFiles,
+      APT_CALL_SECONDS: '1',
+      STAND_IN_HANGING_INSTALLS: '1',
+    });
+    deepStrictEqual(
+      {status: outcome.status, calls: installCalls(outcome)},
+      {
+        status: 0,
+        calls: [
+          keptCall(machine, [file]),
+          'dpkg --configure -a',
+          aptCall(machine, 'update', packageFiles),
+          aptCall(machine, 'install', packageFiles),
+          userCall(packageFiles),
+        ],
       },
     );
   });

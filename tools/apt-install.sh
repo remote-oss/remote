@@ -120,10 +120,10 @@ keep_fetched_files() {
 # mid-sync whose lists name no package, fails no job (#2832). The attempts that follow a failed one read the mirrors its
 # update and install stopped on last (`demote_mirrors`), and each attempt prints the order it reads them in (#3970). A
 # call ended while dpkg was unpacking leaves dpkg interrupted, and apt-get refuses to install until it is configured, so
-# a later attempt starts with `dpkg --configure -a` when an earlier call was ended. The step stops, named, when its
-# budget is used. When every attempt fails, the packages' candidates and the sources are printed, so the failure names
-# which it was. With APT_PACKAGE_FILES, the files the job's cache restored are installed first (`kept_install`), and the
-# packages are fetched only when they don't install, into that folder.
+# an attempt starts with `dpkg --configure -a` when an earlier call, the cache's install included, was ended. The step
+# stops, named, when its budget is used. When every attempt fails, the packages' candidates and the sources are
+# printed, so the failure names which it was. With APT_PACKAGE_FILES, the files the job's cache restored are installed
+# first (`kept_install`), and the packages are fetched only when they don't install, into that folder.
 apt_install() {
   local attempt attempts=$((${#APT_PAUSES[@]} + 1)) pause first call stops=()
   APT_STARTED=$SECONDS
