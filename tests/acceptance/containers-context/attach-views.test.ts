@@ -34,7 +34,9 @@ import {
   dialogOf,
   collapsedRow,
   expandedRow,
+  pageOf,
   pressEscape,
+  rememberPageAt,
   rememberPage,
   rowInlineActions,
   remoteExplorerSections,
@@ -736,6 +738,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       }
       const containersBefore = await containers();
       const open = openWindowNames();
+      const reloadedPage = await pageOf(attached);
       const mark = containersLog().length;
       await rowMenuAction(
         attached,
@@ -754,6 +757,8 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         180_000,
       );
       const current = await reopenedWindow(attached, open);
+      // The page reloads in place: two folder-less pages of the editor look alike, so the window keeps the page it had.
+      await rememberPageAt(current, reloadedPage);
       windows.push(current);
       await attachedIndicator(current);
       const reloaded = [
