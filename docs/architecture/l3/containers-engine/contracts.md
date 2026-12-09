@@ -403,7 +403,7 @@ export function joinedCandidates(local: readonly Candidate[], external: readonly
   stay the client's: the user data store and `dev.containers.repositoryConfigurationPaths` are read locally, whichever root is
   asked about; only the root's Git remotes are read from the host, from its `.git/config` through the editor
   (`remoteLinesOfGitConfig`), so a host folder with no committed configuration still gets the repository configuration's wording
-  (AC-10) when its remote matches. The clone offer (F-0708) is for a `file` root only. "Reopen in Container" in such a window runs
+  (AC-10) when its remote matches. The user data variant (a write to the extension's store, F-0801 AC-13) is offered in local windows only: F-0801 offers no S026 location in a remote window. "Reopen in Container" in such a window runs
   the command as from any window, and answers as it does today there until F-1302 builds the SSH path.
 
 ## 9. Host paths (`src/host-path.ts`, reading-2828-host-paths on #2828)
