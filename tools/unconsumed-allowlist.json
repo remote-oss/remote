@@ -242,6 +242,14 @@
     },
     {
       "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/connect/progress-title.ts",
+      "card": "#5226",
+      "slice": "remote-wsl",
+      "decision": "the connect progress title as a link to remote-wsl.showLog (F-6201 5.0 step 4); the connect front of con-6 (#5226) passes it to the progress and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "noWSLPath",
       "card": "#2387",
