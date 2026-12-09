@@ -42,9 +42,9 @@ import {
 import {
   containerLabel,
   engineSuffix,
-  recordedFolderOf,
   skipUntilEngineFakes,
 } from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
 import {
@@ -269,7 +269,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         centre: [],
         containerCount: 1,
         probe: 'x',
-        labels: `${recordedFolderOf(folder)}|${path.join(recordedFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
+        labels: `${editorFolderOf(folder)}|${path.join(editorFolderOf(folder), '.devcontainer', 'devcontainer.json')}`,
         reopenRegistered: true,
       },
     );

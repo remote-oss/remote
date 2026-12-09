@@ -13,7 +13,6 @@ import {
   ioPerformanceRows,
   isPreReloadNotice,
   posixPath,
-  recordedFolderOf,
   preReloadNoticeFor,
   largestGapOf,
   preReloadNoticeSampled,
@@ -25,6 +24,7 @@ import {
   skipUntilEngineFakes,
   userIdSyncs,
 } from '../tests/acceptance/windows/platform-forms.ts';
+import {editorFolderOf} from '../tests/acceptance/windows/editor-folder.ts';
 
 describe('the forms of a value on the platform of the run (card #2828)', () => {
   it('#3414: a path under a folder is written with / between its segments whatever the separator, and a path with none is unchanged', () => {
@@ -100,30 +100,27 @@ describe('the forms of a value on the platform of the run (card #2828)', () => {
     );
   });
 
-  it('#2828: a container’s local-folder label has the drive letter in lower case on Windows, and the folder as it is elsewhere and when it has no drive', () => {
+  it('#2828: a container’s local-folder label has a drive path’s letter in lower case, with either slash, and any other path is unchanged', () => {
     deepStrictEqual(
       [
-        recordedFolderOf(
-          'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
-          'win32',
-        ),
-        recordedFolderOf('c:\\run\\proj', 'win32'),
-        recordedFolderOf('\\\\server\\share\\proj', 'win32'),
-        recordedFolderOf('/tmp/run/proj', 'linux'),
-        recordedFolderOf('C:\\run\\proj', 'darwin'),
-        recordedFolderOf('D:\\run\\proj', 'win32'),
-        recordedFolderOf('D:\\run\\a:b', 'win32'),
-        recordedFolderOf('\\\\server\\C:\\share', 'win32'),
+        editorFolderOf('C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj'),
+        editorFolderOf('c:\\run\\proj'),
+        editorFolderOf('\\\\server\\share\\proj'),
+        editorFolderOf('/tmp/run/proj'),
+        editorFolderOf('D:\\run\\proj'),
+        editorFolderOf('D:\\run\\a:b'),
+        editorFolderOf('\\\\server\\C:\\share'),
+        editorFolderOf('D:/work/run'),
       ],
       [
         'c:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\run\\proj',
         'c:\\run\\proj',
         '\\\\server\\share\\proj',
         '/tmp/run/proj',
-        'C:\\run\\proj',
         'd:\\run\\proj',
         'd:\\run\\a:b',
         '\\\\server\\C:\\share',
+        'd:/work/run',
       ],
     );
   });
