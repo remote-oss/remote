@@ -27,6 +27,9 @@ import type {TargetRow} from '../../src/explorer/targets-model.ts';
 import {fakeEngine, type FakeEngine} from './fake-engine.ts';
 import {fakeTreeView} from './fake-tree-view.ts';
 import {pendingOf, settled} from './pending.ts';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+import {whenHolds} from './when-clause.ts';
 
 const CLOCK = Date.parse('2026-10-14T12:00:00Z');
 const FOLDER = '/w/proj';
@@ -41,6 +44,8 @@ interface FakeContainer {
   image: string;
   state: string;
   labels: Record<string, string> | null;
+  /** The bind mounts the container has. */
+  mounts?: ReadonlyArray<{source: string; destination: string}>;
 }
 
 function containerOf(
@@ -65,6 +70,11 @@ function inspectJson(containers: readonly FakeContainer[]): string {
       Name: `/${each.name}`,
       Created: '2026-10-14T10:00:00.000000000Z',
       Config: {Image: each.image, Labels: each.labels},
+      Mounts: (each.mounts ?? []).map(mount => ({
+        Type: 'bind',
+        Source: mount.source,
+        Destination: mount.destination,
+      })),
       State: {
         Status: each.state,
         StartedAt: '2026-10-14T10:00:05.000000000Z',
@@ -379,6 +389,88 @@ async function populatedThenHeld(scene: Scene) {
   const hold = pendingOf<EngineRunOutcome>();
   scene.listing = () => hold.promise;
   return {view, provider, hold};
+}
+
+/** The configuration file of the Compose dev container the rows of AC-38 show. */
+const COMPOSE_CONFIGURATION = '/f/proj/.devcontainer/devcontainer.json';
+
+/** The package's own manifest, whose menus say which actions a row offers. */
+const MANIFEST = JSON.parse(
+  readFileSync(
+    path.join(import.meta.dirname, '..', '..', 'package.json'),
+    'utf8',
+  ),
+) as {
+  contributes: {
+    commands: Array<{command: string; title: string}>;
+    menus: Record<
+      string,
+      Array<{command: string; group?: string; when?: string}>
+    >;
+  };
+};
+
+const ENGLISH = JSON.parse(
+  readFileSync(
+    path.join(import.meta.dirname, '..', '..', 'package.nls.json'),
+    'utf8',
+  ),
+) as Record<string, string>;
+
+/** The two actions of a folder that is not open: it opens in the current window or in a new one. */
+const OPEN_ACTIONS = [
+  'Open in Container in Current Window',
+  'Open in Container in New Window',
+];
+
+/** A Docker Compose dev container of the folder `/f/proj`, which mounts it at `/workspaces/proj`. */
+function composeContainerOf(containerId: string): FakeContainer {
+  return {
+    ...containerOf(containerId, {
+      'devcontainer.local_folder': '/f/proj',
+      'com.docker.compose.project': 'proj_devcontainer',
+    }),
+    mounts: [{source: '/f/proj', destination: '/workspaces/proj'}],
+  };
+}
+
+/** The rows under the first container row of the first group of `provider`. */
+async function childRowsOf(
+  provider: TargetsProvider,
+): Promise<readonly TargetsNode[]> {
+  const [group] = await provider.getChildren(undefined);
+  const [parent] = group === undefined ? [] : await provider.getChildren(group);
+  return parent === undefined ? [] : provider.getChildren(parent);
+}
+
+/** The titles of the actions the manifest offers on `node`: the inline ones and the menu's, as the editor orders them. */
+function actionsOfItem(
+  provider: TargetsProvider,
+  node: TargetsNode,
+): {inline: string[]; menu: string[]} {
+  const keys = {
+    view: views.targetsContainers,
+    viewItem: provider.getTreeItem(node).contextValue ?? '',
+    canReopenLocally: true,
+  };
+  function titleOf(command: string): string {
+    const title = MANIFEST.contributes.commands.find(
+      entry => entry.command === command,
+    )?.title;
+    return title === undefined
+      ? 'Close Workspace'
+      : (ENGLISH[title.replaceAll('%', '')] ?? title);
+  }
+  function titlesOf(inline: boolean): string[] {
+    return (MANIFEST.contributes.menus['view/item/context'] ?? [])
+      .filter(
+        entry =>
+          (entry.group?.startsWith('inline@') === true) === inline &&
+          whenHolds(entry.when ?? 'true', keys),
+      )
+      .map(entry => titleOf(entry.command));
+  }
+  return {inline: titlesOf(true), menu: titlesOf(false)};
 }
 
 describe('the engine the views of a window read with', () => {
@@ -1051,6 +1143,66 @@ describe('the Dev Containers view (card containers-30)', () => {
       [
         {kind: 'resource', file: 'folder.svg'},
         {kind: 'resource', file: 'folder-active.svg'},
+      ],
+    );
+  });
+
+  it('F-0901 AC-38, AC-13, BR-8 (c165-recent-icon-compose): the folder row of a Compose dev container, from a window that holds nothing, has the icon folder.svg, its label as its tooltip and the two open actions inline and in its menu, and no Close Workspace, Reopen or Remove Recent Folder', async () => {
+    const scene = sceneOf();
+    scene.containers = [composeContainerOf(OTHER)];
+    scene.existing = new Set([COMPOSE_CONFIGURATION]);
+    const {provider} = await shown(scene);
+    const children = await childRowsOf(provider);
+    const [child] = children;
+    deepStrictEqual(
+      [
+        children.length,
+        child === undefined ? undefined : provider.getTreeItem(child),
+        child === undefined ? undefined : actionsOfItem(provider, child),
+      ],
+      [
+        1,
+        {
+          id: `${OTHER}/folder`,
+          label: 'proj',
+          description: '/workspaces/proj',
+          tooltip: 'proj',
+          tooltipAsText: true,
+          contextValue: 'folder openFolder',
+          expanded: false,
+          icon: {kind: 'resource', file: 'folder.svg'},
+        },
+        {
+          inline: OPEN_ACTIONS,
+          menu: OPEN_ACTIONS,
+        },
+      ],
+    );
+  });
+
+  it('F-0901 AC-38, BR-8 (c165-active-icon-compose): from the window of the container the folder row has the icon folder-active.svg, the tooltip Active Folder with its label, no inline action and the menu Close Workspace and Reopen Folder Locally', async () => {
+    const scene = sceneOf();
+    scene.containers = [composeContainerOf(OWN_ID)];
+    scene.existing = new Set([COMPOSE_CONFIGURATION]);
+    scene.held = connectionOf(scene, OWN_ID);
+    const {provider} = await shown(scene);
+    const children = await childRowsOf(provider);
+    const [child] = children;
+    const item = child === undefined ? undefined : provider.getTreeItem(child);
+    deepStrictEqual(
+      [
+        children.length,
+        item?.icon,
+        item?.tooltip,
+        item?.contextValue,
+        child === undefined ? undefined : actionsOfItem(provider, child),
+      ],
+      [
+        1,
+        {kind: 'resource', file: 'folder-active.svg'},
+        'Active Folder proj',
+        'folder own activeFolder',
+        {inline: [], menu: ['Close Workspace', 'Reopen Folder Locally']},
       ],
     );
   });

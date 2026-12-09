@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
+import {attachedAfter} from '../windows/attach-support.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -11,6 +12,7 @@ import {
   reopenInContainer,
   variable,
   waitFor,
+  inWindow,
   windowNames,
 } from '../windows/harness.ts';
 import {
@@ -21,15 +23,19 @@ import {
   viewed,
 } from '../windows/dev-containers-view.ts';
 import {
+  answerDialog,
   dialogOf,
   notifications,
   paneExpanded,
   paneFocused,
   remoteExplorerSections,
   titleAction,
+  titleActions,
   toggleRow,
   togglePane,
   viewRows,
+  waitForDialogReading,
+  windowTitle,
 } from '../windows/renderer.ts';
 import {
   activations,
@@ -376,6 +382,69 @@ describe('Show Details and the Details section’s single slot (card containers-
         ],
       );
     } finally {
+      await closeWindow(connected).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0903 AC-19 (c165-attach-new-window): the Attach in New Window action of the Details section of a window connected to its dev container shows the attach warning, and its Got It opens a second window with no folder whose section shows the same rows and whose toolbar has no Rebuild Container, with the first window unchanged', async () => {
+    const base = 'ds-attach';
+    const folder = devContainerFolder(base, {name: 'Details Attach'});
+    const connected = await openFolderWindow(folder);
+    let attached = '';
+    try {
+      await reopenInContainer(connected);
+      await connectedToContainer(connected);
+      await inWindow(connected, 'workbench.view.remote');
+      await sectionShown(connected, base);
+      await waitFor(
+        'the rows of the section of the window’s own container',
+        async () => (await rowsOf(connected, base)).length > 1,
+        60_000,
+      );
+      const rows = await rowsOf(connected, base);
+      const toolbar = await titleActions(connected, base);
+      let warning: Awaited<ReturnType<typeof waitForDialogReading>> | undefined;
+      attached = await attachedAfter(async () => {
+        await titleAction(connected, base, 'Attach in New Window');
+        warning = await waitForDialogReading(connected, 60_000);
+        await answerDialog(connected, 'Got It');
+      });
+      await inWindow(attached, 'workbench.view.remote');
+      await waitFor(
+        'the rows of the section of the attached window',
+        async () => (await rowsOf(attached, base)).length > 1,
+        120_000,
+      );
+      deepStrictEqual(
+        {
+          warning: [warning?.message, warning?.details, warning?.primary],
+          buttons: [...(warning?.buttons ?? [])].sort(),
+          titleNamesFolder: (await windowTitle(attached)).includes(base),
+          rows: await rowsOf(attached, base),
+          toolbar: await titleActions(attached, base),
+          first: [
+            await rowsOf(connected, base),
+            await titleActions(connected, base),
+          ],
+        },
+        {
+          warning: [
+            'Attaching to a container may execute arbitrary code.',
+            'Only attach to a container if you trust its origin.',
+            'Got It',
+          ],
+          buttons: ['Cancel', 'Got It', 'Learn More'],
+          titleNamesFolder: false,
+          rows,
+          toolbar: toolbar.filter(each => each !== 'Rebuild Container'),
+          first: [rows, toolbar],
+        },
+      );
+    } finally {
+      if (attached !== '') {
+        await closeWindow(attached).catch(() => undefined);
+      }
       await closeWindow(connected).catch(() => undefined);
       await removeContainers(folder);
     }
