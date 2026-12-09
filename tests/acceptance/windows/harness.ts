@@ -14,6 +14,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -2853,19 +2854,22 @@ export async function readUnlessStopped(
   return outcome;
 }
 
-/** How long a window may take to read a written setting before the file is written again with its own text. */
+/** How long a window may take to read a written setting before the settings file is touched. */
 const SETTING_NUDGE_MILLISECONDS = 5000;
 
 /**
- * Writes the user settings file again with the text it holds: a window on a Windows runner sometimes misses the change
- * event of a write (a failed read-back; the editor limitation #5203, evidence on #5200) and reads the value once the file is written again, as the facts of that
- * failure showed (a read 526 ms after a rewrite). Only the read-back on Windows calls it: the evidence of the missed
- * event is from Windows runs alone, and `userSettings` is shared by every launch on Linux and macOS.
+ * Sets the modification time of the user settings file to now, without writing a byte: a window on a Windows runner
+ * sometimes misses the change event of a write (a failed read-back; the editor limitation #5203, evidence on #5200) and
+ * reads the value once the file changes again, as the facts of those failures showed (a read about 526 ms after a
+ * rewrite). A touch cannot undo a write that the editor or the product makes meanwhile, which a rewrite of the text
+ * read earlier could. Only the read-back on Windows calls it: the evidence of the missed event is from Windows runs
+ * alone, and `userSettings` is shared by every launch on Linux and macOS.
  */
-function nudgeSettingsFile(): void {
+function touchSettingsFile(): void {
   const file = userSettingsFile();
   if (existsSync(file)) {
-    writeFileSync(file, readFileSync(file, 'utf8'));
+    const now = new Date();
+    utimesSync(file, now, now);
   }
 }
 
@@ -2892,9 +2896,9 @@ async function readBackOfSetting(
         ) {
           nudgedAt = Date.now();
           process.stderr.write(
-            `acceptance: the window has not read ${key} yet; the settings file is written again (editor limitation #5203)\n`,
+            `acceptance: the window has not read ${key} yet; the settings file is touched (editor limitation #5203)\n`,
           );
-          nudgeSettingsFile();
+          touchSettingsFile();
         }
         if (value === undefined || readBack === 'file') {
           return (
