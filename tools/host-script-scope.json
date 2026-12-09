@@ -91,6 +91,10 @@
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
     },
+    "tools/night-downloads.test.ts": {
+      "rows": 3,
+      "linuxRunnerJob": ".github/workflows/prerelease.yml#plan"
+    },
     "tools/remote-target.test.ts": {
       "rows": 1,
       "windowsBranch": [
