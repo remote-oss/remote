@@ -22,30 +22,49 @@ function wslAnswer(programArguments: readonly string[]): {
 describe('the WSL distros of a Windows client (card #2355)', function () {
   this.timeout(180_000);
 
-  it('contracts harness: the installed distro is WSL 2 and the default, the launch’s own two are WSL 2 and WSL 1, and each answers a command', () => {
+  it('contracts harness: the installed distro is WSL 2 and the default; the launch’s own Alpine two are WSL 2 and WSL 1, and each answers a command; its own Ubuntu two (#5231) are WSL 2 and WSL 1, and each starts as wsluser', () => {
     const distros = JSON.parse(variable('HARNESS_WSL_DISTROS')) as WslDistros;
     const listing = wslAnswer(['-l', '-v']);
     const listed = listedDistros(listing.text);
+    function reading(
+      name: string,
+      command: readonly string[],
+    ): [
+      string,
+      string | undefined,
+      boolean | undefined,
+      number | null,
+      string,
+    ] {
+      const distro = listed.find(each => each.name === name);
+      const answer = wslAnswer(['-d', name, '--exec', ...command]);
+      return [
+        name,
+        distro?.version,
+        distro?.isDefault,
+        answer.status,
+        answer.text,
+      ];
+    }
     deepStrictEqual(
       [
         listing.status,
-        ...[distros.installed, distros.wsl2, distros.wsl1].map(name => {
-          const distro = listed.find(each => each.name === name);
-          const answer = wslAnswer(['-d', name, '--exec', 'echo', name]);
-          return [
-            name,
-            distro?.version,
-            distro?.isDefault,
-            answer.status,
-            answer.text,
-          ];
-        }),
+        distros.user,
+        ...[distros.installed, distros.wsl2, distros.wsl1].map(name =>
+          reading(name, ['echo', name]),
+        ),
+        ...[distros.ubuntu2, distros.ubuntu1].map(name =>
+          reading(name, ['id', '-un']),
+        ),
       ],
       [
         0,
+        'wsluser',
         [distros.installed, '2', true, 0, distros.installed],
         [distros.wsl2, '2', false, 0, distros.wsl2],
         [distros.wsl1, '1', false, 0, distros.wsl1],
+        [distros.ubuntu2, '2', false, 0, 'wsluser'],
+        [distros.ubuntu1, '1', false, 0, 'wsluser'],
       ],
     );
   });

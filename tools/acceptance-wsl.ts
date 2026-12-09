@@ -1,8 +1,9 @@
 /**
  * @fileoverview The `wsl` launch's WSL distros on a Windows client. The job's installed `Ubuntu-24.04` (WSL 2, the
- * default) is used as it is. The run imports two distros of its own from a pinned
- * Alpine minirootfs, one at WSL 2 and one at WSL 1, named after the run so they never meet a user's distro, and
- * unregisters them when it ends; the clean-up unregisters the run's own that a killed run left.
+ * default) is used as it is. The run imports four distros of its own, named after the run so they never meet a user's
+ * distro: a pinned Alpine minirootfs and a pinned Ubuntu 24.04 root filesystem, each at WSL 2 and at WSL 1, the Ubuntu
+ * two with a user who is not root as their default. It unregisters them when it ends; the clean-up unregisters the
+ * run's own that a killed run left.
  */
 
 import {createHash} from 'node:crypto';
@@ -22,20 +23,47 @@ export const MINIROOTFS: PinnedFile = {
   sha256: 'cdaa38cb8de3537967ee5b6c9b6cd00cc962da2b018e6eea48696bb274923012',
 };
 
+/**
+ * Ubuntu 24.04's official WSL root filesystem, the dated release 20240423, by the digest its SHA256SUMS gives (athena
+ * on #5231). Its `/etc/wsl.conf` holds only `[boot] systemd=true`, and it has no user of uid 1000.
+ */
+export const UBUNTU_ROOTFS: PinnedFile = {
+  url: 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz',
+  sha256: '2a790896740b14d637dbdc583cce1ba081ac53b9e9cdb46dc09a2f73abbd9934',
+};
+
+/** The files the run's own distros are imported from. */
+export interface RunRootFiles {
+  readonly alpine: PinnedFile;
+  readonly ubuntu: PinnedFile;
+}
+
+/** The user the run's Ubuntu distros start as: uid 1000, the default by their `/etc/wsl.conf`. */
+const WSL_USER = 'wsluser';
+
+/** Makes {@link WSL_USER} with a home folder in a fresh Ubuntu distro, as root, and names it the default. */
+const WSL_USER_SCRIPT = `useradd --create-home --uid 1000 --shell /bin/bash ${WSL_USER} && printf '\\n[user]\\ndefault=${WSL_USER}\\n' >> /etc/wsl.conf`;
+
 /** The distro the Windows job installs: WSL 2, and the default. */
 const INSTALLED_DISTRO = 'Ubuntu-24.04';
 
 /** The start of every distro a run imports, which the clean-up sweeps. */
 const RUN_DISTRO_PREFIX = 'acceptance-';
 
-/** The distros the `wsl` launch's rows use, by role; the rows read them from HARNESS_WSL_DISTROS. */
+/**
+ * The distros the `wsl` launch's rows use, by role, and the default user of the Ubuntu two; the rows read them from
+ * HARNESS_WSL_DISTROS.
+ */
 export interface WslDistros {
   readonly installed: string;
   readonly wsl2: string;
   readonly wsl1: string;
+  readonly ubuntu2: string;
+  readonly ubuntu1: string;
+  readonly user: string;
 }
 
-/** The run's distros, and the step that unregisters the two it imported. */
+/** The run's distros, and the step that unregisters the ones it imported. */
 export interface RunWslDistros {
   readonly distros: WslDistros;
   unregister(): Promise<void>;
@@ -48,12 +76,15 @@ export interface ListedDistro {
   readonly isDefault: boolean;
 }
 
-/** The distros of run `runId`: the installed one and the run's own two. */
+/** The distros of run `runId`: the installed one and the run's own four, and the Ubuntu two's user. */
 export function runDistros(runId: string): WslDistros {
   return {
     installed: INSTALLED_DISTRO,
     wsl2: `${RUN_DISTRO_PREFIX}${runId}-wsl2`,
     wsl1: `${RUN_DISTRO_PREFIX}${runId}-wsl1`,
+    ubuntu2: `${RUN_DISTRO_PREFIX}${runId}-ubuntu2`,
+    ubuntu1: `${RUN_DISTRO_PREFIX}${runId}-ubuntu1`,
+    user: WSL_USER,
   };
 }
 
@@ -103,18 +134,61 @@ function checkPinned(bytes: Uint8Array, pinned: PinnedFile): void {
   }
 }
 
+/** Downloads `pinned` through `download`, checks its digest, and writes it into `folder` as `name`, giving its path. */
+async function pinnedFile(
+  pinned: PinnedFile,
+  download: (url: string) => Promise<Uint8Array>,
+  folder: string,
+  name: string,
+): Promise<string> {
+  const bytes = await download(pinned.url);
+  checkPinned(bytes, pinned);
+  const file = path.join(folder, name);
+  writeFileSync(file, bytes);
+  return file;
+}
+
 /**
- * Prepares the `wsl` launch's distros: refuses a client that is not Windows, downloads the `minirootfs` once through
- * `download` and checks its digest, and imports it under the run's two names at WSL 2 and WSL 1, into the run folder.
- * The unregister step it gives removes both and reports a failure without throwing, so the run's later stops and its
- * folder's removal still run.
+ * Makes {@link WSL_USER} the default user of the imported Ubuntu distro `name`: writes the user and `/etc/wsl.conf` as
+ * root, ends the distro so the setting applies, checks that it now starts as that user, and ends it again, so the
+ * rows find it stopped as they find the others. Throws when a step fails or the distro starts as another user.
+ */
+function withDefaultUser(command: CommandRunner, name: string): void {
+  checked(command, 'wsl.exe', [
+    '-d',
+    name,
+    '-u',
+    'root',
+    '--exec',
+    'sh',
+    '-c',
+    WSL_USER_SCRIPT,
+  ]);
+  checked(command, 'wsl.exe', ['--terminate', name]);
+  const user = wslText(
+    checked(command, 'wsl.exe', ['-d', name, '--exec', 'id', '-un']),
+  ).trim();
+  if (user !== WSL_USER) {
+    throw new Error(
+      `${name} starts as ${JSON.stringify(user)}, not ${WSL_USER}, after its /etc/wsl.conf names ${WSL_USER} the default`,
+    );
+  }
+  checked(command, 'wsl.exe', ['--terminate', name]);
+}
+
+/**
+ * Prepares the `wsl` launch's distros: refuses a client that is not Windows, downloads both root files once through
+ * `download` and checks their digests before anything is imported, and imports each under the run's names at WSL 2
+ * and WSL 1, into the run folder; the two Ubuntu ones get their default user. The unregister step it gives removes
+ * every one imported and reports a failure without throwing, so the run's later stops and its folder's removal still
+ * run; a failed preparation unregisters the ones it had imported.
  */
 export async function prepareRunDistros(
   command: CommandRunner,
   platform: NodeJS.Platform,
   runFolder: string,
   runId: string,
-  minirootfs: PinnedFile,
+  rootFiles: RunRootFiles,
   download: (url: string) => Promise<Uint8Array>,
   report: (line: string) => void,
 ): Promise<RunWslDistros> {
@@ -123,12 +197,20 @@ export async function prepareRunDistros(
       `the wsl launch needs a Windows client with WSL; this run's client is ${platform}`,
     );
   }
-  const bytes = await download(minirootfs.url);
-  checkPinned(bytes, minirootfs);
   const folder = path.join(runFolder, 'wsl');
   mkdirSync(folder, {recursive: true});
-  const rootfs = path.join(folder, 'alpine-minirootfs.tar.gz');
-  writeFileSync(rootfs, bytes);
+  const alpine = await pinnedFile(
+    rootFiles.alpine,
+    download,
+    folder,
+    'alpine-minirootfs.tar.gz',
+  );
+  const ubuntu = await pinnedFile(
+    rootFiles.ubuntu,
+    download,
+    folder,
+    'ubuntu-rootfs.tar.gz',
+  );
   const distros = runDistros(runId);
   const imported: string[] = [];
   function unregister(): Promise<void> {
@@ -143,9 +225,11 @@ export async function prepareRunDistros(
     return Promise.resolve();
   }
   try {
-    for (const [name, version] of [
-      [distros.wsl2, '2'],
-      [distros.wsl1, '1'],
+    for (const [name, rootfs, version] of [
+      [distros.wsl2, alpine, '2'],
+      [distros.wsl1, alpine, '1'],
+      [distros.ubuntu2, ubuntu, '2'],
+      [distros.ubuntu1, ubuntu, '1'],
     ] as const) {
       checked(command, 'wsl.exe', [
         '--import',
@@ -157,6 +241,8 @@ export async function prepareRunDistros(
       ]);
       imported.push(name);
     }
+    withDefaultUser(command, distros.ubuntu2);
+    withDefaultUser(command, distros.ubuntu1);
   } catch (error) {
     await unregister();
     throw error;

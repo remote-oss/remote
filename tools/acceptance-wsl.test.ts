@@ -10,6 +10,7 @@ import {
   runDistros,
   staleDistros,
   sweepRunDistros,
+  UBUNTU_ROOTFS,
   wslText,
 } from './acceptance-wsl.ts';
 import type {CommandResult} from './command-runner.ts';
@@ -43,6 +44,45 @@ const PINNED = {
   url: 'https://example.invalid/minirootfs.tar.gz',
   sha256: createHash('sha256').update(ROOTFS).digest('hex'),
 };
+const UBUNTU = Buffer.from('an Ubuntu root file');
+const PINNED_UBUNTU = {
+  url: 'https://example.invalid/ubuntu.tar.gz',
+  sha256: createHash('sha256').update(UBUNTU).digest('hex'),
+};
+const ROOT_FILES = {alpine: PINNED, ubuntu: PINNED_UBUNTU};
+
+/** The download of `url`: the minirootfs's bytes, or the Ubuntu root file's. */
+function fetchPinned(url: string): Promise<Uint8Array> {
+  return Promise.resolve(url === PINNED.url ? ROOTFS : UBUNTU);
+}
+
+/** What `wsl.exe -d <name> --exec id -un` answers for the run's Ubuntu two once their default user is set. */
+const STARTS_AS_USER: Readonly<Record<string, CommandResult>> = {
+  '-d acceptance-r-ubuntu2': {status: 0, stdout: 'wsluser\n', stderr: ''},
+  '-d acceptance-r-ubuntu1': {status: 0, stdout: 'wsluser\n', stderr: ''},
+};
+
+/** The script the run's Ubuntu two run as root, written out here so that a change to it shows. */
+const USER_SCRIPT =
+  "useradd --create-home --uid 1000 --shell /bin/bash wsluser && printf '\\n[user]\\ndefault=wsluser\\n' >> /etc/wsl.conf";
+
+/** The calls that give Ubuntu distro `name` its default user and check it. */
+function userCalls(name: string): string[][] {
+  return [
+    ['wsl.exe', '-d', name, '-u', 'root', '--exec', 'sh', '-c', USER_SCRIPT],
+    ['wsl.exe', '--terminate', name],
+    ['wsl.exe', '-d', name, '--exec', 'id', '-un'],
+    ['wsl.exe', '--terminate', name],
+  ];
+}
+
+/** What a preparation that fails gives: its error's message. */
+function failureOf(prepared: Promise<unknown>): Promise<string> {
+  return prepared.then(
+    () => 'prepared',
+    (error: unknown) => (error instanceof Error ? error.message : 'other'),
+  );
+}
 
 describe('the wsl launch’s distros (card #2355)', () => {
   let runFolder: string;
@@ -55,11 +95,14 @@ describe('the wsl launch’s distros (card #2355)', () => {
     rmSync(runFolder, {recursive: true, force: true});
   });
 
-  it('#2355: a run’s own distros are named after it, and the installed one is the job’s Ubuntu', () => {
+  it('#2355, #5231: a run’s own distros are named after it, the installed one is the job’s Ubuntu, and the user of the run’s Ubuntu two is wsluser', () => {
     deepStrictEqual(runDistros('43563264896-1-windows'), {
       installed: 'Ubuntu-24.04',
       wsl2: 'acceptance-43563264896-1-windows-wsl2',
       wsl1: 'acceptance-43563264896-1-windows-wsl1',
+      ubuntu2: 'acceptance-43563264896-1-windows-ubuntu2',
+      ubuntu1: 'acceptance-43563264896-1-windows-ubuntu1',
+      user: 'wsluser',
     });
   });
 
@@ -102,7 +145,7 @@ describe('the wsl launch’s distros (card #2355)', () => {
       'linux',
       runFolder,
       'r',
-      PINNED,
+      ROOT_FILES,
       url => {
         downloads.push(url);
         return Promise.resolve(ROOTFS);
@@ -122,72 +165,160 @@ describe('the wsl launch’s distros (card #2355)', () => {
     );
   });
 
-  it('#2355: a minirootfs whose digest is not its pin is refused before any import', async () => {
+  it('#2355, #5231: a minirootfs or an Ubuntu root file whose digest is not its pin is refused before any import', async () => {
     const world = recording();
-    const refused = await prepareRunDistros(
-      world.command,
-      'win32',
-      runFolder,
-      'r',
-      {...PINNED, sha256: 'ab'.repeat(32)},
-      () => Promise.resolve(ROOTFS),
-      () => undefined,
-    ).then(
-      () => 'prepared',
-      (error: unknown) => (error instanceof Error ? error.message : 'other'),
+    const refusals = [
+      await failureOf(
+        prepareRunDistros(
+          world.command,
+          'win32',
+          runFolder,
+          'r',
+          {...ROOT_FILES, alpine: {...PINNED, sha256: 'ab'.repeat(32)}},
+          fetchPinned,
+          () => undefined,
+        ),
+      ),
+      await failureOf(
+        prepareRunDistros(
+          world.command,
+          'win32',
+          runFolder,
+          'r',
+          {...ROOT_FILES, ubuntu: {...PINNED_UBUNTU, sha256: 'ab'.repeat(32)}},
+          fetchPinned,
+          () => undefined,
+        ),
+      ),
+    ];
+    deepStrictEqual(
+      [refusals.map(refused => refused.includes('not its pin')), world.calls],
+      [[true, true], []],
     );
-    deepStrictEqual([refused.includes('not its pin'), world.calls], [true, []]);
   });
 
-  it('#2355: the minirootfs is imported at WSL 2 and WSL 1 into the run folder, and the unregister step removes both', async () => {
-    const world = recording();
+  it('#2355, #5231: the minirootfs and the Ubuntu root file are imported at WSL 2 and WSL 1 into the run folder, the Ubuntu two start as wsluser, and the unregister step removes all four', async () => {
+    const world = recording(STARTS_AS_USER);
     const prepared = await prepareRunDistros(
       world.command,
       'win32',
       runFolder,
       'r',
-      PINNED,
-      () => Promise.resolve(ROOTFS),
+      ROOT_FILES,
+      fetchPinned,
       () => undefined,
     );
-    const rootfs = path.join(runFolder, 'wsl', 'alpine-minirootfs.tar.gz');
-    const imports = [...world.calls];
+    const folder = path.join(runFolder, 'wsl');
+    const alpine = path.join(folder, 'alpine-minirootfs.tar.gz');
+    const ubuntu = path.join(folder, 'ubuntu-rootfs.tar.gz');
+    const prepareCalls = [...world.calls];
     await prepared.unregister();
+    function imported(name: string, rootfs: string, version: string): string[] {
+      return [
+        'wsl.exe',
+        '--import',
+        name,
+        path.join(folder, name),
+        rootfs,
+        '--version',
+        version,
+      ];
+    }
     deepStrictEqual(
       {
         distros: prepared.distros,
-        rootfs: existsSync(rootfs) ? readFileSync(rootfs).toString() : '',
-        imports,
-        unregisters: world.calls.slice(imports.length),
+        files: [alpine, ubuntu].map(file =>
+          existsSync(file) ? readFileSync(file).toString() : '',
+        ),
+        prepareCalls,
+        unregisters: world.calls.slice(prepareCalls.length),
       },
       {
         distros: runDistros('r'),
-        rootfs: 'a minirootfs',
-        imports: [
-          [
-            'wsl.exe',
-            '--import',
-            'acceptance-r-wsl2',
-            path.join(runFolder, 'wsl', 'acceptance-r-wsl2'),
-            rootfs,
-            '--version',
-            '2',
-          ],
-          [
-            'wsl.exe',
-            '--import',
-            'acceptance-r-wsl1',
-            path.join(runFolder, 'wsl', 'acceptance-r-wsl1'),
-            rootfs,
-            '--version',
-            '1',
-          ],
+        files: ['a minirootfs', 'an Ubuntu root file'],
+        prepareCalls: [
+          imported('acceptance-r-wsl2', alpine, '2'),
+          imported('acceptance-r-wsl1', alpine, '1'),
+          imported('acceptance-r-ubuntu2', ubuntu, '2'),
+          imported('acceptance-r-ubuntu1', ubuntu, '1'),
+          ...userCalls('acceptance-r-ubuntu2'),
+          ...userCalls('acceptance-r-ubuntu1'),
         ],
         unregisters: [
           ['wsl.exe', '--unregister', 'acceptance-r-wsl2'],
           ['wsl.exe', '--unregister', 'acceptance-r-wsl1'],
+          ['wsl.exe', '--unregister', 'acceptance-r-ubuntu2'],
+          ['wsl.exe', '--unregister', 'acceptance-r-ubuntu1'],
         ],
       },
+    );
+  });
+
+  it('#5231: an Ubuntu distro that still starts as another user fails the run, naming that user, and every distro imported is unregistered', async () => {
+    const world = recording({
+      ...STARTS_AS_USER,
+      '-d acceptance-r-ubuntu1': {status: 0, stdout: 'root\n', stderr: ''},
+    });
+    const failed = await failureOf(
+      prepareRunDistros(
+        world.command,
+        'win32',
+        runFolder,
+        'r',
+        ROOT_FILES,
+        fetchPinned,
+        () => undefined,
+      ),
+    );
+    deepStrictEqual(
+      [failed, world.calls.slice(-5)],
+      [
+        'acceptance-r-ubuntu1 starts as "root", not wsluser, after its /etc/wsl.conf names wsluser the default',
+        [
+          ['wsl.exe', '-d', 'acceptance-r-ubuntu1', '--exec', 'id', '-un'],
+          ['wsl.exe', '--unregister', 'acceptance-r-wsl2'],
+          ['wsl.exe', '--unregister', 'acceptance-r-wsl1'],
+          ['wsl.exe', '--unregister', 'acceptance-r-ubuntu2'],
+          ['wsl.exe', '--unregister', 'acceptance-r-ubuntu1'],
+        ],
+      ],
+    );
+  });
+
+  it('#5231: a user script that fails fails the run with its words, before the distro is ended or asked its user, and every distro imported is unregistered', async () => {
+    const world = recording({
+      '-d acceptance-r-ubuntu2': {
+        status: 1,
+        stdout: '',
+        stderr: 'useradd: cannot lock /etc/passwd',
+      },
+    });
+    const failed = await failureOf(
+      prepareRunDistros(
+        world.command,
+        'win32',
+        runFolder,
+        'r',
+        ROOT_FILES,
+        fetchPinned,
+        () => undefined,
+      ),
+    );
+    deepStrictEqual(
+      [
+        failed.endsWith('failed (1): useradd: cannot lock /etc/passwd'),
+        world.calls.slice(4).map(call => call.slice(1, 3)),
+      ],
+      [
+        true,
+        [
+          ['-d', 'acceptance-r-ubuntu2'],
+          ['--unregister', 'acceptance-r-wsl2'],
+          ['--unregister', 'acceptance-r-wsl1'],
+          ['--unregister', 'acceptance-r-ubuntu2'],
+          ['--unregister', 'acceptance-r-ubuntu1'],
+        ],
+      ],
     );
   });
 
@@ -199,17 +330,16 @@ describe('the wsl launch’s distros (card #2355)', () => {
         stderr: 'WSL 1 is not supported',
       },
     });
-    const failed = await prepareRunDistros(
-      world.command,
-      'win32',
-      runFolder,
-      'r',
-      PINNED,
-      () => Promise.resolve(ROOTFS),
-      () => undefined,
-    ).then(
-      () => 'prepared',
-      (error: unknown) => (error instanceof Error ? error.message : 'other'),
+    const failed = await failureOf(
+      prepareRunDistros(
+        world.command,
+        'win32',
+        runFolder,
+        'r',
+        ROOT_FILES,
+        fetchPinned,
+        () => undefined,
+      ),
     );
     deepStrictEqual(
       [
@@ -229,6 +359,7 @@ describe('the wsl launch’s distros (card #2355)', () => {
 
   it('#2355: an unregister that fails is reported with wsl.exe’s words and does not throw, so the run’s later stops still run', async () => {
     const world = recording({
+      ...STARTS_AS_USER,
       '--unregister acceptance-r-wsl2': {
         status: 1,
         stdout: '',
@@ -241,8 +372,8 @@ describe('the wsl launch’s distros (card #2355)', () => {
       'win32',
       runFolder,
       'r',
-      PINNED,
-      () => Promise.resolve(ROOTFS),
+      ROOT_FILES,
+      fetchPinned,
       line => {
         lines.push(line);
       },
@@ -311,6 +442,14 @@ describe('the wsl launch’s distros (card #2355)', () => {
       ],
       [[], [['wsl.exe', '-l', '-v']], [], [], []],
     );
+  });
+
+  it('#5231: the pinned Ubuntu root file is the 24.04 LTS amd64 one of Ubuntu’s dated WSL release 20240423, by the digest of that release’s SHA256SUMS', () => {
+    deepStrictEqual(UBUNTU_ROOTFS, {
+      url: 'https://cloud-images.ubuntu.com/wsl/releases/24.04/20240423/ubuntu-noble-wsl-amd64-24.04lts.rootfs.tar.gz',
+      sha256:
+        '2a790896740b14d637dbdc583cce1ba081ac53b9e9cdb46dc09a2f73abbd9934',
+    });
   });
 
   it('#2355: the pinned minirootfs is #2348’s Alpine 3.24.4, by its digest', () => {
