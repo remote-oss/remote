@@ -531,7 +531,9 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
           try {
             const listed = await listedKeys(alias);
             process.stderr.write(`MEASURE ${alias} ${listed}\n`);
-            process.stderr.write(`CONNLOG ${alias}\n${connectionLog().join('\n')}\n`);
+            process.stderr.write(
+              `CONNLOG ${alias}\n${connectionLog().join('\n')}\n`,
+            );
             seen.push([
               alias,
               listed.includes(other),
