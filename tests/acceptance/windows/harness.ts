@@ -2853,6 +2853,21 @@ export async function readUnlessStopped(
   return outcome;
 }
 
+/** How long a window may take to read a written setting before the file is written again with its own text. */
+const SETTING_NUDGE_MILLISECONDS = 5000;
+
+/**
+ * Writes the user settings file again with the text it holds: a window on a Windows runner sometimes misses the change
+ * event of a write (a failed read-back, #5200) and reads the value once the file is written again, as the facts of that
+ * failure showed (a read 526 ms after a rewrite).
+ */
+function nudgeSettingsFile(): void {
+  const file = userSettingsFile();
+  if (existsSync(file)) {
+    writeFileSync(file, readFileSync(file, 'utf8'));
+  }
+}
+
 /**
  * Waits, up to 30 s, until the local window reads the user setting `key` as written. With `window` (the default) that
  * is its own value (as none for `undefined`), in canonical JSON; with `file`, for a key shown to be unreadable that way,
@@ -2865,10 +2880,15 @@ async function readBackOfSetting(
   readBack: 'window' | 'file',
 ): Promise<void> {
   let read: unknown;
+  let nudgedAt = Date.now();
   try {
     await waitFor(
       `the local window to read ${key} as ${canonicalJson(value)}${readBack === 'file' ? ' (in the user settings)' : ''}`,
       async () => {
+        if (Date.now() - nudgedAt >= SETTING_NUDGE_MILLISECONDS) {
+          nudgedAt = Date.now();
+          nudgeSettingsFile();
+        }
         if (value === undefined || readBack === 'file') {
           return (
             (await userScopeHolds(settingsWindow(), key)) ===
