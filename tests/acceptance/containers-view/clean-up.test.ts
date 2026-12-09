@@ -720,6 +720,51 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
     );
   });
 
+  it('F-0201 AC-49 (c4858-volumes-kept): with dockerPath set to a missing executable, Clean Up Dev Volumes shows the missing-Docker dialog before any picker, Cancel removes no volume, and the same window then runs the command again with the setting cleared and lists that volume', async () => {
+    const volume = await volumeOf('c4858-kept');
+    const bogus = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c4858-no-such-docker',
+    );
+    try {
+      await setUserSetting('dev.containers.dockerPath', bogus);
+      await startInWindow(LOCAL, CLEAN_VOLUMES);
+      const dialog = await waitForDialog(LOCAL, 60_000);
+      const pickedDuring = (await quickPickOf(LOCAL)) !== undefined;
+      await answerDialog(LOCAL, 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 1_500));
+      const dialogAfter = (await dialogOf(LOCAL)) !== undefined;
+      const pickedAfter = (await quickPickOf(LOCAL)) !== undefined;
+      const kept = await volumeExists(volume);
+      await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
+      const second = await picker(CLEAN_VOLUMES);
+      await pressEscape(LOCAL);
+      deepStrictEqual(
+        {
+          message: dialog.message,
+          details: dialog.details,
+          pickedDuring,
+          dialogAfter,
+          pickedAfter,
+          kept,
+          listed: second.rows.some(entry => entry.label === volume),
+        },
+        {
+          message: missingDockerReading(bogus).message,
+          details: missingDockerReading(bogus).details,
+          pickedDuring: false,
+          dialogAfter: false,
+          pickedAfter: false,
+          kept: true,
+          listed: true,
+        },
+      );
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
+      await docker('volume', 'rm', '-f', volume).catch(() => undefined);
+    }
+  });
+
   it('F-0905 AC-23, AC-24 (leaves-nothing): a clean up shows no progress indicator at any moment and changes no setting and no value the extension keeps', async () => {
     const drop = await stopped('c168-quiet');
     const before = storedNow();

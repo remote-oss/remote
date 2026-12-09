@@ -730,7 +730,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     await waitForQuickPick(name, 30_000);
   });
 
-  it('F-0201 AC-23, AC-49 (c4858-clean-up-missing-docker-part): with dockerPath set to a missing executable, Clean Up Dev Containers and Clean Up Dev Volumes each show the Docker dialog with the missing command before any picker, and Cancel ends the command with no other dialog or picker', async () => {
+  it('F-0201 AC-23 (c4858-clean-up-missing-docker-part): with dockerPath set to a missing executable, Clean Up Dev Containers and Clean Up Dev Volumes each show the Docker dialog with the missing command before any picker, and Cancel ends the command with no other dialog or picker', async () => {
     const bogus = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c4858-no-such-docker',

@@ -280,7 +280,7 @@
       "worktree-trust.test.ts": 0.6
     },
     "containers-view": {
-      "clean-up.test.ts": 0.8,
+      "clean-up.test.ts": 0.9,
       "install-docker.test.ts": 0.7,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 1.9,
