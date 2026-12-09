@@ -18,6 +18,7 @@ import {
   operationOf,
   type QuestionMode,
   type QuestionOperation,
+  type QuestionOutcome,
   type QuestionRouter,
 } from './ssh-questions.ts';
 
@@ -38,11 +39,20 @@ interface Asking {
   relay: AskpassRelay;
 }
 
-/** The engine over `engine` whose `docker` processes against an SSH endpoint ask through `ports` in `mode`. */
+/** A new outcome, with nothing yet come of the questions. */
+export function freshOutcome(): QuestionOutcome {
+  return operationOf('automatic', '').outcome;
+}
+
+/**
+ * The engine over `engine` whose `docker` processes against an SSH endpoint ask through `ports` in `mode`. What the
+ * questions of all its processes come to is added to `outcome`, which the caller reads when its operation is over.
+ */
 export function askingEngine(
   engine: EngineHost,
   ports: AskingPorts,
   mode: QuestionMode,
+  outcome: QuestionOutcome = freshOutcome(),
 ): EngineHost {
   /** Opens the relay of a process that talks to an SSH endpoint; none when the endpoint is another kind. */
   async function askingFor(
@@ -52,7 +62,10 @@ export function askingEngine(
     if (endpoint === undefined || sshHostOf(endpoint) === undefined) {
       return undefined;
     }
-    const operation: QuestionOperation = operationOf(mode, endpoint);
+    const operation: QuestionOperation = {
+      ...operationOf(mode, endpoint),
+      outcome,
+    };
     return {
       relay: await ports.openRelay(async question => {
         const result = await ports.router.askQuestion(operation, question);
