@@ -475,6 +475,7 @@
     }
   },
   "dependencies": {
+    "lib-host": "workspace:*",
     "lib-identifiers": "workspace:*",
     "lib-log": "workspace:*",
     "lib-standdown": "workspace:*",
