@@ -1458,7 +1458,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   }
 
-  it('F-0409 AC-16, AC-14 (c70-stale-start): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, the row’s icon then matches Docker’s state, and no container-state text shows', async () => {
+  it('F-0409 AC-16 (c70-stale-start): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, the row’s icon then matches Docker’s state, and no container-state text shows', async () => {
     deepStrictEqual(await staleRowItem('c70-stale-start', 'Start Container'), {
       offered: true,
       confirmation: undefined,
@@ -1470,7 +1470,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     });
   });
 
-  it('F-0409 AC-16, AC-14 (c70-stale-stop): Stop Container on a row drawn while its container ran, after the container was stopped outside, asks Stop c70-stale-stop?, finishes with no error and no message, the row’s icon then matches Docker’s state, and no container-state text shows', async () => {
+  it('F-0409 AC-16 (c70-stale-stop): Stop Container on a row drawn while its container ran, after the container was stopped outside, asks Stop c70-stale-stop?, finishes with no error and no message, the row’s icon then matches Docker’s state, and no container-state text shows', async () => {
     deepStrictEqual(await staleRowItem('c70-stale-stop', 'Stop Container'), {
       offered: true,
       confirmation: {
