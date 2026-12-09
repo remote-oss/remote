@@ -3,7 +3,7 @@
  * Docker on this machine (card #5025, F-1302 AC-12): the clone, its volume and its container are the host's,
  * and the repository's access check runs on the host.
  *
- * The row is a part of AC-12: the confirmation before the clone is not read, since the profile's clone-trust record can only be
+ * The row is a part of AC-12 (the whole row, confirmation included, is card #5061 in a fresh-profile launch): the confirmation before the clone is not read, since the profile's clone-trust record can only be
  * read by the harness, not cleared, and a launch whose earlier row gave the confirmation its Got It would make a read of it order-dependent.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
