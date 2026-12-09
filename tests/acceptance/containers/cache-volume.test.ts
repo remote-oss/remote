@@ -1200,25 +1200,25 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
   interface Kind {
     label: string;
     property: string;
-    configuration(
-      folder: string,
-      volume: string,
-      where: string,
-    ): Record<string, unknown>;
+    configuration(place: {
+      folder: string;
+      volume: string;
+      where: string;
+    }): Record<string, unknown>;
   }
 
   const KINDS: Kind[] = [
     {
       label: 'runargs',
       property: 'runArgs',
-      configuration: (_folder, volume, where) => ({
+      configuration: ({volume, where}) => ({
         runArgs: [...runLabelArguments(), '-v', `${volume}:${where}`],
       }),
     },
     {
       label: 'workspace',
       property: 'workspaceMount',
-      configuration: (folder, _volume, where) => ({
+      configuration: ({folder, where}) => ({
         workspaceMount: `source=${path.dirname(folder)},target=${where},type=bind`,
         workspaceFolder: `${where}/${path.basename(folder)}`,
       }),
@@ -1226,7 +1226,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     {
       label: 'dockerfile',
       property: 'mounts',
-      configuration: (_folder, volume, where) => ({
+      configuration: ({volume, where}) => ({
         image: undefined,
         build: {dockerfile: 'Dockerfile'},
         mounts: [`source=${volume},target=${where},type=volume`],
@@ -1240,7 +1240,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
     devContainerFolder(name, {
       name,
-      ...kind.configuration(folder, `${name}-own`, where),
+      ...kind.configuration({folder, volume: `${name}-own`, where}),
     });
     writeFileSync(
       path.join(folder, '.devcontainer', 'Dockerfile'),

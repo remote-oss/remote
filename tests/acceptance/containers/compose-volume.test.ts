@@ -91,6 +91,19 @@ function reservedVolumeFolder(name: string, target = '/vscode/cache'): string {
   return folder;
 }
 
+/** A Compose folder named `name` whose `label` kind (a devcontainer.json `mounts` entry or a service volume) mounts `target`. */
+function volumeFolderOf(label: string, name: string, target: string): string {
+  return label === 'mounts'
+    ? composeFolder({
+        name,
+        place: 'devcontainer',
+        configuration: {
+          mounts: [`type=volume,source=${name}-own,target=${target}`],
+        },
+      })
+    : reservedVolumeFolder(name, target);
+}
+
 describe('the vscode volume of a Compose project (card containers-143, part D)', function () {
   this.timeout(600_000);
 
@@ -260,17 +273,7 @@ describe('the vscode volume of a Compose project (card containers-143, part D)',
     const found = [];
     for (const label of ['mounts', 'volumes']) {
       const name = `c43-compose-${label}`;
-      const write = (target: string): string =>
-        label === 'mounts'
-          ? composeFolder({
-              name,
-              place: 'devcontainer',
-              configuration: {
-                mounts: [`type=volume,source=${name}-own,target=${target}`],
-              },
-            })
-          : reservedVolumeFolder(name, target);
-      const folder = write('/vscode/x');
+      const folder = volumeFolderOf(label, name, '/vscode/x');
       const window = await openFolderWindow(folder);
       await reopenStarted(window);
       const shown = await waitForDialog(window, 180_000);
@@ -283,7 +286,7 @@ describe('the vscode volume of a Compose project (card containers-143, part D)',
         60_000,
       );
       const before = await composeContainersOfRun();
-      write('/data');
+      volumeFolderOf(label, name, '/data');
       await reopenInContainer(window);
       const [containerId = ''] = await devContainersOf(folder);
       const mount = (await mountsOf(containerId)).find(
