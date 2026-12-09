@@ -1454,7 +1454,10 @@ export async function helpPanelRows(
 /**
  * Clicks with the mouse the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`, which
  * selects and focuses it. Its rows hold their text in `.help-item-label`, so the row is found there, where
- * `clickRowLabel` finds no `.label-name`; it waits for the row to be drawn, like `clickRowLabel` does.
+ * `clickRowLabel` finds no `.label-name`. The click waits for the row's stillness: the list drops a click that
+ * lands while the pane is still settling after its expansion, so the row's place is read twice, a poll apart, and
+ * the click waits until the two reads give the same box — the row then lies still where the click lands, and the
+ * list takes it. The place stands on the page between the reads, and a read that finds no one row drawn clears it.
  */
 async function clickHelpPanelRow(
   name: string,
@@ -1470,10 +1473,15 @@ async function clickHelpPanelRow(
           const pane = ${paneExpression('Help and feedback')};
           const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)});
           if (rows.length !== 1) {
+            window.remoteOssHelpRowPlace = undefined;
             return null;
           }
           const box = rows[0].querySelector('.help-item-label').getBoundingClientRect();
-          return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+          const place = {x: box.x, y: box.y, width: box.width, height: box.height};
+          const last = window.remoteOssHelpRowPlace;
+          const still = last !== undefined && last.label === ${JSON.stringify(rowLabel)} && last.place.x === place.x && last.place.y === place.y && last.place.width === place.width && last.place.height === place.height;
+          window.remoteOssHelpRowPlace = {label: ${JSON.stringify(rowLabel)}, place};
+          return still ? {x: place.x + place.width / 2, y: place.y + place.height / 2} : null;
         })()`,
       );
       return found ?? undefined;
@@ -1514,8 +1522,9 @@ async function helpRowSelected(
  * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: the click on the row
  * selects it and activates it at once — the activation opens the row's pick, or the row's link — so no key follows the
  * click, and an Enter there would be the pick's own accept of the row it has focused. The list drops a click that
- * lands while it is still settling after the pane's expansion, so a dropped click is repeated, up to five, with a
- * short pause between the attempts, until the row is the selected one.
+ * lands while it is still settling after the pane's expansion: every click waits for the row's stillness before it
+ * lands (`clickHelpPanelRow`), and a click still dropped is repeated, up to five, with a short pause between the
+ * attempts, until the row is the selected one.
  */
 export async function activateHelpPanelRow(
   name: string,
