@@ -1144,7 +1144,7 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
     deepStrictEqual(facts, [false, true, '[Untitled (Workspace)]', 2]);
   });
 
-  it('F-0404 AC-34 (c3256-untitled-local): the folder check comes first, then core’s save prompt before the window is replaced; Cancel and Escape leave the untitled workspace as it was, and Save writes its folders to the chosen file and connects the same window', async () => {
+  it('F-0404 AC-14, AC-34 (c3256-untitled-local): the pick of a saved workspace file in the untitled window works, the folder check comes first, then core’s save prompt before the window is replaced; Cancel and Escape leave the untitled workspace as it was, and Save writes its folders to the chosen file and connects the same window', async () => {
     const label = 'c3256-untitled-local';
     const base = path.join(variable('HARNESS_RUN_FOLDER'), `${label}-base`);
     const first = path.join(base, 'first');
@@ -1172,7 +1172,7 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
       string[],
       Array<[Array<string | string[]>, string, string | null]>,
       Unchanged[],
-      [string | null, number, string[]],
+      [string | null, number, string[], number],
     ];
     try {
       const window = await openUntitledWorkspace(first, [second], name =>
@@ -1224,6 +1224,7 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
           (await windowState(remote)).remoteName,
           openWindowNames().length - before,
           listed,
+          (await devContainersOf(folder)).length,
         ],
       ];
     } finally {
@@ -1243,7 +1244,7 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
       [check, check, check],
       [prompt, prompt, prompt],
       [kept, kept],
-      ['dev-container', 0, [first, second].sort()],
+      ['dev-container', 0, [first, second].sort(), 1],
     ]);
   });
 

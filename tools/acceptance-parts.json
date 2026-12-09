@@ -273,6 +273,7 @@
       "gate.test.ts": 3,
       "install-docker.test.ts": 0.2,
       "log-terminal.test.ts": 0.1,
+      "open-workspace-untitled.test.ts": 0.5,
       "optional-paths.test.ts": 0.3,
       "rebuild.test.ts": 0.2,
       "repository-configurations.test.ts": 1.3,
