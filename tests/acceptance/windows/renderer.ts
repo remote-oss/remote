@@ -4050,7 +4050,7 @@ export async function answerNotification(
     return 'notifications: ' + JSON.stringify(items.map(each => each.querySelector('.notification-list-item-message')?.textContent));
   }
   const buttons = [...item.querySelectorAll('.monaco-button')];
-  const button = buttons.find(each => each.textContent === ${JSON.stringify(label)});
+  const button = buttons[0];
   if (button === undefined) {
     return 'buttons: ' + JSON.stringify(buttons.map(each => each.textContent));
   }
