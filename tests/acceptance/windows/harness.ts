@@ -472,19 +472,20 @@ export function heldLines(window?: string): RecordLine[] {
   return recordLines(undefined, window).filter(line => line.held === true);
 }
 
+/** The most a command run in a container may print: a listing of a host user's home after a long run passes Node's default 1 MiB. */
+const CONTAINER_OUTPUT_BYTES = 64 * 1024 * 1024;
+
 /** The output of a command run in `container` as `user`. */
 export async function onContainerAs(
   container: string,
   user: string,
   ...command: string[]
 ): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'exec',
-    '--user',
-    user,
-    container,
-    ...command,
-  ]);
+  const {stdout} = await execFileAsync(
+    'docker',
+    ['exec', '--user', user, container, ...command],
+    {maxBuffer: CONTAINER_OUTPUT_BYTES},
+  );
   return stdout;
 }
 
