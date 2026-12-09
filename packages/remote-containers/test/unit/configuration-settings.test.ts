@@ -295,6 +295,19 @@ describe('the machine settings of a configuration (card #3990, F-0506 BR-11)', (
     );
   });
 
+  it('F-1101 AC-7: the settings the connect writes have no requireLocalPort, the rest of the port attributes as they were', () => {
+    deepStrictEqual(
+      configurationSettings({
+        portsAttributes: {'3000': {label: 'App', requireLocalPort: true}},
+        otherPortsAttributes: {onAutoForward: 'silent', requireLocalPort: true},
+      }),
+      {
+        'remote.portsAttributes': {'3000': {label: 'App'}},
+        'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+      },
+    );
+  });
+
   it('F-0506 BR-11: no configuration gives no settings, and one without layers or ports gives none either', () => {
     deepStrictEqual(
       [configurationSettings(undefined), configurationSettings({})],

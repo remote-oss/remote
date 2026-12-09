@@ -34,12 +34,16 @@ import {
   windowTitle,
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
-import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  missingDockerReading,
+  recoveryDialog,
+  type DialogReading,
+} from '../windows/dialog-reading.ts';
 import {
   containerLabel,
-  coreButtons,
   engineSuffix,
   recordedFolderOf,
+  skipUntilEngineFakes,
 } from '../windows/platform-forms.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
@@ -101,13 +105,7 @@ async function bogusDockerPathShowsDialog(
     console.log(
       `containers-09 row 8: the dialog's buttons in DOM order: ${JSON.stringify(shown[0]?.buttons)}`,
     );
-    const expectedDialog: DialogReading = {
-      message: 'Docker version 17.12.0 or later required.',
-      details: `Command not found: '${bogus}'. Check the license for details.`,
-      buttons: coreButtons(['License', 'Cancel', 'Install']),
-      primary: 'Install',
-      kind: 'error',
-    };
+    const expectedDialog: DialogReading = missingDockerReading(bogus);
     deepStrictEqual(
       {
         dialogs: shown,
@@ -327,7 +325,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async () => {
+  it('ruling (c) (P1), containers-24: with a Docker whose engine check is quick and whose other calls answer after a second, the Reading Dev Container Configuration toast is on screen before the window reloads, and then it connects', async function () {
+    skipUntilEngineFakes(this);
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker');
     writeFileSync(
       wrapper,
@@ -367,7 +366,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async () => {
+  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async function () {
+    skipUntilEngineFakes(this);
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker-8');
     writeFileSync(
       wrapper,
@@ -558,8 +558,8 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
             ['dev-container', true, true, undefined],
           ],
           dialog: [
-            'Docker version 17.12.0 or later required.',
-            "Command not found: 'tools/dk'. Check the license for details.",
+            missingDockerReading('tools/dk').message,
+            missingDockerReading('tools/dk').details,
           ],
           welcome:
             'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',

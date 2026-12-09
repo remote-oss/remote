@@ -45,6 +45,7 @@ import {
   drive,
   windowsOf,
   type ActivationOutcome,
+  type KeyDriver,
   type WindowCandidate,
   type WindowInstant,
 } from './display.ts';
@@ -681,10 +682,26 @@ export interface FocusReads {
   windowInstants?(): Promise<WindowInstant[]>;
 }
 
-/** The reads of a focus wait over the harness's own display and pages. */
-export function harnessFocusReads(): FocusReads {
+/**
+ * The reads of a focus wait over the harness's own display and pages. The activation reads the display through the
+ * key driver, and Windows and macOS have no X display and no key driver, as `displayStepFor` says: there the
+ * activation is inert — no window the manager holds and no confirmation — and the wait ends on the page's own
+ * report of the focus, as it does everywhere else. The platform and the key driver are parameters, so a unit row can
+ * stand each in for the row's own.
+ */
+export function harnessFocusReads(
+  platform: string = process.platform,
+  driver: KeyDriver = drive,
+): FocusReads {
   return {
-    activate: name => activateWindowWithin(name, drive),
+    activate: name =>
+      platform === 'linux'
+        ? activateWindowWithin(name, driver)
+        : Promise.resolve({
+            windowId: undefined,
+            confirmed: false,
+            candidates: [],
+          }),
     pageHasFocus: name => evaluate<boolean>(name, 'document.hasFocus()'),
     activeWindowName,
   };
@@ -3591,17 +3608,24 @@ export interface ToastFacts {
   buttons: Array<{label: string; primary: boolean}>;
 }
 
-/** The notifications on screen of window `name` (its toasts, or the centre once that is open) in the order shown, each with its source, severity, links and buttons. */
-export async function toastFacts(name: string): Promise<ToastFacts[]> {
-  return evaluate<ToastFacts[]>(
-    name,
-    `[...document.querySelectorAll('.notifications-toasts .notification-list-item, .notifications-center.visible .notification-list-item')].map(item => ({
+/** The page script that reads each notification item `selector` matches, in the order shown, as {@link ToastFacts}. */
+function factsScript(selector: string): string {
+  return `[...document.querySelectorAll('${selector}')].map(item => ({
   message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
   source: (item.querySelector('.notification-list-item-details-row .monaco-button-dropdown, .notification-list-item-source')?.textContent ?? '').trim(),
   severity: ['info', 'warning', 'error'].find(each => item.querySelector('.notification-list-item-icon.codicon-' + each) !== null) ?? '',
   links: [...item.querySelectorAll('.notification-list-item-message a')].map(each => ({text: each.textContent ?? '', href: each.getAttribute('href') ?? each.getAttribute('data-href') ?? ''})),
   buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => ({label: each.textContent ?? '', primary: !each.classList.contains('secondary')})),
-}))`,
+}))`;
+}
+
+/** The notifications on screen of window `name` (its toasts, or the centre once that is open) in the order shown, each with its source, severity, links and buttons. */
+export async function toastFacts(name: string): Promise<ToastFacts[]> {
+  return evaluate<ToastFacts[]>(
+    name,
+    factsScript(
+      `.notifications-toasts .notification-list-item, ${OPEN_CENTRE} .notification-list-item`,
+    ),
   );
 }
 
@@ -3717,36 +3741,66 @@ async function centreList(name: string): Promise<CentreNotification[]> {
   );
 }
 
-/** Whether two notifications of a list have the same message and the same buttons. */
-function listedTwice(list: readonly CentreNotification[]): boolean {
-  const keys = list.map(each => JSON.stringify([each.message, each.buttons]));
-  return new Set(keys).size !== keys.length;
+/** Whether two notifications of a list have the same key: their message and their buttons. */
+function listedTwice(keys: readonly unknown[]): boolean {
+  const texts = keys.map(each => JSON.stringify(each));
+  return new Set(texts).size !== texts.length;
 }
 
 /**
- * Each notification of window `name`, newest first, read in the notification centre, which holds a notification core
- * did not raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open
- * centre keeps core from raising new notifications as toasts.
+ * The notifications `read` gives from the notification centre of window `name`, which holds a notification core did not
+ * raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open centre
+ * keeps core from raising new notifications as toasts.
  *
  * Core never holds two equal notifications: it closes the older one. Its centre can still list one twice, after the
  * centre was open with nothing in it, got a notification and was closed, since closing then leaves the list it hid on
- * opening as it was, and the next opening adds every notification to that list again. A read that lists one twice is
- * that list; closing the centre once it has shown clears the list, so the read closes it, opens it and reads again.
+ * opening as it was, and the next opening adds every notification to that list again. A read that lists one twice (by
+ * `key`) is that list; closing the centre once it has shown clears the list, so the read closes it, opens it and reads
+ * again.
  */
-export async function centreNotifications(
+async function centreRead<T>(
   name: string,
-): Promise<CentreNotification[]> {
+  read: () => Promise<T[]>,
+  key: (each: T) => unknown,
+): Promise<T[]> {
   const opened = await openNotificationCentre(name);
-  let read = await centreList(name);
-  if (listedTwice(read)) {
+  let list = await read();
+  if (listedTwice(list.map(key))) {
     await closeNotificationCentre(name);
     await openNotificationCentre(name);
-    read = await centreList(name);
+    list = await read();
   }
   if (opened) {
     await closeNotificationCentre(name);
   }
-  return read;
+  return list;
+}
+
+/** Each notification of window `name`, newest first, read in the notification centre (see {@link centreRead}). */
+export async function centreNotifications(
+  name: string,
+): Promise<CentreNotification[]> {
+  return centreRead(
+    name,
+    () => centreList(name),
+    each => [each.message, each.buttons],
+  );
+}
+
+/**
+ * Each notification of window `name`, newest first, with its source, severity, links and buttons, read in the
+ * notification centre (see {@link centreRead}), for a row that counts the notifications it reads.
+ */
+export async function centreFacts(name: string): Promise<ToastFacts[]> {
+  return centreRead(
+    name,
+    () =>
+      evaluate<ToastFacts[]>(
+        name,
+        factsScript(`${OPEN_CENTRE} .notification-list-item`),
+      ),
+    each => [each.message, each.buttons.map(button => button.label)],
+  );
 }
 
 /** Whether a notice is the editor's own startup progress: it shows while a window starts, later on a slower machine, and is the notice of no extension. */
@@ -4734,6 +4788,47 @@ export async function detailedQuickPickRows(
       focused: row.classList.contains('focused'),
     }))`,
   );
+}
+
+/**
+ * The text of the hover that the second line of the row labelled `label` of the quick pick open in window `name`
+ * draws when the mouse rests on it, within 3 s of the mouse arriving; the mouse is then taken off the pick. Empty when
+ * the row has no second line or the hover never comes.
+ */
+export async function quickPickDetailHover(
+  name: string,
+  label: string,
+): Promise<string> {
+  const point = await evaluate<{x: number; y: number} | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const detail = row?.querySelector('.quick-input-list-label-meta .monaco-icon-label');
+      if (detail === null || detail === undefined) {
+        return null;
+      }
+      const box = detail.getBoundingClientRect();
+      return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    })()`,
+  );
+  if (point === null) {
+    return '';
+  }
+  await moveMouseTo(name, point);
+  let hover = '';
+  for (let tries = 0; tries < 30 && hover === ''; tries += 1) {
+    hover = (
+      await evaluate<string>(
+        name,
+        `(document.querySelector('.workbench-hover, .monaco-hover')?.textContent ?? '').replaceAll('\\u00a0', ' ').trim()`,
+      )
+    ).trim();
+    if (hover === '') {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  await moveMouseTo(name, {x: 1, y: 1});
+  return hover;
 }
 
 /**
@@ -6159,18 +6254,35 @@ export async function quickPickChecks(
   );
 }
 
-/** Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. */
+/**
+ * Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. A row the
+ * virtualized list has not drawn is revealed by the pick's arrow key, as `allQuickPickRows` reveals them, so a list
+ * of two-line rows, which draws fewer of them, meets the same call.
+ */
 export async function toggleQuickPickRow(
   name: string,
   label: string,
 ): Promise<void> {
   await evaluate<null>(
     name,
-    `(() => {
-      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
-      row.querySelector('.monaco-custom-toggle').click();
+    `{(async () => {
+      const list = document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list');
+      const rowOf = () => [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const focusOf = () => list.querySelector('.monaco-list-row.focused')?.getAttribute('aria-posinset') ?? null;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const setSize = Number(list.querySelector('.monaco-list-row')?.getAttribute('aria-setsize') ?? 0);
+      for (let guard = 0; rowOf() === undefined && guard < setSize + 20; guard += 1) {
+        const before = focusOf();
+        list.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true}));
+        for (let tick = 0; tick < 40 && focusOf() === before; tick += 1) {
+          await wait(16);
+        }
+        await wait(16);
+      }
+      rowOf().querySelector('.monaco-custom-toggle').click();
       return null;
-    })()`,
+    })()}`,
+    LONG_READ_MILLISECONDS,
   );
 }
 

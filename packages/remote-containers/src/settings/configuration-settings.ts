@@ -8,6 +8,7 @@ import {
   OTHER_PORTS_SETTING,
   PORTS_SETTING,
   portAttributeSettings,
+  withoutRequireLocalPort,
 } from '../ports/port-attributes.ts';
 import {
   COPILOT_INSTRUCTIONS,
@@ -22,7 +23,10 @@ const PORT_KEYS: ReadonlySet<string> = new Set([
   OTHER_PORTS_SETTING,
 ]);
 
-/** The machine settings of the merged configuration `merged`, in the order the file holds them. */
+/**
+ * The machine settings of the merged configuration `merged`, in the order the file holds them, as the connect writes
+ * them: the port attributes without `requireLocalPort`, which `requireLocalPortSettings` gives for after the forwards.
+ */
 export function configurationSettings(merged: unknown): MachineSettings {
   if (!isRecord(merged)) {
     return {};
@@ -33,6 +37,6 @@ export function configurationSettings(merged: unknown): MachineSettings {
     ...layered.filter(
       ([key]) => key !== COPILOT_INSTRUCTIONS && !PORT_KEYS.has(key),
     ),
-    ...Object.entries(portAttributeSettings(merged)),
+    ...Object.entries(withoutRequireLocalPort(portAttributeSettings(merged))),
   ]);
 }

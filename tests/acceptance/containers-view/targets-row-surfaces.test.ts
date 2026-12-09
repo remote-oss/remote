@@ -203,12 +203,14 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
         async () => (await description()) === imageTag,
         30_000,
       );
-      async function engine(): Promise<string[]> {
-        return Promise.all([
+      /** The ids the engine lists, each list sorted: a containerd-store engine lists the same images in a changing order. */
+      async function engine(): Promise<string[][]> {
+        const lists = await Promise.all([
           docker('ps', '-a', '-q', '--no-trunc'),
           docker('volume', 'ls', '-q'),
           docker('images', '-q', '--no-trunc'),
         ]);
+        return lists.map(list => list.split('\n').sort());
       }
       const before = await engine();
       const tabs = (await untitledDocuments('local')).length;

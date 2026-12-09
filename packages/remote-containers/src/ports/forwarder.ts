@@ -35,12 +35,39 @@ export interface ForwarderPorts {
   showError(text: string): unknown;
   logger: Pick<Logger, 'warn'>;
   translate: Translate;
+  /** Whether the window's `remote.portsAttributes` or `remote.otherPortsAttributes` hold `requireLocalPort`, which core reads. */
+  windowHoldsRequireLocalPort(): boolean;
+  /** The clock, in milliseconds. */
+  clock(): number;
+  /** Resolves after `milliseconds`. */
+  pause(milliseconds: number): Promise<void>;
 }
+
+/** The two writes of the machine settings around the declared forwards. */
+export interface AttributeSteps {
+  /** Removes `requireLocalPort` from the machine settings. */
+  clear(): Promise<void>;
+  /** Sets the full port attributes in the machine settings. */
+  restore(): Promise<void>;
+}
+
+/** How long the forwards wait for the window to read its port attributes without `requireLocalPort`. */
+const WINDOW_WAIT_MILLISECONDS = 5000;
+
+/** How often the window's attributes are read while the forwards wait. */
+const WINDOW_POLL_MILLISECONDS = 100;
 
 /** The forwarder of the extension. */
 export interface Forwarder {
-  /** Shows the notices for the dashed entries of `declared` and opens the forwards it names; it never rejects. */
-  forward(declared: DeclaredPorts | undefined): Promise<void>;
+  /**
+   * Shows the notices for the dashed entries of `declared` and opens the forwards it names; it never rejects. Around
+   * the forwards, `attributes` clears `requireLocalPort` and the forwards wait until the window reads its port
+   * attributes without it, and `attributes` restores it once they have settled.
+   */
+  forward(
+    declared: DeclaredPorts | undefined,
+    attributes: AttributeSteps,
+  ): Promise<void>;
 }
 
 /** The text of a thrown value: an error's message, or the value as text. */
@@ -48,10 +75,24 @@ function messageOf(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
+/** Waits until the window's port attributes hold no `requireLocalPort`, or the bound runs out, which is logged. */
+async function windowWithout(ports: ForwarderPorts): Promise<void> {
+  const until = ports.clock() + WINDOW_WAIT_MILLISECONDS;
+  while (ports.windowHoldsRequireLocalPort()) {
+    if (ports.clock() >= until) {
+      ports.logger.warn(
+        'requireLocalPort still set after 5 s; forwarding the declared ports anyway',
+      );
+      return;
+    }
+    await ports.pause(WINDOW_POLL_MILLISECONDS);
+  }
+}
+
 /** A forwarder over the editor's tunnels. */
 export function forwarderOf(ports: ForwarderPorts): Forwarder {
   return {
-    forward: async declared => {
+    forward: async (declared, attributes) => {
       if (declared === undefined) {
         return;
       }
@@ -64,6 +105,8 @@ export function forwarderOf(ports: ForwarderPorts): Forwarder {
           filled(ports.translate, PORT_TEMPLATES.S278, [written]),
         );
       }
+      await attributes.clear();
+      await windowWithout(ports);
       await Promise.all(
         forwards.map(async ({host, port}) => {
           const protocol = defaultProtocolOf(
@@ -83,6 +126,7 @@ export function forwarderOf(ports: ForwarderPorts): Forwarder {
           }
         }),
       );
+      await attributes.restore();
     },
   };
 }

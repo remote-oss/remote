@@ -99,7 +99,7 @@ describe('the editor adapters of the failure presenter (card containers-11)', ()
     );
   });
 
-  it('F-0202 AC-9: the quick pick has a placeholder, no title and the labels, and answers the chosen one', async () => {
+  it('F-0202 AC-9, F-0401 AC-17: the quick pick has a placeholder, no title and the labels, answers the chosen one, and is asked with ignoreFocusOut: true, so the blur of the external open never hides the re-shown pick', async () => {
     const {ports, calls} = editor('Open Recent...');
     const chosen = await ports.pick('Pick one', [
       'Reload Window',
@@ -113,7 +113,7 @@ describe('the editor adapters of the failure presenter (card containers-11)', ()
           [
             'showQuickPick',
             ['Reload Window', 'Open Recent...'],
-            {placeHolder: 'Pick one'},
+            {placeHolder: 'Pick one', ignoreFocusOut: true},
           ],
         ],
       ],

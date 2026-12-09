@@ -1,7 +1,6 @@
 /**
  * @fileoverview F-0704, the bootstrap container of a clone into a volume, on a Linux engine (card #4185, part C of
- * #4182): the rows read the Linux button order and the daemon host's `/tmp`, so they run on Linux only; the platforms'
- * forms are part D's. The fixture images derive from the built-in bootstrap image and the repositories are served from
+ * #4182): the rows read the daemon host's `/tmp`, so they run on Linux only; the platforms' forms are part D's. The fixture images derive from the built-in bootstrap image and the repositories are served from
  * a container of the run, so nothing is pulled from a registry.
  */
 
@@ -26,6 +25,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
+import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
 import {
   ALPINE_OPTION,
@@ -73,9 +73,6 @@ const TEMPLATE_PLACEHOLDER =
 
 /** The offer of the recovery container. */
 const RECOVERY = 'Edit devcontainer.json in Recovery Container';
-
-/** The four buttons of a failure dialog in the order core places them on Linux. */
-const FOUR_BUTTONS = ['Close Remote', RECOVERY, 'More Actions...', 'Retry'];
 
 /** The items of the More Actions pick. */
 const MORE_ACTIONS = [
@@ -748,7 +745,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
         },
         {
           detail: ` ${S344}`,
-          buttons: FOUR_BUTTONS,
+          buttons: cloneFailureButtons(),
           primary: 'Retry',
           goneInTime: true,
           volume: '',
@@ -771,7 +768,7 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
         },
         {
           detail: ` ${S345}`,
-          buttons: FOUR_BUTTONS,
+          buttons: cloneFailureButtons(),
           primary: 'Retry',
           goneInTime: true,
           volume: '',
@@ -853,7 +850,12 @@ describe('The bootstrap container of a clone into a volume (card #4185, F-0704)'
           created: creations.stop().map(created => created.image),
           volumes: (await clonedVolumes(repositories.historyUrl)).length,
         },
-        {detail: ` ${S034}`, buttons: FOUR_BUTTONS, created: [], volumes: 1},
+        {
+          detail: ` ${S034}`,
+          buttons: cloneFailureButtons(),
+          created: [],
+          volumes: 1,
+        },
       );
     });
 

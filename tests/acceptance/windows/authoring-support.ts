@@ -482,7 +482,8 @@ export async function clearThrough(
 
 /**
  * The milliseconds from the first read that shows the screen whose placeholder is `placeholder` to the first read
- * whose rows include `label`: it reads every 50 ms.
+ * that draws a row of it, reading every 50 ms; the screen's whole list, which its virtualized rendering does not draw
+ * at once, then has to hold `label`.
  */
 export async function listedAfterShown(
   window: string,
@@ -494,13 +495,19 @@ export async function listedAfterShown(
   while (Date.now() < deadline) {
     if ((await quickPickOf(window))?.placeholder === placeholder) {
       shownAt ??= Date.now();
-      if ((await quickPickRows(window)).some(each => each.label === label)) {
-        return Date.now() - shownAt;
+      if ((await quickPickRows(window)).length > 0) {
+        const milliseconds = Date.now() - shownAt;
+        if (
+          (await allQuickPickRows(window)).some(each => each.label === label)
+        ) {
+          return milliseconds;
+        }
+        throw new Error(`the screen ${placeholder} did not list ${label}`);
       }
     }
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  throw new Error(`the screen ${placeholder} did not list ${label}`);
+  throw new Error(`the screen ${placeholder} did not list a row`);
 }
 
 /** Runs the command in `window` from the palette and waits for the location pick. */

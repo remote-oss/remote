@@ -146,6 +146,33 @@ describe('the row actions of the Dev Containers view (card containers-102)', () 
     deepStrictEqual(scene.events, []);
   });
 
+  it('F-0902 AC-56: the two Attach commands name no row in a folder of the view: a folder row and a recorded-folder row are not container rows', () => {
+    const folder = {
+      id: 'target/folder',
+      label: 'proj',
+      description: '/work',
+      tooltip: '',
+      icon: 'folder',
+      viewItem: 'folder own activeFolder',
+      children: [],
+    };
+    const recorded = {
+      id: 'target/folder//work/b',
+      containerName: 'webapp',
+      container: {image: 'node:20', state: 'running'},
+      label: 'b',
+      description: '/work/b',
+      tooltip: '',
+      icon: 'folder',
+      viewItem: 'folder devFolder openFolder removeFolder',
+      children: [],
+    };
+    deepStrictEqual(
+      [containerRowOf(folder), containerRowOf(recorded)],
+      [undefined, undefined],
+    );
+  });
+
   it('F-0902 AC-5, BR-12: Start runs docker start on the row’s container with no dialog and no notice', async () => {
     const {scene, actions} = sceneOf(quiet);
     await actions.start(EXITED);

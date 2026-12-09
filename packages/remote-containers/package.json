@@ -279,6 +279,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.installDockerInWSL",
+        "title": "%commands.installDockerInWSL.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.trySample",
         "title": "%commands.trySample.title%",
         "category": "Dev Containers"
@@ -377,8 +382,12 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "remote-containers.installDockerInWSL",
+          "when": "!hideConnectCommands && isWindows && !remoteName && !virtualWorkspace && !remote-containers:standingDown"
+        },
+        {
           "command": "remote-containers.reopenInContainer",
-          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openFolder",
@@ -414,11 +423,11 @@
         },
         {
           "command": "remote-containers.rebuildAndReopenInContainer",
-          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.rebuildNoCacheAndReopenInContainer",
-          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideRebuildCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.reopenLocally",
@@ -785,7 +794,7 @@
         {
           "command": "remote-containers.reopenInContainer",
           "group": "remote_30_dev-container_2_actions@8",
-          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
+          "when": "!hideConnectCommands && workspaceFolderCount != 0 && remoteName =~ /^(wsl|ssh-remote|tunnel)?$/ && !virtualWorkspace && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openFolder",
