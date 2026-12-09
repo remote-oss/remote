@@ -160,7 +160,7 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
     }
   });
 
-  it('F-2311 AC-7 (c99-silent): the connect of a window with ForwardAgent shows no notification, dialog, input, pick, status item or terminal of this feature, against a plain window’s', async () => {
+  it('F-2311 AC-7 (c99-silent): the connect of a window with ForwardAgent shows no notification, dialog, input, pick, status item or terminal of this feature, against a plain window’s; the other 18 scenarios are covered by convergence: no UI call but the hidden link terminal (guard rows of forwarding-silent.test.ts)', async () => {
     await connectedOn(FORWARDING, 'c99-silent');
     try {
       const items = await settledBarItems('c99-silent');
