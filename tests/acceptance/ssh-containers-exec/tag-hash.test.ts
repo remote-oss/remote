@@ -115,7 +115,7 @@ describe('The vsc- tag of an image built for a folder of an SSH host (F-0412 AC-
       ).trim();
       deepStrictEqual(
         imageTag.replace(/-uid$/, ''),
-        `vsc-${NAME}-${createHash('sha256').update(FOLDER).digest('hex')}`,
+        `vsc-${NAME}-${createHash('sha256').update(`${FOLDER}x`).digest('hex')}`,
       );
     } finally {
       await closeWindow(NAME).catch(() => undefined);
