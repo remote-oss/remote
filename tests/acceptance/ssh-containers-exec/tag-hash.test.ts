@@ -56,7 +56,7 @@ describe('The vsc- tag of an image built for a folder of an SSH host (F-0412 AC-
     return host;
   }
 
-  it.only('F-0412 AC-35 (c35-ssh-tag): for a Remote-SSH window on folder Q of the host, a Dockerfile configuration is built under a vsc- tag whose hash part is the SHA-256 of Q (the clause for a local folder is i35)', async () => {
+  it('F-0412 AC-35 (c35-ssh-tag): for a Remote-SSH window on folder Q of the host, a Dockerfile configuration is built under a vsc- tag whose hash part is the SHA-256 of Q (the clause for a local folder is i35)', async () => {
     const run = variable('HARNESS_RUN_ID');
     await engineHost().inHost('rm', '-rf', FOLDER);
     await engineHost().inHost('mkdir', '-p', `${FOLDER}/.devcontainer`);
