@@ -46,7 +46,7 @@ import {
   readSetting,
   type SettingEntry,
 } from 'lib-identifiers';
-import type {Logger, RevealableChannel} from 'lib-log';
+import type {Logger} from 'lib-log';
 import {
   type OverrideValue,
   profileOf,
@@ -70,7 +70,9 @@ import {
   nodeCredentialsPort,
 } from 'lib-server';
 import {standDownHost} from 'lib-standdown';
-import {containersChannelPortFor} from './acceptance-log.ts';
+import {containersAcceptanceSink} from './acceptance-log.ts';
+import {createActivationLog} from './logging/activation-log.ts';
+import {createLogTerminal} from './logging/log-terminal.ts';
 import {activateContainers} from './activation.ts';
 import {
   cliBinFolderOf,
@@ -1215,11 +1217,13 @@ function k8sPickerOf<Value>(placeholder: string): K8sPicker<Value> {
 export async function activate(
   context: vscode.ExtensionContext,
 ): Promise<void> {
+  /** The time source of the activation's log: its start, and the time of each of its lines. */
+  const clock = Date.now;
+  const activationStart = clock();
   const manifest = context.extension.packageJSON as Manifest;
   const profile = profileOf(
     await readFile(path.join(vscode.env.appRoot, 'product.json'), 'utf8'),
   );
-  let logChannel: RevealableChannel | undefined;
   /** The lines of the connect attempt that is running or has failed, which a failure dialog writes to a file. */
   const attemptLog = createAttemptLog();
   /** What the window's connection says of its target, for the commands that edit its configuration; the connector gives it once it exists. */
@@ -1247,12 +1251,13 @@ export async function activate(
     handOver: () => Promise.resolve(),
     releaseHandOver: () => Promise.resolve(),
   };
-  const channelPort = containersChannelPortFor(
-    process.env,
-    vscode.window,
-    (file, text) => {
-      appendFileSync(file, text);
-    },
+  const activationLog = createActivationLog(
+    context.logUri.fsPath,
+    activationStart,
+  );
+  const logTerminal = createLogTerminal(
+    {createTerminal: options => vscode.window.createTerminal(options)},
+    activationLog,
   );
   const configFiles = configFilesOf(
     {
@@ -1521,7 +1526,7 @@ export async function activate(
             dialogs: {
               show: modalShown,
               revealLog: () => {
-                logChannel?.show(true);
+                logTerminal.reveal();
               },
             },
             hasUnsavedChanges: file =>
@@ -1738,14 +1743,14 @@ export async function activate(
     standDown: standDownHost(vscode),
     logLevelSetting: () => effectiveSetting(settings.logLevel),
     commands: identifierHost(vscode, manifest),
-    channels: {
-      createOutputChannel: name => {
-        logChannel = channelPort.createOutputChannel(name);
-        return logChannel;
-      },
-    },
+    sinks: [
+      activationLog,
+      ...containersAcceptanceSink(process.env, (file, text) => {
+        appendFileSync(file, text);
+      }),
+    ],
     alsoLogTo: attemptLog,
-    clock: Date.now,
+    clock,
     banner: {
       displayName: manifest.displayName,
       extensionVersion: manifest.version,
@@ -1802,7 +1807,7 @@ export async function activate(
             );
           },
           revealLog: () => {
-            logChannel?.show(true);
+            logTerminal.reveal();
           },
         },
         translate,
@@ -2602,7 +2607,7 @@ export async function activate(
               ),
             ),
           revealLog: () => {
-            logChannel?.show(true);
+            logTerminal.reveal();
           },
         },
         served.logger,
@@ -3437,7 +3442,7 @@ export async function activate(
         showInformation: (detail, buttons) =>
           modalShown('info', '', detail, buttons),
         revealLog: () => {
-          logChannel?.show(true);
+          logTerminal.reveal();
         },
         attach: k8sWindowOpenerOf({
           ...newWindowPorts(context, recordPickForNewWindow),
@@ -3477,7 +3482,7 @@ export async function activate(
             )
           )?.title,
         revealLog: () => {
-          logChannel?.show(true);
+          logTerminal.reveal();
         },
         attach: appleWindowOpenerOf({
           ...newWindowPorts(context, recordPickForNewWindow),
@@ -3796,6 +3801,11 @@ export async function activate(
         },
         inspectDockerResource: {execute: argument => inspectRow?.(argument)},
         showContainerLog: {execute: argument => showContainerLog?.(argument)},
+        revealLogTerminal: {
+          execute: () => {
+            logTerminal.reveal();
+          },
+        },
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
@@ -4270,7 +4280,7 @@ export async function activate(
               showLog,
             );
             if (chosen === showLog) {
-              logChannel?.show(true);
+              logTerminal.reveal();
             }
           })();
         },
@@ -4525,7 +4535,7 @@ export async function activate(
       clock: Date.now,
       logger,
       revealLog: () => {
-        logChannel?.show(true);
+        logTerminal.reveal();
       },
     });
     windowShutdown.leave = () => connector.leaveShutdown();
@@ -4661,9 +4671,6 @@ export async function activate(
     };
     const registrationServed = {
       resolversGranted: !served.missing.includes('resolvers'),
-      revealLog: () => {
-        logChannel?.show(true);
-      },
       logger,
     };
     const registered = await registerContainerResolver(
