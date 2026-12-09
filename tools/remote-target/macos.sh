@@ -455,10 +455,12 @@ job_body() {
     fi
     say "the engine's disk image matches its pin in $engine_image_sums"
   fi
-  say "the engine: colima's default profile, started afresh with the hosted job's mounts"
+  say "the engine: colima's default profile, started afresh with the hosted job's mounts and resolvers"
   colima delete -f >>"$RUN_FOLDER/engine.log" 2>&1
   mkdir -p "$RUN_BASE_MOUNT"
-  if ! colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount "$RUN_BASE_MOUNT:w" >>"$RUN_FOLDER/engine.log" 2>&1; then
+  # the hosted job's resolvers too: the VM's host gateway may time out lookups (#5162)
+  if ! colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount "$RUN_BASE_MOUNT:w" --dns 1.1.1.1 --dns 8.8.8.8 \
+    >>"$RUN_FOLDER/engine.log" 2>&1; then
     tail -20 "$RUN_FOLDER/engine.log"
     say 'failed: colima did not start'
     return $LAUNCHES_FAILED
