@@ -72,7 +72,11 @@ export function planAgentLink(input: AgentLinkInput): AgentLinkPlan {
     return {kind: 'none', reason: 'settingOff'};
   }
   if (input.forwardedSocket === '') {
-    return {kind: 'none', reason: 'noForwardedSocket'};
+    return {
+      kind: 'link',
+      linkPath: ownLinkPath(input),
+      target: '/nonexistent',
+    };
   }
   return {
     kind: 'link',
