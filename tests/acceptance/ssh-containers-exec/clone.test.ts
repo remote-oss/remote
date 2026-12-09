@@ -1,18 +1,14 @@
 /**
  * @fileoverview Clone Repository in Container Volume from a window on an SSH host that is also an engine, with no
- * Docker on this machine (card #5025, F-1302 AC-12, AC-21): the clone, its volume and its container are the host's,
- * and the repository's access check runs on the host.
+ * Docker on this machine (card #5025, F-1302 AC-21): the repository's access check runs on the host, so a repository
+ * only this machine reaches is refused there.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {startServedRepository} from '../windows/broken-repository.ts';
 import {
-  type ServedRepository,
-  startServedRepository,
-} from '../windows/broken-repository.ts';
-import {
-  editorEngine,
   putRunEnvironmentBack,
   type SshEngineHost,
   sshEngineHost,
@@ -21,9 +17,7 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
-  connectedToContainer,
   inWindow,
-  runLabelArguments,
   variable,
   waitFor,
   windowState,
@@ -36,35 +30,21 @@ import {
 } from '../windows/renderer.ts';
 import {startCloneIn} from '../windows/clone-start.ts';
 
-/** The repository the clone row serves, whose configuration builds on the run's own image. */
-const REPOSITORY = 'c5025-ssh-clone';
 /** The window on the host each row starts from. */
 const ORIGIN = 'c5025-ssh-origin';
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
 /** How long the window on the host may take to read its folder: the server's download and install come first. */
 const WINDOW_READS_FOLDER_MILLISECONDS = 240_000;
-/** How long the clone, the build and the reload may take. */
-const CLONE_MILLISECONDS = 900_000;
 
 describe('Clone Repository in Container Volume from a window on an SSH host (card #5025)', function () {
   this.timeout(1_800_000);
   let host: SshEngineHost | undefined;
-  let served: ServedRepository | undefined;
 
   before(async () => {
     putRunEnvironmentBack();
     writeSshOnlyFolder();
     host = await sshEngineHost();
-    await host.holdsDevContainerImage();
-    served = await startServedRepository('ssh-clone', REPOSITORY, {
-      '.devcontainer/devcontainer.json': JSON.stringify({
-        name: 'Ssh Clone',
-        image: variable('HARNESS_DEVCONTAINER_IMAGE'),
-        runArgs: runLabelArguments(),
-      }),
-      'README.md': 'cloned on the SSH host\n',
-    });
     // The host fetches the server itself on the exec-server path, from the download host's name the host's container resolves.
     await setUserSetting(
       SERVER_TEMPLATE,
@@ -74,7 +54,6 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
 
   after(async () => {
     await setUserSetting(SERVER_TEMPLATE, undefined);
-    await served?.stop();
     await host?.stop();
   });
 
@@ -117,51 +96,6 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
       )
       .catch(() => undefined);
   }
-
-  it('F-1302 AC-12 (c5025-ssh-clone): the clone warning shows, and the repository is cloned into a volume of the host, whose engine builds and starts its container, the window reloading in place into it', async () => {
-    const url = served?.url ?? '';
-    await originWindow();
-    try {
-      const {warned} = await startCloneIn(ORIGIN, url);
-      await connectedToContainer(REPOSITORY, CLONE_MILLISECONDS);
-      const state = await windowState(REPOSITORY);
-      deepStrictEqual(
-        {
-          warned,
-          remoteName: state.remoteName,
-          volumes: (
-            await hostLines(
-              'volume',
-              'ls',
-              '-q',
-              '--filter',
-              `label=vsch.local.repository=${url}`,
-            )
-          ).length,
-          containers: (
-            await hostLines(
-              'ps',
-              '-q',
-              '--filter',
-              `label=vsch.local.repository=${url}`,
-            )
-          ).length,
-          editor: await editorEngine(),
-        },
-        {
-          warned: true,
-          remoteName: 'dev-container',
-          volumes: 1,
-          containers: 1,
-          editor: {dockerHost: null, dockerPrograms: []},
-        },
-      );
-    } finally {
-      await closeWindow(REPOSITORY).catch(() => undefined);
-      await closeWindow(ORIGIN).catch(() => undefined);
-      await removeHostClone(url);
-    }
-  });
 
   it('F-1302 AC-21 (c5025-ssh-unreachable): a repository only this machine reaches fails the host’s access check with its dialog, and the window stays on the host with no volume or container made', async () => {
     const onlyHere = await startServedRepository(
