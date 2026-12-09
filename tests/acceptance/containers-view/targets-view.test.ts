@@ -35,7 +35,7 @@ const execFileAsync = promisify(execFile);
 const WELCOME_WITH_FOLDER =
   "Get started with containers by running one of the Dev Containers commands. You can reopen the current folder in a container, or open another folder in a container. Open Folder in Container If you're new to containers and want to try a sample, there are several to choose from.";
 
-/** The words of the links of the welcome text when the window has a folder and no container exists: the two whose commands the release registers, the other two being plain words (brief-release-1 item 8). */
+/** The words of the links of the welcome text when the window has a folder and no container exists: the two whose commands the release registers, the other two being plain words until card #1979 (`newContainer`) and card #1980 (`trySample`) link them. */
 const WELCOME_WITH_FOLDER_LINKS = [
   'reopen the current folder in a container',
   'Open Folder in Container',

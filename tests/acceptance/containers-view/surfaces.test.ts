@@ -17,6 +17,8 @@ import {
   closeWindow,
   devContainerFolder,
   inWindow,
+  runLabelArguments,
+  runScopedName,
   variable,
   waitFor,
 } from '../windows/harness.ts';
@@ -32,7 +34,12 @@ import {
   welcomeLinkTargets,
   welcomeText,
 } from '../windows/renderer.ts';
-import {dockerWrapper, VIEW} from '../windows/dev-containers-view.ts';
+import {
+  docker,
+  dockerWrapper,
+  rowsWhen,
+  VIEW,
+} from '../windows/dev-containers-view.ts';
 import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {readStateDatabase} from '../windows/state-database.ts';
 
@@ -251,9 +258,20 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
     }
   });
 
-  it('F-0901 AC-16 (release-1-words-refresh): once Docker is reachable again with no change of the dockerPath, the view stays on the Docker welcome text until Refresh is clicked, and the click brings the empty-state text or the rows back', async function () {
+  it('F-0901 AC-16 (release-1-words-refresh): once Docker is reachable again with no change of the dockerPath, the view stays on the Docker welcome text until Refresh is clicked, and the click brings the rows of the engine back with the title actions and no welcome text', async function () {
     skipUntilEngineFakes(this);
     const flag = path.join(variable('HARNESS_RUN_FOLDER'), 'c57-unreachable');
+    const container = runScopedName('c57-refresh-c');
+    await docker(
+      'run',
+      '-d',
+      '--name',
+      container,
+      ...runLabelArguments(),
+      variable('HARNESS_DEVCONTAINER_IMAGE'),
+      'sleep',
+      '600',
+    );
     writeFileSync(flag, '');
     await setUserSetting(
       'dev.containers.dockerPath',
@@ -279,21 +297,39 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
           ?.replace(/\s+/g, ' ')
           .startsWith(DOCKER_WELCOME_START);
         await welcomeLink(name, VIEW, 'Refresh');
+        const landed = (
+          await rowsWhen(name, rows =>
+            rows.some(each => each.description === container),
+          )
+        )
+          .filter(each => each.description === container)
+          .map(each => each.icon);
         await waitFor(
-          'the view to leave the Docker welcome text',
-          async () =>
-            !((await welcomeText(name, VIEW).catch(() => undefined)) ?? '')
-              .replace(/\s+/g, ' ')
-              .startsWith(DOCKER_WELCOME_START),
-          RECHECK_MILLISECONDS * 4,
+          'the title actions to return',
+          async () => (await titleActions(name, VIEW)).length > 0,
+          RECHECK_MILLISECONDS,
         );
-        deepStrictEqual(waiting, true);
+        deepStrictEqual(
+          [
+            waiting,
+            landed,
+            await titleActions(name, VIEW),
+            await welcomeText(name, VIEW),
+          ],
+          [
+            true,
+            ['vm-running'],
+            ['Clean Up Dev Containers...', 'Refresh'],
+            undefined,
+          ],
+        );
       } finally {
         await closeWindow(name);
       }
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
       rmSync(flag, {force: true});
+      await docker('rm', '-f', container).catch(() => undefined);
     }
   });
 });

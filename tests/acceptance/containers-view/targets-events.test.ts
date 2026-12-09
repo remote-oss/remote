@@ -102,7 +102,7 @@ async function windowWithRows(folderName: string): Promise<string> {
   return name;
 }
 
-/** The title actions the view keeps while it lists containers, in order: F-0901 AC-56's three less "New Dev Container...", whose command the release does not register. */
+/** The title actions the view keeps while it lists containers, in order: F-0901 AC-56's three less "New Dev Container...", whose command card #1979 registers. */
 const TITLE_ACTIONS = ['Clean Up Dev Containers...', 'Refresh'];
 
 /** How long after the last event of a case the view must show the current list, in milliseconds (F-0901 AC-56). */
