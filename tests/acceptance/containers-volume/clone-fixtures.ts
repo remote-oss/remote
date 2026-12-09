@@ -68,29 +68,6 @@ export async function serveRepository(
   ]);
 }
 
-/**
- * The four buttons of the clone failure's dialog in the order the platform lays them out: Windows puts the primary button
- * first and the cancel button third (observed on the Windows job), so `coreButtons`, which keeps the other buttons in
- * order, does not give it.
- */
-export function cloneFailureButtons(
-  platform: string = process.platform,
-): string[] {
-  return platform === 'win32'
-    ? [
-        'Retry',
-        'Edit devcontainer.json in Recovery Container',
-        'Close Remote',
-        'More Actions...',
-      ]
-    : [
-        'Close Remote',
-        'Edit devcontainer.json in Recovery Container',
-        'More Actions...',
-        'Retry',
-      ];
-}
-
 /** The command of Clone GitHub Pull Request in Container Volume. */
 export const PULL_REQUEST_COMMAND = 'remote-containers.openPullRequestInVolume';
 
