@@ -8,7 +8,6 @@
 import {appleLabelOf} from '../attach/apple-label.ts';
 import {appleTargetOf, applePickKeyOf} from '../attach/apple-payload.ts';
 import {
-  type ConnectInput,
   type ContainerTarget,
   type DecodedTarget,
   type LabelFormatterHost,
@@ -72,14 +71,19 @@ export const RESOLVER_EDITOR_OPTIONS: ResolverEditorOptions = {
 };
 
 /**
- * The payload that names the window's authority for its label: the one the editor handed over, with the outer hop that
- * was resolved before it added when the authority had none, since the window's own authority has it.
+ * The target a label names: the one the editor handed over, its payload followed by the outer hop that was resolved
+ * before it when the authority had none, since the window's own authority has it and a label applies to exactly that.
  */
-export function labelledHostOf(input: ConnectInput): string {
-  const {outer} = input.target as ContainerTarget;
-  return outer === undefined || input.rawHostString.includes('@')
-    ? input.rawHostString
-    : `${input.rawHostString}@${encodeAuthority(outer)}`;
+export function labelledTarget(decoded: DecodedTarget): DecodedTarget {
+  const {target, rawHostString} = decoded;
+  return !('payload' in target) ||
+    target.outer === undefined ||
+    rawHostString.includes('@')
+    ? decoded
+    : {
+        ...decoded,
+        rawHostString: `${rawHostString}@${encodeAuthority(target.outer)}`,
+      };
 }
 
 /** What the registration needs of the editor. */
@@ -197,7 +201,7 @@ export async function registerContainerResolver(
     }
     label = registerAuthorityLabel(
       host.labels,
-      target,
+      labelledTarget(target),
       workspaceSuffixOf(identity, translate),
     );
   }
@@ -240,11 +244,11 @@ export async function registerContainerResolver(
         label?.dispose();
         label = registerAuthorityLabel(
           host.labels,
-          {
+          labelledTarget({
             family: 'dev-container',
-            rawHostString: labelledHostOf(input),
+            rawHostString: input.rawHostString,
             target: input.target,
-          },
+          }),
           workspaceSuffixOf(
             {
               name: undefined,
@@ -316,7 +320,7 @@ export async function registerContainerResolver(
         label?.dispose();
         label = registerAuthorityLabel(
           host.labels,
-          connection.decodedTarget,
+          labelledTarget(connection.decodedTarget),
           workspaceSuffixOf(identityOf(connection.decodedTarget), translate),
         );
         exploredLabel = false;

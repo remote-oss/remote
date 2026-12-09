@@ -22,12 +22,11 @@ import {
   containerUnusable,
   type FailedContainer,
 } from '../../src/connect/failures.ts';
-import {inputOf} from './connector.fixture.ts';
 import {inertRecoveryPorts} from './inert-recovery-ports.ts';
 import type {ContainerConnector} from '../../src/connect/connector.ts';
 import type {DeclaredPorts} from '../../src/ports/declared-forwards.ts';
 import {
-  labelledHostOf,
+  labelledTarget,
   registerContainerResolver,
 } from '../../src/connect/register-connector.ts';
 
@@ -556,22 +555,21 @@ describe('the registration of the container connector (card containers-08)', () 
     deepStrictEqual(seen.suffixesAtConnect, [['Inspect Volume']]);
   });
 
-  it('F-0705 AC-26: the label of an exploring window nested in an SSH window names the authority with its outer hop, as the editor’s window has it, whether the editor handed the hop over or left it to the resolve', () => {
+  it('F-0705 AC-26: the label of a window nested in an SSH window names the authority with its outer hop, as the editor’s window has it, whether the editor handed the hop over or left it to the resolve', () => {
     const outer: DecodedTarget = {
       family: 'ssh-remote',
       target: {kind: 'plain', text: 'engine-host'},
       rawHostString: 'engine-host',
     };
-    function input(target: ContainerTarget, rawHostString: string) {
-      return inputOf(rawHostString, {target});
+    function labelled(target: ContainerTarget, rawHostString: string): string {
+      return labelledTarget({family: 'dev-container', target, rawHostString})
+        .rawHostString;
     }
     deepStrictEqual(
       [
-        labelledHostOf(input({payload: '7b7d', outer}, '7b7d')),
-        labelledHostOf(
-          input({payload: '7b7d', outer}, '7b7d@ssh-remote+engine-host'),
-        ),
-        labelledHostOf(input({payload: '7b7d'}, '7b7d')),
+        labelled({payload: '7b7d', outer}, '7b7d'),
+        labelled({payload: '7b7d', outer}, '7b7d@ssh-remote+engine-host'),
+        labelled({payload: '7b7d'}, '7b7d'),
       ],
       ['7b7d@ssh-remote+engine-host', '7b7d@ssh-remote+engine-host', '7b7d'],
     );
