@@ -223,7 +223,8 @@
       "default-missing.test.ts": 0.1,
       "explore-missing.test.ts": 0.1,
       "setup-wrapped.test.ts": 0.1,
-      "clone-missing.test.ts": 0.3
+      "clone-missing.test.ts": 0.3,
+      "windows-missing.test.ts": 0.1
     },
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
