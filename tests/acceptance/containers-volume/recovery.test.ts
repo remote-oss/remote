@@ -263,20 +263,40 @@ describe('The recovery container (card containers-160, part A)', function () {
     await closeWindow(left);
   });
 
+  /** A tab's label without the editor group the editor appends to it once the window has two groups. */
+  function withoutGroup(label: string): string {
+    return label.replace(/, Editor Group \d+$/, '');
+  }
+
   it('F-0812 AC-39, AC-40, AC-41 (c4295-recovery-config): in the recovery window the command, from the Palette, the remote indicator, the Details gear and the Configuration row, opens the clone’s own devcontainer.json as a preview tab, and never the synthetic file the connection was made from', async () => {
     await reachRecovery(repository.url, FIRST);
     await inWindow(FIRST, 'workbench.view.remote');
     async function opened(): Promise<[string[], string | null]> {
-      await waitFor(
-        'the clone’s configuration to open as a preview tab',
-        async () =>
-          (await editorTabNames(FIRST))
-            .flat()
-            .some(label => label === 'devcontainer.json, preview'),
-        60_000,
-      );
+      try {
+        await waitFor(
+          'the clone’s configuration to open as a preview tab',
+          async () =>
+            (await editorTabNames(FIRST))
+              .flat()
+              .map(withoutGroup)
+              .some(label => label === 'devcontainer.json, preview'),
+          60_000,
+        );
+      } catch (caught) {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; the editor groups hold ${JSON.stringify(await editorTabNames(FIRST).catch(() => []))}, the active editor is ${String(await activeEditorOf(FIRST).catch(() => null))}`,
+          {cause: caught},
+        );
+      }
+      // The window opens the failed attempt's log beside the configuration, at a time of its own, and no entry point does.
       const seen: [string[], string | null] = [
-        (await editorTabNames(FIRST)).flat().filter(label => label !== ''),
+        (await editorTabNames(FIRST))
+          .flat()
+          .map(withoutGroup)
+          .filter(
+            label =>
+              label !== '' && !label.startsWith('dev-containers-attempt-'),
+          ),
         await activeEditorOf(FIRST),
       ];
       await inWindow(FIRST, 'workbench.action.closeAllEditors');
