@@ -53,17 +53,40 @@ describe('wslProcessOf', () => {
   });
 });
 
+/** What `script` run by `sh` printed up to its exit status being reported, with no input written, and how long that took. */
+async function heldRun(script: string): Promise<{
+  printed: string[];
+  status: number | undefined;
+  milliseconds: number;
+}> {
+  const live = wslProcessOf(spawn('sh', ['-c', script]));
+  const printed: string[] = [];
+  live.onOutput(chunk => printed.push(new TextDecoder().decode(chunk)));
+  const started = Date.now();
+  const status = await new Promise<number | undefined>(resolve => {
+    live.onExit(resolve);
+  });
+  return {printed, status, milliseconds: Date.now() - started};
+}
+
 describe('wslProcessOf with a child that holds the pipe', () => {
-  it('(con2-pipe-held) reports the exit status after the grace, with the output read, not when the child ends', async () => {
-    const started = Date.now();
-    const result = await shellRun(
-      'sleep 30 &\nprintf "%s\\n" held\nexit 3',
-      '',
-    );
-    const waited = Date.now() - started;
+  it('(con2-pipe-held) reports the exit status after the drain, with the output read, not when the child ends', async () => {
+    const run = await heldRun('sleep 30 &\nprintf "%s\\n" held\nexit 3');
     deepStrictEqual(
-      [result.printed, result.status, waited >= 400 && waited < 5000],
+      [
+        run.printed.join(''),
+        run.status,
+        run.milliseconds >= 400 && run.milliseconds < 5000,
+      ],
       ['held\n', 3, true],
     );
+  });
+
+  it('(con2-pipe-held) a line the child prints after the report never arrives', async () => {
+    const run = await heldRun(
+      '(sleep 1; printf "%s\\n" late) &\nprintf "%s\\n" held\nexit 3',
+    );
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    deepStrictEqual(run.printed.join(''), 'held\n');
   });
 });

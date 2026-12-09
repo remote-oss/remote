@@ -225,6 +225,7 @@ function runShell(
       }
       closeTimer = setTimeout(() => {
         finish(code, exitSignal);
+        child.stdin.destroy();
         child.stdout.destroy();
       }, STDIO_DRAIN_MILLISECONDS);
     });

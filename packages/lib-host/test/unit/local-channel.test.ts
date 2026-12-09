@@ -514,6 +514,17 @@ describe('a run whose main process exits while a child holds its pipe (H1)', () 
     );
   });
 
+  it('(con2-pipe-held) a line the child prints after the settle never arrives', async () => {
+    const {lines} = await ranWith(
+      localChannel(LINUX),
+      requestOf(
+        '(sleep 1; printf "%s\\n" late) &\nprintf "%s\\n" held\nexit 3',
+      ),
+    );
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    deepStrictEqual(lines, ['held']);
+  });
+
   it('(con2-pipe-held) settles at once when no child holds the pipe', async () => {
     const started = Date.now();
     await ranWith(localChannel(LINUX), requestOf('exit 0'));
