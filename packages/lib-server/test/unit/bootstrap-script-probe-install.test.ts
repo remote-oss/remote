@@ -489,6 +489,45 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       deepStrictEqual(downloadersCalled(host), ['curl']);
     });
 
+    it('F-6301 BR-4 (con3-wget-only): with wget only the downloader, curl is never called though the host has it, and a host with curl alone is NoDownloaderAvailable', () => {
+      function wgetOnly(): ReturnType<typeof parametersFor> {
+        const parameters = parametersFor();
+        parameters.downloader.wgetOnly = true;
+        return parameters;
+      }
+      useHost(['wget', 'curl']);
+      runScript(host, single('install'), wgetOnly());
+      const withBoth = downloadersCalled(host);
+      useHost(['curl']);
+      deepStrictEqual(
+        [
+          withBoth,
+          statusOf(host, single('install'), wgetOnly()),
+          downloadersCalled(host),
+        ],
+        [['wget'], 'NoDownloaderAvailable', []],
+      );
+    });
+
+    it('F-6301 BR-4 (con3-download-error): a failed download carries the downloader’s error text, the last 500 characters of it, with no Location line and no query string, in server.downloadError', () => {
+      useHost(['wget']);
+      const text = `${'x'.repeat(700)}\n  Location: https://cdn.example/a.tgz?token=SECRET123\nwget: unable to resolve https://h.example/a.tgz?token=SECRET456 now`;
+      const block = blockOf(host, single('install'), parametersFor(), {
+        environment: {STUB_FETCH_ERROR: text},
+      });
+      const error =
+        block === 'none' ? '' : (block.serverFacts.downloadError ?? '');
+      deepStrictEqual(
+        [
+          error.length <= 500,
+          error.includes('unable to resolve https://h.example/a.tgz now'),
+          error.includes('SECRET'),
+          error.includes('Location'),
+        ],
+        [true, true, false, false],
+      );
+    });
+
     it('F-2402: a host with neither downloader is NoDownloaderAvailable', () => {
       useHost([]);
       deepStrictEqual(

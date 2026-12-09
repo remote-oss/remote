@@ -111,6 +111,23 @@ describe('the SSH policy of a download mode (card connect-38)', () => {
     );
   });
 
+  it('F-6303 BR-14, F-7902 rule 11, F-6304 BR-12 (con3-wsl-start-options): the WSL policy allows the file watcher polling, the host proxy and the telemetry switch, and the SSH policy none of them', () => {
+    deepStrictEqual(
+      [
+        wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
+          .allowedExtraStartOptions,
+        wslPolicy({scriptLessStartup: true, environmentSetupPath: undefined})
+          .allowedExtraStartOptions,
+        SSH_POLICY.allowedExtraStartOptions,
+      ],
+      [
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
+        [],
+      ],
+    );
+  });
+
   it('F-2405 BR-1: the record of a mode is frozen like the shipped rows', () => {
     const record = sshPolicyFor('off');
     deepStrictEqual(
