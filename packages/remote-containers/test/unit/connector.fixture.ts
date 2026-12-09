@@ -812,7 +812,7 @@ export function sceneOf(
     if (argv[0] === 'inspect' && argv[2] === '{{json .Mounts}}') {
       return {kind: 'ran', status: 0, stdout: scene.mountsText, stderr: ''};
     }
-    if (argv[0] === '-c' && argv[2] === 'sh') {
+    if ((argv[0] === '-c' && argv[2] === 'sh') || argv[0] === '-NoProfile') {
       return {
         kind: 'ran',
         status: 0,

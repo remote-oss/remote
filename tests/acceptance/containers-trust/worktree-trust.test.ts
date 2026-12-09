@@ -260,7 +260,8 @@ describe('F-0411 the rebuilt worktree window and its container folders under wor
         {cause: caught},
       );
     }
-    // BR-13: Git as the remote user works in the worktree's folder; the system list holds that one folder where the engine
+    // The branch is read first, with no file of the worktree opened: core's Git scans once, and the entry is made before the
+    // connect reports ready. BR-13: Git as the remote user works in the worktree's folder; the system list holds that one folder where the engine
     // mounts it owned by root (a Windows host), and what the image had (nothing) where the mount is the user's own.
     const container = (await devContainersOf(folders?.linked ?? ''))[0] ?? '';
     const worktreeFolder = `/workspaces/${path.basename(folders?.linked ?? '')}`;

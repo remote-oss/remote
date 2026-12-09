@@ -220,20 +220,51 @@ export type HostProgram = (
   environment: Readonly<Record<string, string>>,
 ) => Promise<{status: number | undefined; stdout: string} | undefined>;
 
-/** The owner read of the host `platform` names, over `run`. */
+/** The drive folders a Windows engine shows a mount's source under: Docker Desktop's, its older one and WSL's. */
+const DRIVE_FOLDER =
+  /^\/(?:run\/desktop\/mnt\/host|host_mnt|mnt)\/([a-z])(?:\/(.*))?$/i;
+
+/**
+ * The Windows path of the mount source `source` as a Windows engine reports it: a path with a drive letter as it is, a
+ * drive folder of the engine's mapped back; anything else is no Windows path.
+ */
+export function windowsPathOf(source: string): string | undefined {
+  if (/^[a-z]:[\\/]/i.test(source)) {
+    return source;
+  }
+  const mapped = DRIVE_FOLDER.exec(source);
+  const [, drive = '', rest = ''] = mapped ?? [];
+  return mapped === null
+    ? undefined
+    : `${drive.toUpperCase()}:\\${rest.replaceAll('/', '\\')}`;
+}
+
+/** What the owner read's program printed for `source`; none when the platform has no path for it or the program did not run. */
+function ownerOutcomeOf(
+  platform: 'posix' | 'windows',
+  run: HostProgram,
+  source: string,
+): ReturnType<HostProgram> {
+  if (platform === 'posix') {
+    return run('sh', ['-c', POSIX_OWNER_SCRIPT, 'sh', source], {});
+  }
+  const windowsPath = windowsPathOf(source);
+  return windowsPath === undefined
+    ? Promise.resolve(undefined)
+    : run(
+        'powershell',
+        ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_OWNER_SCRIPT],
+        {REMOTE_OSS_FOLDER: windowsPath},
+      );
+}
+
+/** The owner read of the host `platform` names, over `run`; Windows reads the source's Windows path or nothing. */
 export function ownerReadOf(
   platform: 'posix' | 'windows',
   run: HostProgram,
 ): SafeDirectoryPorts['ownerOf'] {
   return async source => {
-    const outcome =
-      platform === 'windows'
-        ? await run(
-            'powershell',
-            ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_OWNER_SCRIPT],
-            {REMOTE_OSS_FOLDER: source},
-          )
-        : await run('sh', ['-c', POSIX_OWNER_SCRIPT, 'sh', source], {});
+    const outcome = await ownerOutcomeOf(platform, run, source);
     if (outcome?.status !== 0) {
       return 'unreadable';
     }

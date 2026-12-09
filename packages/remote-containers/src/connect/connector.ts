@@ -2306,7 +2306,7 @@ export function containerConnectorOf(
         hostPath: folder.hostPath,
         configFile: folder.configFile.fsPath ?? folder.configFile.path,
         trusted: false,
-        workspaceOwner: hostOwnerReadOf(tools, folder.hostPath, cancellation),
+        workspaceOwner: hostOwnerReadOf(tools, cancellation),
       },
       cancellation,
     );
@@ -2777,6 +2777,16 @@ export function containerConnectorOf(
     ) {
       await globalCredentialHelper(tail, relays.credentialHelper, cancellation);
     }
+  }
+
+  /**
+   * Git as the remote user may refuse the folder of a bind mount for its owner, and core's Git reads the repository at
+   * its first scan: the folder's system safe-directory entry is made before the server starts.
+   */
+  async function workspaceSafeDirectory(
+    tail: ChannelTarget,
+    cancellation: AbortSignal,
+  ): Promise<void> {
     if (tail.workspaceOwner !== undefined) {
       await addSafeDirectory({
         channel: tail.channel,
@@ -2791,12 +2801,11 @@ export function containerConnectorOf(
   }
 
   /**
-   * The read of who owns a bind source of the folder `hostPath`, on the host the engine runs on. On this machine's
-   * Windows the engine reports its own path for the mount, so the folder the window opened is read instead.
+   * The read of who owns a bind source, on the host the engine runs on: this machine's Windows reads the Windows path
+   * of the mount's source with PowerShell, the other hosts read it with their `sh`.
    */
   function hostOwnerReadOf(
     tools: Tools,
-    hostPath: string,
     cancellation: AbortSignal,
   ): SafeDirectoryPorts['ownerOf'] {
     const windows =
@@ -2811,8 +2820,7 @@ export function containerConnectorOf(
         ? {status: outcome.status, stdout: outcome.stdout}
         : undefined;
     }
-    const read = ownerReadOf(windows ? 'windows' : 'posix', run);
-    return source => read(windows ? hostPath : source);
+    return ownerReadOf(windows ? 'windows' : 'posix', run);
   }
 
   /** Git credentials, global level: the remote user's global `credential.helper` names the connection's helper. */
@@ -2884,6 +2892,7 @@ export function containerConnectorOf(
         beforeStart: async files => {
           startingServerTold = true;
           await earlyPersonalization(tail, files, relays, cancellation);
+          await workspaceSafeDirectory(tail, cancellation);
           return tail.beforeStart(relayVariablesOf(relays));
         },
         onPhase: phase => {

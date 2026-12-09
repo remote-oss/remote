@@ -7,6 +7,7 @@ import {
   addSafeDirectory,
   type HostOwner,
   ownerReadOf,
+  windowsPathOf,
 } from '../../src/personalization/safe-directory.ts';
 import {endingChannel} from './ending-channel.fixture.ts';
 
@@ -209,6 +210,37 @@ describe('the Git safe directory of the workspace folder (F-0411 BR-13)', () => 
     );
   });
 
+  it('F-0411 BR-13 (safe-foreign-root): the owner is asked about the mount’s source, whether the mount is a git root above the opened folder or a configured workspace mount, and a foreign source gets no entry', async () => {
+    const gitRoot = await run({
+      folder: '/workspaces/repo/sub',
+      owner: 'foreign',
+      mounts: [
+        {
+          Type: 'bind',
+          Source: '/run/desktop/mnt/host/c/Users/other/repo',
+          Destination: '/workspaces/repo',
+        },
+      ],
+      gitStep: {
+        lines: [
+          "fatal: detected dubious ownership in repository at '/workspaces/repo'",
+        ],
+      },
+    });
+    const configured = await run({
+      folder: '/work',
+      owner: 'foreign',
+      mounts: [{Type: 'bind', Source: '/srv/foreign', Destination: '/work'}],
+      gitStep: {
+        lines: ["fatal: detected dubious ownership in repository at '/work'"],
+      },
+    });
+    deepStrictEqual(
+      [gitRoot.owned, gitRoot.added, configured.owned, configured.added],
+      [['/run/desktop/mnt/host/c/Users/other/repo'], [], ['/srv/foreign'], []],
+    );
+  });
+
   it('F-0411 BR-13 (safe-no-bind): a workspace that no bind mount holds, a volume’s, gets no entry', async () => {
     const seen = await run({
       mounts: [
@@ -344,5 +376,39 @@ describe('the host owner read of the safe directory (F-0411 BR-13)', () => {
       ),
       'unreadable',
     );
+  });
+});
+
+describe('the Windows path of a mount source (F-0411 BR-13)', () => {
+  it('F-0411 BR-13 (windows-path): a path with a drive letter stands as it is, the drive folders of the engine map back to it, and anything else is no Windows path', () => {
+    deepStrictEqual(
+      [
+        'C:\\Users\\me\\repo',
+        'c:/Users/me/repo',
+        '/run/desktop/mnt/host/c/Users/me/my repo',
+        '/host_mnt/d/work',
+        '/mnt/e',
+        '/home/me/repo',
+        '/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/x',
+      ].map(windowsPathOf),
+      [
+        'C:\\Users\\me\\repo',
+        'c:/Users/me/repo',
+        'C:\\Users\\me\\my repo',
+        'D:\\work',
+        'E:\\',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
+  it('F-0411 BR-13 (windows-unmapped): a source with no Windows path is an unreadable owner and no host program runs', async () => {
+    const asked: string[] = [];
+    const answer = await ownerReadOf('windows', program => {
+      asked.push(program);
+      return Promise.resolve({status: 0, stdout: 'owned\n'});
+    })('/home/me/repo');
+    deepStrictEqual([answer, asked], ['unreadable', []]);
   });
 });
