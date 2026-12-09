@@ -36,6 +36,7 @@ import {
 import {closeAllButLocal, password} from '../windows/maintenance.ts';
 import {
   answerDialog,
+  answerFileDialog,
   answerFolderDialog,
   chooseQuickPickRow,
   dialogOf,
@@ -903,7 +904,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     const before = activations(window);
     void inWindow(window, 'workbench.action.files.openFile');
     await waitFor('the dialog', () => folderDialogOpen(window), 30_000);
-    await answerFolderDialog(window, `${HOME}/c2623-open-file-note.txt`);
+    await answerFileDialog(window, `${HOME}/c2623-open-file-note.txt`);
     await waitFor(
       'the file',
       async () => (await windowState(window)).activeTab !== null,
@@ -916,7 +917,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     };
     void inWindow(window, 'workbench.action.openWorkspace');
     await waitFor('the second dialog', () => folderDialogOpen(window), 30_000);
-    await answerFolderDialog(
+    await answerFileDialog(
       window,
       `${HOME}/c2623-open-file-ws/w.code-workspace`,
     );
