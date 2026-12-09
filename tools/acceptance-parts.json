@@ -258,6 +258,7 @@
     "containers-ssh-engine": {
       "connect.test.ts": 1,
       "fixture.test.ts": 0.4,
+      "questions.test.ts": 1.5,
       "view.test.ts": 2.4
     },
     "containers-ssh-env-host": {"env-host.test.ts": 0.4},
@@ -593,7 +594,7 @@
       "tunnel-refusals.test.ts": 6.8,
       "unparsable.test.ts": 0.1,
       "x11.test.ts": 10.2,
-      "help-commands.test.ts": 3.0,
+      "help-commands.test.ts": 4.0,
       "host-key.test.ts": 1,
       "askpass-absent.test.ts": 0.2,
       "control-persist.test.ts": 2.3,

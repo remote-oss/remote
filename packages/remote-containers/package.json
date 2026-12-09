@@ -80,6 +80,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.openWorkspace",
+        "title": "%commands.openWorkspace.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.createDevContainerFile",
         "title": "%commands.Createdevcontainerfile.title%",
         "category": "Dev Containers"
@@ -391,6 +396,10 @@
         },
         {
           "command": "remote-containers.openFolder",
+          "when": "!hideConnectCommands && remoteName =~ /^(dev-container)?$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openWorkspace",
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container)?$/ && !remote-containers:standingDown"
         },
         {
@@ -752,7 +761,7 @@
         {
           "command": "remote-containers.inspectDockerResource",
           "group": "1_container@5",
-          "when": "view == detailsContainers && viewItem == image && !remote-containers:standingDown"
+          "when": "view == detailsContainers && viewItem =~ /^(image|volume)$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openInformationAboutMountPerformance",

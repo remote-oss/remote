@@ -11,11 +11,12 @@ import {
   closeWindow,
   dockerVolumes,
   inWindow,
+  runLabelArguments,
   variable,
   waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
-import {dockerObjects} from './resolve-support.ts';
+import {docker, dockerObjects} from './resolve-support.ts';
 import {backLabel} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
@@ -23,6 +24,7 @@ import {
   detailedQuickPickRows,
   dialogOf,
   editorTabs,
+  pageText,
   pressEscape,
   pressQuickPickTitleButton,
   quickPickChecks,
@@ -261,29 +263,105 @@ describe('Configure Container Features: the pick and the write (card containers-
     );
   });
 
-  it('F-0807 AC-10, AC-12 (reading-1971-picker-is-f0804s): the pre-checked item is checked and counted, typing narrows the list to the items whose label matches, and a text that only the raw reference holds matches no item', async () => {
+  it('F-0807 AC-10, AC-12, F-0804 AC-30 (c150-filter): the pre-checked item is checked and counted, typing narrows the list to the items whose label or second-line sentence matches, a fragment of one sentence lists that item alone, and an owner login or a reference matches no item', async () => {
     const listed = JSON.stringify({
       features: {[`${idOf(GIT_LABEL)}:1.2`]: {}},
     });
     await withPick('c150-filter', listed, async window => {
       const checks = await quickPickChecks(window);
       const counter = (await quickPickChrome(window)).counter;
-      await typeInQuickPick(window, 'common');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      const narrowed = (await quickPickRows(window)).map(each => each.label);
-      await clearQuickPickInput(window);
-      await typeInQuickPick(window, 'ghcr.io/devcontainers');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      const byReference = (await quickPickRows(window)).map(each => each.label);
+      const everything = await allQuickPickRows(window);
+      function matching(typed: string): string[] {
+        return everything
+          .filter(
+            entry =>
+              entry.label.toLowerCase().includes(typed) ||
+              entry.detail.toLowerCase().includes(typed),
+          )
+          .map(entry => entry.label);
+      }
+      const narrowedBy: string[][] = [];
+      for (const typed of [
+        'common',
+        'every shape of option',
+        'remote-oss-run',
+        'ghcr.io/devcontainers',
+      ]) {
+        await clearQuickPickInput(window);
+        await typeInQuickPick(window, typed);
+        await new Promise(resolve => setTimeout(resolve, 700));
+        narrowedBy.push(
+          (await allQuickPickRows(window)).map(each => each.label),
+        );
+      }
       await pressEscape(window);
       deepStrictEqual(
         [
           checks.filter(each => each.checked).map(each => labelOf(each.label)),
           counter,
-          narrowed,
-          byReference,
+          narrowedBy.map(labels => labels.toSorted()),
         ],
-        [[GIT_LABEL], '1 Selected', [COMMON], []],
+        [
+          [GIT_LABEL],
+          '1 Selected',
+          [matching('common').toSorted(), [LAB_LABEL], [], []],
+        ],
+      );
+    });
+  });
+
+  /** What the spec gives as reference data for a Feature the image already holds: the two strings the screen must not show. */
+  const LOCKED_TEXTS = [
+    'Feature is included in base image and cannot be removed',
+    'pre-installed features',
+  ];
+
+  /** Builds an image from the run's whose `devcontainer.metadata` label names the Feature `key` as applied; gives its tag. */
+  async function imageNaming(key: string): Promise<string> {
+    const context = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c150-applied-image',
+    );
+    mkdirSync(context, {recursive: true});
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      [
+        `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
+        `LABEL devcontainer.metadata='${JSON.stringify([{id: key}])}'`,
+        '',
+      ].join('\n'),
+    );
+    const imageTag = `c150-applied:${variable('HARNESS_RUN_ID')}`;
+    await docker('build', '--tag', imageTag, ...runLabelArguments(), context);
+    return imageTag;
+  }
+
+  it('F-0804 AC-18 (c150-applied): a Feature that the target image’s devcontainer.metadata label names is an ordinary item, listed unchecked and toggled on and off, with neither "included in base image" nor "pre-installed features" anywhere on the screen', async () => {
+    const image = await imageNaming(keyOf(GIT_LABEL));
+    await withPick('c150-applied', JSON.stringify({image}), async window => {
+      /** Whether the Git row's checkbox is checked. */
+      async function checked(): Promise<boolean> {
+        return (await quickPickChecks(window)).some(
+          each => labelOf(each.label) === GIT_LABEL && each.checked,
+        );
+      }
+      const states: boolean[] = [await checked()];
+      await toggleQuickPickRow(window, GIT_LABEL);
+      states.push(await checked());
+      await toggleQuickPickRow(window, GIT_LABEL);
+      states.push(await checked());
+      const texts = [
+        await pageText(window),
+        ...(await allQuickPickRows(window)).flatMap(each => [
+          each.label,
+          each.description,
+          each.detail,
+        ]),
+      ].join('\n');
+      await pressEscape(window);
+      deepStrictEqual(
+        [states, LOCKED_TEXTS.filter(shown => texts.includes(shown))],
+        [[false, true, false], []],
       );
     });
   });

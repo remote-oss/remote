@@ -10,6 +10,8 @@ import {
   extensionPresent,
   inWindow,
   nextEmptyWindow,
+  onHost,
+  onHostAs,
   openWindow,
   recordLines,
   startInWindow,
@@ -35,6 +37,7 @@ import {
 import {
   answerDialog,
   dialogOf,
+  editorGroupLabels,
   focusWindow,
   type GroupedQuickPickRow,
   harnessFocusReads,
@@ -42,6 +45,7 @@ import {
   outputChannelOf,
   pageText,
   pressEscape,
+  quickPickOf,
   type ShownDialog,
   statusBarText,
   waitForDialog,
@@ -251,6 +255,50 @@ function failureEntries(window: string) {
   ] as const;
 }
 
+/** The programs a host would open a URL with; each records its arguments on the host when run. */
+const HOST_OPENERS = [
+  'xdg-open',
+  'sensible-browser',
+  'x-www-browser',
+  'www-browser',
+];
+
+/** Where the host's recording openers write what they were asked to open. */
+const HOST_OPENS = '/tmp/c2486-host-opens';
+
+/** The window kinds the help rows read: an empty window, a local folder window, a connected and a disconnected SSH window. */
+type HelpWindowKind = 'empty' | 'folder' | 'ssh' | 'disconnected';
+
+/** Opens a window of `kind` for the pass `label` and gives its name. */
+async function helpWindow(
+  kind: HelpWindowKind,
+  label: string,
+): Promise<string> {
+  if (kind === 'empty') {
+    return nextEmptyWindow(() =>
+      inWindow('local', 'workbench.action.newWindow'),
+    );
+  }
+  if (kind === 'folder') {
+    const runDir = path.join(variable('HARNESS_RUN_FOLDER'), label);
+    mkdirSync(runDir, {recursive: true});
+    return openFolderWindow(runDir);
+  }
+  if (kind === 'ssh') {
+    await openWindow('harness', label);
+    await connectedWithin(label, 120_000);
+    return label;
+  }
+  appendScript(failureEntries(label));
+  await openWindow('refused', label);
+  await waitFor(
+    'the dismissed failure',
+    () => recordLines('mitigationPick', label).length > 0,
+    120_000,
+  );
+  return label;
+}
+
 describe('the help commands of Remote - SSH (card #2486)', function () {
   this.timeout(600_000);
 
@@ -378,69 +426,198 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     );
   });
 
-  it('F-2004 AC-5 (c2486-help-part): Help shows no notification, dialog, quick pick or editor in any window', async () => {
-    await closeAllButLocal();
-    const empty = await nextEmptyWindow(() =>
-      inWindow('local', 'workbench.action.newWindow'),
-    );
-    try {
-      await runFromPalette(empty, 'Remote-SSH: Help');
-      await settle(3_000);
-      deepStrictEqual(
-        [
-          (await notifications(empty)).length,
-          (await dialogOf(empty)) === undefined,
-        ],
-        [0, true],
-      );
-    } finally {
-      await closeWindow(empty);
+  it('F-2004 AC-5 (c2486-help): in an empty, a local folder and an SSH window, Help hands the documentation URL to the browser once and shows no notification, dialog, quick pick or editor, whether core asks first (default, #5073) or the domain is trusted', async () => {
+    for (const kind of ['empty', 'folder', 'ssh'] as const) {
+      for (const configuration of LINK_CONFIGURATIONS) {
+        await configured(configuration);
+        const window = await helpWindow(
+          kind,
+          `c2486-help-${kind}-${configuration}`,
+        );
+        try {
+          await settle(2_000);
+          await inWindow(window, 'acceptance.agent.state');
+          const before = await windowState(window);
+          const beforeLabels = await editorGroupLabels(window);
+          await runFromPalette(window, 'Remote-SSH: Help');
+          const prompt = await answeredPrompt(window, configuration);
+          await waitFor(
+            'the URLs to be opened',
+            () => openedUrls().length === 1,
+            30_000,
+          );
+          await settle(3_000);
+          await inWindow(window, 'acceptance.agent.state');
+          const after = await windowState(window);
+          const afterLabels = await editorGroupLabels(window);
+          deepStrictEqual(
+            [
+              openedUrls(),
+              [
+                prompt?.message.endsWith('to open the external website?'),
+                prompt?.details,
+              ],
+              (await notifications(window)).length,
+              (await dialogOf(window)) === undefined,
+              (await quickPickOf(window)) === undefined,
+              JSON.stringify(after.activeTab) ===
+                JSON.stringify(before.activeTab),
+              JSON.stringify(afterLabels) === JSON.stringify(beforeLabels),
+            ],
+            [
+              [HELP_URLS.documentation],
+              configuration === 'default'
+                ? [true, HELP_URLS.documentation]
+                : [undefined, undefined],
+              0,
+              true,
+              true,
+              true,
+              true,
+            ],
+          );
+        } finally {
+          await closeWindow(window);
+        }
+      }
     }
   });
 
-  it('F-2004 AC-6 (c2486-getstarted-part): Get Started opens no walkthrough or editor', async () => {
-    const runDir = path.join(
-      variable('HARNESS_RUN_FOLDER'),
-      'c2486-getstarted',
-    );
-    mkdirSync(runDir, {recursive: true});
-    const folder = await openFolderWindow(runDir);
-    try {
-      await settle(2_000);
-      await inWindow(folder, 'acceptance.agent.state');
-      const before = await windowState(folder);
-      await runFromPalette(folder, 'Remote-SSH: Get Started with SSH');
-      await settle(3_000);
-      await inWindow(folder, 'acceptance.agent.state');
-      const after = await windowState(folder);
-      deepStrictEqual(
-        [
-          JSON.stringify(after.activeTab) === JSON.stringify(before.activeTab),
-          !after.activeTab?.uri.startsWith('walkthrough:'),
-        ],
-        [true, true],
-        `the tab before was ${JSON.stringify(before.activeTab)}, after ${JSON.stringify(
-          after.activeTab,
-        )}; the page now reads ${JSON.stringify((await pageText(folder)).slice(0, 400))}`,
-      );
-    } finally {
-      await closeWindow(folder);
+  it('F-2004 AC-6 (c2486-getstarted): in an empty, a local folder and a disconnected SSH window, Get Started opens the getting-started URL externally and no walkthrough or editor, whether core asks first (default, #5073) or the domain is trusted', async () => {
+    for (const kind of ['empty', 'folder', 'disconnected'] as const) {
+      for (const configuration of LINK_CONFIGURATIONS) {
+        await configured(configuration);
+        const window = await helpWindow(
+          kind,
+          `c2486-getstarted-${kind}-${configuration}`,
+        );
+        try {
+          // The refused connect's failure notification blocks the palette's run: dismiss it before the command, and read the tab state only after it.
+          if (kind === 'disconnected') {
+            await pressEscape(window);
+          }
+          await settle(2_000);
+          await inWindow(window, 'acceptance.agent.state');
+          const before = await windowState(window);
+          const beforeLabels = await editorGroupLabels(window);
+          await runFromPalette(window, 'Remote-SSH: Get Started with SSH');
+          const prompt = await answeredPrompt(window, configuration);
+          await waitFor(
+            'the URLs to be opened',
+            () => openedUrls().length === 1,
+            30_000,
+          );
+          await settle(3_000);
+          await inWindow(window, 'acceptance.agent.state');
+          const after = await windowState(window);
+          const afterLabels = await editorGroupLabels(window);
+          deepStrictEqual(
+            [
+              JSON.stringify(after.activeTab) ===
+                JSON.stringify(before.activeTab),
+              !after.activeTab?.uri.startsWith('walkthrough:'),
+              openedUrls(),
+              [
+                prompt?.message.endsWith('to open the external website?'),
+                prompt?.details,
+              ],
+              JSON.stringify(afterLabels) === JSON.stringify(beforeLabels),
+            ],
+            [
+              true,
+              true,
+              [HELP_URLS.getStarted],
+              configuration === 'default'
+                ? [true, HELP_URLS.getStarted]
+                : [undefined, undefined],
+              true,
+            ],
+            `the tab before was ${JSON.stringify(before.activeTab)}, after ${JSON.stringify(
+              after.activeTab,
+            )}; the page now reads ${JSON.stringify(
+              (await pageText(window)).slice(0, 400),
+            )}`,
+          );
+        } finally {
+          await closeWindow(window);
+        }
+      }
     }
   });
 
-  it('F-2004 AC-7 (c2486-feedback-part): Provide Feedback shows nothing on screen in an SSH window', async () => {
-    const window = 'c2486-feedback';
-    await openWindow('harness', window);
-    await connectedWithin(window, 120_000);
-    await runFromPalette(window, 'Remote-SSH: Provide Feedback');
-    await settle(3_000);
-    deepStrictEqual(
-      [
-        (await notifications(window)).length,
-        (await dialogOf(window)) === undefined,
-      ],
-      [0, true],
+  it('F-2004 AC-7 (c2486-feedback): in an SSH window, Provide Feedback opens the feedback URL on the client and runs no opener on the SSH host, whether core asks first (default, #5073) or the domain is trusted', async () => {
+    const openerFiles = HOST_OPENERS.map(name => `/usr/local/bin/${name}`).join(
+      ' ',
     );
+    // The recording openers: each records its arguments on the host, so a host's silence is asserted, not inferred.
+    await onHostAs(
+      'root',
+      'sh',
+      '-c',
+      `set -e
+for name in ${HOST_OPENERS.join(' ')}; do
+  file=/usr/local/bin/$name
+  if [ -e "$file" ] || [ -L "$file" ]; then
+    echo "the host already has $file; the row must not overwrite a host program" >&2
+    exit 1
+  fi
+done
+for name in ${HOST_OPENERS.join(' ')}; do
+  printf '#!/bin/sh\\necho "$0 $*" >> ${HOST_OPENS}\\n' > "/usr/local/bin/$name"
+  chmod 755 "/usr/local/bin/$name"
+done
+rm -f ${HOST_OPENS}`,
+    );
+    try {
+      for (const configuration of LINK_CONFIGURATIONS) {
+        await configured(configuration);
+        const window = await helpWindow(
+          'ssh',
+          `c2486-feedback-${configuration}`,
+        );
+        try {
+          await runFromPalette(window, 'Remote-SSH: Provide Feedback');
+          const prompt = await answeredPrompt(window, configuration);
+          await waitFor(
+            'the URLs to be opened',
+            () => openedUrls().length === 1,
+            30_000,
+          );
+          await settle(3_000);
+          deepStrictEqual(
+            [
+              openedUrls(),
+              [
+                prompt?.message.endsWith('to open the external website?'),
+                prompt?.details,
+              ],
+              (await notifications(window)).length,
+              (await dialogOf(window)) === undefined,
+              (
+                await onHost(
+                  'sh',
+                  '-c',
+                  `cat ${HOST_OPENS} 2>/dev/null || true`,
+                )
+              ).trim(),
+            ],
+            [
+              [HELP_URLS.feedback],
+              configuration === 'default'
+                ? [true, HELP_URLS.feedback]
+                : [undefined, undefined],
+              0,
+              true,
+              '',
+            ],
+          );
+        } finally {
+          await closeWindow(window);
+        }
+      }
+    } finally {
+      await onHostAs('root', 'sh', '-c', `rm -f ${openerFiles} ${HOST_OPENS}`);
+    }
   });
 
   it('F-2004 AC-9 (c2486-settings-filter-part): in a local folder window, Settings opens the extension and companion filter', async () => {

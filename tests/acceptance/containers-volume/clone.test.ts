@@ -14,7 +14,10 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
-import {startUidUpdateRepository} from '../windows/broken-repository.ts';
+import {
+  startServedRepository,
+  startUidUpdateRepository,
+} from '../windows/broken-repository.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
@@ -552,5 +555,95 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       await removeClone(repository.url);
       await repository.stop();
     }
+  });
+
+  /** The status and exit code of container `containerId` once a second for `seconds`, from now: its first states and when it first was not running. */
+  async function watchedFor(
+    containerId: string,
+    seconds: number,
+  ): Promise<{stoppedAfter: number | undefined; last: string}> {
+    let stoppedAfter: number | undefined;
+    let last = '';
+    for (let second = 0; second <= seconds; second += 1) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const {stdout} = await execFileAsync('docker', [
+        'inspect',
+        '-f',
+        '{{.State.Status}} {{.State.ExitCode}}',
+        containerId,
+      ]);
+      last = stdout.trim();
+      if (stoppedAfter === undefined && !last.startsWith('running')) {
+        stoppedAfter = second;
+      }
+    }
+    return {stoppedAfter, last};
+  }
+
+  it('F-0501 AC-12 (c4730-clone-close): closing the window of a volume clone stops its container, Exited (0) and not removed, 8 to 25 s later, and with shutdownAction none it stays running for 45 s; the folder flow is the rows of F-0417, and the profile-reset close of 7.E4 is the observer’s way of closing the window', async () => {
+    const found: unknown[] = [];
+    for (const [name, configuration] of [
+      [
+        'close-stop',
+        {image: 'mcr.microsoft.com/devcontainers/javascript-node:22'},
+      ],
+      [
+        'close-none',
+        {
+          image: 'mcr.microsoft.com/devcontainers/javascript-node:22',
+          shutdownAction: 'none',
+        },
+      ],
+    ] as const) {
+      const repository = await startServedRepository(name, name, {
+        '.devcontainer/devcontainer.json': `${JSON.stringify(configuration)}\n`,
+      });
+      try {
+        await removeClone(repository.url);
+        await startClone(repository.url);
+        await connectedToContainer(name, 900_000);
+        const volume = String(
+          (await clonedVolumes(repository.url))[0]?.split(' ')[0],
+        );
+        const [containerId = ''] = await containersWith(
+          `vsch.local.repository.volume=${volume}`,
+        );
+        await closeWindow(name);
+        const outcome = await watchedFor(
+          containerId,
+          name === 'close-stop' ? 30 : 45,
+        );
+        found.push({
+          name,
+          stoppedAfter:
+            outcome.stoppedAfter !== undefined &&
+            outcome.stoppedAfter >= 8 &&
+            outcome.stoppedAfter <= 25,
+          never: outcome.stoppedAfter === undefined,
+          last: outcome.last,
+          kept: (await containersWith(`vsch.local.repository.volume=${volume}`))
+            .length,
+        });
+      } finally {
+        await removeClone(repository.url);
+        await repository.stop();
+      }
+    }
+    deepStrictEqual(found, [
+      {
+        name: 'close-stop',
+        stoppedAfter: true,
+        never: false,
+        last: 'exited 0',
+        kept: 1,
+      },
+      {
+        name: 'close-none',
+        stoppedAfter: false,
+        never: true,
+        last: 'running 0',
+        kept: 1,
+      },
+    ]);
   });
 });

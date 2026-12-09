@@ -23,6 +23,7 @@ import {
 import {
   effectiveEngineKey,
   endpointInEffect,
+  endpointKeyOf,
 } from '../../src/engine/engine-key.ts';
 import type {EngineSources} from '../../src/engine/effective-engine.ts';
 
@@ -1392,6 +1393,71 @@ describe('the key of the effective engine (card containers-142)', () => {
         "Current user does not have permission to run 'docker'.",
       );
     });
+  });
+
+  it('F-0205 AC-34: the key of the endpoint is the settings and the current context’s name, read with `docker context show` alone', async () => {
+    const first = sceneOf({'context show': finished(0, 'box\n')});
+    const second = sceneOf({'context show': finished(0, 'default\n')});
+    const keys = [
+      await endpointKeyOf(
+        NO_SETTINGS,
+        first.dependencies,
+        undefined,
+        NEVER_ABORTED,
+      ),
+      await endpointKeyOf(
+        NO_SETTINGS,
+        second.dependencies,
+        undefined,
+        NEVER_ABORTED,
+      ),
+    ];
+    deepStrictEqual(
+      [keys[0] !== keys[1], keys[0]?.endsWith('\nbox'), first.argvs.length],
+      [true, true, 1],
+    );
+  });
+
+  it('F-0205 AC-34: a host or a context from a setting is the whole key and no command runs; an engine without contexts is the settings alone, and one that can’t be read gives none', async () => {
+    const scene = sceneOf({});
+    const podman = sceneOf({'context show': finished(125)});
+    const unreadable = sceneOf({'context show': finished(undefined)});
+    deepStrictEqual(
+      [
+        await endpointKeyOf(
+          {...NO_SETTINGS, dockerHost: 'tcp://far:2376'},
+          scene.dependencies,
+          undefined,
+          NEVER_ABORTED,
+        ),
+        await endpointKeyOf(
+          {...NO_SETTINGS, processEnvironment: {DOCKER_CONTEXT: 'fixed'}},
+          scene.dependencies,
+          undefined,
+          NEVER_ABORTED,
+        ),
+        scene.argvs,
+        await endpointKeyOf(
+          NO_SETTINGS,
+          podman.dependencies,
+          undefined,
+          NEVER_ABORTED,
+        ),
+        await endpointKeyOf(
+          NO_SETTINGS,
+          unreadable.dependencies,
+          undefined,
+          NEVER_ABORTED,
+        ),
+      ],
+      [
+        '{"DOCKER_HOST":"tcp://far:2376"}',
+        '{"DOCKER_CONTEXT":"fixed"}',
+        [],
+        '{}',
+        undefined,
+      ],
+    );
   });
 
   describe('the endpoint in effect (card containers-173)', () => {
