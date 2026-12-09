@@ -633,7 +633,7 @@ F-0404.AC-28	todo
 F-0404.AC-29	acceptance	
 F-0404.AC-30	todo	
 F-0404.AC-31	todo	
-F-0404.AC-32	todo	
+F-0404.AC-32	open	(c3256-volume-clone), (c3256-volume-recovery)
 F-0404.AC-33	todo	
 F-0404.AC-34	todo	
 F-0406.AC-1	acceptance	
@@ -2045,7 +2045,7 @@ F-1201.AC-15	todo
 F-1201.AC-16	todo	
 F-1201.AC-17	todo	
 F-1201.AC-18	todo	
-F-1201.AC-19	todo	
+F-1201.AC-19	acceptance	
 F-1201.AC-20	todo	
 F-1201.AC-21	todo	
 F-1201.AC-23	todo	
@@ -2054,7 +2054,7 @@ F-1201.AC-26	todo
 F-1201.AC-27	todo	
 F-1201.AC-28	todo	
 F-1201.AC-29	todo	
-F-1201.AC-30	todo	
+F-1201.AC-30	acceptance	
 F-1201.AC-31	unit	
 F-1201.AC-32	open	(c211-open), (c211-open-inside), (c211-open-returns)
 F-1201.AC-33	open	(c211-workspace-folder), (c211-config-substituted), (c211-config-none), (c211-config-compose)
@@ -2081,8 +2081,8 @@ F-1201.AC-53	todo
 F-1201.AC-54	todo	
 F-1201.AC-55	todo	
 F-1201.AC-56	todo	
-F-1201.AC-57	todo	
-F-1201.AC-58	todo	
+F-1201.AC-57	acceptance	
+F-1201.AC-58	acceptance	
 F-1201.AC-59	acceptance	
 F-1201.AC-60	todo	
 F-1201.AC-61	todo	
