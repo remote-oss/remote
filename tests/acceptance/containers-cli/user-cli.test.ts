@@ -14,6 +14,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {refreshCliBin} from '../../../packages/remote-containers/src/cli-bin/cli-bin.ts';
+import {cliPathsOf} from '../../../packages/remote-containers/src/cli/cli-paths.ts';
 import {nodeCliBinFs} from '../../../packages/remote-containers/src/cli-bin/node-cli-bin-fs.ts';
 import {recordedUntil} from './launch-record.ts';
 
@@ -40,6 +41,11 @@ interface Ran {
   stderr: string;
 }
 
+/** Whether the command list of a help has the line of `open`. */
+function listsOpen(text: string): boolean {
+  return text.split('\n').some(line => line.startsWith('  devcontainer open'));
+}
+
 describe('the devcontainer launcher from a shell (card containers-211)', function () {
   this.timeout(300_000);
   let root = '';
@@ -63,7 +69,7 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     const stub = path.join(root, 'editor-stub');
     writeFileSync(
       stub,
-      '#!/bin/sh\nif [ -n "$ELECTRON_RUN_AS_NODE" ]; then exec "$C211_NODE" "$@"; fi\nprintf "%s\\n" "$@" >> "$C211_RECORD"\n',
+      '#!/bin/sh\nif [ -n "$ELECTRON_RUN_AS_NODE" ]; then exec "$C211_NODE" "$@"; fi\nprintf "%s\\n" "$@" >> "$C211_RECORD"\nif [ -n "$C211_SLOW" ]; then sleep 20; fi\n',
     );
     chmodSync(stub, 0o755);
     await refreshCliBin(
@@ -91,11 +97,13 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
   async function devcontainer(
     argv: readonly string[],
     cwd: string = root,
+    extraEnvironment: NodeJS.ProcessEnv = {},
+    program: string = launcher,
   ): Promise<Ran> {
     try {
-      const done = await execFileAsync(launcher, argv, {
+      const done = await execFileAsync(program, argv, {
         cwd,
-        env: environment(),
+        env: {...environment(), ...extraEnvironment},
       });
       return {status: 0, stdout: done.stdout, stderr: done.stderr};
     } catch (failure) {
@@ -350,6 +358,37 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
         await notLaunched(),
       ],
       [1, true, true, []],
+    );
+  });
+
+  it('F-1201 AC-32 (c211-open-returns): open returns without waiting for the editor: with an editor that stays 20 seconds after it started, the command exits 0 in under 10 seconds and the editor was started on the address', async () => {
+    const folder = project('c211-returns');
+    const before = Date.now();
+    const outcome = await devcontainer(['open', 'c211-returns'], root, {
+      C211_SLOW: '1',
+    });
+    const seconds = (Date.now() - before) / 1000;
+    const [address = ''] = await launched();
+    deepStrictEqual(
+      [outcome.status, seconds < 10, decoded(address).payload],
+      [0, true, folder],
+    );
+  });
+
+  it('F-1201 AC-14 (c211-plain-help): the command list of the bundled CLI run by itself has no open, and the launcher run through a link of the user’s has the open line', async () => {
+    const plainCli = await execFileAsync(
+      process.execPath,
+      [cliPathsOf(PACKAGE, '').entry, '--help'],
+      {env: environment()},
+    );
+    mkdirSync(path.join(root, 'bin'), {recursive: true});
+    const link = path.join(root, 'bin', 'devcontainer');
+    rmSync(link, {force: true});
+    symlinkSync(launcher, link);
+    const throughLink = await devcontainer(['--help'], root, {}, link);
+    deepStrictEqual(
+      [listsOpen(plainCli.stdout), listsOpen(throughLink.stdout)],
+      [false, true],
     );
   });
 

@@ -233,6 +233,31 @@ function payloadOf(address: string): string {
   ).toString('utf8');
 }
 
+/** What `open` of the folder `folder`, which holds a valid default configuration, did. */
+async function openedFolder(folder: string): Promise<{
+  status: number;
+  complaints: string[];
+  cliCalls: string[][];
+  payloads: string[];
+  addresses: string[];
+}> {
+  const session = launcherOf(
+    {[`${folder}/.devcontainer/devcontainer.json`]: '{}'},
+    [folder],
+  );
+  const status = await runLauncher(
+    ['open', path.posix.basename(folder)],
+    session.ports,
+  );
+  return {
+    status,
+    complaints: session.complaints,
+    cliCalls: session.cliCalls,
+    payloads: session.launched.map(payloadOf),
+    addresses: session.launched.map(maskedOf),
+  };
+}
+
 /** The configuration `--config` names in the rows of the other configuration file. */
 const OTHER = `${PROJECT}/other.json`;
 
@@ -352,66 +377,51 @@ describe('the launcher’s commands (card containers-211)', () => {
   });
 
   it('F-1201 AC-46: a folder with a space or a $ prints the banner, exits 0, calls no CLI, and keeps the full path', async () => {
-    const folders = ['/work/sp ace', '/work/dollar$x'];
-    const outcomes = [];
-    for (const folder of folders) {
-      const session = launcherOf(
-        {[`${folder}/.devcontainer/devcontainer.json`]: '{}'},
-        [folder],
-      );
-      const status = await runLauncher(
-        ['open', path.posix.basename(folder)],
-        session.ports,
-      );
-      outcomes.push([
-        status,
-        session.complaints,
-        session.cliCalls,
-        session.launched.map(payloadOf),
-        session.launched.map(maskedOf),
-      ]);
-    }
-    deepStrictEqual(outcomes, [
+    deepStrictEqual(
       [
-        0,
-        [BANNER],
-        [],
-        ['/work/sp ace'],
-        ['vscode-remote://dev-container%2B<hex>/workspaces/sp%20ace'],
+        await openedFolder('/work/sp ace'),
+        await openedFolder('/work/dollar$x'),
       ],
       [
-        0,
-        [BANNER],
-        [],
-        ['/work/dollar$x'],
-        ['vscode-remote://dev-container%2B<hex>/workspaces/dollar%24x'],
+        {
+          status: 0,
+          complaints: [BANNER],
+          cliCalls: [],
+          payloads: ['/work/sp ace'],
+          addresses: [
+            'vscode-remote://dev-container%2B<hex>/workspaces/sp%20ace',
+          ],
+        },
+        {
+          status: 0,
+          complaints: [BANNER],
+          cliCalls: [],
+          payloads: ['/work/dollar$x'],
+          addresses: [
+            'vscode-remote://dev-container%2B<hex>/workspaces/dollar%24x',
+          ],
+        },
       ],
-    ]);
+    );
   });
 
   it('F-1201 AC-47: a folder named with a single or a double quote does not crash and calls no CLI', async () => {
-    const folders = ["/work/sq'uote", '/work/dq"uote'];
-    const outcomes = [];
-    for (const folder of folders) {
-      const session = launcherOf(
-        {[`${folder}/.devcontainer/devcontainer.json`]: '{}'},
-        [folder],
-      );
-      const status = await runLauncher(
-        ['open', path.posix.basename(folder)],
-        session.ports,
-      );
-      outcomes.push([
-        status,
-        session.complaints,
-        session.cliCalls,
-        session.launched.map(payloadOf),
-      ]);
-    }
-    deepStrictEqual(outcomes, [
-      [0, [BANNER], [], ["/work/sq'uote"]],
-      [0, [BANNER], [], ['/work/dq"uote']],
-    ]);
+    const outcomes = [
+      await openedFolder("/work/sq'uote"),
+      await openedFolder('/work/dq"uote'),
+    ];
+    deepStrictEqual(
+      outcomes.map(outcome => [
+        outcome.status,
+        outcome.complaints,
+        outcome.cliCalls,
+        outcome.payloads,
+      ]),
+      [
+        [0, [BANNER], [], ["/work/sq'uote"]],
+        [0, [BANNER], [], ['/work/dq"uote']],
+      ],
+    );
   });
 
   it('F-1201 AC-48: open of a .code-workspace file beside .devcontainer prints the banner, exits 0 and opens the folder it is in', async () => {
