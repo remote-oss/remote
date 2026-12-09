@@ -56,7 +56,12 @@ import {
   relayScriptPath,
 } from '../exec/relay-script.ts';
 import {
+  clearRequireLocalPort,
+  restoreRequireLocalPort,
+} from '../ports/pending-attributes.ts';
+import {
   type MachineSettings,
+  type MachineSettingsWrite,
   writeMachineSettings,
 } from '../settings/machine-settings.ts';
 import {writeMcpConfiguration} from '../settings/mcp-configuration.ts';
@@ -151,6 +156,8 @@ interface ServerRequestBase {
   devPort: string;
   /** The settings to set in the container's machine settings before the server starts. */
   machineSettings: MachineSettings;
+  /** The settings to set in the container's machine settings once the declared forwards have settled; none when there are none. */
+  lateMachineSettings: MachineSettings;
   /** The merged MCP configuration to write to the container's User/mcp.json before the server starts. */
   mcpConfiguration: Record<string, unknown>;
   onPhase(phase: 'installing' | 'startingServer'): void;
@@ -194,12 +201,26 @@ export interface StartedContainerServer {
    * holds the connection, with a signal that ends with the connection. None when there is nothing to cache.
    */
   afterReady?: (lifetime: AbortSignal) => Promise<void>;
+  /**
+   * The steps that keep `requireLocalPort` from core while the declared forwards open; the connector runs them around
+   * the forwards, each connect: the restoring puts back what the clearing took out, or, when the file held none, the
+   * request's late settings. None when the request has no late settings.
+   */
+  requireLocalPort?: RequireLocalPortSteps;
 }
 
 /** The steps that ended in a failure. */
 interface FailedResult {
   kind: 'failed';
   failure: Failed;
+}
+
+/** The two writes around the declared forwards: the removal of `requireLocalPort` before them, the full entries after. */
+interface RequireLocalPortSteps {
+  /** Removes `requireLocalPort` from the port attributes of the machine settings file, when it holds any. */
+  clear(cancellation: AbortSignal): Promise<void>;
+  /** Sets the request's `lateMachineSettings` in the file. */
+  restore(cancellation: AbortSignal): Promise<void>;
 }
 
 /** How the steps ended. */
@@ -841,6 +862,7 @@ export async function runServerSteps(
         dependencies.translate,
       ),
     cancellation,
+    request.lateMachineSettings,
   );
   if (settingsWrite.kind === 'failed') {
     logger.info(
@@ -975,6 +997,16 @@ export async function runServerSteps(
   if (server.reused) {
     logger.info('reusing the running server');
   }
+  /** Logs a write of the port attributes that failed: it never fails the connection, which holds already. */
+  async function logged(
+    written: Promise<MachineSettingsWrite>,
+    done: string,
+  ): Promise<void> {
+    const outcome = await written;
+    if (outcome.kind === 'failed') {
+      logger.info(`the port attributes were not ${done}: ${outcome.detail}`);
+    }
+  }
   return {
     kind: 'started',
     port: server.endpoint.port,
@@ -983,6 +1015,24 @@ export async function runServerSteps(
     reused: server.reused,
     nodePath: `${nodeFolder}/node`,
     relayPath: relayScriptPath(dataFolder),
+    ...(Object.keys(request.lateMachineSettings).length === 0
+      ? {}
+      : {
+          requireLocalPort: {
+            clear: async (cancellation: AbortSignal) => {
+              await logged(
+                clearRequireLocalPort(channel, dataFolder, cancellation),
+                'cleared',
+              );
+            },
+            restore: async (cancellation: AbortSignal) => {
+              await logged(
+                restoreRequireLocalPort(channel, dataFolder, cancellation),
+                'completed',
+              );
+            },
+          },
+        }),
     ...(extensionPlan.pending.length === 0
       ? {}
       : {

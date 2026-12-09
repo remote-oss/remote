@@ -1,10 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readFileSync, rmSync, writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {promisify} from 'node:util';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   devContainersOf,
+  editorProduct,
   listenIn,
   reopenInContainer,
   runLabelArguments,
@@ -27,12 +29,15 @@ import {
   folderOf,
   freePort,
   localPortOf,
+  NO_PROMPTS,
   occupy,
   portsOf,
   portsWindows,
+  promptsSince,
   reloaded,
   rowsWhen,
   showPorts,
+  watchPrompts,
 } from './ports-support.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
@@ -338,6 +343,58 @@ describe('the declared forwardPorts (card containers-72)', function () {
     }
   });
 
+  it('F-1101 AC-7 (declared-taken-reload): a reload whose declared forward is made after core’s 10 s, with the port still taken, shows no dialog and no notification, once the first connect has put requireLocalPort back', async () => {
+    const port = await freePort();
+    const release = await occupy(port);
+    const slowed = path.join(variable('HARNESS_RUN_FOLDER'), 'c73b-ac7-slow');
+    rmSync(slowed, {force: true});
+    try {
+      const window = await connectedWith('c73b-ac7-reload', {
+        forwardPorts: [port],
+        portsAttributes: {[String(port)]: {requireLocalPort: true}},
+        initializeCommand: [
+          process.execPath,
+          '-e',
+          `if (require('fs').existsSync(${JSON.stringify(slowed)})) { setTimeout(() => undefined, 12000); }`,
+        ],
+      });
+      const [containerId = ''] = await devContainersOf(
+        folderOf('c73b-ac7-reload'),
+      );
+      await waitFor(
+        'the machine settings to hold requireLocalPort again',
+        async () =>
+          (
+            await execFileAsync('docker', [
+              'exec',
+              containerId,
+              'sh',
+              '-c',
+              `cat /root/${editorProduct().serverDataFolderName}/data/Machine/settings.json`,
+            ])
+          ).stdout.includes('requireLocalPort'),
+        60_000,
+      );
+      writeFileSync(slowed, '');
+      await reloaded(window);
+      await showPorts(window);
+      await rowsWhen(window, shown => shown.length > 0);
+      const local = await localPortOf(window, port);
+      deepStrictEqual(
+        [
+          local === port,
+          await dialogOf(window),
+          (await notificationCentre(window)).filter(text =>
+            text.includes(String(port)),
+          ),
+        ],
+        [false, undefined, []],
+      );
+    } finally {
+      await release();
+    }
+  });
+
   it('F-1101 AC-8 (manual-taken): a manually forwarded port whose local port is taken shows the core could-not-be-used modal with OK only, and the row takes the fallback local port', async () => {
     const port = await freePort();
     const release = await occupy(port);
@@ -396,23 +453,40 @@ describe('the declared forwardPorts (card containers-72)', function () {
       // The host binds every port here, so the condition cannot be made.
       this.skip();
     }
-    const window = await connectedWith('c73b-ac9', {
-      forwardPorts: [81],
-      portsAttributes: {'81': {elevateIfNeeded: true}},
-      otherPortsAttributes: {elevateIfNeeded: true},
-    });
+    let mark = 0;
+    const window = await connectedWith(
+      'c73b-ac9',
+      {
+        forwardPorts: [81],
+        portsAttributes: {'81': {elevateIfNeeded: true}},
+        otherPortsAttributes: {elevateIfNeeded: true},
+      },
+      async opened => {
+        mark = await watchPrompts(opened);
+      },
+    );
     await showPorts(window);
     await rowsWhen(window, shown => shown.length > 0);
+    // The manual forward answers its box with keys that would close a dialog the declared batch left open.
+    const declaredBatch = await promptsSince(window, mark);
     await forwardByHand(window, 82);
     await rowsWhen(window, shown => shown.length > 1);
     deepStrictEqual(
       [
+        declaredBatch,
         (await localPortOf(window, 81)) >= unprivileged,
         (await localPortOf(window, 82)) >= unprivileged,
-        await dialogOf(window),
+        await promptsSince(window, mark),
         (await portsRows(window)).map(shown => shown.origin).sort(),
       ],
-      [true, true, undefined, ['Dev Containers', 'User Forwarded']],
+      [
+        NO_PROMPTS,
+        true,
+        true,
+        // The one quick input is the Forward a Port box that the manual forward itself opens.
+        {...NO_PROMPTS, quickInputs: ['']},
+        ['Dev Containers', 'User Forwarded'],
+      ],
     );
   });
 

@@ -20,6 +20,7 @@ import {
   textInContainer,
   writeLocalFeature,
 } from './features-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const JAVA = 'ghcr.io/devcontainers/features/java:1';
 const NODE = 'ghcr.io/devcontainers/features/node:1';
@@ -164,7 +165,7 @@ describe('the legacy words and the Features of ghcr.io (card containers-93)', fu
           saying: [
             '',
             'An error occurred setting up the container.',
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+            recoveryButtons(),
           ],
           primary: 'Retry',
           warned: true,

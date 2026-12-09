@@ -9,7 +9,7 @@ import {
 import {
   docker,
   listingOnly,
-  pickedContainer,
+  pickedContainerAmong,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -27,6 +27,8 @@ import {
   waitForOpenQuickPick,
   waitForQuickPick,
 } from '../windows/renderer.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
+import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 
 /** The command, and the setting that names the Docker program. */
 const COMMAND = 'remote-containers.attachToRunningContainer';
@@ -49,7 +51,6 @@ describe('Attach to Running Container (card containers-162)', function () {
 
   it('F-0601 AC-2, AC-3, AC-16, AC-39, F-0106 AC-9, AC-10, AC-13, AC-17, F-0906 AC-7 (c162-warning): the warning comes first with its three buttons; Cancel and Learn More end the command and keep nothing; Got It opens the picker, and later runs open it directly; Escape closes it with no window', async () => {
     await started('c162-warning', 'warning');
-    await setUserSetting(DOCKER_PATH, listingOnly('c162-warn', 'warning'));
     try {
       await startInWindow('local', COMMAND);
       const first = await waitForDialog('local', 60_000);
@@ -117,7 +118,8 @@ describe('Attach to Running Container (card containers-162)', function () {
     }
   });
 
-  it('F-0601 AC-1 (c162-empty): with no running container a modal says so with a single OK, and no picker was shown', async () => {
+  it('F-0601 AC-1 (c162-empty): with no running container a modal says so with a single OK, and no picker was shown', async function () {
+    skipUntilEngineFakes(this);
     await setUserSetting(DOCKER_PATH, listingOnly('c162-none', 'nothing'));
     await startInWindow('local', COMMAND);
     const shown = await waitForDialog('local', 60_000);
@@ -130,7 +132,9 @@ describe('Attach to Running Container (card containers-162)', function () {
     );
   });
 
-  it('F-0601 AC-4, AC-5, AC-23, AC-26, AC-49 (c162-picker): the picker lists the running containers by name in the collator’s order with image and id beside the name, leaves a paused one out, and filters on the name alone', async () => {
+  it('F-0601 AC-4, AC-5, AC-23, AC-26, AC-49 (c162-picker): the picker lists the running containers by name in the collator’s order with image and id beside the name, leaves a paused one out, and filters on the name alone', async function () {
+    skipUntilEngineFakes(this);
+    await setUserSetting(DOCKER_PATH, listingOnly('c162-picker', 'picker'));
     const names = ['B1', 'a2', 'a10', 'a9', 'a_x', 'a-x', 'A3'];
     const fullIds = new Map<string, string>();
     for (const name of names) {
@@ -138,7 +142,6 @@ describe('Attach to Running Container (card containers-162)', function () {
     }
     await started('c162-paused', 'picker');
     await docker('pause', 'c162-paused');
-    await setUserSetting(DOCKER_PATH, listingOnly('c162-picker', 'picker'));
     try {
       await startInWindow('local', COMMAND);
       await waitForQuickPick('local', 60_000);
@@ -186,10 +189,9 @@ describe('Attach to Running Container (card containers-162)', function () {
 
   it('F-0106 AC-25 (c162-pick): a pick opens another window with no further question, and the window that ran the command stays as it is', async () => {
     await started('c162-pick', 'pick');
-    await setUserSetting(DOCKER_PATH, listingOnly('c162-pick', 'pick'));
     const before = windowNames();
     try {
-      await pickedContainer('/c162-pick');
+      await pickedContainerAmong('/c162-pick');
       await waitFor(
         'a new window',
         () => Promise.resolve(windowNames().length > before.length),
@@ -213,6 +215,7 @@ describe('Attach to Running Container (card containers-162)', function () {
   });
 
   it('F-0601 AC-42 (c162-missing): a Docker program that does not exist gives the version dialog with the program in its detail, and no picker', async () => {
+    const missing = missingDockerReading('/nonexistent/docker');
     await setUserSetting(DOCKER_PATH, '/nonexistent/docker');
     await startInWindow('local', COMMAND);
     const first = await waitForDialog('local', 60_000);
@@ -221,18 +224,15 @@ describe('Attach to Running Container (card containers-162)', function () {
     ) {
       await answerDialog('local', 'Got It');
     }
-    const shown = first.message.startsWith('Docker')
-      ? first
-      : await waitForDialog('local', 60_000);
+    const shown =
+      first.message === missing.message
+        ? first
+        : await waitForDialog('local', 60_000);
     const picker = await quickPickOf('local');
     await answerDialog('local', 'Cancel');
     deepStrictEqual(
       [shown.message, shown.details, picker],
-      [
-        'Docker version 17.12.0 or later required.',
-        "Command not found: '/nonexistent/docker'. Check the license for details.",
-        undefined,
-      ],
+      [missing.message, missing.details, undefined],
     );
   });
 

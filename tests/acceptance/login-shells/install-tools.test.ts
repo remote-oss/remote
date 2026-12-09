@@ -166,8 +166,13 @@ describe('the host’s download tools on the Ubuntu 26.04 host (card #3868)', fu
     await withTools({curl: true, wget: true}, async () => {
       const seen = await connectedFrom('c3868-wget-fails', 'busy');
       deepStrictEqual(
-        [seen.outcome, seen.agents.length > 0, seen.agents.every(isWget)],
-        [DOWNLOAD_FAILED, true, true],
+        [
+          seen.outcome,
+          seen.buttons,
+          seen.agents.length > 0,
+          seen.agents.every(isWget),
+        ],
+        [DOWNLOAD_FAILED, DOWNLOAD_FAILED_BUTTONS, true, true],
         `the user agents: ${JSON.stringify(seen.agents)}`,
       );
     });

@@ -78,6 +78,8 @@ async function registered(
   };
   const events: string[] = [];
   const forwarded: Array<DeclaredPorts | undefined> = [];
+  /** The forwarder's settling and the connector's completion of the port attributes, in the order they happened. */
+  const afterForwards: string[] = [];
   const shown: string[][] = [];
   const requests: ProgressRequest[] = [];
   let portsViewCalls = 0;
@@ -123,6 +125,14 @@ async function registered(
     heldIdentity: () => identity,
     attemptIdentity: () => options.attemptIdentity,
     heldPorts: () => options.ports,
+    clearRequireLocalPort: () => {
+      afterForwards.push('requireLocalPort cleared');
+      return Promise.resolve();
+    },
+    restoreRequireLocalPort: () => {
+      afterForwards.push('requireLocalPort restored');
+      return Promise.resolve();
+    },
     canonicalPathOf: options.canonical ?? (() => Promise.resolve(undefined)),
     onPhase: listener => {
       listeners.push(listener);
@@ -234,9 +244,11 @@ async function registered(
       }),
       translate: template => template,
       forwarder: {
-        forward: declared => {
+        forward: async (declared, attributes) => {
           forwarded.push(declared);
-          return Promise.resolve();
+          await attributes.clear();
+          afterForwards.push('forwards settled');
+          await attributes.restore();
         },
       },
       portsView: {
@@ -274,6 +286,7 @@ async function registered(
     result,
     events,
     forwarded,
+    afterForwards,
     shown,
     portsViewCalls: () => portsViewCalls,
     requests,
@@ -389,6 +402,27 @@ describe('the registration of the container connector (card containers-08)', () 
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 2});
     deepStrictEqual(seen.forwarded, [ports, ports]);
+  });
+
+  it('F-1101 AC-7: the connection’s requireLocalPort is cleared before the declared forwards and restored after them, once for each resolve', async () => {
+    const seen = await registered({
+      ports: {
+        forwardPorts: [3000],
+        portsAttributes: undefined,
+        otherPortsAttributes: undefined,
+      },
+    });
+    await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
+    await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 2});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    deepStrictEqual(seen.afterForwards, [
+      'requireLocalPort cleared',
+      'forwards settled',
+      'requireLocalPort restored',
+      'requireLocalPort cleared',
+      'forwards settled',
+      'requireLocalPort restored',
+    ]);
   });
 
   it('F-1101 AC-1: a resolve that fails forwards nothing', async () => {

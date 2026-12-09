@@ -29,6 +29,9 @@ import {
   resolveBinary,
 } from './repository.ts';
 
+/** A path without symlinks and in the file system's own spelling: on Windows the long form of a short `RUNNER~1` one, as the compiler lists it. */
+const realPathOf = realpathSync.native;
+
 const DEPENDENCY_FIELDS = [
   'dependencies',
   'devDependencies',
@@ -150,7 +153,7 @@ function installedLinks(directory: string): Array<[string, string]> {
     const fullPath = path.join(modules, name);
     if (lstatSync(fullPath).isSymbolicLink()) {
       try {
-        links.push([name, realpathSync(fullPath)]);
+        links.push([name, realPathOf(fullPath)]);
       } catch {
         // A dangling link resolves to nothing, so it reaches no package.
       }
@@ -259,8 +262,17 @@ class WorkspaceChecker {
     return found;
   }
 
+  /** The package whose directory holds `file`, both read as real paths so that a short and a long spelling of one folder agree; a path that does not exist is read as it is. */
   private packageAt(file: string): WorkspacePackage | undefined {
-    return this.packages.find(candidate => isInside(candidate.directory, file));
+    let real = file;
+    try {
+      real = realPathOf(file);
+    } catch {
+      // A path that is not there has no other spelling.
+    }
+    return this.packages.find(candidate =>
+      isInside(this.realDirectory(candidate), real),
+    );
   }
 
   private checkWorkspaceFile(): void {
@@ -806,7 +818,7 @@ class WorkspaceChecker {
   private realDirectory(thePackage: WorkspacePackage): string {
     let real = this.realDirectories.get(thePackage);
     if (real === undefined) {
-      real = realpathSync(thePackage.directory);
+      real = realPathOf(thePackage.directory);
       this.realDirectories.set(thePackage, real);
     }
     return real;
@@ -815,11 +827,12 @@ class WorkspaceChecker {
   private checkConsumerProgram(owner: WorkspacePackage, config: string): void {
     const where = this.relative(config);
     // The config is relative to the root and run there: an absolute path would resolve the
-    // referenced project and the node_modules link through different symlinks.
+    // referenced project and the node_modules link through different symlinks. It runs in the root's real spelling:
+    // from a short `RUNNER~1` one the compiler compiles a library's sources instead of its declaration output.
     const result = spawnSync(
       process.execPath,
       [this.tscPath, '-p', where, '--listFilesOnly'],
-      {encoding: 'utf8', cwd: this.root},
+      {encoding: 'utf8', cwd: realPathOf(this.root)},
     );
     const offenders = new Set<WorkspacePackage>();
     const declarationHits = new Set<WorkspacePackage>();
@@ -836,7 +849,7 @@ class WorkspaceChecker {
       if (!existsSync(resolved) || !resolved.endsWith('.ts')) {
         continue;
       }
-      const real = realpathSync(resolved);
+      const real = realPathOf(resolved);
       if (isInside(this.realDirectory(owner), real)) {
         continue;
       }
@@ -924,7 +937,7 @@ class WorkspaceChecker {
     where: string,
     resolved: string,
   ): WorkspacePackage | undefined {
-    const realRoot = realpathSync(this.root);
+    const realRoot = realPathOf(this.root);
     if (
       !isInside(realRoot, resolved) ||
       isInside(path.join(realRoot, 'node_modules'), resolved)
@@ -932,7 +945,7 @@ class WorkspaceChecker {
       return undefined;
     }
     const found = this.packages.find(candidate =>
-      isInside(realpathSync(candidate.directory), resolved),
+      isInside(realPathOf(candidate.directory), resolved),
     );
     if (found === undefined) {
       this.problems.push(

@@ -31,7 +31,6 @@ import {
   waitForQuickPick,
   type ShownQuickPick,
 } from '../windows/renderer.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -42,6 +41,7 @@ import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {recentPlaceholder} from '../windows/platform-forms.ts';
 import {makeUnreadable} from '../windows/unreadable.ts';
 import {noDaemonDocker} from './resolve-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
 const FAILED_SETUP = 'An error occurred setting up the container.';
@@ -101,11 +101,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           true,
           // On Windows the primary is first (hestia's Windows proof on PR #3523): the platform form, not the
           // Linux order.
-          coreButtons([
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ]),
+          recoveryButtons(),
         ],
       );
     } finally {
@@ -262,11 +258,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         {
           message: '',
           details: FAILED_SETUP,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryButtons(),
           containers: [],
         },
       );
@@ -467,10 +459,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           dialogAfter: await dialogOf(name),
         },
         {
-          dialog: [
-            FAILED_SETUP,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          dialog: [FAILED_SETUP, [...recoveryButtons()].sort()],
           remoteName: null,
           activeTab: 'devcontainer',
           placeholder: true,

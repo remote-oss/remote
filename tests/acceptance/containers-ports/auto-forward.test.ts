@@ -25,9 +25,9 @@ import {
 import {
   folderOf,
   freePort,
-  ensureListening,
   isFree,
   listenInTerminal,
+  listeningPorts,
   localPortOf,
   occupy,
   portsOf,
@@ -594,7 +594,8 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
   });
 
   it('F-1101 AC-21 (overlap-regexes): of two regex keys that both match a detected listener’s command line, the one listed first gives the row its label', async () => {
-    const outcomes: string[][] = [];
+    const outcomes: Array<{listening: boolean; rows: string[]}> = [];
+    const traces: string[][] = [];
     for (const [name, attributes] of [
       ['c73-ac21c', {lk: {label: 'FirstRegex'}, cat: {label: 'SecondRegex'}}],
       ['c73-ac21d', {cat: {label: 'SecondRegex'}, lk: {label: 'FirstRegex'}}],
@@ -606,21 +607,30 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       const stop = await listenInTerminal(window, containerId, port);
       try {
         await showPorts(window);
-        await rowsWhen(window, shown => shown.length > 0);
+        const trace: string[] = [];
+        await rowsWhen(window, shown => shown.length > 0, trace);
+        traces.push(trace);
         await new Promise(resolve => setTimeout(resolve, 3000));
-        outcomes.push(
-          portsOf(await portsRows(window)).map(text =>
+        outcomes.push({
+          listening: (await listeningPorts(containerId)).includes(String(port)),
+          rows: portsOf(await portsRows(window)).map(text =>
             text.replace(String(port), '<port>'),
           ),
-        );
+        });
       } finally {
         await stop();
       }
     }
-    deepStrictEqual(outcomes, [
-      ['FirstRegex (<port>)'],
-      ['SecondRegex (<port>)'],
-    ]);
+    const expected = [
+      {listening: true, rows: ['FirstRegex (<port>)']},
+      {listening: true, rows: ['SecondRegex (<port>)']},
+    ];
+    if (JSON.stringify(outcomes) !== JSON.stringify(expected)) {
+      process.stderr.write(
+        `overlap-regexes rows by second: ${JSON.stringify(traces)}\n`,
+      );
+    }
+    deepStrictEqual(outcomes, expected);
   });
 
   /** A port at or above 10000 that is not a multiple of 1000, free on the host. */
@@ -659,9 +669,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
     );
     const browserStops = [
       await listenIn(browserContainer, browserDecl),
-      await ensureListening(browserContainer, browserDet, () =>
-        listenInTerminal(browserWindow, browserContainer, browserDet),
-      ),
+      await listenInTerminal(browserWindow, browserContainer, browserDet),
     ];
     const previewWindow = await connectedWith('c73b-ac14b', {
       forwardPorts: [previewDecl, ignored],
@@ -685,9 +693,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
     );
     const previewStops = [
       await listenIn(previewContainer, previewDecl),
-      await ensureListening(previewContainer, previewDet, () =>
-        listenInTerminal(previewWindow, previewContainer, previewDet),
-      ),
+      await listenInTerminal(previewWindow, previewContainer, previewDet),
       await listenIn(previewContainer, ignored),
     ];
     try {
@@ -872,8 +878,10 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       otherPortsAttributes: {onAutoForward: 'ignore'},
     });
     const [ignoreId = ''] = await devContainersOf(folderOf('c73b-ac28a'));
-    const stopIgnore = await ensureListening(ignoreId, ignoredPort, () =>
-      listenInTerminal(ignoreWindow, ignoreId, ignoredPort),
+    const stopIgnore = await listenInTerminal(
+      ignoreWindow,
+      ignoreId,
+      ignoredPort,
     );
     try {
       await showPorts(ignoreWindow);
@@ -905,9 +913,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
     const plainPort = await freePort();
     const plainWindow = await connectedWith('c73b-ac28b', {});
     const [plainId = ''] = await devContainersOf(folderOf('c73b-ac28b'));
-    const stopPlain = await ensureListening(plainId, plainPort, () =>
-      listenInTerminal(plainWindow, plainId, plainPort),
-    );
+    const stopPlain = await listenInTerminal(plainWindow, plainId, plainPort);
     try {
       // The rows are read from the Ports view, so it is shown first; a view that is not shown has no table to read.
       await showPorts(plainWindow);

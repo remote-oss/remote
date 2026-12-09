@@ -5,6 +5,7 @@
  * nothing at all.
  */
 
+import {runUnderDeadline, type SetTimer} from '../engine/query-deadline.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {filled} from '../surfaces/filled.ts';
@@ -61,6 +62,8 @@ export interface RowActionPorts {
   refresh(): Promise<void>;
   translate: Translate;
   cancellation: AbortSignal;
+  /** Starts the timer of a query's deadline. */
+  setTimer: SetTimer;
 }
 
 /** The three actions, each over the target the command was given. */
@@ -156,7 +159,16 @@ export function rowActionsOf(ports: RowActionPorts): RowActions {
 
   /** The stdout of a Docker query, or none when it could not be asked. */
   async function printed(argv: readonly string[]): Promise<string> {
-    const outcome = await ports.engine()?.run(argv, {kind: 'none'}, options);
+    const engine = ports.engine();
+    const outcome =
+      engine === undefined
+        ? undefined
+        : await runUnderDeadline(
+            engine,
+            argv,
+            ports.setTimer,
+            ports.cancellation,
+          );
     return outcome?.kind === 'ran' && outcome.status === 0
       ? outcome.stdout
       : '';

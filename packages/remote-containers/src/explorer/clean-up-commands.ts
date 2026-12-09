@@ -4,6 +4,7 @@
  * text core shows as the detail of its error dialog.
  */
 
+import type {SetTimer} from '../engine/query-deadline.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {FirstCheckResult} from '../engine/preflight.ts';
 import {missingProgramDetail} from '../engine/missing-program.ts';
@@ -43,11 +44,9 @@ export interface CleanUpHost {
   refresh(): Promise<void>;
   report(line: string): void;
   translate: Translate;
-  /** `process.platform`. */
-  platform: string;
-  /** The extension host's environment, whose PATH the engine is looked up on. */
-  environment: Readonly<Record<string, string | undefined>>;
   cancellation: AbortSignal;
+  /** Starts the timer of a query's deadline. */
+  setTimer: SetTimer;
 }
 
 /** The two commands. */
@@ -60,13 +59,7 @@ export interface CleanUpCommands {
 export function cleanUpCommandsOf(host: CleanUpHost): CleanUpCommands {
   const {printed, containers, volumes} = engineListingOf({
     ...host,
-    failureDetail: detail =>
-      missingProgramDetail(
-        detail,
-        host.program(),
-        host.platform,
-        host.environment,
-      ),
+    failureDetail: missingProgramDetail,
   });
 
   const ports: CleanUpPorts = {

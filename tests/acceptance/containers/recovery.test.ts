@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {chmodSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
@@ -39,7 +38,12 @@ import {
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
-import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  missingDockerReading,
+  recoveryDialog,
+  type DialogReading,
+  recoveryButtons,
+} from '../windows/dialog-reading.ts';
 import {dockerObjects, dockerVolumes} from './resolve-support.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {
@@ -48,6 +52,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {scriptProgram} from '../windows/script-program.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -78,6 +83,13 @@ function sayingOf(
 ): Pick<ShownDialog, 'message' | 'details'> {
   return {message: dialog.message, details: dialog.details};
 }
+
+/**
+ * The line the Docker CLI itself writes when its connect to the engine's socket is refused for the user's rights, with
+ * no engine prefix, as docker 29.10.1 words it: the program the row names prints it exactly and exits 1, as the CLI does.
+ */
+const PERMISSION_DENIED_LINE =
+  'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock';
 
 /** The commands of F-0201 AC-23 that this product offers, besides the add-configuration command, each of which shows the Docker dialog before any picker or input. */
 const MISSING_DOCKER_COMMANDS = [
@@ -189,7 +201,7 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     deepStrictEqual(
       {buttons: dialog.buttons, primary, whileOpen, pick: pick.placeholder},
       {
-        buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        buttons: recoveryButtons(),
         primary: 'Retry',
         whileOpen: {title: '[recover-buttons]', indicator: 'Opening Remote...'},
         pick: S272,
@@ -577,8 +589,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         {
           shown: MISSING_DOCKER_COMMANDS.map(command => [
             command,
-            'Docker version 17.12.0 or later required.',
-            `Command not found: '${bogus}'. Check the license for details.`,
+            missingDockerReading(bogus).message,
+            missingDockerReading(bogus).details,
             true,
           ]),
           pick: true,
@@ -616,8 +628,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
         ]);
       }
       const expected = [
-        'Docker version 17.12.0 or later required.',
-        `Command not found: '${bogus}'. Check the license for details.`,
+        missingDockerReading(bogus).message,
+        missingDockerReading(bogus).details,
         'null',
         `[${name}]`,
         true,
@@ -629,15 +641,11 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
   });
 
   it('F-0201 AC-12 (c74-dismissed-permission-dialog-part): dismissing the permission-denied dialog creates no container, volume or image and leaves the local window as it was, and the same command shows the same dialog again', async () => {
-    const wrapper = path.join(
+    const wrapper = scriptProgram(
       variable('HARNESS_RUN_FOLDER'),
       'c74-docker-denied',
+      `echo '${PERMISSION_DENIED_LINE}' >&2\nexit 1`,
     );
-    writeFileSync(
-      wrapper,
-      `#!/bin/sh\necho 'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: permission denied' >&2\nexit 1\n`,
-    );
-    chmodSync(wrapper, 0o755);
     const name = await open(folderOf('c74-denied', {}));
     await setUserSetting('dev.containers.dockerPath', wrapper);
     try {
@@ -759,8 +767,8 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
           'remote-containers.pruneVolumes',
         ].map(command => [
           command,
-          'Docker version 17.12.0 or later required.',
-          `Command not found: '${bogus}'. Check the license for details.`,
+          missingDockerReading(bogus).message,
+          missingDockerReading(bogus).details,
           false,
           false,
           false,

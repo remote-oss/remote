@@ -11,6 +11,7 @@ import {
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {volumeServerFolder} from 'lib-product';
+import {recoveryDialog} from '../windows/dialog-reading.ts';
 import {
   activeEditorOf,
   closeWindow,
@@ -450,11 +451,7 @@ describe('F-0503 server install (card containers-41)', function () {
         {
           message: '',
           details: S034,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryDialog(S034).buttons,
           messageLine: false,
         },
       );
@@ -508,11 +505,7 @@ describe('F-0503 server install (card containers-41)', function () {
         {
           message: '',
           details: S034,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryDialog(S034).buttons,
           host: 'Opening Remote...',
           containers: 1,
           running: 'true',
@@ -569,7 +562,7 @@ describe('F-0503 server install (card containers-41)', function () {
   const FAILED_SETUP = {
     message: '',
     details: S034,
-    buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+    buttons: recoveryDialog(S034).buttons,
   };
 
   /** What a connect to a folder whose download fails shows: the dialog, its primary button, the notices and the log's URL. */

@@ -22,6 +22,24 @@ export async function docker(...parameters: string[]): Promise<string> {
   return stdout.trim();
 }
 
+/** The image pulls `docker events` recorded after `since`, as their actor ids. */
+export async function pullsSince(since: number): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'events',
+    '--since',
+    String(since),
+    '--until',
+    String(Math.floor(Date.now() / 1000) + 1),
+    '--filter',
+    'type=image',
+    '--filter',
+    'event=pull',
+    '--format',
+    '{{.Actor.ID}}',
+  ]);
+  return stdout;
+}
+
 /** The ports that the lines of the Dev Containers log name as the server's, in order. */
 export function serverPortsOf(lines: readonly string[]): number[] {
   return lines.flatMap(line => {

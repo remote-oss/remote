@@ -103,7 +103,7 @@ describe('F-0401 availability of Reopen in Container (card containers-40)', () =
     ]);
   });
 
-  it('F-1302 AC-6 (a2s): an SSH window and a tunnel window with a folder list the command in the palette and the indicator, and a WSL window does not', () => {
+  it('F-1302 AC-6 (a2s), F-0107: an SSH, a tunnel and a WSL window with a folder list the command in the palette and the indicator', () => {
     deepStrictEqual(
       ['ssh-remote', 'tunnel', 'wsl'].map(remoteName =>
         listings({...BASE, remoteName}),
@@ -111,7 +111,7 @@ describe('F-0401 availability of Reopen in Container (card containers-40)', () =
       [
         [true, true],
         [true, true],
-        [false, false],
+        [true, true],
       ],
     );
   });

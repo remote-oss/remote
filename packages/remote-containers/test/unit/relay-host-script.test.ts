@@ -21,12 +21,7 @@ import {
   type Frame,
   FrameReader,
 } from '../../src/relays/relay-frames.ts';
-import {
-  installRelayHostScript,
-  RELAY_HOST_SCRIPT,
-  relayHostScriptPath,
-} from '../../src/relays/relay-host-script.ts';
-import {RecordingChannel} from 'lib-host/testing/recording-channel';
+import {RELAY_HOST_SCRIPT} from '../../src/relays/relay-host-script.ts';
 import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const TEXT = new TextEncoder();
@@ -48,11 +43,12 @@ describe('the relay host in the container (card containers-179)', function () {
 
     beforeEach(() => {
       folder = mkdtempSync(path.join(tmpdir(), 'relay-host-'));
-      writeFileSync(path.join(folder, 'relay-host.js'), RELAY_HOST_SCRIPT);
       frames.length = 0;
       const reader = new FrameReader();
       host = spawn(process.execPath, [
-        path.join(folder, 'relay-host.js'),
+        '-e',
+        RELAY_HOST_SCRIPT,
+        'relay-host',
         'ssh-agent',
         'gpg',
       ]);
@@ -140,42 +136,6 @@ describe('the relay host in the container (card containers-179)', function () {
       deepStrictEqual([closed, await exited], [true, 0]);
     });
   });
-
-  it('the script goes in the data folder under a name that follows its text, mode 0644, given as the script’s input', async () => {
-    const channel = new RecordingChannel({
-      identity: 'c1',
-      platformHint: 'linux',
-      scripts: [
-        {
-          interpreter: 'posixShell',
-          matches: () => true,
-          lines: [],
-          ending: {kind: 'exit', status: 0},
-        },
-      ],
-    });
-    const installed = await installRelayHostScript(
-      channel,
-      '/d',
-      new AbortController().signal,
-    );
-    const [call] = channel.calls;
-    const request = call?.operation === 'runScript' ? call.request : undefined;
-    deepStrictEqual(
-      [
-        /^\/d\/relay-host-[0-9a-f]{12}\.js$/.test(relayHostScriptPath('/d')),
-        installed,
-        request?.script.includes('chmod 0644'),
-        request?.input,
-      ],
-      [
-        true,
-        {kind: 'written', path: relayHostScriptPath('/d')},
-        true,
-        {kind: 'text', text: RELAY_HOST_SCRIPT},
-      ],
-    );
-  });
 });
 
 describe('the relay host’s socket of its own (F-1008, card containers-184)', function () {
@@ -187,7 +147,6 @@ describe('the relay host’s socket of its own (F-1008, card containers-184)', f
 
     beforeEach(() => {
       folder = mkdtempSync(path.join(tmpdir(), 'relay-own-'));
-      writeFileSync(path.join(folder, 'relay-host.js'), RELAY_HOST_SCRIPT);
       frames = [];
     });
 
@@ -213,7 +172,9 @@ describe('the relay host’s socket of its own (F-1008, card containers-184)', f
     async function readyLines(kinds: string[]): Promise<string[]> {
       const reader = new FrameReader();
       host = spawn(process.execPath, [
-        path.join(folder, 'relay-host.js'),
+        '-e',
+        RELAY_HOST_SCRIPT,
+        'relay-host',
         ...kinds,
       ]);
       host.stdout?.on('data', (chunk: Buffer) => {
@@ -346,7 +307,9 @@ describe('the relay host’s socket of its own (F-1008, card containers-184)', f
 
     it('a kind whose socket cannot be bound in the connection’s folder ends the relay host with status 1', async () => {
       host = spawn(process.execPath, [
-        path.join(folder, 'relay-host.js'),
+        '-e',
+        RELAY_HOST_SCRIPT,
+        'relay-host',
         'k'.repeat(200),
       ]);
       const exited = await new Promise<number | null>(resolve =>

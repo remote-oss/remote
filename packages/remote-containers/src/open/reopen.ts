@@ -121,9 +121,14 @@ export function reopenHandlersOf(
       logger.info(`${title} does nothing in this window`);
       return;
     }
-    // The editor's exec server is asked for before anything else, so a refusal leaves the window as it was.
+    // The window's host is reached before anything else, so a refusal leaves the window as it was.
+    const remoteName = window.remoteName();
+    const hostRouted =
+      remoteName === undefined || remoteName === 'wsl'
+        ? undefined
+        : await ports.hostRoute();
     const routed =
-      window.remoteName() === undefined ? undefined : await ports.hostRoute();
+      remoteName === 'wsl' ? await ports.distroRoute() : hostRouted;
     if (routed?.kind === 'refused') {
       await ports.dialogs.showError(
         ports.translate(HOST_TEMPLATES.refused),
@@ -187,7 +192,7 @@ export function reopenHandlersOf(
         title,
         target: 'current',
         folder,
-        ...(routed === undefined ? {} : {outer: routed.outer}),
+        ...(hostRouted?.kind === 'routed' ? {outer: hostRouted.outer} : {}),
         ...(target.workspaceFile === undefined
           ? {}
           : {workspaceFile: target.workspaceFile}),

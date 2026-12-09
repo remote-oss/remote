@@ -30,6 +30,13 @@ export type HostRouteOutcome =
   /** The ports over the host, the window's own authority as the outer hop of the container's, and the host itself. */
   | {kind: 'routed'; ports: ReopenPorts; outer: DecodedTarget; host: SshHost};
 
+/** What the distro route of a Remote - WSL window came to. */
+export type DistroRouteOutcome =
+  /** No WSL on this editor, an authority that names no distro, or a distro WSL's list doesn't hold. */
+  | {kind: 'refused'; reason: string}
+  /** The ports over the window's own distro, reached through `wsl.exe`. */
+  | {kind: 'routed'; ports: ReopenPorts};
+
 /** A host route that went through. */
 export type RoutedHost = Extract<HostRouteOutcome, {kind: 'routed'}>;
 
@@ -69,6 +76,11 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
    * command calls it first in a window reached through SSH or a tunnel, and in no other.
    */
   hostRoute(): Promise<HostRouteOutcome>;
+  /**
+   * Makes the ports of the window's own distro, whose engine and CLI are reached through `wsl.exe` with no exec server.
+   * The command calls it first in a Remote - WSL window, and in no other.
+   */
+  distroRoute(): Promise<DistroRouteOutcome>;
   /** The trust check of the window's folder, which asks the editor's dialog when the folder isn't trusted yet. */
   ensureTrusted(commandTitle: string): Promise<TrustOutcome>;
   /** Where a rebuild leaves its intent for the resolve that follows the reload. */

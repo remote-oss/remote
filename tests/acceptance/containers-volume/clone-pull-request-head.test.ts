@@ -13,6 +13,8 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {cloneFailureButtons} from '../windows/dialog-reading.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   ALPINE_OPTION,
   takeFeatureScreen,
@@ -88,14 +90,6 @@ async function buildRepositories(): Promise<void> {
 /** The text of the clone warning, which shows once in the profile. */
 const CLONE_WARNING =
   'Cloning a repository in a Dev Container may execute arbitrary code.';
-
-/** The buttons of the clone-failure dialog. */
-const FAILURE_BUTTONS = [
-  'Close Remote',
-  'Edit devcontainer.json in Recovery Container',
-  'More Actions...',
-  'Retry',
-];
 
 /** The image that holds git, which the clone itself runs in. */
 const GIT_IMAGE = 'vsc-volume-bootstrap:latest';
@@ -361,7 +355,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
           remoteMarks: '',
         },
         mustSelect: true,
-        buttons: ['Cancel', 'Select Configuration'],
+        buttons: coreButtons(['Cancel', 'Select Configuration']),
         bootstraps: 0,
         remoteName: null,
       },
@@ -394,7 +388,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       },
       {
         shown: true,
-        buttons: FAILURE_BUTTONS,
+        buttons: cloneFailureButtons(),
         facts: {
           branch: 'main',
           remotes: ['forker', 'origin'],
@@ -430,7 +424,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       },
       {
         shown: true,
-        buttons: FAILURE_BUTTONS,
+        buttons: cloneFailureButtons(),
         facts: {
           branch: 'main',
           remotes: ['origin'],

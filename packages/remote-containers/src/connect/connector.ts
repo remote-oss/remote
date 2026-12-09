@@ -152,6 +152,7 @@ import {
   effectiveExtensions,
   settingEntries,
 } from '../extensions/extension-list.ts';
+import {requireLocalPortSettings} from '../ports/port-attributes.ts';
 import {configurationSettings} from '../settings/configuration-settings.ts';
 import {layeredMcp} from '../settings/layer-settings.ts';
 import {devPortOf} from './dev-port.ts';
@@ -379,6 +380,17 @@ export interface ContainerConnector extends Connector {
   attemptIdentity(): WindowIdentity | undefined;
   /** The ports the connection the window holds declared; nothing before the first connect. */
   heldPorts(): DeclaredPorts | undefined;
+  /**
+   * Removes `requireLocalPort` from the container's machine settings, when they hold it: the first step of the
+   * declared forwards on every connect, since core applies it when it forwards a port. It never rejects.
+   */
+  clearRequireLocalPort(): Promise<void>;
+  /**
+   * Sets the port attributes the connect left out, `requireLocalPort` among them, in the container's machine settings,
+   * once the connection's declared forwards have settled. Nothing when the window holds no connection or the
+   * configuration has none to set; it never rejects.
+   */
+  restoreRequireLocalPort(): Promise<void>;
   /** The connection the window holds; nothing before the first connect, and nothing once it is given back. */
   heldConnection(): HeldConnection | undefined;
   /** Calls the listener when the connection the window holds is made or given back; gives the way to stop listening. */
@@ -2590,14 +2602,17 @@ export function containerConnectorOf(
       return;
     }
     const credentials = personalization.credentialHelperLocation !== 'none';
+    const userAsked = credentials
+      ? remoteUserId(tail.channel, cancellation)
+      : undefined;
+    // A rejection that nothing awaits, because the relay host did not start, is not the connect's to report.
+    userAsked?.catch(() => undefined);
     const agent = dependencies.agentRelay();
     const {containerEnv, waylandTarget, ...target} = tail.relayHost;
     const started = await dependencies.startRelayHost({
       ...target,
-      channel: tail.channel,
       remoteUser: tail.remoteUser,
       nodePath: files.nodePath,
-      dataFolder: files.dataFolder,
       kinds: [
         agent.kind,
         ...(await dependencies.relayKinds(containerEnv, cancellation)),
@@ -2628,20 +2643,28 @@ export function containerConnectorOf(
         `ssh-agent: SSH_AUTH_SOCK in container (${relayPath}) forwarded to local host (${agent.hostAgentPath}).`,
       );
     }
-    if (credentials && IPC_VARIABLE in started.host.variables) {
-      await systemCredentialHelper(tail, files, relays, cancellation);
+    if (userAsked !== undefined && IPC_VARIABLE in started.host.variables) {
+      await systemCredentialHelper(
+        tail,
+        files,
+        relays,
+        userAsked,
+        cancellation,
+      );
     }
   }
 
   /**
    * Git credentials, system level: the client goes beside the server as the remote user, the wrapper that runs it goes
    * in root's folder, and the system configuration names the wrapper, as root. A step that fails is logged at warn and
-   * never fails the connect (brief §3.6).
+   * never fails the connect (brief §3.6). The user's id and groups are read by the caller while the relay host starts,
+   * since a read needs neither it nor the client.
    */
   async function systemCredentialHelper(
     tail: ChannelTarget,
     files: ServerFiles,
     relays: RelayLease,
+    userAsked: ReturnType<typeof remoteUserId>,
     cancellation: AbortSignal,
   ): Promise<void> {
     const client = await installRelayIpcScript(
@@ -2655,7 +2678,7 @@ export function containerConnectorOf(
       );
       return;
     }
-    const user = await remoteUserId(tail.channel, cancellation);
+    const user = await userAsked;
     if (user.kind === 'failed') {
       logger.warn(`the Git credential helper was not written: ${user.detail}`);
       return;
@@ -2775,6 +2798,7 @@ export function containerConnectorOf(
           : {}),
         devPort: devPortOf(merged),
         machineSettings: configurationSettings(merged),
+        lateMachineSettings: requireLocalPortSettings(merged),
         mcpConfiguration: layeredMcp(merged),
         created: tail.created,
         beforeStart: async files => {
@@ -4000,6 +4024,14 @@ export function containerConnectorOf(
     heldIdentity: () => held?.identity,
     attemptIdentity: () => attemptIdentity,
     heldPorts: () => held?.ports,
+    clearRequireLocalPort: async () => {
+      const current = held;
+      await current?.server.requireLocalPort?.clear(current.lifetime.signal);
+    },
+    restoreRequireLocalPort: async () => {
+      const current = held;
+      await current?.server.requireLocalPort?.restore(current.lifetime.signal);
+    },
     heldConnection: () =>
       held === undefined
         ? undefined

@@ -4,6 +4,7 @@
  */
 
 import type {Logger} from 'lib-log';
+import type {ErrorButton} from '../surfaces/choose.ts';
 import {
   BUTTON_LINKS,
   composeDialogOf,
@@ -11,6 +12,7 @@ import {
   dialogOf,
   type EngineButton,
   type EngineDialog,
+  missingCliPlaceOf,
   type Translate,
 } from '../surfaces/engine-dialogs.ts';
 import {
@@ -28,7 +30,8 @@ import {
 import {type ComposeRoute, composeRouteOf} from './compose-route.ts';
 import {type Executable, executableOf} from './executable.ts';
 import type {EngineHost} from './engine-host.ts';
-import {type BoxCounter, pausableTimer} from './pausable-timer.ts';
+import type {BoxCounter} from './pausable-timer.ts';
+import {QUERY_TIMEOUT_MILLISECONDS, queryDeadline} from './query-deadline.ts';
 import {
   type DaemonFigures,
   daemonFiguresOf,
@@ -47,9 +50,6 @@ import {
 const API_CHECK_SKIPPED =
   "the engine's version reply names no server API version; the API check was skipped";
 
-/** How long one query may take, in milliseconds. */
-const QUERY_TIMEOUT_MILLISECONDS = 60_000;
-
 /** The modal error dialog and the other editor actions the first check needs. */
 export interface EngineDialogPort {
   /** Shows a modal error with its detail and buttons; undefined when the user cancelled. */
@@ -58,7 +58,19 @@ export interface EngineDialogPort {
     detail: string,
     items: readonly string[],
   ): Promise<string | undefined>;
+  /**
+   * Shows a modal dialog with `icon`, its detail and its buttons, a button marked as the close affordance standing for
+   * the dialog's own close; the chosen button's title, or undefined when the user cancelled.
+   */
+  showModal(
+    icon: 'error' | 'info',
+    message: string,
+    detail: string,
+    buttons: readonly ErrorButton[],
+  ): Promise<string | undefined>;
   openExternal(address: string): Promise<unknown>;
+  /** Runs Install Docker in WSL. */
+  installInWSL(): Promise<void>;
   revealLog(): void;
 }
 
@@ -117,13 +129,9 @@ async function query(
   cancellation: AbortSignal,
   started?: () => void,
 ): Promise<QueryResult> {
-  const timedOut = new AbortController();
-  const cancelTimer = pausableTimer(
+  const deadline = queryDeadline(
     (milliseconds, callback) => dependencies.setTimer(milliseconds, callback),
-    QUERY_TIMEOUT_MILLISECONDS,
-    () => {
-      timedOut.abort();
-    },
+    cancellation,
     dependencies.boxes,
   );
   const startedAt = dependencies.clock();
@@ -131,15 +139,15 @@ async function query(
     argv,
     {kind: 'none'},
     {
-      cancellation: AbortSignal.any([cancellation, timedOut.signal]),
+      cancellation: deadline.signal,
       ...(started === undefined ? {} : {started}),
     },
   );
-  cancelTimer();
+  deadline.stop();
   const result: QueryResult =
     outcome.kind === 'failed'
       ? outcome
-      : {...outcome, timedOut: timedOut.signal.aborted};
+      : {...outcome, timedOut: deadline.timedOut()};
   dependencies.logger.debug(
     `docker: ${argv.join(' ')} → ${exitText(result)} (${String(dependencies.clock() - startedAt)} ms)`,
   );
@@ -172,6 +180,13 @@ async function chosen(
     dependencies.dialogs.revealLog();
     return 'stopped';
   }
+  if (action === 'close') {
+    return 'stopped';
+  }
+  if (action === 'installInWSL') {
+    await dependencies.dialogs.installInWSL();
+    return 'stopped';
+  }
   await dependencies.dialogs.openExternal(BUTTON_LINKS[action]);
   return 'stopped';
 }
@@ -181,11 +196,23 @@ async function shown(
   dependencies: PreflightDependencies,
   dialog: EngineDialog,
 ): Promise<FirstCheckResult> {
-  const label = await dependencies.dialogs.showError(
-    dialog.message,
-    dialog.detail,
-    dialog.buttons.map(button => button.label),
-  );
+  const closes = dialog.buttons.some(button => button.action === 'close');
+  const label =
+    dialog.icon === 'error' && !closes
+      ? await dependencies.dialogs.showError(
+          dialog.message,
+          dialog.detail,
+          dialog.buttons.map(button => button.label),
+        )
+      : await dependencies.dialogs.showModal(
+          dialog.icon,
+          dialog.message,
+          dialog.detail,
+          dialog.buttons.map(button => ({
+            title: button.label,
+            isCloseAffordance: button.action === 'close',
+          })),
+        );
   return chosen(
     dependencies,
     dialog.buttons.find(button => button.label === label),
@@ -248,22 +275,14 @@ async function endpointWithin(
   if (dependencies.endpoint === undefined) {
     return {endpoint: undefined, inTime: true};
   }
-  const deadline = new AbortController();
-  const cancelTimer = pausableTimer(
+  const deadline = queryDeadline(
     (milliseconds, callback) => dependencies.setTimer(milliseconds, callback),
-    QUERY_TIMEOUT_MILLISECONDS,
-    () => {
-      deadline.abort();
-    },
+    cancellation,
     dependencies.boxes,
   );
-  const endpoint = await dependencies.endpoint(
-    base,
-    AbortSignal.any([cancellation, deadline.signal]),
-    started,
-  );
-  cancelTimer();
-  return {endpoint, inTime: !deadline.signal.aborted};
+  const endpoint = await dependencies.endpoint(base, deadline.signal, started);
+  deadline.stop();
+  return {endpoint, inTime: !deadline.timedOut()};
 }
 
 /**
@@ -358,9 +377,15 @@ export async function firstCheckEnd(
   if (seen.outcome === 'passed') {
     return 'passed';
   }
-  if (seen.outcome === 'engineError' && dependencies.remote?.hasRemote()) {
+  const {remote} = dependencies;
+  const remoteName = remote?.remoteName();
+  if (
+    seen.outcome === 'engineError' &&
+    remote !== undefined &&
+    remoteName !== undefined
+  ) {
     const remoteEnd = await remoteEngineErrorShown({
-      ports: dependencies.remote,
+      ports: remote,
       translate: dependencies.translate,
       openExternal: dependencies.dialogs.openExternal.bind(
         dependencies.dialogs,
@@ -373,6 +398,7 @@ export async function firstCheckEnd(
     seen.outcome,
     executable.written,
     dependencies.translate,
+    missingCliPlaceOf(remoteName, dependencies.platform),
   );
   return afterDialog(await shown(dependencies, dialog));
 }

@@ -35,12 +35,14 @@ import {
 } from '../windows/renderer.ts';
 import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
 import {
+  cliReadsImageWithoutPull,
   containerLabel,
   engineSuffix,
   labelNote,
+  userIdSyncs,
 } from '../windows/platform-forms.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {userIdSyncs} from '../windows/platform-forms.ts';
+import {pullsSince} from './resolve-support.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -77,6 +79,24 @@ async function repositoriesStarting(prefix: string): Promise<string[]> {
     .split('\n')
     .filter(each => each.startsWith(prefix))
     .sort();
+}
+
+/** The Dockerfile of a non-root image on the run's: a layer of its own holding `marker`, then the user. */
+function nonRootDockerfile(marker: string): string {
+  return `FROM ${base()}\nRUN echo ${marker} > /c52-marker\nUSER node\n`;
+}
+
+/** The layer digests of `imageTag`, in image order. */
+async function layersOf(imageTag: string): Promise<string[]> {
+  return (
+    await docker(
+      'image',
+      'inspect',
+      '-f',
+      '{{range .RootFS.Layers}}{{.}} {{end}}',
+      imageTag,
+    )
+  ).split(' ');
 }
 
 /** The part of a `vsc-` tag that names `folder`: its base name in lower case, with what Docker does not take dropped. */
@@ -218,8 +238,11 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
   it('F-0412 AC-1, AC-2 (i1): an image-only configuration builds no vsc- image of the folder, and a root image runs as the literal image string', async () => {
     const folder = devContainerFolder('c52-image-only', {name: 'Image Only'});
     try {
+      const mark = containersLog().length;
+      const since = Math.floor(Date.now() / 1000);
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
+      const lines = containersLogSince(mark);
       const [containerId = ''] = await devContainersOf(folder);
       const image = await docker(
         'inspect',
@@ -229,15 +252,26 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       );
       const made = await repositoriesStarting(`vsc-${nameOf(folder)}-`);
       await closeWindow(name);
-      deepStrictEqual([image, made], [base(), []]);
+      deepStrictEqual(
+        {
+          image,
+          made,
+          pulled: cliReadsImageWithoutPull()
+            ? lines.some(line => line.includes('Pulling from'))
+            : (await pullsSince(since)).trim() !== '',
+        },
+        {image: base(), made: [], pulled: false},
+        `the connect's log:\n${lines.join('\n')}`,
+      );
     } finally {
       await cleanUp(folder);
     }
   });
 
   it('F-0412 AC-3, AC-7 (i3): where the CLI syncs the account to the host’s ids a non-root image runs a -uid image built on it and a built image keeps its unsuffixed tag beside the -uid one, and where it does not the image and the built image run as they are', async () => {
+    const syncs = userIdSyncs();
     const nonRoot = 'c52-nonroot:1';
-    await buildTag(nonRoot, `FROM ${base()}\nUSER node\n`);
+    await buildTag(nonRoot, nonRootDockerfile('one'));
     const imageFolder = devContainerFolder('c52-nonroot-image', {
       name: 'Non Root',
       image: nonRoot,
@@ -258,6 +292,12 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         '{{.Config.Image}}',
         firstId,
       );
+      const uidTag = `${tagOf(imageFolder)}-uid`;
+      const baseLayers = await layersOf(nonRoot);
+      const uidLayers = syncs ? await layersOf(uidTag) : [];
+      const imageImages = await repositoriesStarting(
+        `vsc-${nameOf(imageFolder)}-`,
+      );
       await closeWindow(first);
       const second = await openFolderWindow(builtFolder);
       await reopenInContainer(second);
@@ -273,14 +313,24 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       );
       await closeWindow(second);
       deepStrictEqual(
-        [imageRun, builtRun, builtImages],
-        userIdSyncs()
+        syncs
           ? [
-              `${tagOf(imageFolder)}-uid`,
+              imageRun,
+              baseLayers.every(layer => uidLayers.includes(layer)),
+              imageImages,
+              builtRun,
+              builtImages,
+            ]
+          : [imageRun, imageImages, builtRun, builtImages],
+        syncs
+          ? [
+              uidTag,
+              true,
+              [uidTag],
               `${tagOf(builtFolder)}-uid`,
               [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
             ]
-          : [nonRoot, tagOf(builtFolder), [tagOf(builtFolder)]],
+          : [nonRoot, [], tagOf(builtFolder), [tagOf(builtFolder)]],
       );
     } finally {
       await cleanUp(imageFolder);
