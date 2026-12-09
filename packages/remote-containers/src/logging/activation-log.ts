@@ -1,6 +1,6 @@
 /**
  * @fileoverview The log of one extension-host activation: every line the Dev Containers log gets, from the first, in
- * a file `remoteContainers-<start>.log` of the extension's log folder (F-0104 BR-3, BR-4), and what the log terminal
+ * a file `remoteContainers-<start>.log` of the extension's log folder, and what the log terminal
  * replays and streams from it.
  */
 

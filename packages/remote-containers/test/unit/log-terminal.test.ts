@@ -16,7 +16,7 @@ const START = Date.UTC(2026, 9, 2, 4, 43, 28, 609);
 interface Scene {
   made: Array<{
     name: string;
-    pty: LogPseudoterminal;
+    pseudoterminal: LogPseudoterminal;
     written: string[];
     stopListening(): void;
   }>;
@@ -28,10 +28,10 @@ interface Scene {
 async function inWindow(
   body: (window: {
     scene: Scene;
-    say(message: string): void;
-    reveal(): void;
+    write: (message: string) => void;
+    reveal: () => void;
     log: ReturnType<typeof createActivationLog>;
-  }) => Promise<void>,
+  }) => void | Promise<void>,
 ): Promise<void> {
   const folder = mkdtempSync(path.join(tmpdir(), 'log-terminal-'));
   try {
@@ -52,7 +52,7 @@ async function inWindow(
           });
           scene.made.push({
             name: options.name,
-            pty: options.pty,
+            pseudoterminal: options.pty,
             written,
             stopListening: () => {
               listening.dispose();
@@ -69,7 +69,7 @@ async function inWindow(
     );
     await body({
       scene,
-      say: message => {
+      write: message => {
         now += 10;
         logger.info(message);
       },
@@ -90,7 +90,7 @@ async function waitForTexts(written: string[], count: number): Promise<void> {
 
 describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () => {
   it('F-0104 BR-1, BR-1a, AC-3: the first reveal makes one terminal named Dev Containers with only a name and a pseudoterminal, no location, and shows it; a second reveal shows the same one', async () => {
-    await inWindow(async ({scene, reveal}) => {
+    await inWindow(({scene, reveal}) => {
       reveal();
       reveal();
       deepStrictEqual(
@@ -106,13 +106,13 @@ describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () 
   });
 
   it('F-0104 BR-1, AC-19, AC-27: opened, the terminal shows the activation’s lines from the first, each ending in a carriage return and a line feed, then each line as it is written', async () => {
-    await inWindow(async ({scene, say, reveal}) => {
-      say('one');
-      say('two');
+    await inWindow(async ({scene, write, reveal}) => {
+      write('one');
+      write('two');
       reveal();
-      scene.made[0]?.pty.open();
+      scene.made[0]?.pseudoterminal.open();
       await waitForTexts(scene.made[0]?.written ?? [], 2);
-      say('three');
+      write('three');
       deepStrictEqual(scene.made[0]?.written, [
         '[10 ms] [info] one\r\n',
         '[20 ms] [info] two\r\n',
@@ -122,11 +122,11 @@ describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () 
   });
 
   it('F-0104 BR-1: a line written while the file is being read shows once, after the lines the file held', async () => {
-    await inWindow(async ({scene, say, reveal}) => {
-      say('one');
+    await inWindow(async ({scene, write, reveal}) => {
+      write('one');
       reveal();
-      scene.made[0]?.pty.open();
-      say('two');
+      scene.made[0]?.pseudoterminal.open();
+      write('two');
       await waitForTexts(scene.made[0]?.written ?? [], 2);
       deepStrictEqual(scene.made[0]?.written, [
         '[10 ms] [info] one\r\n',
@@ -136,25 +136,25 @@ describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () 
   });
 
   it('F-0104 BR-1: a log with no line yet shows nothing, then the first line', async () => {
-    await inWindow(async ({scene, say, reveal}) => {
+    await inWindow(async ({scene, write, reveal}) => {
       reveal();
-      scene.made[0]?.pty.open();
-      say('late');
+      scene.made[0]?.pseudoterminal.open();
+      write('late');
       await waitForTexts(scene.made[0]?.written ?? [], 1);
       deepStrictEqual(scene.made[0]?.written, ['[10 ms] [info] late\r\n']);
     });
   });
 
   it('F-0104 BR-1, AC-27: a terminal that was closed gets nothing more, and the next reveal makes a new one that replays from the start', async () => {
-    await inWindow(async ({scene, say, reveal}) => {
-      say('one');
+    await inWindow(async ({scene, write, reveal}) => {
+      write('one');
       reveal();
-      scene.made[0]?.pty.open();
+      scene.made[0]?.pseudoterminal.open();
       await waitForTexts(scene.made[0]?.written ?? [], 1);
-      scene.made[0]?.pty.close();
-      say('two');
+      scene.made[0]?.pseudoterminal.close();
+      write('two');
       reveal();
-      scene.made[1]?.pty.open();
+      scene.made[1]?.pseudoterminal.open();
       await waitForTexts(scene.made[1]?.written ?? [], 2);
       deepStrictEqual(
         [scene.made.length, scene.made[0]?.written, scene.made[1]?.written],
@@ -168,22 +168,22 @@ describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () 
   });
 
   it('a terminal closed before it opened is closed without a listener to undo', async () => {
-    await inWindow(async ({scene, reveal}) => {
+    await inWindow(({scene, reveal}) => {
       reveal();
-      scene.made[0]?.pty.close();
+      scene.made[0]?.pseudoterminal.close();
       reveal();
       deepStrictEqual(scene.made.length, 2);
     });
   });
 
   it('a listener of the pseudoterminal that stopped listening hears no more lines', async () => {
-    await inWindow(async ({scene, say, reveal}) => {
+    await inWindow(async ({scene, write, reveal}) => {
       reveal();
-      scene.made[0]?.pty.open();
-      say('heard');
+      scene.made[0]?.pseudoterminal.open();
+      write('heard');
       await waitForTexts(scene.made[0]?.written ?? [], 1);
       scene.made[0]?.stopListening();
-      say('unheard');
+      write('unheard');
       await new Promise(resolve => setTimeout(resolve, 20));
       deepStrictEqual(scene.made[0]?.written, ['[10 ms] [info] heard\r\n']);
     });

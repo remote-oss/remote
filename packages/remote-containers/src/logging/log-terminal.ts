@@ -1,5 +1,5 @@
 /**
- * @fileoverview The terminal "Dev Containers" (F-0104 BR-1, BR-1a): one per window, made on the first reveal, which
+ * @fileoverview The terminal "Dev Containers": one per window, made on the first reveal, which
  * shows the activation's log from its first line and then each line as it is written. Closed, the next reveal makes a
  * new one that replays from the start.
  */
@@ -27,7 +27,7 @@ export const LOG_TERMINAL_NAME = 'Dev Containers';
 /** The terminal of a window's log. */
 export interface LogTerminal {
   /** Makes the terminal and shows it when the window has none, and shows the one it has otherwise. */
-  reveal(): void;
+  reveal: () => void;
 }
 
 /** Splits the text of the log file into its lines. */
@@ -95,6 +95,7 @@ export function createLogTerminal(
     reveal: () => {
       shown ??= ports.createTerminal({
         name: LOG_TERMINAL_NAME,
+        // eslint-disable-next-line id-length -- the editor's name for the member
         pty: pseudoterminalOf(log, () => {
           shown = undefined;
         }),

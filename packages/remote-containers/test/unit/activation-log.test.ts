@@ -12,7 +12,7 @@ import {
 const START = Date.UTC(2026, 9, 2, 4, 43, 28, 609);
 
 /** Runs `body` over a log folder of its own and removes it after. */
-async function inFolder(body: (folder: string) => Promise<void>) {
+async function inFolder(body: (folder: string) => void | Promise<void>) {
   const folder = mkdtempSync(path.join(tmpdir(), 'activation-log-'));
   try {
     await body(folder);
@@ -94,7 +94,7 @@ describe('the log file of an activation (card containers-186, F-0104 BR-3, BR-4)
   });
 
   it('a listener hears each line with its place, until it is disposed', async () => {
-    await inFolder(async folder => {
+    await inFolder(folder => {
       const log = createActivationLog(folder, START);
       const heard: Array<[number, string]> = [];
       const listening = log.onLine((index, text) => {
