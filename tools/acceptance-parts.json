@@ -540,7 +540,10 @@
       "open-config-file.test.ts": 0.2,
       "reopen-notification.test.ts": 0.5
     },
-    "ssh-containers-engine": {"engine-host.test.ts": 3, "install-remote.test.ts": 3},
+    "ssh-containers-engine": {
+      "engine-host.test.ts": 3,
+      "install-remote.test.ts": 3
+    },
     "ssh-containers-exec": {
       "attach.test.ts": 6,
       "clean-up.test.ts": 1,

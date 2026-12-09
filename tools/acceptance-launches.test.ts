@@ -215,6 +215,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-trust',
   'containers-nodocker',
   'containers-user-cli',
+  'containers-user-cli-engine',
   'containers-agent',
   'containers-agent-none',
   'containers-agent-dead',
@@ -786,6 +787,12 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        [
+          'containers-user-cli-engine',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
         [
           'containers-agent-none',
@@ -1057,6 +1064,13 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-user-cli',
+          'containers-user-cli',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-user-cli-engine',
           'containers-user-cli',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
@@ -1461,6 +1475,18 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-user-cli',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-user-cli-engine',
           true,
           {
             'window.title': '[${rootName}]',
@@ -3332,6 +3358,19 @@ describe('the platform cases (card coverage-12)', () => {
             XDG_DATA_HOME: '<run>/xdg/data',
             XDG_STATE_HOME: '<run>/xdg/state',
             DOCKER_HOST: '',
+            VSCODE_CLI: '1',
+          },
+        ],
+        [
+          'containers-user-cli-engine',
+          {
+            HOME: '<run>/home',
+            PATH: '<run>/home/bin:<run>/home/.local/bin:<path>',
+            HARNESS_RUN_PATH: '<path>',
+            XDG_CACHE_HOME: '<run>/xdg/cache',
+            XDG_CONFIG_HOME: '<run>/xdg/config',
+            XDG_DATA_HOME: '<run>/xdg/data',
+            XDG_STATE_HOME: '<run>/xdg/state',
             VSCODE_CLI: '1',
           },
         ],
