@@ -430,10 +430,25 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
           ),
         30_000,
       ).catch(() => undefined);
-      // A tab's label shows the file's name without its extension.
-      const imageTabs = (await editorTabs(attached)).filter(
-        shown => shown.label === path.basename(fileNameOf(image), '.json'),
-      );
+      /** The tabs of the image file; a tab's label shows the file's name without its extension. */
+      async function imageTabsShown(): Promise<
+        Awaited<ReturnType<typeof editorTabs>>
+      > {
+        return (await editorTabs(attached)).filter(
+          shown => shown.label === path.basename(fileNameOf(image), '.json'),
+        );
+      }
+      // The page clears a tab's unsaved mark after the save has written the file, so the tabs are read until the mark
+      // clears, or for 10 s.
+      let imageTabs = await imageTabsShown();
+      await waitFor(
+        'the image file’s tab to show no unsaved changes',
+        async () => {
+          imageTabs = await imageTabsShown();
+          return imageTabs.length > 0 && !imageTabs.some(shown => shown.dirty);
+        },
+        10_000,
+      ).catch(() => undefined);
       // An unsaved image tab is reverted once read, so the window can close without a save question.
       if (imageTabs.some(shown => shown.dirty)) {
         await startInWindow(attached, 'remote-containers.openDevContainerFile');
