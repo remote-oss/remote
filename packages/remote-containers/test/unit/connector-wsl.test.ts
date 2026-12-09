@@ -316,6 +316,35 @@ describe('the connector’s engine host per command (card containers-203, F-0207
     );
   });
 
+  it('F-1301 BR-9, F-0201 BR-11 7.E14: a wsl window’s folder under /mnt connects as a local Windows folder: its second check, engine and CLI run on this machine, and nothing runs in WSL', async () => {
+    const {scene, started, distroClis} = wslScene(
+      {executeInWSL: false, executeInWSLDistro: ''},
+      'win32',
+    );
+    const payload = devContainerPayloadOf({
+      ...FOLDER,
+      hostPath: '/mnt/c/work/proj',
+      configFile: {
+        $mid: 1,
+        scheme: 'vscode-remote',
+        external:
+          'vscode-remote://wsl%2BDebian/mnt/c/work/proj/.devcontainer/devcontainer.json',
+        path: '/mnt/c/work/proj/.devcontainer/devcontainer.json',
+      },
+    });
+    const result = await scene.connector.connect(inputOf(payload));
+    deepStrictEqual(
+      [
+        failedKind(result),
+        processes(started),
+        distroClis,
+        scene.engineFiles.length > 0,
+        scene.cliEnvironments.length > 0,
+      ],
+      ['connected', [], [], true, true],
+    );
+  });
+
   it('F-0207 BR-15: in a distro the engine is the distro’s environment plus the settings’ engine variables: a host the payload pinned from Windows’ environment does not cross', async () => {
     const {scene, cliEnvironments, started} = wslScene({
       executeInWSL: true,

@@ -480,20 +480,32 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
             );
           },
         },
-        ports: {
-          ...ports,
-          engine: {
-            ...ports.engine,
-            firstCheck: (...parameters) => {
-              state.calls.push('host engine');
-              return ports.engine.firstCheck(...parameters);
-            },
-          },
-        },
+        ports: portsCheckingOn('host engine'),
       });
+    },
+    distroRoute: () => {
+      state.calls.push('distroRoute');
+      return Promise.resolve(
+        state.route.kind === 'refused'
+          ? state.route
+          : {kind: 'routed', ports: portsCheckingOn('distro engine')},
+      );
     },
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
+  /** The ports of a routed host, whose first check is recorded as `name` before it runs. */
+  function portsCheckingOn(name: string): ReopenPorts {
+    return {
+      ...ports,
+      engine: {
+        ...ports.engine,
+        firstCheck: (...parameters) => {
+          state.calls.push(name);
+          return ports.engine.firstCheck(...parameters);
+        },
+      },
+    };
+  }
   return {ports, sink};
 }
 
