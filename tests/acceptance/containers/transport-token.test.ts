@@ -163,7 +163,7 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
     });
   });
 
-  it('F-0502 AC-17 (c43-preview-attach): attaching to a running Alpine container logs the platform’s one Alpine preview line and shows nothing of it', async () => {
+  it('F-0502 AC-17 (c43-preview-attach): attaching to a running Alpine container logs the platform’s one Alpine preview line (Support for Alpine Linux is in preview. on x64, Support for Alpine Linux ARM64 is in preview. on arm64) and shows nothing of it', async () => {
     const group = 'c43-preview-attach';
     const open = openWindowNames();
     const container = await started('c43-preview-attach-alpine', group);
