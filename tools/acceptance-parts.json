@@ -540,7 +540,7 @@
       "open-config-file.test.ts": 0.2,
       "reopen-notification.test.ts": 0.5
     },
-    "ssh-containers-engine": {"engine-host.test.ts": 3},
+    "ssh-containers-engine": {"engine-host.test.ts": 3, "install-remote.test.ts": 3},
     "ssh-containers-exec": {
       "attach.test.ts": 6,
       "clean-up.test.ts": 1,
@@ -715,6 +715,9 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "ssh-containers-engine": {
+      "install-remote.test.ts": "the SSH row of card #5186, with no measurement yet"
+    },
     "containers-user-cli-engine": {
       "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
     },
