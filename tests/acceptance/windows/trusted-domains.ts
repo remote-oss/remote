@@ -36,10 +36,7 @@ async function trustedDomainsTab(name: string): Promise<EditorTab | undefined> {
  * Trusted Domains" button, then the pick's "Trust <scheme>://<authority>" item. Core then opens the link, and asks
  * about that domain no more.
  */
-async function trustFromLinkPrompt(
-  name: string,
-  url: string,
-): Promise<void> {
+async function trustFromLinkPrompt(name: string, url: string): Promise<void> {
   await waitForDialog(name, PROMPT_MILLISECONDS);
   await answerDialog(name, 'Configure Trusted Domains');
   await chooseQuickPickItem(name, `Trust ${new URL(url).origin}`);
