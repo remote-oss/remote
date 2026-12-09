@@ -1242,7 +1242,14 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
   });
 
   it('F-0404 AC-34 (c3256-untitled-virtual): in an untitled workspace of virtual folders only, core’s save prompt comes before the window is replaced, and Don’t Save connects the same window', async () => {
-    const workspace = workspaceWith('c3256-virtual', {'c3256-virtual-a': true});
+    const workspace = workspaceWith('c3256-virtual', {
+      'c3256-virtual-a': false,
+    });
+    configurationAt(
+      workspace.folder,
+      '.devcontainer/devcontainer.json',
+      'Virtual',
+    );
     const windows: string[] = [];
     let seen: [
       [Array<string | string[]>, string, string | null],
@@ -1280,8 +1287,13 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
 
   it('F-0404 AC-34 (c3256-untitled-no-prompt): with window.confirmSaveUntitledWorkspace false no save prompt appears and the window connects', async () => {
     const workspace = workspaceWith('c3256-no-prompt', {
-      'c3256-no-prompt-a': true,
+      'c3256-no-prompt-a': false,
     });
+    configurationAt(
+      workspace.folder,
+      '.devcontainer/devcontainer.json',
+      'Quiet',
+    );
     const base = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c3256-no-prompt-base',
