@@ -1738,6 +1738,72 @@ export async function titleActions(
   );
 }
 
+/** What a view showed at one moment: the facts a flash of the welcome text, of a message or of the title actions would change. */
+export interface ViewFrame {
+  /** The page's clock, in milliseconds since the epoch, when the frame was taken. */
+  at: number;
+  titleActions: string[];
+  /** The words of the welcome text; empty when the view shows none. */
+  welcome: string;
+  /** The message the tree shows above its rows; empty when it shows none. */
+  message: string;
+  /** Each row that has a description, as `description icon`, in order. */
+  rows: string[];
+}
+
+/**
+ * Starts recording the frames of view `viewName` in window `name`: one at the start, and one on every change of the
+ * page that changes what a frame holds, so that a state that lasts for one repaint is in the record. A record that
+ * runs already is emptied.
+ */
+export async function watchView(name: string, viewName: string): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      window.__viewWatch?.stop();
+      const frames = [];
+      const take = () => {
+        const pane = ${paneExpression(viewName)};
+        const message = pane?.querySelector('.message');
+        const frame = {
+          at: Date.now(),
+          titleActions: pane === undefined ? [] : [...pane.querySelectorAll('.pane-header .actions .action-label')].map(label => label.getAttribute('aria-label') ?? ''),
+          welcome: (pane?.querySelector('.welcome-view-content')?.innerText ?? '').replace(/\\s+/g, ' ').trim(),
+          message: message !== null && message !== undefined && message.getClientRects().length > 0 ? (message.innerText ?? '').trim() : '',
+          rows: [...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)') ?? [])]
+            .filter(row => (row.querySelector('.label-description')?.textContent ?? '') !== '')
+            .map(row => {
+              const icon = row.querySelector('.custom-view-tree-node-item-icon');
+              const image = icon?.style.backgroundImage.match(/([^/]+\\.svg)/)?.[1];
+              const codicon = [...(icon?.classList ?? [])].find(each => each.startsWith('codicon-') && each !== 'codicon-colored');
+              return row.querySelector('.label-description').textContent + ' ' + (image ?? codicon?.slice('codicon-'.length) ?? '');
+            }),
+        };
+        const last = frames[frames.length - 1];
+        if (last === undefined || JSON.stringify({...last, at: 0}) !== JSON.stringify({...frame, at: 0})) {
+          frames.push(frame);
+        }
+      };
+      const observer = new MutationObserver(take);
+      observer.observe(document.documentElement, {subtree: true, childList: true, characterData: true, attributes: true});
+      const timer = setInterval(take, 50);
+      window.__viewWatch = {frames, stop: () => { observer.disconnect(); clearInterval(timer); }};
+      take();
+      return null;
+    })()`,
+  );
+}
+
+/** The frames that {@link watchView} recorded in window `name`, in the order taken. */
+export async function viewFrames(name: string): Promise<ViewFrame[]> {
+  return evaluate<ViewFrame[]>(name, `[...(window.__viewWatch?.frames ?? [])]`);
+}
+
+/** Stops the record of {@link watchView} in window `name`. */
+export async function unwatchView(name: string): Promise<void> {
+  await evaluate<null>(name, `(window.__viewWatch?.stop(), null)`);
+}
+
 /** Clicks the title action `actionTitle` of view `viewName` in window `name`. */
 export async function titleAction(
   name: string,
@@ -3278,6 +3344,20 @@ export async function welcomeLinks(
     `(() => {
       const pane = ${paneExpression(viewName)};
       return [...(pane?.querySelectorAll('.welcome-view-content a') ?? [])].map(link => link.textContent ?? '');
+    })()`,
+  );
+}
+
+/** The links in the welcome text of view `viewName` in window `name`, in order, each as its words and the target it opens (`command:...`). */
+export async function welcomeLinkTargets(
+  name: string,
+  viewName: string,
+): Promise<string[][]> {
+  return evaluate<string[][]>(
+    name,
+    `(() => {
+      const pane = ${paneExpression(viewName)};
+      return [...(pane?.querySelectorAll('.welcome-view-content a') ?? [])].map(link => [link.textContent ?? '', link.getAttribute('data-href') ?? link.getAttribute('href') ?? '']);
     })()`,
   );
 }

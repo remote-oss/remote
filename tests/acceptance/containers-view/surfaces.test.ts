@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {existsSync, mkdirSync, readdirSync, readFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   clearEarlierRows,
@@ -19,10 +26,14 @@ import {
   extensionsViewSections,
   statusItem,
   titleActions,
+  notificationCentre,
+  welcomeLink,
   welcomeLinks,
+  welcomeLinkTargets,
   welcomeText,
 } from '../windows/renderer.ts';
-import {VIEW} from '../windows/dev-containers-view.ts';
+import {dockerWrapper, VIEW} from '../windows/dev-containers-view.ts';
+import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {readStateDatabase} from '../windows/state-database.ts';
 
 /** The manifest of Dev Containers, whose default strings the card shows. */
@@ -34,6 +45,38 @@ const PACKAGE = path.join(
   'packages',
   'remote-containers',
 );
+
+/** The start of the welcome text of a view whose Docker connection is unreachable. */
+const DOCKER_WELCOME_START =
+  'Get started with containers by installing Docker or by visiting the help view.';
+
+/** The links of that welcome text, each as its words and its target (F-0901 7.E1). */
+const DOCKER_WELCOME_TARGETS = [
+  ['installing Docker', 'command:remote-containers.installDocker'],
+  ['help view', 'command:~remote.helpPanel.focus'],
+  ['Refresh', 'command:remote-containers.explorerTargetsRefresh'],
+];
+
+/** How long a re-check of Docker may take to change the view, in milliseconds (F-0901 7.E1). */
+const RECHECK_MILLISECONDS = 3_000;
+
+/** The start of the notification F-0402 shows in a local window whose folder holds a configuration; it is not the view's. */
+const REOPEN_NOTIFICATION =
+  'Folder contains a Dev Container configuration file.';
+
+/** What the view of window `name` shows while Docker is unreachable: its title actions, the words, links and cloning clause of its welcome text, and the notifications that are not F-0402's. */
+async function dockerWelcomeFacts(name: string): Promise<unknown[]> {
+  const words = await welcomeText(name, VIEW);
+  return [
+    await titleActions(name, VIEW),
+    words?.replace(/\s+/g, ' ').trim(),
+    await welcomeLinks(name, VIEW),
+    /clon/i.test(words ?? ''),
+    (await notificationCentre(name)).filter(
+      text => !text.startsWith(REOPEN_NOTIFICATION),
+    ),
+  ];
+}
 
 /** An empty folder of the run, for a window that has no dev container configuration. */
 function plainFolder(): string {
@@ -154,7 +197,7 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
     );
   });
 
-  it('F-0203 AC-22 (release-1-words): with the extension’s Docker connection unreachable the view has no title actions and shows the welcome text, whose links are installing Docker, help view and Refresh, with no cloning paragraph', async () => {
+  it('F-0203 AC-22, F-0901 AC-16 (release-1-words): with the extension’s Docker connection unreachable the view has no title actions and shows the welcome text, whose links are installing Docker, help view and Refresh with their targets, with no cloning paragraph, and a click on Refresh re-checks and leaves the same text, with no title actions and no notification', async () => {
     await setUserSetting('dev.containers.dockerPath', '/nonexistent/docker');
     try {
       const name = await openFolderWindow(
@@ -176,18 +219,28 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
           async () => (await titleActions(name, VIEW)).length === 0,
           10_000,
         );
+        const before = await dockerWelcomeFacts(name);
+        const targets = await welcomeLinkTargets(name, VIEW);
+        await welcomeLink(name, VIEW, 'Refresh');
+        await new Promise(resolve => setTimeout(resolve, RECHECK_MILLISECONDS));
         deepStrictEqual(
+          [before, targets, await dockerWelcomeFacts(name)],
           [
-            await titleActions(name, VIEW),
-            words?.replace(/\s+/g, ' ').trim(),
-            await welcomeLinks(name, VIEW),
-            /clon/i.test(words ?? ''),
-          ],
-          [
-            [],
-            'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',
-            ['installing Docker', 'help view', 'Refresh'],
-            false,
+            [
+              [],
+              'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',
+              ['installing Docker', 'help view', 'Refresh'],
+              false,
+              [],
+            ],
+            DOCKER_WELCOME_TARGETS,
+            [
+              [],
+              'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',
+              ['installing Docker', 'help view', 'Refresh'],
+              false,
+              [],
+            ],
           ],
         );
       } finally {
@@ -195,6 +248,52 @@ describe('the Remote Explorer view’s own surfaces (card coverage-57)', functio
       }
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
+    }
+  });
+
+  it('F-0901 AC-16 (release-1-words-refresh): once Docker is reachable again with no change of the dockerPath, the view stays on the Docker welcome text until Refresh is clicked, and the click brings the empty-state text or the rows back', async function () {
+    skipUntilEngineFakes(this);
+    const flag = path.join(variable('HARNESS_RUN_FOLDER'), 'c57-unreachable');
+    writeFileSync(flag, '');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      dockerWrapper('c57-flagged', `if [ -e "${flag}" ]; then exit 1; fi`),
+    );
+    try {
+      const name = await openFolderWindow(
+        devContainerFolder('c57-refresh', {name: 'Refresh'}),
+      );
+      try {
+        await inWindow(name, 'workbench.view.remote');
+        await waitFor(
+          'the Docker welcome text',
+          async () =>
+            ((await welcomeText(name, VIEW).catch(() => undefined)) ?? '')
+              .replace(/\s+/g, ' ')
+              .startsWith(DOCKER_WELCOME_START),
+          60_000,
+        );
+        rmSync(flag);
+        await new Promise(resolve => setTimeout(resolve, RECHECK_MILLISECONDS));
+        const waiting = (await welcomeText(name, VIEW))
+          ?.replace(/\s+/g, ' ')
+          .startsWith(DOCKER_WELCOME_START);
+        await welcomeLink(name, VIEW, 'Refresh');
+        await waitFor(
+          'the view to leave the Docker welcome text',
+          async () =>
+            !((await welcomeText(name, VIEW).catch(() => undefined)) ?? '')
+              .replace(/\s+/g, ' ')
+              .startsWith(DOCKER_WELCOME_START),
+          RECHECK_MILLISECONDS * 4,
+        );
+        deepStrictEqual(waiting, true);
+      } finally {
+        await closeWindow(name);
+      }
+    } finally {
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      rmSync(flag, {force: true});
     }
   });
 });
