@@ -21,6 +21,7 @@ import {
   stillOpenAfter,
   windowsLeftBy,
 } from './row-windows.ts';
+import {markStale} from './stale-windows.ts';
 
 /** The windows that were open, and the bytes of the user settings file, when the row now running began. */
 const before: {open: string[]; settings: string | undefined} = {
@@ -78,6 +79,9 @@ export const mochaHooks = {
       console.log(
         `acceptance: closed the windows a failed row left: ${closed.join(', ')}`,
       );
+    }
+    for (const name of stillOpen) {
+      markStale(name, this.currentTest.fullTitle());
     }
     if (stillOpen.length > 0) {
       console.log(
