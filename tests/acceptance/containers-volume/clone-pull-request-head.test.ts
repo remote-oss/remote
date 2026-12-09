@@ -10,6 +10,8 @@ import {
   openEmptyWindows,
   startInWindow,
   waitFor,
+  windowEvents,
+  windowNames,
   windowState,
 } from '../windows/harness.ts';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
@@ -36,6 +38,7 @@ import {
   containersWith,
   dockerLines,
   removeClone,
+  sampledWindow,
 } from './volume-clones.ts';
 import {
   clonedFrom,
@@ -98,8 +101,8 @@ const CLONE_WARNING =
 const GIT_IMAGE = 'vsc-volume-bootstrap:latest';
 
 /** Runs the command with `typed` typed into its input box, giving the warning its Got It when it shows. */
-async function startPullRequest(typed: string): Promise<void> {
-  const local = await openMemoryWindow();
+async function startPullRequest(typed: string, window?: string): Promise<void> {
+  const local = window ?? (await openMemoryWindow());
   await startInWindow(local, 'remote-containers.openPullRequestInVolume');
   await waitFor(
     'the clone warning or the input box',
@@ -228,6 +231,13 @@ function metadataExtensionsOf(labels: Record<string, string>): string[] {
   return metadata.flatMap(
     entry => entry.customizations?.vscode?.extensions ?? [],
   );
+}
+
+/** How many times the extension host of window `name` has activated or deactivated, which a reload does. */
+function lifecycleOf(name: string): number {
+  return windowEvents(name).filter(
+    each => each.event === 'activated' || each.event === 'deactivated',
+  ).length;
 }
 
 /** The bootstrap containers, in any state, by the image they run. */
@@ -436,6 +446,125 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       for (const typed of texts) {
         await removeClone(typed);
       }
+    }
+  });
+
+  it('F-0703 AC-18 (c153-progress): Enter on a pull request the lookup resolves switches the title to the base repository’s folder, the indicator to Opening Remote... and shows Connecting to Dev Container (show log): Cloning Repository with its bar', async () => {
+    const typed = `${BASE}/pull/1`;
+    await removeClone(typed);
+    const stop = sampledWindow(BASE_FOLDER);
+    await startPullRequest(typed);
+    await connectedToContainer(BASE_FOLDER, 900_000);
+    const seen = await stop();
+    await closeWindow(BASE_FOLDER);
+    deepStrictEqual(
+      {
+        titles: seen.titles,
+        indicator: seen.hosts.includes('Opening Remote...'),
+        messages: seen.messages,
+        bars: seen.bars,
+      },
+      {
+        titles: [`[${BASE_FOLDER} [Dev Container]]`],
+        indicator: true,
+        messages: [
+          'Connecting to Dev Container (show log): Cloning Repository',
+        ],
+        bars: [
+          'Connecting to Dev Container (show log): Cloning Repository | discrete',
+        ],
+      },
+    );
+    await removeClone(typed);
+  });
+
+  it('F-0703 AC-24 (c153-reuse): the same text from a local window reconnects to the clone’s volume and container with an earlier branch switch and untracked file still there, and from the connected window nothing happens', async () => {
+    const typed = `${BASE}/pull/1`;
+    await removeClone(typed);
+    try {
+      await startPullRequest(typed);
+      await connectedToContainer(BASE_FOLDER, 900_000);
+      const volume = await volumeOf(typed);
+      const [container] = await containersWith(
+        `vsch.local.repository.volume=${volume}`,
+      );
+      async function inContainer(...command: string[]): Promise<string> {
+        const {stdout} = await execFileAsync('docker', [
+          'exec',
+          String(container),
+          ...command,
+        ]);
+        return stdout.trim();
+      }
+      const folder = `/workspaces/${BASE_FOLDER}`;
+      await inContainer(
+        'git',
+        '-c',
+        'safe.directory=*',
+        '-C',
+        folder,
+        'switch',
+        '-c',
+        'c153-mine',
+      );
+      await inContainer('touch', `${folder}/untracked.txt`);
+      const first = {
+        volume,
+        container,
+        bootstraps: await bootstrapContainers(),
+      };
+      await closeWindow(BASE_FOLDER);
+      await startPullRequest(typed);
+      await connectedToContainer(BASE_FOLDER, 900_000);
+      const [reused] = await containersWith(
+        `vsch.local.repository.volume=${volume}`,
+      );
+      const reconnected = {
+        volumes: (await clonedVolumes(typed)).length,
+        container: reused,
+        branch: await gitOf(volume, BASE_FOLDER, 'branch', '--show-current'),
+        untracked: await gitOf(volume, BASE_FOLDER, 'ls-files', '--others'),
+        bootstraps: await bootstrapContainers(),
+      };
+      const windows = windowNames().length;
+      const events = lifecycleOf(BASE_FOLDER);
+      await startPullRequest(typed, BASE_FOLDER);
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      deepStrictEqual(
+        {
+          reconnected,
+          nothing: {
+            remoteName: (await windowState(BASE_FOLDER)).remoteName,
+            reloads: lifecycleOf(BASE_FOLDER) - events,
+            windows: windowNames().length - windows,
+            dialog: await dialogOf(BASE_FOLDER),
+            volumes: (await clonedVolumes(typed)).length,
+            containers: (
+              await containersWith(`vsch.local.repository.volume=${volume}`)
+            ).length,
+          },
+        },
+        {
+          reconnected: {
+            volumes: 1,
+            container: first.container,
+            branch: 'c153-mine',
+            untracked: 'untracked.txt',
+            bootstraps: first.bootstraps,
+          },
+          nothing: {
+            remoteName: 'dev-container',
+            reloads: 0,
+            windows: 0,
+            dialog: undefined,
+            volumes: 1,
+            containers: 1,
+          },
+        },
+      );
+    } finally {
+      await closeWindow(BASE_FOLDER).catch(() => undefined);
+      await removeClone(typed);
     }
   });
 

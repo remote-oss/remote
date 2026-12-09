@@ -12,6 +12,13 @@ import {
   type StartedClone,
   startCloneIn,
 } from '../windows/clone-start.ts';
+import {
+  dialogOf,
+  notificationLinks,
+  notificationProgress,
+  statusBarText,
+  windowTitle,
+} from '../windows/renderer.ts';
 import {extensionStateOf} from '../windows/global-state.ts';
 import {CLONE_TRUST_KEY} from '../../../packages/remote-containers/src/volumes/clone-command.ts';
 
@@ -137,4 +144,68 @@ export function bootstrapContainers(): Promise<string[]> {
 /** The name of the one volume the clone of `repository` made. */
 export async function volumeOf(repository: string): Promise<string> {
   return String((await clonedVolumes(repository))[0]?.split(' ')[0]);
+}
+
+/** What a window shows while it reloads and connects: its titles, indicators, connecting messages, link and dialogs. */
+export interface Sampled {
+  titles: string[];
+  hosts: string[];
+  messages: string[];
+  bars: string[];
+  links: string[];
+  dialogs: string[];
+}
+
+/** Samples window `name` every 80 ms until the returned function is called, which gives what it saw, each kind sorted. */
+export function sampledWindow(name: string): () => Promise<Sampled> {
+  const titles = new Set<string>();
+  const hosts = new Set<string>();
+  const messages = new Set<string>();
+  const bars = new Set<string>();
+  const links = new Set<string>();
+  const dialogs = new Set<string>();
+  const watch = {done: false};
+  const sampling = (async () => {
+    while (!watch.done) {
+      titles.add(await windowTitle(name).catch(() => ''));
+      hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
+      const toast = await notificationProgress(
+        name,
+        'Connecting to Dev Container',
+      ).catch(() => undefined);
+      if (toast !== undefined) {
+        messages.add(toast.message);
+        bars.add(`${toast.message} | ${toast.progress}`);
+        if (toast.message.endsWith(': Cloning Repository')) {
+          links.add(
+            JSON.stringify(
+              await notificationLinks(
+                name,
+                'Connecting to Dev Container',
+              ).catch(() => []),
+            ),
+          );
+        }
+      }
+      const dialog = await dialogOf(name).catch(() => undefined);
+      if (dialog !== undefined) {
+        dialogs.add(dialog.message);
+      }
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+  })();
+  return async () => {
+    watch.done = true;
+    await sampling;
+    titles.delete('');
+    hosts.delete('');
+    return {
+      titles: [...titles].sort(),
+      hosts: [...hosts].sort(),
+      messages: [...messages].sort(),
+      bars: [...bars].sort(),
+      links: [...links],
+      dialogs: [...dialogs],
+    };
+  };
 }
