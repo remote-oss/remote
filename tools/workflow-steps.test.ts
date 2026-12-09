@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {stepScript} from './workflow-steps.ts';
+import {stepScript, workflowText} from './workflow-steps.ts';
 
 /** A workflow of two jobs, one without steps, whose named steps are a script, a second of that name, and an action. */
 const WORKFLOW = [
@@ -30,5 +30,11 @@ describe("a workflow step's script, read by its name", () => {
 
   it('gives an empty script for a workflow without jobs', () => {
     deepStrictEqual(stepScript('on: push\n', 'The build'), '');
+  });
+
+  it('reads a workflow file under .github/workflows by its name', () => {
+    deepStrictEqual(workflowText('platform.yml').split('\n', 1), [
+      "# The acceptance suite with a Windows and a macOS client, on GitHub's hosted runners. On a schedule and by dispatch only,",
+    ]);
   });
 });
