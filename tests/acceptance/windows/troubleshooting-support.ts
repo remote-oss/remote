@@ -51,6 +51,9 @@ export async function tableOf(name: string): Promise<string[]> {
  */
 export async function wholeTableOf(name: string): Promise<string[]> {
   await inWindow(name, 'workbench.action.toggleMaximizedPanel');
+  if (process.platform === 'win32') {
+    await widenTerminal(name);
+  }
   try {
     try {
       await waitFor(
@@ -73,9 +76,33 @@ export async function wholeTableOf(name: string): Promise<string[]> {
     }
     return await tableOf(name);
   } finally {
+    if (process.platform === 'win32') {
+      await inWindow(name, 'workbench.action.terminal.fontZoomReset');
+    }
     await inWindow(name, 'workbench.action.toggleMaximizedPanel');
   }
 }
+
+/**
+ * Gives the terminal of window `name` more columns: a Windows runner's window is narrow, and the table wraps to the
+ * terminal's width (a column of two characters on the first Windows run) until the sidebars are closed and the font
+ * is smaller. The table redraws when the width changes.
+ */
+async function widenTerminal(name: string): Promise<void> {
+  for (const command of [
+    'workbench.action.closeSidebar',
+    'workbench.action.closeAuxiliaryBar',
+    ...Array.from(
+      {length: TERMINAL_ZOOM_STEPS},
+      () => 'workbench.action.terminal.fontZoomOut',
+    ),
+  ]) {
+    await inWindow(name, command);
+  }
+}
+
+/** How many steps the terminal's font is made smaller by on Windows. */
+const TERMINAL_ZOOM_STEPS = 4;
 
 /** The cells of a table row, trimmed. */
 export function cellsOf(line: string | undefined): string[] {
