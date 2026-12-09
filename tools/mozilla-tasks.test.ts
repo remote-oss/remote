@@ -9,11 +9,17 @@ import {spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {parse as parseYaml} from 'yaml';
 import {REPOSITORY_ROOT} from './repository.ts';
+import {stepScript} from './workflow-steps.ts';
 
 /** The step's name in platform.yml. */
 const STEP_NAME = "Mozilla's scheduled tasks are disabled for the launches";
+
+/** platform.yml's text. */
+const PLATFORM_WORKFLOW = readFileSync(
+  path.join(REPOSITORY_ROOT, '.github', 'workflows', 'platform.yml'),
+  'utf8',
+);
 
 /** A task under \Mozilla\ as the stand-ins hold it. */
 interface FakeTask {
@@ -83,21 +89,6 @@ const STAND_INS = [
   '}',
 ].join('\n');
 
-/** The step's own script, read from platform.yml. */
-function stepScript(): string {
-  const workflow = parseYaml(
-    readFileSync(
-      path.join(REPOSITORY_ROOT, '.github', 'workflows', 'platform.yml'),
-      'utf8',
-    ),
-  ) as {jobs: Record<string, {steps?: Array<{name?: string; run?: string}>}>};
-  return Object.values(workflow.jobs)
-    .flatMap(job => job.steps ?? [])
-    .filter(step => step.name === STEP_NAME)
-    .map(step => String(step.run))
-    .join('\n');
-}
-
 /** Runs the step over the stand-ins, with `tasks` under \Mozilla\ and default-browser-agent processes `agents`. */
 function runStep(tasks: FakeTask[], agents: number[] = []): StepEnd {
   const folder = mkdtempSync(path.join(tmpdir(), 'mozilla-tasks-'));
@@ -110,7 +101,7 @@ function runStep(tasks: FakeTask[], agents: number[] = []): StepEnd {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `${STAND_INS}\n${stepScript()}`,
+        `${STAND_INS}\n${stepScript(PLATFORM_WORKFLOW, STEP_NAME)}`,
       ],
       {
         encoding: 'utf8',
