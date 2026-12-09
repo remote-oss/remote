@@ -86,3 +86,26 @@ export function volumeServerFolder(applicationName: string): string {
     ? 'vscode-server'
     : `${applicationName}-server`;
 }
+
+/** The update service's platform token for the host's operating system and architecture: `linux-alpine` for Alpine on x64, else the two joined by a dash. */
+export function updateServicePlatform(
+  operatingSystem: string,
+  architecture: string,
+): string {
+  return operatingSystem === 'alpine' && architecture === 'x64'
+    ? 'linux-alpine'
+    : `${operatingSystem}-${architecture}`;
+}
+
+/**
+ * The name the client keeps a server archive under in its cache, for every product: `vscode-server-{platform}[-{quality}].tar.gz`,
+ * with the update service's platform token and no quality for stable. The folder keeps products apart (ADR-0006 rule 4).
+ */
+export function clientArchiveFileName(
+  operatingSystem: string,
+  architecture: string,
+  quality: string,
+): string {
+  const suffix = quality === 'stable' ? '' : `-${quality}`;
+  return `vscode-server-${updateServicePlatform(operatingSystem, architecture)}${suffix}.tar.gz`;
+}

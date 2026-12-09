@@ -57,10 +57,11 @@ function hostFacts(
   treeComplete: boolean | undefined,
   installed = false,
   prettyName = '',
+  architecture = 'x64',
 ): string[] {
   return [
     'host.os=linux',
-    'host.arch=x64',
+    `host.arch=${architecture}`,
     `host.libc=${libc}`,
     'host.release=debian',
     `host.prettyName=${prettyName}`,
@@ -184,6 +185,7 @@ function channelOf(
     extra?: ScriptAnswer[];
     copies?: CopyAnswer[];
     prettyName?: string;
+    architecture?: string;
   } = {},
 ): RecordingChannel {
   const libc = options.libc ?? 'glibc';
@@ -201,6 +203,7 @@ function channelOf(
             volume ? false : undefined,
             false,
             options.prettyName,
+            options.architecture,
           ),
         ),
       ),
@@ -786,9 +789,9 @@ describe('the server steps of a connect (card containers-08)', () => {
     deepStrictEqual(
       [withFolder, unset, empty].map(({seen}) => seen.renames[0]?.[1]),
       [
-        '/cache/fixture/stable/abc123/fixture-server-linux-x64.tar.gz',
-        '/tmp/vscode-remote-containers/fixture/stable/abc123/fixture-server-linux-x64.tar.gz',
-        '/tmp/vscode-remote-containers/fixture/stable/abc123/fixture-server-linux-x64.tar.gz',
+        '/cache/fixture/stable/abc123/vscode-server-linux-x64.tar.gz',
+        '/tmp/vscode-remote-containers/fixture/stable/abc123/vscode-server-linux-x64.tar.gz',
+        '/tmp/vscode-remote-containers/fixture/stable/abc123/vscode-server-linux-x64.tar.gz',
       ].map(expected => expected),
     );
   });
@@ -892,6 +895,41 @@ describe('the server steps of a connect (card containers-08)', () => {
     deepStrictEqual(
       [await previewLines('musl', false), await previewLines('glibc', true)],
       [[], []],
+    );
+  });
+
+  it('F-0503 AC-43, BR-5, #4730: the cache file name is the reference’s own, with the update service’s platform token, for every product: Alpine on x64 is linux-alpine, Alpine on arm64 is alpine-arm64 with the quality, and a product that names its server otherwise has the same name', async () => {
+    async function archiveNames(
+      options: Parameters<typeof runSteps>[1],
+      channel: RecordingChannel,
+    ): Promise<Array<string | undefined>> {
+      return (await runSteps(channel, options)).seen.renames.map(
+        ([, destination]) => destination.split('/').at(-1),
+      );
+    }
+    deepStrictEqual(
+      [
+        await archiveNames({}, channelOf({libc: 'musl'})),
+        await archiveNames(
+          {profile: {...PROFILE, quality: 'insider'}},
+          channelOf({libc: 'musl', architecture: 'arm64'}),
+        ),
+        await archiveNames(
+          {
+            profile: {
+              ...PROFILE,
+              quality: 'insider',
+              serverApplicationName: 'codium-server-insiders',
+            },
+          },
+          channelOf(),
+        ),
+      ],
+      [
+        ['vscode-server-linux-alpine.tar.gz'],
+        ['vscode-server-alpine-arm64-insider.tar.gz'],
+        ['vscode-server-linux-x64-insider.tar.gz'],
+      ],
     );
   });
 
@@ -1333,7 +1371,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       [
         failureKind(result),
         seen.removed.filter(file =>
-          file.endsWith('fixture-server-linux-x64.tar.gz'),
+          file.endsWith('vscode-server-linux-x64.tar.gz'),
         ),
         scriptsOf(channel).filter(isDrop).length,
       ],
@@ -1613,7 +1651,7 @@ describe('the server steps of a connect (card containers-08)', () => {
         'started',
         2,
         [
-          'the server download failed (https://example.invalid/server-linux-x64.tar.gz, /tmp/vscode-remote-containers/fixture/stable/abc123/fixture-server-linux-x64.tar.gz): ECONNRESET; retrying once',
+          'the server download failed (https://example.invalid/server-linux-x64.tar.gz, /tmp/vscode-remote-containers/fixture/stable/abc123/vscode-server-linux-x64.tar.gz): ECONNRESET; retrying once',
         ],
       ],
     );
@@ -1706,7 +1744,7 @@ describe('the server steps of a connect (card containers-08)', () => {
     const {seen} = await runSteps(channelOf(), {profile: insiders});
     deepStrictEqual(
       seen.renames.map(([, destination]) => destination.split('/').at(-1)),
-      ['fixture-server-linux-x64-insider.tar.gz'],
+      ['vscode-server-linux-x64-insider.tar.gz'],
     );
   });
 

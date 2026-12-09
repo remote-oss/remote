@@ -29,6 +29,7 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {clientArchiveName} from '../windows/client-archive.ts';
 import {
   answerDialog,
   dialogHasMessageLine,
@@ -259,7 +260,7 @@ describe('F-0503 server install (card containers-41)', function () {
   function archiveOf(tree: string): string {
     const product = editorProduct();
     const platform = path.basename(path.dirname(tree));
-    return `${product.applicationName}/${product.quality}/${product.commit}/${product.serverApplicationName}-${platform}-${product.quality}.tar.gz`;
+    return `${product.applicationName}/${product.quality}/${product.commit}/${clientArchiveName(platform)}`;
   }
 
   /** What the container's home holds for the server: where `bin/<commit>` points, and whether the tree has its product.json. */
