@@ -7,10 +7,8 @@ import type {
   EngineOptions,
   EngineSpawn,
 } from '../../src/engine/engine-host.ts';
-import {
-  createQuestionRouter,
-  type QuestionMode,
-} from '../../src/engine/ssh-questions.ts';
+import type {QuestionMode} from '../../src/engine/ssh-questions.ts';
+import {routerSceneOf} from './ssh-questions.fixture.ts';
 
 const FIRST = 'ssh://first';
 const SECOND = 'ssh://second';
@@ -23,13 +21,6 @@ interface OpenedRelay {
   closed: boolean;
 }
 
-/** One box the router opened, with the way to close it. */
-interface OpenedBox {
-  prompt: string;
-  masked: boolean;
-  close(text: string | undefined): void;
-}
-
 /** Lets the promises that are ready run. */
 function settled(): Promise<void> {
   return new Promise(resolve => setImmediate(resolve));
@@ -37,17 +28,8 @@ function settled(): Promise<void> {
 
 /** A window whose router opens boxes the test closes, and a relay port that records its relays. */
 function sceneOf(endpoints: Array<string | undefined>) {
-  const boxes: OpenedBox[] = [];
+  const {router, boxes} = routerSceneOf();
   const relays: OpenedRelay[] = [];
-  const router = createQuestionRouter({
-    openBox: (prompt, masked) =>
-      new Promise<string | undefined>(resolve => {
-        boxes.push({prompt, masked, close: resolve});
-      }),
-    windowFocused: () => true,
-    pointAtBox: () => undefined,
-    emptyPrompt: 'Enter password',
-  });
   const ports = {
     router,
     endpoint: () => Promise.resolve(endpoints.shift()),

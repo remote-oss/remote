@@ -1765,10 +1765,12 @@ export async function activate(
       const asking = {
         router: questionRouter,
         endpoint: endpointNow,
-        openRelay: (ask: (question: string) => Promise<string | undefined>) =>
+        openRelay: (
+          answering: (question: string) => Promise<string | undefined>,
+        ) =>
           openRelayFor(
             'ssh',
-            question => ask(question.text),
+            question => answering(question.text),
             line => {
               logger.info(line);
             },
