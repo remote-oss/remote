@@ -229,7 +229,9 @@ describe('the exec-server mode across windows and modes (card #3028, F-2103)', f
             started: servers.length > 0,
             firstDownloads: firstStages.includes(DOWNLOADING),
             afterClose,
-            reused: (await serverIds()).filter(id => servers.includes(id)),
+            reused: (await serverIds()).filter(processId =>
+              servers.includes(processId),
+            ),
             downloads: stagesOf(second).includes(DOWNLOADING),
           });
           expected.push({
