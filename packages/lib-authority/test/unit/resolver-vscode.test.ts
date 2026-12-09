@@ -38,7 +38,7 @@ function uriOf(text: string): {toString(): string} {
 /** A fake editor with the workspace `place`: a workspace file, a folder, or neither. */
 function fakeEditor(
   seen: Seen,
-  place: {file?: string; folder?: string} = {},
+  place: {file?: string; folder?: string; authority?: string} = {},
 ): typeof vscode {
   return {
     ResolvedAuthority: FakeResolvedAuthority,
@@ -50,7 +50,7 @@ function fakeEditor(
       TemporarilyNotAvailable: (message?: string) =>
         new Error(`TemporarilyNotAvailable ${String(message)}`),
     },
-    env: {sessionId: 'session-7'},
+    env: {sessionId: 'session-7', remoteAuthority: place.authority},
     workspace: {
       workspaceFile: place.file === undefined ? undefined : uriOf(place.file),
       workspaceFolders:
@@ -441,6 +441,22 @@ describe('the editor behind the resolver host', () => {
         {detailsCommand: DETAILS},
       ).windowWorkspace(),
       'file:///w.code-workspace',
+    );
+  });
+
+  it('F-0601 AC-25: the window’s authority is the editor’s remote authority, and none for a window that has none', () => {
+    const seen: Seen = {events: []};
+    deepStrictEqual(
+      [
+        resolverEditorOf(
+          fakeEditor(seen, {authority: 'attached-container+7b@ssh-remote+h'}),
+          {detailsCommand: DETAILS},
+        ).windowAuthority(),
+        resolverEditorOf(fakeEditor(seen), {
+          detailsCommand: DETAILS,
+        }).windowAuthority(),
+      ],
+      ['attached-container+7b@ssh-remote+h', undefined],
     );
   });
 

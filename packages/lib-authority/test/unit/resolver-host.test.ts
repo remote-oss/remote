@@ -239,6 +239,12 @@ class FakeEditor implements ResolverEditor {
     return this.workspace;
   }
 
+  authority: string | undefined;
+
+  windowAuthority(): string | undefined {
+    return this.authority;
+  }
+
   reloadWindow(): PromiseLike<unknown> {
     this.actions.push('reload');
     return Promise.resolve(undefined);
@@ -2065,6 +2071,76 @@ describe('the resolver host: the outer authority’s exec server (card wsl-38)',
         rawHostString: 'engine-host',
       },
     });
+  });
+
+  it('F-0601 AC-25: a container authority handed with an exec server, in a window with no folder whose own authority is that one followed by an outer hop, takes that hop', async () => {
+    const context = await setup({family: 'attached-container'});
+    context.editor.workspace = undefined;
+    context.editor.authority = 'attached-container+7b7d@ssh-remote+engine-host';
+    await resolverOf(context.editor).resolve('attached-container+7b7d', {
+      resolveAttempt: 1,
+      execServer: OUTER,
+    });
+    deepStrictEqual(context.connector.inputs[0]?.target, {
+      payload: '7b7d',
+      outer: {
+        family: 'ssh-remote',
+        target: {kind: 'plain', text: 'engine-host'},
+        rawHostString: 'engine-host',
+      },
+    });
+  });
+
+  it('F-0601 AC-25: a window authority that is not the handed one followed by a hop, or has no hop, or no exec server was handed, leaves the target as the editor gave it', async () => {
+    const seen: unknown[] = [];
+    for (const [authority, handed, execServer] of [
+      [
+        'attached-container+aaaa@ssh-remote+engine-host',
+        'attached-container+7b7d',
+        OUTER,
+      ],
+      ['attached-container+7b7d', 'attached-container+7b7d', OUTER],
+      [
+        'attached-container+7b7d@ssh-remote+engine-host',
+        'attached-container+7b7d@ssh-remote+other',
+        OUTER,
+      ],
+      [
+        'attached-container+7b7d@ssh-remote+engine-host',
+        'attached-container+7b7d',
+        undefined,
+      ],
+      [
+        'dev-container+7b7d@ssh-remote+engine-host',
+        'attached-container+7b7d',
+        OUTER,
+      ],
+      [undefined, 'attached-container+7b7d', OUTER],
+    ] as const) {
+      const context = await setup({family: 'attached-container'});
+      context.editor.workspace = undefined;
+      context.editor.authority = authority;
+      await resolverOf(context.editor).resolve(handed, {
+        resolveAttempt: 1,
+        ...(execServer === undefined ? {} : {execServer}),
+      });
+      seen.push(context.connector.inputs[0]?.target);
+    }
+    deepStrictEqual(seen, [
+      {payload: '7b7d'},
+      {payload: '7b7d'},
+      {
+        payload: '7b7d',
+        outer: {
+          family: 'ssh-remote',
+          target: {kind: 'plain', text: 'other'},
+          rawHostString: 'other',
+        },
+      },
+      {payload: '7b7d'},
+      {payload: '7b7d'},
+      {payload: '7b7d'},
+    ]);
   });
 
   it('F-0705 AC-26: with no exec server, a folder that has no outer hop, or one that is not a URI, the target stays as the editor gave it', async () => {
