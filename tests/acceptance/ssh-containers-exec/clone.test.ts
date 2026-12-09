@@ -1,7 +1,7 @@
 /**
  * @fileoverview Clone Repository in Container Volume from a window on an SSH host that is also an engine, with no
  * Docker on this machine (card #5025, F-1302 AC-21): the repository's access check runs on the host, so a repository
- * only this machine reaches is refused there.
+ * only this machine reaches is refused there, though the editor has this machine's git.
  *
  * Linux only: the CLI-source editor needs the CLI archives, which only a job with their token can fetch.
  */
@@ -9,6 +9,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {startServedRepository} from '../windows/broken-repository.ts';
 import {
+  localProgramLinked,
   putRunEnvironmentBack,
   type SshEngineHost,
   sshEngineHost,
@@ -105,6 +106,8 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
       {loopbackOnly: true},
     );
     const {url} = onlyHere;
+    // This machine's own git reaches the repository, so only a check on the host can find it unreachable.
+    const unlinkGit = localProgramLinked('git');
     await originWindow();
     try {
       await startCloneIn(ORIGIN, url);
@@ -140,6 +143,7 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
         },
       );
     } finally {
+      unlinkGit();
       await onlyHere.stop();
       await closeWindow(ORIGIN).catch(() => undefined);
       await removeHostClone(url);
