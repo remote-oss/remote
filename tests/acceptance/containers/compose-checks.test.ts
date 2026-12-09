@@ -280,6 +280,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
   async function precedenceScene(
     label: string,
     configuration: Readonly<Record<string, unknown>>,
+    answer: string,
   ): Promise<{
     lines: string[];
     buttons: string[];
@@ -297,7 +298,7 @@ describe('the checks of a Compose configuration before and while it connects (ca
     running.catch(() => undefined);
     const dialog = await waitForDialog(name, 60_000);
     const titleOpen = await windowTitle(name);
-    await answerDialog(name, 'Cancel');
+    await answerDialog(name, answer);
     await running.catch(() => undefined);
     await closeWindow(name);
     return {
@@ -309,10 +310,16 @@ describe('the checks of a Compose configuration before and while it connects (ca
   }
 
   it('F-0301 AC-64, AC-70 (c143-precedence): a missing compose file with no workspaceFolder shows S412, not the generic dialog, and an image that is a number in a Compose configuration with no workspaceFolder shows the invalid-configuration dialog, not S412, each with the window titled by its folder while it is open, and a configuration with no source at all, closed with Escape, opens its file as a preview and leaves the window local', async () => {
-    const missing = await precedenceScene('c143-precedence', {
-      dockerComposeFile: 'missing.yml',
-    });
-    const number = await precedenceScene('c143-image-number', {image: 42});
+    const missing = await precedenceScene(
+      'c143-precedence',
+      {dockerComposeFile: 'missing.yml'},
+      'Cancel',
+    );
+    const number = await precedenceScene(
+      'c143-image-number',
+      {image: 42},
+      'Edit devcontainer.json Locally',
+    );
     const bare = path.join(variable('HARNESS_RUN_FOLDER'), 'c143-bare');
     mkdirSync(path.join(bare, '.devcontainer'), {recursive: true});
     writeFileSync(
