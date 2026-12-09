@@ -4,10 +4,10 @@
 
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 
-/** The text of the dialog's confirm button, which core words "Open" and no table of ours holds. */
+/** The text of the dialog's confirm button, which core words "Open" and no table of ours holds, and the file filter's name by its string id. */
 const FOLDER_DIALOG_TEMPLATES = {
   folderDialogOpen: 'Open',
-  workspaceFilter: 'Workspace',
+  S078: 'Code Workspace',
 } as const;
 
 /** The options of the dialog that picks one folder, its confirm button reading Open in the user's language. */
@@ -39,7 +39,7 @@ export function workspaceDialogOptions(translate: Translate): {
     canSelectMany: false,
     openLabel: translate(FOLDER_DIALOG_TEMPLATES.folderDialogOpen),
     filters: {
-      [translate(FOLDER_DIALOG_TEMPLATES.workspaceFilter)]: ['code-workspace'],
+      [translate(FOLDER_DIALOG_TEMPLATES.S078)]: ['code-workspace'],
     },
   };
 }
