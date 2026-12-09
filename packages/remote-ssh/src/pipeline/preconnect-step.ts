@@ -49,6 +49,8 @@ const OUTPUT_PREFIX = '[preconnect]';
 const POWERSHELL_ARGUMENTS = [
   '-NoProfile',
   '-NonInteractive',
+  '-ExecutionPolicy',
+  'Bypass',
   '-File',
 ] as const;
 
