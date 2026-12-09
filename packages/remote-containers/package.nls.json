@@ -127,6 +127,7 @@
   "commands.attachToK8sContainer.title": "Attach to Running Kubernetes Container...",
   "commands.attachToK8sContainerFromViewlet.title": "Attach Visual Studio Code",
   "commands.attachToAppleContainer.title": "Attach to Running Apple Container...",
+  "commands.installUserCLI.title": "Install devcontainer CLI",
   "commands.openAttachConfigByNameFile.title": "Open Named Container Configuration File",
   "commands.openAttachDevContainerFile.title": "Open Attached Container Configuration File...",
   "commands.openDevContainerFile.title": "Open Container Configuration File",

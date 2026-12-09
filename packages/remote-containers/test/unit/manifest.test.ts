@@ -54,6 +54,16 @@ const REBUILD_COMMANDS = [
   },
 ];
 
+/** The names of the menus that hold an entry for `command`. */
+function menusOf(
+  menus: Record<string, Array<Record<string, unknown>>>,
+  command: string,
+): string[] {
+  return Object.entries(menus)
+    .filter(([, entries]) => entries.some(entry => entry.command === command))
+    .map(([menu]) => menu);
+}
+
 /** Orders menu entries by the number after the `@` of their group. */
 function byGroupOrder(
   first: {group?: string},
@@ -2758,9 +2768,7 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
       configuration: {properties: Record<string, unknown>};
     };
     const command = 'remote-containers.attachToAppleContainer';
-    const inMenus = Object.entries(contributes.menus)
-      .filter(([, entries]) => entries.some(entry => entry.command === command))
-      .map(([menu]) => menu);
+    const inMenus = menusOf(contributes.menus, command);
     deepStrictEqual(
       [
         contributes.commands.find(entry => entry.command === command),
@@ -2797,6 +2805,35 @@ describe('the WSL settings (card #3680, containers-203 #2156)', () => {
             '%setting.ExperimentalAppleContainerSupport.description%',
         },
         '**Experimental:** Enable support for attaching to Apple Containerization containers. Requires the `container` command to be available on macOS.',
+      ],
+    );
+  });
+
+  it('F-1201 AC-1: the install command is in the Command Palette alone, with no condition but the other extension standing in', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<Record<string, unknown>>;
+      menus: Record<string, Array<Record<string, unknown>>>;
+    };
+    const command = 'remote-containers.installUserCLI';
+    const inMenus = menusOf(contributes.menus, command);
+    deepStrictEqual(
+      [
+        contributes.commands.find(entry => entry.command === command),
+        readJson('package.nls.json')['commands.installUserCLI.title'],
+        contributes.menus.commandPalette?.find(
+          entry => entry.command === command,
+        ),
+        inMenus,
+      ],
+      [
+        {
+          command,
+          title: '%commands.installUserCLI.title%',
+          category: 'Dev Containers',
+        },
+        'Install devcontainer CLI',
+        {command, when: '!remote-containers:standingDown'},
+        ['commandPalette'],
       ],
     );
   });
