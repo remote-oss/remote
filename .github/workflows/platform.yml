@@ -18,7 +18,9 @@
 # - unit (windows-2025): the unit suite on the Windows client, as ci.yml's unit job runs it on Linux (#3875).
 #
 # Each job runs `node tools/acceptance.ts --editor vscodium` for its launch list and leaves the run's summary in the job
-# summary. The run folder holds keys, so it is never uploaded. Each client's launches come in groups separated by `;`,
+# summary. The run folder holds keys, so it is never uploaded: only each window's agent events and each editor's main
+# log are copied out of it, and kept for 30 days on the schedule and on a dispatch that asks (keep-logs, #5035), so a
+# red window's start can be read. Each client's launches come in groups separated by `;`,
 # and each group is a job of its own; a group that is one launch longer than a job's share is a job per run of its
 # test files (`tools/acceptance-parts.ts --platform-groups`). The containers launches take hours on these clients, and
 # one job held them past its 240 minutes (#2763); at the default target of 20 measured minutes, the jobs that ran past
@@ -55,6 +57,10 @@ on:
         description: Also run the unit suite on the Windows client (about 15 minutes)
         type: boolean
         default: true
+      keep-logs:
+        description: Keep each launch's agent events and main logs as an artifact for 30 days, as the schedule does
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -427,6 +433,8 @@ jobs:
       # each rewrite (reading-2511-desktop-stand-in). A process started in one step is gone by the next, so the stand-in
       # lives in this step, and the other steps use the engine's own address.
       - name: The launches
+        env:
+          REMOTE_OSS_LOGS_FOLDER: ${{ runner.temp }}/launch-logs
         run: |
           # A hostless launch's run makes no host and reaches no engine, so no stand-in either (#4465)
           if ($env:HOSTLESS -eq 'true') {
@@ -491,6 +499,19 @@ jobs:
           Remove-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
       # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465). A
       # job that stopped before its install ran nothing and has no pnpm to clean with.
+      # A run its job's time limit ends leaves its folder with the files it had not copied yet, and an always() step
+      # still runs after that cut (#5035); the files are kept on the schedule and when a dispatch asks.
+      - name: The launch logs a cut run left
+        if: always() && steps.install.outcome == 'success'
+        run: node tools/launch-logs.ts '${{ runner.temp }}/launch-logs'
+      - name: The launch logs are kept
+        if: always() && (github.event_name == 'schedule' || inputs.keep-logs)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-logs-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/launch-logs
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always() && steps.install.outcome == 'success'
         run: pnpm acceptance:clean${{ env.HOSTLESS == 'true' && ' --hostless' || '' }}
       - name: No acceptance distro is left after the clean-up
@@ -522,7 +543,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: Docker for linux/x86_64 through colima
         timeout-minutes: 25
         run: |
@@ -563,6 +585,8 @@ jobs:
           echo "HARNESS_MACHOST_USER=$(id -un)" >> "$GITHUB_ENV"
           echo "HARNESS_MACHOST_IDENTITY=$key" >> "$GITHUB_ENV"
       - name: The launches
+        env:
+          REMOTE_OSS_LOGS_FOLDER: ${{ runner.temp }}/launch-logs
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
       # The colima VM's state after a red job (#4321): the server's unpack in a container failed in 4 of 864 logged
       # installs on hosted macOS and in none of 1430 on Linux and Windows, and the product's line names no cause. Only
@@ -588,5 +612,18 @@ jobs:
             grep -v ' mac-host-launch$' ~/.ssh/authorized_keys > "$RUNNER_TEMP/authorized_keys" || true
             cat "$RUNNER_TEMP/authorized_keys" > ~/.ssh/authorized_keys
           fi
+      # A run its job's time limit ends leaves its folder with the files it had not copied yet, and an always() step
+      # still runs after that cut (#5035); the files are kept on the schedule and when a dispatch asks.
+      - name: The launch logs a cut run left
+        if: always() && steps.install.outcome == 'success'
+        run: node tools/launch-logs.ts '${{ runner.temp }}/launch-logs'
+      - name: The launch logs are kept
+        if: always() && (github.event_name == 'schedule' || inputs.keep-logs)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-logs-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/launch-logs
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean

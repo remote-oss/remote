@@ -174,6 +174,7 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {knownRedsJudge} from './known-reds.ts';
+import {LOGS_FOLDER_VARIABLE, reportRunLogs} from './launch-logs.ts';
 import {macHostBlock, macHostLogin} from './acceptance-mac-host.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
@@ -2319,6 +2320,8 @@ export async function runAcceptance(
         exitCode = exitCode === 0 ? 1 : exitCode;
       }
     }
+    // The windows' agent events and the editors' main logs outlive the folder when the job keeps them (#5035).
+    reportRunLogs(runFolder, process.env[LOGS_FOLDER_VARIABLE]);
     // On a Windows client a file of the run folder can be held for a moment after its last user ends (a container's
     // bind through WSL letting go), and rmSync then fails with EPERM or EBUSY at once unless it may try again.
     rmSync(runFolder, {
