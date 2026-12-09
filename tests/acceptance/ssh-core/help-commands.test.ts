@@ -33,6 +33,7 @@ import {
   trustedThrough,
 } from '../windows/trusted-domains.ts';
 import {
+  answerDialog,
   dialogOf,
   focusWindow,
   harnessFocusReads,
@@ -40,8 +41,11 @@ import {
   outputChannelOf,
   pageText,
   pressEscape,
+  type ShownDialog,
   statusBarText,
+  waitForDialog,
 } from '../windows/renderer.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 
 /** The commands of the four help entries, as the extension registers them. */
 const HELP_COMMANDS = {
@@ -51,8 +55,81 @@ const HELP_COMMANDS = {
   feedback: 'opensshremotes.provideFeedback',
 } as const;
 
+/** The manifest of the extension under test: the help URLs the commands open, and the keybindings the rows' direct invocations stand on. */
+const MANIFEST = JSON.parse(
+  readFileSync(
+    path.join(
+      import.meta.dirname,
+      '..',
+      '..',
+      '..',
+      'packages',
+      'remote-ssh',
+      'package.json',
+    ),
+    'utf8',
+  ),
+) as {
+  contributes: {
+    remoteHelp: {documentation: string; getStarted: string; feedback: string};
+    keybindings?: ReadonlyArray<{command: string}>;
+  };
+};
+
+/** The URLs of the help commands: the manifest's `remoteHelp`, which the commands open. */
+const HELP_URLS = MANIFEST.contributes.remoteHelp;
+
 /** The site every help link of the extension is on. */
 const HELP_LINKS = 'https://github.com';
+
+/** The help commands the manifest's `keybindings` names: none — a keybinding would reach a help command through the same command service as the rows' direct, parameter-free calls (athena's ruling on #5123). */
+function helpCommandsNamedByKeybinding(): string[] {
+  const named = MANIFEST.contributes.keybindings ?? [];
+  return Object.values(HELP_COMMANDS).filter(command =>
+    named.some(binding => binding.command === command),
+  );
+}
+
+/** The configurations of core's link protection a help row reads (Editor limitation #5073): no domain trusted, where core asks before a help link opens, and the help domain trusted, where it does not. */
+const LINK_CONFIGURATIONS = ['default', 'trusted'] as const;
+
+/** One of `LINK_CONFIGURATIONS`. */
+type LinkConfiguration = (typeof LINK_CONFIGURATIONS)[number];
+
+/** Whether the help domain is trusted now; a row that fails in its `default` pass leaves it untrusted for `afterEach` to restore. */
+let linksTrusted = true;
+
+/** Sets `configuration` from the run's `local` window, then forgets the URLs the browser recorded so far. */
+async function configured(configuration: LinkConfiguration): Promise<void> {
+  if (configuration === 'default') {
+    await resetTrustedDomains('local');
+  } else {
+    // Trusting from the prompt opens the help link itself, and that open lands after the trust is picked: the row
+    // reads the URLs its own commands open, so the setup's open is waited for before the recording is forgotten.
+    const recorded = openedUrls().length;
+    await trustedThrough('local', 'Remote-SSH: Help', HELP_LINKS);
+    await waitFor(
+      'the setup link to open',
+      () => openedUrls().length > recorded,
+      30_000,
+    );
+  }
+  linksTrusted = configuration === 'trusted';
+  installBrowser();
+}
+
+/** In the `default` configuration, core's prompt for a link window `name` opens, answered with Open; in `trusted`, none. */
+async function answeredPrompt(
+  name: string,
+  configuration: LinkConfiguration,
+): Promise<ShownDialog | undefined> {
+  if (configuration === 'trusted') {
+    return undefined;
+  }
+  const prompt = await waitForDialog(name, 30_000);
+  await answerDialog(name, 'Open');
+  return prompt;
+}
 
 /** The `@ext:` filter of "Remote-SSH: Settings": the extension and its two pack companions, in pack order. */
 const SETTINGS_FILTER =
@@ -112,6 +189,12 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
 
   after(async () => {
     await resetTrustedDomains('local');
+  });
+
+  afterEach(async () => {
+    if (!linksTrusted) {
+      await configured('trusted');
+    }
   });
 
   it('F-2004 AC-1 (c2486-listed-part): in an empty and a local folder window, the palette lists Help and Settings', async () => {
@@ -423,33 +506,56 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     }
   });
 
-  it('F-2004 AC-19 (c2486-first-help-part): a first Help run activates the extension and reveals no output panel', async () => {
-    await closeAllButLocal();
-    const empty = await nextEmptyWindow(() =>
-      inWindow('local', 'workbench.action.newWindow'),
-    );
-    try {
-      await runFromPalette(empty, 'Remote-SSH: Help');
-      await waitFor(
-        'the activation',
-        async () => await extensionActive(empty, 'remote-oss.remote-ssh'),
-        30_000,
+  it('F-2004 AC-19 (c2486-first-help): a first Help run activates the extension and reveals no output panel, and the documentation URL opens on that first run, whether core asks first (default, #5073) or the domain is trusted', async () => {
+    for (const configuration of LINK_CONFIGURATIONS) {
+      await configured(configuration);
+      await closeAllButLocal();
+      const empty = await nextEmptyWindow(() =>
+        inWindow('local', 'workbench.action.newWindow'),
       );
-      await inWindow(empty, 'acceptance.agent.state');
-      const lastState = windowEvents(empty)
-        .filter(each => each.event === 'state')
-        .at(-1);
-      deepStrictEqual(
-        [
-          await extensionActive(empty, 'remote-oss.remote-ssh'),
-          await outputChannelOf(empty),
-          lastState?.visibleOutputChannel ?? null,
-        ],
-        [true, undefined, null],
-        `the panel shows: ${JSON.stringify(await outputChannelOf(empty))}, the toasts: ${JSON.stringify(await notifications(empty))}`,
-      );
-    } finally {
-      await closeWindow(empty);
+      try {
+        await runFromPalette(empty, 'Remote-SSH: Help');
+        const prompt = await answeredPrompt(empty, configuration);
+        await waitFor(
+          'the activation',
+          async () => await extensionActive(empty, 'remote-oss.remote-ssh'),
+          30_000,
+        );
+        await waitFor(
+          'the URLs to be opened',
+          () => openedUrls().length === 1,
+          30_000,
+        );
+        const urls = openedUrls();
+        await inWindow(empty, 'acceptance.agent.state');
+        const lastState = windowEvents(empty)
+          .filter(each => each.event === 'state')
+          .at(-1);
+        deepStrictEqual(
+          [
+            await extensionActive(empty, 'remote-oss.remote-ssh'),
+            await outputChannelOf(empty),
+            lastState?.visibleOutputChannel ?? null,
+            urls,
+            [
+              prompt?.message.endsWith('to open the external website?'),
+              prompt?.details,
+            ],
+          ],
+          [
+            true,
+            undefined,
+            null,
+            [HELP_URLS.documentation],
+            configuration === 'default'
+              ? [true, HELP_URLS.documentation]
+              : [undefined, undefined],
+          ],
+          `the panel shows: ${JSON.stringify(await outputChannelOf(empty))}, the toasts: ${JSON.stringify(await notifications(empty))}`,
+        );
+      } finally {
+        await closeWindow(empty);
+      }
     }
   });
 
@@ -505,47 +611,98 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     }
   });
 
-  it('F-2004 AC-25 (c2486-companion-less-part): with no companion, the help commands run with no notification', async () => {
-    const runDir = path.join(
-      variable('HARNESS_RUN_FOLDER'),
-      'c2486-companion-less',
-    );
-    mkdirSync(runDir, {recursive: true});
-    const folder = await openFolderWindow(runDir);
-    try {
-      // The launch installs no Remote Explorer companion; the row asserts the given with the then.
-      const companion = await extensionPresent(
-        folder,
-        'remote-oss.remote-explorer',
+  it('F-2004 AC-25 (c2486-companion-less): with no companion, the help commands run with no notification, and each opens its URL, whether core asks first (default, #5073) or the domain is trusted', async () => {
+    for (const configuration of LINK_CONFIGURATIONS) {
+      await configured(configuration);
+      const runDir = path.join(
+        variable('HARNESS_RUN_FOLDER'),
+        `c2486-companion-less-${configuration}`,
       );
-      await focusWindow(folder);
-      // The display's windows at the row's two instants, so the row's readout says what the display held around Help:
-      const before = await topLevelWindows();
-      await runFromPalette(folder, 'Remote-SSH: Help');
-      const after = await topLevelWindows();
-      process.stderr.write(
-        `the display's windows before Help ${windowsOf(before)}, and after Help ${windowsOf(after)}\n`,
-      );
-      await focusWindow(folder, {
-        ...harnessFocusReads(),
-        // The manager may refuse the frame while another window holds the display's focus, Help's external open or a window the display already holds: the grab raises the frame, asks the activation, and asks it again by focus.
-        activate: name => activateFrameWithin(name, drive),
-        windowInstants: () =>
-          Promise.resolve([
-            {label: 'before Help', windows: before},
-            {label: 'after Help', windows: after},
-          ]),
-      });
-      await runFromPalette(folder, 'Remote-SSH: Get Started with SSH');
-      // The command the palette hides: invoked as the window's own command, whose open never settles in the run's editor.
-      await startInWindow(folder, HELP_COMMANDS.feedback);
-      await settle(3_000);
-      deepStrictEqual(
-        [!companion, (await notifications(folder)).length === 0],
-        [true, true],
-      );
-    } finally {
-      await closeContained(folder, pressEscape, 30_000);
+      mkdirSync(runDir, {recursive: true});
+      const folder = await openFolderWindow(runDir);
+      try {
+        // The launch installs no Remote Explorer companion; the row asserts the given with the then.
+        const companion = await extensionPresent(
+          folder,
+          'remote-oss.remote-explorer',
+        );
+        await focusWindow(folder);
+        // The display's windows at the row's two instants, so the row's readout says what the display held around Help:
+        const before = await topLevelWindows();
+        await runFromPalette(folder, 'Remote-SSH: Help');
+        const helpPrompt = await answeredPrompt(folder, configuration);
+        const after = await topLevelWindows();
+        process.stderr.write(
+          `the display's windows before Help ${windowsOf(before)}, and after Help ${windowsOf(after)}\n`,
+        );
+        await focusWindow(folder, {
+          ...harnessFocusReads(),
+          // The manager may refuse the frame while another window holds the display's focus, Help's external open or a window the display already holds: the grab raises the frame, asks the activation, and asks it again by focus.
+          activate: name => activateFrameWithin(name, drive),
+          windowInstants: () =>
+            Promise.resolve([
+              {label: 'before Help', windows: before},
+              {label: 'after Help', windows: after},
+            ]),
+        });
+        await runFromPalette(folder, 'Remote-SSH: Get Started with SSH');
+        const getStartedPrompt = await answeredPrompt(folder, configuration);
+        // The command the palette hides: invoked as the window's own command, whose open never settles in the run's editor.
+        await startInWindow(folder, HELP_COMMANDS.feedback);
+        const feedbackPrompt = await answeredPrompt(folder, configuration);
+        await settle(3_000);
+        await waitFor(
+          'the URLs to be opened',
+          () => openedUrls().length === 3,
+          30_000,
+        );
+        const urls = openedUrls();
+        deepStrictEqual(
+          [
+            !companion,
+            helpCommandsNamedByKeybinding(),
+            (await notifications(folder)).length === 0,
+            urls,
+            [
+              [
+                helpPrompt?.message.endsWith('to open the external website?'),
+                helpPrompt?.details,
+              ],
+              [
+                getStartedPrompt?.message.endsWith(
+                  'to open the external website?',
+                ),
+                getStartedPrompt?.details,
+              ],
+              [
+                feedbackPrompt?.message.endsWith(
+                  'to open the external website?',
+                ),
+                feedbackPrompt?.details,
+              ],
+            ],
+          ],
+          [
+            true,
+            [],
+            true,
+            [HELP_URLS.documentation, HELP_URLS.getStarted, HELP_URLS.feedback],
+            configuration === 'default'
+              ? [
+                  [true, HELP_URLS.documentation],
+                  [true, HELP_URLS.getStarted],
+                  [true, HELP_URLS.feedback],
+                ]
+              : [
+                  [undefined, undefined],
+                  [undefined, undefined],
+                  [undefined, undefined],
+                ],
+          ],
+        );
+      } finally {
+        await closeContained(folder, pressEscape, 30_000);
+      }
     }
   });
 });
