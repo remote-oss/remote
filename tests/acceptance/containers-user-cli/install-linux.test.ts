@@ -40,6 +40,7 @@ import {
   inPage,
   progressShown,
   runCommand,
+  runConcurrently,
   secondLine,
   type Shown,
 } from './install-support.ts';
@@ -136,7 +137,11 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
     launcher = readlinkSync(path.join(HOME_BIN, command));
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    while ((await dialogOf(name)) !== undefined) {
+      await pressEscape(name);
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
     rmSync(HOME_BIN, {recursive: true, force: true});
     rmSync(path.join(HOME, '.local'), {recursive: true, force: true});
   });
@@ -388,7 +393,7 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
   it('F-1201 AC-23 (c3828-one-dialog): a run while the offer is open adds no dialog, one Create makes one link and one success, and the next run says it is there', async () => {
     mkdirSync(HOME_BIN, {recursive: true});
     await ranToShow(OFFER);
-    void runCommand(name);
+    await runConcurrently(name);
     await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
     const open = await dialogBoxCount(name);
     await answerDialog(name, 'Create');

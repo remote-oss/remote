@@ -3,7 +3,7 @@
  * read whole, and the command run without waiting for its dialog.
  */
 
-import {inWindow, waitFor} from '../windows/harness.ts';
+import {inWindow, startInWindow, waitFor} from '../windows/harness.ts';
 import {evaluateAt} from '../windows/page-protocol.ts';
 import {
   dialogDetailLines,
@@ -90,4 +90,9 @@ export function progressShown(name: string): Promise<boolean> {
     name,
     `[...document.querySelectorAll('.monaco-progress-container')].some(bar => bar.classList.contains('active') && !bar.classList.contains('done') && bar.getClientRects().length > 0)`,
   );
+}
+
+/** Runs the command in `name` as a second invocation while an earlier one may be open: the window takes it at once. */
+export function runConcurrently(name: string): Promise<void> {
+  return startInWindow(name, 'remote-containers.installUserCLI');
 }
