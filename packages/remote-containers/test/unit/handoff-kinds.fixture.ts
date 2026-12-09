@@ -21,6 +21,11 @@ import {
   PENDING_EDITS_KEY,
   type PendingEditHandoffs,
 } from '../../src/open/pending-edit.ts';
+import {
+  isRecoveryLog,
+  RECOVERY_LOG_HANDOFFS_KEY,
+  type RecoveryLogHandoffs,
+} from '../../src/volumes/recovery-log.ts';
 import {handoffKindOf} from '../../src/state/handoffs.ts';
 import type {IntentMemento} from '../../src/state/timed-store.ts';
 
@@ -29,7 +34,7 @@ const STORAGE = '/profile/globalStorage/remote-oss.remote-containers';
 
 /** The folder of the handoffs named `name`, as the client's path module writes it: the extension joins it with `path.join`. */
 export function handoffFolderOf(
-  name: 'attach-pick' | 'pending-edit' | 'rebuild-intent',
+  name: 'attach-pick' | 'pending-edit' | 'rebuild-intent' | 'recovery-log',
 ): string {
   return path.join(STORAGE, 'handoffs', name);
 }
@@ -92,10 +97,23 @@ export function pendingEditHandoffsOn(
   });
 }
 
+/** The failed attempts' logs left for recovery windows in `files`. */
+export function recoveryLogHandoffsOn(files: MemoryFiles): RecoveryLogHandoffs {
+  return handoffKindOf({
+    storageFolder: STORAGE,
+    name: 'recovery-log',
+    earlier: EMPTY,
+    earlierKey: RECOVERY_LOG_HANDOFFS_KEY,
+    isValue: isRecoveryLog,
+    now: () => files.clock,
+    files,
+  });
+}
+
 /** Puts a file of the text `text` where the handoff of `kind` for `key` is kept, whatever the text holds. */
 export function writeRawHandoff(
   files: MemoryFiles,
-  kind: 'pending-edit' | 'rebuild-intent',
+  kind: 'pending-edit' | 'rebuild-intent' | 'recovery-log',
   key: string,
   text: string,
 ): void {

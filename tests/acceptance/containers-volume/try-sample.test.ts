@@ -9,7 +9,13 @@ import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {openFolderWindow} from '../windows/folder-windows.ts';
-import {clonedVolumes, containersWith, removeClone} from './volume-clones.ts';
+import {
+  clonedVolumes,
+  containersWith,
+  removeClone,
+  sampledWindow,
+  type Sampled,
+} from './volume-clones.ts';
 import {docker, stateOf} from '../windows/dev-containers-view.ts';
 import {
   closeWindow,
@@ -34,8 +40,6 @@ import {
   detailedQuickPickRows,
   dialogOf,
   inputBoxOf,
-  notificationLinks,
-  notificationProgress,
   notifications,
   pageText,
   pressEscape,
@@ -127,70 +131,6 @@ async function trusted(name: string): Promise<void> {
     async () => (await isTrusted(name)) === true,
     30_000,
   );
-}
-
-/** What a window shows while it reloads and connects: its titles, indicators, connecting messages, link and dialogs. */
-interface Sampled {
-  titles: string[];
-  hosts: string[];
-  messages: string[];
-  bars: string[];
-  links: string[];
-  dialogs: string[];
-}
-
-/** Samples window `name` every 80 ms until the returned function is called, which gives what it saw, each kind sorted. */
-function sampledWindow(name: string): () => Promise<Sampled> {
-  const titles = new Set<string>();
-  const hosts = new Set<string>();
-  const messages = new Set<string>();
-  const bars = new Set<string>();
-  const links = new Set<string>();
-  const dialogs = new Set<string>();
-  const watch = {done: false};
-  const sampling = (async () => {
-    while (!watch.done) {
-      titles.add(await windowTitle(name).catch(() => ''));
-      hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
-      const toast = await notificationProgress(
-        name,
-        'Connecting to Dev Container',
-      ).catch(() => undefined);
-      if (toast !== undefined) {
-        messages.add(toast.message);
-        bars.add(`${toast.message} | ${toast.progress}`);
-        if (toast.message.endsWith(': Cloning Repository')) {
-          links.add(
-            JSON.stringify(
-              await notificationLinks(
-                name,
-                'Connecting to Dev Container',
-              ).catch(() => []),
-            ),
-          );
-        }
-      }
-      const dialog = await dialogOf(name).catch(() => undefined);
-      if (dialog !== undefined) {
-        dialogs.add(dialog.message);
-      }
-      await new Promise(resolve => setTimeout(resolve, 80));
-    }
-  })();
-  return async () => {
-    watch.done = true;
-    await sampling;
-    titles.delete('');
-    hosts.delete('');
-    return {
-      titles: [...titles].sort(),
-      hosts: [...hosts].sort(),
-      messages: [...messages].sort(),
-      bars: [...bars].sort(),
-      links: [...links],
-      dialogs: [...dialogs],
-    };
-  };
 }
 
 /** The modification times of the files a clone writes first and last in `volume`'s sample folder: a clone again would renew them. */
@@ -320,10 +260,43 @@ async function pickedNode(
   return {trigger, before, seen};
 }
 
+/**
+ * The images the Node and Go samples' dev containers use, as their repositories pin them. A runner that holds neither
+ * pulls them inside the first row that connects to each sample, and a pull can outlast a row's 600 s and the launch's
+ * quiet limit (the 12-09 macOS night: the Go image took over 11 minutes, c158-connect timed out and the launch was
+ * ended in c158-switch, card #5015). They are pulled once here, with a line a minute so the launch is not quiet, so a
+ * row's own time is the pick, the clone and the connect.
+ */
+const SAMPLE_IMAGES = [
+  'mcr.microsoft.com/devcontainers/javascript-node:5-26-trixie',
+  'mcr.microsoft.com/devcontainers/go:2-1.27-trixie',
+];
+/** How long the two pulls may take together: a runner's pull of one has taken 11 minutes. */
+const PULL_MILLISECONDS = 1_500_000;
+
+/** Pulls `image`, printing a line a minute until it is here and one when it is. */
+async function pulled(image: string): Promise<void> {
+  const started = Date.now();
+  function seconds(): number {
+    return Math.round((Date.now() - started) / 1000);
+  }
+  const ticker = setInterval(() => {
+    console.log(`c158: still pulling ${image}, ${String(seconds())} s so far`);
+  }, 60_000);
+  try {
+    await docker('pull', image);
+  } finally {
+    clearInterval(ticker);
+  }
+  console.log(`c158: pulled ${image} in ${String(seconds())} s`);
+}
+
 describe('Try a Dev Container Sample (card containers-158)', function () {
   this.timeout(600_000);
 
-  before(async () => {
+  before(async function () {
+    this.timeout(PULL_MILLISECONDS);
+    await Promise.all(SAMPLE_IMAGES.map(pulled));
     await removeClone(NODE_URL);
     await removeClone(GO_URL);
   });

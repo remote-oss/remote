@@ -37,7 +37,7 @@ import {coreButtons, shownLabel} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerDialogAt,
-  answerFolderDialog,
+  answerFileDialog,
   cancelFolderDialog,
   dialogOf,
   dialogReadingAt,
@@ -411,21 +411,27 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         },
         30_000,
       );
-      // The dialog rewrites the input once its first listing resolves, while the box still
-      // validates, so the row reads the value only once the box has stopped validating and
-      // the value has held across three reads.
-      let lastValue = '';
-      let settledReads = 0;
+      // The dialog opens the input on the parent of the folder its first listing starts from, and
+      // rewrites it to the starting path itself — the workspace folder's parent, the prefill the
+      // criterion promises — once that listing resolves. The box's progress bar, the row's validating
+      // read, rises 800 ms after the listing starts ([oss] `src/vs/platform/quickinput/browser/quickInput.ts`),
+      // so the settle window has to be wider than that span: a narrower one can close on the input's
+      // first value while the listing is still pending — the `/` macOS read for `/no/such` in card
+      // #5086's nightly job.
+      const SETTLE_WINDOW_MILLISECONDS = 1_500;
+      let lastValue: string | undefined;
+      let heldSince = 0;
       await waitFor(
         'the folder input to settle',
         async () => {
           facts = await inputBoxFacts(second);
-          settledReads =
-            facts.open && !facts.validating && facts.value === lastValue
-              ? settledReads + 1
-              : 0;
-          lastValue = facts.value;
-          return settledReads >= 3;
+          const now = Date.now();
+          if (!facts.open || facts.validating || facts.value !== lastValue) {
+            heldSince = now;
+            lastValue = facts.value;
+            return false;
+          }
+          return now - heldSince >= SETTLE_WINDOW_MILLISECONDS;
         },
         30_000,
       );
@@ -829,7 +835,9 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
     }
   });
 
-  it('F-0602 AC-36 (c3829-user-env-probe): the userEnvProbe the file sets decides what the postAttachCommand and a new terminal see of the root profile and the ENV file', async () => {
+  // Three attaches, each a fresh container and window: about 175 s each on Linux and up to 280 s on macOS.
+  it('F-0602 AC-36 (c3829-user-env-probe): the userEnvProbe the file sets decides what the postAttachCommand and a new terminal see of the root profile and the ENV file', async function () {
+    this.timeout(1_080_000);
     // Protect only the launch window, so a window an earlier row leaked is closed here.
     const open = ['local'];
     try {
@@ -999,7 +1007,7 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         () => folderDialogOpen(folderless),
         60_000,
       );
-      await answerFolderDialog(folderless, '/root/c3829-ws.code-workspace');
+      await answerFileDialog(folderless, '/root/c3829-ws.code-workspace');
       // Opening the workspace reloads the window again; it takes the name of the folder the
       // workspace file lists once the old window's process is gone, a name the attach window does
       // not carry, so the row waits for any window to hold the workspace file.
