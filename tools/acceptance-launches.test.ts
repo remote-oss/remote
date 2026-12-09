@@ -534,11 +534,35 @@ describe('the launches of the VSCodium run', () => {
       launches.find(launch => launch.label === 'ssh-containers-engine')
         ?.environment,
       {
-        PATH: '<run>/ssh-only-bin',
+        PATH: '<run>/ssh-only-bin<powershell-path>',
         HARNESS_RUN_PATH: '<path>',
         DOCKER_HOST: '',
         VSCODE_CLI: '1',
       },
+    );
+  });
+
+  it('#4927: on Windows the ssh-containers-engine editor’s PATH adds the folder of Windows PowerShell, which the login terminal runs ssh through by its bare name, and elsewhere it stays the ssh-only folder alone', () => {
+    const environment = launches.find(
+      launch => launch.label === 'ssh-containers-engine',
+    )?.environment;
+    deepStrictEqual(
+      [
+        withRunTokens(environment, '/run', 'p', 'linux', NO_DOCKER)?.PATH,
+        withRunTokens(
+          environment,
+          'C:\\run',
+          'p',
+          'win32',
+          NO_DOCKER,
+          '',
+          'D:\\Win',
+        )?.PATH,
+      ],
+      [
+        '/run/ssh-only-bin',
+        'C:\\run/ssh-only-bin;D:\\Win\\System32\\WindowsPowerShell\\v1.0',
+      ],
     );
   });
 
