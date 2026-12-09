@@ -36,6 +36,7 @@ import {
   answerDialog,
   dialogOf,
   focusWindow,
+  type GroupedQuickPickRow,
   harnessFocusReads,
   notifications,
   outputChannelOf,
@@ -55,7 +56,10 @@ const HELP_COMMANDS = {
   feedback: 'opensshremotes.provideFeedback',
 } as const;
 
-/** The manifest of the extension under test: the help URLs the commands open, and the keybindings the rows' direct invocations stand on. */
+/** The extension's "Report Issue..." command: a feedback entry under AC-23's reading (athena's ruling on #5129), which the indicator menu's read names beside the help commands. */
+const REPORT_ISSUE = 'opensshremotes.reportIssue';
+
+/** The manifest of the extension under test: the help URLs the commands open, the keybindings the rows' direct invocations stand on, the command entries the palette row reads icons from, and the remote indicator menu the AC-23 row reads. */
 const MANIFEST = JSON.parse(
   readFileSync(
     path.join(
@@ -73,6 +77,13 @@ const MANIFEST = JSON.parse(
   contributes: {
     remoteHelp: {documentation: string; getStarted: string; feedback: string};
     keybindings?: ReadonlyArray<{command: string}>;
+    commands: Array<{
+      command: string;
+      title: string;
+      category?: string;
+      icon?: string;
+    }>;
+    menus?: Record<string, ReadonlyArray<{command: string}>>;
   };
 };
 
@@ -88,6 +99,69 @@ function helpCommandsNamedByKeybinding(): string[] {
   return Object.values(HELP_COMMANDS).filter(command =>
     named.some(binding => binding.command === command),
   );
+}
+
+/** The manifest facts of `commands` that AC-1's "without icons" read holds: each command's `icon` entry, with its title and category resolved through the manifest's English strings. */
+function manifestFacts(commands: readonly string[]): Array<{
+  command: string;
+  icon: string | undefined;
+  title: string;
+  category: string;
+}> {
+  const strings = JSON.parse(
+    readFileSync(
+      path.join(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        'packages',
+        'remote-ssh',
+        'package.nls.json',
+      ),
+      'utf8',
+    ),
+  ) as Record<string, string>;
+  function resolved(text: string): string {
+    return strings[text.slice(1, -1)] ?? text;
+  }
+  return commands.map(command => {
+    const entry = MANIFEST.contributes.commands.find(
+      each => each.command === command,
+    );
+    return {
+      command,
+      icon: entry?.icon,
+      title: resolved(entry?.title ?? ''),
+      category: resolved(entry?.category ?? ''),
+    };
+  });
+}
+
+/** The entries of a window's remote indicator menu whose labels name a help or feedback entry: AC-23's read of that menu. */
+function helpIndicatorLabels(
+  entries: readonly GroupedQuickPickRow[],
+): string[] {
+  return entries
+    .map(entry => entry.label.toLowerCase())
+    .filter(label =>
+      /help|documentation|feedback|get started|issue/i.test(label),
+    );
+}
+
+/** The help commands the manifest's `statusBar/remoteIndicator` menu names: AC-23's read of the menu's contributions, beside the windows' rendered menus. */
+function indicatorMenuHelpCommands(): string[] {
+  const entries =
+    MANIFEST.contributes.menus?.['statusBar/remoteIndicator'] ?? [];
+  const helpCommands = [
+    HELP_COMMANDS.help,
+    HELP_COMMANDS.getStarted,
+    HELP_COMMANDS.feedback,
+    REPORT_ISSUE,
+  ];
+  return entries
+    .map(entry => entry.command)
+    .filter(command => helpCommands.includes(command));
 }
 
 /** The configurations of core's link protection a help row reads (Editor limitation #5073): no domain trusted, where core asks before a help link opens, and the help domain trusted, where it does not. */
@@ -197,7 +271,7 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     }
   });
 
-  it('F-2004 AC-1 (c2486-listed-part): in an empty and a local folder window, the palette lists Help and Settings', async () => {
+  it('F-2004 AC-1 (c2486-listed): in an empty, a local folder and an SSH window, the palette lists Help and Settings, and the manifest commands of the four help entries carry no icon', async () => {
     await closeAllButLocal();
     const empty = await nextEmptyWindow(() =>
       inWindow('local', 'workbench.action.newWindow'),
@@ -205,23 +279,40 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     const runDir = path.join(variable('HARNESS_RUN_FOLDER'), 'c2486-listed');
     mkdirSync(runDir, {recursive: true});
     const folder = await openFolderWindow(runDir);
+    const sshWindow = 'c2486-listed-ssh';
     try {
-      const [emptyItems, folderItems] = [
+      await openWindow('harness', sshWindow);
+      await connectedWithin(sshWindow, 120_000);
+      const [emptyItems, folderItems, sshItems] = [
         await paletteItems(empty, 'Remote-SSH:'),
         await paletteItems(folder, 'Remote-SSH:'),
+        await paletteItems(sshWindow, 'Remote-SSH:'),
       ];
+      const facts = manifestFacts(Object.values(HELP_COMMANDS));
       deepStrictEqual(
         [
           emptyItems.includes('Remote-SSH: Help'),
           emptyItems.includes('Remote-SSH: Settings'),
           folderItems.includes('Remote-SSH: Help'),
           folderItems.includes('Remote-SSH: Settings'),
+          sshItems.includes('Remote-SSH: Help'),
+          sshItems.includes('Remote-SSH: Settings'),
+          facts
+            .filter(fact => fact.icon !== undefined)
+            .map(fact => fact.command),
+          facts
+            .filter(fact => fact.title.includes('$('))
+            .map(fact => fact.command),
+          facts
+            .filter(fact => fact.category.includes('$('))
+            .map(fact => fact.command),
         ],
-        [true, true, true, true],
+        [true, true, true, true, true, true, [], [], []],
       );
     } finally {
       await closeWindow(empty);
       await closeWindow(folder);
+      await closeWindow(sshWindow);
     }
   });
 
@@ -592,22 +683,29 @@ describe('the help commands of Remote - SSH (card #2486)', function () {
     );
   });
 
-  it('F-2004 AC-23 (c2486-indicator-part): the remote indicator menu of a local folder window holds no help, documentation or feedback entry', async () => {
+  it('F-2004 AC-23 (c2486-indicator): the remote indicator menus of a local folder window and a connected SSH window hold no help, documentation or feedback entry', async () => {
     const runDir = path.join(variable('HARNESS_RUN_FOLDER'), 'c2486-indicator');
     mkdirSync(runDir, {recursive: true});
     const folder = await openFolderWindow(runDir);
+    const sshWindow = 'c2486-indicator-ssh';
     try {
-      const rows = await indicatorGroups(folder);
+      await openWindow('harness', sshWindow);
+      await connectedWithin(sshWindow, 120_000);
+      const [folderRows, sshRows] = [
+        await indicatorGroups(folder),
+        await indicatorGroups(sshWindow),
+      ];
       deepStrictEqual(
-        rows
-          .map(entry => entry.label.toLowerCase())
-          .filter(label =>
-            /help|documentation|feedback|get started/i.test(label),
-          ),
-        [],
+        [
+          helpIndicatorLabels(folderRows),
+          helpIndicatorLabels(sshRows),
+          indicatorMenuHelpCommands(),
+        ],
+        [[], [], []],
       );
     } finally {
       await closeWindow(folder);
+      await closeWindow(sshWindow);
     }
   });
 
