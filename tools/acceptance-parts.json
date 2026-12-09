@@ -539,9 +539,10 @@
     "ssh-containers-exec": {
       "attach.test.ts": 6,
       "clean-up.test.ts": 1,
-      "clone.test.ts": 10,
+      "clone.test.ts": 10.6,
       "explore-volume.test.ts": 5,
-      "missing-docker.test.ts": 0.6
+      "missing-docker.test.ts": 0.6,
+      "recovery.test.ts": 0.8
     },
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
