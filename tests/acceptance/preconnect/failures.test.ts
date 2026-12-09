@@ -26,6 +26,9 @@ import {
 } from './support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 
+/** The extension of a script the client can run: a Windows client runs only a .ps1 file (F-2108 AC-28). */
+const SCRIPT_EXTENSION = process.platform === 'win32' ? 'ps1' : 'sh';
+
 /** The question of a failure dialog on the host `harness` with this text after the host's name. */
 function failedWith(text: string): string {
   return `Could not establish connection to "harness": ${text}.`;
@@ -36,7 +39,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   afterEach(closeAllButLocal);
 
-  it('F-2108 AC-19, AC-21 (exit-one): a script that exits with 1 fails the connect with the status, the dialog offers the three buttons, and the log has the output, the error and the summary', async () => {
+  it('F-2108 AC-19, AC-21 (exit-one): a script that exits with 1 fails the connect with the status, the dialog offers the three buttons, and the log has the output, the error and the summary', async function () {
+    if (process.platform === 'win32') {
+      // Windows runs a .ps1 through PowerShell: card #5167.
+      this.skip();
+    }
     const script = writeScript(
       'exit-one.sh',
       'echo out-line\necho err-line >&2\nexit 1',
@@ -68,7 +75,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 AC-22 (retry): Retry asks again', async () => {
+  it('F-2108 AC-22 (retry): Retry asks again', async function () {
+    if (process.platform === 'win32') {
+      // Windows runs a .ps1 through PowerShell: card #5167.
+      this.skip();
+    }
     const script = writeScript('retry.sh', 'echo ran >> "$MARKER"\nexit 1');
     appendScript([
       answerEntry('pf22', 'Allow'),
@@ -95,7 +106,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it("F-2108 AC-23 (retry-remembered): after Don't Ask Again on a failing script, Retry runs it with no dialog", async () => {
+  it("F-2108 AC-23 (retry-remembered): after Don't Ask Again on a failing script, Retry runs it with no dialog", async function () {
+    if (process.platform === 'win32') {
+      // Windows runs a .ps1 through PowerShell: card #5167.
+      this.skip();
+    }
     const script = writeScript(
       'retry-always.sh',
       'echo ran >> "$MARKER"\nexit 1',
@@ -149,7 +164,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 AC-24 (signal): a script killed by a signal fails the connect with the signal detail', async () => {
+  it('F-2108 AC-24 (signal): a script killed by a signal fails the connect with the signal detail', async function () {
+    if (process.platform === 'win32') {
+      // A POSIX Given: a signal and the execute permission have no Windows form (athena, #5168).
+      this.skip();
+    }
     const script = writeScript('signal.sh', 'kill -9 $$');
     appendScript([answerEntry('pf24', 'Allow'), ...dismissals('pf24')]);
     const dialog = await withSetting(script, () => failureOf('pf24'));
@@ -166,7 +185,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 AC-25 (not-executable): a file without the execute permission, and a folder, fail with the system’s spawn error and run nothing', async () => {
+  it('F-2108 AC-25 (not-executable): a file without the execute permission, and a folder, fail with the system’s spawn error and run nothing', async function () {
+    if (process.platform === 'win32') {
+      // A POSIX Given: a signal and the execute permission have no Windows form (athena, #5168).
+      this.skip();
+    }
     const plain = writeScript('plain.sh', 'echo ran > "$MARKER"', 0o644);
     const folder = path.join(fixtureFolder(), 'a-folder');
     mkdirSync(folder, {recursive: true});
@@ -200,7 +223,10 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
   });
 
   it('F-2108 AC-18, AC-26 (missing): a path that does not exist is asked about first, and then fails as not found; a relative one is named as written', async () => {
-    const missing = path.join(fixtureFolder(), 'does-not-exist.sh');
+    const missing = path.join(
+      fixtureFolder(),
+      `does-not-exist.${SCRIPT_EXTENSION}`,
+    );
     appendScript([
       answerEntry('pf26a', 'Allow'),
       ...dismissals('pf26a'),
@@ -208,8 +234,9 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       ...dismissals('pf26b'),
     ]);
     const absolute = await withSetting(missing, () => failureOf('pf26a'));
-    const relative = await withSetting('f2108-missing.sh', () =>
-      failureOf('pf26b'),
+    const relative = await withSetting(
+      `f2108-missing.${SCRIPT_EXTENSION}`,
+      () => failureOf('pf26b'),
     );
     deepStrictEqual(
       [
@@ -219,7 +246,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       ],
       [
         failedWith(`script not found: ${missing}`),
-        failedWith('script not found: f2108-missing.sh'),
+        failedWith(`script not found: f2108-missing.${SCRIPT_EXTENSION}`),
         1,
       ],
     );
@@ -269,7 +296,38 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     ]);
   });
 
-  it('F-2108 AC-20 (table): a script that exits with 1 leaves the PreconnectScriptFailure row of the troubleshooting table with its message and the three mitigations in order', async () => {
+  it('F-2108 AC-28 (not-ps1): on a Windows client a script that is not a .ps1 file fails the connect with no dialog about it, with the unsupported script type as the detail and the PreconnectScriptFailure row, and the script does not run', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    const script = writeScript('not-ps1.sh', 'echo ran > "$MARKER"');
+    appendScript(dismissals('pf28'));
+    const dialog = await withSetting(script, () => failureOf('pf28'));
+    const {first} = await tableShown('pf28');
+    const detail = 'Unsupported script type. Provide a .ps1 script on Windows.';
+    deepStrictEqual(
+      [
+        dialog.question,
+        dialogLines('pf28').length,
+        first[0],
+        first[1]?.replaceAll(' ', ''),
+        markerOf(script),
+      ],
+      [
+        `Could not establish connection to "harness": ${detail}`,
+        0,
+        'PreconnectScriptFailure',
+        `The pre-connect script has failed (${detail})`.replaceAll(' ', ''),
+        undefined,
+      ],
+    );
+  });
+
+  it('F-2108 AC-20 (table): a script that exits with 1 leaves the PreconnectScriptFailure row of the troubleshooting table with its message and the three mitigations in order', async function () {
+    if (process.platform === 'win32') {
+      // Windows runs a .ps1 through PowerShell: card #5167.
+      this.skip();
+    }
     const script = writeScript('table-exit-one.sh', 'exit 1');
     appendScript([answerEntry('pf20', 'Allow'), ...dismissals('pf20')]);
     await withSetting(script, () => failureOf('pf20'));
