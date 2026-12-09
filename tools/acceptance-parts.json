@@ -158,6 +158,7 @@
       "attach-apply.test.ts": 16,
       "attach-connect.test.ts": 0.9,
       "attach-files.test.ts": 5.4,
+      "attach-merge.test.ts": 12,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
       "attach-variables.test.ts": 12.4,
@@ -211,7 +212,10 @@
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},
-    "containers-agent": {"agent-reachable.test.ts": 0.6},
+    "containers-agent": {
+      "agent-reachable.test.ts": 0.6,
+      "agent-reconnect.test.ts": 1.5
+    },
     "containers-agent-none": {"agent-none.test.ts": 0.55},
     "containers-agent-dead": {"agent-dead.test.ts": 0.47},
     "containers-no-proposals": {"gate.test.ts": 0.8},
@@ -220,7 +224,8 @@
       "default-missing.test.ts": 0.1,
       "explore-missing.test.ts": 0.1,
       "setup-wrapped.test.ts": 0.1,
-      "clone-missing.test.ts": 0.3
+      "clone-missing.test.ts": 0.3,
+      "windows-missing.test.ts": 0.1
     },
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -531,7 +536,11 @@
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
-    "ssh-containers-exec": {"explore-volume.test.ts": 1.7},
+    "ssh-containers-exec": {
+      "clean-up.test.ts": 1,
+      "explore-volume.test.ts": 5,
+      "missing-docker.test.ts": 0.6
+    },
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "sharing-prompts.test.ts": 3,
@@ -701,6 +710,7 @@
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet"
     },
     "containers-context": {
+      "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
     },
     "containers-explorer": {

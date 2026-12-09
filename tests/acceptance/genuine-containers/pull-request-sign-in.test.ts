@@ -10,6 +10,7 @@ import {
   typeInQuickPick,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The clone warning, which a fresh profile asks first. */
 const CLONE_WARNING =
@@ -52,7 +53,7 @@ describe('the GitHub sign-in of Clone GitHub Pull Request in Container Volume, i
           signIn: [
             '',
             "The extension 'Dev Containers' wants to sign in using GitHub.",
-            ['Cancel', 'Allow'],
+            coreButtons(['Cancel', 'Allow']),
           ],
           failure: [
             "Command 'Dev Containers: Clone GitHub Pull Request in Container Volume...' resulted in an error",

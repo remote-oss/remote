@@ -1809,6 +1809,19 @@ export function launchesOf(root: string): Launch[] {
       namedOnly: true,
       windowsClient: true,
     },
+    // Dev Containers on a Windows client whose only engine is the WSL distro's, with default settings (#4954): the editor
+    // gets the run's PATH without the folder that holds docker.exe, and not the DOCKER_HOST the Windows job sets for the
+    // whole run, so nothing on the Windows side reaches an engine. Its rows read the distro's engine through wsl.exe; the
+    // platform workflow's Windows job only, by name.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-distro-only',
+      suite: 'containers-wsl-distro-only',
+      namedOnly: true,
+      windowsClient: true,
+      withoutVariables: ['DOCKER_HOST'],
+      environment: {PATH: PATH_WITHOUT_DOCKER_TOKEN},
+    },
     // Dev Containers on a Windows client with Docker Desktop's WSL 2 engine; the platform workflow's Windows job only,
     // by name.
     {
@@ -2058,7 +2071,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-agent',
       suite: 'containers-agent',
-      files: ['agent-reachable.test.ts'],
+      files: ['agent-reachable.test.ts', 'agent-reconnect.test.ts'],
     },
     {
       ...CONTAINERS_LAUNCH,

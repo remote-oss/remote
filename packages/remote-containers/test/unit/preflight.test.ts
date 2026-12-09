@@ -1775,6 +1775,38 @@ describe('the dialog of a Docker program that is not there, by where the window 
     );
   });
 
+  it("F-0201 BR-11, 7.E9, 7.E13: a container window whose check runs on a held engine shows that host's dialog, S145 with OK on an SSH host and the WSL dialog in a distro, and its remote name stays its own", async () => {
+    const seen: unknown[] = [];
+    for (const [checkHost, platform, choice] of [
+      ['remote', 'linux', 'OK'],
+      ['distro', 'win32', undefined],
+    ] as const) {
+      const scene = placedSceneOf('dev-container', platform, [choice]);
+      scene.dependencies = {...scene.dependencies, checkHost};
+      seen.push([
+        await firstCheck(scene.dependencies, undefined, NEVER_ABORTED),
+        scene.dialogs,
+        scene.modals,
+        scene.dependencies.remote?.remoteName(),
+      ]);
+    }
+    deepStrictEqual(seen, [
+      [
+        'stopped',
+        [
+          [
+            'Docker version 17.12.0 or later required on remote host.',
+            "Command not found: 'dk'.",
+            ['OK'],
+          ],
+        ],
+        [['error', ['OK']]],
+        'dev-container',
+      ],
+      ['stopped', [INSTALL_DIALOG], [['info', []]], 'dev-container'],
+    ]);
+  });
+
   it('F-0201 AC-2: a local window on Linux keeps the 7.E1 dialog, shown as an error with its buttons', async () => {
     const scene = placedSceneOf(undefined, 'linux', [undefined]);
     await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);

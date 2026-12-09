@@ -4,7 +4,7 @@
  */
 
 import type {HostChannel} from 'lib-host';
-import {failureOf} from '../cli/host-override-store.ts';
+import {failureOf, userAloneCheck} from '../cli/host-override-store.ts';
 
 /** The line the script prints with the folder's path, which no other line of it starts with. */
 const MADE_PREFIX = 'folder=';
@@ -26,7 +26,7 @@ const STORAGE_SCRIPT = [
   'umask 077',
   'folder="${XDG_STATE_HOME:-$HOME/.local/state}/remote-oss/remote-containers"',
   'mkdir -p "$folder"',
-  '[ -n "$(find "$folder" -maxdepth 0 -type d -user "$(id -un)" -perm 700 2>/dev/null)" ] || { echo "the folder $folder is not a directory of the user alone" >&2; exit 1; }',
+  userAloneCheck('$folder'),
   `printf '${MADE_PREFIX}%s\\n' "$folder"`,
   '',
 ].join('\n');

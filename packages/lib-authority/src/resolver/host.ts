@@ -16,6 +16,53 @@ import {
 } from './connection-state.ts';
 import {mapFailure} from './failure-mapping.ts';
 
+/** The authority of a folder URI, percent-decoded as the codecs read it, or none for a path or an unreadable URI. */
+function authorityOfUri(uri: string): string | undefined {
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(uri)?.[1];
+  if (authority === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(authority);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The target of a container authority the editor handed over with the exec server of its outer hop, and without the
+ * hop itself (the editor resolves that one on its own): it carries the outer hop that the authority of the window's
+ * own folder still has. Any other target, and a folder with no such hop, stay as they are.
+ */
+function nestedInWindow(
+  decoded: DecodedTarget,
+  execServer: ExecServerHandle | undefined,
+  workspace: string | undefined,
+): DecodedTarget {
+  const {target} = decoded;
+  if (
+    execServer === undefined ||
+    workspace === undefined ||
+    !('payload' in target) ||
+    target.outer !== undefined
+  ) {
+    return decoded;
+  }
+  const authority = authorityOfUri(workspace);
+  const window =
+    authority === undefined ? undefined : decodeAuthority(authority);
+  if (
+    window === undefined ||
+    'malformed' in window ||
+    window.family !== decoded.family ||
+    !('payload' in window.target) ||
+    window.target.outer === undefined
+  ) {
+    return decoded;
+  }
+  return {...decoded, target: {...target, outer: window.target.outer}};
+}
+
 /** The stages of a connect the user is shown, named by the connector. */
 export type PhaseName =
   | 'initializing'
@@ -640,7 +687,11 @@ export async function registerResolver(
     context: {resolveAttempt: number; execServer?: ExecServerHandle},
     serve: NonNullable<Connector['execServer']>,
   ): Promise<ExecServerHandle> {
-    const decoded = decodedFor(authority);
+    const decoded = nestedInWindow(
+      decodedFor(authority),
+      context.execServer,
+      editor.windowWorkspace(),
+    );
     let result: Awaited<ReturnType<typeof serve>>;
     try {
       result = await connect(decoded, () =>
@@ -664,7 +715,11 @@ export async function registerResolver(
     authority: string,
     context: {resolveAttempt: number; execServer?: ExecServerHandle},
   ): Promise<ResolvedConnection> {
-    const decoded = decodedFor(authority);
+    const decoded = nestedInWindow(
+      decodedFor(authority),
+      context.execServer,
+      editor.windowWorkspace(),
+    );
     const isReconnection = memory.connectedBefore;
     applyAndAnnounce({
       kind: 'resolveStarted',

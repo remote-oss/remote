@@ -131,6 +131,35 @@ export interface InstallPorts {
   join(folder: string, file: string): string;
 }
 
+/** The dialog of the editor that the reinstall question is shown with. */
+export interface QuestionWindow {
+  showInformationMessage(
+    message: string,
+    options: {modal: true},
+    ...items: Array<{title: string; isCloseAffordance: boolean}>
+  ): PromiseLike<{title: string} | undefined>;
+}
+
+/**
+ * Asks `message` in core's modal information message, with the info icon and not a warning's, and gives the title of
+ * the button pressed. The last button is the close affordance, so that core adds no Cancel of its own beside ours.
+ */
+export async function questionIn(
+  window: QuestionWindow,
+  message: string,
+  buttons: readonly string[],
+): Promise<string | undefined> {
+  const pressed = await window.showInformationMessage(
+    message,
+    {modal: true},
+    ...buttons.map((title, index) => ({
+      title,
+      isCloseAffordance: index === buttons.length - 1,
+    })),
+  );
+  return pressed?.title;
+}
+
 /** What `{0}` of S137 says of an installer that ended with `code`: the process and its code, then the error output, which is none. */
 function exitDetail(file: string, code: number): string {
   return `Process '"${file}"' exited with code ${String(code)}\nError: `;
