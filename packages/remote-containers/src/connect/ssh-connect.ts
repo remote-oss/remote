@@ -26,8 +26,8 @@ import type {BuildContext} from '../volumes/bootstrap-start.ts';
 import type {ContextSources} from '../volumes/build-context.ts';
 import {hostFolderMade, hostStorageFolder} from './host-folder.ts';
 import type {ExploreDefinitionPorts} from '../volumes/explore-definition.ts';
+import {definedEntries, type EngineHost} from '../engine/engine-host.ts';
 import {execServerEngineHost} from '../engine/exec-server-engine-host.ts';
-import type {EngineHost} from '../engine/engine-host.ts';
 
 /** A signal that never aborts, for the override files' calls, which are short and end with the run. */
 const NEVER = new AbortController().signal;
@@ -130,17 +130,6 @@ async function copyTreeToHost(
   }
 }
 
-/** The variables of `environment` that have a value, as the host's processes take them. */
-function definedOf(
-  environment: Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(environment).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  );
-}
-
 /**
  * The host of `server`, the exec server of this resolve's outer authority `outer`. Its user and platform are read from
  * the server's environment once.
@@ -223,7 +212,7 @@ export async function sshHostOf(
               onLine,
               cancellation,
               onStdin,
-              {...definedOf(environment), ...extra},
+              {...definedEntries(environment), ...extra},
             );
       },
     };
