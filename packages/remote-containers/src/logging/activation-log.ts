@@ -28,7 +28,7 @@ export function elapsedLine(start: number, line: LogLine): string {
 }
 
 /** What a listener of the log is told of a line: its place among the activation's lines, from 0, and its text. */
-export type LineListener = (index: number, text: string) => void;
+type LineListener = (index: number, text: string) => void;
 
 /** The log of an activation: a sink whose lines go to the file, in the order they were written. */
 export interface ActivationLog extends Sink {

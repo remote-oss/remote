@@ -1,7 +1,7 @@
 /**
  * @fileoverview The Dev Containers log terminal of a local window (card #2093, F-0104): "Show Container Log" opens the
  * terminal "Dev Containers" focused, showing the activation's log from its first line; running it again makes no
- * second terminal.
+ * second terminal; with the editor as the terminals' location it is an editor tab.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -14,12 +14,18 @@ import {
   terminalNames,
   waitFor,
 } from '../windows/harness.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
+import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
+  activeEditorTab,
+  editorTabNames,
   notifications,
   terminalFocused,
+  terminalTabsOf,
   terminalText,
 } from '../windows/renderer.ts';
+
+/** The label of the editor tab of the terminal. */
+const EDITOR_TAB = 'Dev Containers';
 
 /** The command of "Dev Containers: Show Container Log". */
 const REVEAL = 'remote-containers.revealLogTerminal';
@@ -80,6 +86,65 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
         },
       );
     } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0104 AC-27 (c186-editor): with terminal.integrated.defaultLocation at editor the terminal Dev Containers opens as a focused editor tab and the panel has none, a second run leaves one, a closed one is made again, and moved into the panel it shows the log from its first line', async () => {
+    const window = await openFolderWindow(devContainerFolder('c186-editor'));
+    try {
+      await setUserSetting('terminal.integrated.defaultLocation', 'editor');
+      await inWindow(window, REVEAL);
+      await waitFor(
+        'the Dev Containers editor tab',
+        async () => (await editorTabNames(window)).flat().includes(EDITOR_TAB),
+        30_000,
+      );
+      const opened = {
+        tabs: (await editorTabNames(window))
+          .flat()
+          .filter(each => each === EDITOR_TAB),
+        panel: await terminalTabsOf(window),
+        active: await activeEditorTab(window),
+      };
+      await inWindow(window, REVEAL);
+      const again = (await editorTabNames(window))
+        .flat()
+        .filter(each => each === EDITOR_TAB).length;
+      await inWindow(window, 'workbench.action.closeActiveEditor');
+      await waitFor(
+        'the tab to close',
+        async () => !(await editorTabNames(window)).flat().includes(EDITOR_TAB),
+        30_000,
+      );
+      await inWindow(window, REVEAL);
+      await waitFor(
+        'the new editor tab',
+        async () => (await editorTabNames(window)).flat().includes(EDITOR_TAB),
+        30_000,
+      );
+      await inWindow(window, 'workbench.action.terminal.moveToTerminalPanel');
+      await waitFor(
+        'the log from its first line in the panel',
+        async () => BANNER.test(await terminalText(window)),
+        30_000,
+      );
+      deepStrictEqual(
+        {
+          opened,
+          again,
+          names: await terminalNames(window),
+          banner: BANNER.test(await terminalText(window)),
+        },
+        {
+          opened: {tabs: [EDITOR_TAB], panel: [], active: EDITOR_TAB},
+          again: 1,
+          names: ['Dev Containers'],
+          banner: true,
+        },
+      );
+    } finally {
+      await setUserSetting('terminal.integrated.defaultLocation', undefined);
       await closeWindow(window).catch(() => undefined);
     }
   });
