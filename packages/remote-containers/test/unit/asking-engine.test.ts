@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {PassThrough} from 'node:stream';
 import {deferred} from '../../src/deferred.ts';
-import {askingEngine} from '../../src/engine/asking-engine.ts';
+import {askingEngine, freshOutcome} from '../../src/engine/asking-engine.ts';
 import type {
   EngineHost,
   EngineOptions,
@@ -170,20 +170,75 @@ describe('the engine of an operation against an SSH endpoint (card #3605, F-0205
     ]);
   });
 
+  it('F-0205 BR-20: what the questions of an engine’s processes come to is added to the outcome its caller gave, and to no other', async () => {
+    const refusing = freshOutcome();
+    const answered = freshOutcome();
+    const untouched = freshOutcome();
+    const automatic = sceneOf([FIRST, FIRST]);
+    const automaticEngine = askingEngine(
+      recordingEngine({environments: []}, async () => {
+        await automatic.relays[0]?.putQuestion(PASSWORD);
+        await automatic.relays[1]?.putQuestion(PASSWORD);
+      }),
+      automatic.ports,
+      'automatic',
+      refusing,
+    );
+    await ranIn(automaticEngine);
+    const viewing = sceneOf([FIRST]);
+    const viewEngine = askingEngine(
+      recordingEngine({environments: []}, async () => {
+        const asked = viewing.relays[0]?.putQuestion(PASSWORD);
+        await settled();
+        viewing.boxes[0]?.close('secret');
+        await asked;
+      }),
+      viewing.ports,
+      'view',
+      answered,
+    );
+    await ranIn(viewEngine);
+    deepStrictEqual(
+      [refusing, answered, untouched],
+      [
+        {
+          boxClosed: false,
+          refused: true,
+          replayed: false,
+          declinedApplied: false,
+        },
+        {
+          boxClosed: true,
+          refused: false,
+          replayed: false,
+          declinedApplied: false,
+        },
+        {
+          boxClosed: false,
+          refused: false,
+          replayed: false,
+          declinedApplied: false,
+        },
+      ],
+    );
+  });
+
   it('F-0205 AC-3: an endpoint that is not an ssh:// one, or that can’t be read, gets the engine as it is, with no relay', async () => {
     const {relays, ports} = sceneOf([
       undefined,
       'unix:///var/run/docker.sock',
       'tcp://far:2376',
+      'unix:///var/run/docker.sock',
     ]);
     const seen: Seen = {environments: []};
     const engine = askingEngine(recordingEngine(seen), ports, 'command');
     await ranIn(engine);
     await ranIn(engine);
     await ranIn(engine, {DOCKER_HOST: 'tcp://far:2376'});
+    await engine.spawn(['events'], {cancellation: CANCELLATION});
     deepStrictEqual(
       [seen.environments, relays.length],
-      [[undefined, undefined, {DOCKER_HOST: 'tcp://far:2376'}], 0],
+      [[undefined, undefined, {DOCKER_HOST: 'tcp://far:2376'}, undefined], 0],
     );
   });
 

@@ -228,7 +228,7 @@
   "label": "spec:reviewed",
   "title": "Install devcontainer CLI",
   "epic": "E12",
-  "acCount": 67,
+  "acCount": 64,
   "surfaces": {
    "commands": [
     "remote-containers.installUserCLI"
