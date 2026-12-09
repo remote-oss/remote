@@ -284,7 +284,7 @@ describe('what a build with Features makes and keeps (card containers-93)', func
     );
   });
 
-  it('F-0414 AC-52 (dockerfile-tags-part): a Dockerfile configuration with a Feature builds into vsc-<name>-<hash> and makes no -features image, and runs its -uid image where the CLI syncs the account to the host’s ids and the built image itself where it does not', async () => {
+  it('F-0414 AC-52 (dockerfile-tags): a Dockerfile configuration with a Feature builds into vsc-<name>-<hash> and makes no -features image, and runs its -uid image where the CLI syncs the account to the host’s ids and the built image itself where it does not', async () => {
     await forgetImages('vsc-c93-ac52');
     const built = await build(
       'c93-ac52',
