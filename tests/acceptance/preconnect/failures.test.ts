@@ -26,6 +26,9 @@ import {
 } from './support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 
+/** The extension of a script the client can run: a Windows client runs only a .ps1 file (F-2108 AC-28). */
+const SCRIPT_EXTENSION = process.platform === 'win32' ? 'ps1' : 'sh';
+
 /** The question of a failure dialog on the host `harness` with this text after the host's name. */
 function failedWith(text: string): string {
   return `Could not establish connection to "harness": ${text}.`;
@@ -38,7 +41,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   it('F-2108 AC-19, AC-21 (exit-one): a script that exits with 1 fails the connect with the status, the dialog offers the three buttons, and the log has the output, the error and the summary', async function () {
     if (process.platform === 'win32') {
-      // A Windows client refuses a script that is not a .ps1 file (F-2108 AC-28), so this row's .sh script never runs there.
+      // Windows runs a .ps1 through PowerShell: card #5167.
       this.skip();
     }
     const script = writeScript(
@@ -74,7 +77,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   it('F-2108 AC-22 (retry): Retry asks again', async function () {
     if (process.platform === 'win32') {
-      // A Windows client refuses a script that is not a .ps1 file (F-2108 AC-28), so this row's .sh script never runs there.
+      // Windows runs a .ps1 through PowerShell: card #5167.
       this.skip();
     }
     const script = writeScript('retry.sh', 'echo ran >> "$MARKER"\nexit 1');
@@ -105,7 +108,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   it("F-2108 AC-23 (retry-remembered): after Don't Ask Again on a failing script, Retry runs it with no dialog", async function () {
     if (process.platform === 'win32') {
-      // A Windows client refuses a script that is not a .ps1 file (F-2108 AC-28), so this row's .sh script never runs there.
+      // Windows runs a .ps1 through PowerShell: card #5167.
       this.skip();
     }
     const script = writeScript(
@@ -163,7 +166,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   it('F-2108 AC-24 (signal): a script killed by a signal fails the connect with the signal detail', async function () {
     if (process.platform === 'win32') {
-      // A Windows client refuses a script that is not a .ps1 file (F-2108 AC-28), so this row's .sh script never runs there.
+      // A POSIX Given: a signal and the execute permission have no Windows form (athena, #5168).
       this.skip();
     }
     const script = writeScript('signal.sh', 'kill -9 $$');
@@ -184,7 +187,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   it('F-2108 AC-25 (not-executable): a file without the execute permission, and a folder, fail with the system’s spawn error and run nothing', async function () {
     if (process.platform === 'win32') {
-      // A Windows client refuses a script that is not a .ps1 file (F-2108 AC-28), so this row's .sh script never runs there.
+      // A POSIX Given: a signal and the execute permission have no Windows form (athena, #5168).
       this.skip();
     }
     const plain = writeScript('plain.sh', 'echo ran > "$MARKER"', 0o644);
@@ -219,12 +222,11 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 AC-18, AC-26 (missing): a path that does not exist is asked about first, and then fails as not found; a relative one is named as written', async function () {
-    if (process.platform === 'win32') {
-      // A Windows client refuses a script that is not a .ps1 file (F-2108 AC-28), so this row's .sh script never runs there.
-      this.skip();
-    }
-    const missing = path.join(fixtureFolder(), 'does-not-exist.sh');
+  it('F-2108 AC-18, AC-26 (missing): a path that does not exist is asked about first, and then fails as not found; a relative one is named as written', async () => {
+    const missing = path.join(
+      fixtureFolder(),
+      `does-not-exist.${SCRIPT_EXTENSION}`,
+    );
     appendScript([
       answerEntry('pf26a', 'Allow'),
       ...dismissals('pf26a'),
@@ -232,8 +234,9 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       ...dismissals('pf26b'),
     ]);
     const absolute = await withSetting(missing, () => failureOf('pf26a'));
-    const relative = await withSetting('f2108-missing.sh', () =>
-      failureOf('pf26b'),
+    const relative = await withSetting(
+      `f2108-missing.${SCRIPT_EXTENSION}`,
+      () => failureOf('pf26b'),
     );
     deepStrictEqual(
       [
@@ -243,17 +246,13 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       ],
       [
         failedWith(`script not found: ${missing}`),
-        failedWith('script not found: f2108-missing.sh'),
+        failedWith(`script not found: f2108-missing.${SCRIPT_EXTENSION}`),
         1,
       ],
     );
   });
 
-  it('F-2108 AC-27 (not-a-path): a number or true as the entry fails with no dialog and the PreconnectScriptFailure row, the detail naming the host and the kind and the dialog ending in the single period', async function () {
-    if (process.platform === 'win32') {
-      // The wait for the troubleshooting table times out on a Windows client (job 148642016758) and no Windows run of a table row exists as a baseline; (not-ps1) reads it with the terminal's text on a timeout, so the next run shows why.
-      this.skip();
-    }
+  it('F-2108 AC-27 (not-a-path): a number or true as the entry fails with no dialog and the PreconnectScriptFailure row, the detail naming the host and the kind and the dialog ending in the single period', async () => {
     appendScript([...dismissals('pf27a'), ...dismissals('pf27b')]);
     const seen: Array<
       [string, number, string | undefined, string | undefined]
@@ -326,7 +325,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   it('F-2108 AC-20 (table): a script that exits with 1 leaves the PreconnectScriptFailure row of the troubleshooting table with its message and the three mitigations in order', async function () {
     if (process.platform === 'win32') {
-      // A Windows client refuses a script that is not a .ps1 file (F-2108 AC-28), so this row's .sh script never runs there.
+      // Windows runs a .ps1 through PowerShell: card #5167.
       this.skip();
     }
     const script = writeScript('table-exit-one.sh', 'exit 1');
