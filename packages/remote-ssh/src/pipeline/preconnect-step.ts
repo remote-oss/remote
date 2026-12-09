@@ -4,6 +4,7 @@
  * fails the connect when the script does.
  */
 
+import path from 'node:path';
 import {hostAlias} from 'lib-server';
 import type {FailureReason} from 'lib-authority';
 import type {FailureHint, ProcessHandle} from 'lib-ssh';
@@ -198,6 +199,12 @@ export function preconnectStep(
       return notAPath(alias, choice);
     }
     const expanded = expandedPath(choice.path, ports.home);
+    if (
+      ports.platform === 'windows' &&
+      path.win32.extname(expanded).toLowerCase() !== '.ps1'
+    ) {
+      return failed({id: 'S153', values: []}, textOfId('S153', english));
+    }
     const stored = ports.approvals.hashFor(expanded);
     let changed = false;
     if (stored !== undefined) {
