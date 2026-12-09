@@ -52,6 +52,23 @@ const POWERSHELL_ARGUMENTS = [
   '-File',
 ] as const;
 
+/** Where Windows keeps its folder when the environment names none. */
+const DEFAULT_SYSTEM_ROOT = 'C:\\Windows';
+
+/**
+ * Windows PowerShell by its full path in the system folder: a program named without one is looked for in the current
+ * folder first, where a planted `powershell.exe` would run before the connect.
+ */
+function powershellPath(environment: Readonly<Record<string, string>>): string {
+  return path.win32.join(
+    environment.SystemRoot ?? DEFAULT_SYSTEM_ROOT,
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+}
+
 /** The hint a failed script leaves for the troubleshooting view: the same text as the log's line, and what to try. */
 function hintOf(detail: string): FailureHint {
   return {
@@ -142,7 +159,7 @@ export function preconnectStep(
     try {
       const windows = ports.platform === 'windows';
       handle = await ports.spawner({
-        program: windows ? 'powershell.exe' : program,
+        program: windows ? powershellPath(ports.environment) : program,
         programArguments: windows ? [...POWERSHELL_ARGUMENTS, program] : [],
         environment: ports.environment,
       });

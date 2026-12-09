@@ -94,6 +94,7 @@ class Scene {
   hints: FailureHint[] = [];
   prompts = 0;
   platform: ClientPlatform = 'linux';
+  environment: Record<string, string> = {PATH: '/usr/bin'};
   readonly sink = new MemorySink();
   readonly abort = new AbortController();
 
@@ -146,7 +147,7 @@ class Scene {
           }, 0);
           return Promise.resolve(process);
         },
-        environment: {PATH: '/usr/bin'},
+        environment: this.environment,
         workingDirectory: WORK,
         home: HOME,
         platform: this.platform,
@@ -512,11 +513,32 @@ describe('the pre-connection script step (card connect-87)', () => {
     await scene.execute(WINDOWS_SCRIPT);
     deepStrictEqual(scene.spawned, [
       {
-        program: 'powershell.exe',
+        program:
+          'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
         programArguments: ['-NoProfile', '-NonInteractive', '-File', program],
         environment: {PATH: '/usr/bin'},
       },
     ]);
+  });
+
+  it('(c5167-system-root) F-2108 7.E1: on Windows PowerShell is started by its full path under the SystemRoot of the environment', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.environment = {SystemRoot: 'D:\\WinNT'};
+    await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      scene.spawned[0]?.program,
+      'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
+  });
+
+  it('(c5167-system-root) F-2108 7.E1: on Windows with no SystemRoot PowerShell is started from C:\\Windows, never by a bare name', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.environment = {};
+    await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      scene.spawned[0]?.program,
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
   });
 
   it('(c5167-argv) F-2108 7.E1: on Windows a path with a space and an ampersand is the fourth argument, unchanged', async () => {
