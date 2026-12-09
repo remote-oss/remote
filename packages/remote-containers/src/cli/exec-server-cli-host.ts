@@ -65,7 +65,6 @@ export function execServerCliHost(
 ): CliHost {
   const ports = execServerCliPorts(server);
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: async (cliArguments, onLine, cancellation, onStdin, environment) => {
       let hostEnvironment;
       try {

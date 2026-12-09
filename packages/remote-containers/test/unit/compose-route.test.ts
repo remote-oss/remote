@@ -13,7 +13,6 @@ import {
 /** An engine that answers every run with `outcome`, and records the arguments. */
 function answering(outcome: EngineRunOutcome, seen: string[][]): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       seen.push([...argv]);
       return Promise.resolve(outcome);

@@ -61,7 +61,6 @@ export function scriptedEngine(
   return {
     calls,
     engine: {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: argv => {
         const short = shortOf(argv);
         calls.push(short);

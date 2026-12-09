@@ -168,7 +168,6 @@ export function fakeEngine(...plans: SpawnPlan[]): FakeEngine {
     processes,
     runs,
     answer: undefined,
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       runs.push(argv);
       return engine.answer === undefined

@@ -88,7 +88,6 @@ function sceneOf(): Scene {
 
 function engineOf(scene: Scene): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options) => {
       scene.runs.push([...argv]);
       scene.signals.push(options.cancellation);
@@ -335,7 +334,6 @@ describe('the Details view (card containers-33)', () => {
       held: {
         ...connectionOf(scene),
         engine: {
-          // eslint-disable-next-line id-length -- the port's method is named run
           run: argv => {
             kubectlRuns.push([...argv]);
             return Promise.resolve({

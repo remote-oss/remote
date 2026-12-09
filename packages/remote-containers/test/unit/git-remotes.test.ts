@@ -7,7 +7,6 @@ async function readWith(outcome: EngineRunOutcome) {
   const asked: Array<{argv: readonly string[]; input: unknown}> = [];
   const printed = await gitRemotesOf(
     {
-      // eslint-disable-next-line id-length -- the member of the host port
       run: (argv, input) => {
         asked.push({argv, input});
         return Promise.resolve(outcome);

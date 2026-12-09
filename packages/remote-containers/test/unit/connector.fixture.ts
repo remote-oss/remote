@@ -913,7 +913,6 @@ export function sceneOf(
     };
   }
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options: EngineOptions) => {
       scene.engineCalls.push({argv, environment: options.environment});
       return Promise.resolve(runAnswer(argv));
