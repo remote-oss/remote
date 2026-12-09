@@ -4,22 +4,41 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {execFileSync} from 'node:child_process';
 import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {closeWindow, variable} from '../windows/harness.ts';
+import {
+  closeWindow,
+  containersLog,
+  openWindowNames,
+  variable,
+} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
-import {answerDialog, dialogOf} from '../windows/renderer.ts';
 import {
+  answerDialog,
+  dialogOf,
+  pressEscape,
+  statusItem,
+  waitForDialog,
+  windowTitle,
+} from '../windows/renderer.ts';
+import {
+  dialogBoxCount,
   dialogShown,
+  inPage,
+  progressShown,
   runCommand,
   secondLine,
   type Shown,
@@ -29,14 +48,97 @@ import {
 const SETTLE_MILLISECONDS = 3000;
 
 const HOME = path.join(variable('HARNESS_RUN_FOLDER'), 'home');
+
+/** The two folders the launch puts first on the window's PATH. */
+const HOME_BIN = path.join(HOME, 'bin');
+const LOCAL_BIN = path.join(HOME, '.local', 'bin');
+
+const OFFER = 'The devcontainer CLI needs to be in your PATH';
+const NO_CANDIDATE = 'The devcontainer CLI needs to be included your PATH';
+
+function symlinkedIn(folder: string): string {
+  return `The devcontainer CLI has been symlinked in ${folder}`;
+}
+
+function alreadyIn(folder: string): string {
+  return `The devcontainer CLI is already symlinked in ${folder}`;
+}
+
+/** The offer of a folder, as the editor draws it. */
+function offerOf(folder: string): Shown {
+  return {
+    message: OFFER,
+    details: [`Create a symlink in ${folder}?`],
+    buttons: coreButtons(['Copy CLI Path', 'Cancel', 'Create']),
+    primary: 'Create',
+    kind: 'info',
+  };
+}
+
+/** What an entry of the disk holds, for a row that shows it was not touched. */
+function entryOf(entry: string): unknown {
+  const stat = lstatSync(entry);
+  return {
+    symbolicLink: stat.isSymbolicLink(),
+    size: stat.size,
+    mtime: stat.mtimeMs,
+    inode: stat.ino,
+    content: stat.isSymbolicLink()
+      ? readlinkSync(entry)
+      : readFileSync(entry, 'utf8'),
+  };
+}
+
+/** What a row compares: a state after an outcome, and the state before it. */
+interface Compared {
+  label: string;
+  after: unknown;
+  before: unknown;
+}
+
+/** The state of Docker as three listings, or the words that it gave none. */
+function dockerState(): string[] {
+  return [
+    ['ps', '-aq'],
+    ['volume', 'ls', '-q'],
+    ['images', '-q'],
+  ].map(listing => {
+    try {
+      return execFileSync('docker', listing, {encoding: 'utf8'});
+    } catch (caught) {
+      return `no answer: ${String(caught).slice(0, 60)}`;
+    }
+  });
+}
 describe('Install devcontainer CLI in a window with a home of its own (card #3828, F-1201)', function () {
   this.timeout(600_000);
   let folder = '';
   let name = '';
+  /** The launcher's name, which the link is named after, and the launcher a link points at. */
+  let command = '';
+  let launcher = '';
+
+  /** Runs the command in `window` and waits for the dialog with this text. */
+  function ranToShow(text: string, window = name): Promise<Shown> {
+    void runCommand(window);
+    return dialogShown(window, text);
+  }
 
   before(async () => {
     folder = mkdtempSync(path.join(os.tmpdir(), 'c3828-'));
     name = await openFolderWindow(folder);
+    mkdirSync(HOME_BIN, {recursive: true});
+    await ranToShow(OFFER);
+    await answerDialog(name, 'Create');
+    await dialogShown(name, symlinkedIn(HOME_BIN));
+    await answerDialog(name, 'OK');
+    [command = ''] = readdirSync(HOME_BIN);
+    launcher = readlinkSync(path.join(HOME_BIN, command));
+  });
+
+  beforeEach(() => {
+    rmSync(HOME_BIN, {recursive: true, force: true});
+    rmSync(path.join(HOME, '.local'), {recursive: true, force: true});
   });
 
   after(async () => {
@@ -106,7 +208,7 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
     );
   });
 
-  it('F-1201 AC-6, AC-8, AC-9 (c3828-copy): with neither folder the dialog offers Copy CLI Path alone, which confirms in two lines, and Cancel closes it with nothing changed', async () => {
+  it('F-1201 AC-6, AC-7, AC-8, AC-9 (c3828-copy): with neither folder the dialog offers Copy CLI Path alone, which confirms in two lines, and Cancel closes it with nothing changed', async () => {
     rmSync(path.join(HOME, 'bin'), {recursive: true, force: true});
     const shown: Shown[] = [];
     void runCommand(name);
@@ -170,6 +272,328 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
         [undefined, homeBefore],
         shown[0],
       ],
+    );
+  });
+  it('F-1201 AC-5 (c3828-again-after-delete): after the link is removed the command offers exactly what it offered the first time', async () => {
+    mkdirSync(HOME_BIN, {recursive: true});
+    const first = await ranToShow(OFFER);
+    await answerDialog(name, 'Create');
+    await dialogShown(name, symlinkedIn(HOME_BIN));
+    await answerDialog(name, 'OK');
+    rmSync(path.join(HOME_BIN, command));
+    const again = await ranToShow(OFFER);
+    await answerDialog(name, 'Cancel');
+    deepStrictEqual(again, first);
+  });
+
+  it('F-1201 AC-17 (c3828-foreign-entry): an executable file or a link of another target named like the launcher is reported as already there and is left as it is', async () => {
+    const entry = path.join(HOME_BIN, command);
+    const passes = [
+      () => {
+        writeFileSync(entry, '#!/bin/sh\necho foreign\n', {mode: 0o755});
+      },
+      () => {
+        symlinkSync('/bin/true', entry);
+      },
+    ];
+    const results: Array<{
+      message: string;
+      buttons: string[];
+      after: unknown;
+      before: unknown;
+    }> = [];
+    for (const make of passes) {
+      rmSync(HOME_BIN, {recursive: true, force: true});
+      mkdirSync(HOME_BIN, {recursive: true});
+      make();
+      const before = entryOf(entry);
+      const shown = await ranToShow(alreadyIn(HOME_BIN));
+      await answerDialog(name, 'OK');
+      results.push({
+        message: shown.message,
+        buttons: shown.buttons,
+        after: entryOf(entry),
+        before,
+      });
+    }
+    deepStrictEqual(
+      results.map(({message, buttons, after}) => ({message, buttons, after})),
+      results.map(({before}) => ({
+        message: alreadyIn(HOME_BIN),
+        buttons: ['OK'],
+        after: before,
+      })),
+    );
+  });
+
+  it('F-1201 AC-51 (c3828-dangling): a link to nothing is not the command’s link: the offer is made, and Create replaces it with the link to the launcher', async () => {
+    mkdirSync(HOME_BIN, {recursive: true});
+    const entry = path.join(HOME_BIN, command);
+    symlinkSync(path.join(HOME, 'missing-target'), entry);
+    const offer = await ranToShow(OFFER);
+    await answerDialog(name, 'Create');
+    const success = await dialogShown(name, symlinkedIn(HOME_BIN));
+    await answerDialog(name, 'OK');
+    deepStrictEqual(
+      [offer, success.message, readlinkSync(entry)],
+      [offerOf(HOME_BIN), symlinkedIn(HOME_BIN), launcher],
+    );
+  });
+
+  it('F-1201 AC-52 (c3828-second-folder): with its own link in ~/.local/bin and none in ~/bin the offer is for ~/bin, and the link in ~/.local/bin is left as it is', async () => {
+    mkdirSync(HOME_BIN, {recursive: true});
+    mkdirSync(LOCAL_BIN, {recursive: true});
+    const other = path.join(LOCAL_BIN, command);
+    symlinkSync(launcher, other);
+    const before = entryOf(other);
+    const offer = await ranToShow(OFFER);
+    await answerDialog(name, 'Create');
+    const success = await dialogShown(name, symlinkedIn(HOME_BIN));
+    await answerDialog(name, 'OK');
+    deepStrictEqual(
+      [
+        offer,
+        success.message,
+        readlinkSync(path.join(HOME_BIN, command)),
+        entryOf(other),
+      ],
+      [offerOf(HOME_BIN), symlinkedIn(HOME_BIN), launcher, before],
+    );
+  });
+
+  it('F-1201 AC-53 (c3828-file-at-bin-part): with ~/bin a regular file the dialog offers Copy CLI Path alone, and with the file gone the offer is for ~/.local/bin', async () => {
+    mkdirSync(path.dirname(LOCAL_BIN), {recursive: true});
+    mkdirSync(LOCAL_BIN);
+    writeFileSync(HOME_BIN, 'not a folder');
+    const none = await ranToShow(NO_CANDIDATE);
+    await answerDialog(name, 'Cancel');
+    rmSync(HOME_BIN);
+    const offer = await ranToShow(OFFER);
+    await answerDialog(name, 'Cancel');
+    deepStrictEqual(
+      [none, offer],
+      [
+        {
+          message: '',
+          details: [NO_CANDIDATE],
+          buttons: coreButtons(['Cancel', 'Copy CLI Path']),
+          primary: 'Copy CLI Path',
+          kind: 'info',
+        },
+        offerOf(LOCAL_BIN),
+      ],
+    );
+  });
+
+  it('F-1201 AC-23 (c3828-one-dialog): a run while the offer is open adds no dialog, one Create makes one link and one success, and the next run says it is there', async () => {
+    mkdirSync(HOME_BIN, {recursive: true});
+    await ranToShow(OFFER);
+    void runCommand(name);
+    await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
+    const open = await dialogBoxCount(name);
+    await answerDialog(name, 'Create');
+    await dialogShown(name, symlinkedIn(HOME_BIN));
+    await answerDialog(name, 'OK');
+    await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
+    const after = [await dialogOf(name), readdirSync(HOME_BIN)];
+    const next = await ranToShow(alreadyIn(HOME_BIN));
+    await answerDialog(name, 'OK');
+    deepStrictEqual(
+      [open, after, next.message],
+      [1, [undefined, [command]], alreadyIn(HOME_BIN)],
+    );
+  });
+
+  it('F-1201 AC-61 (c3828-two-windows): two windows each show the offer, the first Create links and the second finds it there, one entry holds, and a file written under an open offer is left as it is', async () => {
+    const second = mkdtempSync(path.join(os.tmpdir(), 'c3828b-'));
+    const other = await openFolderWindow(second);
+    try {
+      mkdirSync(HOME_BIN, {recursive: true});
+      await ranToShow(OFFER);
+      await ranToShow(OFFER, other);
+      await answerDialog(name, 'Create');
+      await dialogShown(name, symlinkedIn(HOME_BIN));
+      await answerDialog(name, 'OK');
+      await answerDialog(other, 'Create');
+      const reached = await waitForDialog(other);
+      await answerDialog(other, 'OK');
+      const entries = readdirSync(HOME_BIN);
+      const third = await ranToShow(alreadyIn(HOME_BIN));
+      await answerDialog(name, 'OK');
+      rmSync(path.join(HOME_BIN, command));
+      await ranToShow(OFFER);
+      const entry = path.join(HOME_BIN, command);
+      writeFileSync(entry, 'written under the offer\n');
+      const before = entryOf(entry);
+      await answerDialog(name, 'Create');
+      await waitForDialog(name);
+      await answerDialog(name, 'OK');
+      process.stdout.write(`second window reached: ${reached.message}\n`);
+      deepStrictEqual(
+        [
+          [symlinkedIn(HOME_BIN), alreadyIn(HOME_BIN)].includes(
+            reached.message,
+          ),
+          entries,
+          third.message,
+          entryOf(entry),
+        ],
+        [true, [command], alreadyIn(HOME_BIN), before],
+      );
+    } finally {
+      await closeWindow(other).catch(() => undefined);
+      rmSync(second, {recursive: true, force: true});
+    }
+  });
+
+  /** What a window shows that a dialog must not change: its names, title, indicator and the page itself. */
+  async function windowShown(window: string): Promise<unknown> {
+    return [
+      openWindowNames(),
+      await windowTitle(window),
+      (await statusItem(window, 'status.host')).text,
+      await inPage<unknown>(window, 'window.__c3828 ?? null'),
+    ];
+  }
+
+  /** Brings the command's dialog `kind` up in the window. */
+  async function reached(kind: string): Promise<void> {
+    if (kind === 'offer' || kind === 'success') {
+      mkdirSync(HOME_BIN, {recursive: true});
+      await ranToShow(OFFER);
+      if (kind === 'success') {
+        await answerDialog(name, 'Create');
+        await dialogShown(name, symlinkedIn(HOME_BIN));
+      }
+    } else if (kind === 'already') {
+      mkdirSync(HOME_BIN, {recursive: true});
+      symlinkSync(launcher, path.join(HOME_BIN, command));
+      await ranToShow(alreadyIn(HOME_BIN));
+    } else {
+      await ranToShow(NO_CANDIDATE);
+      if (kind === 'copied') {
+        await answerDialog(name, 'Copy CLI Path');
+        await dialogShown(
+          name,
+          'The devcontainer CLI path has been copied to the clipboard',
+        );
+      }
+    }
+  }
+
+  it('F-1201 AC-20 (c3828-dismissals): every way out of every dialog leaves the windows, the title, the indicator and the page as they were', async () => {
+    await inPage<number>(name, 'window.__c3828 = 1');
+    const outs: Array<[string, string[]]> = [
+      ['offer', ['Copy CLI Path', 'Cancel', 'Create', 'Escape']],
+      ['none', ['Cancel', 'Copy CLI Path', 'Escape']],
+      ['success', ['OK', 'Escape']],
+      ['already', ['OK', 'Escape']],
+      ['copied', ['OK', 'Escape']],
+    ];
+    const results: Compared[] = [];
+    for (const [kind, ways] of outs) {
+      for (const choice of ways) {
+        rmSync(HOME_BIN, {recursive: true, force: true});
+        const before = await windowShown(name);
+        await reached(kind);
+        if (choice === 'Escape') {
+          await pressEscape(name);
+        } else {
+          await answerDialog(name, choice);
+        }
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        while ((await dialogOf(name)) !== undefined) {
+          await answerDialog(name, 'OK');
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        results.push({
+          label: `${kind}/${choice}`,
+          after: await windowShown(name),
+          before,
+        });
+      }
+    }
+    deepStrictEqual(
+      results.map(({label, after}) => ({label, after})),
+      results.map(({label, before}) => ({label, after: before})),
+    );
+  });
+
+  it('F-1201 AC-21 (c3828-no-waiting): from the run to its dialog no progress bar shows', async () => {
+    mkdirSync(HOME_BIN, {recursive: true});
+    void runCommand(name);
+    const polls: boolean[] = [];
+    while ((await dialogOf(name)) === undefined) {
+      polls.push(await progressShown(name));
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    await answerDialog(name, 'Cancel');
+    deepStrictEqual(
+      [polls.length >= 2, polls.every(shown => !shown)],
+      [true, true],
+    );
+  });
+
+  it('F-1201 AC-15 (c3828-side-effects): the outcomes of the command leave the Dev Containers log, the containers, volumes and images and the window as they were', async () => {
+    await inPage<number>(name, 'window.__c3828 = 1');
+    const results: Compared[] = [];
+    async function state(): Promise<unknown> {
+      return [
+        containersLog().length,
+        dockerState(),
+        await inPage<unknown>(name, 'window.__c3828 ?? null'),
+      ];
+    }
+    const outcomes: Array<[string, () => Promise<void>]> = [
+      [
+        'create',
+        async () => {
+          mkdirSync(HOME_BIN, {recursive: true});
+          await ranToShow(OFFER);
+          await answerDialog(name, 'Create');
+          await dialogShown(name, symlinkedIn(HOME_BIN));
+          await answerDialog(name, 'OK');
+        },
+      ],
+      [
+        'already',
+        async () => {
+          await ranToShow(alreadyIn(HOME_BIN));
+          await answerDialog(name, 'OK');
+        },
+      ],
+      [
+        'copy',
+        async () => {
+          rmSync(HOME_BIN, {recursive: true, force: true});
+          await ranToShow(NO_CANDIDATE);
+          await answerDialog(name, 'Copy CLI Path');
+          await dialogShown(
+            name,
+            'The devcontainer CLI path has been copied to the clipboard',
+          );
+          await answerDialog(name, 'OK');
+        },
+      ],
+      [
+        'cancel',
+        async () => {
+          mkdirSync(HOME_BIN, {recursive: true});
+          rmSync(path.join(HOME_BIN, command), {force: true});
+          await ranToShow(OFFER);
+          await answerDialog(name, 'Cancel');
+        },
+      ],
+    ];
+    for (const [label, outcome] of outcomes) {
+      const before = await state();
+      await outcome();
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      results.push({label, after: await state(), before});
+    }
+    deepStrictEqual(
+      results.map(({label, after}) => ({label, after})),
+      results.map(({label, before}) => ({label, after: before})),
     );
   });
 });

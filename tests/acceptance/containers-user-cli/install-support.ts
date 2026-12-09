@@ -4,10 +4,12 @@
  */
 
 import {inWindow, waitFor} from '../windows/harness.ts';
+import {evaluateAt} from '../windows/page-protocol.ts';
 import {
   dialogDetailLines,
   dialogKindOf,
   dialogOf,
+  pageOf,
   primaryButtonOf,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -64,4 +66,28 @@ export function runCommand(name: string): Promise<void> {
   const running = inWindow(name, 'remote-containers.installUserCLI');
   running.catch(() => undefined);
   return running.then(() => undefined);
+}
+
+/** What `expression` gives in the page of window `name`. */
+export async function inPage<Value>(
+  name: string,
+  expression: string,
+): Promise<Value> {
+  return evaluateAt<Value>(await pageOf(name), name, expression);
+}
+
+/** How many dialog boxes the page of window `name` holds. */
+export function dialogBoxCount(name: string): Promise<number> {
+  return inPage<number>(
+    name,
+    "document.querySelectorAll('.monaco-dialog-box').length",
+  );
+}
+
+/** Whether the page of window `name` shows a progress bar, in a notification or anywhere else. */
+export function progressShown(name: string): Promise<boolean> {
+  return inPage<boolean>(
+    name,
+    `[...document.querySelectorAll('.monaco-progress-container')].some(bar => bar.classList.contains('active') && !bar.classList.contains('done') && bar.getClientRects().length > 0)`,
+  );
 }
