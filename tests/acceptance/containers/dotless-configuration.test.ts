@@ -33,6 +33,28 @@ const NOTICE_START = 'Folder contains a Dev Container configuration file.';
 /** The command "Reopen in Container". */
 const REOPEN_IN_CONTAINER = 'remote-containers.reopenInContainer';
 
+/** The command "Open Container Configuration File" (F-0812). */
+const OPEN_CONFIGURATION_FILE = 'remote-containers.openDevContainerFile';
+
+/** What the wizard's location pick shows once `command` has run in `window`, and the pick closed. */
+async function wizardPickAfter(
+  window: string,
+  command: string,
+): Promise<{title: string | undefined; rows: string[]}> {
+  await startInWindow(window, command);
+  await waitFor(
+    'the wizard’s location pick',
+    async () =>
+      (await quickPickFacts(window))?.placeholder ===
+      'Where would you like to create your container configuration?',
+    120_000,
+  );
+  const facts = await quickPickFacts(window);
+  const rows = (await rowsOf(window)).map(entry => entry[0]);
+  await closeScreen(window);
+  return {title: facts?.title, rows};
+}
+
 /** The folder `name` of the run, made empty, with the file `relative` holding a configuration on the run's image. */
 function folderWith(name: string, relative: string): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c3080', name);
@@ -80,34 +102,29 @@ async function resolvedWith(name: string, relative: string): Promise<void> {
 describe('a configuration file that is not at a well-known location (card #3080, F-0207 7.E5)', function () {
   this.timeout(900_000);
 
-  it('F-0207 AC-18 (c3080-dotless): a plain dotless devcontainer.json at the folder root gets no reopen notification, and Reopen in Container starts the wizard with the two location rows and creates no container', async () => {
+  it('F-0207 AC-18 (c3080-dotless): a plain dotless devcontainer.json at the folder root gets no reopen notification, and Reopen in Container and Open Container Configuration File each start the wizard with the two location rows and create no container', async () => {
     const folder = folderWith('c3080-dotless', 'devcontainer.json');
     const window = await openFolderWindow(folder);
     try {
       const noticed = await noticeShown(window);
-      await startInWindow(window, REOPEN_IN_CONTAINER);
-      await waitFor(
-        'the wizard’s location pick',
-        async () =>
-          (await quickPickFacts(window))?.placeholder ===
-          'Where would you like to create your container configuration?',
-        120_000,
-      );
-      const facts = await quickPickFacts(window);
-      const rows = (await rowsOf(window)).map(entry => entry[0]);
-      await closeScreen(window);
+      const reopened = await wizardPickAfter(window, REOPEN_IN_CONTAINER);
+      const opened = await wizardPickAfter(window, OPEN_CONFIGURATION_FILE);
+      const wizard = {
+        title: 'Add Dev Container Configuration Files',
+        rows: [WORKSPACE_ROW, USER_DATA_ROW],
+      };
       deepStrictEqual(
         {
           noticed,
-          title: facts?.title,
-          rows,
+          reopened,
+          opened,
           containers: await devContainersOf(folder),
           remote: (await windowState(window)).remoteName,
         },
         {
           noticed: false,
-          title: 'Add Dev Container Configuration Files',
-          rows: [WORKSPACE_ROW, USER_DATA_ROW],
+          reopened: wizard,
+          opened: wizard,
           containers: [],
           remote: null,
         },
