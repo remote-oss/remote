@@ -5,12 +5,24 @@ import {
   closeWindow,
   connectedToContainer,
   containersLog,
+  openWindowNames,
   reloadWindow,
   UBUNTU_IMAGE,
   variable,
+  waitFor,
 } from '../windows/harness.ts';
 import {removeContainers, setUserSetting} from '../windows/folder-windows.ts';
-import {notificationCentre} from '../windows/renderer.ts';
+import {
+  pageAddresses,
+  notificationCentre,
+  rememberPageAt,
+} from '../windows/renderer.ts';
+import {
+  connectedWindow as attachConnected,
+  pickedContainerAmong,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
 import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   connectedWindow,
@@ -122,18 +134,76 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
     }
   }
 
-  it('F-0502 AC-17 (c43-preview-alpine-part): the connect that creates an Alpine container on x64 logs Support for Alpine Linux is in preview. once and shows nothing of it', async () => {
+  /** The preview line that a creation or an attach on this engine's platform logs for Alpine or for base:ubuntu, if any. */
+  async function expectedPreview(alpine: boolean): Promise<string[]> {
+    const arm = /^(aarch64|arm64)$/.test(
+      (await docker('info', '--format', '{{.Architecture}}')).trim(),
+    );
+    if (arm) {
+      return [
+        alpine
+          ? 'Support for Alpine Linux ARM64 is in preview.'
+          : 'Support for ARM64 is in preview.',
+      ];
+    }
+    return alpine ? ['Support for Alpine Linux is in preview.'] : [];
+  }
+
+  it('F-0502 AC-17 (c43-preview-alpine): the connect that creates an Alpine container logs the platform’s one preview line (Support for Alpine Linux is in preview. on x64, Support for Alpine Linux ARM64 is in preview. on arm64) and shows nothing of it', async () => {
     deepStrictEqual(await previewOf('c43-preview-alpine'), {
-      lines: ['Support for Alpine Linux is in preview.'],
+      lines: await expectedPreview(true),
       shown: [],
     });
   });
 
-  it('F-0502 AC-17 (c43-preview-ubuntu-part): the connect that creates a base:ubuntu container on x64 logs no preview line', async () => {
+  it('F-0502 AC-17 (c43-preview-ubuntu): the connect that creates a base:ubuntu container logs no preview line on x64 and Support for ARM64 is in preview. on arm64, and shows nothing of it', async () => {
     deepStrictEqual(await previewOf('c43-preview-ubuntu', UBUNTU_IMAGE), {
-      lines: [],
+      lines: await expectedPreview(false),
       shown: [],
     });
+  });
+
+  it('F-0502 AC-17 (c43-preview-attach): attaching to a running Alpine container logs the platform’s one Alpine preview line and shows nothing of it', async () => {
+    const group = 'c43-preview-attach';
+    const open = openWindowNames();
+    const container = await started('c43-preview-attach-alpine', group);
+    try {
+      const mark = containersLog().length;
+      const pagesBefore = await pageAddresses();
+      await pickedContainerAmong('/c43-preview-attach-alpine');
+      let attached = '';
+      await waitFor(
+        'the attach window to open',
+        () => {
+          attached =
+            openWindowNames().find(
+              each => each !== 'local' && !open.includes(each),
+            ) ?? '';
+          return Promise.resolve(attached !== '');
+        },
+        120_000,
+      );
+      const [fresh] = (await pageAddresses()).filter(
+        address => !pagesBefore.includes(address),
+      );
+      if (fresh !== undefined) {
+        await rememberPageAt(attached, fresh);
+      }
+      await attachConnected(attached, mark);
+      const lines = logSince(mark).filter(line =>
+        /Support for .* is in preview\./.test(line),
+      );
+      const shown = (await notificationCentre(attached)).filter(text =>
+        text.includes('preview'),
+      );
+      await closeWindow(attached);
+      deepStrictEqual(
+        {container: container.length > 0, lines, shown},
+        {container: true, lines: await expectedPreview(true), shown: []},
+      );
+    } finally {
+      await removeGroup(group);
+    }
   });
 
   it('F-0502 AC-42 (c43-forward): one forward listens on 127.0.0.1 on the local port the log reports for the server’s port, nothing else listens on it, the container publishes no port, and the window stays connected', async () => {
