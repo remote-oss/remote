@@ -175,7 +175,7 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
     try {
       await startCloneIn(ORIGIN, url);
       const dialog = await waitForDialog(ORIGIN, 300_000);
-      const shown = {message: dialog.message, buttons: dialog.buttons};
+      const shown = {details: dialog.details, buttons: dialog.buttons};
       await answerDialog(ORIGIN, 'OK');
       const state = await windowState(ORIGIN);
       deepStrictEqual(
@@ -196,7 +196,7 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
         },
         {
           shown: {
-            message: `Cannot access the repository '${url}'.`,
+            details: `Cannot access the repository '${url}'.`,
             buttons: ['OK'],
           },
           remoteName: 'ssh-remote',
