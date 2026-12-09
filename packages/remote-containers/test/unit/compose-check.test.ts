@@ -57,6 +57,7 @@ function sceneOf(options: {
     dockerPath: () => options.dockerPath ?? 'docker',
     composePath: () => options.composePath,
     dialogs: {
+      installInWSL: () => Promise.resolve(),
       showError: (message, detail, items) => {
         scene.dialogs.push([message, detail, items]);
         return Promise.resolve(options.choice);

@@ -152,6 +152,7 @@ import {
   effectiveExtensions,
   settingEntries,
 } from '../extensions/extension-list.ts';
+import {requireLocalPortSettings} from '../ports/port-attributes.ts';
 import {configurationSettings} from '../settings/configuration-settings.ts';
 import {layeredMcp} from '../settings/layer-settings.ts';
 import {devPortOf} from './dev-port.ts';
@@ -383,6 +384,17 @@ export interface ContainerConnector extends Connector {
   attemptIdentity(): WindowIdentity | undefined;
   /** The ports the connection the window holds declared; nothing before the first connect. */
   heldPorts(): DeclaredPorts | undefined;
+  /**
+   * Removes `requireLocalPort` from the container's machine settings, when they hold it: the first step of the
+   * declared forwards on every connect, since core applies it when it forwards a port. It never rejects.
+   */
+  clearRequireLocalPort(): Promise<void>;
+  /**
+   * Sets the port attributes the connect left out, `requireLocalPort` among them, in the container's machine settings,
+   * once the connection's declared forwards have settled. Nothing when the window holds no connection or the
+   * configuration has none to set; it never rejects.
+   */
+  restoreRequireLocalPort(): Promise<void>;
   /** The connection the window holds; nothing before the first connect, and nothing once it is given back. */
   heldConnection(): HeldConnection | undefined;
   /** Calls the listener when the connection the window holds is made or given back; gives the way to stop listening. */
@@ -2805,6 +2817,7 @@ export function containerConnectorOf(
           : {}),
         devPort: devPortOf(merged),
         machineSettings: configurationSettings(merged),
+        lateMachineSettings: requireLocalPortSettings(merged),
         mcpConfiguration: layeredMcp(merged),
         created: tail.created,
         beforeStart: async files => {
@@ -4042,6 +4055,14 @@ export function containerConnectorOf(
     heldIdentity: () => held?.identity,
     attemptIdentity: () => attemptIdentity,
     heldPorts: () => held?.ports,
+    clearRequireLocalPort: async () => {
+      const current = held;
+      await current?.server.requireLocalPort?.clear(current.lifetime.signal);
+    },
+    restoreRequireLocalPort: async () => {
+      const current = held;
+      await current?.server.requireLocalPort?.restore(current.lifetime.signal);
+    },
     heldConnection: () =>
       held === undefined
         ? undefined

@@ -105,6 +105,7 @@ function portsOf(scene: Scene): PreReloadPorts {
       return scene.check(dialogs);
     },
     dialogs: {
+      installInWSL: () => Promise.resolve(),
       showError: message => {
         later(scene, `check dialog ${message}`);
         return Promise.resolve(undefined);
@@ -641,6 +642,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             lockfile: () => undefined,
           },
           dialogs: {
+            installInWSL: () => Promise.resolve(),
             showError: noOperation,
             showModal: noOperation,
             openExternal: noOperation,

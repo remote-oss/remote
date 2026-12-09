@@ -412,6 +412,7 @@ export const STARTED_SERVER: ServerResult = {
 /** Dialogs that show nothing and answer that nobody chose. */
 function silentDialogs() {
   return {
+    installInWSL: () => Promise.resolve(),
     revealLog: () => undefined,
     openExternal: () => Promise.resolve(undefined),
     showError: () => Promise.resolve(undefined),

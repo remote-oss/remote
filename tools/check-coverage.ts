@@ -72,10 +72,10 @@ const READABLE_SET = 'slice1';
 const AC_PATTERN = /^(F-\d{4})\.AC-(\d+)([a-z]?)$/;
 
 /**
- * One feature's part of a cite: its id, then its criteria, `AC-1` or a list `AC-1, AC-3b`, after a space or a dot. A
- * number may end in a lower-case letter.
+ * One feature's part of a cite: its id, then its criteria, `AC-1`, `BR-2` or `PRE-3`, or a list of them, after a space
+ * or a dot. A number may end in a lower-case letter.
  */
-const FEATURE_CITE = String.raw`F-\d{4}[ .]AC-\d+[a-z]?(?:, ?AC-\d+[a-z]?)*`;
+const FEATURE_CITE = String.raw`F-\d{4}[ .](?:AC|BR|PRE)-\d+[a-z]?(?:, ?(?:AC|BR|PRE)-\d+[a-z]?)*`;
 
 /**
  * The criteria a name or cite starts with: one or more feature cites separated by `, `, then an optional lower-case case
@@ -131,15 +131,11 @@ export function citedBy(name: string): string[] {
   }
   const criteria: string[] = [];
   for (const featureCite of (match[1] ?? '').matchAll(
-    /(F-\d{4})[ .]AC-(\d+[a-z]?)((?:, ?AC-\d+[a-z]?)*)/g,
+    /(F-\d{4})[ .]((?:AC|BR|PRE)-\d+[a-z]?(?:, ?(?:AC|BR|PRE)-\d+[a-z]?)*)/g,
   )) {
-    const [, feature, first, rest] = featureCite;
-    const numbers = [
-      first,
-      ...[...(rest ?? '').matchAll(/AC-(\d+[a-z]?)/g)].map(each => each[1]),
-    ];
-    for (const number of numbers) {
-      criteria.push(`${String(feature)}.AC-${String(number)}`);
+    const [, feature, idList] = featureCite;
+    for (const idMatch of (idList ?? '').matchAll(/AC-(\d+[a-z]?)/g)) {
+      criteria.push(`${String(feature)}.AC-${String(idMatch[1])}`);
     }
   }
   return criteria;
@@ -478,8 +474,11 @@ function rowProblems(
   const unitCited = new Set<string>();
   for (const testRow of rows) {
     const cited = citedBy(testRow.name);
+    const whole = !isPartLabel(caseLabelOf(testRow.name) ?? '');
     for (const criterion of cited) {
-      (testRow.acceptance ? acceptanceCited : unitCited).add(criterion);
+      if (whole) {
+        (testRow.acceptance ? acceptanceCited : unitCited).add(criterion);
+      }
       const feature = criterion.slice(0, 6);
       if (scope.features.includes(feature) && !known.has(criterion)) {
         problems.push(

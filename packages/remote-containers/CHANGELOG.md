@@ -39,8 +39,9 @@
 
 ### Known issues
 
-- **In a Windows or WSL window without Docker, the dialog's Install opens Docker's install instructions;** installing
-  Docker in WSL from the dialog comes later.
+- **In a Remote - WSL window without Docker, the dialog's Install opens Docker's install instructions;** in a Windows
+  window it runs Install Docker in WSL, which for now checks what WSL has and says what stops it; the install itself comes
+  later.
 
 ## 0.1.2
 

@@ -1215,4 +1215,72 @@ describe('check-coverage', () => {
       );
     });
   });
+
+  describe('a cite with BR and PRE ids (card #4752)', () => {
+    it('card #4752: a PRE id after an AC cite reads only the AC id', () => {
+      deepStrictEqual(
+        citedBy('F-0902 AC-7, F-0601 PRE-1 (c165-source-stops): x'),
+        ['F-0902.AC-7'],
+      );
+    });
+
+    it('card #4752: a BR id after two AC cites is read beside them', () => {
+      deepStrictEqual(
+        citedBy(
+          'F-0602 AC-11, F-0417 AC-14, BR-9 (c163-connector-hook-failed): x',
+        ),
+        ['F-0602.AC-11', 'F-0417.AC-14'],
+      );
+    });
+
+    it('card #4752: a BR id after one AC cite is read beside it', () => {
+      deepStrictEqual(citedBy('F-0901 AC-59, BR-2 (c3894-merged): x'), [
+        'F-0901.AC-59',
+      ]);
+    });
+
+    it('card #4752: a BR id before an AC cite is read beside it', () => {
+      deepStrictEqual(citedBy('F-0417 BR-5, AC-10 (x): x'), ['F-0417.AC-10']);
+    });
+
+    it('card #4752: a cite of only a BR id reads no criterion', () => {
+      deepStrictEqual(citedBy('F-0417 BR-9 (x): x'), []);
+    });
+
+    it('card #4752: the case label of a cite with BR and PRE ids is still found', () => {
+      acceptanceTest('F-2601 AC-7, F-2304 PRE-1 (c165-source-stops): x');
+      tagged('F-2601.AC-7\topen\t(c165-source-stops)');
+      deepStrictEqual(tableOf(workspace.root, SLICE_ONLY), [
+        `${COVERAGE_FILE}:`,
+        `F-2601.AC-7\tacceptance\t${ACCEPTANCE_ROW_FILE}: F-2601 AC-7, F-2304 PRE-1 (c165-source-stops): x`,
+      ]);
+    });
+  });
+
+  describe('a part row (card #4752)', () => {
+    it('card #4752: an acceptance line cited only by a part row fails', () => {
+      acceptanceTest('F-2601 AC-12 (x-part): a part of the criterion');
+      tagged('F-2601.AC-12\tacceptance\t');
+      deepStrictEqual(problems(), [
+        `${COVERAGE_FILE}:00002: F-2601.AC-12 is tagged acceptance and no acceptance row cites it`,
+      ]);
+    });
+
+    it('card #4752: the same line with a whole row beside the part row passes', () => {
+      acceptanceTest(
+        'F-2601 AC-12 (x-part): a part of the criterion',
+        'F-2601 AC-12 (x): the whole of it',
+      );
+      tagged('F-2601.AC-12\tacceptance\t');
+      deepStrictEqual(problems(), []);
+    });
+
+    it('card #4752: a unit line cited only by a part row fails', () => {
+      unitTest('F-2601 AC-12 (y-half): a part of the criterion');
+      tagged('F-2601.AC-12\tunit\t');
+      deepStrictEqual(problems(), [
+        `${COVERAGE_FILE}:00002: F-2601.AC-12 is tagged unit and no row cites it`,
+      ]);
+    });
+  });
 });

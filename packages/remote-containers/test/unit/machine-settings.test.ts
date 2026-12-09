@@ -14,6 +14,7 @@ import {
 import {
   machineSettingsText,
   type MachineSettingsWrite,
+  updateMachineSettings,
   writeMachineSettings,
 } from '../../src/settings/machine-settings.ts';
 
@@ -325,5 +326,93 @@ describe('the machine settings write, once for each server-data folder (card con
       outcomes,
       outcomes.map(() => ({kind: 'failed', detail: 'no exec'})),
     );
+  });
+});
+
+describe('the machine settings update after the declared forwards (card #4544, F-1101 AC-7)', () => {
+  /** What an update of `FOLDER` ends as. */
+  function updated(channel: RecordingChannel): Promise<MachineSettingsWrite> {
+    return updateMachineSettings(channel, FOLDER, () => SETTINGS, NEVER);
+  }
+
+  it('F-1101 AC-7: the file is read whatever the marker says, the keys are set with the other keys and comments kept, and no marker is made', async () => {
+    const channel = channelOf(
+      reading('{\n  // keep\n  "editor.tabSize": 2\n}\n'),
+      writing(),
+    );
+    const outcome = await updated(channel);
+    const {scripts, texts} = ranOf(channel);
+    deepStrictEqual(
+      [
+        outcome,
+        scripts.length,
+        scripts[0]?.includes('.writeMachineSettingsMarker'),
+        scripts[1]?.includes(`mv -f '${FILE}.part' '${FILE}'`),
+        texts[1]?.includes('// keep'),
+        JSON.parse((texts[1] ?? '').replace('// keep', '')),
+      ],
+      [
+        {kind: 'written'},
+        2,
+        false,
+        true,
+        true,
+        {'editor.tabSize': 2, ...SETTINGS},
+      ],
+    );
+  });
+
+  it('F-1101 AC-7: a missing file is written with the keys alone', async () => {
+    const channel = channelOf(reading(undefined), writing());
+    const outcome = await updated(channel);
+    deepStrictEqual(
+      [outcome, JSON.parse(ranOf(channel).texts[1] ?? '')],
+      [{kind: 'written'}, SETTINGS],
+    );
+  });
+
+  it('F-1101 AC-7: a file that already holds the keys is left as it is, and nothing is written', async () => {
+    const channel = channelOf(reading(machineSettingsText('', SETTINGS)));
+    deepStrictEqual(
+      [await updated(channel), channel.calls.length],
+      [{kind: 'unchanged'}, 1],
+    );
+  });
+
+  it('F-1101 AC-7: a folder the reading says is marked is left as it is', async () => {
+    const channel = channelOf(MARKED);
+    deepStrictEqual(
+      [await updated(channel), channel.calls.length],
+      [{kind: 'unchanged'}, 1],
+    );
+  });
+
+  it('F-1101 AC-7: a reading that fails and a writing that fails are failures with their detail', async () => {
+    deepStrictEqual(
+      [
+        await updated(channelOf(reading(undefined, 4))),
+        await updated(channelOf(reading('{}'), writing(1))),
+      ],
+      [
+        {kind: 'failed', detail: 'settings file not read (exit 4)'},
+        {kind: 'failed', detail: 'settings file not written (exit 1)'},
+      ],
+    );
+  });
+
+  it('F-1101 AC-7: the change is given what the file holds as a value, with comments and trailing commas read, and nothing for a missing file', async () => {
+    const seen: unknown[] = [];
+    for (const text of ['{\n  // keep\n  "kept": 1,\n}\n', undefined]) {
+      await updateMachineSettings(
+        channelOf(reading(text), writing()),
+        FOLDER,
+        current => {
+          seen.push(current);
+          return {};
+        },
+        NEVER,
+      );
+    }
+    deepStrictEqual(seen, [{kept: 1}, undefined]);
   });
 });

@@ -20,6 +20,7 @@ import {
   machineSettingsOf,
   noticesOf,
   pickedContainerAmong,
+  previewOf,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
@@ -307,7 +308,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       }
     }, 1);
     try {
-      const attached = await attachedWindow(NAME, open);
+      const attached = await attachedWindowOpening(NAME, open);
       await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
       await waitFor(
         'the title to name the folder /root',
@@ -470,7 +471,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     const namedFile = path.join(storage('nameConfigs'), `${NAME}.json`);
     const open = openWindowNames();
     try {
-      const attached = await attachedWindow(NAME, open);
+      const attached = await attachedWindowOpening(NAME, open);
       await openFolderIn(attached, '/tmp');
       await waitFor(
         'the image file to hold /tmp',
@@ -890,18 +891,6 @@ const SEED_CONTENT = '{"workspaceFolder": "/seed"}';
 /** The file AC-56 puts in the folder of `kind`, which it removes after. */
 function seedFile(kind: string): string {
   return path.join(storage(kind), 'c3829-seed-56.json');
-}
-
-/** Waits until window `name` shows `file` as a preview tab, as the tab names itself. */
-async function previewOf(name: string, file: string): Promise<void> {
-  await waitFor(
-    `${file} to open as a preview tab`,
-    async () =>
-      (await editorTabNames(name))
-        .flat()
-        .some(label => label === `${file}, preview`),
-    60_000,
-  );
 }
 
 /**

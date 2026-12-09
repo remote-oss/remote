@@ -50,6 +50,7 @@ export type EngineButtonAction =
   | 'openLicence'
   | 'openPermission'
   | 'openCompose'
+  | 'installInWSL'
   | 'ignore'
   | 'showLog'
   | 'close';
@@ -70,7 +71,13 @@ export interface EngineDialog {
 
 /** The destination of a button that opens an address. */
 export const BUTTON_LINKS: Readonly<
-  Record<Exclude<EngineButtonAction, 'ignore' | 'showLog' | 'close'>, string>
+  Record<
+    Exclude<
+      EngineButtonAction,
+      'installInWSL' | 'ignore' | 'showLog' | 'close'
+    >,
+    string
+  >
 > = {
   openInstall: ENGINE_LINKS.install,
   openLicence: ENGINE_LINKS.licence,
@@ -187,7 +194,9 @@ export function dialogOf(
       icon: 'info',
       message: text('S116'),
       detail: text('S132'),
-      buttons: [install],
+      buttons: [
+        place === 'windows' ? {...install, action: 'installInWSL'} : install,
+      ],
     };
   }
   return {

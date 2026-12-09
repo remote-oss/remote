@@ -382,6 +382,7 @@ async function runSteps(
     volume?: boolean;
     defaultExtensions?: readonly string[];
     machineSettings?: Record<string, unknown>;
+    lateMachineSettings?: Record<string, unknown>;
     mcpConfiguration?: Record<string, unknown>;
     devPort?: string;
     created?: boolean;
@@ -408,6 +409,7 @@ async function runSteps(
       ? {extensionsOncePerUser: true}
       : {}),
     machineSettings: options.machineSettings ?? {},
+    lateMachineSettings: options.lateMachineSettings ?? {},
     mcpConfiguration: options.mcpConfiguration ?? {},
     onPhase: phase => {
       seen.phases.push(phase);
@@ -1815,6 +1817,10 @@ describe('the server steps write the machine settings once (card containers-73, 
     script => script.includes('Machine/settings.json.part'),
     [],
   );
+  const RECORD: ScriptAnswer = answer(
+    script => script.includes('.requireLocalPortPending.part'),
+    [],
+  );
   const SETTINGS = {'remote.otherPortsAttributes': {label: 'Other'}};
 
   it('F-1101 BR-23, F-0506 BR-9: the file is read, written and marked after the relay script and before the server starts', async () => {
@@ -1848,6 +1854,136 @@ describe('the server steps write the machine settings once (card containers-73, 
     )[0];
     return request?.input.kind === 'text' ? request.input.text : '';
   }
+
+  /** The texts of every settings file the steps wrote on `channel`, in order. */
+  function settingsTexts(channel: RecordingChannel): string[] {
+    return channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('Machine/settings.json.part') &&
+      call.request.input.kind === 'text'
+        ? [call.request.input.text]
+        : [],
+    );
+  }
+
+  const LATE = {
+    'remote.portsAttributes': {'3000': {requireLocalPort: true}},
+  };
+
+  /** A reading of the pending record that ends with `status`. */
+  function recordRead(status: number): ScriptAnswer {
+    return answer(
+      script =>
+        script.includes("base64 < '") &&
+        script.includes('.requireLocalPortPending'),
+      [],
+      status,
+    );
+  }
+
+  it('F-1101 AC-7: a first start writes the pending record with the late settings after the settings file and before the marker, and the file itself has no requireLocalPort', async () => {
+    const channel = channelOf({extra: [WRITE, RECORD]});
+    const {result} = await runSteps(channel, {
+      machineSettings: SETTINGS,
+      lateMachineSettings: LATE,
+    });
+    const scripts = scriptsOf(channel);
+    const recordAt = scripts.findIndex(script =>
+      script.includes('.requireLocalPortPending.part'),
+    );
+    const record = channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('.requireLocalPortPending.part') &&
+      call.request.input.kind === 'text'
+        ? [call.request.input.text]
+        : [],
+    );
+    deepStrictEqual(
+      [
+        result.kind === 'started'
+          ? result.requireLocalPort !== undefined
+          : false,
+        settingsTexts(channel).some(text => text.includes('requireLocalPort')),
+        scripts.findIndex(isSettingsWrite) < recordAt,
+        recordAt < scripts.findIndex(isSettingsMark),
+        record.map(text => JSON.parse(text) as unknown),
+      ],
+      [true, false, true, true, [LATE]],
+    );
+  });
+
+  it('F-1101 AC-7: a pending record that cannot be written fails the connect before the marker, with its detail', async () => {
+    const channel = channelOf({
+      extra: [
+        WRITE,
+        answer(
+          script => script.includes('.requireLocalPortPending.part'),
+          [],
+          1,
+        ),
+      ],
+    });
+    const {result, seen} = await runSteps(channel, {
+      machineSettings: SETTINGS,
+      lateMachineSettings: LATE,
+    });
+    deepStrictEqual(
+      [
+        failureKind(result),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the machine settings')),
+        scriptsOf(channel).some(isSettingsMark),
+      ],
+      [
+        'containerSetupFailed',
+        [
+          'the machine settings were not written: pending record not written (exit 1)',
+        ],
+        false,
+      ],
+    );
+  });
+
+  it('F-1101 AC-7: a request with no late settings gives no steps around the forwards and no pending record', async () => {
+    const channel = channelOf({extra: [WRITE]});
+    const {result} = await runSteps(channel, {machineSettings: SETTINGS});
+    deepStrictEqual(
+      [
+        result.kind === 'started' ? result.requireLocalPort : 'failed',
+        scriptsOf(channel).some(script =>
+          script.includes('.requireLocalPortPending'),
+        ),
+      ],
+      [undefined, false],
+    );
+  });
+
+  it('F-1101 AC-7: a clearing or restoring step that fails is logged and does not reject', async () => {
+    const channel = channelOf({
+      extra: [
+        answer(isSettingsRead, ['marker:present']),
+        recordRead(4),
+        recordRead(4),
+      ],
+    });
+    const {result, seen} = await runSteps(channel, {
+      lateMachineSettings: LATE,
+    });
+    const steps =
+      result.kind === 'started' ? result.requireLocalPort : undefined;
+    await steps?.clear(NEVER);
+    await steps?.restore(NEVER);
+    deepStrictEqual(
+      seen.sink.lines
+        .map(line => line.message)
+        .filter(message => message.startsWith('the port attributes')),
+      [
+        'the port attributes were not cleared: settings file not read (exit 4)',
+        'the port attributes were not completed: settings file not read (exit 4)',
+      ],
+    );
+  });
 
   it('F-0506 BR-7, AC-9: the generated entry names the host’s pretty name and the tools its PATH holds, the release when it names none', async () => {
     const named = channelOf({prettyName: 'Debian GNU/Linux 12 (bookworm)'});

@@ -157,10 +157,10 @@
     "containers-context": {
       "attach-apply.test.ts": 16,
       "attach-connect.test.ts": 0.9,
-      "attach-views.test.ts": 19.4,
       "attach-files.test.ts": 5.4,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
+      "attach-variables.test.ts": 12.4,
       "attach-views.test.ts": 19.4,
       "attach-window.test.ts": 20.3,
       "config-watch-reuse.test.ts": 1.3,
@@ -211,7 +211,10 @@
     "containers-killed-23": {"killed.test.ts": 0.5},
     "containers-killed-35": {"killed.test.ts": 0.4},
     "containers-killed-43": {"killed.test.ts": 0.6},
-    "containers-agent": {"agent-reachable.test.ts": 0.6},
+    "containers-agent": {
+      "agent-reachable.test.ts": 0.6,
+      "agent-reconnect.test.ts": 1.5
+    },
     "containers-agent-none": {"agent-none.test.ts": 0.55},
     "containers-agent-dead": {"agent-dead.test.ts": 0.47},
     "containers-no-proposals": {"gate.test.ts": 0.8},
