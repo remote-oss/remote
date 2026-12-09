@@ -12,7 +12,7 @@ import {type EngineStepPorts, stepOf} from './engine-step.ts';
 const WORKSPACES = '/workspaces';
 
 /** The arguments of one command run in `container` as root. */
-function asRoot(container: string, command: readonly string[]): string[] {
+export function asRoot(container: string, command: readonly string[]): string[] {
   return ['exec', '-u', 'root', container, ...command];
 }
 

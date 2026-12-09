@@ -3765,6 +3765,56 @@ describe('the container connector: the extensions cache after the start (#1810)'
     );
   });
 
+  it('F-0411 BR-13 (safe-wired): phase P asks Git as the remote user about the workspace folder of a folder window, once, and with Git accepting it nothing runs as root', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    await scene.personalize();
+    deepStrictEqual(
+      [
+        scene.safeScripts.length,
+        scene.safeScripts[0]?.includes(
+          '"REMOTE_OSS_FOLDER":"/workspaces/proj"',
+        ),
+        scene.safeRootCalls,
+      ],
+      [1, true, []],
+    );
+  });
+
+  /** A scene whose Git refuses the workspace folder for its owner, on a bind mount of a host folder. */
+  function refusedScene(): Scene {
+    const scene = sceneOf();
+    scene.safeGit = {
+      status: 128,
+      text: "fatal: detected dubious ownership in repository at '/workspaces/proj'",
+    };
+    scene.mountsText = JSON.stringify([
+      {Type: 'bind', Source: '/host/proj', Destination: '/workspaces/proj'},
+    ]);
+    return scene;
+  }
+
+  it('F-0411 BR-13 (safe-wired-add): Git refusing the workspace folder for its owner, on a bind mount whose host folder the host user owns, adds the folder to the container’s system list once, as root', async () => {
+    const scene = refusedScene();
+    await connected(scene);
+    await scene.personalize();
+    deepStrictEqual(
+      scene.safeRootCalls.map(call => call.slice(-4)),
+      [
+        ['config', '--system', '--get-all', 'safe.directory'],
+        ['--system', '--add', 'safe.directory', '/workspaces/proj'],
+      ],
+    );
+  });
+
+  it('F-0411 BR-13 (safe-wired-foreign): the host shell says the folder is not the host user’s: nothing runs as root', async () => {
+    const scene = refusedScene();
+    scene.ownerText = 'foreign';
+    await connected(scene);
+    await scene.personalize();
+    deepStrictEqual(scene.safeRootCalls, []);
+  });
+
   it('F-1002 BR-1 (card containers-181): with the location system or none the global file is not touched', async () => {
     const system = withIpc();
     system.personalization.gitCredentialHelperConfigLocation = 'system';
