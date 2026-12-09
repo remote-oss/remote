@@ -18,6 +18,7 @@ import {
 } from '../windows/engine-fixture.ts';
 import {attachedAfter} from '../windows/attach-support.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
+import {shownLabel} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   openWindowNames,
@@ -35,7 +36,7 @@ import {
   dialogReadingAt,
   pageAddresses,
   chooseQuickPickRow,
-  statusBarText,
+  statusItemText,
   waitForDialog,
   waitForDialogElsewhere,
   waitForQuickPick,
@@ -134,8 +135,19 @@ describe('Attach to Running Container... in a window on an SSH host that is also
         await chooseQuickPickRow(ATTACH, `/${name}`);
       }, before);
       const state = await windowState(attached);
-      const shown = await statusBarText(attached, 'status.host');
       const label = `Container ${image} (${name}) @ ${HOST}`;
+      // Core updates the remote indicator and the title a moment after the window connects: both are waited for.
+      const indicator = await statusItemText(
+        attached,
+        'status.host',
+        shownLabel(label),
+        60_000,
+      );
+      let title = await windowTitle(attached);
+      for (let wait = 0; wait < 100 && !title.includes(label); wait += 1) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        title = await windowTitle(attached);
+      }
       const sshAfter = await windowState(ATTACH);
       deepStrictEqual(
         {
@@ -143,8 +155,8 @@ describe('Attach to Running Container... in a window on an SSH host that is also
             .find(entry => entry.label === `/${name}`)
             ?.description.startsWith(`${image} `),
           remoteName: state.remoteName,
-          titled: (await windowTitle(attached)).includes(label),
-          indicator: label.startsWith(shown.replace(/…$/, '').trim()),
+          titled: title.includes(label) ? true : title,
+          indicator,
           sshWindow: {
             open: openWindowNames().includes(ATTACH),
             remoteName: sshAfter.remoteName,
@@ -156,7 +168,7 @@ describe('Attach to Running Container... in a window on an SSH host that is also
           pickerRow: true,
           remoteName: 'attached-container',
           titled: true,
-          indicator: true,
+          indicator: shownLabel(label),
           sshWindow: {
             open: true,
             remoteName: sshBefore.remoteName,
@@ -198,12 +210,8 @@ describe('Attach to Running Container... in a window on an SSH host that is also
       const reading = await dialogReadingAt(shown.address);
       await answerDialogAt(shown.address, 'Close Remote');
       deepStrictEqual(
-        [reading?.message, reading?.details]
-          .join(' ')
-          .includes(
-            `Cannot attach to the container ${image} (${name}) @ ${HOST}, it is not running.`,
-          ),
-        true,
+        [reading?.message, reading?.details].join(' ').trim(),
+        `Cannot attach to the container ${image} (${name}) @ ${HOST}, it is not running.`,
       );
     } finally {
       if (attached !== '') {
