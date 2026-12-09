@@ -164,11 +164,11 @@ describe('Select Features (card containers-88)', () => {
     );
   });
 
-  it('F-0804 BR-5, AC-3: filtering matches the label only, so neither the description nor the detail is searched', async () => {
+  it('F-0804 BR-5, AC-30, F-0807 AC-12: filtering matches the label and the second-line sentence, and never the description, so an owner login matches nothing', async () => {
     const {screen} = await asked(pressEscape);
     deepStrictEqual(
       [screen?.matchOnDescription, screen?.matchOnDetail],
-      [false, false],
+      [false, true],
     );
   });
 
