@@ -19,6 +19,8 @@ import {
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
   closeWindow,
+  inWindow,
+  nextEmptyWindow,
   reopenInContainer,
   runLabelArguments,
   connectedToContainer,
@@ -189,32 +191,44 @@ describe('Explore a Volume in a window on an SSH host that is also an engine (ca
         },
       );
       const state = await windowState(EXPLORED);
+      const connected = {
+        remoteName: state.remoteName,
+        indicator: await statusBarText(EXPLORED, 'status.host'),
+        mounted: (
+          await engineHost().inHost(
+            'docker',
+            'ps',
+            '--filter',
+            `volume=${volume}`,
+            '--format',
+            '{{.ID}}',
+          )
+        )
+          .trim()
+          .split('\n')
+          .filter(line => line !== '').length,
+        editor: await editorEngine(),
+      };
+      const empty = await nextEmptyWindow(() =>
+        inWindow(EXPLORED, 'workbench.action.remote.close'),
+      );
+      const local = await windowState(empty);
       deepStrictEqual(
         {
-          remoteName: state.remoteName,
-          indicator: await statusBarText(EXPLORED, 'status.host'),
-          mounted: (
-            await engineHost().inHost(
-              'docker',
-              'ps',
-              '--filter',
-              `volume=${volume}`,
-              '--format',
-              '{{.ID}}',
-            )
-          )
-            .trim()
-            .split('\n')
-            .filter(line => line !== '').length,
-          editor: await editorEngine(),
+          connected,
+          closed: {remoteName: local.remoteName, folders: local.folders},
         },
         {
-          remoteName: 'dev-container',
-          indicator: 'Inspect Volume',
-          mounted: 1,
-          editor: {dockerHost: null, dockerPrograms: []},
+          connected: {
+            remoteName: 'dev-container',
+            indicator: 'Inspect Volume',
+            mounted: 1,
+            editor: {dockerHost: null, dockerPrograms: []},
+          },
+          closed: {remoteName: null, folders: []},
         },
       );
+      await closeWindow(empty).catch(() => undefined);
     } finally {
       await closeWindow(EXPLORED).catch(() => undefined);
       await closeWindow(EXPLORE).catch(() => undefined);
