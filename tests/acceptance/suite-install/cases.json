@@ -152,6 +152,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"]
     },
     {
@@ -163,6 +164,7 @@
       },
       "outcome": "dialog",
       "dialog": "Could not establish connection to \"harness\": Downloading VS Code Server failed. Please try again later.",
+      "buttons": ["Close Remote", "Retry", "More Actions..."],
       "noRecordText": ["Failed to download VS Code Server"]
     },
     {
