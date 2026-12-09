@@ -7,6 +7,8 @@ import type {Logger} from 'lib-log';
 import type {ErrorButton} from '../surfaces/choose.ts';
 import {
   BUTTON_LINKS,
+  type CheckHost,
+  checkHostOf,
   composeDialogOf,
   dashHostDialogOf,
   dialogOf,
@@ -92,6 +94,8 @@ export interface PreflightDependencies {
   searchPath(): string;
   /** The boxes an SSH endpoint's questions open; a query's timer waits while one is open. */
   boxes?: BoxCounter;
+  /** Where the check runs, when the window's remote name doesn't say it: a held engine's host. */
+  checkHost?: CheckHost;
   /**
    * The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as
    * local. `started` is called once a Docker run it makes has started.
@@ -398,7 +402,10 @@ export async function firstCheckEnd(
     seen.outcome,
     executable.written,
     dependencies.translate,
-    missingCliPlaceOf(remoteName, dependencies.platform),
+    missingCliPlaceOf(
+      dependencies.checkHost ?? checkHostOf(remoteName),
+      dependencies.platform,
+    ),
   );
   return afterDialog(await shown(dependencies, dialog));
 }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import {parse} from 'yaml';
 import {
   BUTTON_LINKS,
+  checkHostOf,
   dashHostDialogOf,
   dialogOf,
   ENGINE_LINKS,
@@ -177,30 +178,30 @@ describe('the dialogs of an ssh Docker host (card containers-173)', () => {
 });
 
 describe('the dialog of a Docker program that is not there, by where the window is (card #4902)', () => {
-  it('F-0201 BR-11, AC-56: a local or container window on Windows is windows, a Remote - WSL window wsl, an SSH or Tunnels window remote, and a local or container window elsewhere local', () => {
+  it('F-0201 BR-11: a Remote - WSL window checks in its distro, an SSH or Tunnels window on its host, and a local or container window of any kind on this machine', () => {
     deepStrictEqual(
       [
-        missingCliPlaceOf(undefined, 'win32'),
-        missingCliPlaceOf('dev-container', 'win32'),
-        missingCliPlaceOf('attached-container', 'win32'),
-        missingCliPlaceOf('wsl', 'win32'),
-        missingCliPlaceOf('ssh-remote', 'win32'),
-        missingCliPlaceOf('tunnel', 'linux'),
-        missingCliPlaceOf('dev-container', 'darwin'),
-        missingCliPlaceOf('k8s-container', 'linux'),
-        missingCliPlaceOf(undefined, 'linux'),
-      ],
-      [
-        'windows',
-        'windows',
-        'windows',
+        undefined,
+        'dev-container',
+        'attached-container',
+        'k8s-container',
         'wsl',
-        'remote',
-        'remote',
-        'local',
-        'local',
-        'local',
+        'ssh-remote',
+        'tunnel',
+      ].map(checkHostOf),
+      ['local', 'local', 'local', 'local', 'distro', 'remote', 'remote'],
+    );
+  });
+
+  it('F-0201 BR-11, AC-56: a check on this machine is windows on Windows and local elsewhere, on a remote host remote, and in a distro wsl', () => {
+    deepStrictEqual(
+      [
+        missingCliPlaceOf('local', 'win32'),
+        missingCliPlaceOf('local', 'linux'),
+        missingCliPlaceOf('remote', 'win32'),
+        missingCliPlaceOf('distro', 'win32'),
       ],
+      ['windows', 'local', 'remote', 'wsl'],
     );
   });
 
