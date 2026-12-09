@@ -347,8 +347,24 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       `${BASE}/pull/2`,
     ];
     const clones = [];
+    let standing: string[] = [];
     try {
       for (const typed of texts) {
+        if (typed === texts[3]) {
+          standing = (
+            await dockerLines(
+              'volume',
+              'ls',
+              '--filter',
+              'label=vsch.local.repository.pullRequestId=1',
+              '--format',
+              '{{.Label "vsch.local.repository"}} {{.Name}}',
+            )
+          )
+            .filter(line => line.includes('/acme/base/'))
+            .map(line => line.replace(/-[0-9a-f]{64}$/, '-<digest>'))
+            .sort();
+        }
         await removeClone(typed);
         await startPullRequest(typed);
         await connectedToContainer(BASE_FOLDER, 900_000);
@@ -390,6 +406,7 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       deepStrictEqual(
         {
           reads: clones.map(clone => clone.read),
+          standing,
           digests: new Set(
             clones.slice(0, 3).map(clone => clone.volume.slice(-64)),
           ).size,
@@ -408,6 +425,10 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
             branches: ['origin/extra', 'origin/main'],
             shallow: 'false',
           })),
+          standing: texts
+            .slice(0, 3)
+            .map(typed => `${typed} base-pull-1-<digest>`)
+            .sort(),
           digests: 3,
         },
       );
