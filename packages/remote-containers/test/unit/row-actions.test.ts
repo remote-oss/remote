@@ -63,7 +63,6 @@ function sceneOf(
 ) {
   const scene: Scene = {events: [], confirmations: [], errors: []};
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       scene.events.push(argv.join(' '));
       return Promise.resolve(script(argv));

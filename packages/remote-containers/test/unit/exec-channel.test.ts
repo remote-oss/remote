@@ -177,7 +177,6 @@ describe('the exec channel (card containers-02)', () => {
     engine.answer = {kind: 'ran', status: 0, stdout: '', stderr: ''};
     const killedAtTreeKill: boolean[] = [];
     const original = engine.run.bind(engine);
-    // eslint-disable-next-line id-length -- the port's method is named run
     engine.run = (argv, input, options) => {
       killedAtTreeKill.push(engine.processes[0]?.killed ?? true);
       return original(argv, input, options);
@@ -199,7 +198,6 @@ describe('the exec channel (card containers-02)', () => {
     const treeKill = {
       release: (): undefined => undefined,
     };
-    // eslint-disable-next-line id-length -- the port's method is named run
     engine.run = () =>
       new Promise(resolve => {
         treeKill.release = () => {

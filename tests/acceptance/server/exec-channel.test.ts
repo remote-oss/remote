@@ -51,7 +51,6 @@ describe('the exec channel over a real container (card containers-02)', function
   function firstSpawnFails(inner: EngineHost): EngineHost {
     let first = true;
     return {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: (argv, input, options) => inner.run(argv, input, options),
       spawn: (argv, options) => {
         if (!first) {

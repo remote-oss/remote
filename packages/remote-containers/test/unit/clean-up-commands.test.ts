@@ -36,7 +36,6 @@ function ranWith(stdout: string): EngineRunOutcome {
 
 function hostWorld(world: World): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       const command = argv.join(' ');
       world.commands.push(command);

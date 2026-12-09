@@ -285,8 +285,9 @@ const PALETTE_HISTORY_OFF = {'workbench.commandPalette.history': 0} as const;
 const RENDERER_LAUNCH = {
   kind: 'plain',
   debuggingPort: true,
-  // The renderer helpers find a window by its title: its folder name in brackets, `[]` for a window with none.
-  settings: {'window.title': '[${rootName}]'},
+  // The renderer helpers find a window by its title: its folder name in brackets, `[]` for a window with none. Core's
+  // dialogs are drawn in the window, where a row reads and answers them: a native one is out of the page's sight.
+  settings: {'window.title': '[${rootName}]', 'window.dialogStyle': 'custom'},
 } as const;
 
 /** What the explorer's launches share: the explorer and its proposed API, read by the renderer helpers. */
@@ -294,7 +295,10 @@ const EXPLORER_LAUNCH = {
   ...RENDERER_LAUNCH,
   withExtensions: ['remote-oss.remote-explorer'],
   // The remote name after the folder, as core's own label gives it, so a claimed window's page is found by its state.
-  settings: {'window.title': '[${rootName}]${remoteName}'},
+  settings: {
+    ...RENDERER_LAUNCH.settings,
+    'window.title': '[${rootName}]${remoteName}',
+  },
   // The explorer appends each push its inbox receives from Remote - SSH to this file, which `companionCalls` reads.
   environment: {
     REMOTE_OSS_ACCEPTANCE_COMPANION_RECORD: '<run>/companion-record.jsonl',
@@ -355,7 +359,6 @@ const CONTAINERS_LAUNCH = {
   withExtensions: ['remote-oss.remote-containers'],
   settings: {
     ...RENDERER_LAUNCH.settings,
-    'window.dialogStyle': 'custom',
     // The folder dialog is the in-window one, which the renderer helpers can type into.
     'files.simpleDialog.enable': true,
     'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
@@ -378,7 +381,6 @@ const GENUINE_LAUNCH: PlainLaunch = {
   withExtensions: ['remote-oss.remote-explorer'],
   settings: {
     ...RENDERER_LAUNCH.settings,
-    'window.dialogStyle': 'custom',
     'remote.SSH.localServerDownload': 'off',
     // Genuine VS Code makes its own requests from the runner; none of them is wanted.
     'telemetry.telemetryLevel': 'off',
@@ -694,7 +696,6 @@ const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
   templates: true,
   settings: {
     ...RENDERER_LAUNCH.settings,
-    'window.dialogStyle': 'custom',
     'remote.SSH.remotePlatform': {harness: 'linux', 'engine-host': 'linux'},
   },
   // VSCODE_CLI: the editor keeps this PATH and does not put the login shell's back (as `containers-nodocker`). The
@@ -1312,7 +1313,6 @@ export function launchesOf(root: string): Launch[] {
           'proxy-ask': 'linux',
           'proxy-ask-terminal': 'linux',
         },
-        'window.dialogStyle': 'custom',
         // Core hides the tab list of a single terminal; the rows read what the panel lists.
         'terminal.integrated.tabs.hideCondition': 'never',
       },
@@ -1353,7 +1353,6 @@ export function launchesOf(root: string): Launch[] {
         ...RENDERER_LAUNCH.settings,
         'remote.SSH.useLocalServer': false,
         'remote.SSH.remotePlatform': {'ask-odd': 'linux'},
-        'window.dialogStyle': 'custom',
       },
       environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
     },
@@ -1619,7 +1618,6 @@ export function launchesOf(root: string): Launch[] {
       // The host's platform is given, so a Windows client does not ask for it in a pick that closes at once unanswered.
       settings: {
         ...RENDERER_LAUNCH.settings,
-        'window.dialogStyle': 'custom',
         'remote.SSH.remotePlatform': {harness: 'linux'},
       },
     },
@@ -1638,6 +1636,24 @@ export function launchesOf(root: string): Launch[] {
       suite: 'ssh-containers-exec',
       cliSource: true as const,
       namedOnly: true,
+      files: [
+        'attach.test.ts',
+        'clean-up.test.ts',
+        'clone.test.ts',
+        'explore-volume.test.ts',
+        'missing-docker.test.ts',
+        'recovery.test.ts',
+      ],
+    },
+    // The SSH clone row asserts a profile that has never given the clone warning, which only a launch of its own starts
+    // with: the other files of ssh-containers-exec give it.
+    {
+      ...SSH_ENGINE_LAUNCH,
+      label: 'ssh-first-clone',
+      suite: 'ssh-containers-exec',
+      cliSource: true as const,
+      namedOnly: true,
+      files: ['first-clone.test.ts'],
     },
     {
       label: 'no-proposals',
@@ -1662,11 +1678,6 @@ export function launchesOf(root: string): Launch[] {
       cliSource: true as const,
       earlierServerArchive: true,
       namedOnly: true,
-      settings: {
-        ...RENDERER_LAUNCH.settings,
-        // Core draws its dialogs natively on Linux unless asked otherwise, which a row's read of the page does not show.
-        'window.dialogStyle': 'custom',
-      },
     },
     // The licence gate on the CLI path: the editor's copy lists licence lines of the run's own, so a server the setting
     // names is one whose terms the user must accept first. The script is empty, so the dialog is the real drawn one.
@@ -1678,10 +1689,6 @@ export function launchesOf(root: string): Launch[] {
       namedOnly: true,
       // No script: the licence dialog is core's own, drawn in the window, and the row accepts it as a user does.
       environment: {REMOTE_OSS_ACCEPTANCE_SCRIPT: ''},
-      settings: {
-        ...RENDERER_LAUNCH.settings,
-        'window.dialogStyle': 'custom',
-      },
     },
     // WSL on Linux: its commands stay out of the way where WSL cannot run, in a desktop window, in the browser build
     // the editor stands in for with `remote.extensionKind`, and beside the other WSL extension, where it stands down.
@@ -1732,8 +1739,6 @@ export function launchesOf(root: string): Launch[] {
       settings: {
         ...TRUST_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',
-        // Core's dialogs are drawn in the window, where the rows read that none opens.
-        'window.dialogStyle': 'custom',
       },
     },
     // A Windows machine with WSL installed and no distro: the hosted image as it comes, with no step that installs one.
@@ -1861,9 +1866,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'explorer-trust-pickers',
       suite: 'explorer-trust-pickers',
       workspaceTrust: true,
-      // Core's dialogs are drawn in the window, and the empty script makes Remote - SSH show its real pickers, in the
-      // run's own home.
-      settings: {...EXPLORER_LAUNCH.settings, 'window.dialogStyle': 'custom'},
+      // The empty script makes Remote - SSH show its real pickers, in the run's own home.
       environment: {
         ...EXPLORER_LAUNCH.environment,
         HOME: '<run>/home',
@@ -1874,11 +1877,9 @@ export function launchesOf(root: string): Launch[] {
       ...EXPLORER_LAUNCH,
       label: 'explorer-home',
       suite: 'explorer-home',
-      // Core's dialogs are drawn in the window, where the renderer helpers read them.
       settings: {
         ...EXPLORER_LAUNCH.settings,
         ...PALETTE_HISTORY_OFF,
-        'window.dialogStyle': 'custom',
       },
       // The empty script makes Remote - SSH show its real pickers, which the rows of the SSH group's hand-overs read.
       environment: {
@@ -1896,8 +1897,6 @@ export function launchesOf(root: string): Launch[] {
       ...EXPLORER_LAUNCH,
       label: 'explorer-folders',
       suite: 'explorer-folders',
-      // The confirmation of File: Clear Recently Opened... is drawn in the window, where the renderer helpers read it.
-      settings: {...EXPLORER_LAUNCH.settings, 'window.dialogStyle': 'custom'},
       // The empty script makes Remote - SSH show its real pickers, which the SSH group's hand-overs in an SSH window read.
       environment: {
         ...EXPLORER_LAUNCH.environment,
@@ -1932,8 +1931,6 @@ export function launchesOf(root: string): Launch[] {
       suite: 'explorer-stand-in',
       // The companion is a stand-in with code that carries Remote - SSH's id, so the rows can make its calls fail.
       codeStandIns: ['remote-oss.remote-ssh'],
-      // Core's dialogs are drawn in the window, where the renderer helpers read them.
-      settings: {...EXPLORER_LAUNCH.settings, 'window.dialogStyle': 'custom'},
     },
     {
       ...TRUST_LAUNCH,
@@ -1968,7 +1965,6 @@ export function launchesOf(root: string): Launch[] {
       suite: 'trust-terminal-drawn',
       settings: {
         ...TRUST_LAUNCH.settings,
-        'window.dialogStyle': 'custom',
         'remote.SSH.useLocalServer': false,
         'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
       },
@@ -2381,11 +2377,6 @@ export function launchesOf(root: string): Launch[] {
         'remote-oss.remote-ssh',
         'remote-oss.vscode-remote-extensionpack',
       ],
-      // Its row answers core's external-link prompt in the window, which the renderer helpers read.
-      settings: {
-        ...RENDERER_LAUNCH.settings,
-        'window.dialogStyle': 'custom',
-      },
       environment: UNREACHABLE_GALLERY,
     },
     // The same, in German, with no language pack: the display language the pack's strings are read for.

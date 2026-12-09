@@ -36,7 +36,6 @@ function hostOf(
   ) => Promise<EngineRunOutcome>,
 ): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options) => {
       calls.push({argv: [...argv], environment: options.environment});
       return answer(argv, options);
@@ -132,7 +131,6 @@ describe('the kubectl host (card containers-190, #2116)', () => {
     const seen: Array<[string, Readonly<Record<string, string>> | undefined]> =
       [];
     const kubectl: EngineHost = {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: (argv, input, options) => {
         seen.push(['run', options.environment]);
         return exits('');

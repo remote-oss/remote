@@ -21,9 +21,19 @@ const BASE = 'vscode-remote://dev-container+7b7d/workspaces/my%20repo/';
 /** A window whose remote holds the files `present`; the calls are recorded in order. */
 function sceneOf(
   present: readonly string[],
-  options: {existsRejects?: number} = {},
+  options: {
+    existsRejects?: number;
+    /** The log left for the volume; none when none was left. */
+    log?: string;
+    /** The local files that exist. */
+    logsPresent?: readonly string[];
+    /** What taking the log throws, and what opening it rejects with. */
+    takeThrows?: unknown;
+    openLogRejects?: unknown;
+  } = {},
 ) {
   const calls: string[] = [];
+  let left = options.log;
   let rejected = 0;
   const sink = new MemorySink();
   const ports: RecoveryWindowPorts = {
@@ -47,6 +57,26 @@ function sceneOf(
     openPreview: address => {
       calls.push(`open ${address.slice(BASE.length)}`);
       return Promise.resolve();
+    },
+    takeLog: () => {
+      if (options.takeThrows !== undefined) {
+        // eslint-disable-next-line @typescript-eslint/only-throw-error -- the row feeds a throw that is not an Error
+        throw options.takeThrows;
+      }
+      const taken = left;
+      left = undefined;
+      return taken;
+    },
+    logExists: file => {
+      calls.push(`exists log ${file}`);
+      return Promise.resolve(options.logsPresent?.includes(file) === true);
+    },
+    openLog: file => {
+      calls.push(`open log ${file}`);
+      return options.openLogRejects === undefined
+        ? Promise.resolve()
+        : // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the row feeds a rejection that is not an Error
+          Promise.reject(options.openLogRejects);
     },
     translate: template => template,
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
@@ -73,6 +103,113 @@ describe('the connected Recovery Container window (card #4403, F-0410 AC-16)', (
       'notice',
       'exists .devcontainer.json',
       'open .devcontainer.json',
+    ]);
+  });
+
+  it('F-0410 AC-16: the failed attempt’s log opens beside the configuration, after it, and the notice does not wait for it', async () => {
+    const log = '/logs/dev-containers-attempt-1.log';
+    const scene = sceneOf(['.devcontainer/devcontainer.json'], {
+      log,
+      logsPresent: [log],
+    });
+    await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+    deepStrictEqual(scene.calls, [
+      'exists .devcontainer/devcontainer.json',
+      'notice',
+      'open .devcontainer/devcontainer.json',
+      `exists log ${log}`,
+      `open log ${log}`,
+    ]);
+  });
+
+  it('F-0410 AC-16: the log is taken once, so the window’s reload opens it no more, and the configuration still opens', async () => {
+    const log = '/logs/dev-containers-attempt-1.log';
+    const scene = sceneOf(['.devcontainer/devcontainer.json'], {
+      log,
+      logsPresent: [log],
+    });
+    await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+    scene.calls.length = 0;
+    await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+    deepStrictEqual(scene.calls, [
+      'exists .devcontainer/devcontainer.json',
+      'notice',
+      'open .devcontainer/devcontainer.json',
+    ]);
+  });
+
+  it('F-0410 AC-16: the log opens even when the repository has no configuration file', async () => {
+    const log = '/logs/dev-containers-attempt-1.log';
+    const scene = sceneOf([], {log, logsPresent: [log]});
+    await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+    deepStrictEqual(
+      [
+        scene.calls.includes(`open log ${log}`),
+        scene.calls.some(call => call.startsWith('open .devcontainer')),
+      ],
+      [true, false],
+    );
+  });
+
+  it('F-0410 AC-16: a log whose file is gone opens nothing more, and the configuration and the notice are as before', async () => {
+    const scene = sceneOf(['.devcontainer/devcontainer.json'], {
+      log: '/logs/gone.log',
+    });
+    await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+    deepStrictEqual(
+      [
+        scene.calls.some(call => call.startsWith('open log')),
+        scene.calls.includes('open .devcontainer/devcontainer.json'),
+        scene.calls.includes('notice'),
+      ],
+      [false, true, true],
+    );
+  });
+
+  it('F-0410 AC-16: a log that cannot be opened is a warning and the notice still shows, whether it rejects with an Error or a text', async () => {
+    const log = '/logs/dev-containers-attempt-1.log';
+    const seen: Array<[string[], boolean]> = [];
+    for (const openLogRejects of [new Error('no editor'), 'busy']) {
+      const scene = sceneOf(['.devcontainer/devcontainer.json'], {
+        log,
+        logsPresent: [log],
+        openLogRejects,
+      });
+      await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+      seen.push([
+        scene.sink.lines.map(record => `${record.level}: ${record.message}`),
+        scene.calls.includes('notice'),
+      ]);
+    }
+    deepStrictEqual(seen, [
+      [['warn: the log of the attempt could not be opened: no editor'], true],
+      [['warn: the log of the attempt could not be opened: busy'], true],
+    ]);
+  });
+
+  it('F-0410 AC-16: a left log that cannot be read is a warning, and the window opens the configuration and shows the notice without it', async () => {
+    const seen: Array<[string[], boolean[]]> = [];
+    for (const takeThrows of [new Error('unreadable'), 'locked']) {
+      const scene = sceneOf(['.devcontainer/devcontainer.json'], {takeThrows});
+      await recoveryWindowConnected(scene.ports, 'dev-container+7b7d', TARGET);
+      seen.push([
+        scene.sink.lines.map(record => `${record.level}: ${record.message}`),
+        [
+          scene.calls.includes('open .devcontainer/devcontainer.json'),
+          scene.calls.includes('notice'),
+          scene.calls.some(call => call.includes('log ')),
+        ],
+      ]);
+    }
+    deepStrictEqual(seen, [
+      [
+        ['warn: the log of the attempt could not be read: unreadable'],
+        [true, true, false],
+      ],
+      [
+        ['warn: the log of the attempt could not be read: locked'],
+        [true, true, false],
+      ],
     ]);
   });
 

@@ -11,6 +11,7 @@ import {execFile} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {
   activations,
   openFolderWindow,
@@ -21,6 +22,7 @@ import {
   closeWindow,
   connectedToContainer,
   devContainerFolder,
+  devContainersOf,
   inWindow,
   isTrusted,
   trustSettled,
@@ -163,6 +165,14 @@ async function gitReading(name: string): Promise<string> {
   });
 }
 
+/** What `docker exec` with `command` prints, or the failure when it fails. */
+async function inContainer(...command: string[]): Promise<string> {
+  const ended = await execFileAsync('docker', ['exec', ...command], {
+    env: engineEnvironment(process.env),
+  }).catch((failed: unknown) => ({stdout: `refused: ${String(failed)}`}));
+  return ended.stdout.trim();
+}
+
 /** The authority of the container window `name`, from its folder. */
 async function authorityOf(name: string): Promise<string> {
   const [folder = ''] = (await windowState(name)).folders;
@@ -238,27 +248,53 @@ describe('F-0411 the rebuilt worktree window and its container folders under wor
   });
 
   it('F-0411 AC-10 (c4421-trusted): the rebuilt window is trusted with no trust dialog and no Restricted Mode, also once core’s Git extension works with the main repository and shows the branch', async () => {
-    // On a Windows engine core's Git refuses the bind-mounted folder it doesn't own; whether the product should trust it is
-    // the spec question remote-oss/remote-containers#158, from athena's ruling on #4932.
-    if (process.platform !== 'win32') {
-      try {
-        await waitFor(
-          'core’s Git item to show the branch',
-          async () => (await pageText(window)).includes(BRANCH),
-          120_000,
-        );
-      } catch (caught) {
-        throw new Error(
-          `${caught instanceof Error ? caught.message : String(caught)}; ${await gitReading(window)}`,
-          {cause: caught},
-        );
-      }
+    try {
+      await waitFor(
+        'core’s Git item to show the branch',
+        async () => (await pageText(window)).includes(BRANCH),
+        120_000,
+      );
+    } catch (caught) {
+      throw new Error(
+        `${caught instanceof Error ? caught.message : String(caught)}; ${await gitReading(window)}`,
+        {cause: caught},
+      );
     }
-    deepStrictEqual(await trustOf(window, true), {
-      trusted: true,
-      dialog: undefined,
-      restricted: false,
-    });
+    // The branch is read first, with no file of the worktree opened: core's Git scans once, and the entry is made before the
+    // connect reports ready. BR-13: Git as the remote user works in the worktree's folder; the system list holds that one folder where the engine
+    // mounts it owned by root (a Windows host), and what the image had (nothing) where the mount is the user's own.
+    const container = (await devContainersOf(folders?.linked ?? ''))[0] ?? '';
+    const worktreeFolder = `/workspaces/${path.basename(folders?.linked ?? '')}`;
+    const reads = {
+      asRemoteUser: await inContainer(
+        '-u',
+        'node',
+        container,
+        'git',
+        '-C',
+        worktreeFolder,
+        'rev-parse',
+        '--show-toplevel',
+      ),
+      systemList: await inContainer(
+        '-u',
+        'root',
+        container,
+        'sh',
+        '-c',
+        'git config --system --get-all safe.directory; true',
+      ),
+    };
+    deepStrictEqual(
+      [await trustOf(window, true), reads],
+      [
+        {trusted: true, dialog: undefined, restricted: false},
+        {
+          asRemoteUser: worktreeFolder,
+          systemList: process.platform === 'win32' ? worktreeFolder : '',
+        },
+      ],
+    );
   });
 
   it('F-0411 AC-10 (c4421-folders-trusted): /workspaces/<main> and /tmp of the container open with no trust question and no Restricted Mode while its folder is trusted', async () => {

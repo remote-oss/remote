@@ -45,7 +45,6 @@ function sceneOf(options: {
   scene.dependencies = {
     platform: 'linux',
     engineFor: (file): EngineHost => ({
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: argv => {
         scene.commands.push(`${file} ${argv.join(' ')}`);
         return Promise.resolve(

@@ -261,6 +261,12 @@ import {precheck} from './volumes/precheck.ts';
 import {sourceRowsOf} from './volumes/source-pick.ts';
 import {githubOfferOf, pickGithubRepository} from './volumes/github-source.ts';
 import {openRecoveryContainer} from './volumes/recovery-open.ts';
+import {
+  isRecoveryLog,
+  leaveRecoveryLog,
+  RECOVERY_LOG_HANDOFFS_KEY,
+  takeRecoveryLog,
+} from './volumes/recovery-log.ts';
 import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
 import {recoveryConfigFileOf} from './volumes/recovery-container.ts';
 import {volumeTargetOf, windowExplores} from './volumes/volume-payload.ts';
@@ -1242,6 +1248,31 @@ export async function activate(
     isValue: isPendingEdit,
     now: Date.now,
   });
+  const recoveryLogHandoffs = handoffKindOf({
+    storageFolder: context.globalStorageUri.fsPath,
+    name: 'recovery-log',
+    earlier: context.globalState,
+    earlierKey: RECOVERY_LOG_HANDOFFS_KEY,
+    isValue: isRecoveryLog,
+    now: Date.now,
+  });
+  /** Opens the failed attempt's log `file`, a file of this machine, in a second, unfocused group beside the configuration. */
+  function openLogBeside(file: string): PromiseLike<unknown> {
+    return vscode.window.showTextDocument(vscode.Uri.file(file), {
+      preview: true,
+      viewColumn: vscode.ViewColumn.Beside,
+      preserveFocus: true,
+    });
+  }
+  /** Whether the file `file` of this machine exists. */
+  function localFileExists(file: string): Promise<boolean> {
+    return Promise.resolve(
+      vscode.workspace.fs.stat(vscode.Uri.file(file)),
+    ).then(
+      () => true,
+      () => false,
+    );
+  }
   /** The extension's store of configurations outside the workspace, which the open commands and the wizard look in. */
   const userDataStore: StoreFiles = {
     folderNames: async folder =>
@@ -3593,17 +3624,8 @@ export async function activate(
                 path: file,
               }),
         ),
-      openLog: file =>
-        vscode.window.showTextDocument(vscode.Uri.file(file), {
-          preview: true,
-          viewColumn: vscode.ViewColumn.Beside,
-          preserveFocus: true,
-        }),
-      exists: file =>
-        Promise.resolve(vscode.workspace.fs.stat(vscode.Uri.file(file))).then(
-          () => true,
-          () => false,
-        ),
+      openLog: openLogBeside,
+      exists: localFileExists,
       logger,
     });
     const host = identifierHost(vscode, manifest);
@@ -4341,6 +4363,9 @@ export async function activate(
         vscode.window.showTextDocument(vscode.Uri.parse(address), {
           preview: true,
         }),
+      takeLog: volumeName => takeRecoveryLog(recoveryLogHandoffs, volumeName),
+      logExists: localFileExists,
+      openLog: openLogBeside,
       translate,
       logger,
     };
@@ -4373,21 +4398,26 @@ export async function activate(
           storePausedRetry(context.globalState, containerId, Date.now()),
         rebuildContainer: () =>
           vscode.commands.executeCommand(commands.rebuildContainer.id),
-        openRecoveryContainer: () =>
-          openRecoveryContainer({
-            logger,
-            remoteAuthority: vscode.env.remoteAuthority,
-            recordPick: volumeName =>
-              recordRecoveryPick(context.globalState, volumeName),
-            openFolder: uri =>
-              vscode.commands.executeCommand(
-                'vscode.openFolder',
-                vscode.Uri.parse(uri),
-                {forceReuseWindow: true},
-              ),
-            reloadWindow: () =>
-              vscode.commands.executeCommand('workbench.action.reloadWindow'),
-          }),
+        openRecoveryContainer: logFile =>
+          openRecoveryContainer(
+            {
+              logger,
+              remoteAuthority: vscode.env.remoteAuthority,
+              recordPick: volumeName =>
+                recordRecoveryPick(context.globalState, volumeName),
+              keepLog: (volumeName, file) =>
+                leaveRecoveryLog(recoveryLogHandoffs, volumeName, file),
+              openFolder: uri =>
+                vscode.commands.executeCommand(
+                  'vscode.openFolder',
+                  vscode.Uri.parse(uri),
+                  {forceReuseWindow: true},
+                ),
+              reloadWindow: () =>
+                vscode.commands.executeCommand('workbench.action.reloadWindow'),
+            },
+            logFile,
+          ),
         logger,
       }),
       translate,

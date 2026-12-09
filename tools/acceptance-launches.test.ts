@@ -464,7 +464,10 @@ describe('the launches of the VSCodium run', () => {
       {
         kind: 'plain',
         debuggingPort: true,
-        settings: {'window.title': '[${rootName}]'},
+        settings: {
+          'window.title': '[${rootName}]',
+          'window.dialogStyle': 'custom',
+        },
         label: 'agent-notmp',
         suite: 'agent-notmp',
         hostBase: 'ubuntu-26.04',
@@ -521,6 +524,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'no-proposals',
         'ssh-standdown',
         'cli-path',
@@ -693,6 +697,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['ssh-first-clone', ['remote-oss.remote-containers'], true, undefined],
         ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
         ['cli-licence', undefined, true, undefined],
@@ -1308,6 +1313,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
@@ -1355,13 +1361,17 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
         [
           'explorer-trust',
           true,
-          {'window.title': '[${rootName}]${remoteName}'},
+          {
+            'window.title': '[${rootName}]${remoteName}',
+            'window.dialogStyle': 'custom',
+          },
         ],
         [
           'explorer-trust-pickers',
@@ -1376,6 +1386,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'workbench.commandPalette.history': 0,
             'security.workspace.trust.startupPrompt': 'once',
           },
@@ -1385,6 +1396,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'remote.SSH.useLocalServer': false,
             'remote.SSH.remotePlatform': {harness: 'linux', agentfwd: 'linux'},
           },
@@ -1404,6 +1416,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'workbench.commandPalette.history': 0,
             'security.workspace.trust.startupPrompt': 'never',
           },
@@ -1659,6 +1672,7 @@ describe('the launches of the VSCodium run', () => {
       [
         'socket-prime',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'cli-path',
         'cli-licence',
         'wsl',
@@ -1854,7 +1868,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('#4356, #5004: the rows that assert a profile that never gave the clone warning each stand alone in a launch of their own, and no other launch lists their files', () => {
+  it('#4356, #5004, #5061: the rows that assert a profile that never gave the clone warning each stand alone in a launch of their own, and no other launch lists their files', () => {
     function filesOf(label: string): readonly string[] | undefined {
       const launch = launches.find(each => each.label === label);
       return launch?.kind === 'plain' ? launch.files : undefined;
@@ -1870,14 +1884,18 @@ describe('the launches of the VSCodium run', () => {
       [
         filesOf('containers-first-clone'),
         filesOf('containers-first-pr'),
+        filesOf('ssh-first-clone'),
         listing('clone-warning.test.ts'),
         listing('clone-pull-request-warning.test.ts'),
+        listing('first-clone.test.ts'),
       ],
       [
         ['clone-warning.test.ts'],
         ['clone-pull-request-warning.test.ts'],
+        ['first-clone.test.ts'],
         ['containers-first-clone'],
         ['containers-first-pr'],
+        ['ssh-first-clone'],
       ],
     );
   });
@@ -1942,9 +1960,14 @@ describe('the launches of the VSCodium run', () => {
       ],
       [
         ['ssh-newclient', 'ssh-newclient-pickers'],
-        {'window.title': '[${rootName}]', 'remote.SSH.path': client},
         {
           'window.title': '[${rootName}]',
+          'window.dialogStyle': 'custom',
+          'remote.SSH.path': client,
+        },
+        {
+          'window.title': '[${rootName}]',
+          'window.dialogStyle': 'custom',
           'workbench.startupEditor': 'none',
           'workbench.commandPalette.history': 0,
         },
@@ -2085,6 +2108,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'ssh-standdown',
         'cli-path',
         'cli-licence',
@@ -3029,6 +3053,7 @@ describe('the launch with no runner', () => {
           debuggingPort: true,
           settings: {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
           },
         },
         {
@@ -3045,6 +3070,7 @@ describe('the launch with no runner', () => {
           debuggingPort: true,
           settings: {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
           },
         },
       ],
@@ -3090,6 +3116,32 @@ describe('the launch with no runner', () => {
     deepStrictEqual(
       suitesOf(launches).filter(suite => suite === 'windows'),
       [],
+    );
+  });
+});
+
+describe('the dialogs of the launches read through the renderer (card #5062)', () => {
+  it('#5062: every launch with a debugging port draws core’s dialogs in the window, where a row reads them, and no other launch sets the style', () => {
+    const all = launchesOf(REPOSITORY_ROOT);
+    function drawn(launch: Launch): boolean {
+      return settingsOfLaunch(launch)['window.dialogStyle'] === 'custom';
+    }
+    deepStrictEqual(
+      [
+        all.filter(
+          launch =>
+            launch.kind === 'plain' &&
+            launch.debuggingPort === true &&
+            !drawn(launch),
+        ),
+        all.filter(
+          launch =>
+            !(launch.kind === 'plain' && launch.debuggingPort === true) &&
+            drawn(launch),
+        ),
+        drawn(launchLabelled(all, 'ssh-core')),
+      ],
+      [[], [], true],
     );
   });
 });
@@ -3382,6 +3434,7 @@ describe('the platform cases (card coverage-12)', () => {
           undefined,
           {
             'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
             'workbench.commandPalette.history': 0,
           },
         ],
@@ -3398,6 +3451,7 @@ describe('the platform cases (card coverage-12)', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'containers-a',
         'containers-b',
         'containers-trust',
@@ -3418,6 +3472,7 @@ describe('the platform cases (card coverage-12)', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'containers-a',
         'containers-b',
         'containers-trust',

@@ -40,10 +40,18 @@ import {
   type DialogReading,
 } from '../windows/dialog-reading.ts';
 import {
+  cliReadsImageWithoutPull,
   containerLabel,
   engineSuffix,
   skipUntilEngineFakes,
 } from '../windows/platform-forms.ts';
+import {
+  absentPulledImage,
+  PULLED_IMAGE,
+  pulledImageIsLocal,
+  removePulledImage,
+} from './pulled-image.ts';
+import {pullsSince} from './resolve-support.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
 import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
@@ -366,7 +374,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
     }
   });
 
-  it('F-0408 AC-7 (c114-cancel-part): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made and no other notification or dialog shows', async function () {
+  it('F-0408 AC-7 (c114-cancel): Cancel on the Reading Dev Container Configuration toast, shown with a primary Cancel, removes it, and the window does not reload, no container is made, no other notification or dialog shows, and on Linux the image is not pulled', async function () {
     skipUntilEngineFakes(this);
     const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'slow-docker-8');
     writeFileSync(
@@ -376,7 +384,12 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
         mode: 0o755,
       },
     );
-    const folder = devContainerFolder('c114-cancel', {name: 'Cancel Reading'});
+    await absentPulledImage();
+    const folder = devContainerFolder('c114-cancel', {
+      name: 'Cancel Reading',
+      image: PULLED_IMAGE,
+    });
+    const since = Math.floor(Date.now() / 1000);
     await setUserSetting('dev.containers.dockerPath', wrapper);
     try {
       const name = await openFolderWindow(folder);
@@ -393,6 +406,7 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
       await answerNotification(name, PRE_RELOAD_TOAST, 'Cancel');
       await running;
       await new Promise(resolve => setTimeout(resolve, 12_000));
+      const readsWithoutPull = cliReadsImageWithoutPull();
       deepStrictEqual(
         {
           buttons,
@@ -401,6 +415,12 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
           dialog: await dialogOf(name),
           remoteName: (await windowState(name)).remoteName,
           containers: await devContainersOf(folder),
+          image: readsWithoutPull
+            ? {
+                pulls: (await pullsSince(since)).trim(),
+                local: await pulledImageIsLocal(),
+              }
+            : 'not asserted',
         },
         {
           buttons: ['Cancel'],
@@ -409,11 +429,13 @@ describe('Dev Containers release 1 gate rows (card containers-09)', function () 
           dialog: undefined,
           remoteName: null,
           containers: [],
+          image: readsWithoutPull ? {pulls: '', local: false} : 'not asserted',
         },
       );
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
+      await removePulledImage();
     }
   });
 

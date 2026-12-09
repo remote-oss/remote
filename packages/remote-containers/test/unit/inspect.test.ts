@@ -46,7 +46,6 @@ interface Scene {
 function sceneOf(answer: EngineRunOutcome, engine = true) {
   const scene: Scene = {events: []};
   const host: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       scene.events.push(argv.join(' '));
       return Promise.resolve(answer);

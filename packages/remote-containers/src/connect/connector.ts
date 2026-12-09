@@ -235,6 +235,12 @@ import {
   type HostGitConfig,
 } from '../personalization/git-config-copy.ts';
 import {setGlobalHelper} from '../personalization/git-global-helper.ts';
+import {
+  addSafeDirectory,
+  type HostProgram,
+  ownerReadOf,
+  type SafeDirectoryPorts,
+} from '../personalization/safe-directory.ts';
 import {copyKnownHosts} from '../personalization/known-hosts-copy.ts';
 import {
   credentialWrapperText,
@@ -846,6 +852,8 @@ interface ChannelTargetBase {
   explored: boolean;
   /** Whether the target is one the window attached to, whose credential helper location is always `global`. */
   attached?: boolean;
+  /** Whether the host user owns a bind source, for a window on a folder of the host; none for a target with no host folder. */
+  workspaceOwner?: SafeDirectoryPorts['ownerOf'];
   /** Where phase E runs the connection's relay host, as the remote user; none for a target `docker exec` can't reach. */
   relayHost?: {
     engine: EngineHost;
@@ -2298,6 +2306,7 @@ export function containerConnectorOf(
         hostPath: folder.hostPath,
         configFile: folder.configFile.fsPath ?? folder.configFile.path,
         trusted: false,
+        workspaceOwner: hostOwnerReadOf(tools, cancellation),
       },
       cancellation,
     );
@@ -2335,6 +2344,8 @@ export function containerConnectorOf(
     trusted: boolean;
     /** Whether the window explores a volume, which its label says instead of a configuration's name. */
     explored?: boolean;
+    /** Whether the host user owns a bind source, for a window on a folder of the host. */
+    workspaceOwner?: SafeDirectoryPorts['ownerOf'];
   }
 
   /**
@@ -2476,6 +2487,9 @@ export function containerConnectorOf(
         pinned: context.pinned,
         name,
         explored: context.explored === true,
+        ...(context.workspaceOwner === undefined
+          ? {}
+          : {workspaceOwner: context.workspaceOwner}),
         relayHost: {
           engine,
           containerId: prepared.containerId,
@@ -2765,6 +2779,54 @@ export function containerConnectorOf(
     }
   }
 
+  /**
+   * Git as the remote user may refuse the folder of a bind mount for its owner, and core's Git reads the repository at
+   * its first scan: the folder's system safe-directory entry is made before the server starts.
+   */
+  async function workspaceSafeDirectory(
+    tail: ChannelTarget,
+    cancellation: AbortSignal,
+  ): Promise<void> {
+    if (tail.workspaceOwner !== undefined) {
+      await addSafeDirectory({
+        channel: tail.channel,
+        engine: {engine: tail.target.engine, options: {cancellation}},
+        container: tail.target.containerId,
+        folder: tail.target.remoteWorkspaceFolder,
+        ownerOf: tail.workspaceOwner,
+        logger,
+        cancellation,
+      });
+    }
+  }
+
+  /**
+   * The read of who owns a bind source, on the host the engine runs on: this machine's Windows reads the Windows path
+   * of the mount's source with PowerShell, the other hosts read it with their `sh`.
+   */
+  function hostOwnerReadOf(
+    tools: Tools,
+    cancellation: AbortSignal,
+  ): SafeDirectoryPorts['ownerOf'] {
+    const windows =
+      tools.engineHost === 'local' && dependencies.clientPlatform === 'win32';
+    async function run(
+      ...[program, argv, environment]: Parameters<HostProgram>
+    ): ReturnType<HostProgram> {
+      const outcome = await (
+        windows ? dependencies.engineFor(program) : tools.shell
+      ).run(argv, {kind: 'none'}, {environment, cancellation});
+      return outcome.kind === 'ran'
+        ? {
+            status: outcome.status,
+            stdout: outcome.stdout,
+            stderr: outcome.stderr,
+          }
+        : undefined;
+    }
+    return ownerReadOf(windows ? 'windows' : 'posix', run);
+  }
+
   /** Git credentials, global level: the remote user's global `credential.helper` names the connection's helper. */
   async function globalCredentialHelper(
     tail: ChannelTarget,
@@ -2834,6 +2896,7 @@ export function containerConnectorOf(
         beforeStart: async files => {
           startingServerTold = true;
           await earlyPersonalization(tail, files, relays, cancellation);
+          await workspaceSafeDirectory(tail, cancellation);
           return tail.beforeStart(relayVariablesOf(relays));
         },
         onPhase: phase => {
