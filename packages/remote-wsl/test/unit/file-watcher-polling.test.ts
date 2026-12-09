@@ -59,4 +59,13 @@ describe('the value of the server’s file-watcher polling for WSL (F-6601)', ()
       [5000, 5000],
     );
   });
+
+  it('F-6601 AC-4 (c5241-polling-clamp-part): an interval above the largest safe integer gives that integer, written as digits', () => {
+    deepStrictEqual(
+      [1e300, 2 ** 53, 1e21].map(interval =>
+        String(fileWatcherPolling(1, true, interval)),
+      ),
+      ['9007199254740991', '9007199254740991', '9007199254740991'],
+    );
+  });
 });
