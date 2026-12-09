@@ -432,6 +432,9 @@ importers:
 
   packages/remote-wsl:
     dependencies:
+      lib-host:
+        specifier: workspace:*
+        version: link:../lib-host
       lib-identifiers:
         specifier: workspace:*
         version: link:../lib-identifiers

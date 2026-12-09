@@ -242,6 +242,14 @@
     },
     {
       "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/proxy/server-stop.ts",
+      "card": "#5225",
+      "slice": "remote-wsl",
+      "decision": "D5h's fixed server stop script, its request and the meaning of its exit status; the helper of con-5 (#5225) runs it and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "noWSLPath",
       "card": "#2387",
