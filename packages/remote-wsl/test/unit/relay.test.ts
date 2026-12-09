@@ -107,7 +107,7 @@ describe('the relay of a WSL stream (card #5257)', function () {
     );
   });
 
-  it('is fixed text: nothing interpolated, no file or process module, under 60 lines', () => {
+  it('is fixed text that survives any quoting layer: nothing interpolated, no file or process module, one line of single quotes with no backslash, under 2000 characters', () => {
     deepStrictEqual(
       {
         interpolated: RELAY_TEXT.includes('${'),
@@ -115,12 +115,18 @@ describe('the relay of a WSL stream (card #5257)', function () {
         required: [...RELAY_TEXT.matchAll(/require\(["']([^"']+)["']\)/gu)].map(
           match => match[1],
         ),
-        shortEnough: RELAY_TEXT.split('\n').length < 60,
+        noDoubleQuote: !RELAY_TEXT.includes('"'),
+        oneLine: !RELAY_TEXT.includes('\n'),
+        noBackslash: !RELAY_TEXT.includes('\\'),
+        shortEnough: RELAY_TEXT.length < 2000,
       },
       {
         interpolated: false,
         childProcess: false,
         required: ['net'],
+        noDoubleQuote: true,
+        oneLine: true,
+        noBackslash: true,
         shortEnough: true,
       },
     );
