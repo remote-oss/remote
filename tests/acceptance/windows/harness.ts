@@ -17,6 +17,11 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import {
+  pollingWithNudge,
+  settingsNudgeOf,
+  touchedFile,
+} from '../../../tools/acceptance-settings-nudge.ts';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -2854,25 +2859,6 @@ export async function readUnlessStopped(
   return outcome;
 }
 
-/** How long a window may take to read a written setting before the settings file is touched. */
-const SETTING_NUDGE_MILLISECONDS = 5000;
-
-/**
- * Sets the modification time of the user settings file to now, without writing a byte: a window on a Windows runner
- * sometimes misses the change event of a write (a failed read-back; the editor limitation #5203, evidence on #5200) and
- * reads the value once the file changes again, as the facts of those failures showed (a read about 526 ms after a
- * rewrite). A touch cannot undo a write that the editor or the product makes meanwhile, which a rewrite of the text
- * read earlier could. Only the read-back on Windows calls it: the evidence of the missed event is from Windows runs
- * alone, and `userSettings` is shared by every launch on Linux and macOS.
- */
-function touchSettingsFile(): void {
-  const file = userSettingsFile();
-  if (existsSync(file)) {
-    const now = new Date();
-    utimesSync(file, now, now);
-  }
-}
-
 /**
  * Waits, up to 30 s, until the local window reads the user setting `key` as written. With `window` (the default) that
  * is its own value (as none for `undefined`), in canonical JSON; with `file`, for a key shown to be unreadable that way,
@@ -2885,21 +2871,25 @@ async function readBackOfSetting(
   readBack: 'window' | 'file',
 ): Promise<void> {
   let read: unknown;
-  let nudgedAt = Date.now();
+  const nudge = settingsNudgeOf(
+    {
+      platform: process.platform,
+      now: Date.now,
+      touch: () => {
+        touchedFile(userSettingsFile(), {
+          exists: existsSync,
+          setTimes: utimesSync,
+          now: () => new Date(),
+        });
+      },
+      report: line => process.stderr.write(line),
+    },
+    key,
+  );
   try {
     await waitFor(
       `the local window to read ${key} as ${canonicalJson(value)}${readBack === 'file' ? ' (in the user settings)' : ''}`,
-      async () => {
-        if (
-          process.platform === 'win32' &&
-          Date.now() - nudgedAt >= SETTING_NUDGE_MILLISECONDS
-        ) {
-          nudgedAt = Date.now();
-          process.stderr.write(
-            `acceptance: the window has not read ${key} yet; the settings file is touched (editor limitation #5203)\n`,
-          );
-          touchSettingsFile();
-        }
+      pollingWithNudge(async () => {
         if (value === undefined || readBack === 'file') {
           return (
             (await userScopeHolds(settingsWindow(), key)) ===
@@ -2930,7 +2920,7 @@ async function readBackOfSetting(
         }
         read = outcome.found;
         return canonicalJson(read) === canonicalJson(value);
-      },
+      }, nudge),
       30_000,
     );
   } catch (caught) {
