@@ -1895,7 +1895,7 @@ describe('acceptance', () => {
             'wsl-nodistro',
           ].map(wslOnly),
           containersOnly('containers-wsl'),
-          containersOnly('containers-wsl-distro-only'),
+          containersOnly('containers-distro-only'),
           containersOnly('containers-desktop'),
           wslOnly('wsl-linux-standdown'),
           ...[

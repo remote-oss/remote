@@ -1815,7 +1815,7 @@ export function launchesOf(root: string): Launch[] {
     // platform workflow's Windows job only, by name.
     {
       ...CONTAINERS_LAUNCH,
-      label: 'containers-wsl-distro-only',
+      label: 'containers-distro-only',
       suite: 'containers-wsl-distro-only',
       namedOnly: true,
       windowsClient: true,

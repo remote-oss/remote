@@ -477,7 +477,7 @@ describe('acceptance-parts (card tooling-159)', () => {
     );
   });
 
-  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, wsl-absent, wsl-nodistro, windows-host, ssh-win-bundled, mac-host, containers-wsl, containers-wsl-distro-only and containers-desktop, cli-path and cli-licence among them, each test file of a split launch exactly once, the same parts each time", () => {
+  it("tooling-159, #2355, #3203: the repository's parts make every launch but the genuine ones, wsl, wsl-absent, wsl-nodistro, windows-host, ssh-win-bundled, mac-host, containers-wsl, containers-distro-only and containers-desktop, cli-path and cli-licence among them, each test file of a split launch exactly once, the same parts each time", () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const table = JSON.parse(readFileSync(PARTS_TABLE, 'utf8')) as PartsTable;
     const parts = partsOfTable(launches, table, suiteFilesIn(REPOSITORY_ROOT));
@@ -510,7 +510,7 @@ describe('acceptance-parts (card tooling-159)', () => {
       '!ssh-win-bundled',
       '!mac-host',
       '!containers-wsl',
-      '!containers-wsl-distro-only',
+      '!containers-distro-only',
       '!containers-desktop',
     ]);
     deepStrictEqual(
