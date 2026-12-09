@@ -33,6 +33,7 @@ import {
   removeClone,
   startClone,
 } from './volume-clones.ts';
+import {expectedVolumeStart, volumeStartIn} from './open-workspace-start.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -645,5 +646,15 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
         kept: 1,
       },
     ]);
+  });
+
+  it('F-0404 AC-32 (c3256-volume-clone): in a window cloned into a volume, Open Workspace in Container starts its file dialog at the local home and lists its entries, never /workspaces, and Escape changes nothing', async () => {
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 900_000);
+    try {
+      deepStrictEqual(await volumeStartIn(FOLDER), expectedVolumeStart());
+    } finally {
+      await closeWindow(FOLDER).catch(() => undefined);
+    }
   });
 });
