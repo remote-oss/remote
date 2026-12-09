@@ -589,12 +589,13 @@ jobs:
           fi
       # The images the volume rows clone into, pulled once before any row: on a fresh runner the first pull through
       # colima takes longer than a row's connect wait, and the first row on each image timed out (#5195). The step has
-      # its own timeout, so a slow pull is not read as colima's start. tools/volume-images.ts names the images from the
-      # rows' sources, and the assignment stops the step when it names none; tools/volume-images.test.ts runs this
-      # step's script with a stand-in for docker.
+      # its own timeout, so a slow pull is not read as colima's start; it is 30 minutes, since two sample images
+      # pulled side by side took 13 minutes with the resolver answering (#5162). tools/volume-images.ts names the
+      # images from the rows' sources, and the assignment stops the step when it names none;
+      # tools/volume-images.test.ts runs this step's script with a stand-in for docker.
       - name: The images of the containers-volume rows
         if: contains(env.LAUNCHES, 'containers-volume')
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           images=$(node tools/volume-images.ts)
           for image in $images; do
