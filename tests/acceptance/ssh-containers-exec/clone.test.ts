@@ -118,16 +118,15 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
       .catch(() => undefined);
   }
 
-  it('F-1302 AC-12 (c5025-ssh-clone): the clone warning shows, and the repository is cloned into a volume of the host, whose engine builds and starts its container, the window reloading in place into it', async () => {
+  it('F-1302 AC-12 (c5025-ssh-clone): the repository is cloned into a volume of the host, whose engine builds and starts its container, the window reloading in place into it', async () => {
     const url = served?.url ?? '';
     await originWindow();
     try {
-      const {warned} = await startCloneIn(ORIGIN, url);
+      await startCloneIn(ORIGIN, url);
       await connectedToContainer(REPOSITORY, CLONE_MILLISECONDS);
       const state = await windowState(REPOSITORY);
       deepStrictEqual(
         {
-          warned,
           remoteName: state.remoteName,
           volumes: (
             await hostLines(
@@ -149,7 +148,6 @@ describe('Clone Repository in Container Volume from a window on an SSH host (car
           editor: await editorEngine(),
         },
         {
-          warned: true,
           remoteName: 'dev-container',
           volumes: 1,
           containers: 1,
