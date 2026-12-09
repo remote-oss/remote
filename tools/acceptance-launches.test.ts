@@ -524,6 +524,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'no-proposals',
         'ssh-standdown',
         'cli-path',
@@ -696,6 +697,7 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        ['ssh-first-clone', ['remote-oss.remote-containers'], true, undefined],
         ['ssh-standdown', ['remote-oss.remote-ssh'], true, undefined],
         ['cli-path', undefined, true, undefined],
         ['cli-licence', undefined, true, undefined],
@@ -1311,6 +1313,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'containers-wsl',
         'containers-distro-only',
         'containers-desktop',
@@ -1669,6 +1672,7 @@ describe('the launches of the VSCodium run', () => {
       [
         'socket-prime',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'cli-path',
         'cli-licence',
         'wsl',
@@ -1864,7 +1868,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('#4356, #5004: the rows that assert a profile that never gave the clone warning each stand alone in a launch of their own, and no other launch lists their files', () => {
+  it('#4356, #5004, #5061: the rows that assert a profile that never gave the clone warning each stand alone in a launch of their own, and no other launch lists their files', () => {
     function filesOf(label: string): readonly string[] | undefined {
       const launch = launches.find(each => each.label === label);
       return launch?.kind === 'plain' ? launch.files : undefined;
@@ -1880,14 +1884,18 @@ describe('the launches of the VSCodium run', () => {
       [
         filesOf('containers-first-clone'),
         filesOf('containers-first-pr'),
+        filesOf('ssh-first-clone'),
         listing('clone-warning.test.ts'),
         listing('clone-pull-request-warning.test.ts'),
+        listing('first-clone.test.ts'),
       ],
       [
         ['clone-warning.test.ts'],
         ['clone-pull-request-warning.test.ts'],
+        ['first-clone.test.ts'],
         ['containers-first-clone'],
         ['containers-first-pr'],
+        ['ssh-first-clone'],
       ],
     );
   });
@@ -2100,6 +2108,7 @@ describe('the launches of the VSCodium run', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'ssh-standdown',
         'cli-path',
         'cli-licence',
@@ -3442,6 +3451,7 @@ describe('the platform cases (card coverage-12)', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'containers-a',
         'containers-b',
         'containers-trust',
@@ -3462,6 +3472,7 @@ describe('the platform cases (card coverage-12)', () => {
         'ssh-containers',
         'ssh-containers-engine',
         'ssh-containers-exec',
+        'ssh-first-clone',
         'containers-a',
         'containers-b',
         'containers-trust',

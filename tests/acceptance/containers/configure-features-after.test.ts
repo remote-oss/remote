@@ -103,6 +103,15 @@ function configureGroup(): string | undefined {
   )?.group;
 }
 
+/** The entries of the dev-container window's remote indicator menu that stand in this order (F-0807 section 3.3). */
+const ORDERED_ENTRIES = [
+  'Open Container Configuration File',
+  'Attach to Running Container...',
+  'Configure Container Features...',
+  'Rebuild Container',
+  'Reopen Folder Locally',
+];
+
 describe('Configure Container Features: after the write (card containers-150, part D)', function () {
   this.timeout(900_000);
 
@@ -258,7 +267,7 @@ describe('Configure Container Features: in a dev container window and with two m
     }
   });
 
-  it('F-0807 AC-2, AC-5 (reading-1971-indicator-order): in a window attached to a dev container the Command Palette offers the command and the remote indicator’s menu places it at @4 of the Dev Containers entries, after Open Container Configuration File and Attach to Running Container... and before the rest', async () => {
+  it('F-0807 AC-2, AC-5 (reading-1971-indicator-order-part): in a window attached to a dev container the Command Palette offers the command and the remote indicator’s menu places it at @4 of the Dev Containers entries, after Open Container Configuration File and Attach to Running Container... and before Rebuild Container and Reopen Folder Locally; the entry New Dev Container... (#1979) is not in the menu yet, so its place is not asserted', async () => {
     const folder = devContainerFolder('c150-menus', {name: 'C150 Menus'});
     const window = await connectedWindow(folder);
     try {
@@ -269,25 +278,18 @@ describe('Configure Container Features: in a dev container window and with two m
         async () => (await quickPickFacts(window)) !== undefined,
         30_000,
       );
-      const menu = (await allQuickPickRows(window)).map(each => each.label);
+      const shown = (await allQuickPickRows(window)).map(each => each.label);
       await pressEscape(window);
+      // New Dev Container... (#1979) goes between the first two entries once it lands, so the entries are read in their
+      // relative order and no absolute position is asserted.
+      const menu = shown.filter(label => ORDERED_ENTRIES.includes(label));
       deepStrictEqual(
         [
           palette.includes('Dev Containers: Configure Container Features...'),
           configureGroup(),
-          menu.slice(0, 5),
+          menu,
         ],
-        [
-          true,
-          'remote_30_dev-container_2_actions@4',
-          [
-            'Open Container Configuration File',
-            'Attach to Running Container...',
-            'Configure Container Features...',
-            'Rebuild Container',
-            'Reopen Folder Locally',
-          ],
-        ],
+        [true, 'remote_30_dev-container_2_actions@4', ORDERED_ENTRIES],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);

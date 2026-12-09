@@ -9,6 +9,7 @@ import type {HostChannel} from 'lib-host';
 import type {Logger} from 'lib-log';
 import {
   type ArchiveResolution,
+  clientArchiveFileName,
   type LicenceFacts,
   OVERRIDE_POLICIES,
   type OverridePolicy,
@@ -288,13 +289,16 @@ export function containersOverridePolicy(
   return policy;
 }
 
-/** The name an archive is kept under on the client: `<server>-<platform>[-<quality>].tar.gz`, no suffix for stable. */
+/** The name an archive is kept under on the client: one name for every product, with the update service's platform token (ADR-0006 rule 4). */
 function archiveNameOf(
   profile: ProductProfile,
   platform: ReturnType<typeof templatePlatformOf>,
 ): string {
-  const suffix = profile.quality === 'stable' ? '' : `-${profile.quality}`;
-  return `${profile.serverApplicationName}-${platform.operatingSystem}-${platform.architecture}${suffix}.tar.gz`;
+  return clientArchiveFileName(
+    platform.operatingSystem,
+    platform.architecture,
+    profile.quality,
+  );
 }
 
 /** The parameters of every script of one connect; the tree is the same in all of them but the discovery probe. */

@@ -1636,6 +1636,24 @@ export function launchesOf(root: string): Launch[] {
       suite: 'ssh-containers-exec',
       cliSource: true as const,
       namedOnly: true,
+      files: [
+        'attach.test.ts',
+        'clean-up.test.ts',
+        'clone.test.ts',
+        'explore-volume.test.ts',
+        'missing-docker.test.ts',
+        'recovery.test.ts',
+      ],
+    },
+    // The SSH clone row asserts a profile that has never given the clone warning, which only a launch of its own starts
+    // with: the other files of ssh-containers-exec give it.
+    {
+      ...SSH_ENGINE_LAUNCH,
+      label: 'ssh-first-clone',
+      suite: 'ssh-containers-exec',
+      cliSource: true as const,
+      namedOnly: true,
+      files: ['first-clone.test.ts'],
     },
     {
       label: 'no-proposals',

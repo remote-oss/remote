@@ -248,7 +248,6 @@ export function kubectlHostOf(ports: KubectlPorts): {
   }
 
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: async (argv, input, options) =>
       ports.kubectl.run(argv, input, {
         ...options,

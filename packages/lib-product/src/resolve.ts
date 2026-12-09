@@ -12,7 +12,7 @@ import {
 } from './expand.ts';
 import type {OverridePolicy, SettingsLayer} from './policies.ts';
 import type {ResolutionStep} from './resolution-step.ts';
-import {BUILT_IN_SOURCES} from './product-table.ts';
+import {BUILT_IN_SOURCES, updateServicePlatform} from './product-table.ts';
 import type {ProductProfile} from './profile.ts';
 import {
   type RedirectRule,
@@ -71,16 +71,6 @@ export type ArchiveResolution =
       readonly problem: TemplateProblem;
     };
 
-/** The platform name of the base-URL form: the update service's name for the host's operating system and architecture. */
-function baseUrlPlatform(
-  operatingSystem: string,
-  architecture: string,
-): string {
-  return operatingSystem === 'alpine' && architecture === 'x64'
-    ? 'linux-alpine'
-    : `${operatingSystem}-${architecture}`;
-}
-
 /** A place the archive may come from: the text of its template, and the placeholder names the text may use. */
 interface Source {
   readonly textFor: (values: PlaceholderValues) => string;
@@ -119,7 +109,10 @@ function resolvedAt(
 }
 
 function baseUrlText(base: string, values: PlaceholderValues): string {
-  const platform = baseUrlPlatform(values.operatingSystem, values.architecture);
+  const platform = updateServicePlatform(
+    values.operatingSystem,
+    values.architecture,
+  );
   const archivePath = `/commit:${values.commit}/server-${platform}/${values.quality}`;
   return `${base.replace(/\/+$/, '')}${archivePath}`;
 }

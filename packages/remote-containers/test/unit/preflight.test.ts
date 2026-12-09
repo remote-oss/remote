@@ -93,7 +93,6 @@ function sceneOf(
   const values = [...(options.values ?? ['docker'])];
   const choices = [...(options.choices ?? [])];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the method of the EngineHost port is named run
     run: (argv: readonly string[], input, runOptions: EngineOptions) => {
       scene.argvs.push([...argv]);
       const answer = answers[argv.join(' ')] ?? finished(1, '', 'unscripted');

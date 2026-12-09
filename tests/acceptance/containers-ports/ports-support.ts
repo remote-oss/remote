@@ -203,16 +203,52 @@ export async function localPortOf(
   return Number((address ?? '').split(':').at(-1));
 }
 
+/** How long a new terminal's shell may take to take a typed key, and how often the key is typed again until it does. */
+const TERMINAL_READY_MILLISECONDS = 90_000;
+const TERMINAL_READY_RETRY_MILLISECONDS = 5_000;
+
 /**
  * Starts `command` in a new terminal of the window, as a user does: core's detection looks at the processes that
- * terminals started. The way to end every process of that command comes back.
+ * terminals started. The terminal has taken keys once a file it was told to touch is in the container, and the command
+ * is typed only then: keys typed before a new terminal's shell is ready are lost, and a shell that is slow to start in a
+ * window attached a moment before is not a listener that failed to run. The way to end every process of that command
+ * comes back.
  */
 async function inTerminal(
   window: string,
   containerId: string,
   command: string,
 ): Promise<() => Promise<void>> {
+  const ready = `/tmp/terminal-ready-${String(Date.now())}`;
   await inWindow(window, 'workbench.action.terminal.new');
+  const deadline = Date.now() + TERMINAL_READY_MILLISECONDS;
+  let touched = false;
+  while (!touched) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `the new terminal of ${window} took no key in ${String(TERMINAL_READY_MILLISECONDS / 1000)} s: ${ready} was never made`,
+      );
+    }
+    await inWindow(window, 'workbench.action.terminal.sendSequence', {
+      text: `touch ${ready}\n`,
+    });
+    const until = Date.now() + TERMINAL_READY_RETRY_MILLISECONDS;
+    while (!touched && Date.now() < until) {
+      touched = await execFileAsync('docker', [
+        'exec',
+        containerId,
+        'test',
+        '-e',
+        ready,
+      ]).then(
+        () => true,
+        () => false,
+      );
+      if (!touched) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+  }
   await inWindow(window, 'workbench.action.terminal.sendSequence', {
     text: `${command} &\n`,
   });
@@ -256,8 +292,20 @@ export async function listenInTerminal(
     }
   }
   throw new Error(
-    `the listener on ${String(port)} never ran in ${String(LISTENER_STARTS)} starts`,
+    `the listener on ${String(port)} never ran in ${String(LISTENER_STARTS)} starts; the container's nc and its processes: ${await listenerFacts(containerId)}`,
   );
+}
+
+/** What the container says about `nc` and the processes that could hold a listener, for the message of a start that never ran. */
+async function listenerFacts(containerId: string): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'exec',
+    containerId,
+    'sh',
+    '-c',
+    'command -v nc; nc -h 2>&1 | head -3; ps -eo pid,args 2>&1 | grep -E "[n]c -l|[s]hell|[b]ash|[s]h -c" | head -8',
+  ]).catch((error: unknown) => ({stdout: String(error)}));
+  return JSON.stringify(stdout);
 }
 
 /** The ports the container listens on, as its netstat reports them. */

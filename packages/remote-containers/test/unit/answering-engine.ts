@@ -10,7 +10,6 @@ export function engineAnswering(answer: EngineRunOutcome): {
 } {
   const seen: string[][] = [];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       seen.push([...argv]);
       return Promise.resolve(answer);

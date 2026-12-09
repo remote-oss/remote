@@ -1889,6 +1889,7 @@ describe('acceptance', () => {
           containersOnly('ssh-containers'),
           containersOnly('ssh-containers-engine'),
           containersOnly('ssh-containers-exec'),
+          containersOnly('ssh-first-clone'),
           {
             folder: path.join('/run', 'extensions-ssh-standdown'),
             files: ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],

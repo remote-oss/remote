@@ -35,6 +35,7 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
+import {clientArchiveName} from '../windows/client-archive.ts';
 import {
   openFolderWindow,
   removeContainers,
@@ -121,7 +122,7 @@ async function serverLinkOf(containerId: string): Promise<string> {
 
 /**
  * Where the extension keeps the archive of the server for `platform` in the client's cache (`<tmpdir>/
- * vscode-remote-containers-<uid>/<application>/<quality>/<commit>/<server>-<platform>-<quality>.tar.gz`, F-0503 5.0 step 5).
+ * vscode-remote-containers-<uid>/<application>/<quality>/<commit>/vscode-server-<platform>[-<quality>].tar.gz`, F-0503 5.0 step 5, BR-5).
  */
 function cachedArchiveOf(platform: string): string {
   const product = editorProduct();
@@ -130,7 +131,7 @@ function cachedArchiveOf(platform: string): string {
     product.applicationName,
     product.quality,
     product.commit,
-    `${product.serverApplicationName}-${platform}-${product.quality}.tar.gz`,
+    clientArchiveName(platform),
   );
 }
 

@@ -61,7 +61,6 @@ function commandsOf(
   const asked: string[][] = [];
   const programs: string[] = [];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       asked.push([...argv]);
       return Promise.resolve(answer);
@@ -264,7 +263,6 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
       const commands = rowOpenOf({
         ...ports,
         engineFor: () => ({
-          // eslint-disable-next-line id-length -- the port's method is named run
           run: () => Promise.resolve(inspected(labels)),
           spawn: () => Promise.resolve({kind: 'failed', detail: 'none'}),
         }),

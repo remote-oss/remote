@@ -103,6 +103,17 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     return scene.prepared.map(request => request.updateRemoteUserUidDefault);
   }
 
+  it('F-0411 BR-13 (safe-volume): a clone in a volume has no host folder, so phase P never asks Git about a safe directory', async () => {
+    const scene = volumeScene(plainPass(), {}, 'linux');
+    await scene.connector.connect(inputOf(VOLUME_PAYLOAD));
+    await new Promise(setImmediate);
+    await scene.personalize();
+    deepStrictEqual(
+      [scene.hostConfigAsked > 0, scene.safeScripts, scene.safeRootCalls],
+      [true, [], []],
+    );
+  });
+
   it('F-0416 AC-41, platform table (#4107): a clone into a volume asks for no account id update at all, even when its configuration asks for one, on Windows, macOS and Linux clients alike', async () => {
     deepStrictEqual(
       [

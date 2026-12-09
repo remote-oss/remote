@@ -279,8 +279,17 @@ export async function activateFrameWithin(
   return {windowId, confirmed, candidates};
 }
 
-/** The name of the window the display's active window is through `driver`, `none` when the display reports no active window. */
-export async function activeWindowNameOf(driver: KeyDriver): Promise<string> {
+/**
+ * The name of the window the display's active window is through `driver`, `none` when the display reports no active
+ * window, and `not read on <platform>` without calling `driver` off Linux, where no xdotool exists to ask.
+ */
+export async function activeWindowNameOf(
+  driver: KeyDriver,
+  platform: string = process.platform,
+): Promise<string> {
+  if (platform !== 'linux') {
+    return `not read on ${platform}`;
+  }
   try {
     const name = await driver('getactivewindow', 'getwindowname');
     return name === '' ? 'none' : name;
@@ -293,7 +302,7 @@ export async function activeWindowNameOf(driver: KeyDriver): Promise<string> {
   }
 }
 
-/** The name of the window the display's active window is, `none` when the display reports no active window. */
+/** The name of the window the display's active window is, `none` when the display reports no active window, `not read on <platform>` off Linux. */
 export async function activeWindowName(): Promise<string> {
   return await activeWindowNameOf(drive);
 }
