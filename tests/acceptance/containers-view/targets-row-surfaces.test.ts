@@ -8,6 +8,7 @@ import {
   reopenInContainer,
   runScopedName,
   untitledDocuments,
+  variable,
   waitFor,
   windowNames,
   terminalNames,
@@ -168,6 +169,75 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       );
     } finally {
       await discardTabs(1);
+    }
+  });
+
+  it('F-0903 AC-36 (c4987-after-rmi): with `docker rmi x:1` done before Details is shown, the Image row reads x:1 at the first showing and after a Refresh on the Image row, and Inspect on it opens within 10 s one untitled tab whose Id is the container’s image id, with the engine’s containers, volumes and images unchanged', async () => {
+    const base = 'rs-image-rmi';
+    const imageTag = `${runScopedName('c4987x').toLowerCase()}:1`;
+    await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), imageTag);
+    const container = await made(base, ['sleep', '600'], {image: imageTag});
+    try {
+      const imageId = await docker('inspect', '-f', '{{.Image}}', container);
+      await docker('rmi', imageTag);
+      await viewed(base);
+      await chosen(base, 'Show Details');
+      await waitFor(
+        'the Details section',
+        async () => (await sectionsTitled(base)) === 1,
+        30_000,
+      );
+      async function description(): Promise<string | undefined> {
+        return (await rowDetails('local', base))?.find(
+          each => each.label === 'Image',
+        )?.description;
+      }
+      await waitFor(
+        'the Image row of the section',
+        async () => (await description()) === imageTag,
+        30_000,
+      );
+      await titleAction('local', base, 'Refresh');
+      await waitFor(
+        'the Image row after the Refresh',
+        async () => (await description()) === imageTag,
+        30_000,
+      );
+      /** The ids the engine lists, each list sorted: a containerd-store engine lists the same images in a changing order. */
+      async function engine(): Promise<string[][]> {
+        const lists = await Promise.all([
+          docker('ps', '-a', '-q', '--no-trunc'),
+          docker('volume', 'ls', '-q'),
+          docker('images', '-q', '--no-trunc'),
+        ]);
+        return lists.map(list => list.split('\n').sort());
+      }
+      const before = await engine();
+      const tabs = (await untitledDocuments('local')).length;
+      const asked = Date.now();
+      await rowMenuAction('local', base, 'Image', 'Inspect');
+      const [opened] = (await untitledOnceThereAre(tabs + 1)).slice(tabs);
+      const took = Date.now() - asked;
+      try {
+        const parsed = JSON.parse(opened?.text ?? 'null') as {
+          Id?: unknown;
+        } | null;
+        deepStrictEqual(
+          [
+            (await untitledDocuments('local')).length - tabs,
+            parsed?.Id,
+            took < 10_000,
+            await description(),
+            await engine(),
+          ],
+          [1, imageId, true, imageTag, before],
+        );
+      } finally {
+        await discardTabs(1);
+      }
+    } finally {
+      await docker('rm', '-f', container).catch(() => undefined);
+      await docker('rmi', imageTag).catch(() => undefined);
     }
   });
 

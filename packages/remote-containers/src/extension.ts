@@ -53,11 +53,13 @@ import {
   serverDataFolderNameOrDefault,
 } from 'lib-product';
 import {
+  createDistroInventory,
   createPathMapper,
   createWslRunner,
   localFiles,
   localSession,
   localSpawner,
+  windowsBuildFromRelease,
 } from 'lib-wsl';
 import {
   acceptanceStoreOf,
@@ -187,6 +189,7 @@ import {
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf} from './engine/executable.ts';
 import type {EngineHost} from './engine/engine-host.ts';
+import {wslEngineHost} from './engine/wsl-engine-host.ts';
 import type {TargetsViewPorts} from './explorer/targets-view.ts';
 import {desktopPortsOf} from './engine/desktop-host.ts';
 import {nodeEngineHost} from './engine/node-engine-host.ts';
@@ -387,9 +390,12 @@ import {helperLogFileOf} from './shutdown/helper-log.ts';
 import {handOverChosen} from './open/reload.ts';
 import {createWindowLease} from './shutdown/window-lease.ts';
 import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
+import {holdsRequireLocalPort} from './ports/port-attributes.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
+import {distroRouteOf} from './open/distro-route.ts';
 import type {
+  DistroRouteOutcome,
   HostRouteOutcome,
   ReopenPorts,
   RoutedHost,
@@ -404,6 +410,7 @@ import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
 import {installDocker} from './engine/install-docker.ts';
+import {installDockerInWSL} from './wsl-install/command.ts';
 import {downloadInstaller} from './engine/installer-download.ts';
 import {nodeDownloadHost, spawnInstaller} from './engine/node-installer.ts';
 import {trySample} from './volumes/try-sample.ts';
@@ -449,6 +456,7 @@ import {
   type TerminalPort,
 } from './surfaces/lifecycle-terminal.ts';
 import {recoveryPortsOf} from './surfaces/recovery-editor.ts';
+import {reshownPickOf} from './surfaces/reshown-pick.ts';
 import {ensureTrusted} from './trust/trust-gate.ts';
 import {openOwnSettings} from './settings/settings-command.ts';
 
@@ -1002,6 +1010,22 @@ function engineSources(): EngineSources {
   };
 }
 
+/** What Install Docker in WSL reads: `wsl.exe` through this Windows' own runner, and the build of this Windows. */
+function wslReadsOf() {
+  const runner = createWslRunner({
+    spawner: localSpawner,
+    files: localFiles,
+    session: localSession(process.env),
+  });
+  const windowsBuild = windowsBuildFromRelease(os.release());
+  return {
+    runner,
+    inventory: createDistroInventory({runner, windowsBuild}),
+    windowsBuild,
+    translate,
+  };
+}
+
 /** What the window's engine is made from: the Docker program the settings name, the folders and their trust. */
 function windowEnginePortsOf(preflight: {
   engineFor(file: string): EngineHost;
@@ -1224,6 +1248,7 @@ export async function activate(
     ((engineFor: (program: string) => EngineHost) => EngineListing) | undefined;
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
+  let wslHosts: WslConnectDependencies | undefined;
   let testConnection: (() => Promise<void>) | undefined;
   /** The engine the Dev Volumes view lists with, once the window's engine is known. */
   let volumeEngine: (() => EngineHost | undefined) | undefined;
@@ -1256,6 +1281,10 @@ export async function activate(
         {
           ...cliPathsOf(context.extensionPath, vscode.env.appRoot),
           node: process.execPath,
+          compileCache: path.join(
+            context.globalStorageUri.fsPath,
+            'cli-compile-cache',
+          ),
         },
         environment,
         systemCliPorts,
@@ -1532,8 +1561,21 @@ export async function activate(
                 ...items,
               ),
             ),
+          showModal: async (icon, message, detail, buttons) =>
+            (
+              await (
+                icon === 'info'
+                  ? vscode.window.showInformationMessage
+                  : vscode.window.showErrorMessage
+              )(...modalArguments(message, detail), ...buttons)
+            )?.title,
           openExternal: address =>
             Promise.resolve(vscode.env.openExternal(vscode.Uri.parse(address))),
+          installInWSL: async () => {
+            await vscode.commands.executeCommand(
+              commands.installDockerInWSL.id,
+            );
+          },
           revealLog: () => {
             logChannel?.show(true);
           },
@@ -1549,7 +1591,7 @@ export async function activate(
         logger,
         searchPath: () => process.env.PATH ?? '',
         remote: {
-          hasRemote: () => vscode.env.remoteName !== undefined,
+          remoteName: () => vscode.env.remoteName,
           showError: async (message, detail, buttons) =>
             (
               await vscode.window.showErrorMessage(
@@ -1561,10 +1603,7 @@ export async function activate(
             vscode.commands.executeCommand('workbench.action.remote.close'),
           openRecent: () =>
             vscode.commands.executeCommand('workbench.action.openRecent'),
-          pick: (placeholder, labels) =>
-            Promise.resolve(
-              vscode.window.showQuickPick(labels, {placeHolder: placeholder}),
-            ),
+          pick: reshownPickOf(vscode.window),
         },
       };
       const desktop = desktopPortsOf(process.platform);
@@ -1690,6 +1729,28 @@ export async function activate(
           },
           logger: served.logger,
         };
+      }
+      /** Install Docker in WSL: the checks of what this Windows has, and the install they call for. */
+      async function installDockerInWSLCommand(): Promise<void> {
+        await vscode.window.withProgress(
+          {location: vscode.ProgressLocation.Notification, cancellable: false},
+          async progress => {
+            await installDockerInWSL(
+              {
+                ...wslReadsOf(),
+                logger: served.logger,
+                rebootRequested: () => false,
+                progress: text => {
+                  progress.report({message: text});
+                },
+                showError: message => {
+                  void vscode.window.showErrorMessage(message);
+                },
+              },
+              new AbortController().signal,
+            );
+          },
+        );
       }
       /** Install Docker: Docker's page on Linux, the installer of Docker Desktop on Windows and macOS. */
       async function installDockerCommand(): Promise<void> {
@@ -2258,8 +2319,8 @@ export async function activate(
       }
       function reopenPortsOver(
         over: ReopenOver,
-      ): Omit<ReopenPorts, 'hostRoute'> {
-        const ports: Omit<ReopenPorts, 'hostRoute'> = {
+      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> {
+        const ports: Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> = {
           platform: process.platform,
           requirements: {
             daemonFigures: (base, cancellation) =>
@@ -2331,6 +2392,7 @@ export async function activate(
                 {
                   ...over.preflight,
                   dialogs: {
+                    ...over.preflight.dialogs,
                     ...dialogs,
                     openExternal: address =>
                       Promise.resolve(
@@ -2542,6 +2604,46 @@ export async function activate(
           return found;
         }
         const {host, outer, authority: remoteAuthority, environment} = found;
+        return {
+          kind: 'routed',
+          outer,
+          host,
+          ports: remotePortsOf(
+            remoteAuthority,
+            file => withEnvironment(host.engineFor(file), () => environment),
+            host.cliFor(environment),
+          ),
+        };
+      }
+      /** The ports of this Remote - WSL window's own distro, reached through `wsl.exe` with no exec server. */
+      function distroRoute(): Promise<DistroRouteOutcome> {
+        return distroRouteOf(
+          vscode.env.remoteAuthority,
+          wslHosts,
+          (hosts, distro, remoteAuthority) => {
+            const environment = hosts.engineSettings();
+            return remotePortsOf(
+              remoteAuthority,
+              file =>
+                withEnvironment(
+                  wslEngineHost(hosts.runner, distro, file),
+                  () => environment,
+                ),
+              hosts.cliFor(distro, environment),
+            );
+          },
+          new AbortController().signal,
+        );
+      }
+      /**
+       * The ports over the host of the remote window `remoteAuthority`: its files read through the editor, and the
+       * engine and the CLI that run there. Routed ports are never routed again.
+       */
+      function remotePortsOf(
+        remoteAuthority: string,
+        engineFor: (file: string) => EngineHost,
+        hostBridge: CliBridge,
+      ): ReopenPorts {
         function remoteUri(file: string): vscode.Uri {
           return vscode.Uri.from({
             scheme: 'vscode-remote',
@@ -2552,40 +2654,36 @@ export async function activate(
         function readRemote(file: string): PromiseLike<Uint8Array> {
           return vscode.workspace.fs.readFile(remoteUri(file));
         }
+        const routedOnce = {
+          kind: 'refused',
+          reason: 'the host of a window is routed once',
+        } as const;
         return {
-          kind: 'routed',
-          outer,
-          host,
-          ports: {
-            ...reopenPortsOver({
-              preflight: {
-                ...served.preflight,
-                engineFor: file =>
-                  withEnvironment(host.engineFor(file), () => environment),
+          ...reopenPortsOver({
+            preflight: {...served.preflight, engineFor},
+            bridge: hostBridge,
+            files: configFilesOf(
+              {
+                readDirectory: folder =>
+                  vscode.workspace.fs.readDirectory(remoteUri(folder)),
+                readFile: readRemote,
+                stat: file => vscode.workspace.fs.stat(remoteUri(file)),
               },
-              bridge: host.cliFor(environment),
-              files: configFilesOf(
-                {
-                  readDirectory: folder =>
-                    vscode.workspace.fs.readDirectory(remoteUri(folder)),
-                  readFile: readRemote,
-                  stat: file => vscode.workspace.fs.stat(remoteUri(file)),
-                },
-                vscode.FileType,
-              ),
-              readText: textReader(readRemote),
-              readWorkspaceFile: workspaceFileReader(readRemote),
-              serializedFile: file => serializedUriOf(remoteUri(file)),
-            }),
-            hostRoute: () =>
-              Promise.resolve({
-                kind: 'refused',
-                reason: 'the host of a window is routed once',
-              }),
-          },
+              vscode.FileType,
+            ),
+            readText: textReader(readRemote),
+            readWorkspaceFile: workspaceFileReader(readRemote),
+            serializedFile: file => serializedUriOf(remoteUri(file)),
+          }),
+          hostRoute: () => Promise.resolve(routedOnce),
+          distroRoute: () => Promise.resolve(routedOnce),
         };
       }
-      const reopenPorts: ReopenPorts = {...localReopen, hostRoute};
+      const reopenPorts: ReopenPorts = {
+        ...localReopen,
+        hostRoute,
+        distroRoute,
+      };
       const reopenHandler = reopenHandlersOf(reopenPorts);
       const rowOpen = rowOpenOf({
         ...reopenPorts,
@@ -3336,6 +3434,7 @@ export async function activate(
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
         installDocker: {execute: () => installDockerCommand()},
+        installDockerInWSL: {execute: () => installDockerInWSLCommand()},
         trySample: {execute: () => trySampleCommand()},
         inspectInBasicDevContainer: {
           execute: argument => exploreRow(argument),
@@ -3604,9 +3703,10 @@ export async function activate(
     }
 
     sshHosts = sshHostsOf();
+    wslHosts = process.platform === 'win32' ? wslHostsOf() : undefined;
     const connector = containerConnectorOf({
       sshHosts,
-      ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
+      ...(wslHosts === undefined ? {} : {wslHosts}),
       pods: {...gate, kubectl: kubectl.engine},
       apple: {
         ...gate,
@@ -4199,6 +4299,18 @@ export async function activate(
         showError: text => vscode.window.showErrorMessage(text),
         logger,
         translate,
+        windowHoldsRequireLocalPort: () => {
+          const configuration = vscode.workspace.getConfiguration('remote');
+          return holdsRequireLocalPort(
+            configuration.get('portsAttributes'),
+            configuration.get('otherPortsAttributes'),
+          );
+        },
+        clock: () => Date.now(),
+        pause: milliseconds =>
+          new Promise(resolve => {
+            setTimeout(resolve, milliseconds);
+          }),
       }),
     };
     const registrationServed = {
@@ -4686,8 +4798,6 @@ export async function activate(
       },
       translate,
       cancellation: rowActionsStop.signal,
-      platform: process.platform,
-      environment: process.env,
     });
     inspectRow = inspectOf({
       engine: () => engineOfWindow(windowEngine, connector.heldConnection()),

@@ -22,12 +22,15 @@ export const ENGINE_LINKS = {
 export const ENGINE_TEMPLATES = {
   S061: 'Check the license for details.',
   S079: "Command not found: '{0}'.",
+  S116: 'Dev Containers require Docker to run.',
+  S132: 'Do you want to install Docker in WSL?',
   S103: "Current user does not have permission to run 'docker'.",
   S134: 'Docker Compose required',
   S135: 'Docker Compose returned an error.',
   S143: 'Docker returned an error.',
   S056: "Cannot connect to Docker daemon using 'ssh'.",
   S057: "Cannot connect to Docker daemon using 'ssh'. Make sure public/private keys are set up for connecting without keyboard interaction.",
+  S145: 'Docker version 17.12.0 or later required on remote host.',
   S146: 'Docker version 17.12.0 or later required.',
   S197: 'Hostname must not start with a dash: {0}',
   S147: 'Documentation',
@@ -36,6 +39,7 @@ export const ENGINE_TEMPLATES = {
   S221: 'License',
   S225: 'Make sure public/private keys are set up for connecting without keyboard interaction.',
   S226: 'Make sure the Docker daemon is running.',
+  S247: 'OK',
   S324: 'Show Log',
   S380: "Try adding the user to the 'docker' group.",
 } as const;
@@ -46,8 +50,10 @@ export type EngineButtonAction =
   | 'openLicence'
   | 'openPermission'
   | 'openCompose'
+  | 'installInWSL'
   | 'ignore'
-  | 'showLog';
+  | 'showLog'
+  | 'close';
 
 /** One button: its text, and what choosing it does. */
 export interface EngineButton {
@@ -55,8 +61,9 @@ export interface EngineButton {
   action: EngineButtonAction;
 }
 
-/** A modal error dialog: its message, its detail and its buttons, the primary one first. */
+/** A modal dialog: its icon, its message, its detail and its buttons, the primary one first. */
 export interface EngineDialog {
+  icon: 'error' | 'info';
   message: string;
   detail: string;
   buttons: readonly EngineButton[];
@@ -64,7 +71,13 @@ export interface EngineDialog {
 
 /** The destination of a button that opens an address. */
 export const BUTTON_LINKS: Readonly<
-  Record<Exclude<EngineButtonAction, 'ignore' | 'showLog'>, string>
+  Record<
+    Exclude<
+      EngineButtonAction,
+      'installInWSL' | 'ignore' | 'showLog' | 'close'
+    >,
+    string
+  >
 > = {
   openInstall: ENGINE_LINKS.install,
   openLicence: ENGINE_LINKS.licence,
@@ -72,11 +85,37 @@ export const BUTTON_LINKS: Readonly<
   openCompose: ENGINE_LINKS.compose,
 };
 
-/** The dialog for an outcome other than `passed`; `written` is the value of `dockerPath` as written. */
+/** Where the window the check runs for is, which decides the dialog of a Docker program that isn't there. */
+export type MissingCliPlace = 'local' | 'windows' | 'wsl' | 'remote';
+
+/**
+ * The place of the Docker program a first check ran, for a window whose remote is `remoteName`, in an editor on
+ * `platform`: a Remote - WSL window; an SSH or Tunnels window, whose checks run on its host; or this machine, on
+ * Windows or elsewhere, for every other window. A container window of any kind, whatever host its engine is on, runs
+ * its first checks with this machine's program.
+ */
+export function missingCliPlaceOf(
+  remoteName: string | undefined,
+  platform: string,
+): MissingCliPlace {
+  if (remoteName === 'wsl') {
+    return 'wsl';
+  }
+  if (remoteName === 'ssh-remote' || remoteName === 'tunnel') {
+    return 'remote';
+  }
+  return platform === 'win32' ? 'windows' : 'local';
+}
+
+/**
+ * The dialog for an outcome other than `passed`; `written` is the value of `dockerPath` as written, and `place` where
+ * the window is, which picks the dialog of a program that isn't there.
+ */
 export function dialogOf(
   outcome: Exclude<FirstCheckOutcome, 'passed'>,
   written: string,
   translate: Translate,
+  place: MissingCliPlace,
 ): EngineDialog {
   function text(templateId: keyof typeof ENGINE_TEMPLATES): string {
     return translate(ENGINE_TEMPLATES[templateId]);
@@ -86,6 +125,7 @@ export function dialogOf(
   const licenceDetail = text('S061');
   if (outcome === 'permission') {
     return {
+      icon: 'error',
       message: text('S103'),
       detail: text('S380'),
       buttons: [{label: text('S147'), action: 'openPermission'}],
@@ -93,6 +133,7 @@ export function dialogOf(
   }
   if (outcome === 'sshDenied') {
     return {
+      icon: 'error',
       message: text('S056'),
       detail: text('S225'),
       buttons: [{label: text('S324'), action: 'showLog'}],
@@ -100,6 +141,7 @@ export function dialogOf(
   }
   if (outcome === 'sshTooMany') {
     return {
+      icon: 'error',
       message: text('S057'),
       detail: '',
       buttons: [{label: text('S324'), action: 'showLog'}],
@@ -107,6 +149,7 @@ export function dialogOf(
   }
   if (outcome === 'engineError') {
     return {
+      icon: 'error',
       message: text('S143'),
       detail: text('S226'),
       buttons: [{label: text('S324'), action: 'showLog'}],
@@ -114,17 +157,36 @@ export function dialogOf(
   }
   if (outcome === 'tooOld') {
     return {
+      icon: 'error',
       message: text('S146'),
       detail: licenceDetail,
       buttons: [install, licence, {label: text('S201'), action: 'ignore'}],
     };
   }
+  const notFound =
+    written === 'docker' ? '' : text('S079').replace('{0}', written);
+  if (place === 'remote') {
+    return {
+      icon: 'error',
+      message: text('S145'),
+      detail: notFound,
+      buttons: [{label: text('S247'), action: 'close'}],
+    };
+  }
+  if (place === 'windows' || place === 'wsl') {
+    return {
+      icon: 'info',
+      message: text('S116'),
+      detail: text('S132'),
+      buttons: [
+        place === 'windows' ? {...install, action: 'installInWSL'} : install,
+      ],
+    };
+  }
   return {
+    icon: 'error',
     message: text('S146'),
-    detail:
-      written === 'docker'
-        ? licenceDetail
-        : `${text('S079').replace('{0}', written)} ${licenceDetail}`,
+    detail: notFound === '' ? licenceDetail : `${notFound} ${licenceDetail}`,
     buttons: [install, licence],
   };
 }
@@ -135,6 +197,7 @@ export function dashHostDialogOf(
   translate: Translate,
 ): EngineDialog {
   return {
+    icon: 'error',
     message: translate(ENGINE_TEMPLATES.S197).replace('{0}', host),
     detail: '',
     buttons: [{label: translate(ENGINE_TEMPLATES.S324), action: 'showLog'}],
@@ -154,12 +217,14 @@ export function composeDialogOf(
   }
   if (route.kind === 'broken') {
     return {
+      icon: 'error',
       message: '',
       detail: text('S135'),
       buttons: [{label: text('S324'), action: 'showLog'}],
     };
   }
   return {
+    icon: 'error',
     message: text('S134'),
     detail: route.byDefault ? '' : text('S079').replace('{0}', route.written),
     buttons: [{label: text('S147'), action: 'openCompose'}],

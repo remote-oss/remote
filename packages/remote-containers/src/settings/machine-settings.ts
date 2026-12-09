@@ -4,10 +4,10 @@
  * the marker that says it was written.
  */
 
-import {applyEdits, modify} from 'jsonc-parser';
+import {applyEdits, modify, parse} from 'jsonc-parser';
 import {type HostChannel, posixQuote} from 'lib-host';
 import {writeHostFile} from '../exec/host-file.ts';
-import {runScriptLines} from '../exec/script-lines.ts';
+import {runScriptLines, type ScriptLines} from '../exec/script-lines.ts';
 import {PATH_TOOLS, withGeneratedInstructions} from './copilot-instructions.ts';
 
 /** The settings this extension writes into the container's machine settings, by key. */
@@ -41,6 +41,14 @@ export type MachineSettingsWrite =
 /** The file, in the server's data folder as the editor's server reads it. */
 export function settingsFileOf(dataFolder: string): string {
   return `${dataFolder}/data/Machine/settings.json`;
+}
+
+/**
+ * The record beside the machine settings of what the declared forwards owe the file: the port attributes that hold
+ * `requireLocalPort`, put back once the forwards have settled, and then deleted.
+ */
+export function pendingFileOf(dataFolder: string): string {
+  return `${dataFolder}/data/Machine/.requireLocalPortPending`;
 }
 
 /** The marker in the data folder whose presence says the settings were written there once, so never again. */
@@ -114,6 +122,21 @@ const TOOLS_SCRIPT = [
   'exit 0',
 ].join('\n');
 
+/** Runs `script` in the channel's POSIX shell with no input and no environment. */
+function runPlainScript(
+  channel: HostChannel,
+  script: string,
+  cancellation: AbortSignal,
+): Promise<ScriptLines> {
+  return runScriptLines(channel, {
+    script,
+    interpreter: 'posixShell',
+    environment: {},
+    input: {kind: 'text', text: ''},
+    cancellation,
+  });
+}
+
 /** The tools of `PATH_TOOLS` that the container's PATH holds, or why they could not be told. */
 async function toolsOnPath(
   channel: HostChannel,
@@ -121,13 +144,7 @@ async function toolsOnPath(
 ): Promise<
   {kind: 'found'; tools: string[]} | {kind: 'failed'; detail: string}
 > {
-  const ended = await runScriptLines(channel, {
-    script: TOOLS_SCRIPT,
-    interpreter: 'posixShell',
-    environment: {},
-    input: {kind: 'text', text: ''},
-    cancellation,
-  });
+  const ended = await runPlainScript(channel, TOOLS_SCRIPT, cancellation);
   if (ended.kind === 'failed') {
     return ended;
   }
@@ -166,8 +183,8 @@ export async function writeFileOver(
  * Sets `settings` in the machine settings file under `dataFolder` once for that folder: a folder whose marker is there
  * is left as it is; otherwise the file is read (a missing one is empty), the tools on the PATH are told, the file is
  * written with `settings` and the generated Copilot instructions entry `generated` makes of those tools, when its text
- * changes (an empty file becomes `{}`, so the folder always gets one), and then the marker is created. A failure creates no marker, so the
- * next connect tries again.
+ * changes (an empty file becomes `{}`, so the folder always gets one), the pending record of `pending` is written
+ * when there is any, and then the marker is created. A failure creates no marker, so the next connect tries again.
  */
 export async function writeMachineSettings(
   channel: HostChannel,
@@ -175,6 +192,7 @@ export async function writeMachineSettings(
   settings: MachineSettings,
   generated: (tools: readonly string[]) => string,
   cancellation: AbortSignal,
+  pending: MachineSettings = {},
 ): Promise<MachineSettingsWrite> {
   const file = settingsFileOf(dataFolder);
   const marker = markerOf(dataFolder);
@@ -202,6 +220,18 @@ export async function writeMachineSettings(
       return written;
     }
   }
+  if (Object.keys(pending).length > 0) {
+    const recorded = await writeFileOver(
+      channel,
+      pendingFileOf(dataFolder),
+      JSON.stringify(pending),
+      'pending record not written',
+      cancellation,
+    );
+    if (recorded.kind === 'failed') {
+      return recorded;
+    }
+  }
   const marked = await writeFileOver(
     channel,
     marker,
@@ -212,4 +242,57 @@ export async function writeMachineSettings(
   return marked.kind === 'failed' || text !== current.text
     ? marked
     : {kind: 'unchanged'};
+}
+
+/**
+ * Changes the machine settings file under `dataFolder` whatever the folder's marker says: the file is read (a missing
+ * one is empty), `change` is given what it holds (its JSONC as a value, none for an empty file) and returns the keys to
+ * set, and the file is written when its text changes. The marker is not touched.
+ */
+export async function updateMachineSettings(
+  channel: HostChannel,
+  dataFolder: string,
+  change: (current: unknown) => MachineSettings,
+  cancellation: AbortSignal,
+): Promise<MachineSettingsWrite> {
+  const file = settingsFileOf(dataFolder);
+  const current = await readMarkedFile(channel, file, undefined, cancellation);
+  if (current.kind !== 'read') {
+    return current.kind === 'failed' ? current : {kind: 'unchanged'};
+  }
+  const text = machineSettingsText(
+    current.text,
+    change(parse(current.text, [], {allowTrailingComma: true})),
+  );
+  return text === current.text
+    ? {kind: 'unchanged'}
+    : writeFileOver(
+        channel,
+        file,
+        text,
+        'settings file not written',
+        cancellation,
+      );
+}
+
+/** Deletes `file` as the channel's user; a missing file is no failure. */
+export async function removeFileOver(
+  channel: HostChannel,
+  file: string,
+  cancellation: AbortSignal,
+): Promise<MachineSettingsWrite> {
+  const ended = await runPlainScript(
+    channel,
+    `rm -f ${posixQuote(file)}`,
+    cancellation,
+  );
+  if (ended.kind === 'failed') {
+    return ended;
+  }
+  return ended.status === 0
+    ? {kind: 'written'}
+    : {
+        kind: 'failed',
+        detail: `${file} not removed (exit ${String(ended.status)})`,
+      };
 }

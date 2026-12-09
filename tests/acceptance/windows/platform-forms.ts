@@ -296,6 +296,22 @@ export function folderUriOf(
     : `file://${folder}`;
 }
 
+/**
+ * A file's URI as the label `devcontainer.config_file` of a container records it: on Windows the editor's `Uri.toString()`,
+ * with a third slash, the drive letter in lower case and its colon written `%3A` (observed on the Windows job,
+ * `file:///c%3A/Users/…`), and on Linux and macOS the path after `file://`.
+ */
+export function configFileUriOf(
+  file: string,
+  platform: string = process.platform,
+): string {
+  return platform === 'win32'
+    ? `file:///${editorFolderOf(file)
+        .replaceAll('\\', '/')
+        .replace(/^([a-z]):/u, '$1%3A')}`
+    : `file://${file}`;
+}
+
 /** The rows the Details view adds under a bind mount on `platform`: the I/O performance hint where the Windows-side CLI runs the engine (F-0708), none elsewhere. */
 export function ioPerformanceRows(
   platform: string = process.platform,
@@ -334,6 +350,30 @@ export function extensionlessScriptSpawns(
   platform: string = process.platform,
 ): boolean {
   return platform !== 'win32';
+}
+
+/** Whether the rows that fake how the engine answers with a program at `dockerPath` skip on `platform`. */
+export function engineFakesSkipped(
+  platform: string = process.platform,
+): boolean {
+  return platform === 'win32';
+}
+
+/**
+ * Skips the row on Windows, naming card #3421: the row fakes how the engine answers with a program at
+ * `dev.containers.dockerPath`, which the engine address of `tools/engine-stand-in.ts` takes over on every client
+ * (reading-2828-engine-fakes). `context` is the row's or the hook's `this`.
+ */
+export function skipUntilEngineFakes(
+  context: {skip(): never},
+  platform: string = process.platform,
+): void {
+  if (engineFakesSkipped(platform)) {
+    console.log(
+      'skipped on Windows until card #3421 gives the row an engine address in place of a program at dockerPath; the Linux and macOS runs cover the row',
+    );
+    context.skip();
+  }
 }
 
 /**

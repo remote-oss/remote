@@ -166,14 +166,15 @@ jobs:
       HOSTLESS: ${{ contains(matrix.group.launches, 'wsl-absent') || contains(matrix.group.launches, 'wsl-nodistro') }}
     steps:
       # wsl-absent's rows read a machine without WSL: the job uninstalls it before anything else, with no restart, and
-      # goes on only once wsl.exe --status ends non-zero with the not-installed sentence. wsl.exe may print UTF-16LE, so
-      # its NULs are dropped before the sentence is looked for.
+      # goes on only once wsl.exe --status ends non-zero with the not-installed sentence. Without WSL, wsl.exe prints
+      # that sentence on its error output, in UTF-16LE, so both outputs are read and their NULs dropped before it is
+      # looked for.
       - name: WSL uninstalled, for the wsl-absent launch
         if: contains(env.LAUNCHES, 'wsl-absent')
         run: |
           wsl.exe --uninstall
           "wsl.exe --uninstall ended $LASTEXITCODE"
-          $status = "$(wsl.exe --status)" -replace "`0", ''
+          $status = "$(wsl.exe --status 2>&1)" -replace "`0", ''
           $statusCode = $LASTEXITCODE
           "wsl.exe --status ended ${statusCode}: $status"
           if ($statusCode -eq 0 -or -not $status.Contains('Windows Subsystem for Linux is not installed')) { 'WSL is still installed'; exit 1 }
@@ -196,7 +197,8 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: The Linux side, an Ubuntu distro in WSL2 with its own Docker engine
         if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
         timeout-minutes: 30
@@ -467,8 +469,9 @@ jobs:
           if (Test-Path $kept) { Copy-Item $kept (Join-Path $ssh 'sshd_config') -Force }
           Remove-Item (Join-Path $ssh 'administrators_authorized_keys') -Force -ErrorAction SilentlyContinue
           Remove-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
-      # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465)
-      - if: always()
+      # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465). A
+      # job that stopped before its install ran nothing and has no pnpm to clean with.
+      - if: always() && steps.install.outcome == 'success'
         run: pnpm acceptance:clean${{ env.HOSTLESS == 'true' && ' --hostless' || '' }}
       - name: No acceptance distro is left after the clean-up
         if: always() && env.HOSTLESS != 'true'

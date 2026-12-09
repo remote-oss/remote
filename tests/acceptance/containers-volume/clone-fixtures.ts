@@ -67,3 +67,10 @@ export async function serveRepository(
     path.join(served, `${repository}.git`),
   ]);
 }
+
+/** The command of Clone GitHub Pull Request in Container Volume. */
+export const PULL_REQUEST_COMMAND = 'remote-containers.openPullRequestInVolume';
+
+/** The message of that command's input box while the text passes the live check. */
+export const PULL_REQUEST_MESSAGE_VALID =
+  "Enter a GitHub pull request url (Press 'Enter' to confirm or 'Escape' to cancel)";

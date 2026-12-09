@@ -139,6 +139,7 @@ own executable, which test-cli starts. test-cli runs once per label, in order:
 
 - `ssh-containers`: a plain launch with the renderer helpers, Dev Containers installed beside Remote - SSH, and the run's registry and templates; `ssh-containers/*.test.ts` opens windows on the SSH host and runs Dev Containers' commands in them, which edit a configuration where it lives (F-0807's rows). It is in the `containers` group.
 - `ssh-containers-engine`: the same launch with an SSH host that is also an engine (`sshEngineHost()`, the run's `engine-host` alias) and an editor whose `PATH` holds the SSH client and no `docker` and which has no `DOCKER_HOST`; each row asserts that first (`editorEngine()`), so a container that starts can only have come from the host's own engine (card #4327).
+- `ssh-containers-exec`: the same on the CLI-source editor, so that its windows have the exec server that Explore a Volume reaches the host's Docker by (card #4890); named only, as `cli-path`, and made by CI's parts and the nightly.
 
 - `no-proposals`: the same without the proposed API.
 
@@ -470,7 +471,7 @@ and publish templates into it before its launches (`tools/acceptance-templates.t
   into a copy of the folder first); and `lab-advised`, which the run's control manifest advises against. The collection
   `remote-oss-community/features`, a second owner, is only listed
   (`custom-community-features.json`; nothing builds it): `add-community`, `Add Community Tool` and `Adobe Community
-  Kit`, whose labels sort differently without regard to case than by code unit (F-0804's sort). For the Features stage
+  Kit`, whose labels sort differently without regard to case than by code unit (F-0804's sort). Two more collections are only listed too: one whose repository is not on github.com (`custom-elsewhere-features.json`: `elsewhere-tool`, and `elsewhere-bare` with no description), and one under the look-alike owner `devcontainers-extra` (`custom-extra-features.json`: `extra-tool`), for F-0804 AC-2's owner, badge and second line. For the Features stage
   (F-0804, F-0803, F-0414).
 
 The CLI the package bundles publishes the templates, the mirrored ones as `devcontainers/templates` and ours as

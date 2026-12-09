@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -225,6 +225,23 @@ describe('F-0502 the resolution of a dev container window (card containers-43)',
         ],
         [false, true, 1],
       );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('card #4814 (c4814-cache-folder): a connect has the dev container CLI keep its compiled code in the cli-compile-cache folder of the extension’s global storage', async () => {
+    const {name, folder} = await connectedWindow('c4814-cache-folder');
+    try {
+      const cache = path.join(
+        variable('HARNESS_USER_DATA'),
+        'User',
+        'globalStorage',
+        'remote-oss.remote-containers',
+        'cli-compile-cache',
+      );
+      await closeWindow(name);
+      deepStrictEqual(existsSync(cache) && readdirSync(cache).length > 0, true);
     } finally {
       await removeContainers(folder);
     }

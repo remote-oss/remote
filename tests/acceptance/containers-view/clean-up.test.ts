@@ -17,7 +17,6 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
-  type DialogKind,
   dialogKindOf,
   dialogOf,
   notifications,
@@ -46,7 +45,15 @@ import {
   viewed,
   VIEW,
 } from '../windows/dev-containers-view.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  coreButtons,
+  engineFakesSkipped,
+  skipUntilEngineFakes,
+} from '../windows/platform-forms.ts';
+import {
+  missingDockerReading,
+  type DialogReading,
+} from '../windows/dialog-reading.ts';
 import {readStateDatabase} from '../windows/state-database.ts';
 
 const LOCAL = 'local';
@@ -151,17 +158,8 @@ async function picker(
   };
 }
 
-/** What a dialog of the extension shows: its two texts, its buttons in the order drawn, the primary one and the icon's kind. */
-interface DialogFacts {
-  message: string;
-  details: string;
-  buttons: string[];
-  primary: string | undefined;
-  kind: DialogKind | undefined;
-}
-
 /** F-0202's dialog for an engine that answers with an error, which the first check of both Clean Up commands shows. */
-const ENGINE_ERROR: DialogFacts = {
+const ENGINE_ERROR: DialogReading = {
   message: 'Docker returned an error.',
   details: 'Make sure the Docker daemon is running.',
   buttons: coreButtons(['Cancel', 'Show Log']),
@@ -169,21 +167,10 @@ const ENGINE_ERROR: DialogFacts = {
   kind: 'error',
 };
 
-/** F-0201's missing-Docker dialog, 7.E1, for a program written as `value`. */
-function missingDocker(value: string): DialogFacts {
-  return {
-    message: 'Docker version 17.12.0 or later required.',
-    details: `Command not found: '${value}'. Check the license for details.`,
-    buttons: coreButtons(['License', 'Cancel', 'Install']),
-    primary: 'Install',
-    kind: 'error',
-  };
-}
-
 /** What a Clean Up command showed: its dialog, whether a picker stood with it, and what stood after Cancel. */
 interface Shown {
   command: string;
-  dialog: DialogFacts;
+  dialog: DialogReading;
   pickerWithDialog: boolean;
   dialogAfter: boolean;
   pickerAfter: boolean;
@@ -191,7 +178,7 @@ interface Shown {
 }
 
 /** What each Clean Up command shows when its first check ends in `dialog`: no picker, and nothing after Cancel. */
-function expectedShown(dialog: DialogFacts): Shown[] {
+function expectedShown(dialog: DialogReading): Shown[] {
   return [CLEAN_CONTAINERS, CLEAN_VOLUMES].map(command => ({
     command,
     dialog,
@@ -281,13 +268,17 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
   this.timeout(600_000);
   const volumes: string[] = [];
 
-  before(async () => {
+  before(async function () {
+    skipUntilEngineFakes(this);
     await rememberPage(LOCAL);
     mkdirSync(path.join(variable('HARNESS_RUN_FOLDER')), {recursive: true});
     await setUserSetting('dev.containers.dockerPath', runOnlyDocker());
   });
 
   after(async () => {
+    if (engineFakesSkipped()) {
+      return;
+    }
     await setUserSetting('dev.containers.dockerPath', undefined);
     await removeMade(volumes);
   });
@@ -709,7 +700,7 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
       ],
       [
         expectedShown(ENGINE_ERROR),
-        expectedShown(missingDocker(missingPath)),
+        expectedShown(missingDockerReading(missingPath)),
         'exited',
         true,
       ],
@@ -724,7 +715,7 @@ describe('Clean Up Dev Containers and Dev Volumes (card containers-168)', functi
     }
     deepStrictEqual(
       shown,
-      programs.map(program => expectedShown(missingDocker(program))),
+      programs.map(program => expectedShown(missingDockerReading(program))),
     );
   });
 
