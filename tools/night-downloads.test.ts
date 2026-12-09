@@ -12,7 +12,7 @@ import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import path from 'node:path';
 import {
-  downloadNightOutcomes,
+  downloadNight,
   type DownloadTools,
   type NightArtifact,
   OUTCOMES_NAME,
@@ -21,6 +21,7 @@ import {
   unzipInto,
 } from './night-downloads.ts';
 import {describePosixClientPaths} from './platform-scope.ts';
+import {jobProblems, readNightPlan} from './prerelease-night.ts';
 import {messageOf, REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
@@ -32,6 +33,19 @@ const PROGRAM = path.join(REPOSITORY_ROOT, 'tools', 'night-downloads.ts');
 /** A zip archive that holds one file, ssh.json, with `{"rows":[]}` and a line end. */
 const ARCHIVE = Buffer.from(
   'UEsDBBQAAAAAAAAAiV2TQ1dZDAAAAAwAAAAIAAAAc3NoLmpzb257InJvd3MiOltdfQpQSwECFAMUAAAAAAAAAIldk0NXWQwAAAAMAAAACAAAAAAAAAAAAAAAgAEAAAAAc3NoLmpzb25QSwUGAAAAAAEAAQA2AAAAMgAAAAAA',
+  'base64',
+);
+
+/** A night's plan of its parts with no part, as the plan reads it. */
+const NIGHT_PLAN = {
+  'acceptance-vscodium': [],
+  'acceptance-vscodium-containers': [],
+  'acceptance-vscodium-cli': [],
+};
+
+/** A zip archive that holds one file, night-plan.json, with NIGHT_PLAN and a line end. */
+const PLAN_ARCHIVE = Buffer.from(
+  'UEsDBBQAAAAAAAAAiV2hhQ1HXAAAAFwAAAAPAAAAbmlnaHQtcGxhbi5qc29ueyJhY2NlcHRhbmNlLXZzY29kaXVtIjpbXSwiYWNjZXB0YW5jZS12c2NvZGl1bS1jb250YWluZXJzIjpbXSwiYWNjZXB0YW5jZS12c2NvZGl1bS1jbGkiOltdfQpQSwECFAMUAAAAAAAAAIldoYUNR1wAAABcAAAADwAAAAAAAAAAAAAAgAEAAAAAbmlnaHQtcGxhbi5qc29uUEsFBgAAAAABAAEAPQAAAIkAAAAAAA==',
   'base64',
 );
 
@@ -65,13 +79,14 @@ function contentsBelow(folder: string): string[] {
 interface NightOptions {
   total?: number;
   statuses?: Record<string, number[]>;
+  bodies?: Record<string, string>;
   unpack?: (archive: string, folder: string) => void;
 }
 
 /**
  * A night as the downloads see it: `artifacts` listed 100 a page under the total `total`, each artifact's download
- * its name, and first, for a route in `statuses`, an answer with each of its statuses in turn. Each archive is
- * unpacked into the file outcome.txt of its folder, unless `unpack` unpacks it.
+ * its text in `bodies` or else its name, and first, for a route in `statuses`, an answer with each of its statuses in
+ * turn. Each archive is unpacked into the file `<folder's name>.json` of its folder, unless `unpack` unpacks it.
  */
 class FakeNight implements DownloadTools {
   readonly calls: string[] = [];
@@ -105,12 +120,11 @@ class FakeNight implements DownloadTools {
         artifacts: this.artifacts.slice(first, first + 100),
       });
     }
-    return new Response(
-      String(
-        this.artifacts.find(artifact => resource === archiveRoute(artifact.id))
-          ?.name,
-      ),
+    const name = String(
+      this.artifacts.find(artifact => resource === archiveRoute(artifact.id))
+        ?.name,
     );
+    return new Response(this.options.bodies?.[name] ?? name);
   }
 
   unpack(archive: string, folder: string): void {
@@ -119,7 +133,7 @@ class FakeNight implements DownloadTools {
       return;
     }
     mkdirSync(folder, {recursive: true});
-    copyFileSync(archive, path.join(folder, 'outcome.txt'));
+    copyFileSync(archive, path.join(folder, `${path.basename(folder)}.json`));
   }
 
   wait(milliseconds: number): Promise<void> {
@@ -168,54 +182,80 @@ describe('night-downloads (#5058)', () => {
     workspace.remove();
   });
 
-  it('downloads each outcomes artifact of every page into its own folder, one call at a time, and nothing else of the night', async () => {
+  it('downloads the plan and each outcomes artifact of every page into its own folder, one call at a time, and nothing else of the night', async () => {
     const names = [...Array(101).keys()].map(
       index => `outcomes-acceptance-vscodium-${String(index)}`,
     );
-    const artifacts = artifactsNamed('night-plan', ...names);
-    const night = new FakeNight(artifacts);
-    const count = await downloadNightOutcomes(
-      night,
-      REPOSITORY,
-      NIGHT,
-      downloads,
+    const artifacts = artifactsNamed(
+      'night-plan',
+      'night-plan-earlier',
+      ...names,
     );
+    const night = new FakeNight(artifacts);
+    await downloadNight(night, REPOSITORY, NIGHT, downloads);
     deepStrictEqual(
+      [night.calls, night.mostAtOnce, contentsBelow(downloads), night.lines],
       [
-        count,
-        night.calls,
-        night.mostAtOnce,
-        contentsBelow(downloads),
-        night.lines,
-      ],
-      [
-        101,
         [
           pageRoute(1),
           pageRoute(2),
-          ...artifacts.slice(1).map(artifact => archiveRoute(artifact.id)),
+          archiveRoute(1),
+          ...artifacts.slice(2).map(artifact => archiveRoute(artifact.id)),
         ],
         1,
-        names.map(name => `${path.join(name, 'outcome.txt')}: ${name}`).sort(),
-        [`night-downloads: 101 outcomes of the run ${NIGHT} in ${downloads}`],
+        [
+          `${path.join('night-plan', 'night-plan.json')}: night-plan`,
+          ...names.map(name => `${path.join(name, `${name}.json`)}: ${name}`),
+        ].sort(),
+        [
+          `night-downloads: the plan of its parts and 101 outcomes of the run ${NIGHT} in ${downloads}`,
+        ],
       ],
     );
   });
 
-  it('a night that kept no outcomes downloads none, and passes', async () => {
+  it('a night that kept its plan and no outcomes downloads the plan alone, and passes', async () => {
     const night = new FakeNight(artifactsNamed('night-plan'));
+    await downloadNight(night, REPOSITORY, NIGHT, downloads);
+    deepStrictEqual(
+      [night.calls, readdirSync(downloads), night.lines],
+      [
+        [pageRoute(1), archiveRoute(1)],
+        ['night-plan'],
+        [
+          `night-downloads: the plan of its parts and 0 outcomes of the run ${NIGHT} in ${downloads}`,
+        ],
+      ],
+    );
+  });
+
+  it("the night's plan lands where the plan reads it, and a night that lists none gets none, which the plan refuses", async () => {
+    const planned = new FakeNight(
+      artifactsNamed('night-plan', 'outcomes-a-0'),
+      {
+        bodies: {'night-plan': JSON.stringify(NIGHT_PLAN)},
+      },
+    );
+    await downloadNight(planned, REPOSITORY, NIGHT, downloads);
+    const unplanned = new FakeNight(artifactsNamed('outcomes-a-0'));
+    const bare = path.join(workspace.root, 'bare');
+    await downloadNight(unplanned, REPOSITORY, NIGHT, bare);
     deepStrictEqual(
       [
-        await downloadNightOutcomes(night, REPOSITORY, NIGHT, downloads),
-        night.calls,
-        readdirSync(downloads),
-        night.lines,
+        readNightPlan(downloads),
+        jobProblems([], '', readNightPlan(downloads), downloads),
+        readNightPlan(bare),
+        jobProblems([], '', readNightPlan(bare), bare),
+        unplanned.lines,
       ],
       [
-        0,
-        [pageRoute(1)],
+        NIGHT_PLAN,
         [],
-        [`night-downloads: 0 outcomes of the run ${NIGHT} in ${downloads}`],
+        undefined,
+        ['the night left no plan of its parts (night-plan)'],
+        [
+          `night-downloads: no plan of its parts and 1 outcomes of the run ${NIGHT} in ${bare}`,
+        ],
       ],
     );
   });
@@ -227,7 +267,7 @@ describe('night-downloads (#5058)', () => {
     );
     deepStrictEqual(
       [
-        await downloadNightOutcomes(night, REPOSITORY, NIGHT, downloads).then(
+        await downloadNight(night, REPOSITORY, NIGHT, downloads).then(
           String,
           messageOf,
         ),
@@ -269,7 +309,7 @@ describe('night-downloads (#5058)', () => {
     );
     deepStrictEqual(
       [
-        await downloadNightOutcomes(night, REPOSITORY, NIGHT, downloads).then(
+        await downloadNight(night, REPOSITORY, NIGHT, downloads).then(
           String,
           messageOf,
         ),
@@ -288,22 +328,17 @@ describe('night-downloads (#5058)', () => {
     const night = new FakeNight(artifactsNamed('outcomes-a-0'), {
       statuses: {[pageRoute(1)]: [403], [archiveRoute(1)]: [429, 403]},
     });
+    await downloadNight(night, REPOSITORY, NIGHT, downloads);
     deepStrictEqual(
+      [night.waits, night.lines.slice(0, -1), contentsBelow(downloads)],
       [
-        await downloadNightOutcomes(night, REPOSITORY, NIGHT, downloads),
-        night.waits,
-        night.lines.slice(0, -1),
-        contentsBelow(downloads),
-      ],
-      [
-        1,
         [5000, 5000, 15000],
         [
           `night-downloads: GitHub answered 403 to ${pageRoute(1)}; again in 5 s`,
           `night-downloads: GitHub answered 429 to ${archiveRoute(1)}; again in 5 s`,
           `night-downloads: GitHub answered 403 to ${archiveRoute(1)}; again in 15 s`,
         ],
-        [`${path.join('outcomes-a-0', 'outcome.txt')}: outcomes-a-0`],
+        [`${path.join('outcomes-a-0', 'outcomes-a-0.json')}: outcomes-a-0`],
       ],
     );
   });
@@ -318,7 +353,7 @@ describe('night-downloads (#5058)', () => {
         },
       },
     );
-    const failed = await downloadNightOutcomes(
+    const failed = await downloadNight(
       night,
       REPOSITORY,
       NIGHT,
@@ -334,7 +369,7 @@ describe('night-downloads (#5058)', () => {
         kept,
         night.waits,
         night.calls.at(-1),
-        await downloadNightOutcomes(listing, REPOSITORY, NIGHT, downloads).then(
+        await downloadNight(listing, REPOSITORY, NIGHT, downloads).then(
           String,
           messageOf,
         ),
@@ -342,7 +377,7 @@ describe('night-downloads (#5058)', () => {
       ],
       [
         `outcomes-a-1 was not downloaded: GitHub answered 403 to ${archiveRoute(2)} 5 times`,
-        [`${path.join('outcomes-a-0', 'outcome.txt')}: outcomes-a-0`],
+        [`${path.join('outcomes-a-0', 'outcomes-a-0.json')}: outcomes-a-0`],
         [...RETRY_WAITS, ...RETRY_WAITS],
         archiveRoute(2),
         `GitHub answered 429 to ${pageRoute(1)} 5 times`,
@@ -358,11 +393,11 @@ describe('night-downloads (#5058)', () => {
     const listing = new FakeNight([], {statuses: {[pageRoute(1)]: [500]}});
     deepStrictEqual(
       [
-        await downloadNightOutcomes(night, REPOSITORY, NIGHT, downloads).then(
+        await downloadNight(night, REPOSITORY, NIGHT, downloads).then(
           String,
           messageOf,
         ),
-        await downloadNightOutcomes(listing, REPOSITORY, NIGHT, downloads).then(
+        await downloadNight(listing, REPOSITORY, NIGHT, downloads).then(
           String,
           messageOf,
         ),
@@ -385,7 +420,7 @@ describe('night-downloads (#5058)', () => {
       },
     });
     deepStrictEqual(
-      await downloadNightOutcomes(night, REPOSITORY, NIGHT, downloads).then(
+      await downloadNight(night, REPOSITORY, NIGHT, downloads).then(
         String,
         messageOf,
       ),
@@ -393,26 +428,23 @@ describe('night-downloads (#5058)', () => {
     );
   });
 
-  it('the count fails it when an artifact left an empty folder or another outcomes folder is there, and counts no other entry', async () => {
-    const empty = new FakeNight(
-      artifactsNamed('outcomes-a-0', 'outcomes-a-1'),
-      {
-        unpack: (archive, folder) => {
-          mkdirSync(folder, {recursive: true});
-        },
+  it("the folders fail it when a listed artifact, the plan's among them, left an empty one, or an unlisted plan or outcomes folder is there, and no other entry counts", async () => {
+    const empty = new FakeNight(artifactsNamed('night-plan', 'outcomes-a-1'), {
+      unpack: (archive, folder) => {
+        mkdirSync(folder, {recursive: true});
       },
-    );
+    });
     workspace.write('stray/outcomes-old-0/outcome.txt', 'from an earlier run');
     workspace.write('stray/outcomes-note', 'a file, not a folder');
     workspace.write('stray/night-plan/night-plan.json', {});
     const stray = path.join(workspace.root, 'stray');
     deepStrictEqual(
       [
-        await downloadNightOutcomes(empty, REPOSITORY, NIGHT, downloads).then(
+        await downloadNight(empty, REPOSITORY, NIGHT, downloads).then(
           String,
           messageOf,
         ),
-        await downloadNightOutcomes(
+        await downloadNight(
           new FakeNight(artifactsNamed('outcomes-a-0')),
           REPOSITORY,
           NIGHT,
@@ -420,8 +452,8 @@ describe('night-downloads (#5058)', () => {
         ).then(String, messageOf),
       ],
       [
-        `the run ${NIGHT} lists 2 outcomes, but ${downloads} holds 0, and none of outcomes-a-0, outcomes-a-1`,
-        `the run ${NIGHT} lists 1 outcomes, but ${stray} holds 2`,
+        `the run ${NIGHT} lists 2 to download, but ${downloads} holds 0; none of night-plan, outcomes-a-1`,
+        `the run ${NIGHT} lists 1 to download, but ${stray} holds 3; not listed: night-plan, outcomes-old-0`,
       ],
     );
   });
@@ -483,14 +515,21 @@ describe('night-downloads (#5058)', () => {
           response.writeHead(200, {'content-type': 'application/json'});
           response.end(
             JSON.stringify({
-              total_count: 1,
-              artifacts: [{id: 9, name: 'outcomes-a-0'}],
+              total_count: 2,
+              artifacts: [
+                {id: 8, name: 'night-plan'},
+                {id: 9, name: 'outcomes-a-0'},
+              ],
             }),
           );
           return;
         }
         response.writeHead(archiveStatus);
-        response.end(ARCHIVE);
+        response.end(
+          String(request.url).endsWith('/artifacts/8/zip')
+            ? PLAN_ARCHIVE
+            : ARCHIVE,
+        );
       });
       await new Promise<void>(resolve =>
         server.listen(0, '127.0.0.1', resolve),
@@ -509,14 +548,23 @@ describe('night-downloads (#5058)', () => {
         GITHUB_REPOSITORY: 'o/r',
       });
       deepStrictEqual(
-        [ended, contentsBelow(downloads), [...authorizations]],
+        [
+          ended,
+          contentsBelow(downloads),
+          readNightPlan(downloads),
+          [...authorizations],
+        ],
         [
           {
             status: 0,
-            stdout: `night-downloads: 1 outcomes of the run 7 in ${downloads}\n`,
+            stdout: `night-downloads: the plan of its parts and 1 outcomes of the run 7 in ${downloads}\n`,
             stderr: '',
           },
-          [`${path.join('outcomes-a-0', 'ssh.json')}: {"rows":[]}\n`],
+          [
+            `${path.join('night-plan', 'night-plan.json')}: ${JSON.stringify(NIGHT_PLAN)}\n`,
+            `${path.join('outcomes-a-0', 'ssh.json')}: {"rows":[]}\n`,
+          ],
+          NIGHT_PLAN,
           ['Bearer stand-in-token'],
         ],
       );
@@ -546,7 +594,7 @@ describe('night-downloads (#5058)', () => {
             status: 1,
             stdout: '',
             stderr:
-              'night-downloads: outcomes-a-0 was not downloaded: GitHub answered 404 to its download\n',
+              'night-downloads: night-plan was not downloaded: GitHub answered 404 to its download\n',
           },
           [usage, usage, usage],
         ],

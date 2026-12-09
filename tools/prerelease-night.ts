@@ -51,8 +51,11 @@ const PART_JOBS = [
   'acceptance-vscodium-cli',
 ] as const;
 
-/** The night's plan in the downloads folder, as vscodium-plan uploads it on a scheduled run. */
-const NIGHT_PLAN_FILE = path.join('night-plan', 'night-plan.json');
+/** The artifact of the night's plan, as vscodium-plan uploads it on a scheduled run. */
+export const NIGHT_PLAN_ARTIFACT = 'night-plan';
+
+/** The night's plan in the downloads folder, in its artifact's own folder. */
+const NIGHT_PLAN_FILE = path.join(NIGHT_PLAN_ARTIFACT, 'night-plan.json');
 
 /** A run of ci.yml, by the fields the gate reads. */
 export interface NightRun {
