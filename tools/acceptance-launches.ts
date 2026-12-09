@@ -2079,7 +2079,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-user-cli',
       suite: 'containers-user-cli',
-      files: ['install-linux.test.ts'],
+      files: ['cli-bin.test.ts', 'install-linux.test.ts'],
       workspaceTrust: true,
       // Install devcontainer CLI offers `~/bin` and `~/.local/bin` only when the window's PATH names them by their exact
       // text, so the window has a home of the run's own, the two folders first on its PATH (each row makes or omits them),

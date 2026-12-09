@@ -113,6 +113,7 @@ describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () 
       scene.made[0]?.pseudoterminal.open();
       await waitForTexts(scene.made[0]?.written ?? [], 2);
       write('three');
+      await waitForTexts(scene.made[0]?.written ?? [], 3);
       deepStrictEqual(scene.made[0]?.written, [
         '[10 ms] [info] one\r\n',
         '[20 ms] [info] two\r\n',
