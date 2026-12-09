@@ -70,7 +70,7 @@ function commonArguments(subcommand: string, target: CliTarget): string[] {
   return [
     subcommand,
     '--workspace-folder',
-    target.workspaceFolder,
+    target.workspaceFolder.replace(/\/[^/]*$/, '') || '/',
     '--config',
     target.configFile,
     ...(target.overrideConfigFile === undefined
