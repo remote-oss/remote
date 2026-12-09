@@ -781,6 +781,18 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
       const indicator = closed
         ? ''
         : await statusItemText(failed, 'status.host', '', 0).catch(() => '');
+      // Close Remote reloads the failed window as an empty local one under a new name; the cleanup below must see it,
+      // or the next row takes it for the window its own attach opens.
+      await waitFor(
+        'the empty window Close Remote opens',
+        () =>
+          Promise.resolve(
+            openWindowNames().some(
+              each => !before.includes(each) && each !== failed,
+            ),
+          ),
+        60_000,
+      );
       // F-0601's error dialog in whole (F-0601 7.E4 and AC-17): no message of its own, S033's detail, the buttons in
       // the platform's order with Retry the primary, and the error icon.
       deepStrictEqual(
