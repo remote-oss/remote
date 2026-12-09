@@ -13,10 +13,12 @@ import {
   type KeyDriver,
 } from '../tests/acceptance/windows/display.ts';
 import {
+  chooseQuickPickItem,
   chooseQuickPickRow,
   focusWindow,
   harnessFocusReads,
   type FocusReads,
+  type ItemPickReads,
 } from '../tests/acceptance/windows/renderer.ts';
 
 /** An activation that never settles; every other call is answered by `answer`, and `before` sees each call. */
@@ -341,6 +343,68 @@ describe('the harness focus reads of the renderer (card #4915)', () => {
         () => Promise.reject(new Error('the page is gone')),
       ).activate('a window'),
       inert,
+    );
+  });
+});
+
+/** The items of a pick of fourteen, whose list draws the first thirteen until a filter is typed. */
+const PICK_ITEMS = Array.from(
+  {length: 14},
+  (unused, index) => `host-${String(index + 1)}`,
+);
+
+/** A pick of {@link PICK_ITEMS} whose list holds the items the filter matches once it is typed. */
+function virtualPick(calls: string[]): ItemPickReads {
+  let filter = '';
+  return {
+    quickPick: () => {
+      calls.push('open');
+      return Promise.resolve({placeholder: '', items: PICK_ITEMS.slice(0, 13)});
+    },
+    type: (window, text) => {
+      calls.push(`type ${text}`);
+      filter = text;
+      return Promise.resolve();
+    },
+    lists: (window, label) =>
+      Promise.resolve(
+        PICK_ITEMS.filter(item => item.includes(filter)).includes(label),
+      ),
+    everyLabel: () => {
+      calls.push('clear');
+      return Promise.resolve(PICK_ITEMS);
+    },
+    enter: () => {
+      calls.push('enter');
+      return Promise.resolve();
+    },
+  };
+}
+
+describe('the choice of an item of a quick pick whose list draws few rows (card #3856)', () => {
+  it('card #3856: an item the list has not drawn before the filter is typed is found by the filter and chosen', async () => {
+    const calls: string[] = [];
+    await chooseQuickPickItem('a window', 'host-14', virtualPick(calls));
+    deepStrictEqual(calls, ['open', 'type host-14', 'enter']);
+  });
+
+  it('card #3856: a label no item has fails naming every item, drawn or not, and presses nothing', async () => {
+    const calls: string[] = [];
+    const failure = await chooseQuickPickItem(
+      'a window',
+      'absent',
+      virtualPick(calls),
+    ).then(
+      () => 'no failure',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      [failure, calls],
+      [
+        `window a window: no item "absent" among ${JSON.stringify(PICK_ITEMS)}`,
+        ['open', 'type absent', 'clear'],
+      ],
     );
   });
 });

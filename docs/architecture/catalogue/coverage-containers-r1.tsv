@@ -136,7 +136,7 @@ F-0205.AC-2	todo
 F-0205.AC-2a	todo	
 F-0205.AC-3	acceptance	
 F-0205.AC-4	acceptance	
-F-0205.AC-5	todo	
+F-0205.AC-5	acceptance	
 F-0205.AC-6	todo	
 F-0205.AC-6a	todo	
 F-0205.AC-6b	todo	
@@ -189,8 +189,8 @@ F-0205.AC-42	acceptance
 F-0205.AC-43	todo	
 F-0205.AC-44	todo	
 F-0205.AC-45	todo	
-F-0205.AC-46	todo	
-F-0205.AC-47	todo	
+F-0205.AC-46	open	remote-oss/remote-containers#160: the window keys its answers by endpoint, so a text-only replay to another server is refused as a credential leak; the spec restates this first: (c205-replay-restated)
+F-0205.AC-47	acceptance	
 F-0205.AC-48	todo	
 F-0205.AC-49	todo	
 F-0205.AC-50	acceptance	
@@ -198,7 +198,7 @@ F-0205.AC-51	acceptance
 F-0205.AC-52	acceptance	
 F-0205.AC-53	todo	
 F-0205.AC-54	todo	
-F-0205.AC-55	todo	
+F-0205.AC-55	open	remote-oss/remote-containers#160: the window keys its answers by endpoint, so a text-only replay to another server is refused as a credential leak; the spec restates this first: (c205-replay-restated)
 F-0301.AC-1	acceptance	
 F-0301.AC-2	acceptance	
 F-0301.AC-3	acceptance	
@@ -286,7 +286,7 @@ F-0302.AC-13	acceptance
 F-0302.AC-14	acceptance	
 F-0302.AC-15	acceptance	
 F-0302.AC-16	acceptance	
-F-0302.AC-17	todo	
+F-0302.AC-17	open	(c161-trust-mirrored), (c161-trust-stored), (c161-trust-add)
 F-0302.AC-18	acceptance	
 F-0302.AC-19	todo	
 F-0302.AC-20	todo	
@@ -1203,7 +1203,7 @@ F-0804.AC-14	acceptance
 F-0804.AC-15	acceptance	
 F-0804.AC-16	acceptance	
 F-0804.AC-17	acceptance	
-F-0804.AC-18	todo	
+F-0804.AC-18	acceptance	
 F-0804.AC-19	acceptance	
 F-0804.AC-20	todo	
 F-0804.AC-21	acceptance	
@@ -1248,7 +1248,7 @@ F-0901.AC-8	acceptance
 F-0901.AC-9	unit	
 F-0901.AC-10	acceptance	
 F-0901.AC-11	unit	
-F-0901.AC-12	todo	
+F-0901.AC-12	acceptance	
 F-0901.AC-13	todo	
 F-0901.AC-14	todo	
 F-0901.AC-15	unit	
@@ -1264,12 +1264,12 @@ F-0901.AC-24	unit
 F-0901.AC-25	unit	
 F-0901.AC-26	todo	
 F-0901.AC-27	todo	
-F-0901.AC-28	todo	
+F-0901.AC-28	acceptance	
 F-0901.AC-29	todo	
 F-0901.AC-30	acceptance	
 F-0901.AC-31	acceptance	
-F-0901.AC-32	todo	
-F-0901.AC-33	todo	
+F-0901.AC-32	acceptance	
+F-0901.AC-33	acceptance	
 F-0901.AC-34	todo	
 F-0901.AC-35	unit	
 F-0901.AC-36	unit	
@@ -1303,7 +1303,7 @@ F-0902.AC-4	todo
 F-0902.AC-5	acceptance	
 F-0902.AC-6	acceptance	
 F-0902.AC-7	todo	
-F-0902.AC-8	todo	
+F-0902.AC-8	acceptance	
 F-0902.AC-9	acceptance	
 F-0902.AC-10	acceptance	
 F-0902.AC-11	acceptance	
@@ -1333,7 +1333,7 @@ F-0902.AC-36	acceptance
 F-0902.AC-37	acceptance	
 F-0902.AC-38	acceptance	
 F-0902.AC-39	acceptance	
-F-0902.AC-40	todo	
+F-0902.AC-40	open	(image-row), (volume-row)
 F-0902.AC-41	todo	
 F-0902.AC-42	todo	
 F-0902.AC-43	todo	

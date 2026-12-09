@@ -6,6 +6,9 @@
 # - engine-enc: only the run's passphrase key (ENGINE_ENC_KEY at start);
 # - engine-refused: no key accepted and no password method;
 # - engine-tries: no key accepted, and two tries at most (MaxAuthTries 2).
+# The server keeps no penalties per source address (PerSourcePenalties no): every login here comes from the one gateway
+# address, and the logins that end before they authenticate, a declined question's among them, would otherwise make it
+# close the connections that follow, before ssh asks anything.
 # libstdc++ is what a musl server's node needs to start here, and curl and GNU wget are the download tools the server install
 # looks for, and TCP forwarding is on (Alpine's sshd refuses it) because the window reaches its server through it: a
 # Remote - SSH window opens on this host as on tests/acceptance/host (card #4327).
@@ -27,6 +30,7 @@ RUN apk add --no-cache --upgrade openssh-client-default openssh-server shadow li
        'KbdInteractiveAuthentication no' \
        'PubkeyAuthentication yes' \
        'AllowTcpForwarding yes' \
+       'PerSourcePenalties no' \
        'AuthorizedKeysFile /etc/ssh/keys/%u' \
        'Match User engine-pw,engine-pw2' \
        '  PasswordAuthentication yes' \

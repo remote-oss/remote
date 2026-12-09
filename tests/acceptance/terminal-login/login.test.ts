@@ -194,7 +194,8 @@ const TROUBLESHOOTING = 'Session Troubleshooting';
 /**
  * Skips the row on a Windows client, which never uses the shared local connection server: the extension reads
  * `remote.SSH.useLocalServer` as false there, so a row about that mode would meet the terminal mode instead (its
- * questions are asked in the editor through each window's own ssh).
+ * questions are asked in the editor through each window's own ssh). That is Windows limitation #3943: the skip goes
+ * when it lifts.
  */
 function skipWhereNoLocalServer(context: Mocha.Context): void {
   if (process.platform === 'win32') {

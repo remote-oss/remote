@@ -23,6 +23,7 @@ import {
   REGISTRATION_POLL_MILLISECONDS,
   REGISTRATION_POLLS,
 } from '../../src/explorer/when-registered.ts';
+import type {QuestionOutcome} from '../../src/engine/ssh-questions.ts';
 import type {TargetRow} from '../../src/explorer/targets-model.ts';
 import {fakeEngine, type FakeEngine} from './fake-engine.ts';
 import {fakeTreeView} from './fake-tree-view.ts';
@@ -110,6 +111,8 @@ interface Scene {
   runs: string[];
   signals: AbortSignal[];
   engineFiles: string[];
+  /** The outcome each listing was given to fill in. */
+  outcomes: QuestionOutcome[];
   contexts: Array<[string, boolean]>;
   created: Array<{viewId: string; provider: TargetsProvider}>;
   visibility: Array<(visible: boolean) => void>;
@@ -148,6 +151,7 @@ function sceneOf(): Scene {
     runs: [],
     signals: [],
     engineFiles: [],
+    outcomes: [],
     contexts: [],
     created: [],
     visibility: [],
@@ -231,9 +235,10 @@ function portsOf(scene: Scene): TargetsViewPorts {
       scene.engineFiles.push(file);
       return engineOf(scene, 'setting');
     },
-    backgroundEngineFor: file => {
+    engineObservedFor: (file, trigger, outcome) => {
       scene.engineFiles.push(file);
-      return engineOf(scene, 'background');
+      scene.outcomes.push(outcome);
+      return engineOf(scene, trigger === 'user' ? 'setting' : 'background');
     },
     exists: file => Promise.resolve(scene.existing.has(file)),
     now: () => CLOCK,
@@ -1097,6 +1102,46 @@ describe('the Dev Containers view (card containers-30)', () => {
         ['background ps'],
       ],
     );
+  });
+
+  it('F-0205 AC-11, AC-19, AC-26, AC-47, BR-20: a failed listing shows the generic welcome after a box was answered or dismissed, the credentials welcome after the window’s own listing was refused or a remembered answer failed again, and a user’s listing that meets a remembered decline leaves what the view showed', async () => {
+    const scene = sceneOf();
+    const {view, provider} = await shown(scene);
+    scene.visibility[0]?.(true);
+    function failingWith(flags: Partial<QuestionOutcome>): void {
+      scene.listing = () => {
+        Object.assign(scene.outcomes.at(-1) ?? {}, flags);
+        return {kind: 'ran', status: 1, stdout: '', stderr: 'denied'};
+      };
+    }
+    function welcomeNow(): string | undefined {
+      return scene.contexts.slice(-4).find(([, value]) => value)?.[0];
+    }
+    async function after(
+      flags: Partial<QuestionOutcome>,
+      start: () => unknown,
+    ): Promise<string | undefined> {
+      failingWith(flags);
+      await start();
+      await settled();
+      return welcomeNow();
+    }
+    const seen = [
+      await after({boxClosed: true}, () => provider.getChildren(undefined)),
+      await after({declinedApplied: true, refused: true}, () => view.refresh()),
+      await after({refused: true}, () => scene.engineListeners[0]?.()),
+      await after({declinedApplied: true, refused: true}, () => view.refresh()),
+      await after({replayed: true}, () => view.refresh()),
+      await after({boxClosed: true}, () => view.refresh()),
+    ];
+    deepStrictEqual(seen, [
+      'remote-containers:needsDockerStartOrInstall',
+      'remote-containers:needsDockerStartOrInstall',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsDockerStartOrInstall',
+    ]);
   });
 
   it('F-0205 BR-17, BR-19: in a dev container window a change of the engine changes nothing: no read and the events process stays', async () => {

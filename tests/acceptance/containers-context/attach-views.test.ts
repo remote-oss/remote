@@ -1,13 +1,23 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   attachedAfter,
   attachedWindow,
+  attachFileNameOf,
   attachFileOf,
+  attachStorage,
   docker,
   listingOnly,
+  openFolderIn,
   removeGroup,
+  reopenedWindow,
   started,
 } from '../windows/attach-support.ts';
 import {
@@ -20,8 +30,12 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {shownLabel} from '../windows/platform-forms.ts';
 import {
   closeWindow,
+  containersLog,
+  containersLogSince,
   hexOf,
   inWindow,
+  nextEmptyWindow,
+  openWindowNames,
   reloadWindow,
   variable,
   waitFor,
@@ -30,7 +44,9 @@ import {
   dialogOf,
   collapsedRow,
   expandedRow,
+  pageOf,
   pressEscape,
+  rememberPageAt,
   rememberPage,
   rowInlineActions,
   remoteExplorerSections,
@@ -41,6 +57,7 @@ import {
   viewRows,
   titleActions,
   statusBarText,
+  statusItemText,
   windowTitle,
   waitForDialog,
   answerDialog,
@@ -101,7 +118,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     await setUserSetting('dev.containers.dockerPath', listingOnly(name, group));
   }
 
-  it('F-0901 AC-28, F-0902 AC-14, AC-30 (c165-own-part): the row of the window’s own plain container is under Other Containers with the active icon and the Connected tooltip, offers only the Attach actions inline, and has no Stop, Start or Remove in its menu (F-0902 AC-14’s own row that is not container-shaped, shown without Attach, is not asserted)', async () => {
+  it('F-0901 AC-28 (c165-own): the row of the window’s own plain container is under Other Containers with the active icon and the Connected tooltip, offers only the Attach actions inline, and has no Stop, Start or Remove in its menu', async () => {
     const name = 'c165-own';
     try {
       await listed(name, 'own');
@@ -138,15 +155,15 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-33 (c165-folder-part): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers in another window, with the same label, description, icon, tooltip, actions and menu (the attached window’s own row after the folder opens is not asserted: the window reloads its extension host)', async () => {
+  it('F-0901 AC-33 (c165-folder): when a folder is opened in the zero-folder attached window the row moves from Other Containers to Dev Containers, in another window and in that window itself, with the same label, description, icon, no children, tooltip, actions and menu', async () => {
     const name = 'c165-folder';
     try {
       await listed(name, 'folder');
       const attached = await attachedWindow(name);
       windows.push(attached);
-      async function appearance(): Promise<unknown[]> {
+      async function appearance(window: string): Promise<unknown[]> {
         const shownRow = (
-          await rowsOfOpenedView('local', shown =>
+          await rowsOfOpenedView(window, shown =>
             shown.some(each => each.label === imageLabel()),
           )
         ).find(each => each.label === imageLabel());
@@ -154,15 +171,18 @@ describe('The views of attached containers (card containers-165, #2032)', functi
           shownRow?.label,
           shownRow?.description,
           shownRow?.icon,
-          await rowTooltipAfterRebuild('local', VIEW, imageLabel()),
-          await rowInlineActions('local', VIEW, imageLabel()),
-          await menuOf(imageLabel()),
+          shownRow?.expanded,
+          await rowTooltipAfterRebuild(window, VIEW, imageLabel()),
+          await rowInlineActions(window, VIEW, imageLabel()),
+          await menuOf(imageLabel(), window),
         ];
       }
       const before = await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
-      const beforeAppearance = await appearance();
+      const beforeAppearance = await appearance('local');
+      const beforeOwn = await appearance(attached);
+      const open = openWindowNames();
       await inWindow(
         attached,
         'acceptance.agent.updateWorkspaceFolders',
@@ -175,13 +195,20 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       const after = await rowsOfOpenedView('local', shown =>
         underDevContainers(shown, imageLabel()),
       );
+      const reopened = await reopenedWindow(attached, open);
+      windows.push(reopened);
+      const afterOwn = await rowsOfOpenedView(reopened, shown =>
+        underDevContainers(shown, imageLabel()),
+      );
       deepStrictEqual(
         [
           underDevContainers(before, imageLabel()),
           underDevContainers(after, imageLabel()),
-          await appearance(),
+          await appearance('local'),
+          underDevContainers(afterOwn, imageLabel()),
+          await appearance(reopened),
         ],
-        [false, true, beforeAppearance],
+        [false, true, beforeAppearance, true, beforeOwn],
       );
     } finally {
       await removeGroup('folder');
@@ -649,20 +676,41 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0902 AC-8 (c165-again-part): a container that has a recorded folder is attached to again from its row in a New Window, which opens that folder directly with no dialog (the Current Window variant is not asserted: the own window’s Attach in Current Window on its own container does not reconnect, and another container’s window as the current one is not wired)', async () => {
+  it('F-0902 AC-8 (c165-again): a container in which /tmp was opened after attaching is attached to again from its row, in a New Window and in an empty window’s Current Window, and each opens /tmp directly with no dialog', async () => {
     const name = 'c165-again';
     try {
       await setUserSetting('window.title', '[${rootName}]${remoteName}');
       await listed(name, 'again');
-      openingFolder(name, '/tmp');
-      files.push(attachFileOf(name));
+      const image = await docker('inspect', '-f', '{{.Config.Image}}', name);
+      const imageFile = path.join(
+        attachStorage('imageConfigs'),
+        attachFileNameOf(image),
+      );
+      for (const file of [attachFileOf(name), imageFile]) {
+        rmSync(file, {force: true});
+        files.push(file);
+      }
       const first = await attachedWindow(name);
+      const open = openWindowNames();
+      await openFolderIn(first, '/tmp');
+      const opened = await reopenedWindow(first, open);
+      windows.push(opened);
       await waitFor(
-        'the first window to open the folder',
-        async () => (await windowTitle(first)).includes('[tmp '),
+        'the window to open /tmp',
+        async () => (await windowTitle(opened)).includes('[tmp '),
         120_000,
       );
-      await closeWindow(first);
+      await waitFor(
+        'the product to write /tmp into the attach file',
+        () =>
+          Promise.resolve(
+            existsSync(imageFile) &&
+              readFileSync(imageFile, 'utf8').includes('"/tmp"'),
+          ),
+        120_000,
+      );
+      await closeWindow(opened);
+      windows.splice(0);
       await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
@@ -676,21 +724,150 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       });
       windows.push(second);
       await waitFor(
-        'the New Window to open the folder',
+        'the New Window to open /tmp',
         async () => (await windowTitle(second)).includes('[tmp '),
+        120_000,
+      );
+      const inNewWindow = [
+        await dialogOf('local'),
+        await dialogOf(second),
+        (await windowTitle(second)).includes('[tmp '),
+      ];
+      // Core focuses a window that has the folder open instead of reloading the current one, so the New Window goes first.
+      await closeWindow(second);
+      windows.splice(0);
+      const current = await nextEmptyWindow(() =>
+        inWindow('local', 'workbench.action.newWindow'),
+      );
+      windows.push(current);
+      await rowsOfOpenedView(current, shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      const known = openWindowNames();
+      const mark = containersLog().length;
+      await rowMenuAction(
+        current,
+        VIEW,
+        imageLabel(),
+        'Attach in Current Window',
+      );
+      await waitFor(
+        'the empty window to connect',
+        () =>
+          Promise.resolve(
+            containersLogSince(mark).some(line =>
+              /Resolving Remote: \d+ ms/.test(line),
+            ),
+          ),
+        180_000,
+      );
+      const attachedHere = await reopenedWindow(current, known);
+      windows.push(attachedHere);
+      await waitFor(
+        'the Current Window to open /tmp',
+        async () => (await windowTitle(attachedHere)).includes('[tmp '),
         120_000,
       );
       deepStrictEqual(
         [
-          await dialogOf('local'),
-          await dialogOf(second),
-          (await windowTitle(second)).includes('[tmp '),
+          inNewWindow,
+          await dialogOf(attachedHere),
+          (await windowTitle(attachedHere)).includes('[tmp '),
         ],
-        [undefined, undefined, true],
+        [[undefined, undefined, true], undefined, true],
       );
     } finally {
       await setUserSetting('window.title', undefined);
       await removeGroup('again');
+    }
+  });
+
+  it('F-0902 AC-46 (c165-own-again-part): Attach in Current Window on the own row of a window attached to a plain running container with no folder reloads that window into the same container, and Attach in New Window opens a second window on it, with no dialog and no new container (the transient "Opening Remote..." status and its notification are not asserted)', async () => {
+    const name = 'c165-own-again';
+    try {
+      await listed(name, 'own-again');
+      const attached = await attachedWindow(name);
+      windows.push(attached);
+      await rowsOfOpenedView(attached, shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      function attachedIndicator(window: string): Promise<unknown> {
+        return statusItemText(
+          window,
+          'status.host',
+          shownLabel(`Container ${imageLabel()} (${name})`),
+          60_000,
+        );
+      }
+      function containers(): Promise<string> {
+        return docker(
+          'ps',
+          '-aq',
+          '--filter',
+          'label=remote-oss.c162=own-again',
+        );
+      }
+      const containersBefore = await containers();
+      const open = openWindowNames();
+      const reloadedPage = await pageOf(attached);
+      const mark = containersLog().length;
+      await rowMenuAction(
+        attached,
+        VIEW,
+        imageLabel(),
+        'Attach in Current Window',
+      );
+      await waitFor(
+        'the window to connect again',
+        () =>
+          Promise.resolve(
+            containersLogSince(mark).some(line =>
+              /Resolving Remote: \d+ ms/.test(line),
+            ),
+          ),
+        180_000,
+      );
+      const current = await reopenedWindow(attached, open);
+      // The page reloads in place: two folder-less pages of the editor look alike, so the window keeps the page it had.
+      await rememberPageAt(current, reloadedPage);
+      windows.push(current);
+      await attachedIndicator(current);
+      const reloaded = [
+        await dialogOf(current),
+        await containers(),
+        openWindowNames().length === open.length,
+      ];
+      await rowsOfOpenedView(current, shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      const second = await attachedAfter(async () => {
+        await rowMenuAction(
+          current,
+          VIEW,
+          imageLabel(),
+          'Attach in New Window',
+        );
+      });
+      windows.push(second);
+      await attachedIndicator(current);
+      deepStrictEqual(
+        [
+          reloaded,
+          await dialogOf(second),
+          await dialogOf(current),
+          await containers(),
+          second === current,
+        ],
+        [
+          [undefined, containersBefore, true],
+          undefined,
+          undefined,
+          containersBefore,
+          false,
+        ],
+      );
+    } finally {
+      await removeGroup('own-again');
     }
   });
 });

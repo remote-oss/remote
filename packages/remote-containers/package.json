@@ -80,6 +80,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.openWorkspace",
+        "title": "%commands.openWorkspace.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.createDevContainerFile",
         "title": "%commands.Createdevcontainerfile.title%",
         "category": "Dev Containers"
@@ -336,6 +341,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.installUserCLI",
+        "title": "%commands.installUserCLI.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.openAttachConfigByNameFile",
         "title": "%commands.openAttachConfigByNameFile.title%",
         "category": "Dev Containers"
@@ -396,6 +406,10 @@
         },
         {
           "command": "remote-containers.openFolder",
+          "when": "!hideConnectCommands && remoteName =~ /^(dev-container)?$/ && !remote-containers:standingDown"
+        },
+        {
+          "command": "remote-containers.openWorkspace",
           "when": "!hideConnectCommands && remoteName =~ /^(dev-container)?$/ && !remote-containers:standingDown"
         },
         {
@@ -569,6 +583,10 @@
         {
           "command": "remote-containers.attachToK8sContainerFromViewlet",
           "when": "false"
+        },
+        {
+          "command": "remote-containers.installUserCLI",
+          "when": "!remote-containers:standingDown"
         },
         {
           "command": "remote-containers.attachToAppleContainer",
@@ -757,7 +775,7 @@
         {
           "command": "remote-containers.inspectDockerResource",
           "group": "1_container@5",
-          "when": "view == detailsContainers && viewItem == image && !remote-containers:standingDown"
+          "when": "view == detailsContainers && viewItem =~ /^(image|volume)$/ && !remote-containers:standingDown"
         },
         {
           "command": "remote-containers.openInformationAboutMountPerformance",
