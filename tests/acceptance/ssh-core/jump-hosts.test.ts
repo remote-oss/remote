@@ -22,6 +22,7 @@ import {
   closeWindow,
   connectionLog,
   connectedWithin,
+  relaunchEditor,
   cutHostNetwork,
   hostAnswer,
   hostPassword,
@@ -691,6 +692,30 @@ describe('jump hosts and proxy commands (card #2601)', function () {
       async () => {
         const before = questionsOn(alias, 'maskedInput').length;
         await reloadWindow(alias);
+        await connectedWithin(alias, 120_000);
+        return {before, after: questionsOn(alias, 'maskedInput').length};
+      },
+      {
+        file,
+        script: [
+          passwordAt(alias, '127.0.0.1', hostPassword()),
+          passwordAt(alias, '127.0.0.2', hostPassword()),
+        ],
+      },
+    );
+    deepStrictEqual(result, {before: 2, after: 2});
+  });
+
+  it('F-2310 AC-20 (c2601-password-restart): a window connected through a password jump host connects with no input after VS Code restarts', async () => {
+    const alias = 'c2601-pwrestart';
+    const file = passwordChain(alias, 1);
+    const result = await connectWith(
+      alias,
+      [],
+      'connects',
+      async () => {
+        const before = questionsOn(alias, 'maskedInput').length;
+        await relaunchEditor({}, 'the jump-host window');
         await connectedWithin(alias, 120_000);
         return {before, after: questionsOn(alias, 'maskedInput').length};
       },
