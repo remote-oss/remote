@@ -65,7 +65,7 @@ export async function reloadOnPath(
       return;
     }
     reloaded = await reloadIntoContainer(ports, {
-      target: 'current',
+      target: 'new',
       title: opened.title,
       folder: opened.folder,
       ...(opened.workspaceFile === undefined
