@@ -11,7 +11,10 @@ import {openPathAllowed} from './open-gate.ts';
 import {type OpenCommandPorts, reloadOnPath} from './open-chosen.ts';
 import type {ReopenPorts} from './reopen-ports.ts';
 import {hostFolderOfAuthority} from './window-folder.ts';
-import {workspaceFoldersAccepted} from './workspace-folders.ts';
+import {
+  untitledWorkspaceRefusal,
+  workspaceFoldersAccepted,
+} from './workspace-folders.ts';
 
 /** The title of the command, which the log names. */
 const TITLE = 'Open Workspace in Container';
@@ -78,6 +81,13 @@ export function openWorkspaceInContainer(
     }
     const dockerFile = await checkedProgramOf(ports, undefined);
     if (dockerFile === undefined || !pass()) {
+      return;
+    }
+    if (window.remoteName() === undefined && window.folders().length > 1) {
+      await untitledWorkspaceRefusal({
+        informModal: text => ports.confirmModal(text),
+        translate: ports.translate,
+      });
       return;
     }
     const picked = await ports.pickWorkspaceFile(startFolderOf(window));
