@@ -82,7 +82,7 @@ describe('The cli-bin folder of a new profile (card #5190, F-1201 AC-29, AC-30)'
     await closeWindow(name).catch(() => undefined);
   });
 
-  it('F-1201 AC-29 (c5190-written): once a window has started and the extension has activated, cli-bin holds the executable launcher and its .cmd, and running Install devcontainer CLI does not rewrite the folder', async () => {
+  it('F-1201 AC-29 (c5190-written-part): once a window has started and the extension has activated, cli-bin holds the executable launcher and its .cmd, and running Install devcontainer CLI does not rewrite the folder', async () => {
     await waitFor(
       'the activation to write the launchers',
       () => existsSync(path.join(CLI_BIN, `${launcherName()}.cmd`)),
@@ -151,15 +151,17 @@ describe('The cli-bin folder of a new profile (card #5190, F-1201 AC-29, AC-30)'
       {
         unchanged,
         deletedBack: rewritten,
-        recordNewer:
-          (afterRecord[launcher]?.modified ?? 0) >
-          (recreated[launcher]?.modified ?? 0),
+        recordNewer: [launcher, `${launcher}.cmd`].map(
+          file =>
+            (afterRecord[file]?.modified ?? 0) >
+            (recreated[file]?.modified ?? 0),
+        ),
         sameFiles: Object.keys(afterRecord),
       },
       {
         unchanged: before,
         deletedBack: Object.keys(before),
-        recordNewer: true,
+        recordNewer: [true, true],
         sameFiles: Object.keys(before),
       },
     );
