@@ -590,8 +590,8 @@ describe('the reinstall question of Install Docker (card #4963, F-0203 AC-32)', 
     return {
       shown,
       window: {
-        showInformationMessage: (...shownWith) => {
-          shown.push(['information', ...shownWith]);
+        showInformationMessage: (...asked) => {
+          shown.push(asked);
           return Promise.resolve(
             pressed === undefined ? undefined : {title: pressed},
           );
@@ -612,7 +612,6 @@ describe('the reinstall question of Install Docker (card #4963, F-0203 AC-32)', 
         'Reinstall',
         [
           [
-            'information',
             'Question?',
             {modal: true},
             {title: 'Reinstall', isCloseAffordance: false},
