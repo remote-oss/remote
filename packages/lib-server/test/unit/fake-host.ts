@@ -331,6 +331,7 @@ export function parametersFor(): ScriptParameters {
       fileWatcherPollingMilliseconds: 0,
       useHostProxy: false,
       forceDisableUserEnv: false,
+      disableTelemetry: false,
       requirementsHelper: false,
       readySeconds: 3,
       socketMode: false,

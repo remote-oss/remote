@@ -215,6 +215,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-trust',
   'containers-nodocker',
   'containers-user-cli',
+  'containers-user-shell',
   'containers-agent',
   'containers-agent-none',
   'containers-agent-dead',
@@ -786,6 +787,12 @@ describe('the launches of the VSCodium run', () => {
           true,
           undefined,
         ],
+        [
+          'containers-user-shell',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
         ['containers-agent', ['remote-oss.remote-containers'], true, undefined],
         [
           'containers-agent-none',
@@ -1058,6 +1065,13 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-user-cli',
           'containers-user-cli',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-user-shell',
+          'containers-user-shell',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
           undefined,
@@ -1461,6 +1475,18 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-user-cli',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-user-shell',
           true,
           {
             'window.title': '[${rootName}]',
@@ -2440,20 +2466,25 @@ describe('the ports cases', () => {
 
   it("#2453: every port the tunnel range rows name is above the launch's window ports and below the client's ephemeral range, so no outgoing connection of the client can hold one", () => {
     const [, lastWindowPort = 0] = WINDOW_PORT_RANGE.split('-').map(Number);
-    const named = (
-      readFileSync(
-        path.join(
-          REPOSITORY_ROOT,
-          'tests',
-          'acceptance',
-          'ssh-core',
-          'tunnel-ranges.test.ts',
-        ),
-        'utf8',
-      ).match(/\b\d{5}\b/gu) ?? []
+    const source = readFileSync(
+      path.join(
+        REPOSITORY_ROOT,
+        'tests',
+        'acceptance',
+        'ssh-core',
+        'tunnel-ranges.test.ts',
+      ),
+      'utf8',
+    );
+    // F-2104 AC-18's values are the spec's and no socket ever binds them: the row asserts that no window uses one. Exactly the numbers of `NAMED_PORTS` are left out.
+    const neverBound = (
+      /const NAMED_PORTS = \[([^\]]*)\]/u.exec(source)?.[1] ?? ''
     )
+      .split(',')
+      .map(Number);
+    const named = (source.match(/\b\d{5}\b/gu) ?? [])
       .map(Number)
-      .filter(port => port <= 65_535);
+      .filter(port => port <= 65_535 && !neverBound.includes(port));
     deepStrictEqual(
       [
         named.length > 0,
@@ -3333,6 +3364,20 @@ describe('the platform cases (card coverage-12)', () => {
             XDG_STATE_HOME: '<run>/xdg/state',
             DOCKER_HOST: '',
             VSCODE_CLI: '1',
+          },
+        ],
+        [
+          'containers-user-shell',
+          {
+            HOME: '<run>/home',
+            SHELL: '/bin/bash',
+            PATH: '<path>',
+            HARNESS_RUN_PATH: '<path>',
+            XDG_CACHE_HOME: '<run>/xdg/cache',
+            XDG_CONFIG_HOME: '<run>/xdg/config',
+            XDG_DATA_HOME: '<run>/xdg/data',
+            XDG_STATE_HOME: '<run>/xdg/state',
+            DOCKER_HOST: '',
           },
         ],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],

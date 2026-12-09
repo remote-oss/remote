@@ -28,6 +28,7 @@
   "commands.showDetails.title": "Show Details",
   "commands.inspectDockerResource.title": "Inspect",
   "commands.showContainerLog.title": "Show Container Log",
+  "commands.revealLogTerminal.title": "Show Container Log",
   "commands.Rebuildandreopenincontainer.title": "Rebuild and Reopen in Container",
   "commands.Rebuildwithoutcacheandreopenincontainer.title": "Rebuild Without Cache and Reopen in Container",
   "commands.Settings.title": "Settings",

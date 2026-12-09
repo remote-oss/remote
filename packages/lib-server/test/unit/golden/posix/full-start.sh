@@ -15,6 +15,7 @@ INSTALL_TREE='/srv/tree'
 PROXY_HTTP='http://proxy:3128'
 PROXY_HTTPS='http://it'\''s:3129'
 USE_CONFIGURATION_FILES='yes'
+WGET_ONLY='no'
 DOWNLOAD_SECONDS='45'
 LOCK_METHOD='flock'
 LOCK_IN_TEMPORARY='yes'
@@ -53,6 +54,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s
