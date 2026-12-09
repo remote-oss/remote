@@ -218,8 +218,9 @@ D7 and D11, brief-wsl-commands §2 (F-6203), and brief-remote-wsl §2's rulings.
 - No second download or install path is written for remote-wsl.
 
 **The proof:** the `wsl` launch on the platform workflow's Windows job, which has a WSL 2 `Ubuntu-24.04`.
-- **Every slice-1 PR quotes a dispatch of that group at its head, by job.** The small PR CI is Linux-only (decisions
-  2026-12-08), and the nightly runs the group after merge.
+- **Every slice-1 product PR (con-1 to con-9, cmd-5) quotes a dispatch of that group at its head, by job.** Its code
+  runs only on Windows and the small PR CI is Linux-only (decisions 2026-12-08), so its design check names it
+  Windows-risky on the PR. The nightly runs the group after merge. A docs PR, this brief's included, owes no dispatch.
 - **The distro's default user:** `wsl --install --no-launch` leaves the default user as `root`. That's only F-6201
   AC-11's Given. The other rows need a distro whose default user isn't root. Since the job's engine distro is shared
   with `containers-wsl`, a copy is imported under its own name with a user set as default in `/etc/wsl.conf`.
