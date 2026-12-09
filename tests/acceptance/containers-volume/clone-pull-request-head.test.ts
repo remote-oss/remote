@@ -60,8 +60,8 @@ const BARE = 'https://github.com/acme/bare';
 const BARE_FOLDER = 'bare';
 
 /**
- * Builds the bare repositories the download host serves: `acme/base` (main, with a configuration), `forker/base` (its
- * fork, which adds the branch `topic`) and `acme/bare` (main with no configuration, and the branch `feature`).
+ * Builds the bare repositories the download host serves: `acme/base` (main, with a configuration, and the branch
+ * `extra`), `forker/base` (its fork, which adds the branch `topic` to main) and `acme/bare` (main with no configuration, and the branch `feature`).
  */
 async function buildRepositories(): Promise<void> {
   const work = mkdtempSync(path.join(tmpdir(), 'pull-request-fixtures-'));
@@ -73,6 +73,9 @@ async function buildRepositories(): Promise<void> {
     'README.md': 'base\n',
     '.devcontainer/devcontainer.json': FIXTURE_CONFIGURATION,
   });
+  await fixtureGit(base, 'checkout', '-q', '-b', 'extra');
+  await commitFiles(base, 'extra', {'extra.txt': 'extra\n'});
+  await fixtureGit(base, 'checkout', '-q', 'main');
   await serveRepository(base, 'acme/base');
   await fixtureGit(base, 'checkout', '-q', '-b', 'topic');
   await commitFiles(base, 'topic', {'topic.txt': 'topic\n'});
@@ -203,6 +206,18 @@ async function containerLabelsOf(
   return JSON.parse(stdout) as Record<string, string>;
 }
 
+/** The labels of the volume `volume`. */
+async function volumeLabelsOf(volume: string): Promise<Record<string, string>> {
+  const {stdout} = await execFileAsync('docker', [
+    'volume',
+    'inspect',
+    '--format',
+    '{{json .Labels}}',
+    volume,
+  ]);
+  return JSON.parse(stdout) as Record<string, string>;
+}
+
 /** The extensions the `devcontainer.metadata` label lists, across its entries. */
 function metadataExtensionsOf(labels: Record<string, string>): string[] {
   const metadata = JSON.parse(
@@ -322,6 +337,85 @@ describe('the head branch of a pull request clone (card containers-153, F-0703 p
       },
     );
     await removeClone(typed);
+  });
+
+  it('F-0703 AC-7, AC-25 (c153-volumes): each typed text of a pull request clones into a volume of its own, named and labelled from the text as typed, holding the base repository’s whole clone with every branch, also when the head repository is gone', async () => {
+    const texts = [
+      `${BASE}/pull/1`,
+      'github.com/acme/base/pull/1',
+      `${BASE}/pull/1/files`,
+      `${BASE}/pull/2`,
+    ];
+    const clones = [];
+    try {
+      for (const typed of texts) {
+        await removeClone(typed);
+        await startPullRequest(typed);
+        await connectedToContainer(BASE_FOLDER, 900_000);
+        const volume = await volumeOf(typed);
+        await closeWindow(BASE_FOLDER);
+        const labels = await volumeLabelsOf(volume);
+        clones.push({
+          volume,
+          typed,
+          read: {
+            name: volume.replace(/-[0-9a-f]{64}$/, '-<digest>'),
+            repository: labels['vsch.local.repository'],
+            pullRequestId: labels['vsch.local.repository.pullRequestId'],
+            unique: labels['vsch.local.repository.unique'],
+            branches: (
+              await gitOf(
+                volume,
+                BASE_FOLDER,
+                'branch',
+                '-r',
+                '--format=%(refname:short)',
+              )
+            )
+              .split('\n')
+              .filter(
+                branch =>
+                  branch.startsWith('origin/') && branch !== 'origin/HEAD',
+              )
+              .sort(),
+            shallow: await gitOf(
+              volume,
+              BASE_FOLDER,
+              'rev-parse',
+              '--is-shallow-repository',
+            ),
+          },
+        });
+      }
+      deepStrictEqual(
+        {
+          reads: clones.map(clone => clone.read),
+          digests: new Set(
+            clones.slice(0, 3).map(clone => clone.volume.slice(-64)),
+          ).size,
+        },
+        {
+          reads: [
+            [texts[0], '1', 'base-pull-1-<digest>'],
+            [texts[1], '1', 'base-pull-1-<digest>'],
+            [texts[2], '1', 'base-pull-1-<digest>'],
+            [texts[3], '2', 'base-pull-2-<digest>'],
+          ].map(([typed, pullRequest, name]) => ({
+            name,
+            repository: typed,
+            pullRequestId: pullRequest,
+            unique: 'true',
+            branches: ['origin/extra', 'origin/main'],
+            shallow: 'false',
+          })),
+          digests: 3,
+        },
+      );
+    } finally {
+      for (const typed of texts) {
+        await removeClone(typed);
+      }
+    }
   });
 
   it('F-0703 AC-9, AC-11 (c153-same-no-config): by BR-5 and 6.1 the base repository’s own branch is checked out tracking origin with one key, and a repository with no configuration opens the picker, Escape shows S414 and Cancel keeps the volume on that branch', async () => {
