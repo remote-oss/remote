@@ -410,7 +410,7 @@ import {
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
-import {installDocker} from './engine/install-docker.ts';
+import {installDocker, questionIn} from './engine/install-docker.ts';
 import type {Argv, TerminalOutcome} from './wsl-install/platform-install.ts';
 import {installDockerInWSL} from './wsl-install/command.ts';
 import {
@@ -1852,18 +1852,8 @@ export async function activate(
           },
           fail: async (message, buttons) =>
             vscode.window.showErrorMessage(message, ...buttons),
-          // The last button is the close affordance, so that core adds no Cancel of its own beside ours.
-          question: async (message, buttons) =>
-            (
-              await vscode.window.showWarningMessage(
-                message,
-                {modal: true},
-                ...buttons.map((title, index) => ({
-                  title,
-                  isCloseAffordance: index === buttons.length - 1,
-                })),
-              )
-            )?.title,
+          question: (message, buttons) =>
+            questionIn(vscode.window, message, buttons),
           download: async (address, destination) => {
             await mkdir(path.dirname(destination), {recursive: true});
             await downloadInstaller(nodeDownloadHost(), address, destination);
