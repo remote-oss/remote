@@ -18,6 +18,7 @@ import {
   openWindow,
   recordLines,
   runShellTask,
+  terminalNames,
   userSettings,
   variable,
   waitFor,
@@ -37,6 +38,7 @@ import {
   hostLinks,
   LINK_PATTERN,
   serverSessionSocket,
+  settledBarItems,
 } from '../windows/agent-links.ts';
 
 const execFileAsync = promisify(execFile);
@@ -158,17 +160,32 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
     }
   });
 
-  it('F-2311 AC-7 (c99-silent): the connect of a window with ForwardAgent shows no notification, dialog, input or pick of this feature', async () => {
+  it('F-2311 AC-7 (c99-silent): the connect of a window with ForwardAgent shows no notification, dialog, input, pick, status item or terminal of this feature, against a plain window’s', async () => {
     await connectedOn(FORWARDING, 'c99-silent');
     try {
+      const items = await settledBarItems('c99-silent');
+      const terminals = await terminalNames('c99-silent');
+      await windowWithTerminal('c99-silent-base', PLAIN);
+      await connectedWithin('c99-silent-base', INSTALL_MILLISECONDS);
+      const baseItems = await settledBarItems('c99-silent-base');
+      const baseTerminals = await terminalNames('c99-silent-base');
+      process.stderr.write(
+        `MEASURE ${JSON.stringify({items, baseItems, terminals, baseTerminals})}\n`,
+      );
+      await closeWindow('c99-silent-base');
       deepStrictEqual(
-        recordLines(undefined, 'c99-silent')
-          .map(line => line.surface)
-          .filter(surface => SHOWN_SURFACES.includes(surface)),
-        [],
+        {
+          shown: recordLines(undefined, 'c99-silent')
+            .map(line => line.surface)
+            .filter(surface => SHOWN_SURFACES.includes(surface)),
+          extraItems: items.filter(item => !baseItems.includes(item)),
+          terminals,
+        },
+        {shown: [], extraItems: [], terminals: baseTerminals},
       );
     } finally {
       await closeWindow('c99-silent').catch(() => undefined);
+      await closeWindow('c99-silent-base').catch(() => undefined);
     }
   });
 
