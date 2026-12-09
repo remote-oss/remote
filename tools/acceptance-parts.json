@@ -536,7 +536,11 @@
       "open-config-file.test.ts": 0.2
     },
     "ssh-containers-engine": {"engine-host.test.ts": 3},
-    "ssh-containers-exec": {"clean-up.test.ts": 1, "explore-volume.test.ts": 5},
+    "ssh-containers-exec": {
+      "clean-up.test.ts": 1,
+      "explore-volume.test.ts": 5,
+      "missing-docker.test.ts": 0.6
+    },
     "ssh-core": {
       "reconnect-loop.test.ts": 23,
       "sharing-prompts.test.ts": 3,
