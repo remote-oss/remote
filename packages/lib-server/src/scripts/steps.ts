@@ -482,6 +482,7 @@ export function startWordsOf(start: StartParameters): readonly StartWord[] {
   ];
   return [
     {text: '--start-server'},
+    {text: '--enable-remote-auto-shutdown'},
     ...endpoint,
     {text: '--connection-token-file'},
     {variable: 'TOKEN_FILE'},
