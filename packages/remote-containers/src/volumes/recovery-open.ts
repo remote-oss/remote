@@ -19,15 +19,21 @@ export interface RecoveryOpenPorts {
   remoteAuthority: string | undefined;
   /** Records that the user asked for the recovery of `volumeName`. */
   recordPick(volumeName: string): Promise<void>;
+  /** Leaves the failed attempt's log `logFile` for the recovery window of `volumeName`. */
+  keepLog(volumeName: string, logFile: string): Promise<void>;
   /** Opens `uri` in this window. */
   openFolder(uri: string): PromiseLike<unknown>;
   /** Reloads this window. */
   reloadWindow(): PromiseLike<unknown>;
 }
 
-/** Opens the recovery container of the window's volume, or runs it again when the window is that recovery container. */
+/**
+ * Opens the recovery container of the window's volume, or runs it again when the window is that recovery container, and
+ * leaves it the log of the failed attempt when there is one; a log that could not be left is only logged.
+ */
 export async function openRecoveryContainer(
   ports: RecoveryOpenPorts,
+  logFile: string | undefined,
 ): Promise<void> {
   const authority = ports.remoteAuthority ?? '';
   const volume = authority.startsWith(AUTHORITY_PREFIX)
@@ -40,6 +46,15 @@ export async function openRecoveryContainer(
     return;
   }
   await ports.recordPick(recovery.volumeName);
+  if (logFile !== undefined) {
+    try {
+      await ports.keepLog(recovery.volumeName, logFile);
+    } catch (caught) {
+      ports.logger.warn(
+        `the log of the attempt could not be kept for the recovery window: ${caught instanceof Error ? caught.message : String(caught)}`,
+      );
+    }
+  }
   if (volume.recovery === true) {
     ports.logger.info(
       `the recovery container of the volume ${recovery.volumeName} is set up again`,

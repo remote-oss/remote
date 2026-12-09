@@ -28,6 +28,7 @@ import {
   answerToast,
   connectedIndicator,
   dialogOf,
+  editorGroupLabels,
   editorTabs,
   paletteRows,
   pressEscape,
@@ -262,20 +263,40 @@ describe('The recovery container (card containers-160, part A)', function () {
     await closeWindow(left);
   });
 
+  /** A tab's label without the editor group the editor appends to it once the window has two groups. */
+  function withoutGroup(label: string): string {
+    return label.replace(/, Editor Group \d+$/, '');
+  }
+
   it('F-0812 AC-39, AC-40, AC-41 (c4295-recovery-config): in the recovery window the command, from the Palette, the remote indicator, the Details gear and the Configuration row, opens the clone’s own devcontainer.json as a preview tab, and never the synthetic file the connection was made from', async () => {
     await reachRecovery(repository.url, FIRST);
     await inWindow(FIRST, 'workbench.view.remote');
     async function opened(): Promise<[string[], string | null]> {
-      await waitFor(
-        'the clone’s configuration to open as a preview tab',
-        async () =>
-          (await editorTabNames(FIRST))
-            .flat()
-            .some(label => label === 'devcontainer.json, preview'),
-        60_000,
-      );
+      try {
+        await waitFor(
+          'the clone’s configuration to open as a preview tab',
+          async () =>
+            (await editorTabNames(FIRST))
+              .flat()
+              .map(withoutGroup)
+              .some(label => label === 'devcontainer.json, preview'),
+          60_000,
+        );
+      } catch (caught) {
+        throw new Error(
+          `${caught instanceof Error ? caught.message : String(caught)}; the editor groups hold ${JSON.stringify(await editorTabNames(FIRST).catch(() => []))}, the active editor is ${String(await activeEditorOf(FIRST).catch(() => null))}`,
+          {cause: caught},
+        );
+      }
+      // The window opens the failed attempt's log beside the configuration, at a time of its own, and no entry point does.
       const seen: [string[], string | null] = [
-        (await editorTabNames(FIRST)).flat().filter(label => label !== ''),
+        (await editorTabNames(FIRST))
+          .flat()
+          .map(withoutGroup)
+          .filter(
+            label =>
+              label !== '' && !label.startsWith('dev-containers-attempt-'),
+          ),
         await activeEditorOf(FIRST),
       ];
       await inWindow(FIRST, 'workbench.action.closeAllEditors');
@@ -604,7 +625,7 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
   });
 
-  it('F-0410 AC-16, F-0704 AC-25 (c4403-identity-part): the recovery window is labelled Recovery Container, opens the configuration in a preview tab and shows the notice with Reopen in Container first', async () => {
+  it('F-0410 AC-16, F-0704 AC-25 (c4403-identity-part): the recovery window is labelled Recovery Container, opens the configuration in a preview tab, the failed attempt’s log in a second group beside it, and shows the notice with Reopen in Container first', async () => {
     await removeClone(repository.url);
     await reachRecovery(repository.url, FIRST);
     const buttons = await shownNotice(FIRST);
@@ -616,8 +637,21 @@ describe('The recovery container (card containers-160, part A)', function () {
         ),
       60_000,
     );
+    // The log opens after the configuration, so the row waits for it before reading the groups.
+    await waitFor(
+      'the attempt’s log in a second editor group',
+      async () =>
+        (await editorGroupLabels(FIRST).catch(() => []))[1]?.some(label =>
+          label.startsWith('dev-containers-attempt-'),
+        ) === true,
+      60_000,
+    );
+    const groups = await editorGroupLabels(FIRST);
     const configuration = (await editorTabs(FIRST)).find(each =>
       each.label.startsWith('devcontainer'),
+    );
+    const log = (await editorTabs(FIRST)).find(each =>
+      each.label.startsWith('dev-containers-attempt-'),
     );
     const facts = {
       title: (await windowTitle(FIRST)).includes('[Recovery Container]'),
@@ -626,6 +660,9 @@ describe('The recovery container (card containers-160, part A)', function () {
       ),
       buttons,
       preview: configuration?.preview,
+      groups: groups.length,
+      logAlone: groups[1]?.length,
+      logPreview: log?.preview,
     };
     await closeWindow(FIRST);
     deepStrictEqual(facts, {
@@ -636,6 +673,9 @@ describe('The recovery container (card containers-160, part A)', function () {
         {label: "Don't Show Again", primary: false},
       ],
       preview: true,
+      groups: 2,
+      logAlone: 1,
+      logPreview: true,
     });
   });
 

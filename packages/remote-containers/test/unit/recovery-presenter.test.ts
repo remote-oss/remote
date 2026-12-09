@@ -40,6 +40,7 @@ const TARGET: DevContainerFolder = {
 };
 
 const EDIT = 'Edit devcontainer.json Locally';
+const RECOVERY = 'Edit devcontainer.json in Recovery Container';
 const EDIT_IN_SSH = 'Edit devcontainer.json in SSH';
 const SSH_AUTHORITY = 'ssh-remote+box';
 
@@ -156,8 +157,10 @@ function presenting(script: Script = {}) {
         calls.push('rebuildContainer');
         return Promise.resolve();
       },
-      openRecoveryContainer: () => {
-        calls.push('openRecoveryContainer');
+      openRecoveryContainer: logFile => {
+        calls.push(
+          `openRecoveryContainer${logFile === undefined ? '' : ` ${logFile}`}`,
+        );
         return Promise.resolve();
       },
       openExternal: address => {
@@ -783,6 +786,32 @@ describe('the failure presenter C8 (card containers-11)', () => {
       [
         ['keepEdit /w /w/.devcontainer/devcontainer.json', 'openLocally /w'],
         ['warn: the log of the attempt could not be written: disk full'],
+      ],
+    );
+  });
+
+  it('F-0410 AC-16: the recovery container is opened with the attempt’s log file, from the dialog and from More Actions...', async () => {
+    const dialog = await present(cloneFailed('fatal: no'), {
+      target: undefined,
+      windowKind: 'clone',
+      errors: [RECOVERY],
+      logFile: '/logs/dev-containers-attempt-3.log',
+    });
+    const more = await present(cloneFailed('fatal: no'), {
+      target: undefined,
+      windowKind: 'clone',
+      errors: ['More Actions...'],
+      picks: [RECOVERY],
+      logFile: '/logs/dev-containers-attempt-4.log',
+    });
+    await more.flush();
+    deepStrictEqual(
+      [dialog, more].map(scene =>
+        scene.calls.filter(call => call.startsWith('openRecoveryContainer')),
+      ),
+      [
+        ['openRecoveryContainer /logs/dev-containers-attempt-3.log'],
+        ['openRecoveryContainer /logs/dev-containers-attempt-4.log'],
       ],
     );
   });
