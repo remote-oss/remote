@@ -158,6 +158,7 @@
       "attach-apply.test.ts": 16,
       "attach-connect.test.ts": 0.9,
       "attach-files.test.ts": 5.4,
+      "attach-merge.test.ts": 12,
       "attach-ports.test.ts": 3.2,
       "attach-states.test.ts": 3.6,
       "attach-variables.test.ts": 12.4,
@@ -705,6 +706,7 @@
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet"
     },
     "containers-context": {
+      "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
     },
     "containers-explorer": {
