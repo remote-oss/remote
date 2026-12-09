@@ -56,6 +56,10 @@ describe('the reopen notification in a window on an SSH host (card #3015, F-0402
       const message = (await notificationCentre('n3015-ssh')).filter(text =>
         text.startsWith(NOTICE_START),
       );
+      // Reading the links opens the notification centre, which is where the notification's chrome is read from once its
+      // toast is gone.
+      const links = await notificationLinks('n3015-ssh', NOTICE_START);
+      const buttons = await notificationButtons('n3015-ssh', NOTICE_START);
       const facts = (await toastFacts('n3015-ssh')).filter(each =>
         each.message.startsWith(NOTICE_START),
       );
@@ -63,8 +67,8 @@ describe('the reopen notification in a window on an SSH host (card #3015, F-0402
         {
           shown,
           message,
-          links: await notificationLinks('n3015-ssh', NOTICE_START),
-          buttons: await notificationButtons('n3015-ssh', NOTICE_START),
+          links,
+          buttons,
           chrome: facts.map(each => [
             each.source,
             each.severity,
