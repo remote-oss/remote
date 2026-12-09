@@ -829,7 +829,9 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
     }
   });
 
-  it('F-0602 AC-36 (c3829-user-env-probe): the userEnvProbe the file sets decides what the postAttachCommand and a new terminal see of the root profile and the ENV file', async () => {
+  // Three attaches, each a fresh container and window: about 175 s each on Linux and up to 280 s on macOS.
+  it('F-0602 AC-36 (c3829-user-env-probe): the userEnvProbe the file sets decides what the postAttachCommand and a new terminal see of the root profile and the ENV file', async function () {
+    this.timeout(1_080_000);
     // Protect only the launch window, so a window an earlier row leaked is closed here.
     const open = ['local'];
     try {
