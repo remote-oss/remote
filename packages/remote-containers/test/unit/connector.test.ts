@@ -3781,6 +3781,34 @@ describe('the container connector: the extensions cache after the start (#1810)'
     );
   });
 
+  it('F-0411 BR-13 (safe-before-ready): the connect waits for the safe-directory step: while Git’s answer is held the connect has not reported ready, and it reports ready once the answer comes', async () => {
+    const scene = sceneOf();
+    const gate: {release?: () => void} = {};
+    scene.safeHold = () =>
+      new Promise(resolve => {
+        gate.release = resolve;
+      });
+    const connecting = scene.connector.connect(inputOf(PAYLOAD));
+    let settled = false;
+    void connecting.then(() => {
+      settled = true;
+    });
+    for (let turn = 0; turn < 30; turn += 1) {
+      await tick();
+    }
+    const before = [
+      settled,
+      scene.safeScripts.length,
+      scene.relayRequests.length,
+    ];
+    gate.release?.();
+    const result = await connecting;
+    deepStrictEqual(
+      [before, 'connectionToken' in result],
+      [[false, 1, 0], true],
+    );
+  });
+
   /** A scene whose Git refuses the workspace folder for its owner, on a bind mount of a host folder. */
   function refusedScene(options: Parameters<typeof sceneOf>[1] = {}): Scene {
     const scene = sceneOf({}, options);

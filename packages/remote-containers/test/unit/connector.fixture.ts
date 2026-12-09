@@ -316,6 +316,8 @@ export interface Scene {
   globalScripts: string[];
   /** The scripts that asked Git as the remote user for the workspace folder's root, each with its environment. */
   safeScripts: string[];
+  /** Holds the Git step until the promise it gives settles; none for a step that answers at once. */
+  safeHold: (() => Promise<void>) | undefined;
   /** What Git answers it: its exit status and what it prints. */
   safeGit: {status: number; text: string};
   /** The mounts `docker inspect` lists, as JSON. */
@@ -644,6 +646,7 @@ export function sceneOf(
     clientStatus: 0,
     globalScripts: [],
     safeScripts: [],
+    safeHold: undefined,
     safeGit: {status: 0, text: '/workspaces/work'},
     mountsText: '[]',
     ownerText: 'owned',
@@ -744,6 +747,7 @@ export function sceneOf(
         scene.safeScripts.push(
           `${script}\n${process.argv.join(' ')} ${JSON.stringify(process.environment)}`,
         );
+        await scene.safeHold?.();
         process.print(`${scene.safeGit.text}\n`);
         process.exit(scene.safeGit.status);
         return;
