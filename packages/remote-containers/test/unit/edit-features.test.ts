@@ -202,12 +202,17 @@ const ROWS: Row[] = [
     },
   },
   {
-    name: 'F-0807.AC-46: unchecking the preselected item keeps the other-version entry unchanged',
+    name: 'F-0807.AC-46: unchecking the preselected item keeps the other-version entry unchanged; the file is written again (5.0 step 8)',
     text: fileWith(
       `{\n    "ghcr.io/devcontainers/features/common-utils:3": {"username": "userB"}\n  }`,
     ),
     picks: picks([], [COMMON]),
-    expected: {kind: 'unchanged'},
+    expected: {
+      kind: 'edited',
+      text: fileWith(
+        `{\n    "ghcr.io/devcontainers/features/common-utils:3": {"username": "userB"}\n  }`,
+      ),
+    },
   },
   {
     name: 'F-0807.AC-54: a recoverable syntax error (a missing comma) is kept, the entry written',
@@ -277,10 +282,10 @@ const ROWS: Row[] = [
     },
   },
   {
-    name: 'F-0807.BR-9: rechecking an entry that already holds its value writes nothing',
+    name: 'F-0807 5.0 step 8: rechecking an entry that already holds its value writes the same bytes',
     text: fileWith(`{\n    "${COMMON}": {}\n  }`),
     picks: picks([COMMON], []),
-    expected: {kind: 'unchanged'},
+    expected: {kind: 'edited', text: fileWith(`{\n    "${COMMON}": {}\n  }`)},
   },
   {
     name: 'containers-150: a root that is not an object writes nothing',
@@ -329,10 +334,16 @@ const ROWS: Row[] = [
     },
   },
   {
-    name: 'containers-150: a features property with no value and nothing picked writes nothing',
+    name: 'F-0807 5.0 step 8: a features property with no value and nothing picked writes the same bytes',
     text: '{\n  "features": {"a"\n}\n}',
     picks: picks([], []),
-    expected: {kind: 'unchanged'},
+    expected: {kind: 'edited', text: '{\n  "features": {"a"\n}\n}'},
+  },
+  {
+    name: 'F-0807 5.0 step 8: an empty features object and nothing picked writes the same bytes',
+    text: fileWith('{}'),
+    picks: picks([], []),
+    expected: {kind: 'edited', text: fileWith('{}')},
   },
 ];
 
