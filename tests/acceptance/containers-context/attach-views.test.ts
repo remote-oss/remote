@@ -1,13 +1,23 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import {
   attachedAfter,
   attachedWindow,
+  attachFileNameOf,
   attachFileOf,
+  attachStorage,
   docker,
   listingOnly,
+  openFolderIn,
   removeGroup,
+  reopenedWindow,
   started,
 } from '../windows/attach-support.ts';
 import {
@@ -20,8 +30,12 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {shownLabel} from '../windows/platform-forms.ts';
 import {
   closeWindow,
+  containersLog,
+  containersLogSince,
   hexOf,
   inWindow,
+  nextEmptyWindow,
+  openWindowNames,
   reloadWindow,
   variable,
   waitFor,
@@ -649,20 +663,41 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0902 AC-8 (c165-again-part): a container that has a recorded folder is attached to again from its row in a New Window, which opens that folder directly with no dialog (the Current Window variant is not asserted: the own window’s Attach in Current Window on its own container does not reconnect, and another container’s window as the current one is not wired)', async () => {
+  it('F-0902 AC-8 (c165-again): a container in which /tmp was opened after attaching is attached to again from its row, in a New Window and in an empty window’s Current Window, and each opens /tmp directly with no dialog', async () => {
     const name = 'c165-again';
     try {
       await setUserSetting('window.title', '[${rootName}]${remoteName}');
       await listed(name, 'again');
-      openingFolder(name, '/tmp');
-      files.push(attachFileOf(name));
+      const image = await docker('inspect', '-f', '{{.Config.Image}}', name);
+      const imageFile = path.join(
+        attachStorage('imageConfigs'),
+        attachFileNameOf(image),
+      );
+      for (const file of [attachFileOf(name), imageFile]) {
+        rmSync(file, {force: true});
+        files.push(file);
+      }
       const first = await attachedWindow(name);
+      const open = openWindowNames();
+      await openFolderIn(first, '/tmp');
+      const opened = await reopenedWindow(first, open);
+      windows.push(opened);
       await waitFor(
-        'the first window to open the folder',
-        async () => (await windowTitle(first)).includes('[tmp '),
+        'the window to open /tmp',
+        async () => (await windowTitle(opened)).includes('[tmp '),
         120_000,
       );
-      await closeWindow(first);
+      await waitFor(
+        'the product to write /tmp into the attach file',
+        () =>
+          Promise.resolve(
+            existsSync(imageFile) &&
+              readFileSync(imageFile, 'utf8').includes('"/tmp"'),
+          ),
+        120_000,
+      );
+      await closeWindow(opened);
+      windows.splice(0);
       await rowsOfOpenedView('local', shown =>
         shown.some(each => each.label === imageLabel()),
       );
@@ -676,17 +711,57 @@ describe('The views of attached containers (card containers-165, #2032)', functi
       });
       windows.push(second);
       await waitFor(
-        'the New Window to open the folder',
+        'the New Window to open /tmp',
         async () => (await windowTitle(second)).includes('[tmp '),
+        120_000,
+      );
+      const inNewWindow = [
+        await dialogOf('local'),
+        await dialogOf(second),
+        (await windowTitle(second)).includes('[tmp '),
+      ];
+      // Core focuses a window that has the folder open instead of reloading the current one, so the New Window goes first.
+      await closeWindow(second);
+      windows.splice(0);
+      const current = await nextEmptyWindow(() =>
+        inWindow('local', 'workbench.action.newWindow'),
+      );
+      windows.push(current);
+      await rowsOfOpenedView(current, shown =>
+        shown.some(each => each.label === imageLabel()),
+      );
+      const known = openWindowNames();
+      const mark = containersLog().length;
+      await rowMenuAction(
+        current,
+        VIEW,
+        imageLabel(),
+        'Attach in Current Window',
+      );
+      await waitFor(
+        'the empty window to connect',
+        () =>
+          Promise.resolve(
+            containersLogSince(mark).some(line =>
+              /Resolving Remote: \d+ ms/.test(line),
+            ),
+          ),
+        180_000,
+      );
+      const attachedHere = await reopenedWindow(current, known);
+      windows.push(attachedHere);
+      await waitFor(
+        'the Current Window to open /tmp',
+        async () => (await windowTitle(attachedHere)).includes('[tmp '),
         120_000,
       );
       deepStrictEqual(
         [
-          await dialogOf('local'),
-          await dialogOf(second),
-          (await windowTitle(second)).includes('[tmp '),
+          inNewWindow,
+          await dialogOf(attachedHere),
+          (await windowTitle(attachedHere)).includes('[tmp '),
         ],
-        [undefined, undefined, true],
+        [[undefined, undefined, true], undefined, true],
       );
     } finally {
       await setUserSetting('window.title', undefined);
