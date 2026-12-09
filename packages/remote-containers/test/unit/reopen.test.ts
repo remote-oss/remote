@@ -1455,3 +1455,58 @@ describe('Reopen in Container in a WSL window', () => {
     );
   });
 });
+
+describe('Reopen in Container when the WSL distro of a local window cannot be had (card #2157, F-0207 7.E7, BR-17)', () => {
+  const REFUSAL = `Dev Containers could not find the folder ${FOLDER} in the WSL distro "nosuch": WSL has no distro of that name.`;
+
+  it('F-0207 AC-21: the command rejects with the failure after the trust check, before any Docker check, read or open', async () => {
+    const state = setup();
+    state.distroRefusal = REFUSAL;
+    const {ports} = portsOf(state);
+    const outcome = await handlerOf(ports)().then(
+      () => 'resolved',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      [outcome, state.calls, state.distroLookups, state.commands],
+      [REFUSAL, ['ensureTrusted'], [FOLDER], []],
+    );
+  });
+
+  it('F-0207 AC-41: a declined trust request ends the command before the distro is looked up', async () => {
+    const state = setup();
+    state.distroRefusal = REFUSAL;
+    state.trust = 'declined';
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.distroLookups],
+      [['ensureTrusted'], []],
+    );
+  });
+
+  it('F-0207 BR-17: a window reached through WSL or SSH looks up no distro of the settings, and a local one whose distro can be had goes on', async () => {
+    /** A window of the remote `remoteName` on the folder. */
+    function remoteWindow(remoteName: string): Setup {
+      const state = setup();
+      state.remoteName = remoteName;
+      state.folders = [{scheme: 'vscode-remote', fsPath: FOLDER, path: FOLDER}];
+      return state;
+    }
+    const wslWindow = remoteWindow('wsl');
+    const sshWindow = remoteWindow('ssh-remote');
+    const local = setup();
+    for (const state of [wslWindow, sshWindow, local]) {
+      await reopened(state);
+    }
+    deepStrictEqual(
+      [
+        wslWindow.distroLookups,
+        sshWindow.distroLookups,
+        local.distroLookups,
+        local.commands.length,
+      ],
+      [[], [], [FOLDER], 1],
+    );
+  });
+});

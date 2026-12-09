@@ -370,5 +370,9 @@
   "The devcontainer CLI path has been copied to the clipboard": "The devcontainer CLI path has been copied to the clipboard",
   "Try running '{0} --help'\nNote: you may need to restart your shell for PATH changes to take effect": "Try running '{0} --help'\nNote: you may need to restart your shell for PATH changes to take effect",
   "Add": "Add",
-  "Create": "Create"
+  "Create": "Create",
+  "Dev Containers could not find the folder {0} in the WSL distro \"{1}\": {2}": "Dev Containers could not find the folder {0} in the WSL distro \"{1}\": {2}",
+  "Dev Containers could not find the folder {0} in WSL: {1}": "Dev Containers could not find the folder {0} in WSL: {1}",
+  "WSL has no distro of that name.": "WSL has no distro of that name.",
+  "WSL has no default distro.": "WSL has no default distro."
 }
