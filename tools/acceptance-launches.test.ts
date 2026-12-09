@@ -3094,6 +3094,31 @@ describe('the launch with no runner', () => {
   });
 });
 
+describe('the dialogs of the launches read through the renderer (card #5062)', () => {
+  it('#5062: every launch with a debugging port draws core’s dialogs in the window, where a row reads them, and no other launch sets the style', () => {
+    const all = launchesOf(REPOSITORY_ROOT);
+    const drawn = (launch: Launch) =>
+      settingsOfLaunch(launch)['window.dialogStyle'] === 'custom';
+    deepStrictEqual(
+      [
+        all.filter(
+          launch =>
+            launch.kind === 'plain' &&
+            launch.debuggingPort === true &&
+            !drawn(launch),
+        ),
+        all.filter(
+          launch =>
+            !(launch.kind === 'plain' && launch.debuggingPort === true) &&
+            drawn(launch),
+        ),
+        drawn(launchLabelled(all, 'ssh-core')),
+      ],
+      [[], [], true],
+    );
+  });
+});
+
 describe('the suites of the launches', () => {
   it('D-85: the shared suite comes first and a suite shared by launches is listed once', () => {
     deepStrictEqual(
