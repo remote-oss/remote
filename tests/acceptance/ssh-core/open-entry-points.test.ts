@@ -978,7 +978,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     );
   });
 
-  it('F-2504 AC-21 (c2623-recent-labels-part): Open Recent lists an entry as <name> [SSH: <host>] with a ~-relative description in a connected SSH window, with the absolute parent path in a new local window and as <name> [SSH] in the local window that was open before the host connected, and a folder outside the home keeps its absolute parent path', async () => {
+  it('F-2504 AC-21 (c2623-recent-labels): Open Recent lists an entry as <name> [SSH: <host>] with a ~-relative description in a connected SSH window, with the absolute parent path in a new local window and as <name> [SSH] in the local window that was open before the host connected, a folder outside the home keeps its absolute parent path, and the entry of a failed authority as <name> [SSH] even there', async () => {
     await onHost(['c2623-labels-home']);
     await onHostAs(
       'harness',
@@ -986,6 +986,35 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
       '-c',
       'mkdir -p /tmp/c2623-labels-tmp && chmod 777 /tmp/c2623-labels-tmp',
     );
+    const failed = 'c2623-labels-failed';
+    const mark = recordLines().length;
+    // An alias no row of the file connects to: the editor keeps the label of an authority that connected once in the
+    // profile, so a failed entry of `password` (which c2623-new-window connects) would read `[SSH: password]`.
+    appendScript([
+      {
+        surface: 'failureDialog',
+        match: 'Could not establish',
+        answer: {button: 'Close Remote'},
+        window: failed,
+      },
+    ]);
+    await commandLine('--remote', 'ssh-remote+badkey', `${HOME}/${failed}`);
+    await waitFor(
+      'the dialog',
+      () =>
+        recordLines()
+          .slice(mark)
+          .some(line => line.surface === 'failureDialog'),
+      120_000,
+    );
+    await waitFor(
+      'the empty window',
+      () => otherNames().some(name => name.startsWith('empty-')),
+      60_000,
+    );
+    for (const left of otherNames()) {
+      await closeWindow(left);
+    }
     const window = await connectedWindow('c2623-labels');
     for (const folder of [
       `${HOME}/c2623-labels-home/`,
@@ -997,7 +1026,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
     }
     const names = ['c2623-labels-home', 'c2623-labels-tmp'];
     const connectedRead = await recentRows(window, 'c2623-labels');
-    const connected = described(connectedRead.rows, names);
+    const connected = described(connectedRead.rows, [...names, failed]);
     await pressEscape(window);
     const fresh = await newLocalWindow();
     const freshRead = await recentRows(fresh, 'c2623-labels');
@@ -1013,6 +1042,7 @@ describe('opening folders, workspaces and links on an SSH host (card #2623, F-25
         connected: [
           'c2623-labels-tmp [SSH: harness] | /tmp',
           'c2623-labels-home [SSH: harness] | ~',
+          'c2623-labels-failed [SSH] | ~',
         ],
         fresh: [
           'c2623-labels-tmp [SSH: harness] | /tmp',
