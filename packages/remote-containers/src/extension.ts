@@ -177,7 +177,11 @@ import {
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
 import {wslConnectDependenciesOf} from './connect/wsl-connect.ts';
-import {folderDialogOptions} from './open/folder-dialog.ts';
+import {
+  folderDialogOptions,
+  workspaceDialogOptions,
+} from './open/folder-dialog.ts';
+import {openWorkspaceInContainer} from './open/open-workspace.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
   type EngineSources,
@@ -2821,6 +2825,24 @@ export async function activate(
             : {scheme: picked.scheme, fsPath: picked.fsPath};
         },
       });
+      const openWorkspace = openWorkspaceInContainer({
+        ...reopenPorts,
+        window: {
+          ...reopenPorts.window,
+          remoteAuthority: () => vscode.env.remoteAuthority,
+          homeFolder: () => os.homedir(),
+        },
+        pickWorkspaceFile: async start => {
+          const [picked] =
+            (await vscode.window.showOpenDialog({
+              ...workspaceDialogOptions(translate),
+              defaultUri: vscode.Uri.file(start),
+            })) ?? [];
+          return picked === undefined
+            ? undefined
+            : {scheme: picked.scheme, fsPath: picked.fsPath};
+        },
+      });
       const switchContainerHandler = switchContainer({
         ...reopenPorts,
         window: {
@@ -3456,6 +3478,7 @@ export async function activate(
         reopenInWSL: {execute: reopenOrigin.reopenInWSL},
         reopenInTunnel: {execute: reopenOrigin.reopenInTunnel},
         openFolder: {execute: openFolder},
+        openWorkspace: {execute: openWorkspace},
         switchContainer: {execute: switchContainerHandler},
         addExtensionToConfig: {
           execute: async (extension?: unknown) => {
