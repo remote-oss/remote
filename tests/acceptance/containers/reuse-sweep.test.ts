@@ -23,6 +23,7 @@ import {
   variable,
   windowState,
 } from '../windows/harness.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   activations,
   openFolderWindow,
@@ -1395,49 +1396,93 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     await everyTriggerShowsNoStateText('removed');
   });
 
-  it('F-0409 AC-16 (c70-stale-start-part): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, and the row’s icon then matches Docker’s state', async () => {
-    const base = 'c70-stale-start';
+  /**
+   * Clicks `item` on the row of a container whose menu was opened while it was `drawn` and which `outside` then changed
+   * to the other state: the confirmation of a Stop is answered. It tells what the window then showed: the menu's offer, the confirmation,
+   * a dialog or notice left, the container's state, the row's icon, and the container-state texts and unread sources.
+   */
+  async function staleRowItem(
+    base: string,
+    item: 'Start Container' | 'Stop Container',
+  ) {
+    const start = item === 'Start Container';
     const {name, folder} = await connectedWindow(base, {
       shutdownAction: 'none',
     });
     try {
       const [container = ''] = await devContainersOf(folder);
       await closeWindow(name);
-      await docker('stop', '--time', '1', container);
+      if (start) {
+        await docker('stop', '--time', '1', container);
+      }
       await viewed(base);
-      await iconReaches('local', base, 'vm');
-      // The menu is opened while the container is exited; the container is started outside; then Start is clicked.
+      await iconReaches('local', base, start ? 'vm' : 'vm-running');
+      // The menu is opened while the container is as drawn; it is changed outside; then the item is clicked.
+      let confirmation:
+        {detail: string | undefined; buttons: string[]} | undefined;
       const offered = await rowMenuActionAfter(
         'local',
         VIEW,
         base,
-        'Start Container',
+        item,
         async () => {
-          await docker('start', container);
+          await (start
+            ? docker('start', container)
+            : docker('stop', '--time', '1', container));
         },
       );
+      if (!start) {
+        const asked = await waitForDialog('local', 30_000);
+        confirmation = {detail: asked.details, buttons: asked.buttons};
+        await answerDialog('local', item);
+      }
       await new Promise(resolve => setTimeout(resolve, 3000));
-      await iconReaches('local', base, 'vm-running');
-      deepStrictEqual(
-        {
-          dialog: await dialogOf('local'),
-          notices: [
-            ...(await notifications('local')),
-            ...(await notificationCentre('local')),
-          ],
-          state: await stateOf(container),
-          offeredStart: offered.includes('Start Container'),
-        },
-        {
-          dialog: undefined,
-          notices: [],
-          state: 'running',
-          offeredStart: true,
-        },
-      );
+      await iconReaches('local', base, start ? 'vm-running' : 'vm');
+      const shown = await shownTexts('local');
+      return {
+        offered: offered.includes(item),
+        confirmation,
+        dialog: await dialogOf('local'),
+        notices: [
+          ...(await notifications('local')),
+          ...(await notificationCentre('local')),
+        ],
+        state: await stateOf(container),
+        stateTexts: shown.texts.filter(text =>
+          STALE_TEXTS.some(stale => text.includes(stale)),
+        ),
+        unread: shown.unread,
+      };
     } finally {
       await removeContainers(folder);
     }
+  }
+
+  it('F-0409 AC-16 (c70-stale-start): Start Container on a row drawn while its container was exited, after the container was started outside, finishes with no dialog and no message, the row’s icon then matches Docker’s state, and no container-state text shows', async () => {
+    deepStrictEqual(await staleRowItem('c70-stale-start', 'Start Container'), {
+      offered: true,
+      confirmation: undefined,
+      dialog: undefined,
+      notices: [],
+      state: 'running',
+      stateTexts: [],
+      unread: [],
+    });
+  });
+
+  it('F-0409 AC-16 (c70-stale-stop): Stop Container on a row drawn while its container ran, after the container was stopped outside, asks Stop c70-stale-stop?, finishes with no error and no message, the row’s icon then matches Docker’s state, and no container-state text shows', async () => {
+    deepStrictEqual(await staleRowItem('c70-stale-stop', 'Stop Container'), {
+      offered: true,
+      confirmation: {
+        detail: 'Stop c70-stale-stop?',
+        buttons: coreButtons(['Cancel', 'Stop Container']),
+      },
+      dialog: undefined,
+      notices: [],
+      state: 'exited',
+      stateTexts: [],
+      unread: [],
+    });
   });
 
   it('F-0409 AC-14 (c70-no-state-text-compose-paused-part): the same triggers against a Compose dev container whose primary service is paused show none of the three container-state texts in a dialog, a notification, a view row or a terminal, and its hover names the state while its label leaves the state out', async () => {
