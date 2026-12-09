@@ -245,7 +245,7 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
     }
   });
 
-  it('F-2103 AC-24, AC-33 (c3027-reuse-part): a new SSH connection reuses the running legacy server with no download or install, and the server outlives the closed window', async () => {
+  it('F-2103 AC-24 (c3027-reuse): a new SSH connection in legacy mode reuses the running legacy server, same process id, with no download or install, and the server outlives the closed window', async () => {
     await freshHost();
     await userSettings({...PLATFORMS, [SETTING]: false});
     const first = 'c3027-reuse-first';
