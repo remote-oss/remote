@@ -3,6 +3,9 @@
   "include": ["${configDir}/src", "${configDir}/vscode-dts"],
   "references": [
     {
+      "path": "../lib-host"
+    },
+    {
       "path": "../lib-identifiers"
     },
     {
