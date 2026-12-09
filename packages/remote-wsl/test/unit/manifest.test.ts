@@ -27,7 +27,11 @@ interface Manifest {
   readonly extensionPack?: unknown;
   readonly extensionDependencies?: unknown;
   readonly contributes: {
-    readonly commands: ReadonlyArray<{command: string; category: string}>;
+    readonly commands: ReadonlyArray<{
+      command: string;
+      title: string;
+      category: string;
+    }>;
     readonly configuration: {
       readonly title: string;
       readonly properties: Readonly<Record<string, unknown>>;
@@ -61,6 +65,25 @@ function entry(command: string): string | undefined {
   return MANIFEST.contributes.menus['statusBar/remoteIndicator']?.find(
     each => each.command === command,
   )?.when;
+}
+
+/** A setting of the manifest, as far as the rows below read it. */
+interface Setting {
+  readonly type?: string;
+  readonly default?: unknown;
+  readonly description?: string;
+  readonly deprecationMessage?: string;
+  readonly deprecationMessageShowInSettings?: boolean;
+}
+
+/** The setting of the manifest under `key`. */
+function setting(key: string): Setting {
+  return MANIFEST.contributes.configuration.properties[key] as Setting;
+}
+
+/** The text a setting's `%key%` reference reads in English: its description or, when it has one, its deprecation message. */
+function settingText(key: string, field: 'description' | 'deprecationMessage') {
+  return english(setting(key)[field] ?? '');
 }
 
 /** The text a `%key%` reference reads in English. */
@@ -258,6 +281,101 @@ describe('the WSL manifest (wsl.package)', () => {
           'remote-wsl.reopenFromRecommendation',
         ],
       ],
+    );
+  });
+
+  it('F-6203 AC-3 (c5245-open-folder-manifest): the command remote-wsl.openFolder is titled "Open Folder in WSL..." under the category WSL, and its palette entry shows on Windows desktops only, with the stand-down key', () => {
+    const {commands, menus} = MANIFEST.contributes;
+    const command = commands.find(
+      each => each.command === 'remote-wsl.openFolder',
+    );
+    deepStrictEqual(
+      {
+        title: english(command?.title ?? ''),
+        category: english(command?.category ?? ''),
+        palette: menus.commandPalette
+          ?.filter(each => each.command === 'remote-wsl.openFolder')
+          .map(each => each.when),
+      },
+      {
+        title: 'Open Folder in WSL...',
+        category: 'WSL',
+        palette: ['(isWindows && !isWeb) && !wsl.standingDown'],
+      },
+    );
+  });
+
+  it('F-6304 AC-1 (c5245-script-less-setting-part): remote.WSL.experimental.scriptLessStartup is a boolean, unchecked by default, with the experimental description', () => {
+    deepStrictEqual(
+      {
+        type: setting('remote.WSL.experimental.scriptLessStartup').type,
+        default: setting('remote.WSL.experimental.scriptLessStartup').default,
+        description: settingText(
+          'remote.WSL.experimental.scriptLessStartup',
+          'description',
+        ),
+      },
+      {
+        type: 'boolean',
+        default: false,
+        description:
+          'If set, the WSL extension will not use a script to start the server in WSL. This is an experimental feature to allow running in distros that have interop disabled.',
+      },
+    );
+  });
+
+  it('F-6304 AC-2 (c5245-connection-method-hidden-part): neither connectionMethod key has a default, and both are deprecated without being shown in the Settings editor, which hides a deprecated setting until it has a value', () => {
+    const keys = [
+      'remote.WSL1.connectionMethod',
+      'remote.WSL2.connectionMethod',
+    ];
+    deepStrictEqual(
+      keys.map(key => ({
+        type: setting(key).type,
+        default: setting(key).default,
+        description: setting(key).description,
+        deprecated: setting(key).deprecationMessage !== undefined,
+        shownInSettings: setting(key).deprecationMessageShowInSettings,
+      })),
+      keys.map(() => ({
+        type: 'string',
+        default: undefined,
+        description: '',
+        deprecated: true,
+        shownInSettings: undefined,
+      })),
+    );
+  });
+
+  it('F-6304 AC-3 (c5245-connection-method-deprecation-part): each connectionMethod key carries its own deprecation message, the WSL2 text with its double space', () => {
+    deepStrictEqual(
+      [
+        settingText('remote.WSL1.connectionMethod', 'deprecationMessage'),
+        settingText('remote.WSL2.connectionMethod', 'deprecationMessage'),
+      ],
+      [
+        "No longer used, 'wsl.exe' is now always used to forward the connection to WSL.",
+        "No longer used, 'wsl.exe' is  now always used to forward the connection to WSL.",
+      ],
+    );
+  });
+
+  it('F-6301 AC-1 (c5245-download-in-background-setting-part): remote.WSL.downloadInBackground is a boolean, on by default, with the background-download description', () => {
+    deepStrictEqual(
+      {
+        type: setting('remote.WSL.downloadInBackground').type,
+        default: setting('remote.WSL.downloadInBackground').default,
+        description: settingText(
+          'remote.WSL.downloadInBackground',
+          'description',
+        ),
+      },
+      {
+        type: 'boolean',
+        default: true,
+        description:
+          'If set, the WSL extension will download the latest server build in the background. It does this for all WSL platforms that were used in the last 2 weeks.',
+      },
     );
   });
 });
