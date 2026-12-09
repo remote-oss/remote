@@ -50,7 +50,7 @@ describe('the host list when the configuration file can’t be read (card connec
     reloaded = await reloadedWindow();
   });
 
-  it('F-5102 AC-35 (unparsable-refresh): a refresh with the file now unparsable keeps the names last read from it, and no notification shows', async () => {
+  it('F-5102 AC-35, F-2201 AC-23 (unparsable-refresh): a refresh with the file now unparsable keeps the names last read from it, and no notification shows', async () => {
     writeFileSync(FILE, 'Host keep-a\nHost keep-b\n');
     const saved = readUserSettings();
     try {
