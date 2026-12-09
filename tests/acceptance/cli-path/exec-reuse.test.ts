@@ -211,9 +211,7 @@ describe('the exec-server mode across windows and modes (card #3028, F-2103)', f
           120_000,
           closeAllButLocal,
         );
-        const afterClose = (await serverIds()).filter(processId =>
-          servers.includes(processId),
-        );
+        const afterClose = await serverIds();
         await stamped(
           rowName,
           `the second window opens (${mode})`,
@@ -229,8 +227,7 @@ describe('the exec-server mode across windows and modes (card #3028, F-2103)', f
             started: servers.length > 0,
             firstDownloads: firstStages.includes(DOWNLOADING),
             afterClose,
-            reused: (await serverIds()).filter(processId =>
-              servers.includes(processId),
+            reused: await serverIds(),
             ),
             downloads: stagesOf(second).includes(DOWNLOADING),
           });
