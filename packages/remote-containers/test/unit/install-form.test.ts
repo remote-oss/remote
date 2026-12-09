@@ -4,10 +4,10 @@ import path from 'node:path';
 
 const SOURCE = path.join(import.meta.dirname, '..', '..', 'src');
 
-/** The text of the editor's wiring of the Install devcontainer CLI command: from the call that makes it to its end. */
+/** The text of the editor's wiring of the Install devcontainer CLI command: from the folder it works in to the end of the call that makes it. */
 function wiringText(): string {
   const text = readFileSync(path.join(SOURCE, 'extension.ts'), 'utf8');
-  const start = text.indexOf('installUserCliCommandOf({');
+  const start = text.indexOf('const cliBinFolder = cliBinFolderOf(');
   return text.slice(start, text.indexOf('\n      });', start));
 }
 
@@ -17,20 +17,19 @@ function formNamesIn(text: string): string[] {
 }
 
 describe('the install command does not depend on the window’s form', () => {
-  it('F-1201 AC-16, AC-1 (c5186-converge): the command is the same in every remote form, dev container, SSH, WSL and tunnel; the tunnel and WSL forms are covered by convergence: the extension is ui-kind (the manifest row F-0101 BR-3), and neither the command’s folder nor its wiring reads the remote authority or the remote name', () => {
+  it('F-1201 AC-16 (c5186-converge-guard): the command is ui-kind and the same in every remote form (WSL and tunnel by convergence, manifest row F-0101.BR-3): no source of cli-bin and not the command’s wiring names the window’s form, and the reading finds that wiring, so an empty one cannot pass', () => {
     const folder = path.join(SOURCE, 'cli-bin');
     deepStrictEqual(
       [
-        ...readdirSync(folder).map(file =>
-          formNamesIn(readFileSync(path.join(folder, file), 'utf8')),
-        ),
-        formNamesIn(wiringText()),
-      ].filter(names => names.length > 0),
-      [],
+        [
+          ...readdirSync(folder).map(file =>
+            formNamesIn(readFileSync(path.join(folder, file), 'utf8')),
+          ),
+          formNamesIn(wiringText()),
+        ].filter(names => names.length > 0),
+        wiringText().includes('pathText: process.env.PATH'),
+      ],
+      [[], true],
     );
-  });
-
-  it('F-1201 AC-16 (c5186-converge): the reading finds the wiring of the command, so an empty wiring cannot pass it', () => {
-    deepStrictEqual(wiringText().includes('pathText: process.env.PATH'), true);
   });
 });

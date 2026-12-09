@@ -23,7 +23,7 @@ import {
   runCommand,
   secondLine,
   type Shown,
-} from '../windows/install-cli-support.ts';
+} from './install-support.ts';
 
 /** How long a closed dialog is watched for something to follow it. */
 const SETTLE_MILLISECONDS = 3000;

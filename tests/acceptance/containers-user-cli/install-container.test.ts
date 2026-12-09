@@ -15,17 +15,21 @@ import {
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {inContainer} from '../windows/attach-support.ts';
+import {runFromPalette} from '../windows/palette.ts';
 import {answerDialog, waitForDialog} from '../windows/renderer.ts';
 import {
   dialogShown,
-  runCommand,
+  extensionNoticesOf,
   secondLine,
   type Shown,
-} from '../windows/install-cli-support.ts';
+} from './install-support.ts';
 
 const HOME = path.join(variable('HARNESS_RUN_FOLDER'), 'home');
 
 const MARKER = '/tmp/c5186-marker';
+
+/** The command's title in the palette. */
+const TITLE = 'Dev Containers: Install devcontainer CLI';
 
 describe('Install devcontainer CLI in a window connected to a dev container (card #5186, F-1201)', function () {
   this.timeout(900_000);
@@ -51,13 +55,16 @@ describe('Install devcontainer CLI in a window connected to a dev container (car
     rmSync(HOME, {recursive: true, force: true});
   });
 
-  it('F-1201 AC-16, AC-1 (c5186-container): in a window connected to a dev container the command asks with the editor’s own dialog, Create links the launcher in the host’s ~/bin, and nothing named devcontainer appears in the container', async () => {
+  it('F-1201 AC-16, AC-1 (c5186-container): the command is the same in a window connected to a dev container, on an SSH host, in WSL and in a tunnel (WSL and tunnel by convergence: ui-kind, manifest row F-0101.BR-3); run from the palette in the dev container window it shows no trust prompt and no Docker notice first, asks with the editor’s own dialog, Create links the launcher in the host’s ~/bin, and nothing named devcontainer appears in the container', async () => {
     const binFolder = path.join(HOME, 'bin');
     mkdirSync(binFolder, {recursive: true});
     const shown: Shown[] = [];
-    void runCommand(name);
+    await runFromPalette(name, TITLE);
     shown.push(
       await dialogShown(name, 'The devcontainer CLI needs to be in your PATH'),
+    );
+    const dockerNotices = (await extensionNoticesOf(name)).filter(text =>
+      /docker/iu.test(text),
     );
     await answerDialog(name, 'Create');
     shown.push(
@@ -71,6 +78,7 @@ describe('Install devcontainer CLI in a window connected to a dev container (car
     deepStrictEqual(
       [
         shown.map(each => [each.message, each.details, each.buttons.length]),
+        dockerNotices,
         lstatSync(path.join(binFolder, command)).isSymbolicLink(),
         await inContainer(
           containerId,
@@ -90,6 +98,7 @@ describe('Install devcontainer CLI in a window connected to a dev container (car
             1,
           ],
         ],
+        [],
         true,
         '0',
       ],

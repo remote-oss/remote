@@ -562,6 +562,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-availability.test.ts',
   'docker-context.test.ts',
   'dockerfile.test.ts',
+  'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',
   'extensions.test.ts',
@@ -576,6 +577,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'log-terminal.test.ts',
   'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
@@ -2098,6 +2100,31 @@ export function launchesOf(root: string): Launch[] {
       files: ['install-container.test.ts'],
       workspaceTrust: true,
       environment: USER_CLI_ENVIRONMENT,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-shell',
+      suite: 'containers-user-shell',
+      workspaceTrust: true,
+      // Install devcontainer CLI reads the window's PATH after core has resolved the user's login shell, which core does
+      // at start unless it was told it was started from a command line. So there is no VSCODE_CLI here, the shell is
+      // bash, and the home is the run's own: its `.bash_profile`, which each row writes before it restarts the editor, is
+      // the only thing that can put `~/bin` on the PATH, which names no folder of the home. No row needs Docker.
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/home`,
+        SHELL: '/bin/bash',
+        PATH: RUN_PATH_TOKEN,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+        XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
+        XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
+        XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
+        XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
+        DOCKER_HOST: '',
+      },
       settings: {
         ...CONTAINERS_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',
