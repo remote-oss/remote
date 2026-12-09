@@ -146,7 +146,7 @@ describe('the connector’s engine host per command (card containers-203, F-0207
       executeInWSLDistro: 'debian',
     });
     await distro.scene.connector.connect(inputOf(PAYLOAD));
-    const local = wslScene({executeInWSL: false});
+    const local = wslScene({executeInWSL: false, executeInWSLDistro: ''});
     await local.scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       [distro, local].map(each => {

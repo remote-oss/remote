@@ -186,6 +186,7 @@ import {
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf} from './engine/executable.ts';
+import {heldCheckDependencies} from './engine/held-check.ts';
 import type {EngineHost} from './engine/engine-host.ts';
 import type {TargetsViewPorts} from './explorer/targets-view.ts';
 import {desktopPortsOf} from './engine/desktop-host.ts';
@@ -4670,7 +4671,7 @@ export async function activate(
           .written,
       check: cancellation =>
         firstCheck(
-          served.preflight,
+          heldCheckDependencies(served.preflight, connector.heldConnection()),
           engineBaseOf({
             folder: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
             trusted: vscode.workspace.isTrusted,
