@@ -443,7 +443,7 @@ async function childRowsOf(
   return parent === undefined ? [] : provider.getChildren(parent);
 }
 
-/** The titles of the actions the manifest offers on `node`: the inline ones and the menu's, as the editor orders them. */
+/** The titles of the actions the manifest offers on `node`: the inline ones and the menu's, each in the manifest's order. */
 function actionsOfItem(
   provider: TargetsProvider,
   node: TargetsNode,
