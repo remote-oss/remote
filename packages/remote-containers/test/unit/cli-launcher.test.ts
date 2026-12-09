@@ -41,7 +41,7 @@ describe('the build surface of the launcher (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-38: the options of the list pass on, valued ones with their value and flags alone', () => {
+  it('F-1201 AC-38 (c211-build-options-part): the options of the list pass on, valued ones with their value and flags alone', () => {
     deepStrictEqual(
       buildArgumentsOf([
         '--no-cache',
@@ -82,7 +82,7 @@ describe('the build surface of the launcher (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-38: an option that takes a value and gets none is named', () => {
+  it('F-1201 AC-38 (c211-build-missing-value-part): an option that takes a value and gets none is named', () => {
     deepStrictEqual(buildArgumentsOf(['--config']), {
       kind: 'missing',
       option: 'config',
@@ -590,7 +590,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     deepStrictEqual([status, session.cliCalls], [0, [['build']]]);
   });
 
-  it('F-1201 AC-38: build runs the CLI’s build on the translated arguments and gives its status', async () => {
+  it('F-1201 AC-38 (c211-build-run-part): build runs the CLI’s build on the translated arguments and gives its status', async () => {
     const session = launcherOf();
     const status = await runLauncher(
       ['build', 'real', '--verbose'],
