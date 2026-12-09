@@ -10,6 +10,7 @@ import {
   devContainersOf,
   inWindow,
   OLD_GLIBC_IMAGE,
+  openWindowNames,
   reloadWindow,
   reopenInContainer,
   connectedToContainer,
@@ -28,9 +29,11 @@ import {
   dialogOf,
   dialogReadingOf,
   editorGroups,
+  pageAddresses,
   pressEscape,
   primaryButtonOf,
   quickPickOf,
+  rememberPageAt,
   type ShownDialog,
   statusItem,
   windowTitle,
@@ -53,6 +56,11 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {scriptProgram} from '../windows/script-program.ts';
+import {
+  pickedContainerAmong,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -728,6 +736,62 @@ describe('Dev Containers failure dialog and quick pick (card containers-11)', fu
     );
     await answerDialog(name, 'More Actions...');
     await waitForQuickPick(name, 30_000);
+  });
+
+  it('F-0503 AC-46 (c163-requirements-dialog): attaching to a running container whose glibc is too old gives the new window the requirements dialog with the check’s own lines and the buttons Close Remote, More Actions... and Learn More, Learn More primary, while the remote indicator reads Opening Remote...', async () => {
+    const group = 'c163-requirements';
+    const open = openWindowNames();
+    await started('c163-requirements-old', group, OLD_GLIBC_IMAGE);
+    try {
+      const pagesBefore = await pageAddresses();
+      await pickedContainerAmong('/c163-requirements-old');
+      let attached = '';
+      await waitFor(
+        'the attach window to open',
+        () => {
+          attached =
+            openWindowNames().find(
+              each => each !== 'local' && !open.includes(each),
+            ) ?? '';
+          return Promise.resolve(attached !== '');
+        },
+        120_000,
+      );
+      const [fresh] = (await pageAddresses()).filter(
+        address => !pagesBefore.includes(address),
+      );
+      if (fresh !== undefined) {
+        await rememberPageAt(attached, fresh);
+      }
+      await waitForDialog(attached, 300_000);
+      const dialog = await dialogOf(attached);
+      const lines = await dialogDetailLines(attached);
+      deepStrictEqual(
+        {
+          message: dialog?.message,
+          buttons: dialog?.buttons,
+          primary: await primaryButtonOf(attached),
+          lines: lines.length,
+          glibc: lines[0]?.startsWith('Warning: Missing GLIBC >= 2.28!'),
+          dependencies: lines[1]?.startsWith(
+            'Error: Missing required dependencies.',
+          ),
+          indicator: (await statusItem(attached, 'status.host')).text,
+        },
+        {
+          message: S346,
+          buttons: ['Close Remote', 'More Actions...', 'Learn More'],
+          primary: 'Learn More',
+          lines: 2,
+          glibc: true,
+          dependencies: true,
+          indicator: 'Opening Remote...',
+        },
+      );
+      await closeWindow(attached);
+    } finally {
+      await removeGroup(group);
+    }
   });
 
   it('F-0201 AC-23 (c4858-clean-up-missing-docker-part): with dockerPath set to a missing executable, Clean Up Dev Containers and Clean Up Dev Volumes each show the Docker dialog with the missing command before any picker, and Cancel ends the command with no other dialog or picker', async () => {
