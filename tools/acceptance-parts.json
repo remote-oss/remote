@@ -243,15 +243,16 @@
     },
     "containers-shutdown": {
       "closes.test.ts": 2.7,
-      "compose-closes.test.ts": 3,
+      "compose-closes.test.ts": 6,
       "compose-windows.test.ts": 6.6,
-      "ends-more.test.ts": 12.8,
+      "ends-more.test.ts": 15.5,
       "ends.test.ts": 5.6,
       "helper-program.test.ts": 0.4,
       "reopen-listings.test.ts": 1,
       "reopen-locally-lines.test.ts": 1.1,
       "reopen-locally.test.ts": 6.6,
       "reopen-release1.test.ts": 4.3,
+      "switch-leaves.test.ts": 3,
       "values.test.ts": 9.4
     },
     "containers-ssh-engine": {
