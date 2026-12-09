@@ -9,7 +9,7 @@ import {
 import {type LauncherPorts, runLauncher} from '../../src/cli-bin/launcher.ts';
 
 describe('the build surface of the launcher (card containers-211)', () => {
-  it('F-1201 AC-38: the positional folder, or --workspace-folder when both are given, becomes --workspace-folder', () => {
+  it('F-1201 AC-38 (c211-build-folder): the positional folder, or --workspace-folder when both are given, becomes --workspace-folder', () => {
     deepStrictEqual(
       [
         buildArgumentsOf(['real']),
@@ -26,7 +26,7 @@ describe('the build surface of the launcher (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-38: --verbose is debug output unless --log-level is given, and --disable-telemetry is accepted and dropped', () => {
+  it('F-1201 AC-38 (c211-build-verbose): --verbose is debug output unless --log-level is given, and --disable-telemetry is accepted and dropped', () => {
     deepStrictEqual(
       [
         buildArgumentsOf(['--verbose', '--disable-telemetry']),
@@ -110,7 +110,7 @@ describe('the help of the launcher (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-38: the help of build names its texts and lists the options in order, the open CLI’s newer ones absent', () => {
+  it('F-1201 AC-38 (c211-build-help): the help of build names its texts and lists the options in order, the open CLI’s newer ones absent', () => {
     const names = [
       ...BUILD_HELP_TEXT.matchAll(/^ {2}(-h, --help|--[a-z-]+)/gm),
     ].map(each => each[1]);
@@ -281,7 +281,28 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-33: --config naming another file takes that file’s workspaceFolder, substituted', async () => {
+  it('F-1201 AC-32 (c211-open-inside): open with no path, run inside the folder, prints one banner line and launches the editor on that folder’s address, exiting 0', async () => {
+    const session = launcherOf({[CONFIG]: '{}'}, [PROJECT], PROJECT);
+    const status = await runLauncher(['open'], session.ports);
+    deepStrictEqual(
+      [
+        status,
+        session.complaints,
+        session.launched.map(maskedOf),
+        session.launched.map(payloadOf),
+        session.cliCalls,
+      ],
+      [
+        0,
+        [BANNER],
+        ['vscode-remote://dev-container%2B<hex>/workspaces/proj'],
+        [PROJECT],
+        [],
+      ],
+    );
+  });
+
+  it('F-1201 AC-33 (c211-config-substituted): --config naming another file takes that file’s workspaceFolder, substituted', async () => {
     const session = launcherOf(
       {
         [CONFIG]: '{}',
@@ -304,7 +325,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-33: --config naming a file without workspaceFolder gives /workspaces/<name>', async () => {
+  it('F-1201 AC-33 (c211-config-none): --config naming a file without workspaceFolder gives /workspaces/<name>', async () => {
     const session = launcherOf({[CONFIG]: '{}', [OTHER]: '{"image": "x"}'}, [
       PROJECT,
     ]);
@@ -318,7 +339,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-33, AC-42: --config naming a Compose file gives /', async () => {
+  it('F-1201 AC-33 (c211-config-compose): --config naming a Compose file gives /', async () => {
     const session = launcherOf(
       {
         [CONFIG]: '{}',
@@ -336,7 +357,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-42: a default Compose configuration with --config naming it gives /', async () => {
+  it('F-1201 AC-42 (c211-compose-config): a default Compose configuration with --config naming it gives /', async () => {
     const session = launcherOf(
       {[CONFIG]: '{"dockerComposeFile": "c.yml", "service": "app"}'},
       [PROJECT],
@@ -376,7 +397,7 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-46: a folder with a space or a $ prints the banner, exits 0, calls no CLI, and keeps the full path', async () => {
+  it('F-1201 AC-46 (c211-folder-space): a folder with a space or a $ prints the banner, exits 0, calls no CLI, and keeps the full path', async () => {
     deepStrictEqual(
       [
         await openedFolder('/work/sp ace'),
@@ -405,7 +426,30 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-47: a folder named with a single or a double quote does not crash and calls no CLI', async () => {
+  it('F-1201 AC-46 (c211-workspace-space): a configuration whose workspaceFolder has a space or a $ prints the banner, exits 0, calls no CLI, and launches on the full path, percent-encoded', async () => {
+    const session = launcherOf({[CONFIG]: '{"workspaceFolder": "/w/a b$c"}'}, [
+      PROJECT,
+    ]);
+    const status = await runLauncher(['open', 'proj'], session.ports);
+    deepStrictEqual(
+      [
+        status,
+        session.complaints,
+        session.launched.map(maskedOf),
+        session.launched.map(payloadOf),
+        session.cliCalls,
+      ],
+      [
+        0,
+        [BANNER],
+        ['vscode-remote://dev-container%2B<hex>/w/a%20b%24c'],
+        [PROJECT],
+        [],
+      ],
+    );
+  });
+
+  it('F-1201 AC-47 (c211-folder-quote): a folder named with a single or a double quote does not crash and calls no CLI', async () => {
     const outcomes = [
       await openedFolder("/work/sq'uote"),
       await openedFolder('/work/dq"uote'),
@@ -447,13 +491,47 @@ describe('the launcher’s commands (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-35, AC-44, AC-46, AC-47: an open that is refused calls no CLI: a folder with no usable configuration says why on stderr, exits 1 and launches nothing', async () => {
-    const session = launcherOf({}, [PROJECT]);
-    const status = await runLauncher(['open', 'proj'], session.ports);
-    deepStrictEqual(
-      [status, session.complaints, session.launched, session.cliCalls],
+  it('F-1201 AC-35, AC-44 (c211-refused-no-cli): an open that is refused, for each of a folder with no configuration, an empty one, an invalid one, a path that does not exist and a file that is no workspace file, names the folder or file on stderr, exits 1, launches nothing and calls no CLI', async () => {
+    const refusals = [];
+    for (const [files, argument] of [
+      [{}, 'proj'],
+      [{[CONFIG]: ''}, 'proj'],
+      [{[CONFIG]: '{"workspaceFolder": "/x"'}, 'proj'],
+      [{}, 'gone'],
+      [{'/work/notes.txt': 'x'}, 'notes.txt'],
+    ] as const) {
+      const session = launcherOf(files, [PROJECT]);
+      refusals.push([
+        await runLauncher(['open', argument], session.ports),
+        session.complaints,
+        session.launched,
+        session.cliCalls,
+      ]);
+    }
+    deepStrictEqual(refusals, [
       [1, ['/work/proj has no dev container configuration file\n'], [], []],
-    );
+      [
+        1,
+        ['/work/proj/.devcontainer/devcontainer.json holds no configuration\n'],
+        [],
+        [],
+      ],
+      [
+        1,
+        [
+          '/work/proj/.devcontainer/devcontainer.json is not valid JSON with comments\n',
+        ],
+        [],
+        [],
+      ],
+      [1, ['/work/gone does not exist\n'], [], []],
+      [
+        1,
+        ['/work/notes.txt is neither a folder nor a .code-workspace file\n'],
+        [],
+        [],
+      ],
+    ]);
   });
 
   it('F-1201 AC-49: open with a second positional argument prints "Unknown argument" and then the help, exits 1 and launches nothing; --help and a missing --config value are told too', async () => {

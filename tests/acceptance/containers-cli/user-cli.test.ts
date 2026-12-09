@@ -239,7 +239,7 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     ]);
   });
 
-  it('F-1201 AC-33, AC-34 (c211-config): --config puts the compact JSON of the folder and the file in the authority and takes the workspaceFolder from that file; a missing file is refused; a folder with no default file opens with the given one', async () => {
+  it('F-1201 AC-34 (c211-config): --config puts the compact JSON of the folder and the file in the authority and takes the workspaceFolder from that file; an existing file exits 0; a missing file is refused with its name on stderr and nothing started; a folder with no default file opens with the given one', async () => {
     const folder = project('c211-with');
     const other = path.join(folder, 'other.json');
     writeFileSync(other, '{"image": "y", "workspaceFolder": "/custom"}');
@@ -247,9 +247,18 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     const given = path.join(root, 'given.json');
     writeFileSync(given, '{"image": "z"}');
     const results: unknown[] = [];
-    await devcontainer(['open', 'c211-with', '--config', other]);
+    const existing = await devcontainer([
+      'open',
+      'c211-with',
+      '--config',
+      other,
+    ]);
     const [address = ''] = await launched();
-    results.push([decoded(address).payload, decoded(address).path]);
+    results.push([
+      existing.status,
+      decoded(address).payload,
+      decoded(address).path,
+    ]);
     rmSync(record, {force: true});
     const missing = await devcontainer([
       'open',
@@ -257,15 +266,20 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
       '--config',
       'nowhere.json',
     ]);
-    results.push([missing.status, await notLaunched()]);
+    results.push([
+      missing.status,
+      missing.stderr.includes('nowhere.json'),
+      await notLaunched(),
+    ]);
     await devcontainer(['open', 'c211-bare', '--config', given]);
     results.push(decoded((await launched())[0] ?? '').payload);
     deepStrictEqual(results, [
       [
+        0,
         `{"hostPath":"${folder}","configFile":{"$mid":1,"path":"${other}","scheme":"file"}}`,
         '/custom',
       ],
-      [1, []],
+      [1, true, []],
       `{"hostPath":"${bare}","configFile":{"$mid":1,"path":"${given}","scheme":"file"}}`,
     ]);
   });

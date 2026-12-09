@@ -2040,7 +2040,7 @@ F-1201.AC-8	acceptance
 F-1201.AC-9	acceptance	
 F-1201.AC-12	todo	
 F-1201.AC-13	todo	
-F-1201.AC-14	acceptance	
+F-1201.AC-14	open	(c211-plain-help)
 F-1201.AC-15	todo	
 F-1201.AC-16	todo	
 F-1201.AC-17	todo	
@@ -2056,22 +2056,22 @@ F-1201.AC-28	todo
 F-1201.AC-29	todo	
 F-1201.AC-30	todo	
 F-1201.AC-31	unit	
-F-1201.AC-32	acceptance	
-F-1201.AC-33	unit	
-F-1201.AC-34	unit	
-F-1201.AC-35	unit	
+F-1201.AC-32	open	(c211-open), (c211-open-inside), (c211-open-returns)
+F-1201.AC-33	open	(c211-workspace-folder), (c211-config-substituted), (c211-config-none), (c211-config-compose)
+F-1201.AC-34	open	(c211-config)
+F-1201.AC-35	open	(c211-refused), (c211-refused-no-cli)
 F-1201.AC-36	todo	
 F-1201.AC-37	todo	
-F-1201.AC-38	acceptance	
+F-1201.AC-38	open	(c211-build), (c211-build-bare), (c211-build-folder), (c211-build-verbose), (c211-build-help)
 F-1201.AC-39	acceptance	
 F-1201.AC-40	todo	
 F-1201.AC-41	todo	
-F-1201.AC-42	unit	
+F-1201.AC-42	open	(c211-open), (c211-compose-config)
 F-1201.AC-43	acceptance	
-F-1201.AC-44	unit	
+F-1201.AC-44	open	(c211-refused), (c211-refused-no-cli)
 F-1201.AC-45	acceptance	
-F-1201.AC-46	unit	
-F-1201.AC-47	unit	
+F-1201.AC-46	open	(c211-folder-space), (c211-workspace-space)
+F-1201.AC-47	open	(c211-folder-quote)
 F-1201.AC-48	todo	
 F-1201.AC-49	acceptance	
 F-1201.AC-50	todo	
