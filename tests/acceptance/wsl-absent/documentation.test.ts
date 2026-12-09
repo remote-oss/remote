@@ -3,7 +3,12 @@ import {existsSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {inWindow, variable, waitFor} from '../windows/harness.ts';
-import {answerNotification, notificationCentre} from '../windows/renderer.ts';
+import {WINDOWS_BROWSER_FILE} from '../windows/external-browser.ts';
+import {
+  answerNotification,
+  dialogOf,
+  notificationCentre,
+} from '../windows/renderer.ts';
 import {openedUrls} from '../windows/web-ui-support.ts';
 import {
   ERROR,
@@ -33,7 +38,17 @@ describe('the Documentation button on a machine with no WSL (card #4290, F-6101,
       'the page in the recording browser',
       () => openedUrls().length > 0,
       30_000,
-    );
+    ).catch(async (caught: unknown) => {
+      const browser = path.join(
+        variable('HARNESS_RUN_FOLDER'),
+        'browser-bin',
+        WINDOWS_BROWSER_FILE,
+      );
+      throw new Error(
+        `${String(caught)}; the recording browser ${existsSync(browser) ? 'exists' : 'is missing'}, the record ${existsSync(urls) ? 'exists' : 'is missing'}, the window shows ${JSON.stringify(await dialogOf('local'))} and holds ${JSON.stringify(await notificationCentre('local'))}`,
+        {cause: caught},
+      );
+    });
     await delay(3000);
     const centre = await notificationCentre('local');
     deepStrictEqual(
