@@ -189,6 +189,7 @@ import {
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf} from './engine/executable.ts';
 import type {EngineHost} from './engine/engine-host.ts';
+import {wslEngineHost} from './engine/wsl-engine-host.ts';
 import type {TargetsViewPorts} from './explorer/targets-view.ts';
 import {desktopPortsOf} from './engine/desktop-host.ts';
 import {nodeEngineHost} from './engine/node-engine-host.ts';
@@ -392,7 +393,9 @@ import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {holdsRequireLocalPort} from './ports/port-attributes.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
+import {distroRouteOf} from './open/distro-route.ts';
 import type {
+  DistroRouteOutcome,
   HostRouteOutcome,
   ReopenPorts,
   RoutedHost,
@@ -1245,6 +1248,7 @@ export async function activate(
     ((engineFor: (program: string) => EngineHost) => EngineListing) | undefined;
   /** The SSH side of the connector, made when the extension has served; a window reached through SSH routes its commands over it. */
   let sshHosts: SshConnectDependencies | undefined;
+  let wslHosts: WslConnectDependencies | undefined;
   let testConnection: (() => Promise<void>) | undefined;
   /** The engine the Dev Volumes view lists with, once the window's engine is known. */
   let volumeEngine: (() => EngineHost | undefined) | undefined;
@@ -2315,8 +2319,8 @@ export async function activate(
       }
       function reopenPortsOver(
         over: ReopenOver,
-      ): Omit<ReopenPorts, 'hostRoute'> {
-        const ports: Omit<ReopenPorts, 'hostRoute'> = {
+      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> {
+        const ports: Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> = {
           platform: process.platform,
           requirements: {
             daemonFigures: (base, cancellation) =>
@@ -2600,6 +2604,46 @@ export async function activate(
           return found;
         }
         const {host, outer, authority: remoteAuthority, environment} = found;
+        return {
+          kind: 'routed',
+          outer,
+          host,
+          ports: remotePortsOf(
+            remoteAuthority,
+            file => withEnvironment(host.engineFor(file), () => environment),
+            host.cliFor(environment),
+          ),
+        };
+      }
+      /** The ports of this Remote - WSL window's own distro, reached through `wsl.exe` with no exec server. */
+      function distroRoute(): Promise<DistroRouteOutcome> {
+        return distroRouteOf(
+          vscode.env.remoteAuthority,
+          wslHosts,
+          (hosts, distro, remoteAuthority) => {
+            const environment = hosts.engineSettings();
+            return remotePortsOf(
+              remoteAuthority,
+              file =>
+                withEnvironment(
+                  wslEngineHost(hosts.runner, distro, file),
+                  () => environment,
+                ),
+              hosts.cliFor(distro, environment),
+            );
+          },
+          new AbortController().signal,
+        );
+      }
+      /**
+       * The ports over the host of the remote window `remoteAuthority`: its files read through the editor, and the
+       * engine and the CLI that run there. Routed ports are never routed again.
+       */
+      function remotePortsOf(
+        remoteAuthority: string,
+        engineFor: (file: string) => EngineHost,
+        hostBridge: CliBridge,
+      ): ReopenPorts {
         function remoteUri(file: string): vscode.Uri {
           return vscode.Uri.from({
             scheme: 'vscode-remote',
@@ -2610,40 +2654,36 @@ export async function activate(
         function readRemote(file: string): PromiseLike<Uint8Array> {
           return vscode.workspace.fs.readFile(remoteUri(file));
         }
+        const routedOnce = {
+          kind: 'refused',
+          reason: 'the host of a window is routed once',
+        } as const;
         return {
-          kind: 'routed',
-          outer,
-          host,
-          ports: {
-            ...reopenPortsOver({
-              preflight: {
-                ...served.preflight,
-                engineFor: file =>
-                  withEnvironment(host.engineFor(file), () => environment),
+          ...reopenPortsOver({
+            preflight: {...served.preflight, engineFor},
+            bridge: hostBridge,
+            files: configFilesOf(
+              {
+                readDirectory: folder =>
+                  vscode.workspace.fs.readDirectory(remoteUri(folder)),
+                readFile: readRemote,
+                stat: file => vscode.workspace.fs.stat(remoteUri(file)),
               },
-              bridge: host.cliFor(environment),
-              files: configFilesOf(
-                {
-                  readDirectory: folder =>
-                    vscode.workspace.fs.readDirectory(remoteUri(folder)),
-                  readFile: readRemote,
-                  stat: file => vscode.workspace.fs.stat(remoteUri(file)),
-                },
-                vscode.FileType,
-              ),
-              readText: textReader(readRemote),
-              readWorkspaceFile: workspaceFileReader(readRemote),
-              serializedFile: file => serializedUriOf(remoteUri(file)),
-            }),
-            hostRoute: () =>
-              Promise.resolve({
-                kind: 'refused',
-                reason: 'the host of a window is routed once',
-              }),
-          },
+              vscode.FileType,
+            ),
+            readText: textReader(readRemote),
+            readWorkspaceFile: workspaceFileReader(readRemote),
+            serializedFile: file => serializedUriOf(remoteUri(file)),
+          }),
+          hostRoute: () => Promise.resolve(routedOnce),
+          distroRoute: () => Promise.resolve(routedOnce),
         };
       }
-      const reopenPorts: ReopenPorts = {...localReopen, hostRoute};
+      const reopenPorts: ReopenPorts = {
+        ...localReopen,
+        hostRoute,
+        distroRoute,
+      };
       const reopenHandler = reopenHandlersOf(reopenPorts);
       const rowOpen = rowOpenOf({
         ...reopenPorts,
@@ -3663,9 +3703,10 @@ export async function activate(
     }
 
     sshHosts = sshHostsOf();
+    wslHosts = process.platform === 'win32' ? wslHostsOf() : undefined;
     const connector = containerConnectorOf({
       sshHosts,
-      ...(process.platform === 'win32' ? {wslHosts: wslHostsOf()} : {}),
+      ...(wslHosts === undefined ? {} : {wslHosts}),
       pods: {...gate, kubectl: kubectl.engine},
       apple: {
         ...gate,
