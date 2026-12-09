@@ -1885,6 +1885,8 @@ export async function activate(
         ...plain,
         boxes: questionRouter,
         engineFor: file => askingEngine(plain.engineFor(file), asking, mode),
+        observedEngineFor: (file, outcome) =>
+          askingEngine(plain.engineFor(file), asking, mode, outcome),
       };
     },
     handlers: served => {
@@ -5023,7 +5025,11 @@ export async function activate(
       folderHistory: () =>
         Promise.resolve(storedHistoryOf(context.globalState)),
       ...viewEngine,
-      backgroundEngineFor: file => eventsEngine.engineFor(file),
+      engineObservedFor: (file, trigger, outcome) =>
+        served
+          .preflightIn(trigger === 'user' ? 'view' : 'automatic')
+          .observedEngineFor?.(file, outcome) ??
+        (trigger === 'user' ? viewEngine : eventsEngine).engineFor(file),
       events: containerEvents,
       exists: file =>
         Promise.resolve(vscode.workspace.fs.stat(vscode.Uri.file(file))).then(

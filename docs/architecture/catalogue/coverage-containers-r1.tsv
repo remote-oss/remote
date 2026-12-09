@@ -136,7 +136,7 @@ F-0205.AC-2	todo
 F-0205.AC-2a	todo	
 F-0205.AC-3	acceptance	
 F-0205.AC-4	acceptance	
-F-0205.AC-5	todo	
+F-0205.AC-5	acceptance	
 F-0205.AC-6	todo	
 F-0205.AC-6a	todo	
 F-0205.AC-6b	todo	
@@ -189,8 +189,8 @@ F-0205.AC-42	acceptance
 F-0205.AC-43	todo	
 F-0205.AC-44	todo	
 F-0205.AC-45	todo	
-F-0205.AC-46	todo	
-F-0205.AC-47	todo	
+F-0205.AC-46	open	remote-oss/remote-containers#160: the window keys its answers by endpoint, so a text-only replay to another server is refused as a credential leak; the spec restates this first: (c205-replay-restated)
+F-0205.AC-47	acceptance	
 F-0205.AC-48	todo	
 F-0205.AC-49	todo	
 F-0205.AC-50	acceptance	
@@ -198,7 +198,7 @@ F-0205.AC-51	acceptance
 F-0205.AC-52	acceptance	
 F-0205.AC-53	todo	
 F-0205.AC-54	todo	
-F-0205.AC-55	todo	
+F-0205.AC-55	open	remote-oss/remote-containers#160: the window keys its answers by endpoint, so a text-only replay to another server is refused as a credential leak; the spec restates this first: (c205-replay-restated)
 F-0301.AC-1	acceptance	
 F-0301.AC-2	acceptance	
 F-0301.AC-3	acceptance	
