@@ -37,7 +37,7 @@ import {coreButtons, shownLabel} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   answerDialogAt,
-  answerFolderDialog,
+  answerFileDialog,
   cancelFolderDialog,
   dialogOf,
   dialogReadingAt,
@@ -999,7 +999,7 @@ describe('The window and the user at attach (card #3829 part F, F-0602)', functi
         () => folderDialogOpen(folderless),
         60_000,
       );
-      await answerFolderDialog(folderless, '/root/c3829-ws.code-workspace');
+      await answerFileDialog(folderless, '/root/c3829-ws.code-workspace');
       // Opening the workspace reloads the window again; it takes the name of the folder the
       // workspace file lists once the old window's process is gone, a name the attach window does
       // not carry, so the row waits for any window to hold the workspace file.
