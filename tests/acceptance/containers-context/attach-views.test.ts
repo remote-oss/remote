@@ -472,7 +472,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more, a new and a stopped container, a fold of the header, and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (AC-58’s Reload Window step, which the harness cannot do to the local window, and the last-active clause of AC-20 are not asserted)', async () => {
+  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more, a new and a stopped container, a fold of the header, and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (AC-58’s Reload Window step, which the harness cannot do to the local window, is not asserted; AC-20’s last-active clause is c165-closed-last-active’s)', async () => {
     const name = 'c165-closed';
     try {
       await listed(name, 'closed');
