@@ -3575,13 +3575,14 @@ export function containerConnectorOf(
     }
     const {environment, engine, dockerFile} = prepared;
     /** The CLI that runs on the machine the engine is on: the SSH host's for a route, this machine's otherwise. */
-    const cliOf = (): CliBridge =>
-      route === undefined
+    function cliOf(): CliBridge {
+      return route === undefined
         ? dependencies.cliFor({
             ...dependencies.editorEnvironment,
             ...environment,
           })
         : route.cliFor(environment);
+    }
     const step = await attachedContainerStep(
       {
         engine,

@@ -191,7 +191,7 @@ describe('Attach to Running Container... in a window on an SSH host that is also
     }
   });
 
-  it('F-0601 AC-69 (c0601-ssh-stopped-part) (c): a container of the host stopped after the picker showed, then picked, gives the dialog whose detail names the host', async () => {
+  it('F-0601 AC-69 (c0601-ssh-stopped-part): in case (c), a container of the host stopped after the picker showed, then picked, gives the dialog whose detail names the host', async () => {
     const name = runScopedName(STOPPED);
     const image = variable('HARNESS_DEVCONTAINER_IMAGE');
     await runOnHost(name);
