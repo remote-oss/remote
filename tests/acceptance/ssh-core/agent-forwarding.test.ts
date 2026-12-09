@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile, spawn} from 'node:child_process';
-import {existsSync, rmSync} from 'node:fs';
+import {existsSync, readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -199,13 +199,19 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
     });
   });
 
-  /** A window on `alias` on a fresh server has no link, and `ssh-add -l` in its new terminal says no agent is reachable. */
+  /** A window on `alias` on a fresh server has no link, shows nothing, and `ssh-add -l` in its new terminal says no agent is reachable. */
   async function noAgent(alias: string, label: string): Promise<void> {
     await connectedOn(alias, label);
     try {
       deepStrictEqual(
-        {links: await hostLinks(), listed: await listedKeys(label)},
-        {links: [], listed: NO_AGENT.replaceAll(' ', '_')},
+        {
+          links: await hostLinks(),
+          listed: await listedKeys(label),
+          shown: recordLines(undefined, label)
+            .map(line => line.surface)
+            .filter(surface => SHOWN_SURFACES.includes(surface)),
+        },
+        {links: [], listed: NO_AGENT.replaceAll(' ', '_'), shown: []},
       );
     } finally {
       await closeWindow(label).catch(() => undefined);
@@ -218,6 +224,66 @@ describe('F-2311, SSH agent forwarding into the remote environment (card coverag
 
   it('F-2311 AC-11 (c99-forward-no): with ForwardAgent no there is no link and ssh-add -l in a new terminal on a fresh server prints that no agent is reachable', async () => {
     await noAgent(FORWARD_NO, 'c99-forward-no');
+  });
+
+  it('F-2311 AC-12 (c99-agent-refused): with ForwardAgent yes and a key whose authorized_keys line refuses agent forwarding, the window connects with no link, no agent in a new terminal and nothing shown', async () => {
+    const key = path.join(variable('HARNESS_RUN_FOLDER'), 'c99-refused-key');
+    for (const file of [key, `${key}.pub`]) {
+      rmSync(file, {force: true});
+    }
+    await newKeyPair(key);
+    const publicKey = readFileSync(`${key}.pub`, 'utf8').trim();
+    const keys = '/home/harness/.ssh/authorized_keys';
+    await agentAdd(keyFile(), {confirm: false});
+    await onHostAs(
+      'root',
+      'sh',
+      '-c',
+      `printf '%s\\n' 'no-agent-forwarding ${publicKey}' >> ${keys}`,
+    );
+    try {
+      const file = writeConfig('c99-agent-refused', [
+        hostBlock(
+          'c99-agent-refused',
+          [
+            `IdentityFile ${key}`,
+            `IdentityAgent ${variable('HARNESS_AGENT_SOCKET')}`,
+            'ForwardAgent yes',
+          ],
+          ['IdentityFile', 'IdentityAgent', 'ForwardAgent'],
+        ),
+      ]);
+      await keepingSettings(async () => {
+        await userSettings({'remote.SSH.configFile': file});
+        await noAgent('c99-agent-refused', 'c99-agent-refused');
+      });
+    } finally {
+      await onHostAs(
+        'root',
+        'sh',
+        '-c',
+        `grep -v -F '${publicKey}' ${keys} > /tmp/c99-keys; cat /tmp/c99-keys > ${keys}; rm -f /tmp/c99-keys`,
+      );
+    }
+  });
+
+  it('F-2311 AC-12 (c99-agent-unreachable): with ForwardAgent yes and the agent socket naming no agent, the window connects with no link, no agent in a new terminal and nothing shown', async () => {
+    const dead = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c99-dead-agent.sock',
+    );
+    rmSync(dead, {force: true});
+    const file = writeConfig('c99-agent-unreachable', [
+      hostBlock(
+        'c99-agent-unreachable',
+        [`IdentityAgent ${dead}`, 'ForwardAgent yes'],
+        ['IdentityAgent', 'ForwardAgent'],
+      ),
+    ]);
+    await keepingSettings(async () => {
+      await userSettings({'remote.SSH.configFile': file});
+      await noAgent('c99-agent-unreachable', 'c99-agent-unreachable');
+    });
   });
 
   it('F-2311 AC-6 (c99-contributions): the extension\u2019s own section of the environment contributions lists SSH_AUTH_SOCK with the number of the link', async () => {
