@@ -374,7 +374,7 @@
       "key": "src/sinks/acceptance-terminal.ts",
       "card": "#2361",
       "slice": "wsl release 2",
-      "decision": "the harness's terminal mirror (brief-remote-wsl \u00a74 item 1): test-only until pkg-3 (#2367) wires remote-wsl's composition root"
+      "decision": "the harness's terminal mirror (brief-remote-wsl §4 item 1): test-only until pkg-3 (#2367) wires remote-wsl's composition root"
     },
     {
       "package": "remote-wsl",

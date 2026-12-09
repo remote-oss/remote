@@ -4,14 +4,14 @@
  */
 
 import path from 'node:path';
+import {REFERENCE_UPDATE_HOST, referenceServerArchiveName} from 'lib-product';
+import {clientArchiveFolder} from 'lib-server';
 
 /** The platform token the probe of the distribution gives. */
 export type WslServerPlatform = 'linux-x64' | 'linux-arm64' | 'linux-alpine';
 
-const UPDATE_HOST = 'update.code.visualstudio.com';
 const UNKNOWN_QUALITY = 'unknown';
 const CACHE_FOLDER = 'vscode-remote-wsl';
-const REFERENCE_APPLICATIONS = new Set(['code', 'code-insiders']);
 const ARCHIVE_SUFFIXES = ['.tar.gz', '.tgz'];
 
 /** `segment` percent-decoded, or as it is when it holds a malformed escape. */
@@ -24,11 +24,11 @@ function decoded(segment: string): string {
 }
 
 /**
- * The entry name of the archive the resolved URL `url` gives for `platform`. The update host's archive is
- * `vscode-server-<quality>-<platform>.tar.gz`, so an archive already cached under that name is read. Any other URL gives `<platform>-<file
- * name>`: the last non-empty segment of its path (its host name with no segment), percent-decoded, each UTF-16 code
- * unit outside `A-Za-z0-9._-` replaced by `_`, with `.tar.gz` appended unless it ends in `.tar.gz` or `.tgz`. The query
- * and the fragment are never read.
+ * The entry name of the archive the resolved URL `url` gives for `platform`. The update service's URL gives the name
+ * the product table keeps for it, so an archive already cached under that name is read. Any other URL gives
+ * `<platform>-<file name>`: the last non-empty segment of its path (its host name with no segment), percent-decoded,
+ * each UTF-16 code unit outside `A-Za-z0-9._-` replaced by `_`, with `.tar.gz` appended unless it ends in `.tar.gz` or
+ * `.tgz`. The query and the fragment are never read.
  */
 export function cacheEntryName(
   url: string,
@@ -36,8 +36,8 @@ export function cacheEntryName(
   quality: string | undefined,
 ): string {
   const {hostname, pathname} = new URL(url);
-  if (hostname === UPDATE_HOST) {
-    return `vscode-server-${quality ?? UNKNOWN_QUALITY}-${platform}.tar.gz`;
+  if (hostname === REFERENCE_UPDATE_HOST) {
+    return referenceServerArchiveName(quality, platform);
   }
   const segment = pathname.split('/').findLast(each => each !== '') ?? hostname;
   const fileName = decoded(segment).replaceAll(/[^A-Za-z0-9._-]/g, '_');
@@ -56,13 +56,14 @@ export function cacheFolderOf(
     commit: string;
   },
 ): string {
-  return path.win32.join(
-    home,
-    CACHE_FOLDER,
-    ...(REFERENCE_APPLICATIONS.has(client.applicationName)
-      ? []
-      : [client.applicationName]),
-    client.quality ?? UNKNOWN_QUALITY,
-    client.commit,
+  return path.win32.normalize(
+    clientArchiveFolder(
+      path.win32.join(home, CACHE_FOLDER),
+      {
+        applicationName: client.applicationName,
+        quality: client.quality ?? UNKNOWN_QUALITY,
+      },
+      client.commit,
+    ),
   );
 }
