@@ -52,17 +52,25 @@ export async function tableOf(name: string): Promise<string[]> {
 export async function wholeTableOf(name: string): Promise<string[]> {
   await inWindow(name, 'workbench.action.toggleMaximizedPanel');
   try {
-    await waitFor(
-      'the whole table in view',
-      async () => {
-        const lines = await tableOf(name).catch(() => []);
-        return (
-          lines[0]?.startsWith('╔') === true &&
-          lines.at(-1)?.startsWith('╚') === true
-        );
-      },
-      30_000,
-    );
+    try {
+      await waitFor(
+        'the whole table in view',
+        async () => {
+          const lines = await tableOf(name).catch(() => []);
+          return (
+            lines[0]?.startsWith('╔') === true &&
+            lines.at(-1)?.startsWith('╚') === true
+          );
+        },
+        30_000,
+      );
+    } catch (caught) {
+      const text = await terminalText(name).catch(() => 'no terminal text');
+      throw new Error(
+        `${String(caught)}; the terminal showed:\n${text.slice(-2000)}`,
+        {cause: caught},
+      );
+    }
     return await tableOf(name);
   } finally {
     await inWindow(name, 'workbench.action.toggleMaximizedPanel');
