@@ -1,9 +1,11 @@
 /**
- * @fileoverview A workflow file's text, and a step's script read by the step's name from it, for the rows that run or
- * read a step as its workflow has it.
+ * @fileoverview A workflow file's text, a step's script read by the step's name from it, and a run of such a script over
+ * stand-ins, for the rows that run or read a step as its workflow has it.
  */
 
-import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {parse as parseYaml} from 'yaml';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -11,6 +13,13 @@ import {REPOSITORY_ROOT} from './repository.ts';
 /** The parts of a workflow file the steps are read from. */
 interface Workflow {
   jobs?: Record<string, {steps?: Array<{name?: string; run?: string}>}>;
+}
+
+/** How a step's script ended: its exit status, the lines it printed, and the calls its stand-ins recorded, in order. */
+export interface StepEnd {
+  status: number | null;
+  lines: string[];
+  calls: string[];
 }
 
 /** The text of the workflow file `fileName` under .github/workflows. */
@@ -29,4 +38,38 @@ export function stepScript(workflowText: string, stepName: string): string {
       .flatMap(definition => definition.steps ?? [])
       .find(step => step.name === stepName)?.run ?? ''
   );
+}
+
+/** The non-empty lines of `text`. */
+function nonEmptyLines(text: string): string[] {
+  return text.split('\n').filter(line => line !== '');
+}
+
+/**
+ * Runs `script` in bash -e, as a workflow runs a step's script, after `standIns`: shell functions in place of the
+ * programs it calls, which append each call's arguments to the file $PROBE_CALLS. `environment` is added to this
+ * process's, for the stand-ins to read.
+ */
+export function runStepScript(
+  standIns: string,
+  script: string,
+  environment: Record<string, string>,
+): StepEnd {
+  const folder = mkdtempSync(path.join(tmpdir(), 'workflow-step-'));
+  const callsFile = path.join(folder, 'calls.txt');
+  try {
+    const ended = spawnSync('bash', ['-e', '-c', `${standIns}\n${script}`], {
+      encoding: 'utf8',
+      env: {...process.env, ...environment, PROBE_CALLS: callsFile},
+    });
+    return {
+      status: ended.status,
+      lines: nonEmptyLines(ended.stdout),
+      calls: existsSync(callsFile)
+        ? nonEmptyLines(readFileSync(callsFile, 'utf8'))
+        : [],
+    };
+  } finally {
+    rmSync(folder, {recursive: true, force: true});
+  }
 }
