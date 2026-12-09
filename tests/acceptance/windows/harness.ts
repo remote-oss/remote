@@ -14,8 +14,14 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
+import {
+  pollingWithNudge,
+  settingsNudgeOf,
+  touchedFile,
+} from '../../../tools/acceptance-settings-nudge.ts';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -1151,14 +1157,16 @@ export async function reloadingCommand(
 
 /**
  * Asks the harness to restart the launch's editor with `environment` added to its own (a `null` removes a variable) and
- * waits for its answer: the name of the launch's own window, which the restarted editor opens first. It needs no window of
- * the old editor, so a row can ask after the editor was killed. Only a plain launch can: its harness answers, and a
- * launch of the runner fails here.
+ * waits for its answer: the name of the launch's own window, which the restarted editor opens first, and when the old
+ * editor had stopped and the new one was started (epoch milliseconds). `options.reopen` names folder URIs the restarted
+ * editor opens beside its own window, each in a window of its own. It needs no window of the old editor, so a row can
+ * ask after the editor was killed. Only a plain launch can: its harness answers, and a launch of the runner fails here.
  */
-export async function relaunchEditor(
+async function relaunchEditorWith(
   environment: Readonly<Record<string, string | null>>,
   reason: string,
-): Promise<string> {
+  options: {reopen?: readonly string[]},
+): Promise<{own: string; stoppedAt: number; startedAt: number}> {
   const folder = process.env.REMOTE_OSS_ACCEPTANCE_RELAUNCH;
   if (folder === undefined || folder === '') {
     throw new Error('relaunch is for plain launches');
@@ -1169,9 +1177,9 @@ export async function relaunchEditor(
   rmSync(answerFile, {force: true});
   writeFileSync(
     path.join(folder, 'request.json'),
-    JSON.stringify({id: requestId, environment}),
+    JSON.stringify({id: requestId, environment, reopen: options.reopen}),
   );
-  let own = '';
+  const answered = {own: '', stoppedAt: 0, startedAt: 0};
   await waitFor(
     `the harness to relaunch the editor for ${reason}`,
     () => {
@@ -1182,6 +1190,8 @@ export async function relaunchEditor(
         id: string;
         succeeded: boolean;
         own: string;
+        stoppedAt: number;
+        startedAt: number;
         message?: string;
       };
       if (answer.id !== requestId) {
@@ -1190,12 +1200,27 @@ export async function relaunchEditor(
       if (!answer.succeeded) {
         throw new Error(answer.message ?? 'the relaunch failed');
       }
-      own = answer.own;
+      answered.own = answer.own;
+      answered.stoppedAt = answer.stoppedAt;
+      answered.startedAt = answer.startedAt;
       return true;
     },
     300_000,
   );
-  return own;
+  return answered;
+}
+
+/**
+ * Asks the harness to restart the launch's editor with `environment` added to its own (a `null` removes a variable) and
+ * waits for its answer: the name of the launch's own window, which the restarted editor opens first. It needs no window of
+ * the old editor, so a row can ask after the editor was killed. Only a plain launch can: its harness answers, and a
+ * launch of the runner fails here.
+ */
+export async function relaunchEditor(
+  environment: Readonly<Record<string, string | null>>,
+  reason: string,
+): Promise<string> {
+  return (await relaunchEditorWith(environment, reason, {})).own;
 }
 
 /**
@@ -2865,10 +2890,25 @@ async function readBackOfSetting(
   readBack: 'window' | 'file',
 ): Promise<void> {
   let read: unknown;
+  const nudge = settingsNudgeOf(
+    {
+      platform: process.platform,
+      now: Date.now,
+      touch: () => {
+        touchedFile(userSettingsFile(), {
+          exists: existsSync,
+          setTimes: utimesSync,
+          now: () => new Date(),
+        });
+      },
+      report: line => process.stderr.write(line),
+    },
+    key,
+  );
   try {
     await waitFor(
       `the local window to read ${key} as ${canonicalJson(value)}${readBack === 'file' ? ' (in the user settings)' : ''}`,
-      async () => {
+      pollingWithNudge(async () => {
         if (value === undefined || readBack === 'file') {
           return (
             (await userScopeHolds(settingsWindow(), key)) ===
@@ -2899,7 +2939,7 @@ async function readBackOfSetting(
         }
         read = outcome.found;
         return canonicalJson(read) === canonicalJson(value);
-      },
+      }, nudge),
       30_000,
     );
   } catch (caught) {

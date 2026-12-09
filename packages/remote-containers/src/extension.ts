@@ -46,7 +46,7 @@ import {
   readSetting,
   type SettingEntry,
 } from 'lib-identifiers';
-import type {Logger, RevealableChannel} from 'lib-log';
+import type {Logger} from 'lib-log';
 import {
   type OverrideValue,
   profileOf,
@@ -70,10 +70,26 @@ import {
   nodeCredentialsPort,
 } from 'lib-server';
 import {standDownHost} from 'lib-standdown';
-import {containersChannelPortFor} from './acceptance-log.ts';
+import {containersAcceptanceSink} from './acceptance-log.ts';
+import {createActivationLog} from './logging/activation-log.ts';
+import {createLogTerminal} from './logging/log-terminal.ts';
 import {activateContainers} from './activation.ts';
-import {refreshCliBin} from './cli-bin/cli-bin.ts';
+import {
+  cliBinFolderOf,
+  launcherNameOf,
+  refreshCliBin,
+} from './cli-bin/cli-bin.ts';
+import {
+  type InstallDialog,
+  installUserCliCommandOf,
+} from './cli-bin/install-command.ts';
 import {nodeCliBinFs} from './cli-bin/node-cli-bin-fs.ts';
+import {
+  nodeCandidatePorts,
+  nodeLinkPorts,
+  runPathProgram,
+} from './cli-bin/node-install-fs.ts';
+import {userPathOf} from './cli-bin/windows-path.ts';
 import {
   type SerializedUri,
   serializedUriOf,
@@ -182,7 +198,11 @@ import {
   type ServerStepDependencies,
 } from './connect/server-steps.ts';
 import {wslConnectDependenciesOf} from './connect/wsl-connect.ts';
-import {folderDialogOptions} from './open/folder-dialog.ts';
+import {
+  folderDialogOptions,
+  workspaceDialogOptions,
+} from './open/folder-dialog.ts';
+import {openWorkspaceInContainer} from './open/open-workspace.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
   type EngineSources,
@@ -719,6 +739,27 @@ async function modalShown(
   return chosen?.title;
 }
 
+/** One dialog of the install command: the primary button first and the one that closes it, Cancel or the only one. */
+async function installDialogShown(
+  dialog: InstallDialog,
+): Promise<string | undefined> {
+  const cancel = translate('Cancel');
+  const closing = dialog.buttons.includes(cancel) ? cancel : dialog.buttons[0];
+  const items = [
+    dialog.primary,
+    ...dialog.buttons.filter(title => title !== dialog.primary),
+  ].map(title => ({title, isCloseAffordance: title === closing}));
+  return (
+    await vscode.window.showInformationMessage(
+      ...modalArguments(
+        dialog.message,
+        dialog.detail === '' ? undefined : dialog.detail,
+      ),
+      ...items,
+    )
+  )?.title;
+}
+
 /** What the editor asks of a tree whose nodes are `Node`. */
 interface TreeProvider<Node> {
   onDidChangeTreeData(listener: () => void): {dispose(): void};
@@ -1176,11 +1217,13 @@ function k8sPickerOf<Value>(placeholder: string): K8sPicker<Value> {
 export async function activate(
   context: vscode.ExtensionContext,
 ): Promise<void> {
+  /** The time source of the activation's log: its start, and the time of each of its lines. */
+  const clock = Date.now;
+  const activationStart = clock();
   const manifest = context.extension.packageJSON as Manifest;
   const profile = profileOf(
     await readFile(path.join(vscode.env.appRoot, 'product.json'), 'utf8'),
   );
-  let logChannel: RevealableChannel | undefined;
   /** The lines of the connect attempt that is running or has failed, which a failure dialog writes to a file. */
   const attemptLog = createAttemptLog();
   /** What the window's connection says of its target, for the commands that edit its configuration; the connector gives it once it exists. */
@@ -1208,12 +1251,13 @@ export async function activate(
     handOver: () => Promise.resolve(),
     releaseHandOver: () => Promise.resolve(),
   };
-  const channelPort = containersChannelPortFor(
-    process.env,
-    vscode.window,
-    (file, text) => {
-      appendFileSync(file, text);
-    },
+  const activationLog = createActivationLog(
+    context.logUri.fsPath,
+    activationStart,
+  );
+  const logTerminal = createLogTerminal(
+    {createTerminal: options => vscode.window.createTerminal(options)},
+    activationLog,
   );
   const configFiles = configFilesOf(
     {
@@ -1482,7 +1526,7 @@ export async function activate(
             dialogs: {
               show: modalShown,
               revealLog: () => {
-                logChannel?.show(true);
+                logTerminal.reveal();
               },
             },
             hasUnsavedChanges: file =>
@@ -1699,14 +1743,14 @@ export async function activate(
     standDown: standDownHost(vscode),
     logLevelSetting: () => effectiveSetting(settings.logLevel),
     commands: identifierHost(vscode, manifest),
-    channels: {
-      createOutputChannel: name => {
-        logChannel = channelPort.createOutputChannel(name);
-        return logChannel;
-      },
-    },
+    sinks: [
+      activationLog,
+      ...containersAcceptanceSink(process.env, (file, text) => {
+        appendFileSync(file, text);
+      }),
+    ],
     alsoLogTo: attemptLog,
-    clock: Date.now,
+    clock,
     banner: {
       displayName: manifest.displayName,
       extensionVersion: manifest.version,
@@ -1763,7 +1807,7 @@ export async function activate(
             );
           },
           revealLog: () => {
-            logChannel?.show(true);
+            logTerminal.reveal();
           },
         },
         translate,
@@ -1846,6 +1890,8 @@ export async function activate(
         ...plain,
         boxes: questionRouter,
         engineFor: file => askingEngine(plain.engineFor(file), asking, mode),
+        observedEngineFor: (file, outcome) =>
+          askingEngine(plain.engineFor(file), asking, mode, outcome),
       };
     },
     handlers: served => {
@@ -1863,6 +1909,23 @@ export async function activate(
         served.logger.warn(
           `the devcontainer launchers could not be written: ${caught instanceof Error ? caught.message : String(caught)}`,
         );
+      });
+      const cliBinFolder = cliBinFolderOf(context.globalStorageUri.fsPath);
+      const installUserCli = installUserCliCommandOf({
+        platform: process.platform,
+        home: os.homedir(),
+        pathText: process.env.PATH,
+        delimiter: path.delimiter,
+        cliBinFolder,
+        launcher: path.join(cliBinFolder, launcherNameOf(profile.quality)),
+        candidates: nodeCandidatePorts,
+        ...nodeLinkPorts,
+        userPath: userPathOf(runPathProgram),
+        writeClipboard: text =>
+          Promise.resolve(vscode.env.clipboard.writeText(text)),
+        show: dialog => installDialogShown(dialog),
+        translate,
+        logger: served.logger,
       });
       // The two edit-session commands are registered and hidden; no proposal is requested, so the editor never offers them.
       const dormantCommand = {execute: () => Promise.resolve()};
@@ -2544,7 +2607,7 @@ export async function activate(
               ),
             ),
           revealLog: () => {
-            logChannel?.show(true);
+            logTerminal.reveal();
           },
         },
         served.logger,
@@ -2958,6 +3021,24 @@ export async function activate(
             : {scheme: picked.scheme, fsPath: picked.fsPath};
         },
       });
+      const openWorkspace = openWorkspaceInContainer({
+        ...reopenPorts,
+        window: {
+          ...reopenPorts.window,
+          remoteAuthority: () => vscode.env.remoteAuthority,
+          homeFolder: () => os.homedir(),
+        },
+        pickWorkspaceFile: async start => {
+          const [picked] =
+            (await vscode.window.showOpenDialog({
+              ...workspaceDialogOptions(translate),
+              defaultUri: vscode.Uri.file(start),
+            })) ?? [];
+          return picked === undefined
+            ? undefined
+            : {scheme: picked.scheme, fsPath: picked.fsPath};
+        },
+      });
       const switchContainerHandler = switchContainer({
         ...reopenPorts,
         window: {
@@ -3361,7 +3442,7 @@ export async function activate(
         showInformation: (detail, buttons) =>
           modalShown('info', '', detail, buttons),
         revealLog: () => {
-          logChannel?.show(true);
+          logTerminal.reveal();
         },
         attach: k8sWindowOpenerOf({
           ...newWindowPorts(context, recordPickForNewWindow),
@@ -3401,7 +3482,7 @@ export async function activate(
             )
           )?.title,
         revealLog: () => {
-          logChannel?.show(true);
+          logTerminal.reveal();
         },
         attach: appleWindowOpenerOf({
           ...newWindowPorts(context, recordPickForNewWindow),
@@ -3596,6 +3677,7 @@ export async function activate(
         reopenInWSL: {execute: reopenOrigin.reopenInWSL},
         reopenInTunnel: {execute: reopenOrigin.reopenInTunnel},
         openFolder: {execute: openFolder},
+        openWorkspace: {execute: openWorkspace},
         switchContainer: {execute: switchContainerHandler},
         addExtensionToConfig: {
           execute: async (extension?: unknown) => {
@@ -3679,6 +3761,7 @@ export async function activate(
         },
         attachToK8sContainer: {execute: () => kubernetes.fromPalette()},
         attachToAppleContainer: {execute: () => appleAttach()},
+        installUserCLI: {execute: () => installUserCli()},
         attachToK8sContainerFromViewlet: {
           execute: (argument?: unknown) => kubernetes.fromViewlet(argument),
         },
@@ -3718,6 +3801,11 @@ export async function activate(
         },
         inspectDockerResource: {execute: argument => inspectRow?.(argument)},
         showContainerLog: {execute: argument => showContainerLog?.(argument)},
+        revealLogTerminal: {
+          execute: () => {
+            logTerminal.reveal();
+          },
+        },
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
@@ -4192,7 +4280,7 @@ export async function activate(
               showLog,
             );
             if (chosen === showLog) {
-              logChannel?.show(true);
+              logTerminal.reveal();
             }
           })();
         },
@@ -4447,7 +4535,7 @@ export async function activate(
       clock: Date.now,
       logger,
       revealLog: () => {
-        logChannel?.show(true);
+        logTerminal.reveal();
       },
     });
     windowShutdown.leave = () => connector.leaveShutdown();
@@ -4583,9 +4671,6 @@ export async function activate(
     };
     const registrationServed = {
       resolversGranted: !served.missing.includes('resolvers'),
-      revealLog: () => {
-        logChannel?.show(true);
-      },
       logger,
     };
     const registered = await registerContainerResolver(
@@ -4947,7 +5032,11 @@ export async function activate(
       folderHistory: () =>
         Promise.resolve(storedHistoryOf(context.globalState)),
       ...viewEngine,
-      backgroundEngineFor: file => eventsEngine.engineFor(file),
+      engineObservedFor: (file, trigger, outcome) =>
+        served
+          .preflightIn(trigger === 'user' ? 'view' : 'automatic')
+          .observedEngineFor?.(file, outcome) ??
+        (trigger === 'user' ? viewEngine : eventsEngine).engineFor(file),
       events: containerEvents,
       exists: file =>
         Promise.resolve(vscode.workspace.fs.stat(vscode.Uri.file(file))).then(

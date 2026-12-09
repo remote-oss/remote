@@ -341,6 +341,12 @@
       "path": "tests/acceptance/containers-nodocker"
     },
     {
+      "path": "tests/acceptance/containers-user-cli"
+    },
+    {
+      "path": "tests/acceptance/containers-user-shell"
+    },
+    {
       "path": "tests/acceptance/containers-context"
     },
     {

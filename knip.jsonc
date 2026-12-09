@@ -113,6 +113,8 @@
         "containers-no-proposals/*.test.ts",
         "containers-trust/*.test.ts",
         "containers-nodocker/*.test.ts",
+        "containers-user-cli/*.test.ts",
+        "containers-user-shell/*.test.ts",
         "containers-agent/*.test.ts",
         "containers-context/*.test.ts",
         "containers-env-host/*.test.ts",

@@ -2424,6 +2424,17 @@ export async function clickTerminalTab(
   );
 }
 
+/** The label of the selected tab of window `name`'s editor, the one shown; none when no tab is selected. With one group it is the active tab. */
+export async function activeEditorTab(
+  name: string,
+): Promise<string | undefined> {
+  const title = await evaluate<string | null>(
+    name,
+    `document.querySelector('.editor-group-container .tabs-container .tab[aria-selected="true"]')?.getAttribute('aria-label') ?? null`,
+  );
+  return title ?? undefined;
+}
+
 /** Whether the keyboard focus of window `name` is inside a terminal, as the page's active element tells it. */
 export async function terminalFocused(name: string): Promise<boolean> {
   return evaluate<boolean>(
@@ -5171,22 +5182,65 @@ export async function waitForQuickPick(
   );
 }
 
+/** How long a typed filter has to leave the item in the pick's list before the item counts as missing. */
+const FILTER_MILLISECONDS = 10_000;
+
+/** What the choice of an item of a quick pick asks of a window, so a test can stand a pick whose list draws few rows in. */
+export interface ItemPickReads {
+  /** Waits for the quick pick open in window `name`; a pick that does not show in time fails. */
+  quickPick(name: string): Promise<ShownQuickPick>;
+  /** Types `text` into the pick's input, which filters its items. */
+  type(name: string, text: string): Promise<void>;
+  /** Whether the pick's list, once the filter has applied, holds the item labelled `label`. */
+  lists(name: string, label: string): Promise<boolean>;
+  /** Empties the pick's input and gives the labels of every item, drawn or not. */
+  everyLabel(name: string): Promise<string[]>;
+  /** Presses Enter in window `name`. */
+  enter(name: string): Promise<void>;
+}
+
+/** The reads of the choice of an item over the harness's own pick. */
+function harnessItemPickReads(): ItemPickReads {
+  return {
+    quickPick: name => waitForQuickPick(name, 30_000),
+    type: typeInQuickPick,
+    lists: (name, label) =>
+      settled(
+        () => `the item ${JSON.stringify(label)} in the pick of window ${name}`,
+        async () =>
+          (await quickPickOf(name))?.items.includes(label) ? true : undefined,
+        FILTER_MILLISECONDS,
+      ).then(
+        () => true,
+        () => false,
+      ),
+    everyLabel: async name => {
+      await clearQuickPickInput(name);
+      return (await allQuickPickRows(name)).map(entry => entry.label);
+    },
+    enter: pressEnter,
+  };
+}
+
 /**
  * Chooses the item labelled `label` of the quick pick open in window `name`: it types the label into the pick's input,
- * which leaves that item alone and active, and presses Enter. It fails naming the items when the pick lacks the label.
+ * which leaves that item alone and active, and presses Enter. The label is looked for in the list after the filter has
+ * applied, because the pick's virtualized list draws only as many rows as its window has room for, and the item can be
+ * one it has not drawn. It fails naming every item of the pick when the filter leaves none labelled `label`.
  */
 export async function chooseQuickPickItem(
   name: string,
   label: string,
+  reads: ItemPickReads = harnessItemPickReads(),
 ): Promise<void> {
-  const shown = await waitForQuickPick(name, 30_000);
-  if (!shown.items.includes(label)) {
+  await reads.quickPick(name);
+  await reads.type(name, label);
+  if (!(await reads.lists(name, label))) {
     throw new Error(
-      `window ${name}: no item ${JSON.stringify(label)} among ${JSON.stringify(shown.items)}`,
+      `window ${name}: no item ${JSON.stringify(label)} among ${JSON.stringify(await reads.everyLabel(name))}`,
     );
   }
-  await typeInQuickPick(name, label);
-  await pressKey(await pageOf(name), name, 'Enter');
+  await reads.enter(name);
 }
 
 /** The reads of a quick pick's row wait, so a test can stand a window's pick and the display's active window in for the harness's. */

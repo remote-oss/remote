@@ -3,6 +3,10 @@
  * what they recorded.
  */
 
+import {
+  devContainerPayloadOf,
+  devContainerTargetOf,
+} from '../../src/authority/payload.ts';
 import type {WizardOutcome} from '../../src/authoring/wizard-stages.ts';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -28,7 +32,7 @@ export const FOLDER = '/w/p';
 export const CONFIG = '/w/p/.devcontainer/devcontainer.json';
 /** The text of the progress that shows while the checks take long. */
 export const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 /** What the CLI reads of that configuration. */
 export const CONFIGURATION: ConfigurationResult = {
   kind: 'configuration',
@@ -539,4 +543,27 @@ export async function releasedByReload(
     seen.push([state.handedOver.length > 0, state.released]);
   }
   return seen;
+}
+
+/** The window's own authority: a dev container window of `hostPath`. */
+export function containerAuthority(hostPath: string): string {
+  return `dev-container+${devContainerPayloadOf({
+    kind: 'folder',
+    hostPath,
+    localDocker: false,
+    configFile: {
+      $mid: 1,
+      fsPath: `${hostPath}/.devcontainer/devcontainer.json`,
+      path: `${hostPath}/.devcontainer/devcontainer.json`,
+      scheme: 'file',
+    },
+  })}`;
+}
+
+/** The dev container target the first command of the setup opened. */
+export function reloadTargetOf(
+  state: Setup,
+): ReturnType<typeof devContainerTargetOf> {
+  const {authority} = state.commands[0]?.parameters[0] as {authority: string};
+  return devContainerTargetOf(authority.slice('dev-container+'.length));
 }

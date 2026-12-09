@@ -19,6 +19,7 @@ import {
   docker,
   machineSettingsOf,
   noticesOf,
+  openFolderIn,
   pickedContainerAmong,
   previewOf,
   removeGroup,
@@ -47,7 +48,6 @@ import {
 } from '../windows/harness.ts';
 import {
   answerDialog,
-  answerFolderDialog,
   windowTitle,
   detailedQuickPickRows,
   chooseQuickPickRow,
@@ -82,14 +82,6 @@ function withoutComment(text: string): string {
 
 /** The text of a file the extension makes: an opening brace, a line end of the client's platform, a closing brace. */
 const NEW_FILE = process.platform === 'win32' ? '{\r\n}' : '{\n}';
-
-/** Opens the folder `folder` in the attached window `window` with the folder dialog. */
-async function openFolderIn(window: string, folder: string): Promise<void> {
-  void inWindow(window, 'workbench.action.files.openFolder').catch(
-    () => undefined,
-  );
-  await answerFolderDialog(window, folder);
-}
 
 describe('Attach configuration files (card #3829, F-0602)', function () {
   this.timeout(600_000);

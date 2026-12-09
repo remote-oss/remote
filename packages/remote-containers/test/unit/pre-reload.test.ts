@@ -26,9 +26,9 @@ const CONFIGURATION: ConfigurationResult = {
   mergedConfiguration: undefined,
 };
 const STARTING =
-  '[Starting Docker (show log)](command:remote-containers.revealLogTerminal)';
+  '[Starting Docker (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 
 /** The folders of the fake file system: what each holds. */
 const ONE_FILE: Record<string, string[]> = {

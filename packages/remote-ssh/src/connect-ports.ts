@@ -394,6 +394,7 @@ export function wiringPortsOf(
       environment: processEnvironment,
       workingDirectory: machine.workingDirectory,
       home: machine.homeFolder,
+      platform: machine.platform,
       approvals: surfaces.preconnectApprovals,
       dialog: surfaces.preconnectDialog,
       logger,

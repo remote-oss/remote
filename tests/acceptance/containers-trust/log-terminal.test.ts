@@ -4,6 +4,7 @@ import {chosen, docker, made, viewed} from '../windows/dev-containers-view.ts';
 import {
   closeWindow,
   devContainerFolder,
+  inWindow,
   isTrusted,
   terminalNames,
   waitFor,
@@ -18,6 +19,12 @@ import {
 
 /** The question core asks before it makes a terminal process in an untrusted folder. */
 const TRUST_QUESTION = 'Creating a terminal process requires executing code';
+
+/** The command of "Dev Containers: Show Container Log". */
+const REVEAL = 'remote-containers.revealLogTerminal';
+
+/** What the log terminal's first line says of the extension, whatever the version. */
+const BANNER = /Dev Containers \S+ in /u;
 
 /** The notification core shows when that question is answered with Cancel. */
 const NOT_LAUNCHED =
@@ -100,5 +107,65 @@ describe('Show Container Log in an untrusted window (card containers-104)', func
         [terminals, false],
       );
     });
+  });
+
+  it('F-0104 AC-1b (c186-trust): Show Container Log in an untrusted folder asks core’s question first, and Trust Folder & Continue trusts the folder and creates the terminal Dev Containers with the activation’s log, on that same run of the command', async () => {
+    const window = await openFolderWindow(devContainerFolder('c186-trust'));
+    try {
+      const untrusted = (await isTrusted(window)) === false;
+      await inWindow(window, REVEAL);
+      const dialog = await waitForDialog(window, 30_000);
+      const said = await dialogText(window);
+      await answerDialog(window, 'Trust Folder & Continue');
+      await waitFor(
+        'the Dev Containers terminal',
+        async () => (await terminalNames(window)).includes('Dev Containers'),
+        30_000,
+      );
+      await waitFor(
+        'the activation’s log in the terminal',
+        async () => BANNER.test(await terminalText(window)),
+        30_000,
+      );
+      deepStrictEqual(
+        [
+          untrusted,
+          said?.includes(TRUST_QUESTION),
+          [...dialog.buttons],
+          await isTrusted(window),
+          await terminalNames(window),
+        ],
+        [
+          true,
+          true,
+          ['Manage', 'Cancel', 'Trust Folder & Continue'],
+          true,
+          ['Dev Containers'],
+        ],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0104 AC-1c (c186-cancel): Cancel on that question leaves the folder untrusted, makes no terminal, and core shows its error that the process failed to launch in an untrusted workspace', async () => {
+    const window = await openFolderWindow(devContainerFolder('c186-cancel'));
+    try {
+      const terminals = (await terminalNames(window)).length;
+      await inWindow(window, REVEAL);
+      await waitForDialog(window, 30_000);
+      await answerDialog(window, 'Cancel');
+      await waitFor(
+        'core’s error',
+        async () => (await notifications(window)).includes(NOT_LAUNCHED),
+        30_000,
+      );
+      deepStrictEqual(
+        [(await terminalNames(window)).length, await isTrusted(window)],
+        [terminals, false],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
   });
 });

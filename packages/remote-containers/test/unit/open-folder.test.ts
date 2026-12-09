@@ -1,16 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
 import path from 'node:path';
-import {
-  devContainerPayloadOf,
-  devContainerTargetOf,
-} from '../../src/authority/payload.ts';
 import {openFolderInContainer} from '../../src/open/open-folder.ts';
 import {pendingOf, settled} from './pending.ts';
 import {
   CONFIG,
+  containerAuthority,
   FOLDER,
   linesOf,
   portsOf,
+  reloadTargetOf,
   setup,
   type Setup,
   WRITTEN_IN_FOLDER,
@@ -23,21 +21,6 @@ interface Dialog {
   answer: {scheme: string; fsPath: string} | undefined;
   /** Holds the dialog until it is released. */
   hold: Promise<void>;
-}
-
-/** The window's own authority: a dev container window of `hostPath`. */
-function containerAuthority(hostPath: string): string {
-  return `dev-container+${devContainerPayloadOf({
-    kind: 'folder',
-    hostPath,
-    localDocker: false,
-    configFile: {
-      $mid: 1,
-      fsPath: `${hostPath}/.devcontainer/devcontainer.json`,
-      path: `${hostPath}/.devcontainer/devcontainer.json`,
-      scheme: 'file',
-    },
-  })}`;
 }
 
 /** The command over a setup, with a dialog that answers the folder of the setup unless a row changes it. */
@@ -64,12 +47,6 @@ function commandOf(state: Setup, authority?: string) {
     },
   });
   return {handler, dialog, sink};
-}
-
-/** The dev container target the first command of the setup opened. */
-function reloadTargetOf(state: Setup): ReturnType<typeof devContainerTargetOf> {
-  const {authority} = state.commands[0]?.parameters[0] as {authority: string};
-  return devContainerTargetOf(authority.slice('dev-container+'.length));
 }
 
 describe('Open Folder in Container', () => {

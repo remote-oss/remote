@@ -562,6 +562,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-availability.test.ts',
   'docker-context.test.ts',
   'dockerfile.test.ts',
+  'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',
   'extensions.test.ts',
@@ -576,6 +577,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'log-terminal.test.ts',
   'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
@@ -2058,6 +2060,56 @@ export function launchesOf(root: string): Launch[] {
       settings: {
         ...CONTAINERS_LAUNCH.settings,
         // A folder opens untrusted and silent, so the only trust dialog is the one Reopen asks for.
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-cli',
+      suite: 'containers-user-cli',
+      workspaceTrust: true,
+      // Install devcontainer CLI offers `~/bin` and `~/.local/bin` only when the window's PATH names them by their exact
+      // text, so the window has a home of the run's own, the two folders first on its PATH (each row makes or omits them),
+      // and VSCODE_CLI, so that the editor keeps that PATH and does not put the login shell's back. No row needs Docker:
+      // its variable is emptied, as in the ssh launch, so that a runner's engine variable does not leak in.
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/home`,
+        PATH: `${RUN_FOLDER_TOKEN}/home/bin:${RUN_FOLDER_TOKEN}/home/.local/bin:${RUN_PATH_TOKEN}`,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+        XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
+        XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
+        XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
+        XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
+        DOCKER_HOST: '',
+        VSCODE_CLI: '1',
+      },
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-shell',
+      suite: 'containers-user-shell',
+      workspaceTrust: true,
+      // Install devcontainer CLI reads the window's PATH after core has resolved the user's login shell, which core does
+      // at start unless it was told it was started from a command line. So there is no VSCODE_CLI here, the shell is
+      // bash, and the home is the run's own: its `.bash_profile`, which each row writes before it restarts the editor, is
+      // the only thing that can put `~/bin` on the PATH, which names no folder of the home. No row needs Docker.
+      environment: {
+        HOME: `${RUN_FOLDER_TOKEN}/home`,
+        SHELL: '/bin/bash',
+        PATH: RUN_PATH_TOKEN,
+        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+        XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
+        XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
+        XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
+        XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
+        DOCKER_HOST: '',
+      },
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',
       },
     },

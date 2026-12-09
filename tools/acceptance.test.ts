@@ -668,6 +668,8 @@ const LAUNCH_ORDER = [
   ...[
     'containers-trust',
     'containers-nodocker',
+    'containers-user-cli',
+    'containers-user-shell',
     'containers-agent',
     'containers-agent-none',
     'containers-agent-dead',
@@ -1934,6 +1936,8 @@ describe('acceptance', () => {
             'containers-no-proposals',
             'containers-trust',
             'containers-nodocker',
+            'containers-user-cli',
+            'containers-user-shell',
             'containers-agent',
             'containers-agent-none',
             'containers-agent-dead',
