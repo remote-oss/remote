@@ -23,6 +23,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {closeWindowsBut, openWindowNames} from './leftover-windows.ts';
+import {expectedVolumeStart, volumeStartIn} from './open-workspace-start.ts';
 import {
   answerDialog,
   answerToast,
@@ -749,5 +750,10 @@ describe('The recovery container (card containers-160, part A)', function () {
       await closeWindow(FIRST).catch(() => undefined);
       await closeWindow(SECOND).catch(() => undefined);
     }
+  });
+
+  it('F-0404 AC-32 (c3256-volume-recovery): in a Recovery Container window, Open Workspace in Container starts its file dialog at the local home and lists its entries, never /workspaces, and Escape changes nothing', async () => {
+    await reachRecovery(repository.url, FIRST);
+    deepStrictEqual(await volumeStartIn(FIRST), expectedVolumeStart());
   });
 });
