@@ -55,8 +55,8 @@ export const PLATFORM_RETRY_PAUSE_MILLISECONDS = 1000;
 /** The connect timeout of a host whose configuration sets 0, which waits on the system's own limit. */
 export const HOST_ZERO_TIMEOUT_SECONDS = 600;
 
-/** How long the shared connection's helper outlives its last window, long enough to carry a reload. */
-export const HELPER_GRACE_MILLISECONDS = 3000;
+/** How long the shared connection's helper outlives its last window: long enough to carry a reload, and a restart that is back within it. */
+export const HELPER_GRACE_MILLISECONDS = 5000;
 
 /** The waits of the window's client of the helper: a running helper's answer, a started one's listening, the pause. */
 export const HELPER_CLIENT_WAITS = {
