@@ -932,10 +932,16 @@ describe('Open Workspace in Container (card #3256)', function () {
     try {
       void startOpenWorkspace(window);
       await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
+      const start = path.join(workspace.folder, 'c3256-dialog-a');
+      await waitFor(
+        'the dialog to show the first folder',
+        async () =>
+          (await folderDialogFacts(window)).value.replace(/\/$/, '') === start,
+        20_000,
+      ).catch(() => undefined);
       const shown = await folderDialogFacts(window);
       facts = [
-        shown.value.replace(/\/$/, '') ===
-          path.join(workspace.folder, 'c3256-dialog-a'),
+        shown.value.replace(/\/$/, '') === start,
         shown.placeholder,
         shown.buttons,
         shown.titleButtons,
@@ -1322,7 +1328,8 @@ describe('Open Workspace in Container from an untitled workspace (card #5160)', 
           }
           return (
             (await windowState(remote).catch(() => undefined))?.remoteName ===
-            'dev-container'
+              'dev-container' &&
+            (await devContainersOf(workspace.folder)).length === 1
           );
         },
         600_000,
