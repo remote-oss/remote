@@ -270,20 +270,6 @@ export function labelNote(
 }
 
 /**
- * A local folder as the label `devcontainer.local_folder` of its container records it: on Windows the drive letter in
- * lower case, the rest as written (observed on the Windows job, `c:\Users\RUNNER~1\…` for the folder `C:\Users\RUNNER~1\…`),
- * and the folder as it is elsewhere.
- */
-export function recordedFolderOf(
-  folder: string,
-  platform: string = process.platform,
-): string {
-  return platform === 'win32'
-    ? folder.replace(/^[A-Za-z]:/u, drive => drive.toLowerCase())
-    : folder;
-}
-
-/**
  * A local folder's `file:` URI as the editor gives it: on Windows a third slash, the drive letter in lower case and
  * forward slashes (observed on the Windows job, `file:///c:/Users/…`), and on Linux and macOS the path after `file://`.
  */
