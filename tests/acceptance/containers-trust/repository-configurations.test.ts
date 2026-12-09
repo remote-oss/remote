@@ -39,6 +39,8 @@ import {
   removeContainersAt,
   startCommand,
   storeRoot,
+  USER_DATA_ROW,
+  WORKSPACE_ROW,
   written,
   writeToStore,
 } from '../windows/authoring-support.ts';
@@ -55,6 +57,13 @@ const STORED_NOTICE_START = 'There is a Dev Container configuration';
 const STORED_NOTICE =
   'There is a Dev Container configuration available for this repository. Reopen folder to develop in a container (learn more).';
 const COPY_ROW = 'Copy existing configuration to workspace';
+
+/** The first row of the template list, which a window with nothing stored gets directly after its location pick. */
+const TEMPLATES_FIRST_ROW = 'Learn More';
+
+/** The first row of the chooser the Add command shows when a configuration is stored: the template, then the copy. */
+const CHOOSER_FIRST_ROW =
+  'From a predefined container configuration template...';
 const DELETE_QUESTION = 'Delete the configuration from the user data folder?';
 
 /** Writes a configuration named `name` at `relative` below `folder`. */
@@ -78,7 +87,7 @@ describe('configurations outside the repository in an untrusted folder (card con
     await setUserSetting(SETTING, undefined);
   });
 
-  it('F-0302 AC-17 (c161-trust-mirrored): in an untrusted folder the reopen notification of a mirrored file does not show and nothing is looked up or logged; after the trust dialog’s Cancel still nothing, and after trust the pick lists the mirrored files', async () => {
+  it('F-0302 AC-17 (c161-trust-mirrored): in an untrusted folder the reopen notification of a mirrored file does not show and nothing is looked up or logged, and Add Dev Container Configuration Files offers its location pick and a stage pick without the copy row, with no dialog and no lookup; after the trust dialog’s Cancel still nothing, and after trust the pick lists the mirrored files', async () => {
     const name = 'c161-trust';
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
     rmSync(folder, {recursive: true, force: true});
@@ -117,6 +126,20 @@ describe('configurations outside the repository in an untrusted folder (card con
         ),
         lookups(),
       ];
+      await startCommand(window);
+      await waitForQuickPick(window, 60_000);
+      const locations = (await quickPickRows(window)).map(entry => entry.label);
+      await chooseWorkspace(window);
+      const stage = (await quickPickRows(window)).map(entry => entry.label);
+      await pressEscape(window);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const addRun = [
+        locations,
+        stage.slice(0, 1),
+        stage.includes(COPY_ROW),
+        await dialogOf(window),
+        lookups(),
+      ];
       inWindow(window, REOPEN).catch(() => undefined);
       await waitForDialog(window, 60_000);
       await answerDialog(window, 'Cancel');
@@ -129,8 +152,20 @@ describe('configurations outside the repository in an untrusted folder (card con
       const rows = (await quickPickRows(window)).map(entry => entry.label);
       await pressEscape(window);
       deepStrictEqual(
-        [beforeCommand, afterCancel, rows, lookups().length > 0],
-        [[[], []], [], ['One', 'Two'], true],
+        [beforeCommand, addRun, afterCancel, rows, lookups().length > 0],
+        [
+          [[], []],
+          [
+            [WORKSPACE_ROW, USER_DATA_ROW],
+            [TEMPLATES_FIRST_ROW],
+            false,
+            undefined,
+            [],
+          ],
+          [],
+          ['One', 'Two'],
+          true,
+        ],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
@@ -227,10 +262,7 @@ describe('configurations outside the repository in an untrusted folder (card con
           remoteName: (await windowState(window)).remoteName,
         },
         {
-          rows: [
-            'From a predefined container configuration template...',
-            COPY_ROW,
-          ],
+          rows: [CHOOSER_FIRST_ROW, COPY_ROW],
           buttons: ['Delete', 'Cancel', 'Keep'],
           question: true,
           primary: 'Keep',
