@@ -136,10 +136,10 @@ describe('F-0502 the transport, the token and the log (card containers-43)', fun
 
   /** The preview line that a creation or an attach on this engine's platform logs for Alpine or for base:ubuntu, if any. */
   async function expectedPreview(alpine: boolean): Promise<string[]> {
-    const arm = /^(aarch64|arm64)$/.test(
+    const onArm = /^(aarch64|arm64)$/.test(
       (await docker('info', '--format', '{{.Architecture}}')).trim(),
     );
-    if (arm) {
+    if (onArm) {
       return [
         alpine
           ? 'Support for Alpine Linux ARM64 is in preview.'
