@@ -3938,7 +3938,7 @@ export async function activate(
               bootstrap,
               placedCli,
               environment,
-              systemCliPorts,
+              engine.ports ?? systemCliPorts,
             ),
             bootstrapFilesOf(steps, bootstrap),
             bootstrapOverrideStoreOf(steps, bootstrap),

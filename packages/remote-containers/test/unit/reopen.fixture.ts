@@ -460,6 +460,14 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
           cliFor: () => {
             throw new Error('the rows of the reopen do not run the CLI');
           },
+          cliPorts: {
+            spawn: () => {
+              throw new Error(
+                'the rows of the reopen do not start a program on the host',
+              );
+            },
+            killGroup: () => undefined,
+          },
           volumeBridgeFor: () => {
             throw new Error(
               "the rows of the reopen do not use the host's volumeBridgeFor",

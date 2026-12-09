@@ -1406,10 +1406,12 @@ export async function connectedToContainer(
     );
   } catch (caught) {
     const reading = await containerConnectionOf(name);
+    const {dialogOf} = await import('./renderer.ts');
+    const dialog = await dialogOf(name).catch(() => undefined);
     const message = caught instanceof Error ? caught.message : String(caught);
     throw new Error(
       withLogTail(
-        `${message}; the window then reads ${JSON.stringify(reading)}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
+        `${message}; the window then reads ${JSON.stringify(reading)} and ${dialog === undefined ? 'shows no dialog' : `shows the dialog ${JSON.stringify(dialog)}`}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
         containersLogSince(mark),
       ),
       {cause: caught},

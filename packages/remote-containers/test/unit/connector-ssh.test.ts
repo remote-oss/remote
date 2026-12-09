@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import type {Connected, DecodedTarget, Failed} from 'lib-authority';
 import type {ExecServer} from 'lib-server';
 import type {SshHost} from '../../src/connect/ssh-connect.ts';
+import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 import {volumePayloadOf} from '../../src/volumes/volume-payload.ts';
 import {attachedPayloadOf} from '../../src/attach/payload.ts';
 import {attachPickKeyOf} from '../../src/attach/pick-record.ts';
@@ -31,6 +32,12 @@ interface Seen {
   dockerPaths: string[];
 }
 
+/** The system calls of the SSH host, which the routed bootstrap's CLI must be started with. */
+const HOST_PORTS: NodeCliPorts = {
+  spawn: () => Promise.resolve({kind: 'failed', message: 'the host'}),
+  killGroup: () => undefined,
+};
+
 /** A scene whose SSH side makes a host of each exec server it is given, or fails with `failure`; with volumes, a clone can connect. */
 function sshScene(failure?: string, volumes = false, attached = false) {
   const seen: Seen = {servers: [], dockerPaths: []};
@@ -54,6 +61,7 @@ function sshScene(failure?: string, volumes = false, attached = false) {
               seen.dockerPaths.push(dockerPath);
               return engine;
             },
+            cliPorts: HOST_PORTS,
             pathExists: () => Promise.resolve(hostFolders.exists),
             cliFor: environment => {
               routeCalls.push(
@@ -466,6 +474,16 @@ describe('the connector of a clone in a volume nested in an SSH window (card #43
         localEngine: [],
         shutdown: [],
       },
+    );
+  });
+
+  it('F-1302 AC-12: a routed clone starts no program on this machine: its engine is the host’s, and the CLI that runs in its bootstrap container is started with the host’s system calls', async () => {
+    const {scene} = sshScene(undefined, true);
+    scene.bootstrapAnswer = bootstrapStarts;
+    await scene.connector.connect(volumeInput());
+    deepStrictEqual(
+      {bridgePorts: scene.bridgePorts, localEngine: scene.engineFiles},
+      {bridgePorts: [HOST_PORTS], localEngine: []},
     );
   });
 

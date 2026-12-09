@@ -129,7 +129,7 @@ export interface BrokenRepository {
 }
 
 /** The files of a repository the run serves, by their paths in it. */
-type RepositoryFiles = Readonly<Record<string, string>>;
+export type RepositoryFiles = Readonly<Record<string, string>>;
 
 /**
  * The files of a repository whose configuration asks for the account id update: a Node.js sample's image, whose remote
@@ -381,12 +381,21 @@ export interface ServedRepository {
   stop(): Promise<void>;
 }
 
-/** Starts serving the repository whose configuration asks for the account id update, `uid-true`, and returns it. */
-export async function startUidUpdateRepository(): Promise<ServedRepository> {
+/** Starts serving the repository `repository` with `files`, from a container of its own for `kind`, and returns it. */
+export async function startServedRepository(
+  kind: string,
+  repository: string,
+  files: RepositoryFiles,
+): Promise<ServedRepository> {
   const {address, stop} = await startServing(
-    'uid-update',
-    serveScript([{name: 'uid-true', files: UID_UPDATE_FILES}]),
-    'uid-true',
+    kind,
+    serveScript([{name: repository, files}]),
+    repository,
   );
-  return {url: `git://${address}/uid-true.git`, stop};
+  return {url: `git://${address}/${repository}.git`, stop};
+}
+
+/** Starts serving the repository whose configuration asks for the account id update, `uid-true`, and returns it. */
+export function startUidUpdateRepository(): Promise<ServedRepository> {
+  return startServedRepository('uid-update', 'uid-true', UID_UPDATE_FILES);
 }

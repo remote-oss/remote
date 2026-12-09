@@ -6,19 +6,18 @@
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {openMemoryWindow} from '../windows/folder-windows.ts';
-import {startInWindow, waitFor} from '../windows/harness.ts';
+import {waitFor} from '../windows/harness.ts';
 import {
-  acceptQuickPick,
-  answerDialog,
-  dialogOf,
-  quickPickOf,
-  typeInQuickPick,
-  watchQuickInput,
-} from '../windows/renderer.ts';
+  CLONE_WARNING,
+  type StartedClone,
+  startCloneIn,
+} from '../windows/clone-start.ts';
 import {extensionStateOf} from '../windows/global-state.ts';
 import {CLONE_TRUST_KEY} from '../../../packages/remote-containers/src/volumes/clone-command.ts';
 
 const execFileAsync = promisify(execFile);
+
+export {CLONE_WARNING, type StartedClone};
 
 /** The repository the rows clone: public, with a `.devcontainer/devcontainer.json`. */
 export const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
@@ -110,24 +109,10 @@ export async function removeClone(repository: string): Promise<void> {
   }
 }
 
-/** The text of the clone warning, which shows once in the profile. */
-export const CLONE_WARNING =
-  'Cloning a repository in a Dev Container may execute arbitrary code.';
-
 /** Whether the profile's global state already holds the clone warning's Got It record. */
 export async function cloneWarningGiven(): Promise<boolean> {
   const entries = await extensionStateOf('remote-oss.remote-containers');
   return entries[CLONE_TRUST_KEY] === true;
-}
-
-/** The window a clone was started in, and how many quick inputs it had shown when the pick was accepted. */
-export interface StartedClone {
-  /** The name of the window the command ran in. */
-  window: string;
-  /** The mark to give `quickInputsSince` for the quick inputs the accepted pick leads to. */
-  quickInputsMark: number;
-  /** The placeholder of the pick that was accepted, which stays on screen for a moment after the accept. */
-  pickPlaceholder: string;
 }
 
 /**
@@ -135,24 +120,7 @@ export interface StartedClone {
  * it shows (the first time in the profile). It gives the window, and the mark of its quick inputs taken with the pick open.
  */
 export async function startClone(source: string): Promise<StartedClone> {
-  const local = await openMemoryWindow();
-  await startInWindow(local, 'remote-containers.openRepositoryInUniqueVolume');
-  await waitFor(
-    'the clone warning or the source pick',
-    async () =>
-      (await dialogOf(local)) !== undefined ||
-      (await quickPickOf(local)) !== undefined,
-    60_000,
-  );
-  if ((await dialogOf(local))?.message === CLONE_WARNING) {
-    await answerDialog(local, 'Got It');
-  }
-  await watchQuickInput(local);
-  await typeInQuickPick(local, source);
-  const quickInputsMark = await watchQuickInput(local);
-  const pickPlaceholder = (await quickPickOf(local))?.placeholder ?? '';
-  await acceptQuickPick(local);
-  return {window: local, quickInputsMark, pickPlaceholder};
+  return startCloneIn(await openMemoryWindow(), source);
 }
 
 /** The bootstrap containers, in any state, by the image they run. */
