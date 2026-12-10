@@ -1159,10 +1159,10 @@ F-0702.AC-4	acceptance
 F-0702.AC-5	acceptance	
 F-0702.AC-6	acceptance	
 F-0702.AC-7	acceptance	
-F-0702.AC-8	acceptance	
+F-0702.AC-8	open	(c152-name-box), (c152-collide-other)
 F-0702.AC-9	acceptance	
-F-0702.AC-10	todo	
-F-0702.AC-11	acceptance	
+F-0702.AC-10	open	(c152-cancel-empty), (c152-second-repo)
+F-0702.AC-11	open	(c152-clone-noop)
 F-0702.AC-12	acceptance	
 F-0702.AC-13	acceptance	
 F-0702.AC-14	open	(c152-clone-noop), (c152-second-repo)
@@ -1172,7 +1172,7 @@ F-0702.AC-17	todo
 F-0702.AC-18	todo	
 F-0702.AC-19	acceptance	
 F-0702.AC-20	acceptance	
-F-0702.AC-21	todo	
+F-0702.AC-21	acceptance	
 F-0702.AC-22	acceptance	
 F-0702.AC-23	acceptance	
 F-0702.AC-24	todo	
@@ -1187,7 +1187,7 @@ F-0702.AC-32	unit
 F-0702.AC-33	acceptance	
 F-0702.AC-34	acceptance	
 F-0702.AC-35	acceptance	
-F-0702.AC-36	acceptance	
+F-0702.AC-36	open	(c152-untitled)
 F-0702.AC-37	acceptance	
 F-0703.AC-1	todo	
 F-0703.AC-2	acceptance	

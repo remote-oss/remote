@@ -33,6 +33,7 @@ import {
   quickPickOf,
   statusBarText,
   toastsOfPages,
+  windowTitle,
   typeInQuickPick,
   waitForDialog,
   waitForQuickPick,
@@ -56,6 +57,31 @@ const HINT = "(Press 'Enter' to confirm or 'Escape' to cancel)";
 
 /** The prompt of the volume-name box, S167. */
 const VOLUME_NAME_PROMPT = 'Enter the volume name.';
+
+/** The live message of a volume name under two characters, S397. */
+const SHORT_NAME_MESSAGE =
+  'Volume names should be at least two characters and the first character must be alphanumeric.';
+
+/** The live message of a volume name of two characters or more that breaks the character rule, S248. */
+const COMBINED_NAME_MESSAGE =
+  'Only [a-zA-Z0-9_.-] are allowed and the first character must be alphanumeric.';
+
+/** The buttons of the failure dialogs of a clone or a setup that failed after the window reloaded, sorted. */
+const FAILURE_BUTTONS = [
+  'Close Remote',
+  'Edit devcontainer.json in Recovery Container',
+  'More Actions...',
+  'Retry',
+].toSorted();
+
+/** What an attempt that ended silently leaves: no volume, no container, no dialog, no notification, a local window. */
+const SILENT_END = {
+  volume: 'absent',
+  containers: [],
+  dialog: 'none',
+  notifications: [],
+  remoteName: null,
+};
 
 /** The prompt of the folder-name box, S166. */
 const FOLDER_NAME_PROMPT = 'Enter the target folder name.';
@@ -275,6 +301,31 @@ async function typeInBox(window: string, text: string): Promise<void> {
   await typeInQuickPick(window, text);
 }
 
+/**
+ * Types `text` into the volume-name box of `window`, waits for its live `message`, presses Enter and reads the box
+ * again: the text, the message and the value, with the box still open, since Enter has no effect on a refused name.
+ */
+async function refusedName(
+  window: string,
+  text: string,
+  message: string,
+): Promise<[string, string, string | undefined]> {
+  await typeInBox(window, text);
+  await waitFor(
+    `the live message of ${JSON.stringify(text)}`,
+    async () => (await liveMessageOf(window)) === message,
+    10_000,
+  );
+  await acceptQuickPick(window);
+  await new Promise(resolve => setTimeout(resolve, 1_500));
+  if ((await inputBoxOf(window)) === undefined) {
+    throw new Error(
+      `Enter closed the volume-name box on ${JSON.stringify(text)}; the windows are ${JSON.stringify(windowNames())}`,
+    );
+  }
+  return [text, await liveMessageOf(window), await boxValueOf(window)];
+}
+
 describe('Clone Repository in Named Container Volume (card containers-152)', function () {
   this.timeout(1_200_000);
   beforeEach(closeStrayWindows);
@@ -379,38 +430,19 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       );
       await acceptQuickPick(window);
       seen.push(await boxOf(window, VOLUME_NAME_PROMPT));
-      await typeInBox(window, 'x');
-      await waitFor(
-        'the length message to show',
-        async () =>
-          (await liveMessageOf(window)) ===
-          'Volume names should be at least two characters and the first character must be alphanumeric.',
-        10_000,
-      );
-      await acceptQuickPick(window);
-      await new Promise(resolve => setTimeout(resolve, 3_000));
-      seen.push([await boxValueOf(window), await liveMessageOf(window)]);
-      await typeInBox(window, 'a b');
-      await waitFor(
-        'the combined character message to show',
-        async () =>
-          (await liveMessageOf(window)) ===
-          'Only [a-zA-Z0-9_.-] are allowed and the first character must be alphanumeric.',
-        10_000,
-      );
-      await acceptQuickPick(window);
-      await new Promise(resolve => setTimeout(resolve, 3_000));
-      seen.push([await boxValueOf(window), await liveMessageOf(window)]);
+      for (const text of ['', 'a', '-']) {
+        seen.push(await refusedName(window, text, SHORT_NAME_MESSAGE));
+      }
+      for (const text of ['-x', 'a b', 'a!']) {
+        seen.push(await refusedName(window, text, COMBINED_NAME_MESSAGE));
+      }
       await typeInBox(window, 'c152-collide');
       await waitFor(
         'no error message on the passing name',
         async () => {
           const message = await liveMessageOf(window);
           return (
-            message !==
-              'Volume names should be at least two characters and the first character must be alphanumeric.' &&
-            message !==
-              'Only [a-zA-Z0-9_.-] are allowed and the first character must be alphanumeric.'
+            message !== SHORT_NAME_MESSAGE && message !== COMBINED_NAME_MESSAGE
           );
         },
         10_000,
@@ -451,14 +483,8 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           value: 'vsc-remote-containers',
           message: 'Enter the volume name.',
         },
-        [
-          'x',
-          'Volume names should be at least two characters and the first character must be alphanumeric.',
-        ],
-        [
-          'a b',
-          'Only [a-zA-Z0-9_.-] are allowed and the first character must be alphanumeric.',
-        ],
+        ...['', 'a', '-'].map(text => [text, SHORT_NAME_MESSAGE, text]),
+        ...['-x', 'a b', 'a!'].map(text => [text, COMBINED_NAME_MESSAGE, text]),
         {
           detail: 'Volume already exists',
           buttons: ['Cancel', 'OK'].toSorted(),
@@ -476,7 +502,11 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
     }
   });
 
-  it('F-0702 AC-12, AC-13, AC-33 (c152-cancel-empty): Escape at the name box or the folder box aborts the attempt with the volume uncreated, and Enter on an empty folder name closes it the same way, leaving no volume, container or notification behind', async () => {
+  it("F-0702 AC-8 (c152-collide-other): a name that is a volume of the picker's own kind but marked unique ends the attempt with the S395 modal too, and Escape on it aborts with nothing created and the other volume as it was", async () => {
+    await createVolume('c152-other', {
+      'vsch.local.repository': 'https://github.com/o/first',
+      'vsch.local.repository.unique': 'true',
+    });
     const window = await openMemoryWindow();
     const seen: unknown[] = [];
     try {
@@ -485,9 +515,116 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       await volumePick(window);
       await acceptQuickPick(window);
       await boxOf(window, VOLUME_NAME_PROMPT);
+      await typeInBox(window, 'c152-other');
+      await waitFor(
+        'no error message on the passing name',
+        async () => {
+          const message = await liveMessageOf(window);
+          return (
+            message !== SHORT_NAME_MESSAGE && message !== COMBINED_NAME_MESSAGE
+          );
+        },
+        10_000,
+      );
+      await acceptQuickPick(window);
+      const dialog = await waitForDialog(window);
+      seen.push(dialog.details);
+      await pressEscape(window);
+      await waitFor(
+        'the window to stay local',
+        async () => (await windowState(window)).remoteName === null,
+        10_000,
+      );
+      await new Promise(resolve => setTimeout(resolve, 3_000));
+      seen.push({
+        dialogGone: await waitForDialog(window, 2_000).then(
+          () => false,
+          () => true,
+        ),
+        volumes: (await namedVolumes()).map(volume => volume.name),
+        containers: await containersWith('vsch.local.repository'),
+        other: await volumeLabels('c152-other'),
+      });
+      deepStrictEqual(seen, [
+        'Volume already exists',
+        {
+          dialogGone: true,
+          volumes: [],
+          containers: [],
+          other: {
+            'vsch.local.repository': 'https://github.com/o/first',
+            'vsch.local.repository.unique': 'true',
+          },
+        },
+      ]);
+    } finally {
+      await closeWindow(window);
+      await removeVolume('c152-other');
+    }
+  });
+
+  it('F-0702 AC-12, AC-13, AC-33 (c152-cancel-empty): Escape at the volume pick, the name box or the folder box aborts the attempt silently with the volume uncreated, and Enter on an empty folder name closes it the same way', async () => {
+    const window = await openMemoryWindow();
+    const seen: unknown[] = [];
+    /** What an aborted attempt leaves of `volume`: no quick input, no dialog, no notification, a local window, no Docker object. */
+    async function aborted(volume: string): Promise<unknown> {
+      await waitFor(
+        'the quick input to close',
+        async () => (await inputBoxOf(window)) === undefined,
+        10_000,
+      );
+      await waitFor(
+        'the window to stay local',
+        async () => (await windowState(window)).remoteName === null,
+        10_000,
+      );
+      return {
+        volume: await docker(
+          'volume',
+          'inspect',
+          '--format',
+          '{{.Name}}',
+          volume,
+        ).catch(() => 'absent'),
+        containers: await containersWith('vsch.local.repository'),
+        dialog: await waitForDialog(window, 2_000).then(
+          () => 'shown',
+          () => 'none',
+        ),
+        notifications: await notifications(window),
+        remoteName: (await windowState(window)).remoteName,
+      };
+    }
+    try {
+      // Escape at the volume pick.
+      await start(window);
+      await pickSource(window, REPOSITORY);
+      await volumePick(window);
+      await pressEscape(window);
+      seen.push(await aborted('c152-esc-pick'));
+      // Escape at the name box.
+      await start(window);
+      await pickSource(window, REPOSITORY);
+      await volumePick(window);
+      await acceptQuickPick(window);
+      await boxOf(window, VOLUME_NAME_PROMPT);
+      await typeInBox(window, 'c152-esc-name');
+      await pressEscape(window);
+      seen.push(await aborted('c152-esc-name'));
+      // Escape at the folder box, after the name was accepted: no volume exists by then (AC-33).
+      await start(window);
+      await pickSource(window, REPOSITORY);
+      await volumePick(window);
+      await acceptQuickPick(window);
+      await boxOf(window, VOLUME_NAME_PROMPT);
       await typeInBox(window, 'c152-esc');
       await acceptQuickPick(window);
       seen.push(await boxOf(window, FOLDER_NAME_PROMPT));
+      for (const text of ['', '-x', 'a b', '../../etc']) {
+        await typeInBox(window, text);
+        await new Promise(resolve => setTimeout(resolve, 1_000));
+        seen.push([text, await liveMessageOf(window)]);
+      }
       seen.push({
         volume: await docker(
           'volume',
@@ -499,28 +636,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         containers: await containersWith('vsch.local.repository'),
       });
       await pressEscape(window);
-      await waitFor(
-        'the folder box to close',
-        async () => (await inputBoxOf(window)) === undefined,
-        10_000,
-      );
-      await waitFor(
-        'the window to stay local',
-        async () => (await windowState(window)).remoteName === null,
-        10_000,
-      );
-      seen.push({
-        volume: await docker(
-          'volume',
-          'inspect',
-          '--format',
-          '{{.Name}}',
-          'c152-esc',
-        ).catch(() => 'absent'),
-        containers: await containersWith('vsch.local.repository'),
-        notifications: await notifications(window),
-        remoteName: (await windowState(window)).remoteName,
-      });
+      seen.push(await aborted('c152-esc'));
       // Enter on the empty folder name: the same silent ending.
       await start(window);
       await pickSource(window, REPOSITORY);
@@ -531,51 +647,27 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       await acceptQuickPick(window);
       await boxOf(window, FOLDER_NAME_PROMPT);
       await answerInputBox(window, '');
-      await waitFor(
-        'the folder box to close',
-        async () => (await inputBoxOf(window)) === undefined,
-        10_000,
-      );
-      await waitFor(
-        'the window to stay local',
-        async () => (await windowState(window)).remoteName === null,
-        10_000,
-      );
-      seen.push({
-        volume: await docker(
-          'volume',
-          'inspect',
-          '--format',
-          '{{.Name}}',
-          'c152-empty',
-        ).catch(() => 'absent'),
-        containers: await containersWith('vsch.local.repository'),
-        notifications: await notifications(window),
-        remoteName: (await windowState(window)).remoteName,
-      });
+      seen.push(await aborted('c152-empty'));
       deepStrictEqual(seen, [
+        SILENT_END,
+        SILENT_END,
         {
           value: 'vscode-remote-try-node',
           message: 'Enter the target folder name.',
         },
+        ...['', '-x', 'a b', '../../etc'].map(text => [
+          text,
+          FOLDER_NAME_PROMPT,
+        ]),
         {volume: 'absent', containers: []},
-        {
-          volume: 'absent',
-          containers: [],
-          notifications: [],
-          remoteName: null,
-        },
-        {
-          volume: 'absent',
-          containers: [],
-          notifications: [],
-          remoteName: null,
-        },
+        SILENT_END,
+        SILENT_END,
       ]);
     } finally {
       await closeWindow(window);
-      await removeVolume('c152-esc');
-      await removeVolume('c152-empty');
+      for (const name of ['c152-esc', 'c152-esc-name', 'c152-empty']) {
+        await removeVolume(name);
+      }
     }
   });
 
@@ -588,6 +680,31 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
   /** A repository URL that names a branch, whose existence the card checked. */
   const BRANCH_URL =
     'https://github.com/microsoft/vscode-remote-try-python/tree/clantz/test';
+
+  /** The title of `window` as the harness reads it, `[<folder> [Dev Container: <name>]]`, without a product name after a dash. */
+  async function titleHeadOf(window: string): Promise<string> {
+    return (await windowTitle(window)).split(' - ')[0] ?? '';
+  }
+
+  /** What `git status --porcelain` says of the working copy at `folder` in the dev container `container`. */
+  async function workingCopyOf(
+    container: string,
+    folder: string,
+  ): Promise<string> {
+    return docker(
+      'exec',
+      '--user',
+      'root',
+      container,
+      'git',
+      '-c',
+      'safe.directory=*',
+      '-C',
+      folder,
+      'status',
+      '--porcelain',
+    );
+  }
 
   /** Runs `command` in a throwaway container that mounts `volume` at `/workspaces`. */
   async function inVolume(volume: string, command: string): Promise<string> {
@@ -604,6 +721,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
 
   it('F-0702 AC-11, AC-14, AC-20, AC-34, AC-37 (c152-clone-noop): the accepted folder reloads the same, folderless window into the clone, whose dev container name the title and the remote-host item carry, with the volume fixed at its labels and one container; re-running the command in that connected window with the same URL and volume, and accepting the prefilled folder, changes nothing: no reload, no dialog, no notification, the same container id and start time', async () => {
     const window = await openMemoryWindow();
+    const windowsAtStart = await pageCount();
     const seen: unknown[] = [];
     try {
       await start(window);
@@ -621,7 +739,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       await waitFor(
         'the clone suffix of the connecting toast',
         async () => {
-          cloneSuffix = (await toastsOfPages()).some(
+          cloneSuffix = (await toastsOfPages().catch(() => [])).some(
             toast =>
               toast.startsWith('Connecting to Dev Container') &&
               toast.includes(': Cloning Repository'),
@@ -632,19 +750,37 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       );
       seen.push(cloneSuffix);
       await connectedToContainer('vscode-remote-try-node', 900_000);
+      await waitFor(
+        'the branch item',
+        async () =>
+          (await statusBarText('vscode-remote-try-node', 'status.scm.0')) !==
+          '',
+        120_000,
+      );
       const windowsBefore = await pageCount();
       const containers = await containersWith(
         'vsch.local.repository.volume=c152-clone',
       );
+      const titleBefore = await titleHeadOf('vscode-remote-try-node');
+      const branchBefore = await statusBarText(
+        'vscode-remote-try-node',
+        'status.scm.0',
+      );
       seen.push({
         windows: windowsBefore,
         remoteName: (await windowState('vscode-remote-try-node')).remoteName,
+        title: titleBefore,
+        branch: branchBefore.includes('main'),
         host: await statusBarText('vscode-remote-try-node', 'status.host'),
         volumes: (await namedVolumes()).map(volume => volume.name),
         labels: await volumeLabels('c152-clone'),
         containers: containers.length,
       });
       const devContainerId = String(containers[0]);
+      const copyBefore = await workingCopyOf(
+        devContainerId,
+        '/workspaces/vscode-remote-try-node',
+      );
       const startedAt = await docker(
         'inspect',
         '--format',
@@ -667,7 +803,13 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       seen.push({
         windows: await pageCount(),
         remoteName: (await windowState('vscode-remote-try-node')).remoteName,
+        title: await titleHeadOf('vscode-remote-try-node'),
+        branch: await statusBarText('vscode-remote-try-node', 'status.scm.0'),
         host: await statusBarText('vscode-remote-try-node', 'status.host'),
+        workingCopy: await workingCopyOf(
+          devContainerId,
+          '/workspaces/vscode-remote-try-node',
+        ),
         toasts: await notifications('vscode-remote-try-node'),
         containers: await containersWith(
           'vsch.local.repository.volume=c152-clone',
@@ -685,8 +827,10 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         'vscode-remote-try-node',
         true,
         {
-          windows: windowsBefore,
+          windows: windowsAtStart,
           remoteName: 'dev-container',
+          title: '[vscode-remote-try-node [Dev Container: Node.js]]',
+          branch: true,
           host: 'Dev Container: Node.js',
           volumes: ['c152-clone'],
           labels: {
@@ -703,7 +847,10 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         {
           windows: windowsBefore,
           remoteName: 'dev-container',
+          title: titleBefore,
+          branch: branchBefore,
           host: 'Dev Container: Node.js',
+          workingCopy: copyBefore,
           toasts: [],
           containers: [devContainerId],
           startedAt,
@@ -778,6 +925,8 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       await chooseQuickPickItem(thirdWindow, 'c152-shared');
       await boxOf(thirdWindow, FOLDER_NAME_PROMPT);
       await typeInBox(thirdWindow, 'vscode-remote-try-node');
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      const collidingMessage = await liveMessageOf(thirdWindow);
       const beforeResubmit = await inVolume(
         'c152-shared',
         'ls -A /workspaces/vscode-remote-try-node',
@@ -795,13 +944,20 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
             return (
               labels['vsch.local.repository'] === SECOND &&
               labels['vsch.local.repository.folder'] ===
-                'vscode-remote-try-node'
+                'vscode-remote-try-node' &&
+              labels['vsch.local.repository.volume'] === 'c152-shared'
             );
           }),
         )
       ).filter(Boolean).length;
       seen.push({
+        collidingMessage,
         toasts: await notifications('vscode-remote-try-node'),
+        dialog: await waitForDialog('vscode-remote-try-node', 2_000).then(
+          () => 'shown',
+          () => 'none',
+        ),
+        host: await statusBarText('vscode-remote-try-node', 'status.host'),
         unchanged:
           (await inVolume(
             'c152-shared',
@@ -837,7 +993,10 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           ],
         },
         {
+          collidingMessage: FOLDER_NAME_PROMPT,
           toasts: [],
+          dialog: 'none',
+          host: 'Dev Container: Node.js',
           unchanged: true,
           containers: 3,
           newTripleContainers: 1,
@@ -879,6 +1038,10 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       );
       seen.push({
         remoteName: (await windowState('e5-folder')).remoteName,
+        dialog: await waitForDialog('e5-folder', 2_000).then(
+          () => 'shown',
+          () => 'none',
+        ),
         host: await statusBarText('e5-folder', 'status.host'),
         cloned: await inVolume(
           'c152-e5',
@@ -895,6 +1058,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         'vscode-remote-try-node',
         {
           remoteName: 'dev-container',
+          dialog: 'none',
           host: 'Dev Container: Node.js',
           cloned: 'ok',
           labels: {
@@ -911,7 +1075,9 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
     }
   });
 
-  it.skip('F-0702 AC-10, AC-17 (c152-traversal): no value the folder-name box holds is validated inline, and a traversal folder that resolves to a pre-existing, non-empty path ends the attempt, after the reload, with the shared Git clone failed. dialog, the volume left behind with its fixed labels and no container of it (todo: the dialog\u2019s Recovery Container button ships with plan #1807 group 7)', async () => {
+  // Skipped: a folder that holds files already is opened as it is (AC-16), and `../../etc` resolves to such a folder,
+  // so the clone does not fail with S193 as AC-17 reads; the window shows the configuration pick of an unconfigured folder.
+  it.skip('F-0702 AC-17 (c152-traversal): no value the folder-name box holds is validated inline, and a traversal folder that resolves to a pre-existing, non-empty path ends the attempt, after the reload, with the shared Git clone failed. dialog, the volume left behind with its fixed labels and no container of it (todo: the dialog\u2019s Recovery Container button ships with plan #1807 group 7)', async () => {
     const window = await openMemoryWindow();
     const seen: unknown[] = [];
     try {
@@ -938,7 +1104,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       seen.push({
         message: dialog.message,
         detail: dialog.details.startsWith('Git clone failed.'),
-        buttons: dialog.buttons,
+        buttons: [...dialog.buttons].sort(),
       });
       await pressEscape(failed);
       await new Promise(resolve => setTimeout(resolve, 3_000));
@@ -955,12 +1121,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
         {
           message: '',
           detail: true,
-          buttons: [
-            'Close Remote',
-            'Edit devcontainer.json in Recovery Container',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: FAILURE_BUTTONS,
         },
         {
           labels: {
@@ -1028,7 +1189,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
     }
   });
 
-  it.skip("F-0702 AC-21 (c152-too-long): a 300-character name passes both boxes' own validation and is rejected by the filesystem underneath: the volume-name case ends in the generic setup dialog with no volume created, and the folder-name case in the shared Git clone failed. dialog with the volume left behind and no container of it (todo: waits for #3053: a per-window file key of at most 200 bytes)", async () => {
+  it("F-0702 AC-21 (c152-too-long): a 300-character name passes both boxes' own validation and is rejected by the filesystem underneath: the volume-name case ends in the generic setup dialog with no volume created, and the folder-name case in the shared Git clone failed. dialog with the volume left behind and no container of it (todo: waits for #3053: a per-window file key of at most 200 bytes)", async () => {
     const window = await openMemoryWindow();
     const seen: unknown[] = [];
     try {
@@ -1136,13 +1297,13 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           window: 'vscode-remote-try-node',
           message: '',
           detail: 'An error occurred setting up the container.',
-          buttons: ['Retry', 'More Actions...'].toSorted(),
+          buttons: FAILURE_BUTTONS,
         },
         [],
         {
           window: 'x'.repeat(300),
           detail: true,
-          buttons: ['Retry', 'More Actions...'].toSorted(),
+          buttons: FAILURE_BUTTONS,
         },
         {
           volumes: ['c152-long'],
@@ -1212,9 +1373,23 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
       seen.push(folderBox);
       await answerInputBox(window, folderBox.value);
       await connectedToContainer('vscode-remote-try-python', 900_000);
+      await waitFor(
+        'the branch item',
+        async () =>
+          (await statusBarText('vscode-remote-try-python', 'status.scm.0')) !==
+          '',
+        120_000,
+      );
       const containers = await containersWith(
         'vsch.local.repository.volume=c152-branch',
       );
+      const branchTip = (
+        await execFileAsync('git', [
+          'ls-remote',
+          'https://github.com/microsoft/vscode-remote-try-python',
+          'refs/heads/clantz/test',
+        ])
+      ).stdout.split('\t')[0];
       const devLabels = await containerLabels(String(containers[0]));
       const ownLabels: Labels = {};
       for (const [labelKey, labelValue] of Object.entries(devLabels)) {
@@ -1239,6 +1414,23 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           '--abbrev-ref',
           'HEAD',
         ),
+        branchItem: (
+          await statusBarText('vscode-remote-try-python', 'status.scm.0')
+        ).includes('clantz/test'),
+        atTip:
+          (await docker(
+            'exec',
+            '--user',
+            'root',
+            String(containers[0]),
+            'git',
+            '-c',
+            'safe.directory=*',
+            '-C',
+            '/workspaces/vscode-remote-try-python',
+            'rev-parse',
+            'HEAD',
+          )) === branchTip,
       });
       deepStrictEqual(seen, [
         {
@@ -1257,6 +1449,8 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
             'vsch.local.repository.volume': 'c152-branch',
           },
           branch: 'clantz/test',
+          branchItem: true,
+          atTip: true,
         },
       ]);
     } finally {
