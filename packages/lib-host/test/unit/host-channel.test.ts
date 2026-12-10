@@ -84,6 +84,24 @@ describe('operationsOf (the operations of a channel other than runScript)', () =
     );
   });
 
+  it('hands a copy to the channel with the request as it came and returns its outcome', async () => {
+    const channel = new RecordingChannel({
+      identity: 'distro',
+      platformHint: 'linux',
+      copies: [{matches: () => true, ending: {kind: 'copied'}}],
+    });
+    const request = {
+      localFile: 'a.tar.gz',
+      remotePath: '/tmp/a.tar.gz',
+      cancellation: new AbortController().signal,
+    };
+    const outcome = await operationsOf(channel).copyToHost(request);
+    deepStrictEqual(
+      [outcome, channel.calls],
+      [{kind: 'copied'}, [{operation: 'copyToHost', request}]],
+    );
+  });
+
   it('has no runScript of its own', () => {
     deepStrictEqual(
       Object.keys(
