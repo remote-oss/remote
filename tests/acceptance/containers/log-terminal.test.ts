@@ -13,6 +13,7 @@ import {
   devContainerFolder,
   inWindow,
   isTrusted,
+  reopenInContainer,
   terminalNames,
   variable,
   waitFor,
@@ -24,6 +25,9 @@ import {
 } from '../windows/folder-windows.ts';
 import {
   activeEditorTab,
+  allQuickPickRows,
+  clickStatusItem,
+  clickToastLink,
   answerDialog,
   editorTabNames,
   notifications,
@@ -34,9 +38,11 @@ import {
   quickPickFacts,
   quickPickRows,
   statusItem,
+  statusBarText,
   statusItemIcons,
   terminalFocused,
   terminalTabsOf,
+  toastDetails,
   waitForDialog,
   waitForQuickPick,
   windowTitle,
@@ -55,6 +61,17 @@ const REOPEN_OFFER = 'Folder contains a Dev Container configuration file.';
 
 /** What the log terminal's first line says of the extension, whatever the version. */
 const BANNER = /Dev Containers \S+ in /u;
+
+/** The notification of a start in progress, S087, whose whole text is its link. */
+const PROGRESS = 'Connecting to Dev Container (show log)';
+
+/** The highest `c2093-held-<n>` line `text` holds, 0 when it holds none. */
+function heldCountIn(text: string): number {
+  return Math.max(
+    0,
+    ...[...text.matchAll(/c2093-held-(\d+)/gu)].map(each => Number(each[1])),
+  );
+}
 
 describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
   this.timeout(600_000);
@@ -222,6 +239,14 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
       await pressEscape(name);
       const log = await terminalText(name);
       const palette = await paletteRows(name, 'Reopen in Container');
+      await clickStatusItem(name, 'status.host');
+      await waitFor(
+        'the remote indicator’s menu',
+        async () => (await quickPickFacts(name)) !== undefined,
+        15_000,
+      );
+      const menu = (await allQuickPickRows(name)).map(entry => entry.label);
+      await pressEscape(name);
       deepStrictEqual(
         {
           seen,
@@ -229,6 +254,10 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           terminals,
           logged: log.includes('Resolving Remote'),
           palette,
+          menu: [
+            menu.length > 0,
+            menu.filter(label => label.includes('Reopen in Container')),
+          ],
         },
         {
           seen: {
@@ -256,11 +285,84 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
             "Dev Containers: Reset Don't Show Reopen Notification",
             'View: Reopen Closed Editor',
           ],
+          menu: [true, []],
         },
       );
     } finally {
       await setUserSetting('window.title', undefined);
       await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-0104 AC-2, F-0408 AC-17 (c2093-show-log-live): the link of the progress notification of a start in progress opens the terminal Dev Containers focused in the panel with the start’s live output while the indicator reads Opening Remote... and the notification stays, and a second click reuses the terminal', async () => {
+    const folder = devContainerFolder('c2093-held', {
+      name: 'Held',
+      image: undefined,
+      build: {dockerfile: 'Dockerfile'},
+    });
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN i=0; while [ $i -lt 120 ]; do i=$((i+1)); echo c2093-held-$i; sleep 1; done\n`,
+    );
+    const window = await openFolderWindow(folder);
+    try {
+      const reopening = reopenInContainer(window);
+      reopening.catch(() => undefined);
+      await waitFor(
+        'the progress notification and Opening Remote...',
+        async () =>
+          (await toastDetails(window)).some(
+            toast => toast.message === PROGRESS,
+          ) &&
+          (await statusBarText(window, 'status.host')) === 'Opening Remote...',
+        120_000,
+      );
+      await clickToastLink(window, 'Connecting to Dev Container', PROGRESS);
+      await waitFor(
+        'the Dev Containers terminal focused',
+        async () => await terminalFocused(window),
+        30_000,
+      );
+      await waitFor(
+        'a held line in the terminal',
+        async () => heldCountIn(await terminalText(window)) > 0,
+        120_000,
+      );
+      const earlier = heldCountIn(await terminalText(window));
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const later = heldCountIn(await terminalText(window));
+      const first = {
+        terminals: await panelTerminalsOf(window),
+        focused: await terminalFocused(window),
+        editorTabs: (await editorTabNames(window)).flat(),
+        indicator: await statusBarText(window, 'status.host'),
+        progress: (await toastDetails(window)).some(
+          toast => toast.message === PROGRESS,
+        ),
+        live: [earlier > 0, later > earlier],
+      };
+      await clickToastLink(window, 'Connecting to Dev Container', PROGRESS);
+      const second = {
+        terminals: await panelTerminalsOf(window),
+        focused: await terminalFocused(window),
+      };
+      deepStrictEqual(
+        {first, second},
+        {
+          first: {
+            terminals: ['Dev Containers'],
+            focused: true,
+            editorTabs: [],
+            indicator: 'Opening Remote...',
+            progress: true,
+            live: [true, true],
+          },
+          second: {terminals: ['Dev Containers'], focused: true},
+        },
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
   });
