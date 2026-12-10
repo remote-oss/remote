@@ -40,7 +40,6 @@ import {
   inPage,
   progressShown,
   runCommand,
-  runConcurrently,
   secondLine,
   type Shown,
 } from './install-support.ts';
@@ -105,7 +104,10 @@ function dockerState(): string[] {
     ['images', '-q'],
   ].map(listing => {
     try {
-      return execFileSync('docker', listing, {encoding: 'utf8'});
+      return execFileSync('docker', listing, {encoding: 'utf8'})
+        .split('\n')
+        .sort()
+        .join('\n');
     } catch (caught) {
       return `no answer: ${String(caught).slice(0, 60)}`;
     }
@@ -393,7 +395,7 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
   it('F-1201 AC-23 (c3828-one-dialog): a run while the offer is open adds no dialog, one Create makes one link and one success, and the next run says it is there', async () => {
     mkdirSync(HOME_BIN, {recursive: true});
     await ranToShow(OFFER);
-    await runConcurrently(name);
+    await runCommand(name);
     await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
     const open = await dialogBoxCount(name);
     await answerDialog(name, 'Create');
@@ -526,12 +528,12 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
 
   it('F-1201 AC-21 (c3828-no-waiting): from the run to its dialog no progress bar shows', async () => {
     mkdirSync(HOME_BIN, {recursive: true});
+    const polls = [await progressShown(name)];
     void runCommand(name);
-    const polls: boolean[] = [];
-    while ((await dialogOf(name)) === undefined) {
+    do {
       polls.push(await progressShown(name));
       await new Promise(resolve => setTimeout(resolve, 50));
-    }
+    } while ((await dialogOf(name)) === undefined);
     await answerDialog(name, 'Cancel');
     deepStrictEqual(
       [polls.length >= 2, polls.every(shown => !shown)],
