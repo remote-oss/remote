@@ -34,14 +34,22 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
   let folder = '';
   let name = '';
 
-  before(async () => {
+  before(async function () {
+    // The rows of a Linux home: on Windows the command offers Add to PATH, whose rows are the Windows file's (#5180).
+    if (process.platform === 'win32') {
+      this.skip();
+    }
     folder = mkdtempSync(path.join(os.tmpdir(), 'c3828-'));
     name = await openFolderWindow(folder);
   });
 
   after(async () => {
-    await closeWindow(name).catch(() => undefined);
-    rmSync(folder, {recursive: true, force: true});
+    if (name !== '') {
+      await closeWindow(name).catch(() => undefined);
+    }
+    if (folder !== '') {
+      rmSync(folder, {recursive: true, force: true});
+    }
   });
 
   it('F-1201 AC-2, AC-3, AC-4, AC-59 (c3828-create): with ~/bin on the PATH the offer names it, Create makes the link to the launcher and the next run says it is there', async () => {

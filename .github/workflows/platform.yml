@@ -11,6 +11,9 @@
 #   The `containers-wsl` group runs the Dev Containers rows with their engine in that distro
 #   (`dev.containers.executeInWSL`), as a job of its own, and in the same job `containers-distro-only`'s, whose
 #   editor gets no docker.exe on its PATH and no DOCKER_HOST, so that the distro's engine is the only one (#4954).
+#   `containers-user-cli` is a group of its own, for Install devcontainer CLI's Windows rows (#5180): they change the
+#   user's PATH in the registry, one of them with `dev.containers.executeInWSL`, which needs the distro. Its Linux rows
+#   skip on Windows.
 #   A hostless launch (`wsl-absent`, `wsl-nodistro`) has a group of its own with no Linux side: its run makes no SSH
 #   host and reaches no engine. `wsl-absent`'s job uninstalls WSL first; `wsl-nodistro`'s keeps the image's WSL, which
 #   has no distro, and each goes on only once wsl.exe reports that state (#4465).
@@ -39,7 +42,7 @@ on:
       windows-launches:
         description: The launches of the Windows jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass
+        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass;containers-user-cli
       macos-launches:
         description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them; empty runs the every-night groups and the containers half macos-half names
         type: string
@@ -79,7 +82,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - id: groups
         env:
-          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass' }}
+          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass;containers-user-cli' }}
           # macOS's groups: those that run every night, and the containers groups in two halves of about the same
           # measured minutes (about 890 each on run 47838168317, a file new since then at its launch's ratio, #4706);
           # the schedule runs one half a night. A launch whose passing rows ran over 120 minutes there in a group of
