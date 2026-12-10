@@ -45,18 +45,15 @@ describe('policy rows (card server-01 table)', () => {
     );
   });
 
-  it('wslPolicy(...) prefetch -> onProductUpdate with the WSL background-download values', () => {
-    const record = wslPolicy({
-      scriptLessStartup: false,
-      environmentSetupPath: undefined,
-    });
-    deepStrictEqual(record.prefetch, {
-      kind: 'onProductUpdate',
-      settingKey: 'remote.WSL.downloadInBackground',
-      feedCheckIntervalMilliseconds: 3600000,
-      platformWindowDays: 14,
-      licence: 'skipUnaccepted',
-    });
+  it('F-7902 rule 10, AC-29 (con7-no-prefetch): the WSL policy prefetches nothing in either mode, since no extension API reports an editor update (D7b, ruling-2348-no-update-signal)', () => {
+    deepStrictEqual(
+      [false, true].map(
+        scriptLessStartup =>
+          wslPolicy({scriptLessStartup, environmentSetupPath: undefined})
+            .prefetch,
+      ),
+      [{kind: 'none'}, {kind: 'none'}],
+    );
   });
 
   it('transport contracts 5.0: the SSH and WSL policies take identifiers only, and the SSH policy of a mode too', () => {
