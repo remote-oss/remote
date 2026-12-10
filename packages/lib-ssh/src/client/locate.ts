@@ -8,7 +8,6 @@ import path from 'node:path';
 import {
   type ConfiguredProgram,
   configuredProgram,
-  NODE_PROGRAM_LOOKUP,
   type ProgramEnvironment,
   type ProgramLookup,
   programOnPath,
@@ -70,8 +69,7 @@ export function settingOutcome(
   settingValue: string,
   environment: ClientEnvironment,
   platform: ClientPlatform,
-  fileExists: (file: string) => boolean = file =>
-    NODE_PROGRAM_LOOKUP.isFile(file),
+  fileExists: (file: string) => boolean,
 ): ConfiguredProgram | undefined {
   return settingValue === ''
     ? undefined
@@ -91,8 +89,7 @@ export function candidates(
   settingValue: string,
   environment: ClientEnvironment,
   platform: ClientPlatform,
-  fileExists: (file: string) => boolean = file =>
-    NODE_PROGRAM_LOOKUP.isFile(file),
+  fileExists: (file: string) => boolean,
 ): ClientCandidate[] {
   const list: ClientCandidate[] = [];
   const named = settingOutcome(settingValue, environment, platform, fileExists);

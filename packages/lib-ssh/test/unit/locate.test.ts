@@ -42,14 +42,20 @@ function recordedBanner(): string {
 
 describe('candidates (the programs to try, in order)', () => {
   it('F-2101.BR-1: an empty setting looks up the bare name on the path', () => {
-    deepStrictEqual(candidates('', makeEnv('/usr/bin:/bin', ''), 'linux'), [
-      {program: 'ssh', origin: 'path'},
-    ]);
+    deepStrictEqual(
+      candidates('', makeEnv('/usr/bin:/bin', ''), 'linux', onDisk()),
+      [{program: 'ssh', origin: 'path'}],
+    );
   });
 
   it('F-2101.BR-1: a setting leads, then the path lookup', () => {
     deepStrictEqual(
-      candidates('/opt/ssh/bin/ssh', makeEnv('/usr/bin', ''), 'linux'),
+      candidates(
+        '/opt/ssh/bin/ssh',
+        makeEnv('/usr/bin', ''),
+        'linux',
+        onDisk(),
+      ),
       [
         {program: '/opt/ssh/bin/ssh', origin: 'setting'},
         {program: 'ssh', origin: 'path'},
@@ -58,9 +64,10 @@ describe('candidates (the programs to try, in order)', () => {
   });
 
   it('F-2101.BR-1: the bare name on macOS', () => {
-    deepStrictEqual(candidates('', makeEnv('/usr/bin', ''), 'macOS'), [
-      {program: 'ssh', origin: 'path'},
-    ]);
+    deepStrictEqual(
+      candidates('', makeEnv('/usr/bin', ''), 'macOS', onDisk()),
+      [{program: 'ssh', origin: 'path'}],
+    );
   });
 
   it('F-2101.BR-1: the windows name and the Git for Windows place', () => {
@@ -107,19 +114,25 @@ describe('candidates (the programs to try, in order)', () => {
   ] as const;
   for (const setting of SETTINGS) {
     it(`F-2101.BR-2: a setting of ${setting} leads, as written`, () => {
-      const list = candidates(setting, makeEnv('/usr/bin', ''), 'linux');
+      const list = candidates(
+        setting,
+        makeEnv('/usr/bin', ''),
+        'linux',
+        onDisk(),
+      );
       deepStrictEqual(list[0], {program: setting, origin: 'setting'});
     });
   }
 
   it('F-2101.BR-1 (lead 2026-10-07): an empty environment gives no candidate', () => {
-    deepStrictEqual(candidates('', makeEnv('', ''), 'linux'), []);
+    deepStrictEqual(candidates('', makeEnv('', ''), 'linux', onDisk()), []);
   });
 
   it('F-2101.BR-1 (lead 2026-10-07): a Program Files folder alone gives the Git place', () => {
-    deepStrictEqual(candidates('', makeEnv('', 'D:\\Apps'), 'windows'), [
-      {program: 'D:\\Apps\\Git\\usr\\bin\\ssh.exe', origin: 'gitForWindows'},
-    ]);
+    deepStrictEqual(
+      candidates('', makeEnv('', 'D:\\Apps'), 'windows', onDisk()),
+      [{program: 'D:\\Apps\\Git\\usr\\bin\\ssh.exe', origin: 'gitForWindows'}],
+    );
   });
 
   it('F-2101.BR-1 (lead 2026-10-07): a windows search path alone gives the name', () => {
