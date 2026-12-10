@@ -104,13 +104,20 @@ describe('the machine settings of an attached container (card #4018, F-0506)', f
         name,
         `sed -i 's/"editor.fontSize": 21/"editor.fontSize": 22/' '${settingsFile()}'`,
       );
+      const changedText = await inContainer(name, `cat '${settingsFile()}'`);
       writeNameFile(name, {settings: {'editor.fontSize': 33}});
       const second = await attachedToIn(GROUP, name);
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      const secondText = await inContainer(name, `cat '${settingsFile()}'`);
       const secondRead = await machineSettingsOf(name);
       await closeWindow(second);
       deepStrictEqual(
-        [firstWrite?.['editor.fontSize'], secondRead?.['editor.fontSize']],
-        [21, 22],
+        [
+          firstWrite?.['editor.fontSize'],
+          secondRead?.['editor.fontSize'],
+          secondText === changedText,
+        ],
+        [21, 22, true],
       );
     } finally {
       await closedWindowsBut(open);
