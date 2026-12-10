@@ -36,6 +36,23 @@ function failedWith(text: string): string {
   return `Could not establish connection to "harness": ${text}.`;
 }
 
+/**
+ * What Windows PowerShell 5.1 prints for `command`, run with no `PSModulePath`: started from a PowerShell 7 step it
+ * would inherit that one's module folders, load PowerShell 7's security module for the policy commands and print nothing.
+ */
+function inWindowsPowerShell(command: string): string {
+  const saved = process.env.PSModulePath;
+  delete process.env.PSModulePath;
+  try {
+    return runCommand('powershell.exe', ['-NoProfile', '-Command', command])
+      .stdout;
+  } finally {
+    if (saved !== undefined) {
+      process.env.PSModulePath = saved;
+    }
+  }
+}
+
 describe('the pre-connection script that fails the connect (card connect-87)', function () {
   this.timeout(300_000);
 
@@ -357,19 +374,22 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     const mark = connectionLog().length;
     await withSetting(script, () => openConnected('pf7a'));
     const lines = logSince(mark);
-    const named = lines.filter(line =>
-      line.startsWith('running the pre-connection script'),
+    // The connection log redacts the run's folder, so the line is told by its start and the script's own name.
+    const named = lines.filter(
+      line =>
+        line.startsWith('running the pre-connection script ') &&
+        line.endsWith(`\\f2108\\${path.win32.basename(script)}`),
     );
     deepStrictEqual(
       [
         markerOf(script),
-        named,
+        named.length,
         // What the log holds of the script when no line names it, so that a red row shows it.
         named.length === 0
           ? lines.filter(line => /pre-?connect/i.test(line))
           : [],
       ],
-      ['ran\n', [`running the pre-connection script ${script}`], []],
+      ['ran\n', 1, []],
     );
   });
 
@@ -378,23 +398,19 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       // A Windows client's row: the script runs through powershell.exe.
       this.skip();
     }
-    const policyArguments = ['-NoProfile', '-Command'];
-    const before = runCommand('powershell.exe', [
-      ...policyArguments,
+    const before = inWindowsPowerShell(
       'Get-ExecutionPolicy -Scope CurrentUser',
-    ]).stdout.trim();
-    runCommand('powershell.exe', [
-      ...policyArguments,
+    ).trim();
+    inWindowsPowerShell(
       'Set-ExecutionPolicy AllSigned -Scope CurrentUser -Force',
-    ]);
+    );
     try {
-      const effective = runCommand('powershell.exe', [
-        ...policyArguments,
-        'Get-ExecutionPolicy -List | Out-String',
-      ]).stdout;
-      if (!/CurrentUser\s+AllSigned/.test(effective)) {
+      const effective = inWindowsPowerShell(
+        'Get-ExecutionPolicy -Scope CurrentUser',
+      ).trim();
+      if (before === '' || effective !== 'AllSigned') {
         throw new Error(
-          `the AllSigned policy is not set for the current user: ${effective}`,
+          `the AllSigned policy is not set for the current user: it was "${before}", it is "${effective}"`,
         );
       }
       const script = writeScript(
@@ -414,10 +430,9 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
         [failedWith('non-zero exit code 1'), true, undefined],
       );
     } finally {
-      runCommand('powershell.exe', [
-        ...policyArguments,
+      inWindowsPowerShell(
         `Set-ExecutionPolicy ${before} -Scope CurrentUser -Force`,
-      ]);
+      );
     }
   });
 });

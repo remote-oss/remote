@@ -1626,14 +1626,14 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('c5167-remote-platform: the preconnect launch keeps the renderer launch’s settings and names the platform of the host, so that a Windows client’s connect asks no pick before the script runs', () => {
+  it('c5167-remote-platform: the preconnect launch keeps the renderer launch’s settings and names the platform of both aliases of the host, so that a Windows client’s connect asks no pick before the script runs', () => {
     const settings = launches.find(
       launch => launch.label === 'preconnect',
     )?.settings;
     deepStrictEqual(settings, {
       'window.title': '[${rootName}]',
       'window.dialogStyle': 'custom',
-      'remote.SSH.remotePlatform': {harness: 'linux'},
+      'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
     });
   });
 
