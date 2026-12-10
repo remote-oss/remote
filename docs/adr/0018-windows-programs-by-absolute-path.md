@@ -29,6 +29,12 @@ make every bare name a planting point. The rule costs one function call per spaw
    `C:\Windows` when it isn't set. On Windows both functions read `SystemRoot` and `PATH` from the environment by name
    case-insensitively, since a copied environment may hold `Path` or `SYSTEMROOT`. One lib-host function, `systemProgramPath(name, environment)`, builds the path, and
    lib-wsl's own `systemProgramPath` folds into it.
+   **The spec wins where it gives `SystemRoot` its own meaning** (amended 2026-12-10, daedalus on #5280). For the
+   programs lib-wsl starts, Remote - WSL's F-6101 BR-11 (remote-oss/remote-wsl#17) says `wsl.exe` runs only from that
+   folder, with "no other fallback location", and an unset `SystemRoot` means WSL isn't installed. So lib-wsl treats
+   a `SystemRoot` that is unset or not absolute as `wslMissing` (7.E1), and calls `systemProgramPath` only when it's
+   set and absolute, for the join, `Sysnative` and the case-insensitive read. Every other caller keeps the
+   `C:\Windows` default.
 2. **Other programs looked up on `PATH`** (`ssh`, `docker`, `git` and the like) go through one lib-host function,
    `programOnPath(name, environment)`:
    - it walks `PATH` only, skipping empty and relative entries, and never the current folder. Before the absolute

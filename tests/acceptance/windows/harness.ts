@@ -129,6 +129,7 @@ export interface AgentEvent {
     | 'environment'
     | 'called'
     | 'editorText'
+    | 'clipboardText'
     | 'remoteHelp'
     | 'linkOpened'
     | 'terminalOpened'
@@ -3611,6 +3612,19 @@ export async function masterExit(alias: string): Promise<void> {
 /** Whether a login to `alias` with no question succeeds, which it does only through a master that runs. */
 export async function batchLogin(alias: string): Promise<boolean> {
   return (await sshStatus(['-o', 'BatchMode=yes', alias, 'true'])) === 0;
+}
+
+/** The text on the clipboard of the machine, as the agent of window `name` reads it. */
+export async function clipboardTextOf(name: string): Promise<string> {
+  return (
+    (
+      await readOnlyReport(
+        name,
+        'clipboardText',
+        'acceptance.agent.clipboardText',
+      )
+    )?.message ?? ''
+  );
 }
 
 /** The text of the active text editor of window `name`, or null when it has none. */
