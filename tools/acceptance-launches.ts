@@ -621,6 +621,7 @@ const CONTAINERS_B_FILES: readonly string[] = [
   'users.test.ts',
   'workspace-mount.test.ts',
   'workspace-window.test.ts',
+  'wsl-settings-linux.test.ts',
 ];
 
 /** The form of a launch's label and of a failing connect's alias: lower-case letters, digits and hyphens, starting with a letter. */

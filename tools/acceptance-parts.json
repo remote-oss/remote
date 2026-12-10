@@ -146,7 +146,8 @@
       "user-env.test.ts": 3.5,
       "users.test.ts": 3,
       "workspace-mount.test.ts": 1.4,
-      "workspace-window.test.ts": 0.2
+      "workspace-window.test.ts": 0.2,
+      "wsl-settings-linux.test.ts": 1
     },
     "containers-config": {
       "failures.test.ts": 0.8,
