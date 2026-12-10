@@ -98,6 +98,7 @@ import {
   windowsOf,
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
+import {staleFailure} from './stale-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1424,6 +1425,10 @@ export async function connectedToContainer(
   name: string,
   milliseconds = 300_000,
 ): Promise<void> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   const mark = containersLog().length;
   try {
     await waitFor(
