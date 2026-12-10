@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import type {Logger} from 'lib-log';
-import type {ProductProfile} from 'lib-product';
+import {OVERRIDE_POLICIES, type ProductProfile} from 'lib-product';
 import type {
   AcceptanceStore,
   LicenceModal,
@@ -110,6 +110,7 @@ async function run(
     store,
     modal,
     logger: logger(),
+    overridePolicy: OVERRIDE_POLICIES['remote-wsl'],
     runTransfer: (request: TransferInput) => {
       transfers.push(request);
       return Promise.resolve(
@@ -216,6 +217,25 @@ describe('D7 ensureServer: the order of the server’s sources (brief-wsl-connec
         '/tmp',
       ],
     );
+  });
+
+  it('F-6301 AC-26 (con7-cache-platform): the entry name carries the probe’s platform: alpine for a musl host, arm64 for an arm64 one, x64 otherwise', async () => {
+    const names = await Promise.all(
+      [
+        {...HOST, libc: 'musl'},
+        {...HOST, architecture: 'arm64'},
+      ].map(async host => {
+        const {transfers} = await run({input: {host: host as ProbedHost}});
+        const cache = transfers[0]?.cache;
+        return cache?.kind === 'kept'
+          ? cache.archivePath.split('\\').pop()
+          : undefined;
+      }),
+    );
+    deepStrictEqual(names, [
+      'linux-alpine-server-alpine-x64-abc123.tar.gz',
+      'linux-arm64-server-linux-arm64-abc123.tar.gz',
+    ]);
   });
 
   it('F-6301 AC-5 (con7-from-cache): an archive an earlier connect left is reported as taken from the cache', async () => {

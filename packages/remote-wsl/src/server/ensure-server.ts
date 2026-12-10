@@ -14,9 +14,10 @@ import {
   type OverrideValue,
   type ProductProfile,
   type TemplateProblem,
-  OVERRIDE_POLICIES,
+  type OverridePolicy,
   resolveServerArchive,
 } from 'lib-product';
+import type {transfer} from 'lib-server';
 import {
   type AcceptanceStore,
   type ArchiveCache,
@@ -32,7 +33,6 @@ import {
   type ProbedHost,
   type ServerPolicyRecord,
   templatePlatformOf,
-  transfer,
   type TransferFailure,
   type TransferInput,
   type TransferOutcome,
@@ -81,8 +81,10 @@ export interface EnsureServerDependencies {
   newTemporaryToken: () => string;
   discardDeadlineMilliseconds: number;
   onPhase: (phase: TransferPhase) => void;
+  /** The override policy of Remote - WSL, which lib-product has for it. */
+  overridePolicy: OverridePolicy;
   /** The transfer of lib-server; a row substitutes its own. */
-  runTransfer?: typeof transfer;
+  runTransfer: typeof transfer;
 }
 
 /** How `ensureServer` ended. */
@@ -139,7 +141,7 @@ export async function ensureServer(
   const resolution = resolveServerArchive(
     profile,
     platform,
-    OVERRIDE_POLICIES['remote-wsl'] ?? failMissingPolicy(),
+    dependencies.overridePolicy,
     input.override,
   );
   const planned = plan({
@@ -171,15 +173,13 @@ export async function ensureServer(
     return planned.failure.kind === 'invalidOverride'
       ? {
           kind: 'invalidTemplate',
-          settingKey:
-            resolution.kind === 'invalidOverride' ? resolution.settingKey : '',
+          settingKey: dependencies.overridePolicy.settingKey,
           problem: planned.failure.problem,
         }
       : {
           kind: 'noSource',
           applicationName: profile.applicationName,
-          settingKey:
-            resolution.kind === 'noSource' ? resolution.settingKey : '',
+          settingKey: dependencies.overridePolicy.settingKey,
         };
   }
   const downloadPlan = planned.plan;
@@ -207,7 +207,7 @@ export async function ensureServer(
       acceptanceFlag: gate.acceptanceFlag,
     };
   }
-  const outcome: TransferOutcome = await (dependencies.runTransfer ?? transfer)(
+  const outcome: TransferOutcome = await dependencies.runTransfer(
     {
       plan: downloadPlan,
       parameters: dependencies.installParameters,
@@ -249,9 +249,4 @@ export async function ensureServer(
         acceptanceFlag: gate.acceptanceFlag,
         fromCache: outcome.fromCache === true,
       };
-}
-
-/** The override policy of Remote - WSL is part of lib-product: its absence is a defect. */
-function failMissingPolicy(): never {
-  throw new Error('lib-product has no override policy for remote-wsl');
 }

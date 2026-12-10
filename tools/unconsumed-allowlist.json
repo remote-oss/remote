@@ -243,6 +243,14 @@
     {
       "package": "remote-wsl",
       "kind": "module",
+      "key": "src/server/ensure-server.ts",
+      "card": "#5226",
+      "slice": "remote-wsl",
+      "decision": "D7's order of the server's sources, from the probe to the transfer (#5227); the connect of con-6 (#5226) calls it at D6 step 7 and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
       "key": "src/proxy/relay.ts",
       "card": "#5225",
       "slice": "remote-wsl",
