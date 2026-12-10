@@ -3,8 +3,19 @@
  * read whole, and the command run without waiting for its dialog.
  */
 
-import {inWindow, waitFor} from '../windows/harness.ts';
+import {existsSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {packagedExtensions} from '../../../tools/acceptance.ts';
 import {
+  closeWindow,
+  inWindow,
+  relaunchEditor,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
+import {
+  centreFacts,
   dialogDetailLines,
   dialogKindOf,
   dialogOf,
@@ -64,4 +75,110 @@ export function runCommand(name: string): Promise<void> {
   const running = inWindow(name, 'remote-containers.installUserCLI');
   running.catch(() => undefined);
   return running.then(() => undefined);
+}
+
+/**
+ * The source a notification of the extension carries: VS Code prints the display name of the extension that raised it,
+ * which core's own notices (the shell environment's among them) and the other extensions' do not.
+ */
+const EXTENSION_SOURCE = (
+  JSON.parse(
+    readFileSync(
+      path.join(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        'packages',
+        'remote-containers',
+        'package.json',
+      ),
+      'utf8',
+    ),
+  ) as {displayName: string}
+).displayName;
+
+/**
+ * The notifications the extension raised in window `name` so far, by their source, read from the notification centre,
+ * which keeps a notification after its toast went (the containers extension keeps no record of what it shows, unlike
+ * Remote - SSH's). Core's own notices, the shell environment's among them, carry no extension's source.
+ */
+export async function extensionNoticesOf(
+  windowName: string,
+): Promise<string[]> {
+  return (await centreFacts(windowName))
+    .filter(each => each.source.includes(EXTENSION_SOURCE))
+    .map(each => each.message);
+}
+
+/** How many times the editor is started again for the extension's global-storage folder to go. */
+const FINALIZING_RESTARTS = 3;
+
+/** The extension's global-storage folder in the launch's profile. */
+export function storageFolderOf(extensionId: string): string {
+  return path.join(
+    variable('HARNESS_USER_DATA'),
+    'User',
+    'globalStorage',
+    extensionId,
+  );
+}
+
+/**
+ * Uninstalls `extensionId` from window `window`, then starts the editor again until the extension's global-storage folder
+ * is gone, at most three times: the editor removes the folder when it has finalized the uninstall, which is at a start.
+ * The window is closed by the first restart; a failure names what is still there.
+ */
+export async function uninstalledUntilFinalized(
+  window: string,
+  extensionId: string,
+): Promise<void> {
+  const storage = storageFolderOf(extensionId);
+  await inWindow(
+    window,
+    'workbench.extensions.uninstallExtension',
+    extensionId,
+  );
+  await closeWindow(window).catch(() => undefined);
+  for (let restart = 1; restart <= FINALIZING_RESTARTS; restart += 1) {
+    await relaunchEditor(
+      {},
+      `restart ${String(restart)} after the uninstall of ${extensionId}`,
+    );
+    if (!existsSync(storage)) {
+      return;
+    }
+  }
+  throw new Error(
+    `${storage} is still there after ${String(FINALIZING_RESTARTS)} restarts`,
+  );
+}
+
+/** The run's packaged VSIX of Dev Containers, the one prepare installed; it fails unless there is exactly one. */
+export function packagedContainers(): string {
+  const [only, ...others] = packagedExtensions(
+    path.join(import.meta.dirname, '..', '..', '..'),
+    ['remote-containers'],
+  );
+  if (only === undefined || others.length > 0) {
+    throw new Error(
+      `expected one packaged VSIX of remote-containers, found ${JSON.stringify([only, ...others])}`,
+    );
+  }
+  return only;
+}
+
+/**
+ * Installs the VSIX file `vsix` through core's command from window `window` (the command takes the file as a URI),
+ * then starts the editor again once, so that a window starts with the extension.
+ */
+export async function reinstalled(window: string, vsix: string): Promise<void> {
+  const address = pathToFileURL(vsix);
+  await inWindow(window, 'workbench.extensions.installExtension', {
+    $mid: 1,
+    scheme: 'file',
+    path: address.pathname,
+  });
+  await closeWindow(window).catch(() => undefined);
+  await relaunchEditor({}, `a restart after the install of ${vsix}`);
 }

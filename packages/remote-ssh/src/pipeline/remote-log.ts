@@ -5,7 +5,7 @@
  * run's environment is logged by its name when it is marked secret or is long. No code reads what is logged.
  */
 
-import {type HostChannel, hostPathOf, type ScriptRequest} from 'lib-host';
+import {type HostChannel, operationsOf, type ScriptRequest} from 'lib-host';
 import type {Logger} from 'lib-log';
 import {parseResult, RESULT_BEGIN, RESULT_END} from 'lib-server';
 import {masked, serverResultLine} from '../diagnostics/log-content.ts';
@@ -85,9 +85,6 @@ export function loggedChannel(
         onLine(line);
       });
     },
-    copyToHost: request => channel.copyToHost(request),
-    identity: () => channel.identity(),
-    platformHint: () => channel.platformHint(),
-    clientPathOnHost: localFile => hostPathOf(channel, localFile),
+    ...operationsOf(channel),
   };
 }

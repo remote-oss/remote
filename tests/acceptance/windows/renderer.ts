@@ -2435,6 +2435,27 @@ export async function activeEditorTab(
   return title ?? undefined;
 }
 
+/**
+ * The terminals the Terminal panel of window `name` lists, in order, whether as its one tab or as the tab list: a panel
+ * with a single terminal hides the list and names the terminal in the panel's title; none while the panel is not shown. A
+ * label repeats once for each terminal that bears it.
+ */
+export async function panelTerminalsOf(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `(() => {
+      const panel = document.querySelector('.part.panel');
+      if (panel === null) {
+        return [];
+      }
+      const labels = [...panel.querySelectorAll('.single-terminal-tab, .terminal-tabs-entry')]
+        .map(each => (each.textContent ?? '').trim())
+        .filter(label => label !== '');
+      return labels;
+    })()`,
+  );
+}
+
 /** Whether the keyboard focus of window `name` is inside a terminal, as the page's active element tells it. */
 export async function terminalFocused(name: string): Promise<boolean> {
   return evaluate<boolean>(

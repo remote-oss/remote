@@ -46,7 +46,7 @@ F-0103.AC-10	todo
 F-0104.AC-1	acceptance	
 F-0104.AC-1b	acceptance	
 F-0104.AC-1c	acceptance	
-F-0104.AC-2	todo	
+F-0104.AC-2	acceptance	
 F-0104.AC-3	acceptance	
 F-0104.AC-4	todo	
 F-0104.AC-5	todo	
@@ -627,7 +627,7 @@ F-0404.AC-22	todo
 F-0404.AC-23	acceptance	
 F-0404.AC-24	todo	
 F-0404.AC-25	todo	
-F-0404.AC-26	todo	
+F-0404.AC-26	acceptance	
 F-0404.AC-27	todo	
 F-0404.AC-28	todo	
 F-0404.AC-29	acceptance	
@@ -2029,7 +2029,7 @@ F-1103.AC-22	todo
 F-1103.AC-23	todo	
 F-1103.AC-24	todo	
 F-1103.AC-25	todo	
-F-1201.AC-1	todo	
+F-1201.AC-1	open	(c3828-windows), (c5186-container)
 F-1201.AC-2	acceptance	
 F-1201.AC-3	acceptance	
 F-1201.AC-4	acceptance	
@@ -2042,7 +2042,7 @@ F-1201.AC-12	todo
 F-1201.AC-13	todo	
 F-1201.AC-14	open	(c211-plain-help)
 F-1201.AC-15	todo	
-F-1201.AC-16	todo	
+F-1201.AC-16	open	(c5186-container), (c5186-ssh)
 F-1201.AC-17	todo	
 F-1201.AC-18	todo	
 F-1201.AC-19	acceptance	
@@ -2078,8 +2078,8 @@ F-1201.AC-50	todo
 F-1201.AC-51	todo	
 F-1201.AC-52	todo	
 F-1201.AC-53	todo	
-F-1201.AC-54	todo	
-F-1201.AC-55	todo	
+F-1201.AC-54	acceptance	
+F-1201.AC-55	acceptance	
 F-1201.AC-56	todo	
 F-1201.AC-57	acceptance	
 F-1201.AC-58	acceptance	

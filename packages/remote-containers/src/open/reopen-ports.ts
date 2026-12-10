@@ -81,6 +81,11 @@ export interface ReopenPorts extends AuthoringPort, WorkspaceFolderPorts {
    * The command calls it first in a Remote - WSL window, and in no other.
    */
   distroRoute(): Promise<DistroRouteOutcome>;
+  /**
+   * The failure of a command on the local window's Windows folder `folder` whose WSL distro, from the settings or the
+   * folder's share, can't be had; none when it can or when the folder's engine stays local. Read at each call.
+   */
+  distroRefusal(folder: string): Promise<string | undefined>;
   /** The trust check of the window's folder, which asks the editor's dialog when the folder isn't trusted yet. */
   ensureTrusted(commandTitle: string): Promise<TrustOutcome>;
   /** Where a rebuild leaves its intent for the resolve that follows the reload. */
