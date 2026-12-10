@@ -815,7 +815,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-0702: a named volume is used by its name and made with no labels; a history that wasn’t fetched marks the pass shallow', async () => {
+  it('F-0702 AC-14, BR-8: a named volume is created with the labels its own clone fixed, and a history that wasn’t fetched marks the pass shallow', async () => {
     const scene = await sceneOf({
       target: {...TARGET, volumeName: 'data'},
       script: short =>
@@ -825,8 +825,40 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
       [
         scene.requests[0]?.workspace.workspaceMount,
         scene.resolution.kind === 'prepared' && scene.resolution.shallow,
+        scene.argv.filter(call => call[0] === 'volume' && call[1] === 'create'),
       ],
-      ['type=volume,source=data,target=/workspaces', true],
+      [
+        'type=volume,source=data,target=/workspaces',
+        true,
+        [
+          [
+            'volume',
+            'create',
+            '--label',
+            'vsch.local.repository=https://github.com/o/r',
+            '--label',
+            'vsch.local.repository.unique=false',
+            '--',
+            'data',
+          ],
+        ],
+      ],
+    );
+  });
+
+  it('F-0702 AC-10, AC-17, BR-5, BR-10: a named volume’s folder passes through as typed, traversal included; only an empty one is refused before any step', async () => {
+    const scenes = await Promise.all(
+      ['', '../../etc', 'a/b'].map(folder =>
+        sceneOf({target: {...TARGET, volumeName: 'data', folder}}),
+      ),
+    );
+    deepStrictEqual(
+      scenes.map(scene => [scene.calls.length, scene.resolution.kind]),
+      [
+        [0, 'failed'],
+        [17, 'prepared'],
+        [17, 'prepared'],
+      ],
     );
   });
 
