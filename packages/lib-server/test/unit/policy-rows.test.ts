@@ -111,7 +111,7 @@ describe('the SSH policy of a download mode (card connect-38)', () => {
     );
   });
 
-  it('F-6303 BR-14, F-7902 rule 11, F-6304 BR-12 (con3-wsl-start-options): the WSL policy allows the file watcher polling, the host proxy and the telemetry switch, and the SSH policy none of them', () => {
+  it('F-6303 BR-14, F-7902 rule 11, F-6304 BR-12 (con3-wsl-start-options): the WSL policy allows the file watcher polling, the host proxy, the telemetry switch and the debug trace, and the SSH policy none of them (con3-debug-policy)', () => {
     deepStrictEqual(
       [
         wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
@@ -121,8 +121,8 @@ describe('the SSH policy of a download mode (card connect-38)', () => {
         SSH_POLICY.allowedExtraStartOptions,
       ],
       [
-        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
-        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry', 'debug'],
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry', 'debug'],
         [],
       ],
     );
