@@ -2207,6 +2207,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
+        'clone-named-volume.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',
         'clone.test.ts',
