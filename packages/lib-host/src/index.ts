@@ -38,6 +38,15 @@ export {
 export {localChannel, type LocalChannelOptions} from './local-channel.ts';
 export {hasTrimmedSegment, spawnDirectoryOf} from './spawn-directory.ts';
 export {
+  type ConfiguredProgram,
+  configuredProgram,
+  NODE_PROGRAM_LOOKUP,
+  programOnPath,
+  type ProgramEnvironment,
+  type ProgramLookup,
+  systemProgramPath,
+} from './program-path.ts';
+export {
   endProcessGroup,
   type GroupSystem,
   NODE_GROUP_SYSTEM,
