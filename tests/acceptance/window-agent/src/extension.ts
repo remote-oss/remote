@@ -859,6 +859,15 @@ export function activate(context: vscode.ExtensionContext): void {
         message: vscode.window.activeTextEditor?.document.getText() ?? null,
       });
     }),
+    vscode.commands.registerCommand(
+      'acceptance.agent.clipboardText',
+      async () => {
+        report(agentFolder, name, {
+          event: 'clipboardText',
+          message: await vscode.env.clipboard.readText(),
+        });
+      },
+    ),
     vscode.commands.registerCommand('acceptance.agent.statFolder', async () => {
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
       if (folder === undefined) {

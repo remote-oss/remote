@@ -162,7 +162,6 @@ async function registered(
     },
     showOutOfContext: () => undefined,
   };
-  let revealed = 0;
   const thrown: string[] = [];
   const result = await registerContainerResolver(
     {
@@ -274,9 +273,6 @@ async function registered(
     connector,
     {
       resolversGranted: options.resolversGranted ?? true,
-      revealLog: () => {
-        revealed += 1;
-      },
       logger: {
         ...createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
         warn: message => {
@@ -307,7 +303,6 @@ async function registered(
     disposed,
     commands,
     recording,
-    revealed: () => revealed,
     warned,
     memento,
     stored,
@@ -515,22 +510,11 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
-  it('brief ruling 9: without the resolvers grant the registration reports the missing proposal, and the log command is still there', async () => {
+  it('brief ruling 9: without the resolvers grant the registration reports the missing proposal and registers nothing', async () => {
     const seen = await registered({resolversGranted: false});
     deepStrictEqual(
       [seen.result.registration, seen.events, [...seen.commands.keys()]],
-      ['proposalMissing', [], ['remote-containers.revealLogTerminal']],
-    );
-  });
-
-  it('F-0101 AC-15: the log command is registered before the resolver, so a registration that throws leaves it there', async () => {
-    const seen = await registered({registerThrows: true});
-    deepStrictEqual(
-      [seen.thrown, [...seen.commands.keys()]],
-      [
-        ['the resolvers proposal is not enabled'],
-        ['remote-containers.revealLogTerminal'],
-      ],
+      ['proposalMissing', [], []],
     );
   });
 
@@ -541,7 +525,7 @@ describe('the registration of the container connector (card containers-08)', () 
       seen.requests.map(request => [request.title, request.cancellable]),
       [
         [
-          '[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal)',
+          '[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")',
           false,
         ],
       ],
@@ -806,22 +790,13 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
-  it('F-0408 BR-6: the log command reveals the log', async () => {
-    const seen = await registered();
-    seen.commands.get('remote-containers.revealLogTerminal')?.();
-    deepStrictEqual(seen.revealed(), 1);
-  });
-
-  it('contracts §3.2: disposing removes the label and the command, and a label that comes after is not registered', async () => {
+  it('contracts §3.2: disposing removes the label, and a label that comes after is not registered', async () => {
     const seen = await registered({
       identity: {name: 'Proj', context: undefined},
     });
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
     seen.result.dispose();
-    deepStrictEqual(seen.disposed, [
-      'label',
-      'remote-containers.revealLogTerminal',
-    ]);
+    deepStrictEqual(seen.disposed, ['label']);
   });
 
   it('contracts §3.2: disposing before the first resolve registers no label later', async () => {
@@ -832,12 +807,6 @@ describe('the registration of the container connector (card containers-08)', () 
       ?.resolve(AUTHORITY, {resolveAttempt: 1})
       .catch(() => undefined);
     deepStrictEqual(seen.formatters, []);
-  });
-
-  it('contracts §3.2: disposing a registration that never registered still removes the log command', async () => {
-    const seen = await registered({resolversGranted: false});
-    seen.result.dispose();
-    deepStrictEqual(seen.disposed, ['remote-containers.revealLogTerminal']);
   });
 
   it('contracts §3.2: register-connector passes the mapping and the log', async () => {
