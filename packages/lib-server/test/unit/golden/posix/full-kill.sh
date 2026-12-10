@@ -30,17 +30,24 @@ SERVER_PORT='8000-9000'
 REQUIREMENTS_HELPER='yes'
 READY_SECONDS='3'
 SOCKET_MODE='yes'
+DEBUG_TRACE='no'
 CLI_NAME='codium-abc1230000000000000000000000000000000000'
 CLI_DATA='/home/u/.cli'
 CLI_STOP_PID='4242'
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"

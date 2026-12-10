@@ -22,7 +22,8 @@ export type ExtraStartOption =
   | 'fileWatcherPolling'
   | 'useHostProxy'
   | 'forceDisableUserEnv'
-  | 'disableTelemetry';
+  | 'disableTelemetry'
+  | 'debug';
 
 /** What happens to older installs after a new one. */
 export type Cleanup =

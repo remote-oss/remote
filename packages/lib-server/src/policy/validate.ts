@@ -35,6 +35,7 @@ const KNOWN_EXTRA_START_OPTIONS = new Set<string>([
   'useHostProxy',
   'forceDisableUserEnv',
   'disableTelemetry',
+  'debug',
 ]);
 
 const KNOWN_EXTENSION_ENTRIES = new Set<string>([

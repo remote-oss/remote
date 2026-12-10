@@ -4,11 +4,12 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {spawnSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
-import {stepScript, workflowText} from './workflow-steps.ts';
+import {
+  runStepScript,
+  stepScript,
+  workflowText,
+  type StepEnd,
+} from './workflow-steps.ts';
 
 /** platform.yml's text. */
 const PLATFORM_WORKFLOW = workflowText('platform.yml');
@@ -27,13 +28,6 @@ interface FakeMachine {
   upstreams: string[];
   hasGetent: boolean;
   lookupCode: number;
-}
-
-/** How the step ended, the lines it printed, and the colima calls it made, in order. */
-interface CheckEnd {
-  status: number | null;
-  lines: string[];
-  calls: string[];
 }
 
 /**
@@ -67,40 +61,16 @@ function startResolvers(script: string): string[] {
 }
 
 /** Runs the check step in bash -e over the colima stand-in holding `machine`. */
-function runCheck(machine: FakeMachine): CheckEnd {
-  const folder = mkdtempSync(path.join(tmpdir(), 'colima-dns-'));
-  const callsFile = path.join(folder, 'calls.txt');
-  try {
-    const ended = spawnSync(
-      'bash',
-      [
-        '-e',
-        '-c',
-        `${COLIMA_STAND_IN}\n${stepScript(PLATFORM_WORKFLOW, CHECK_STEP)}`,
-      ],
-      {
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          PROBE_UPSTREAMS: machine.upstreams.join(','),
-          PROBE_GETENT: machine.hasGetent ? 'yes' : 'no',
-          PROBE_LOOKUP: String(machine.lookupCode),
-          PROBE_CALLS: callsFile,
-        },
-      },
-    );
-    return {
-      status: ended.status,
-      lines: ended.stdout.split('\n').filter(line => line !== ''),
-      calls: existsSync(callsFile)
-        ? readFileSync(callsFile, 'utf8')
-            .split('\n')
-            .filter(line => line !== '')
-        : [],
-    };
-  } finally {
-    rmSync(folder, {recursive: true, force: true});
-  }
+function runCheck(machine: FakeMachine): StepEnd {
+  return runStepScript(
+    COLIMA_STAND_IN,
+    stepScript(PLATFORM_WORKFLOW, CHECK_STEP),
+    {
+      PROBE_UPSTREAMS: machine.upstreams.join(','),
+      PROBE_GETENT: machine.hasGetent ? 'yes' : 'no',
+      PROBE_LOOKUP: String(machine.lookupCode),
+    },
+  );
 }
 
 /** The three calls the check makes, in order. */

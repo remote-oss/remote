@@ -104,7 +104,7 @@ async function start(
   channel: RecordingChannel,
   options: Partial<RuntimeOptions> = {},
   allowed: ReadonlyArray<
-    'fileWatcherPolling' | 'useHostProxy' | 'forceDisableUserEnv'
+    'fileWatcherPolling' | 'useHostProxy' | 'forceDisableUserEnv' | 'debug'
   > = [],
   loop?: HostLockLoop,
   requirementsCheck: RequirementsCheck = 'none',
@@ -1137,6 +1137,20 @@ describeHostScriptRuns('startOrReuse (V7) over a real shell', () => {
       ),
       [true, false],
     );
+  });
+
+  it('F-6304 BR-12 (con3-debug-policy): the debug trace reaches the script only when the caller asks and the policy allows it', async () => {
+    const results: boolean[] = [];
+    for (const [asked, allowed] of [
+      [true, ['debug']],
+      [true, []],
+      [false, ['debug']],
+    ] as const) {
+      const channel = recording(STARTED);
+      await start(channel, {debug: asked}, allowed);
+      results.push(scriptOf(channel).includes("DEBUG_TRACE='yes'"));
+    }
+    deepStrictEqual(results, [true, false, false]);
   });
 
   it('F-0503: a server with no requirements helper is started and the notice says so', async () => {
