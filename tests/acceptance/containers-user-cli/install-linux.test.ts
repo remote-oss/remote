@@ -486,8 +486,8 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       await answerDialog(other, 'OK');
       const entries = readdirSync(HOME_BIN);
       const linked = readlinkSync(path.join(HOME_BIN, command));
-      const third = await ranToShow(alreadyIn(HOME_BIN));
-      await answerDialog(name, 'OK');
+      const third = await ranToShow(alreadyIn(HOME_BIN), other);
+      await answerDialog(other, 'OK');
       rmSync(path.join(HOME_BIN, command));
       await ranToShow(OFFER, other);
       const entry = path.join(HOME_BIN, command);
