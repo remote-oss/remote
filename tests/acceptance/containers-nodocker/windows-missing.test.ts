@@ -2,12 +2,15 @@
  * @fileoverview F-0201 AC-14 with Docker entirely absent from a Windows client (#4954): with no `docker.exe` on the
  * editor's PATH and default settings, Reopen in Container in a folder trusted for it offers Docker in WSL (7.E10), and
  * Cancel closes it with the window local and nothing made. Other clients have their own dialog for an absent Docker
- * (AC-15), so this row runs on Windows.
+ * (AC-15), so these rows run on Windows. F-0207's row runs the command twice, and reads each attempt's checks in the
+ * log: the Docker check, and the build and WSL status the extension reports after it.
  */
 
 import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   dockerVolumes,
@@ -75,6 +78,70 @@ describe('a Windows client with no Docker at all and default settings (#4954, F-
           volumes: await dockerVolumes(),
         },
         {dialog: expected, remoteName: null, containers: [], volumes},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
+    }
+  });
+
+  it('F-0207 AC-10, AC-11, AC-12 (c2157-no-docker-windows): with executeInWSL at its default, Reopen in Container offers Docker in WSL on every attempt, Cancel leaves the window local, and each attempt logs the Docker check and the WSL status', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    putDockerBack();
+    await setUserSetting('dev.containers.dockerPath', undefined);
+    await setUserSetting('dev.containers.executeInWSL', undefined);
+    const folder = devContainerFolder('c2157-no-docker-windows', {
+      name: 'c2157-no-docker-windows',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      const onPath = await dockerFolderInWindow(name);
+      if (onPath !== undefined) {
+        throw new Error(`the PATH of the window holds docker, in ${onPath}`);
+      }
+      const expected = missingDockerReading('docker');
+      const attempts: unknown[] = [];
+      for (const attempt of [1, 2]) {
+        const mark = containersLog().length;
+        const running = inWindow(name, 'remote-containers.reopenInContainer');
+        running.catch(() => undefined);
+        if (attempt === 1) {
+          await waitForDialog(name);
+          await answerDialog(name, 'Trust Folder & Continue');
+        }
+        await waitFor(
+          `the offer of Docker in WSL in ${name}, attempt ${String(attempt)}`,
+          async () => (await dialogOf(name))?.message === expected.message,
+          60_000,
+        );
+        const dialog = await waitForDialogReading(name);
+        await answerDialog(name, 'Cancel');
+        await running.catch(() => undefined);
+        const logged = containersLogSince(mark);
+        attempts.push({
+          dialog,
+          remoteName: (await windowState(name)).remoteName,
+          dockerCheck: logged.some(line =>
+            line.startsWith('docker was not found; PATH: '),
+          ),
+          windowsBuild: logged.some(line => line.startsWith('Windows build: ')),
+          wslStatus: logged.some(line => line.startsWith('WSL status: ')),
+        });
+      }
+      deepStrictEqual(
+        {attempts, containers: await devContainersOf(folder)},
+        {
+          attempts: Array.from({length: 2}, () => ({
+            dialog: expected,
+            remoteName: null,
+            dockerCheck: true,
+            windowsBuild: true,
+            wslStatus: true,
+          })),
+          containers: [],
+        },
       );
     } finally {
       await closeWindow(name).catch(() => undefined);
