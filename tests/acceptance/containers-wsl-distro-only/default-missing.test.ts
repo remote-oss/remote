@@ -71,7 +71,7 @@ describe('Dev Containers on a Windows client whose only engine is in a WSL distr
     }
   });
 
-  it('F-0207 BR-15, 7.E9 (c2157-distro-only-execute): with no Docker on the Windows side and executeInWSL true, Reopen in Container checks Docker in the distro and opens the container made there, with no dialog', async () => {
+  it('F-0207 AC-20 (c2157-distro-only-execute-part): with no Docker on the Windows side and executeInWSL true, Reopen in Container checks Docker in the distro and opens the container made there, with no dialog', async () => {
     const folder = devContainerFolder('c2157-distro-only-execute', {
       name: 'c2157-distro-only-execute',
     });

@@ -1,23 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
 import {createWslRunner} from 'lib-wsl';
-import {type FakeRun, fakeWsl, utf16Output} from 'lib-wsl/testing/fake-wsl';
+import {fakeWsl} from 'lib-wsl/testing/fake-wsl';
+import {FOLDER, LISTS, NEVER, SHARE} from './distro-list.fixture.ts';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
-import {firstCheckHostOf} from '../../src/engine/first-check-host.ts';
+import {
+  type FirstCheckHost,
+  firstCheckHostOf,
+} from '../../src/engine/first-check-host.ts';
 
-const NEVER = new AbortController().signal;
-const FOLDER = 'c:\\work\\app';
-const SHARE = '\\\\wsl$\\Debian\\home\\u\\app';
-const LISTS: FakeRun = {
-  kind: 'exits',
-  stdout: utf16Output(
-    [
-      '  NAME            STATE           VERSION',
-      '* Ubuntu-24.04    Running         2',
-      '  Debian          Stopped         2',
-    ].join('\r\n'),
-  ),
-  status: 0,
-};
 const WSL_ON: EngineWslSettings = {executeInWSL: true, executeInWSLDistro: ''};
 const WSL_OFF: EngineWslSettings = {
   executeInWSL: false,
@@ -44,6 +34,16 @@ async function hostFor(
   return {host, fake};
 }
 
+/** Runs `docker version` through `host`, which must be a distro's. */
+async function dockerVersionIn(host: FirstCheckHost): Promise<void> {
+  if (host.kind !== 'distro') {
+    throw new Error(`the host is ${host.kind}`);
+  }
+  await host
+    .engineFor('docker')
+    .run(['version'], {kind: 'none'}, {cancellation: NEVER});
+}
+
 describe('where the first check of a local window runs (card #2157 part B, F-0207 7.E9, BR-15)', () => {
   it('F-0207 5.0: with executeInWSL off the check stays on this machine and starts no wsl.exe', async () => {
     const seen = await hostFor(FOLDER, WSL_OFF);
@@ -52,12 +52,7 @@ describe('where the first check of a local window runs (card #2157 part B, F-020
 
   it('F-0207 7.E9: with executeInWSL on, the check runs its program in the default distro after one list, with the settings’ engine variables', async () => {
     const seen = await hostFor(FOLDER, WSL_ON);
-    if (seen.host.kind !== 'distro') {
-      throw new Error(`the host is ${seen.host.kind}`);
-    }
-    await seen.host
-      .engineFor('docker')
-      .run(['version'], {kind: 'none'}, {cancellation: NEVER});
+    await dockerVersionIn(seen.host);
     const run = seen.fake.started[1];
     deepStrictEqual(
       [
@@ -71,12 +66,7 @@ describe('where the first check of a local window runs (card #2157 part B, F-020
 
   it('F-0207 BR-19: a \\\\wsl$ folder checks in its own distro, whatever the setting', async () => {
     const seen = await hostFor(SHARE, WSL_OFF);
-    if (seen.host.kind !== 'distro') {
-      throw new Error(`the host is ${seen.host.kind}`);
-    }
-    await seen.host
-      .engineFor('docker')
-      .run(['version'], {kind: 'none'}, {cancellation: NEVER});
+    await dockerVersionIn(seen.host);
     deepStrictEqual(seen.fake.started.at(-1)?.programArguments.slice(0, 2), [
       '-d',
       'Debian',
