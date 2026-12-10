@@ -392,8 +392,9 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
   });
 
   it('F-0702 AC-16, AC-17, BR-9, BR-10: a name that stays under /workspaces is reused when it holds files, and one that leaves it is cloned into as typed, with no check of it', async () => {
-    const holding = (short: string) =>
-      short === 'holds' ? exited(0) : undefined;
+    function holding(short: string): ReturnType<EngineScript> {
+      return short === 'holds' ? exited(0) : undefined;
+    }
     const names = ['x/../y', 'a/b', '../../etc', '../w', '..', 'x/../../w'];
     const scenes = await Promise.all(
       names.map(name =>

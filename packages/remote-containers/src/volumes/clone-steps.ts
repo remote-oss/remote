@@ -369,8 +369,7 @@ async function headCheckedOut(
 
 /**
  * Clones `request` into `/workspaces/<name>` of the bootstrap container, unless that folder holds files already; a
- * name that leaves `/workspaces` by `..` is cloned into as typed, and git refuses a destination that holds files
- * (F-0702 BR-10).
+ * name that leaves `/workspaces` by `..` is cloned into as typed, and git refuses a destination that holds files.
  */
 export async function cloneIntoVolume(
   ports: CloneStepPorts,
