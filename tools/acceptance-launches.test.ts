@@ -3469,7 +3469,7 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-user-uninst',
           {
             HOME: '<run>/home',
-            PATH: '<run>/home/bin:<run>/home/.local/bin:<path>',
+            PATH: '<run>/home/bin<pathsep><run>/home/.local/bin<pathsep><path>',
             HARNESS_RUN_PATH: '<path>',
             XDG_CACHE_HOME: '<run>/xdg/cache',
             XDG_CONFIG_HOME: '<run>/xdg/config',
