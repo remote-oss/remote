@@ -14,6 +14,10 @@ import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {cliBridgeOf} from '../../../packages/remote-containers/src/cli/cli-bridge.ts';
+import {
+  configurationEntries,
+  effectiveExtensions,
+} from '../../../packages/remote-containers/src/extensions/extension-list.ts';
 import {cliPathsOf} from '../../../packages/remote-containers/src/cli/cli-paths.ts';
 import type {CliTarget} from '../../../packages/remote-containers/src/cli/cli-arguments.ts';
 import {nodeCliHost} from '../../../packages/remote-containers/src/cli/node-cli-host.ts';
@@ -197,6 +201,61 @@ describe('the dev container CLI through the bridge, on local Docker (card contai
       result.kind === 'configuration' ? result.configuration.name : result,
       'c3-dflt',
     );
+  });
+
+  it('F-0505 AC-25, AC-29 (c3664-cli-merge): the CLI merges the top-level extensions after the customization’s, so the top-level entry decides and a later pin moves to the end', async () => {
+    const configurations: Array<[string, Record<string, unknown>]> = [
+      [
+        'merge-remove',
+        {
+          customizations: {vscode: {extensions: ['a.x']}},
+          extensions: ['-a.x'],
+        },
+      ],
+      [
+        'merge-add',
+        {
+          customizations: {vscode: {extensions: ['-a.x']}},
+          extensions: ['a.x'],
+        },
+      ],
+      [
+        'merge-pin',
+        {
+          customizations: {vscode: {extensions: ['a.x@4.9.3', 'b.y']}},
+          extensions: ['a.x@3.0.1'],
+        },
+      ],
+    ];
+    const lists: string[][] = [];
+    for (const [subfolder, configuration] of configurations) {
+      const workspaceFolder = path.join(folder, subfolder);
+      const configFile = path.join(
+        workspaceFolder,
+        '.devcontainer',
+        'devcontainer.json',
+      );
+      mkdirSync(path.dirname(configFile), {recursive: true});
+      writeFileSync(
+        configFile,
+        JSON.stringify({image: 'alpine:3.22', ...configuration}),
+      );
+      const read = await bridge().readConfiguration(
+        {...target(), workspaceFolder, configFile, idLabels: [RUN_LABEL]},
+        undefined,
+        () => undefined,
+        never,
+        undefined,
+        true,
+      );
+      if (read.kind !== 'configuration') {
+        throw new Error(JSON.stringify(read));
+      }
+      lists.push(
+        effectiveExtensions(configurationEntries(read.mergedConfiguration)),
+      );
+    }
+    deepStrictEqual(lists, [[], ['a.x'], ['b.y', 'a.x@3.0.1']]);
   });
 
   it('C3: run-user-commands runs postCreateCommand in the container', async () => {
