@@ -1,14 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
-import {
-  chmodSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import {spawn, type SpawnOptions} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {engineListingOf} from '../../src/explorer/engine-listing.ts';
+import type {EngineHost} from '../../src/engine/engine-host.ts';
 import {nodeEngineHost} from '../../src/engine/node-engine-host.ts';
 import {
   QUERY_TIMEOUT_MILLISECONDS,
@@ -44,7 +40,19 @@ function manualTimer(): {
   return timer;
 }
 
-/** A `docker` that writes its process id to `<folder>/pid`, then hangs, or prints `output` and exits when `hang` is false. */
+/** The engine host of the fake docker `file`, a script that Node runs, so that no platform's way to run a script is needed. */
+function fakeEngine(file: string): EngineHost {
+  function startedByNode(
+    program: string,
+    programArguments: readonly string[],
+    options: SpawnOptions,
+  ) {
+    return spawn(process.execPath, [program, ...programArguments], options);
+  }
+  return nodeEngineHost(file, startedByNode as unknown as typeof spawn);
+}
+
+/** A `docker` script that writes its process id to `<folder>/pid`, then hangs, or prints `output` and exits when `hang` is false. */
 function fakeDocker(
   hang: boolean,
   output: string,
@@ -55,13 +63,12 @@ function fakeDocker(
   const pidFile = path.join(folder, 'pid');
   writeFileSync(
     file,
-    `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${
+    `require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${
       hang
         ? 'setInterval(() => {}, 1000);'
         : `process.stdout.write(${JSON.stringify(output)});`
     }\n`,
   );
-  chmodSync(file, 0o755);
   return {file, pidFile};
 }
 
@@ -105,7 +112,7 @@ describe('the deadline of a query to the engine (card #4896, F-0201 AC-20)', () 
     const docker = fakeDocker(true, '');
     const timer = manualTimer();
     const running = runUnderDeadline(
-      nodeEngineHost(docker.file),
+      fakeEngine(docker.file),
       ['ps', '-a', '-q', '--no-trunc'],
       timer.setTimer,
       new AbortController().signal,
@@ -127,7 +134,7 @@ describe('the deadline of a query to the engine (card #4896, F-0201 AC-20)', () 
     const docker = fakeDocker(false, 'abc\n');
     const timer = manualTimer();
     const outcome = await runUnderDeadline(
-      nodeEngineHost(docker.file),
+      fakeEngine(docker.file),
       ['volume', 'ls', '-q'],
       timer.setTimer,
       new AbortController().signal,
@@ -148,7 +155,7 @@ describe('the deadline of a query to the engine (card #4896, F-0201 AC-20)', () 
     const timer = manualTimer();
     const cancellation = new AbortController();
     const running = runUnderDeadline(
-      nodeEngineHost(docker.file),
+      fakeEngine(docker.file),
       ['ps', '-a', '-q', '--no-trunc'],
       timer.setTimer,
       cancellation.signal,
@@ -170,7 +177,7 @@ describe('the deadline of a query to the engine (card #4896, F-0201 AC-20)', () 
     const docker = fakeDocker(true, '');
     const timer = manualTimer();
     const listing = engineListingOf({
-      engine: () => nodeEngineHost(docker.file),
+      engine: () => fakeEngine(docker.file),
       program: () => 'docker',
       cancellation: new AbortController().signal,
       setTimer: timer.setTimer,
