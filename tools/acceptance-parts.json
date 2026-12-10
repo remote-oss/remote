@@ -146,7 +146,8 @@
       "user-env.test.ts": 3.5,
       "users.test.ts": 3,
       "workspace-mount.test.ts": 1.4,
-      "workspace-window.test.ts": 0.2
+      "workspace-window.test.ts": 0.2,
+      "wsl-settings-linux.test.ts": 1
     },
     "containers-config": {
       "failures.test.ts": 0.8,
@@ -297,6 +298,7 @@
     "containers-view": {
       "clean-up.test.ts": 0.9,
       "install-docker.test.ts": 0.7,
+      "palette-install-items.test.ts": 0.1,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 2.7,
       "targets-events.test.ts": 0.9,
@@ -687,6 +689,7 @@
     "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
     "web-ui": {"web-ui.test.ts": 3.2},
     "web-ui-trust": {"web-ui-trust.test.ts": 0.2},
+    "fresh-profile": {"fresh-window.test.ts": 0.8},
     "windows": {
       "active-host.test.ts": 2.6,
       "authority.test.ts": 3.6,
@@ -696,7 +699,6 @@
       "controlmaster.test.ts": 1.8,
       "folder-windows.test.ts": 0,
       "forward-port.test.ts": 0.1,
-      "fresh-window.test.ts": 0.1,
       "harness.test.ts": 0,
       "helper-linger.test.ts": 4.3,
       "kill-current.test.ts": 1,

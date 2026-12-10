@@ -16,6 +16,7 @@ PROXY_HTTP='http://proxy:3128'
 PROXY_HTTPS='http://it'\''s:3129'
 USE_CONFIGURATION_FILES='yes'
 WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='45'
 LOCK_METHOD='flock'
 LOCK_IN_TEMPORARY='yes'
@@ -476,6 +477,19 @@ rewrite_identity() {
   fi
   rm -f "$IDENTITY_TEMP"
   return 1
+}
+alpine_missing_library() {
+  [ "$ALPINE_PROBE" = yes ] || return 1
+  ALPINE_MUSL=no
+  for LOADER in /lib/ld-musl-* /usr/lib/ld-musl-*; do
+    [ ! -e "$LOADER" ] || ALPINE_MUSL=yes
+  done
+  [ "$ALPINE_MUSL" = yes ] || return 1
+  for LIBRARY in /usr/lib/libstdc++.so.6 /lib/libstdc++.so.6; do
+    [ ! -e "$LIBRARY" ] || return 1
+  done
+  REQUIREMENTS_LINE=1
+  fact "server.prerequisites.$REQUIREMENTS_LINE" "libstdc++ is missing, and the server needs it on Alpine. Install it with: apk add libstdc++"
 }
 leave() {
   lock_release

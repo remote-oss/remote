@@ -97,8 +97,10 @@ export interface PreflightDependencies {
   boxes?: BoxCounter;
   /** The engine for a program whose questions' outcomes are added to `outcome`, for an operation that shows them. */
   observedEngineFor?(file: string, outcome: QuestionOutcome): EngineHost;
-  /** Where the check runs, when the window's remote name doesn't say it: a held engine's host. */
+  /** Where the check runs, when the window's remote name doesn't say it: a held engine's host, or `executeInWSL`'s distro. */
   checkHost?: CheckHost;
+  /** The log lines on this Windows machine, its build and WSL's status, after a Docker program was not found on it. */
+  windowsReport?(cancellation: AbortSignal): Promise<readonly string[]>;
   /**
    * The address the Docker CLI will talk to now (`endpointInEffect`); a check that has none reads every endpoint as
    * local. `started` is called once a Docker run it makes has started.
@@ -401,14 +403,24 @@ export async function firstCheckEnd(
     });
     return afterDialog(remoteEnd);
   }
+  const place = missingCliPlaceOf(
+    dependencies.checkHost ?? checkHostOf(remoteName),
+    dependencies.platform,
+  );
+  if (
+    seen.outcome === 'notFound' &&
+    place === 'windows' &&
+    dependencies.windowsReport !== undefined
+  ) {
+    for (const line of await dependencies.windowsReport(cancellation)) {
+      dependencies.logger.info(line);
+    }
+  }
   const dialog = dialogOf(
     seen.outcome,
     executable.written,
     dependencies.translate,
-    missingCliPlaceOf(
-      dependencies.checkHost ?? checkHostOf(remoteName),
-      dependencies.platform,
-    ),
+    place,
   );
   return afterDialog(await shown(dependencies, dialog));
 }
