@@ -111,25 +111,26 @@ function publisherBreaches(
   });
 }
 
-/** The values of `extensions.autoUpdate` that leave the extensions under test alone: the editor rewrites `false` to `off`. */
+/** The values of `extensions.autoUpdate` that leave the extensions alone: the editor rewrites `false` to `off`. */
 const AUTO_UPDATE_OFF: readonly unknown[] = ['off', false];
 
 /**
- * The launches of `table` that leave the editor's extension auto-update on on `platform` (#5325): it replaces an
- * extension under test with the one published to the gallery.
+ * The launches of `table` that leave the editor's extension auto-update or its check for newer extensions on, on
+ * `platform` (#5325): either replaces an extension under test with the one published to the gallery.
  */
 function autoUpdateBreaches(
   table: readonly Launch[],
   platform: NodeJS.Platform,
 ): string[] {
   return table
-    .filter(
-      launch =>
-        !AUTO_UPDATE_OFF.includes(
-          settingsOfLaunch(launch, platform)['extensions.autoUpdate'],
-        ),
-    )
-    .map(launch => `${launch.label} leaves extensions.autoUpdate on`);
+    .filter(launch => {
+      const settings = settingsOfLaunch(launch, platform);
+      return (
+        !AUTO_UPDATE_OFF.includes(settings['extensions.autoUpdate']) ||
+        settings['extensions.autoCheckUpdates'] !== false
+      );
+    })
+    .map(launch => `${launch.label} leaves extension updates on`);
 }
 
 /**
@@ -284,14 +285,28 @@ describe('the launches of the VSCodium run', () => {
       suite: 'suite-local',
       settings: {'extensions.autoUpdate': 'on'},
     };
+    const checking: Launch = {
+      kind: 'plain',
+      label: 'checking',
+      suite: 'suite-local',
+      settings: {'extensions.autoCheckUpdates': true},
+    };
     deepStrictEqual(
       [
         ...(['linux', 'win32', 'darwin'] as const).map(platform =>
           autoUpdateBreaches(launches, platform),
         ),
-        autoUpdateBreaches([named], 'linux'),
+        autoUpdateBreaches([named, checking], 'linux'),
       ],
-      [[], [], [], ['broken leaves extensions.autoUpdate on']],
+      [
+        [],
+        [],
+        [],
+        [
+          'broken leaves extension updates on',
+          'checking leaves extension updates on',
+        ],
+      ],
     );
   });
 

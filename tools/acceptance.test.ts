@@ -3121,6 +3121,7 @@ describe('acceptance', () => {
               : {}),
           };
     const BASE = {
+      'extensions.autoCheckUpdates': false,
       'extensions.autoUpdate': 'off',
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
@@ -4677,6 +4678,7 @@ describe('acceptance', () => {
           [],
           true,
           {
+            'extensions.autoCheckUpdates': false,
             'extensions.autoUpdate': 'off',
             'terminal.integrated.gpuAcceleration': 'off',
           },

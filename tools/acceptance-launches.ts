@@ -2615,13 +2615,15 @@ export const NO_UPDATE_CHECKS = {
 } as const;
 
 /**
- * `extensions.autoUpdate` in every launch (#5325): with the editor's default (`on`) it replaces an extension under test
- * with the newer one published to the gallery during the run, `autoCheckUpdates` false notwithstanding. It is written
- * as `off`, the value the editor rewrites `false` to the first time it reads the file, which every row that compares
- * the settings file before and after would otherwise see as a change.
+ * What every launch has for its extensions (#5325): the editor neither updates them nor checks the gallery for newer
+ * ones. With its default (`on`) `extensions.autoUpdate` replaces an extension under test with the one published to the
+ * gallery during the run, which a runner launch has as much as a window launch. It is written as `off`, the value the
+ * editor rewrites `false` to the first time it reads the file, which every row that compares the settings file before
+ * and after would otherwise see as a change.
  */
 export const NO_EXTENSION_AUTO_UPDATE = {
   'extensions.autoUpdate': 'off',
+  'extensions.autoCheckUpdates': false,
 } as const;
 
 /**
