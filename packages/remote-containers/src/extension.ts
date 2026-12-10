@@ -412,6 +412,7 @@ import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
 import {storePausedRetry} from './state/paused-retry.ts';
 import {
+  type NotificationRoot,
   type NotificationVariant,
   offerReopen,
   resetReopenNotification,
@@ -439,6 +440,8 @@ import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {holdsRequireLocalPort} from './ports/port-attributes.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
+import {distroRefusalOf, offeredKind} from './open/distro-refusal.ts';
+import {withFailureShown} from './surfaces/failure-shown.ts';
 import {distroRouteOf} from './open/distro-route.ts';
 import type {
   DistroRouteOutcome,
@@ -1622,11 +1625,60 @@ export async function activate(
       }
     };
   }
+  /** The failure of a command on the local window's Windows folder `folder` whose WSL distro can't be had; none in a remote window. */
+  async function distroRefusalFor(folder: string): Promise<string | undefined> {
+    if (vscode.env.remoteName !== undefined) {
+      return undefined;
+    }
+    return distroRefusalOf(
+      folder,
+      wslHosts,
+      process.platform,
+      translate,
+      new AbortController().signal,
+    );
+  }
   /** Offers to reopen the window's folder in its container, over what the window holds now. */
   function offerReopenFor(
     logger: Logger,
     variant: NotificationVariant = 'folder',
   ): Promise<void> {
+    /** Where the configuration of the root `root` is, with external sources when `external`. */
+    async function configurationKindOf(
+      root: NotificationRoot,
+      external: boolean,
+    ): Promise<'none' | 'folder' | 'external'> {
+      // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
+      // external sources are this machine's, whichever root they are asked about.
+      const onHost = root.scheme === 'vscode-remote';
+      const folder = onHost ? root.path : root.fsPath;
+      if (
+        external &&
+        (await slotOf(storedLookup.root, folder, userDataStore)) !== undefined
+      ) {
+        return 'external';
+      }
+      if (
+        external &&
+        (
+          await mirroredFor(
+            logger,
+            onHost ? hostRemotesOf(root.authority) : undefined,
+          )(folder)
+        ).length > 0
+      ) {
+        return 'external';
+      }
+      return (
+        await discoverConfigurations(
+          folder,
+          onHost ? editorListing(hostFileSystem(root.authority)) : configFiles,
+          collate,
+        )
+      ).length > 0
+        ? 'folder'
+        : 'none';
+    }
     return offerReopen(
       {
         window: {
@@ -1641,45 +1693,22 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        configurationKind: async (root, external) => {
-          // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
-          // external sources are this machine's, whichever root they are asked about.
-          const onHost = root.scheme === 'vscode-remote';
-          const folder = onHost ? root.path : root.fsPath;
-          if (
-            external &&
-            (await slotOf(storedLookup.root, folder, userDataStore)) !==
-              undefined
-          ) {
-            return 'external';
-          }
-          if (
-            external &&
-            (
-              await mirroredFor(
-                logger,
-                onHost ? hostRemotesOf(root.authority) : undefined,
-              )(folder)
-            ).length > 0
-          ) {
-            return 'external';
-          }
-          return (
-            await discoverConfigurations(
-              folder,
-              onHost
-                ? editorListing(hostFileSystem(root.authority))
-                : configFiles,
-              collate,
-            )
-          ).length > 0
-            ? 'folder'
-            : 'none';
-        },
+        configurationKind: async (root, external) =>
+          offeredKind(
+            await configurationKindOf(root, external),
+            () =>
+              distroRefusalFor(
+                root.scheme === 'vscode-remote' ? root.path : root.fsPath,
+              ),
+            logger,
+          ),
         show: (message, buttons) =>
           vscode.window.showInformationMessage(message, ...buttons),
         reopen: () =>
-          vscode.commands.executeCommand(commands.reopenInContainer.id),
+          withFailureShown(
+            () => vscode.commands.executeCommand(commands.reopenInContainer.id),
+            vscode.window.showErrorMessage,
+          ),
         now: Date.now,
         translate,
         logger,
@@ -2630,8 +2659,11 @@ export async function activate(
       }
       function reopenPortsOver(
         over: ReopenOver,
-      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> {
-        const ports: Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> = {
+      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute' | 'distroRefusal'> {
+        const ports: Omit<
+          ReopenPorts,
+          'hostRoute' | 'distroRoute' | 'distroRefusal'
+        > = {
           platform: process.platform,
           requirements: {
             daemonFigures: (base, cancellation) =>
@@ -2988,12 +3020,14 @@ export async function activate(
           }),
           hostRoute: () => Promise.resolve(routedOnce),
           distroRoute: () => Promise.resolve(routedOnce),
+          distroRefusal: () => Promise.resolve(undefined),
         };
       }
       const reopenPorts: ReopenPorts = {
         ...localReopen,
         hostRoute,
         distroRoute,
+        distroRefusal: distroRefusalFor,
       };
       const reopenHandler = reopenHandlersOf(reopenPorts);
       const rowOpen = rowOpenOf({
@@ -3679,6 +3713,10 @@ export async function activate(
           translate,
         }),
         reopenInContainer: {execute: reopenHandler()},
+        reopenInContainerFromRemoteIndicator: {
+          execute: () =>
+            withFailureShown(reopenHandler(), vscode.window.showErrorMessage),
+        },
         reopenLocally: {execute: reopenOrigin.reopenLocally},
         reopenInSSH: {execute: reopenOrigin.reopenInSSH},
         reopenInWSL: {execute: reopenOrigin.reopenInWSL},

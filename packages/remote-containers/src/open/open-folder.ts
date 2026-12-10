@@ -15,7 +15,8 @@ import type {ReopenPorts} from './reopen-ports.ts';
 const TITLE = 'Open Folder in Container';
 
 /** What the command reads of the window and the editor, beside what Reopen in Container already uses. */
-export interface OpenFolderPorts extends OpenCommandPorts {
+export interface OpenFolderPorts
+  extends OpenCommandPorts, Pick<ReopenPorts, 'distroRefusal'> {
   window: {
     remoteName(): string | undefined;
     /** The window's `vscode-remote` authority, when it has one. */
@@ -57,6 +58,15 @@ export function openFolderInContainer(
       return;
     }
     const own = ownFolder();
+    // A local window's own folder is looked up in its WSL distro first, before any Docker check or folder pick.
+    const refusal =
+      own === undefined || window.remoteName() !== undefined
+        ? undefined
+        : await ports.distroRefusal(own);
+    if (refusal !== undefined) {
+      logger.error(`${TITLE} failed: ${refusal}`);
+      throw new Error(refusal);
+    }
     // A relative value is the window's own folder's file, which runs only once that folder is trusted.
     const base = window.isTrusted() ? own : undefined;
     const dockerFile = await checkedProgramOf(ports, base);
