@@ -25,6 +25,7 @@ import {paletteItems} from '../windows/palette.ts';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The string of the editor's table the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
@@ -35,7 +36,7 @@ const DIALOG_MILLISECONDS = 180_000;
 describe('A setup that fails leaves a disconnected dev container window (card coverage-74)', function () {
   this.timeout(900_000);
 
-  it('F-0401 AC-12 (c74-dockerfile-fails): a Dockerfile build that fails shows the error dialog with its three buttons and its four More Actions, then a disconnected window titled with the folder alone, an alert on the indicator, the failure in the Dev Containers log, and no Reopen in Container in the palette or the indicator menu', async () => {
+  it('F-0410 AC-13 (c74-dockerfile-fails): a Dockerfile build that fails shows the error dialog with its three buttons and its four More Actions, then a disconnected window titled with the folder alone, an alert on the indicator, the failure in the Dev Containers log, and no Reopen in Container in the palette or the indicator menu', async () => {
     const folder = devContainerFolder('c74-build-fails', {
       name: 'Build Fails',
       image: undefined,
@@ -80,12 +81,7 @@ describe('A setup that fails leaves a disconnected dev container window (card co
       };
       await closeWindow(name);
       deepStrictEqual(state, {
-        dialog: [
-          '',
-          S034,
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          'error',
-        ],
+        dialog: ['', S034, recoveryButtons(), 'error'],
         pick: [
           'Pick an action to help resolve the problem.',
           [

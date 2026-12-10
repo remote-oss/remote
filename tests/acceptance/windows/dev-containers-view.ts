@@ -4,7 +4,6 @@
  */
 
 import {execFile} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -16,15 +15,55 @@ import {
 } from './harness.ts';
 import {
   dialogKindOf,
+  rowContextMenu,
   rowDetails,
   type RowDetails,
   rowMenuAction,
   waitForDialog,
 } from './renderer.ts';
 import {editorFolderOf} from './editor-folder.ts';
+import {scriptProgram} from './script-program.ts';
 
 /** The name of the view. */
 export const VIEW = 'Dev Containers';
+
+/**
+ * Opens the Remote Explorer in window `name` again on every look, since a window whose agent reports while it is still
+ * starting may not have it ready for the first command, and waits until the view has rows that `ready` accepts. With
+ * `refreshed` it also asks the view to read again: another window's change of the folder history is no Docker event.
+ */
+export async function rowsOfOpenedView(
+  name: string,
+  ready: (rows: RowDetails[]) => boolean,
+  milliseconds = 120_000,
+  refreshed = false,
+): Promise<RowDetails[]> {
+  let shown: RowDetails[] = [];
+  try {
+    await waitFor(
+      `the rows of ${VIEW} in window ${name}, the Remote Explorer opened`,
+      async () => {
+        try {
+          await inWindow(name, 'workbench.view.remote');
+          if (refreshed) {
+            await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+          }
+          shown = (await rowDetails(name, VIEW)) ?? [];
+        } catch {
+          return false;
+        }
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read: ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}`,
+      {cause: caught},
+    );
+  }
+  return shown;
+}
 
 /** Waits until the view of window `name` has rows that `ready` accepts, and gives them. */
 export async function rowsWhen(
@@ -33,28 +72,56 @@ export async function rowsWhen(
   milliseconds = 60_000,
 ): Promise<RowDetails[]> {
   let shown: RowDetails[] = [];
-  await waitFor(
-    `the rows of ${VIEW} in window ${name}`,
-    async () => {
-      try {
-        shown = (await rowDetails(name, VIEW)) ?? [];
-      } catch {
-        return false;
-      }
-      return ready(shown);
-    },
-    milliseconds,
-  );
+  try {
+    await waitFor(
+      `the rows of ${VIEW} in window ${name}`,
+      async () => {
+        try {
+          shown = (await rowDetails(name, VIEW)) ?? [];
+        } catch {
+          return false;
+        }
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last rows read (label, expanded): ${JSON.stringify(shown.map(each => [each.label, each.expanded]))}; the dev containers the engine holds (name, status, local folder): ${await engineHolds()}`,
+      {cause: caught},
+    );
+  }
   return shown;
+}
+
+/** The dev containers the engine holds, as a failure says them: name, status and the folder label of each, or why they could not be read. */
+async function engineHolds(): Promise<string> {
+  try {
+    return JSON.stringify(
+      (
+        await docker(
+          'ps',
+          '--all',
+          '--no-trunc',
+          '--filter',
+          'label=devcontainer.local_folder',
+          '--format',
+          '{{.Names}}|{{.Status}}|{{.Label "devcontainer.local_folder"}}',
+        )
+      ).split('\n'),
+    );
+  } catch (caught) {
+    return `not read: ${caught instanceof Error ? caught.message : String(caught)}`;
+  }
 }
 
 /** A program for `dev.containers.dockerPath` that runs `intercept` first, and then passes the call on to docker. */
 export function dockerWrapper(name: string, intercept: string): string {
-  const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), name);
-  writeFileSync(wrapper, `#!/bin/sh\n${intercept}\nexec docker "$@"\n`, {
-    mode: 0o755,
-  });
-  return wrapper;
+  return scriptProgram(
+    variable('HARNESS_RUN_FOLDER'),
+    name,
+    `${intercept}\nexec docker "$@"`,
+  );
 }
 
 const execFileAsync = promisify(execFile);
@@ -81,12 +148,17 @@ export function idOf(container: string): Promise<string> {
 
 /**
  * Creates a container of the run named `runScopedName(base)` that the view lists as a dev container by the folder name
- * `base`, with `command` run in it. `started` false only creates it. `extra` is added to `docker create` before the image.
+ * `base`, with `command` run in it. `started` false only creates it. `extra` is added to `docker create` before the image,
+ * which is the run's dev container image unless `image` names another.
  */
 export async function made(
   base: string,
   command: readonly string[],
-  options: {started?: boolean; extra?: readonly string[]} = {},
+  options: {
+    started?: boolean;
+    extra?: readonly string[];
+    image?: string;
+  } = {},
 ): Promise<string> {
   const container = runScopedName(base);
   await docker(
@@ -98,7 +170,7 @@ export async function made(
     '--label',
     `devcontainer.local_folder=${editorFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), base))}`,
     ...(options.extra ?? []),
-    variable('HARNESS_DEVCONTAINER_IMAGE'),
+    options.image ?? variable('HARNESS_DEVCONTAINER_IMAGE'),
     ...command,
   );
   return container;
@@ -181,4 +253,82 @@ export function chosen(
   name = 'local',
 ): Promise<void> {
   return rowMenuAction(name, VIEW, label, item);
+}
+
+/**
+ * Makes container `containerName` directly with Docker, carrying `labels` and the run's own labels: `docker create`
+ * for a Created one, `docker run` of `true` for one that has exited.
+ */
+export async function labelledContainer(
+  containerName: string,
+  labels: Readonly<Record<string, string>>,
+  state: 'created' | 'exited',
+): Promise<void> {
+  const labelArguments = Object.entries(labels).flatMap(([key, value]) => [
+    '--label',
+    `${key}=${value}`,
+  ]);
+  const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+  await execFileAsync(
+    'docker',
+    state === 'created'
+      ? [
+          'create',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ]
+      : [
+          'run',
+          '--name',
+          containerName,
+          ...runLabelArguments(),
+          ...labelArguments,
+          image,
+          'true',
+        ],
+  );
+}
+
+/** The labels of row `rowLabel`'s context menu in window `name`, without the separators. */
+export async function menuOf(
+  rowLabel: string,
+  name = 'local',
+): Promise<string[]> {
+  return (await rowContextMenu(name, VIEW, rowLabel)).filter(
+    label => label !== '',
+  );
+}
+
+/** Waits until the local window's view shows a row for every label of `labels`, and gives the rows. */
+export async function shownRows(
+  labels: readonly string[],
+): Promise<RowDetails[]> {
+  await inWindow('local', 'workbench.view.remote');
+  return rowsWhen('local', rows =>
+    labels.every(label => rows.some(each => each.label === label)),
+  );
+}
+
+/** The row labelled `label`, of which `shownRows` guarantees one. */
+export function rowOf(rows: readonly RowDetails[], label: string): RowDetails {
+  const theRow = rows.find(each => each.label === label);
+  if (theRow === undefined) {
+    throw new Error(`the view holds no row ${label}`);
+  }
+  return theRow;
+}
+
+/** Whether the row `label` sits under the view's Dev Containers header, before Other Containers if that is shown. */
+export function underDevContainers(
+  rows: readonly RowDetails[],
+  label: string,
+): boolean {
+  const rowAt = rows.findIndex(each => each.label === label);
+  const devAt = rows.findIndex(each => each.label === VIEW);
+  const otherAt = rows.findIndex(each => each.label === 'Other Containers');
+  return rowAt > devAt && (otherAt === -1 || rowAt < otherAt);
 }

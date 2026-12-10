@@ -107,6 +107,19 @@ describe('the connect of a Kubernetes pod window (card containers-191, §4)', ()
     );
   });
 
+  it('#3776: a held pod connection says it is a pod window, so no view reads it with Docker’s arguments', async () => {
+    const scene = sceneOf({}, {pods: podEngine('webuser')});
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.connector.heldConnection()?.podWindow, true);
+  });
+
+  it('card #4979: a held pod connection holds kubectl as its program and no engine of another host', async () => {
+    const scene = sceneOf({}, {pods: podEngine('webuser')});
+    await scene.connector.connect(inputOf(PAYLOAD));
+    const held = scene.connector.heldConnection();
+    deepStrictEqual([held?.dockerPath, held?.engineHost], ['kubectl', 'local']);
+  });
+
   it('F-0604 AC-36, BR-23: a held pod connection reads its state through kubectl get pod', async () => {
     const kubectl = podEngine('webuser');
     const scene = sceneOf({}, {pods: kubectl});

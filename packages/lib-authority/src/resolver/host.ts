@@ -16,10 +16,95 @@ import {
 } from './connection-state.ts';
 import {mapFailure} from './failure-mapping.ts';
 
+/** The authority of a folder URI, percent-decoded as the codecs read it, or none for a path or an unreadable URI. */
+function authorityOfUri(uri: string): string | undefined {
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(uri)?.[1];
+  if (authority === undefined) {
+    return undefined;
+  }
+  try {
+    return decodeURIComponent(authority);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The outer hop that the authority of the window's own folder has for the family of `decoded`, when it has one. */
+function outerOfFolder(
+  decoded: DecodedTarget,
+  workspace: string | undefined,
+): DecodedTarget | undefined {
+  const authority =
+    workspace === undefined ? undefined : authorityOfUri(workspace);
+  return authority === undefined
+    ? undefined
+    : outerOfAuthority(decoded.family, authority);
+}
+
+/** The outer hop of `authority` when it is one of the container family `family` that carries one. */
+function outerOfAuthority(
+  family: DecodedTarget['family'],
+  authority: string,
+): DecodedTarget | undefined {
+  const window = decodeAuthority(authority);
+  return 'malformed' in window ||
+    window.family !== family ||
+    !('payload' in window.target)
+    ? undefined
+    : window.target.outer;
+}
+
+/**
+ * The outer hop of the window's own authority, when that authority is exactly the one the editor handed over followed
+ * by `@` and the hop: a window whose resolve nests in another has no folder yet to carry it.
+ */
+function outerOfWindow(
+  decoded: DecodedTarget,
+  handed: string,
+  windowAuthority: string | undefined,
+): DecodedTarget | undefined {
+  return windowAuthority?.startsWith(`${handed}@`) === true
+    ? outerOfAuthority(decoded.family, windowAuthority)
+    : undefined;
+}
+
+/**
+ * The target of a container authority the editor handed over with the exec server of its outer hop, and without the
+ * hop itself (the editor resolves that one on its own): it carries the outer hop that the authority of the window's
+ * own folder still has, and with no folder the one of the window's own authority. Any other target, and a window with
+ * no such hop, stay as they are.
+ */
+function nestedInWindow(
+  decoded: DecodedTarget,
+  execServer: ExecServerHandle | undefined,
+  window: {
+    workspace: string | undefined;
+    authority: string | undefined;
+    handed: string;
+  },
+): DecodedTarget {
+  const {target} = decoded;
+  if (
+    execServer === undefined ||
+    !('payload' in target) ||
+    target.outer !== undefined
+  ) {
+    return decoded;
+  }
+  const outer =
+    outerOfFolder(decoded, window.workspace) ??
+    outerOfWindow(decoded, window.handed, window.authority);
+  return outer === undefined
+    ? decoded
+    : {...decoded, target: {...target, outer}};
+}
+
 /** The stages of a connect the user is shown, named by the connector. */
 export type PhaseName =
   | 'initializing'
   | 'waitingForOtherWindow'
+  /** The host's lock is held by another connect; the stage carries `retry`. */
+  | 'waitingForHostLock'
   | 'downloading'
   | 'downloadingLocally'
   | 'copyingWithScp'
@@ -51,6 +136,8 @@ const PROGRESS_CLOSE_MILLISECONDS = 2000;
 export interface ConnectPhase {
   name: PhaseName;
   percent?: number;
+  /** For `waitingForHostLock`: the attempts that found the host lock held so far. */
+  retry?: number;
   /** Whether the progress shows the "(details)" link in front of this stage's text. */
   details?: boolean;
   /** Sets the text the progress shows without opening it; a stage that is not quiet opens it. */
@@ -145,12 +232,19 @@ export interface EditorResolver {
     authority: string,
     context: {resolveAttempt: number; execServer?: ExecServerHandle},
   ) => Promise<ExecServerHandle>;
-  /** The local path a URI of this window stands for, for a family that maps one (windows contracts §3.2). */
+  /** What a URI of this window stands for, for a family that maps one (windows contracts §3.2). */
   canonicalPath?: (
     authority: string,
     path: string,
-  ) => Promise<string | undefined>;
+  ) => Promise<CanonicalAnswer | undefined>;
 }
+
+/**
+ * What a URI of a window stands for (windows contracts §3.2): a local path, or a URI of the family's own scheme that
+ * names no local path.
+ */
+type CanonicalAnswer =
+  string | {scheme: string; authority: string; path: string};
 
 /** What the progress shows and how the user can act on it. */
 export interface ProgressRequest {
@@ -191,6 +285,8 @@ export interface ResolverEditor {
   temporarilyNotAvailable(message: string | undefined): Error;
   windowId(): string;
   windowWorkspace(): string | undefined;
+  /** The full authority of the window, as the editor's environment has it, before any folder is open. */
+  windowAuthority(): string | undefined;
   reloadWindow(): PromiseLike<unknown>;
   closeRemote(): PromiseLike<unknown>;
 }
@@ -248,13 +344,14 @@ export interface ResolverOptions {
   progressDelayMilliseconds?: number;
   /**
    * The family's canonical mapping, registered as the resolver's `getCanonicalURI` (windows contracts §3.2): the local
-   * path a `vscode-remote` URI of this window stands for, or nothing. `warn` logs a mapping that failed.
+   * path a `vscode-remote` URI of this window stands for, a URI of the family's own scheme, or nothing. `warn` logs a
+   * mapping that failed.
    */
   canonical?: {
     pathOf(
       uri: {authority: string; path: string},
       decodedTarget: DecodedTarget,
-    ): Promise<string | undefined>;
+    ): Promise<CanonicalAnswer | undefined>;
     warn(message: string): void;
   };
 }
@@ -628,7 +725,11 @@ export async function registerResolver(
     context: {resolveAttempt: number; execServer?: ExecServerHandle},
     serve: NonNullable<Connector['execServer']>,
   ): Promise<ExecServerHandle> {
-    const decoded = decodedFor(authority);
+    const decoded = nestedInWindow(decodedFor(authority), context.execServer, {
+      workspace: editor.windowWorkspace(),
+      authority: editor.windowAuthority(),
+      handed: authority,
+    });
     let result: Awaited<ReturnType<typeof serve>>;
     try {
       result = await connect(decoded, () =>
@@ -652,7 +753,11 @@ export async function registerResolver(
     authority: string,
     context: {resolveAttempt: number; execServer?: ExecServerHandle},
   ): Promise<ResolvedConnection> {
-    const decoded = decodedFor(authority);
+    const decoded = nestedInWindow(decodedFor(authority), context.execServer, {
+      workspace: editor.windowWorkspace(),
+      authority: editor.windowAuthority(),
+      handed: authority,
+    });
     const isReconnection = memory.connectedBefore;
     applyAndAnnounce({
       kind: 'resolveStarted',

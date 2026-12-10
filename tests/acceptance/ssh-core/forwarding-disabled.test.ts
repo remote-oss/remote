@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {readFileSync} from 'node:fs';
 import {
   appendScript,
   closeWindow,
@@ -15,6 +16,7 @@ import {
   restoreHostNetwork,
   terminalsOf,
   userSettings,
+  variable,
   waitFor,
   windowEvents,
   windowState,
@@ -26,7 +28,10 @@ import {
   statusItem,
 } from '../windows/renderer.ts';
 import {hintRecords, type HintRecords} from '../windows/hint-store.ts';
+import {tableShown} from '../windows/troubleshooting-support.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
+import {changedKeyHostsFile} from '../../../tools/acceptance-keys.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The text of the log line that names the forwarding setting. */
 const SETTING_LINE = 'TCP port forwarding appears to be disabled';
@@ -114,10 +119,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       await dialogOf(name);
       deepStrictEqual(
         [await failureOf(name), dialogText(name)],
-        [
-          [0, 1, 'Disconnected from SSH: noforward'],
-          refusedDialog('noforward'),
-        ],
+        [[0, 1, 'Disconnected from SSH'], refusedDialog('noforward')],
       );
     });
   });
@@ -336,6 +338,41 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
     });
   });
 
+  it('F-2605 AC-5 (c3869-forwarding-table): a host whose sshd forbids TCP forwarding gives a terminal whose table has the columns Status, Message, Mitigations and Resources and the row AllowTcpForwardingDisabled with S150, the two mitigations as bullets and a bullet with an https address', async () => {
+    /** A cell without its wrapping: the table breaks a long word where its column ends. */
+    function unwrapped(text: string): string {
+      return text.replaceAll(/\s/gu, '');
+    }
+    await keepingSettings(async () => {
+      await userSettings({...PLATFORMS});
+      const name = 'c3869-forwarding-table';
+      await opened('noforward', name);
+      await dialogOf(name);
+      const {header, first} = await tableShown(name);
+      const [status = '', message = '', mitigations = '', resources = ''] =
+        first;
+      deepStrictEqual(
+        {
+          header,
+          status,
+          message: unwrapped(message),
+          mitigations: unwrapped(mitigations),
+          resources: /^•https:\/\/\S+$/u.test(unwrapped(resources)),
+        },
+        {
+          header: ['Status', 'Message', 'Mitigations', 'Resources'],
+          status: 'AllowTcpForwardingDisabled',
+          message: unwrapped(FORWARDING_ENTRY.message),
+          mitigations: unwrapped(
+            FORWARDING_ENTRY.mitigations.map(text => `• ${text}`).join(' '),
+          ),
+          resources: true,
+        },
+        `the resources cell: ${resources}`,
+      );
+    });
+  });
+
   it('F-2604 AC-10, AC-21 (c85-plain): with the second ssh and no enhanced session logs the setting line is logged, no terminal opens and the hint is stored', async () => {
     await keepingSettings(async () => {
       await userSettings({
@@ -408,17 +445,24 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
     });
   });
 
-  it('F-2604 AC-19 (ruling-1985-forwarding-fails): a host whose key changed, with every setting at its default, fails the connect at once with S107’s reason and the MitmPortForwardingDisabled hint, and no server-side port forwarding text, setting line or hint', async () => {
+  it('F-2604 AC-19, F-2305 AC-20 (ruling-1985-forwarding-fails): a host whose key changed, with every setting at its default, fails the connect at once with S107’s reason and the MitmPortForwardingDisabled hint, and no server-side port forwarding text, setting line or hint; the changed key is not trusted, no question offers to accept it, and the window can be closed', async () => {
     await keepingSettings(async () => {
       await userSettings({...PLATFORMS});
       const name = 'c85-changed';
       const mark = connectionLog().length;
       const since = new Date().toISOString();
+      const keyFile = changedKeyHostsFile(variable('HARNESS_RUN_FOLDER'));
+      const keyBefore = readFileSync(keyFile);
       await opened('changedkey', name);
       await dialogOf(name);
       await new Promise(resolve => setTimeout(resolve, 5_000));
       deepStrictEqual(
         {
+          known: readFileSync(keyFile).equals(keyBefore),
+          asked: [
+            ...recordLines('pick', name),
+            ...recordLines('maskedInput', name),
+          ].length,
           lines: connectionLog()
             .slice(mark)
             .filter(line => line.includes(SETTING_LINE)).length,
@@ -428,12 +472,16 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
             .flatMap(record => record.hints)
             .filter(hint => hint.kind === 'error')
             .map(hint => hint.status),
+          closed: await closeWindow(name).then(() => true),
         },
         {
+          known: true,
+          asked: 0,
           lines: 0,
           dialog:
             'Could not establish connection to "changedkey": Port forwarding is disabled.',
           stored: ['MitmPortForwardingDisabled'],
+          closed: true,
         },
       );
     });
@@ -478,7 +526,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       [
         [
           'Could not establish connection to "changedkey": Port forwarding is disabled.',
-          ['Close Remote', 'Retry', 'More Actions...'],
+          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         ],
         true,
         [['MitmPortForwardingDisabled', 'Port forwarding is disabled']],
@@ -496,7 +544,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       [
         [
           'Could not establish connection to "changedkey": Port forwarding is disabled.',
-          ['Close Remote', 'Retry', 'More Actions...'],
+          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         ],
         [['MitmPortForwardingDisabled', 'Port forwarding is disabled']],
       ],

@@ -30,6 +30,8 @@ import {
   labelsOfTableSince,
   CI_WORKFLOW,
   IMAGE_FOLDERS,
+  KNOWN_REDS_FILE,
+  knownRedsEditReach,
   LAUNCH_MARKER,
   MAIN_ONLY_LAUNCH_JOBS,
   measuredPaths,
@@ -228,7 +230,9 @@ describe('acceptance-reach: the launch table (card tooling-169)', () => {
     );
   });
 
-  it("tooling-169: the repository's table read at HEAD is its own table, and a commit that doesn't exist reaches every launch", async () => {
+  it("tooling-169: the repository's table read at HEAD is its own table, and a commit that doesn't exist reaches every launch", async function () {
+    // The row archives and unpacks the whole repository at HEAD, which takes 9 to 15 s on the Windows runner, past mocha's 10 s.
+    this.timeout(60_000);
     deepStrictEqual(
       [
         await labelsChangedSince(
@@ -464,12 +468,31 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
     rmSync(root, {recursive: true, force: true});
   });
 
+  it('tooling-169: the graph reads no source of an installed package, a build output or a hidden folder, whatever the separator of the paths', () => {
+    for (const folder of ['node_modules/dep', 'dist', 'dist-more', '.tsc']) {
+      write(`packages/lib-base/${folder}/skipped.ts`, "import 'lib-middle';");
+    }
+    write('packages/lib-base/src/read.ts', "import 'lib-middle';");
+    deepStrictEqual(
+      [...(sourceGraph(root)?.users.get('packages/lib-middle') ?? [])].map(
+        source => source.split(path.sep).join('/'),
+      ),
+      ['packages/lib-base/src/read.ts'],
+    );
+  });
+
   it("tooling-169: a library reaches the launches of the extensions that depend on it, through other libraries; the extension's own change the same", () => {
     deepStrictEqual(reachOf('lib-base', 'lib-middle', 'remote-containers'), [
       CONTAINERS,
       CONTAINERS,
       CONTAINERS,
     ]);
+  });
+
+  it('a service reaches no launch of its own, while a folder of no known kind reaches every launch', () => {
+    manifest('tunnel-relay');
+    manifest('helpers');
+    deepStrictEqual(reachOf('tunnel-relay', 'helpers'), [[], undefined]);
   });
 
   it('tooling-169: a library an extension no launch carries by its id depends on (remote-ssh, in every launch) reaches every launch, and so does that extension', () => {
@@ -605,10 +628,12 @@ describe('acceptance-reach: what a change to a package reaches (card tooling-169
   it("tooling-169: no source the graph holds (none but unit tests and the selection itself is left out) imports the selection's own modules, so they reach no launch", () => {
     const graph = sourceGraph(REPOSITORY_ROOT);
     deepStrictEqual(
-      ['tools/acceptance-select', 'tools/acceptance-reach'].map(module => [
-        ...(graph?.importers.get(module) ?? []),
-      ]),
-      [[], []],
+      [
+        'tools/acceptance-select',
+        'tools/acceptance-reach',
+        'tools/acceptance-plan',
+      ].map(module => [...(graph?.importers.get(module) ?? [])]),
+      [[], [], []],
     );
   });
 
@@ -771,7 +796,7 @@ describe('acceptance-reach: the tests of a folder its own job runs (card tooling
     );
   });
 
-  it("tooling-169: each folder's script is in package.json and a CI job runs it, the server and containers-cli scripts on their folders and the slice's run on the shared suite's bundle", () => {
+  it("tooling-169, #4706: each folder's script is in package.json and a CI job runs it, or its shards run the script's own folder through mocha-shard; the server and containers-cli scripts run on their folders and the slice's run on the shared suite's bundle", () => {
     const scripts = (
       JSON.parse(
         readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8'),
@@ -785,7 +810,10 @@ describe('acceptance-reach: the tests of a folder its own job runs (card tooling
       [
         [...OWN_JOB_FOLDERS].map(([folder, script]) => [
           folder,
-          new RegExp(`pnpm ${script}(?![\\w:-])`).test(workflow),
+          new RegExp(`pnpm ${script}(?![\\w:-])`).test(workflow) ||
+            new RegExp(
+              String.raw`node tools/mocha-shard\.ts --shard \$\{\{ matrix\.shard \}\}/\d+ --files 'tests/acceptance/${folder}/\*\.test\.ts'`,
+            ).test(workflow),
         ]),
         ['server', 'containers-cli'].map(folder =>
           scripts[String(OWN_JOB_FOLDERS.get(folder))]?.includes(
@@ -857,6 +885,26 @@ describe("acceptance-reach: what a workflow file's change reaches (card tooling-
         reachOfCi(edited('--matrix', '--matrix --quiet')),
       ],
       [[], [], [], [], []],
+    );
+  });
+
+  it('#3088: a job that makes no launch reaches no launch when it sets itself up with a local action; a job that calls a local workflow reaches every launch', () => {
+    deepStrictEqual(
+      [
+        reachOfCi(
+          edited(
+            'steps: [{run: pnpm lint}]',
+            'steps: [{uses: ./.github/actions/setup-pnpm}, {run: pnpm lint}]',
+          ),
+        ),
+        reachOfCi(
+          edited(
+            '  ci-gate:',
+            '  more:\n    uses: ./.github/workflows/platform.yml\n  ci-gate:',
+          ),
+        ),
+      ],
+      [[], undefined],
     );
   });
 
@@ -961,7 +1009,7 @@ describe("acceptance-reach: what a workflow file's change reaches (card tooling-
               !PR_LAUNCH_JOBS.has(name) && !MAIN_ONLY_LAUNCH_JOBS.has(name),
           ),
       ],
-      [[`./${PR_LAUNCH_WORKFLOW}`], [true, true, true, true], []],
+      [[`./${PR_LAUNCH_WORKFLOW}`], [true, true, true, true, true], []],
     );
   });
 
@@ -985,13 +1033,19 @@ describe("acceptance-reach: what a workflow file's change reaches (card tooling-
 });
 
 describe('acceptance-reach: the image folders (card tooling-188)', () => {
-  it("tooling-188: in the repository only the engine fixture names the SSH engine's folder, and a change there reaches the launches of the tests that import the fixture, not every launch", () => {
+  it("tooling-188: in the repository only the engine fixture names the SSH engine's folder, and a change there reaches the launches of the tests that import the fixture, directly or through another module, not every launch", () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const builder = String(IMAGE_FOLDERS.get('ssh-engine'));
     const graph = sourceGraph(REPOSITORY_ROOT);
-    const importers = [
-      ...(graph?.importers.get(builder.replace(/\.ts$/, '')) ?? []),
-    ];
+    const importers = [builder.replace(/\.ts$/, '')];
+    for (const source of importers) {
+      for (const importer of graph?.importers.get(source) ?? []) {
+        const module = importer.replace(/\.ts$/, '');
+        if (!importers.includes(module)) {
+          importers.push(module);
+        }
+      }
+    }
     const reach =
       measuredPaths(
         ['tests/acceptance/ssh-engine/Dockerfile'],
@@ -1009,8 +1063,10 @@ describe('acceptance-reach: the image folders (card tooling-188)', () => {
         [builder],
         launches
           .filter(launch =>
-            importers.some(importer =>
-              importer.startsWith(`tests/acceptance/${launch.suite}/`),
+            importers.some(
+              importer =>
+                importer.startsWith(`tests/acceptance/${launch.suite}/`) &&
+                importer.endsWith('.test'),
             ),
           )
           .map(launch => launch.label)
@@ -1092,6 +1148,34 @@ describe('acceptance-reach: a source deleted or moved since the base (card tooli
     rmSync(root, {recursive: true, force: true});
   });
 
+  it('tooling-191: a deleted helper stands for the tests that imported it at the base, never for a source the base held in an installed package, a build output or a hidden folder', () => {
+    write('tests/acceptance/windows/extra.ts', 'export const five = 5;\n');
+    write(
+      'tests/acceptance/alpha/e.test.ts',
+      "import {five} from '../windows/extra.ts';\n",
+    );
+    for (const folder of ['node_modules/dep', 'dist', '.tsc']) {
+      write(
+        `packages/x/${folder}/uses.ts`,
+        "import {five} from '../../../../tests/acceptance/windows/extra.ts';\n",
+      );
+    }
+    gitOf('add', '-A', '-f');
+    gitOf('commit', '-q', '-m', 'extra');
+    const extraBase = gitOf('rev-parse', 'HEAD').trim();
+    rmSync(path.join(root, 'tests/acceptance/windows/extra.ts'));
+    gitOf('add', '-A');
+    gitOf('commit', '-q', '-m', 'extra gone');
+    deepStrictEqual(
+      withDeletedAsImporters(
+        ['tests/acceptance/windows/extra.ts'],
+        extraBase,
+        root,
+      ),
+      ['tests/acceptance/alpha/e.test.ts'],
+    );
+  });
+
   it("tooling-191: a helper moved out of the windows harness into its suite stands for its importers at the base, and the change reaches that suite's launches only", () => {
     const changed = withHelpersAsTests(
       withDeletedAsImporters(
@@ -1142,6 +1226,117 @@ describe('acceptance-reach: a source deleted or moved since the base (card tooli
         ],
         ['tests/acceptance/windows/clones.ts'],
       ],
+    );
+  });
+});
+
+describe('acceptance-reach: what a change of the known-red list reaches (card #3148)', () => {
+  const LAUNCHES: Launch[] = [
+    {label: 'alpha-one', kind: 'plain', suite: 'alpha'},
+    {label: 'beta-one', kind: 'plain', suite: 'beta'},
+  ];
+  /** A known-red entry of launch `launch` for the row titled `title`, with `owner`, on `platform`. */
+  function entry(
+    launch: string,
+    title: string,
+    owner = 'dike',
+    platform = 'linux',
+  ): object {
+    return {
+      launch,
+      file: `${launch}/rows.test.ts`,
+      title,
+      platform,
+      card: 1,
+      owner,
+      evidence: 2,
+      added: '2026-11-24',
+    };
+  }
+  /** The list's text holding `entries`. */
+  function listOf(...entries: object[]): string {
+    return `${JSON.stringify(entries, undefined, 2)}\n`;
+  }
+
+  it('#3148: an entry that is only added reaches no launch; an entry removed or changed reaches its own launch', () => {
+    const before = listOf(entry('alpha-one', 'a1'), entry('beta-one', 'b1'));
+    deepStrictEqual(
+      [
+        knownRedsEditReach(
+          before,
+          listOf(
+            entry('alpha-one', 'a1'),
+            entry('beta-one', 'b1'),
+            entry('beta-one', 'b2'),
+          ),
+          LAUNCHES,
+        ),
+        knownRedsEditReach(before, listOf(entry('beta-one', 'b1')), LAUNCHES),
+        knownRedsEditReach(
+          before,
+          listOf(entry('alpha-one', 'a1'), entry('beta-one', 'b1', 'triton')),
+          LAUNCHES,
+        ),
+        knownRedsEditReach(before, listOf(), LAUNCHES),
+      ],
+      [[], ['alpha-one'], ['beta-one'], ['alpha-one', 'beta-one']],
+    );
+  });
+
+  it('#4616: a windows or macos entry added, removed or changed reaches no launch, while a linux entry removed, or moved to another platform, reaches its own', () => {
+    const before = listOf(
+      entry('alpha-one', 'a1', 'dike', 'windows'),
+      entry('alpha-one', 'a2', 'dike', 'macos'),
+      entry('beta-one', 'b1'),
+    );
+    deepStrictEqual(
+      [
+        knownRedsEditReach(
+          before,
+          listOf(
+            entry('alpha-one', 'a1', 'triton', 'windows'),
+            entry('beta-one', 'b1'),
+            entry('beta-one', 'b2', 'dike', 'windows'),
+          ),
+          LAUNCHES,
+        ),
+        knownRedsEditReach(before, listOf(), LAUNCHES),
+        knownRedsEditReach(
+          before,
+          listOf(
+            entry('alpha-one', 'a1', 'dike', 'windows'),
+            entry('alpha-one', 'a2', 'dike', 'macos'),
+            entry('beta-one', 'b1', 'dike', 'windows'),
+          ),
+          LAUNCHES,
+        ),
+      ],
+      [[], ['beta-one'], ['beta-one']],
+    );
+  });
+
+  it('#3148: a side that is not a list of entries, or a removed entry of a launch the table has not, reaches every launch', () => {
+    const before = listOf(entry('alpha-one', 'a1'));
+    deepStrictEqual(
+      [
+        knownRedsEditReach(before, '{"entries": []}', LAUNCHES),
+        knownRedsEditReach('not json', before, LAUNCHES),
+        knownRedsEditReach(before, listOf({file: 'x', title: 'y'}), LAUNCHES),
+        knownRedsEditReach(listOf(entry('gone-one', 'g1')), listOf(), LAUNCHES),
+      ],
+      [undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it("#3148: the repository's own list, measured against itself at HEAD, is measured and reaches no launch", () => {
+    deepStrictEqual(
+      measuredPaths(
+        [KNOWN_REDS_FILE],
+        'HEAD',
+        launchesOf(REPOSITORY_ROOT),
+        REPOSITORY_ROOT,
+      ).get(KNOWN_REDS_FILE),
+      [],
     );
   });
 });

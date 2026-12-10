@@ -3,6 +3,7 @@
  */
 
 import {onHost, onHostAs} from './harness.ts';
+import {statusBarItemIds} from './renderer.ts';
 
 /** The form of an agent link's path. */
 export const LINK_PATTERN = '/tmp/vscode-ssh-auth-sock-*';
@@ -43,4 +44,10 @@ export async function extensionHostSockets(
     `for pid in $(pgrep -f '[-]-type=extensionHost'); do tr '\\0' '\\n' < /proc/$pid/environ 2>/dev/null | sed -n 's/^SSH_AUTH_SOCK=//p'; done; true`,
   );
   return listed.split('\n').filter(line => line !== '');
+}
+
+/** The status bar items window `name` shows, once it has had a moment to settle. */
+export async function settledBarItems(name: string): Promise<string[]> {
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  return statusBarItemIds(name);
 }

@@ -3,6 +3,11 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
+import {
+  engineMountSourceOf,
+  ioPerformanceRows,
+} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   containersLog,
@@ -81,10 +86,10 @@ describe('the Details (Containers) view (card containers-33)', function () {
       [
         [
           '1 Attributes: ',
-          `2 Workspace: ${folder}`,
+          `2 Workspace: ${editorFolderOf(folder)}`,
           `2 Name: ${containerName.trim()}`,
           `2 Image: ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
-          `2 Configuration: ${path.join(folder, '.devcontainer', 'devcontainer.json')}`,
+          `2 Configuration: ${editorFolderOf(path.join(folder, '.devcontainer', 'devcontainer.json'))}`,
           '1 Mounts: ',
         ],
         [
@@ -92,8 +97,9 @@ describe('the Details (Containers) view (card containers-33)', function () {
           '1 Mounts: ',
           '2 Volume mount: ',
           '2 Bind mount: ',
-          `3 Source: ${folder}`,
+          `3 Source: ${engineMountSourceOf(folder)}`,
           `3 Destination: /workspaces/${title}`,
+          ...ioPerformanceRows(),
         ],
         mounts,
         [],
@@ -147,6 +153,52 @@ describe('the Details (Containers) view (card containers-33)', function () {
       ],
       [...before, null],
     );
+  });
+
+  it('F-0903 AC-35 (refresh-in-section): in a connected window whose Details section is showing, the Refresh command changes no container, volume, image or settings and the section keeps its rows', async () => {
+    const folder = devContainerFolder('details-refresh-section', {
+      name: 'Details Refresh',
+    });
+    const name = await openFolderWindow(folder);
+    try {
+      await reopenInContainer(name);
+      await inWindow(name, SHOW_REMOTE_EXPLORER);
+      const title = path.basename(folder);
+      async function rows(): Promise<string[]> {
+        return (
+          (await viewRows(name, title))?.map(
+            shown =>
+              `${String(shown.level)} ${shown.label}: ${shown.description}`,
+          ) ?? []
+        );
+      }
+      await waitFor(
+        `the Details section ${title} to show its rows`,
+        async () => (await rows()).length > 0,
+        60_000,
+      );
+      const before = [
+        await dockerContainers(),
+        await dockerVolumes(),
+        await dockerImages(),
+        readUserSettings(),
+        await rows(),
+      ];
+      await inWindow(name, 'remote-containers.explorerDetailsRefresh');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      deepStrictEqual(
+        [
+          await dockerContainers(),
+          await dockerVolumes(),
+          await dockerImages(),
+          readUserSettings(),
+          await rows(),
+        ],
+        before,
+      );
+    } finally {
+      await closeWindow(name);
+    }
   });
 
   it('F-0903 AC-8 (rebuild): after Rebuild Container the section is the container’s again, titled with its folder, with a new Name and the same Image and volumes', async () => {

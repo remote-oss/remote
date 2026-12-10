@@ -3,18 +3,28 @@
  * what they recorded.
  */
 
+import {
+  devContainerPayloadOf,
+  devContainerTargetOf,
+} from '../../src/authority/payload.ts';
 import type {WizardOutcome} from '../../src/authoring/wizard-stages.ts';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {CliFailure, ConfigurationResult} from '../../src/cli/cli-lines.ts';
+import {decodeAuthority} from 'lib-authority';
 import type {PickerAnswer} from '../../src/config/choose-configuration.ts';
 import type {
   DaemonFigures,
   HostRequirements,
 } from '../../src/engine/host-requirements.ts';
+import {admitsWindow} from '../../src/open/command-window.ts';
 import type {ReopenPorts} from '../../src/open/reopen-ports.ts';
 import type {WorkspaceRead} from '../../src/open/workspace-folders.ts';
 import type {TrustOutcome} from '../../src/trust/trust-gate.ts';
+import {handOverChosen} from '../../src/open/reload.ts';
+import {MemoryFiles} from 'lib-state/testing/memory-files';
+import {rebuildHandoffsOn} from './handoff-kinds.fixture.ts';
+import {SHIPPED_MANIFEST} from './shipped-manifest.ts';
 
 /** The folder the rows open. */
 export const FOLDER = '/w/p';
@@ -22,7 +32,7 @@ export const FOLDER = '/w/p';
 export const CONFIG = '/w/p/.devcontainer/devcontainer.json';
 /** The text of the progress that shows while the checks take long. */
 export const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 /** What the CLI reads of that configuration. */
 export const CONFIGURATION: ConfigurationResult = {
   kind: 'configuration',
@@ -62,7 +72,7 @@ export interface Setup {
   shown: string[];
   contents: Record<string, string>;
   remoteName: string | undefined;
-  folders: Array<{scheme: string; fsPath: string}>;
+  folders: Array<{scheme: string; fsPath: string; path?: string}>;
   /** The window's workspace file; none for a folder window. */
   workspaceFile: {scheme: string; fsPath: string} | undefined;
   /** The details of the modal information dialogs the command showed. */
@@ -88,6 +98,8 @@ export interface Setup {
   waitOnCheck: Promise<void>;
   /** What the first reading of a configuration waits for; later readings do not wait. */
   waitOnRead: Promise<void>;
+  /** Holds the engine's answer to the question of which engine the window is pinned to. */
+  waitOnEngine: Promise<void>;
   /** How the wizard ends, and the configuration files it leaves in the folder when it runs. */
   wizard: WizardOutcome;
   wizardLeaves: string[];
@@ -100,9 +112,21 @@ export interface Setup {
   timers: Array<{milliseconds: number; callback: () => void}>;
   /** How many times the window told the shutdown helper that it leaves its container. */
   left: number;
+  /** The payloads the window handed over to the shutdown helper before reloading into them. */
+  handedOver: string[];
+  /** How many times the window took a hand-over back. */
+  released: number;
+  /** What the engine's pin fails with, when it fails. */
+  engineFailure: Error | undefined;
   /** The control manifest the download gives, and what the user answers to the warning about a Feature in it. */
   manifest: string;
   warnAnswer: 'learnMore' | 'cancel';
+  /** What the editor's exec server for the window comes to: a refusal with its reason, or the host's ports. */
+  route: {kind: 'refused'; reason: string} | {kind: 'routed'};
+  /** The failure of the folder's WSL distro, as the settings name it now; none when it can be had or isn't used. */
+  distroRefusal: string | undefined;
+  /** The folders whose WSL distro the command looked up, in order. */
+  distroLookups: string[];
 }
 
 /** A setup of a trusted local window on the folder, with its configuration and a passing engine. */
@@ -137,6 +161,7 @@ export function setup(): Setup {
     mountGitWorktreeCommonDir: undefined,
     waitOnCheck: Promise.resolve(),
     waitOnRead: Promise.resolve(),
+    waitOnEngine: Promise.resolve(),
     daemon: {cpus: 4096, memory: 1024 ** 5, nvidia: false},
     containerRequired: undefined,
     configText: undefined,
@@ -152,8 +177,14 @@ export function setup(): Setup {
     order: [],
     timers: [],
     left: 0,
+    handedOver: [],
+    released: 0,
+    engineFailure: undefined,
     manifest: '{"disallowedFeatures":[]}',
     warnAnswer: 'cancel',
+    route: {kind: 'routed'},
+    distroRefusal: undefined,
+    distroLookups: [],
   };
 }
 
@@ -167,8 +198,10 @@ export const WRITTEN_IN_FOLDER: WizardOutcome = {
 
 /** The ports over a setup; each call that reaches a port is recorded in `calls`. */
 export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
+  const held = rebuildHandoffsOn(new MemoryFiles(), undefined, 'host');
   const sink = new MemorySink();
   const ports: ReopenPorts = {
+    platform: 'linux',
     requirements: {
       daemonFigures: () => {
         state.requirementQueries.push('daemonFigures');
@@ -205,7 +238,10 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
     },
     window: {
       remoteName: () => state.remoteName,
-      folders: () => state.folders,
+      admits: commandId =>
+        admitsWindow(SHIPPED_MANIFEST, commandId, state.remoteName),
+      folders: () =>
+        state.folders.map(folder => ({path: folder.fsPath, ...folder})),
       workspaceFile: () => state.workspaceFile,
       serializedFile: file => ({
         $mid: 1,
@@ -232,17 +268,20 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       return state.trust;
     },
     intents: {
-      get: () => undefined,
-      update: (key, value) => {
-        state.calls.push('storeIntent');
-        state.order.push('store');
-        if (state.intentFailure !== undefined) {
-          // The row on a rejection that is not an error needs exactly that.
-          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-          return Promise.reject(state.intentFailure);
-        }
-        state.updates.push([key, value]);
-        return Promise.resolve();
+      ...held,
+      store: {
+        ...held.store,
+        leave: (key, value) => {
+          state.calls.push('storeIntent');
+          state.order.push('store');
+          if (state.intentFailure !== undefined) {
+            // The row on a rejection that is not an error needs exactly that.
+            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+            return Promise.reject(state.intentFailure);
+          }
+          state.updates.push([key, value]);
+          return Promise.resolve();
+        },
       },
     },
     now: () => 1000,
@@ -302,15 +341,24 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         await state.waitOnCheck;
         return cancellation?.aborted === true ? 'stopped' : state.check;
       },
-      pinnedEngine: () => {
+      pinnedEngine: async () => {
         state.calls.push('pinnedEngine');
-        return Promise.resolve(
-          state.context === undefined ? {} : {context: state.context},
-        );
+        await state.waitOnEngine;
+        return state.engineFailure === undefined
+          ? {...(state.context === undefined ? {} : {context: state.context})}
+          : Promise.reject(state.engineFailure);
       },
     },
     dialogs: {
-      showError: () => Promise.resolve(undefined),
+      installInWSL: () => Promise.resolve(),
+      showError: (message, detail) => {
+        state.shown.push(`error ${message} ${detail}`);
+        return Promise.resolve(undefined);
+      },
+      showModal: (icon, message, detail) => {
+        state.shown.push(`${icon} ${message} ${detail}`);
+        return Promise.resolve(undefined);
+      },
       openExternal: () => Promise.resolve(undefined),
       revealLog: () => undefined,
     },
@@ -377,6 +425,15 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         state.order.push('leave');
         return Promise.resolve();
       },
+      handOver: payload => {
+        state.handedOver.push(payload);
+        state.order.push('handOver');
+        return Promise.resolve();
+      },
+      releaseHandOver: () => {
+        state.released += 1;
+        return Promise.resolve();
+      },
     },
     opener: {
       executeCommand: (command, ...parameters) => {
@@ -390,12 +447,133 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
       },
       addressOf: parts => parts,
     },
+    handOverChosen: (folder, configFile) =>
+      handOverChosen(ports, folder, configFile),
+    hostRoute: () => {
+      state.calls.push('hostRoute');
+      const outer = decodeAuthority('ssh-remote+devbox');
+      if (state.route.kind === 'refused') {
+        return Promise.resolve(state.route);
+      }
+      if ('malformed' in outer) {
+        throw new Error('the outer authority of the rows is well formed');
+      }
+      return Promise.resolve({
+        kind: 'routed',
+        outer,
+        host: {
+          alias: 'devbox',
+          engineFor: () => {
+            throw new Error('the rows of the reopen do not run git');
+          },
+          pathExists: () => Promise.resolve(true),
+          cliFor: () => {
+            throw new Error('the rows of the reopen do not run the CLI');
+          },
+          cliPorts: {
+            spawn: () => {
+              throw new Error(
+                'the rows of the reopen do not start a program on the host',
+              );
+            },
+            killGroup: () => undefined,
+          },
+          volumeBridgeFor: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's volumeBridgeFor",
+            );
+          },
+          standIn: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's standIn",
+            );
+          },
+          exploreStorage: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's exploreStorage",
+            );
+          },
+          buildContext: () => {
+            throw new Error(
+              "the rows of the reopen do not use the host's buildContext",
+            );
+          },
+        },
+        ports: portsCheckingOn('host engine'),
+      });
+    },
+    distroRefusal: folder => {
+      state.distroLookups.push(folder);
+      return Promise.resolve(state.distroRefusal);
+    },
+    distroRoute: () => {
+      state.calls.push('distroRoute');
+      return Promise.resolve(
+        state.route.kind === 'refused'
+          ? state.route
+          : {kind: 'routed', ports: portsCheckingOn('distro engine')},
+      );
+    },
     logger: createLogger(sink, {minimumLevel: () => 'info'}),
   };
+  /** The ports of a routed host, whose first check is recorded as `name` before it runs. */
+  function portsCheckingOn(name: string): ReopenPorts {
+    return {
+      ...ports,
+      engine: {
+        ...ports.engine,
+        firstCheck: (...parameters) => {
+          state.calls.push(name);
+          return ports.engine.firstCheck(...parameters);
+        },
+      },
+    };
+  }
   return {ports, sink};
 }
 
 /** The messages a sink saw, with their levels. */
 export function linesOf(sink: MemorySink): string[] {
   return sink.lines.map(line => `${line.level}: ${line.message}`);
+}
+
+/**
+ * Whether a hand-over was made and how many times it was taken back, for `command` over a state from `fresh` whose reload is
+ * refused, and then over one whose reload goes through.
+ */
+export async function releasedByReload(
+  command: (state: Setup) => Promise<void>,
+  fresh: () => Setup = setup,
+): Promise<Array<[boolean, number]>> {
+  const seen: Array<[boolean, number]> = [];
+  for (const rejects of ['refused', undefined]) {
+    const state = fresh();
+    state.rejects = rejects;
+    await command(state);
+    seen.push([state.handedOver.length > 0, state.released]);
+  }
+  return seen;
+}
+
+/** The window's own authority: a dev container window of `hostPath`. */
+export function containerAuthority(hostPath: string): string {
+  return `dev-container+${devContainerPayloadOf({
+    kind: 'folder',
+    hostPath,
+    localDocker: false,
+    configFile: {
+      $mid: 1,
+      fsPath: `${hostPath}/.devcontainer/devcontainer.json`,
+      path: `${hostPath}/.devcontainer/devcontainer.json`,
+      scheme: 'file',
+    },
+  })}`;
+}
+
+/** The dev container target the first command of the setup opened. */
+export function reloadTargetOf(
+  state: Setup,
+): ReturnType<typeof devContainerTargetOf> {
+  const {authority} = state.commands[0]?.parameters[0] as {authority: string};
+  return devContainerTargetOf(authority.slice('dev-container+'.length));
 }

@@ -43,6 +43,16 @@ Rules:
   SSH and `docker exec` return `none`, and callers then use `copyToHost`.
 - A channel never interprets script output.
 - A channel never retries by itself.
+- **A run settles when its main process exits** (amended 2026-12-09, brief-wsl-connect §3, #5222/#5223), for the
+  implementations whose process is local: lib-host's local channel and remote-wsl's D4. It settles at the pipes'
+  close, or `STDIO_DRAIN_MILLISECONDS` (500 ms, task-connect-51's constant: a normal process's last output arrives
+  within it) after the main process's exit if a background child still holds a pipe open, keeping the output read
+  until then. A child that outlives the run is not waited for. D4's main process is the local `wsl.exe`, the only exit
+  the channel sees, so the rule holds for D4 only if `wsl.exe` exits when the distro's `sh` does while a background
+  child there still holds stdout. #5222 (con-2) carries the Windows row that shows it: a script that leaves `sleep 30 &`
+  holding stdout settles within `STDIO_DRAIN_MILLISECONDS`. If `wsl.exe` waits for the child, the row fails and D4's
+  end signal comes back to the design before con-2 merges. Channels over a network session (SSH, `docker
+  exec`) settle when the session reports the exit, as before.
 - Failure kinds are closed: an implementation maps every error to one of the six kinds and keeps the original
   message as detail.
 - The library ships a recording fake that replays scripted outputs, takes maps of local files and host paths, and
@@ -346,13 +356,17 @@ Rules:
 
 Rulings of 2026-10-08 for S9 and S10 (the process side):
 - Secrets never touch the registry file: lib-helper's record carries only endpoint, nonce, process id and the SOCKS
-  port; the shared record of F-2102 (remote port, OS, architecture, temp folder, connection token) lives in the
+  port; the shared record of F-2102 (remote port, OS, architecture, temp folder, connection token, and `dataFolder`:
+  the data folder the held server was installed in, where a later window's `heldServer` check and legacy clean-up
+  run; a record without it is stale, ruling-2995-takeup-cleanup) lives in the
   helper's memory, set once after the connection completes, and reaches a later lease through a `sharedRecord`
   request after its hello. The `sharedRecord` reply also carries `detectedPlatform` (`windows`, `posix`, or null when
   the platform was known or not yet found), which a window whose platform is unknown uses to build its channel; a
   missing field reads as null (#1835, part 2b), and the `ssh`'s process id when the helper has one. This satisfies "written only after the connection completes".
 - Helper messages are plain data over lib-helper's channel: requests `connect` (owner only), `sharedRecord`,
-  `setSharedRecord`, `answer {promptId, text}`, `kill`, `checkSession` (a window that lost its transport, at its first reconnection attempt: one probe of the shared session with a 3 s deadline (a SOCKS connect through the helper's dynamic forward to the host's loopback port 22: within the deadline, any data after the connect request, or ssh closing the socket after it, means alive, since ssh gives its SOCKS reply only once the host has answered the channel open and closes the socket when the host refuses it, which a runner showed for OpenSSH 9.6 with the host paused; silence means not alive; any port works, since a refused connect is the host sshd's channel-open failure, which only a live session carries back; on the host the probe is one short connection from its own sshd to 127.0.0.1:22 per reconnection, closed as soon as the host answers, which the host's sshd log shows as a pre-authentication connection when sshd listens there); `alive` when it answers, otherwise the helper ends the session, which ends ssh by S3's group rule, sends `transportLost` to every lease and replies `ended`; with no live session `ended` at once; concurrent checks share one probe; F-2505 AC-25, ruling-2751-session-check); events `prompt {promptId, surface, text}`, `promptClosed`,
+  `setSharedRecord {record, replacing?}` (`replacing`: the control token of the `sharedCli` the window found, or null
+  for none; absent from an earlier window, whose record is taken as it comes; the helper answers `accepted`, or
+  `sharedCliKept {sharedCli}` when it keeps another program, ruling-3305-shared-cli-cas), `answer {promptId, text}`, `kill`, `checkSession` (a window that lost its transport, at its first reconnection attempt: one probe of the shared session with a 3 s deadline (a SOCKS connect through the helper's dynamic forward to the host's loopback port 22: within the deadline, any data after the connect request, or ssh closing the socket after it, means alive, since ssh gives its SOCKS reply only once the host has answered the channel open and closes the socket when the host refuses it, which a runner showed for OpenSSH 9.6 with the host paused; silence means not alive; any port works, since a refused connect is the host sshd's channel-open failure, which only a live session carries back; on the host the probe is one short connection from its own sshd to 127.0.0.1:22 per reconnection, closed as soon as the host answers, which the host's sshd log shows as a pre-authentication connection when sshd listens there); `alive` when it answers, otherwise the helper ends the session, which ends ssh by S3's group rule, sends `transportLost` to every lease and replies `ended`; with no live session `ended` at once; concurrent checks share one probe; F-2505 AC-25, ruling-2751-session-check); events `prompt {promptId, surface, text}`, `promptClosed`,
   `ownerChanged`, `connected {socksPort, sshProcessId?}` (`sshProcessId`: the process id of the helper's `ssh`; absent from an earlier helper), `loginFailed {kind, reason?, hints, exitStatus?, detail?}` (`exitStatus`: ssh's exit status, `null` when it ended on a signal, absent from an earlier helper; connect-64; `detail`: the helper's own log line for a login shell that timed out or ended early, which the window logs with the failure (F-2704 AC-25); absent from an earlier helper and from any other failure; it is one of two fixed sentences with a number in them, so nothing of the host's output or of the user's secrets is in it),
   `spawnFailed {cause, detail}` (the `ssh` program could not be started: `clientVanished` or `spawnFailed`),
   `transportLost`, `waitingForOtherWindow`, and `sshLines {lines}` (ssh's error-stream lines, in order: batches of at most
@@ -388,7 +402,7 @@ wait for the run of F-2102 Q1 (D-60).
 
 | Operation | Inputs | Output | Failures |
 |---|---|---|---|
-| `acquire` | host string, target, cancellation (the lease number is the window's identity; ruled 2026-10-08, #175) | a lease: SOCKS port, the shared record (remote port, OS, architecture, temp folder, connection token) when one exists, and S10 over this connection | S2 and S3 failures (`spawnFailed` with its cause when `ssh` could not start); `cancelled`; login failed (kind and reason from S5); `timeout` by the policy's login bound, which pauses while a prompt is open |
+| `acquire` | host string, target, cancellation (the lease number is the window's identity; ruled 2026-10-08, #175) | a lease: SOCKS port, the shared record (remote port, OS, architecture, temp folder, connection token; the held server's data folder; and the `sharedCli` part, the command-line program the connection's windows share, with its control port, its control and connection tokens and its stop script, which the connection server runs when it ends, ruling-3028-shared-cli) when one exists, and S10 over this connection | S2 and S3 failures (`spawnFailed` with its cause when `ssh` could not start); `cancelled`; login failed (kind and reason from S5); `timeout` by the policy's login bound, which pauses while a prompt is open |
 | `answer` / `refuse` | lease, prompt id, the text (answer only) | whether the question was still open; a refusal closes it unanswered (the program exits 1, `ssh` cancels the prompt) and the helper refuses the run's later questions itself (card ssh-10, 2026-10-09) | none |
 | `release` | lease | none | none |
 | `kill` | host string | done, silently, also when nothing runs (F-2102 BR-7) | none |
@@ -403,6 +417,12 @@ Rules:
   Kill all use it.
 - The environment the helper hands to `ssh` is the editor's environment it was started with minus the helper's own parameter variable (`REMOTE_OSS_HELPER_PARAMETERS`: the nonce and the request); the askpass variables S3 sets are added on top (ruled 2026-10-09, #187 review).
 - The record is written only after the connection completes.
+- **The shared program's part is a compare-and-set** (ruling-3305-shared-cli-cas, #3305). A record that names a
+  program is taken only when the program the helper keeps is the one the window found (`replacing`), or when it keeps
+  none. Otherwise the helper keeps its record and answers `sharedCliKept` with its program. The window then takes up
+  that program before its first serve and stops its own, or, when the take-up fails, keeps its own and stops it at its
+  release. It offers once and doesn't try again. A record that names no program keeps the program the helper has. An
+  earlier helper reads no `replacing` and answers `accepted`, which the window reads as stored, as before.
 - **A login wait that times out kills its attempt** (athena on #1221, F-2704 7.E1, AC-32): the window that owns the login sends `kill` at once, before the timeout reaches the dialog, so the probe and the install never run for it. A window waiting on another window's attempt sends nothing; the owner's kill ends the attempt for both. Retry starts a new one.
 - `acquire` is not used when `remote.SSH.useLocalServer` is off or socket mode is on (F-2102 BR-10, F-2410).
   The interim that failed such a connect at validate (ruled on #299; card connect-15) ended with T5 (#381): the
@@ -461,7 +481,7 @@ OpenSSH hosts): a `ScriptRequest`'s `environment` never appears in an argv, on t
 login shell reads standard input; S10's `runScript` writes the script to that session's stdin (the two-mode
 bootstrap) and reads its result block from stdout, one run at a time (the helper serialises; probe, install, start
 sequentially), while the `-D` SOCKS forward rides the same session: one login, prompts once. `copyToHost` is the one
-exception and runs `scp` as its own login (F-2405). **It runs in a hidden S8 login terminal** (ruled on #253 Q11,
+exception and runs `scp` as its own login (F-2405). After it takes the client lock over (F-2408 6.1 step 4, AC-35), a window releases its lease on the alias's helper and makes that connect over a connection of its own: its own `ssh` login and its own `-D` forward, kept for its window and leased to no other window. The alias's helper stays the one later windows lease. On a password host that login asks again. This is the one exception to "one login, prompts once" besides `copyToHost`. **It runs in a hidden S8 login terminal** (ruled on #253 Q11,
 2026-10-12): F-2405 BR-8 makes the copy a hidden terminal task, so the editor's workspace-trust gate applies (AC-9),
 and a second login on a password host asks there. The copy terminal's output goes through T2's prompt reader and its
 questions through connect-16's owner, as the install terminal's do; F-2405 AC-10 (no tab, no panel) holds because the
@@ -526,11 +546,11 @@ setting at run time are filled in by the extension's adapter before the call.
 
 | Field | Values | remote-ssh | remote-containers | remote-wsl |
 |---|---|---|---|---|
-| `downloadPlacement` | `hostFirst` with `auto`, `always`, `off` or `manualBootstrap`; `clientFirstThenHost`; `clientOnly` | `hostFirst`, from `remote.SSH.localServerDownload` (F-2405) | `clientOnly`: the client machine downloads and copies into the container (F-1402) | `clientFirstThenHost`: a silent `wget` fallback in the distro (F-6301 BR-1, BR-7) |
+| `downloadPlacement` | `hostFirst` with `auto`, `always`, `off` or `manualBootstrap`; `clientFirstThenHost`; `clientOnly` | `hostFirst`, from `remote.SSH.localServerDownload` (F-2405) | `clientOnly`: the client machine downloads and copies into the container (F-1402) | `clientFirstThenHost`: a silent `wget` fallback in the distro (F-6301 BR-1, BR-7); `clientOnly` in `stepwise` (F-6304 BR-10, Q2 (a); amended 2026-12-09, #5232) |
 | `cache` | `none`; `kept` | `none` (F-3902 rule 6) | `kept` (F-0503 host cache) | `kept`, shared per user across windows and editor instances (F-6301 BR-4, BR-5, BR-14) |
 | `verification` | ordered list from `headerHash`, `lengthOnly`, `none` | `none` until the room names one | `none` until the room names one (athena, containers contracts §5) | `headerHash`, then `lengthOnly` (F-6301 BR-6, Q3) |
 | `environmentSetup` | a host path to source before install and start, never on reuse; or none | none | none | the distro's server-env-setup (F-6303 BR-1 to BR-5) |
-| `requirementsCheck` | `none`; `bundledHelper` (lib-server runs the server's `bin/helpers/check-requirements.sh` before each launch: exit 99 aborts the start with its output as facts, anything else launches; amended 2026-10-14, containers-21, #903); `bundledHelperPlusAlpineProbe` (the same, then the Alpine libstdc++ probe). A helper that is missing from the archive or can't run (exit 126 or 127) launches, as any exit other than 99 does, so a server of a product we don't pin is never refused by it. `serverBundled` (the launcher's own exit 207) is gone: the pinned VSCodium server's launcher runs no check and never exits 207 (amended 2026-10-20, proteus and athena on #253, connect-79). A criterion of F-2401 or F-6302 that names exit 207 reads it as the helper's exit 99, since the dialog is the same; a row that asserts the code itself cites the ruling in its name, `(ruling-253-…)` | `bundledHelper` (F-2401: exit 99 shows its dialog with the helper's output; #253) | `bundledHelper` (F-0503 5.0 step 6, 7.E1; athena on #902) | `bundledHelperPlusAlpineProbe` (F-6302; #253) |
+| `requirementsCheck` | `none`; `bundledHelper` (lib-server runs the server's `bin/helpers/check-requirements.sh` before each launch: exit 99 aborts the start with its output as facts, anything else launches; amended 2026-10-14, containers-21, #903); `bundledHelperPlusAlpineProbe` (the same, then the Alpine libstdc++ probe; retired 2026-12-09, #5232: no product uses it once remote-wsl's probe is its own install step, and con-3 #5223 removes it). A helper that is missing from the archive or can't run (exit 126 or 127) launches, as any exit other than 99 does, so a server of a product we don't pin is never refused by it. `serverBundled` (the launcher's own exit 207) is gone: the pinned VSCodium server's launcher runs no check and never exits 207 (amended 2026-10-20, proteus and athena on #253, connect-79). A criterion of F-2401 or F-6302 that names exit 207 reads it as the helper's exit 99, since the dialog is the same; a row that asserts the code itself cites the ruling in its name, `(ruling-253-…)` | `bundledHelper` (F-2401: exit 99 shows its dialog with the helper's output; #253) | `bundledHelper` (F-0503 5.0 step 6, 7.E1; athena on #902) | `bundledHelper` in `singleScript`, `none` in `stepwise` (F-6302; F-6304 BR-10, AC-7, AC-24; #253); the Alpine probe is a blocking install step, D7 (amended 2026-12-09, #5232) |
 | `allowedExtraStartOptions` | a list from an allow-list: `fileWatcherPolling`, `useHostProxy` (the server's `use-host-proxy` option), `forceDisableUserEnv` (the server's `force-disable-user-env` option: core doesn't resolve the user's login-shell environment; amended 2026-10-19, proteus and athena on #737) | none | `useHostProxy` and `forceDisableUserEnv`, both on every start. `useHostProxy`: F-0503 BR-18, remote-oss/remote-containers#122 Q6; athena 2026-10-14. `forceDisableUserEnv`: F-0416 BR-11 to BR-13, so C3's `userEnvProbe` probe is the only source of the user's environment, `none` included; #737 | `fileWatcherPolling` for WSL 1 (F-6601) |
 | `extensionEntries` | `identifiersOnly` (an entry that isn't `<publisher>.<name>` is dropped with a warn); `asWritten` (each entry goes to `--install-extension` as written, suffix included, unvalidated, as one quoted argument, never interpolated; amended 2026-10-14, containers-16, #894) | `identifiersOnly` (unchanged) | `asWritten` (F-0505 BR-2, BR-4, BR-7; AC-17, AC-29: `id@version` and `id@prerelease` pass through, the server skips what it can't install). No entry starts with `-`, because C10's merge applies removals and keeps none | `identifiersOnly` (unchanged) |
 | `installUmask` | `inherit` (the install and start scripts keep the umask they were given); `022` (they set `umask 022` first; amended 2026-10-14, containers-25, #924) | `inherit` (a login's umask is the user's own choice) | `022`: `docker exec` runs with umask 0000, so without it the commit folder on the shared `vscode` volume is 0777, writable by every user of every container that mounts it (F-0419 AC-37: 0755) | `inherit` |
@@ -700,6 +720,7 @@ Rules (F-2408 as revised):
   install modes (BR-9) and shows S157 while a window waits (BR-11).
 - Settings are read once per attempt sequence (AC-36).
 - The host lock wait is bounded at 30 attempts, so it needs no R-79 rule.
+- After it takes the client lock over (F-2408 6.1 step 4, AC-35), a window releases its lease on the alias's helper and makes that connect over a connection of its own: its own `ssh` login and its own `-D` forward, kept for its window and leased to no other window. The alias's helper stays the one later windows lease. On a password host that login asks again. This is the one exception to "one login, prompts once" besides `copyToHost`.
 
 ### V6 licence-gate
 
@@ -810,7 +831,9 @@ commit is the one its release names as its upstream.
   stops being relayed and its bridge on the CLI goes with the control connection (#477). A `servermsg` for an `i`
   with no bridge fails with `NoAttachedServerError`, unanswered since `servermsg` goes without id.
 
-**The `serverlog` lines of a first install, in order, and S045 (F-2103 5.0 steps 6–8):**
+**The `serverlog` lines of an install that `serve`'s own setup downloads, in order, and S045 (F-2103 5.0 steps
+6–8).** On the pinned CLI a host's first install is downloaded by the agent-host supervisor instead (below), and then
+`serverlog` carries none of the download lines of this table.
 
 | Line (`level`) | S045 |
 |---|---|
@@ -827,6 +850,57 @@ commit is the one its release names as its upstream.
 With the server already present, `serve` prints the check line and the start lines with no download, in about 0.1 s
 (F-2103 BR-8), and S045 is never shown. The server listens on a socket under `/tmp`. The bridge, not a forward,
 reaches it.
+
+**A host's first install through the agent-host supervisor, and S045** (measured on the pinned CLI, release
+`cli-1.140.06829-insider-1`, hosted `cli-path` run 47338650347, #4036). `handle_serve` awaits the CLI's agent-host
+supervisor before it resolves or installs anything (`[cli]` `cli/src/tunnels/control_server.rs`), and the first
+`serve` on a host starts it (`ensure_supervisor_running`, `cli/src/commands/agent_host.rs`; no `command-shell` option
+stops it). With no server cached, the supervisor downloads the connect's commit into the same `servers/` cache
+(`ensure_downloaded`, `cli/src/tunnels/agent_host.rs`), writing its progress only to its own log file, and unpacks it
+with no progress. `serve`'s setup then finds `servers/<Quality>-<commit>` and logs only `Installing and setting up`,
+`Server setup complete`, `Starting server...` and `Server started`. S045 reads the supervisor's log file:
+
+- **When S045 shows:** at the first `serve`, if the connect's `servers/<Quality>-<commit>` folder is absent, S045 is
+  shown at once, indeterminate, since a download follows whether the supervisor or `serve`'s setup makes it (athena on
+  #4036). With the folder present, S045 is never shown (above).
+- **The file:** `<--cli-data-dir>/agent-host-<quality>.log`, which with our `command-shell` arguments is
+  `<server data folder>/cli/agent-host-<quality>.log` (`agent_host_log_file`, `cli/src/state.rs`). Its first line is
+  `Agent host supervisor logging to <path>`. It is written at trace level whatever `--log` says
+  (`FileLogSink::new(Level::Trace, …)` in `run_supervisor`), and it persists and is appended to across connects
+  (measured) and, by the same append, across supervisors (read from the code, not measured).
+- **The lines of a download, in order** (each `[<yyyy-mm-dd hh:mm:ss>] <level> <message>`, one-second timestamps):
+
+| Line (`level`) | S045 |
+|---|---|
+| `Using commit <commit> instead of the latest release` (debug), `Resolved server version: … (commit <commit>)` (debug) | — |
+| `Downloading server <commit>` (info), for the connect's commit | — (already shown, indeterminate) |
+| `Downloading server: <bytes>/<total> (<pct>%)` (trace): the first at 0 % with the total, then one about every 2.1 MB (2.3 % of a 90.7 MB server), the last `<total>/<total> (100%)` | the percentage, from `<bytes>/<total>` |
+| no further line: the unpack and `serve`'s setup follow (about 3 s in the measured run) | stays at 100 % |
+| `serve`'s reply | closed |
+
+- **The read:** read-only, from the connect's own host session, starting at the file's size as it was when the first
+  `serve` was sent (earlier connects' lines are ignored), only while that `serve` waits, and bounded by it: the read
+  ends at `serve`'s reply or failure. Only the progress lines after a `Downloading server <commit>` line naming the
+  connect's commit give S045 its percentage. A progress line whose total is 0 (`<bytes>/0`, no percentage) keeps
+  S045 indeterminate: a design rule, as every measured line gave a total.
+- **When it gives nothing:** a missing or unreadable file, or no matching line before `serve`'s reply, leaves the
+  install without a percentage: S045 stays indeterminate until `serve`'s reply, and the connect's log says why once.
+  This is a Tool limitation of this CLI (athena's term on #4036: the limit is the CLI's, not the editor's, so it is not
+  an Editor limitation): an in-repo issue naming the covering row, flagged to the user.
+- **The `serverlog` table above** still applies when `serve`'s own setup downloads, for example when the supervisor
+  has fetched another commit.
+- **A download that makes no progress ends the first serve** (#4082). The first `serve` of a host whose server folder
+  is absent is given up when no event moves the download for 120 s (`SERVER_DOWNLOAD_STALL_MILLISECONDS`). The clock
+  starts when the download is shown: the watch finds the server folder absent, the supervisor's log carries
+  `Downloading server <commit>` for the connect's commit, or `serverlog` carries the download's first line. It starts
+  again at every event that moves the download, a percentage from the supervisor's log or from `serverlog`. It stops
+  for good at the line that holds the download at 100 %: the `serverlog` inflate, integrity, setup-complete or
+  starting line. The connect then fails on F-2601's download reason (S043), with S045 closed first. 120 s holds down
+  to about 18 KB/s, since the supervisor logs a progress line about every 2.1 MB. A host that has the server folder
+  has no clock.
+- **Tied to the pinned CLI:** this section holds for `cli-1.140.06829-insider-1` only. When the pin in
+  `tools/acceptance-downloads.ts` moves, the `cli-path` measurement is repeated on the new build and this section is
+  confirmed again or changed before the new pin is used.
 
 **Errors.** A failed `serve` sends a level-4 `serverlog` line `Error installing server: <text>`, then the error reply.
 The reply's `message` is the Rust `Debug` form, which `parseCliServeError` reads, for example
@@ -889,11 +963,12 @@ or the extension that asked, shows the cause once.
 
 | Case | When | What serves it | Failure |
 |---|---|---|---|
-| The SSH window | the connector holds the window's connection | `execServerOf(control)` over the control connection the window's bridge rides on, wrapped by `watchedExecServer`; one per held connection, made on the first request | `EXEC_SERVER_SETTING_OFF` or `EXEC_SERVER_NO_CLI` when the window installed its server directly; `EXEC_SERVER_LOST` after its transport was lost |
+| The SSH window | the connector holds the window's connection | `execServerOf(control)` over the control connection the window's bridge rides on, wrapped by `watchedExecServer`; one per held connection, made on the first request | `EXEC_SERVER_MANUAL_BOOTSTRAP`, `EXEC_SERVER_SETTING_OFF` or `EXEC_SERVER_NO_CLI` (in that order, by `directInstallRefusal`) when the window installed its server directly; `EXEC_SERVER_LOST` after its transport was lost |
 | A nested window | the connector holds none | its own connect, by `connectControl`: the same steps up to the authenticated control connection (host key, authentication with the window's prompts, install, start, tunnel to the control port, token check), then no `serve` and no window tunnel; the control connection is held for the window's life | the same refusals; `execServerUnavailable` with a reason when the program could not be set up; the failures of the steps |
 
-**Direct mode.** `remote.SSH.useExecServer` off, or no command-line program for the host's platform, refuses with the
-failure kind `execServerUnavailable` and a reason of its own (the setting, or the platform). No second route over plain
+**Direct mode.** The manual bootstrap (F-2406 BR-2: the effective `remote.SSH.useExecServer` is false while it is on),
+`remote.SSH.useExecServer` off, or no command-line program for the host's platform, refuses with the failure kind
+`execServerUnavailable` and a reason of its own (the mode, the setting, or the platform). No second route over plain
 ssh channels exists, and no direct install is made for an exec server.
 
 **The lost transport.** The returned exec server is a `WatchedExecServer`: `ExecServer` plus the owner's
@@ -919,9 +994,14 @@ host through core's API. `spawn`'s environment is its own parameter, never in th
 | `kill` | H1, data folder | done; the caller then drops S9's record | the channel failure (B shows STR:S076) |
 | `uninstall` | H1, data folder | done, silently | the channel failure |
 | `cleanup` | H1, data folder | done | none raised |
+| `heldServer` | H1, data folder, commit | `alive` with the port its log last named, or `notAlive` with the reason | none raised: every failure is `notAlive` |
 
 Rules:
 - `kill` stops this data folder's server process tree and removes `bin/` (F-2411).
+- `heldServer` reads, for a window that takes up a running connection server's server, whether the process this data
+  folder's commit recorded still runs and the port its log last named (facts `server.alive`, `server.port`). It
+  starts nothing, takes no lock and changes nothing, and only the take-up uses it, with the data folder of S9's
+  record, never the setting's (ruling-2995-held-server).
 - `uninstall` deletes exactly `<home>/<serverDataFolderName>` (F-2412).
 - `cleanup` follows the record's policy: `keepNewest(5)` for SSH on every resolve (F-2413 BR-9 as revised). It
   deletes an older install only when its F-2408 lock can be taken, always keeps the current one, follows
@@ -1013,7 +1093,7 @@ lib-forwarding as the window tunnel's adapters; the `ssh -N -L` second-session a
 | Operation | Inputs | Output | Failures |
 |---|---|---|---|
 | `parseRange` | `remote.SSH.preferredLocalPortRange` value | a range, or none with a log reason | none (an invalid value is ignored, F-2104 BR-6) |
-| `findFreePort` | range or none, a probe port | the first port whose connection attempt is refused; a random free port when there is no range | `noFreePort` (STR:S095 inside S067) after the whole range, or after about 3 seconds (F-2104 BR-7) |
+| `findFreePort` | range or none, a probe port | the first port whose connection attempt is refused; the operating system's free port (port 0, bound on the loopback and released) when there is no range | `noFreePort` (STR:S095 inside S067) after the whole range, or after about 3 seconds (F-2104 BR-7) |
 
 Never: probe by binding.
 

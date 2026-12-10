@@ -23,7 +23,12 @@ import {
   runScript,
   single,
 } from './fake-host.ts';
-import {installHostHooks, statusOf} from './bootstrap-script.fixture.ts';
+import {
+  installHostHooks,
+  serverFactsOf,
+  statusOf,
+} from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {bareStage, deadStage, liveStage} from './cli-bin-sweep.ts';
 
 /** Whether the process is still running after up to 5 s: a signal returns before the process has exited. */
@@ -40,6 +45,36 @@ async function stillRunning(processId: number): Promise<boolean> {
 }
 
 describe('the POSIX bootstrap script', () => {
+  describe('delivery and the other interpreter', () => {
+    it('F-2701: the PowerShell script is a failure that says it is not available yet', () => {
+      const text = scriptFor(
+        {installMode: 'stepwise', step: 'prepare'},
+        'powershell',
+        parametersFor(),
+      );
+      deepStrictEqual(text.includes('status=ServerFailedToStart'), true);
+    });
+
+    it('F-2701: the PowerShell stand-in is far below the command-line limit', () => {
+      const text = scriptFor(
+        {installMode: 'stepwise', step: 'prepare'},
+        'powershell',
+        parametersFor(),
+      );
+      deepStrictEqual(text.length < 8192, true);
+    });
+
+    it('R-86: nothing in the POSIX script names a bash feature', () => {
+      const text = scriptFor(single('install'), 'posixShell', parametersFor());
+      deepStrictEqual(
+        /\[\[(?!:[a-z]+:\])|\bshopt\b|\bdeclare\b|\blocal\b/.test(text),
+        false,
+      );
+    });
+  });
+});
+
+describeHostScriptRuns('the POSIX bootstrap script', () => {
   let host: FakeHost;
   installHostHooks(made => {
     host = made;
@@ -61,6 +96,27 @@ describe('the POSIX bootstrap script', () => {
     rmSync(pidFile);
     return serverPid;
   }
+
+  describe('the held server check', () => {
+    it('ruling-2995-held-server: a started server is alive on the port its log names, a killed one is not, and the check starts nothing', () => {
+      runScript(host, single('install'), parametersFor());
+      const started = serverFactsOf(host, single('start'), parametersFor());
+      const whileRunning = serverFactsOf(
+        host,
+        single('heldServer'),
+        parametersFor(),
+      );
+      runScript(host, single('kill'), parametersFor());
+      deepStrictEqual(
+        [
+          whileRunning,
+          serverFactsOf(host, single('heldServer'), parametersFor()),
+          serverFactsOf(host, single('heldServer'), parametersFor()),
+        ],
+        [{alive: 'yes', port: started.port}, {alive: 'no'}, {alive: 'no'}],
+      );
+    });
+  });
 
   describe('kill, uninstall and cleanup', () => {
     it('F-2411.BR-3: kill stops the server and removes bin/', () => {
@@ -260,15 +316,40 @@ describe('the POSIX bootstrap script', () => {
     const OLD3 = '3'.repeat(40);
     const OLD4 = '4'.repeat(40);
 
-    it('F-2413.BR-9: cleanup keeps the newest installs and the current one', () => {
+    const CURRENT = 'abc1230000000000000000000000000000000000';
+
+    it('F-2413.BR-9, F-2413 AC-30: cleanup keeps the current install, which counts as one of the installs kept, and the newest old ones, whether the current one is the oldest, the newest or in between', () => {
       const parameters = parametersFor();
-      parameters.cleanup = {kind: 'keepNewest', count: 2};
+      parameters.cleanup = {kind: 'keepNewest', count: 3};
       deepStrictEqual(
-        binAfter(
-          [NEW1, NEW2, OLD3, OLD4, 'abc1230000000000000000000000000000000000'],
-          parameters,
-        ),
-        ['abc1230000000000000000000000000000000000', NEW1, NEW2].sort(),
+        [
+          [NEW1, NEW2, OLD3, OLD4, CURRENT],
+          [CURRENT, NEW1, NEW2, OLD3, OLD4],
+          [NEW1, NEW2, CURRENT, OLD3, OLD4],
+        ].map(names => {
+          const outcome = binAfter(names, parameters);
+          for (const name of outcome) {
+            rmSync(path.join(host.home, '.server-data', 'bin', name), {
+              recursive: true,
+              force: true,
+            });
+          }
+          return outcome;
+        }),
+        [
+          [CURRENT, NEW1, NEW2].sort(),
+          [CURRENT, NEW1, NEW2].sort(),
+          [CURRENT, NEW1, NEW2].sort(),
+        ],
+      );
+    });
+
+    it('F-2413 AC-30: cleanup of a data folder with no install of the current commit keeps the newest installs up to the count', () => {
+      const parameters = parametersFor();
+      parameters.cleanup = {kind: 'keepNewest', count: 3};
+      deepStrictEqual(
+        binAfter([NEW1, NEW2, OLD3, OLD4], parameters),
+        [NEW1, NEW2, OLD3].sort(),
       );
     });
 
@@ -317,7 +398,7 @@ describe('the POSIX bootstrap script', () => {
           parameters,
           OLD2,
         ),
-        ['abc1230000000000000000000000000000000000', NEW1, OLD2].sort(),
+        ['abc1230000000000000000000000000000000000', OLD2].sort(),
       );
     });
 
@@ -393,7 +474,7 @@ describe('the POSIX bootstrap script', () => {
 
     it('F-2413 6.4: cleanup leaves a leftover that was modified just now, which may be an install in progress, and does not count it', () => {
       const parameters = parametersFor();
-      parameters.cleanup = {kind: 'keepNewest', count: 1};
+      parameters.cleanup = {kind: 'keepNewest', count: 2};
       const leftover = `${'9'.repeat(40)}-1700000000`;
       deepStrictEqual(
         binAfter(
@@ -549,32 +630,6 @@ describe('the POSIX bootstrap script', () => {
           shell: '/bin/dash',
         }),
         'Ok',
-      );
-    });
-
-    it('F-2701: the PowerShell script is a failure that says it is not available yet', () => {
-      const text = scriptFor(
-        {installMode: 'stepwise', step: 'prepare'},
-        'powershell',
-        parametersFor(),
-      );
-      deepStrictEqual(text.includes('status=ServerFailedToStart'), true);
-    });
-
-    it('F-2701: the PowerShell stand-in is far below the command-line limit', () => {
-      const text = scriptFor(
-        {installMode: 'stepwise', step: 'prepare'},
-        'powershell',
-        parametersFor(),
-      );
-      deepStrictEqual(text.length < 8192, true);
-    });
-
-    it('R-86: nothing in the POSIX script names a bash feature', () => {
-      const text = scriptFor(single('install'), 'posixShell', parametersFor());
-      deepStrictEqual(
-        /\[\[(?!:[a-z]+:\])|\bshopt\b|\bdeclare\b|\blocal\b/.test(text),
-        false,
       );
     });
   });

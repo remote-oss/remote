@@ -5,18 +5,32 @@
  * editor's copy is made resolvable to this process's `require` alone: no environment variable is set, so a lifecycle
  * command sees the editor's environment as before. The preload says what it loaded in one marker line on stderr.
  *
+ * A terminal of that `node-pty` whose program ended with exit code 0 and SIGHUP, which the editor's copy sometimes reports
+ * for a command that ran and succeeded, reads as a plain exit 0 (see `pty-hangup.ts`); each such read is one more
+ * marker line on stderr, for the host to log.
+ *
+ * It keeps the CLI's compiled code in a cache folder the host names in `REMOTE_OSS_COMPILE_CACHE`, which the CLI's start
+ * would otherwise compile again each time. The cache is switched on here, never through `NODE_COMPILE_CACHE` or
+ * `NODE_OPTIONS`, which the CLI would pass on to the user's `initializeCommand`; a failure to keep it is silent.
+ *
  * It answers the spawns of one program in the CLI's place, with no output and a successful exit, when the host names it
  * in `REMOTE_OSS_NO_ENGINE`: a read of a configuration before its folder is trusted must consult no engine, but the
  * CLI asks the Docker program it is given for the container of the folder even then.
  *
- * It also ends the CLI with its build when the extension host that started it is gone. The CLI runs in a process group
- * of its own, so that the host can end the whole group on a cancellation; a window that closes ends the host without
- * telling the extension, and nothing else would end the group then.
+ * It also ends the CLI with its build when the extension host that started it is gone. On POSIX the CLI runs in a
+ * process group of its own, so that the host can end the whole group on a cancellation, and on Windows the host ends
+ * its process tree; a window that closes ends the host without telling the extension, and nothing else would end them
+ * then.
  */
 
 import childProcess from 'node:child_process';
 import module from 'node:module';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {NODE_GROUP_SYSTEM} from 'lib-host';
+import {parentEnded, processRuns} from '../cli/parent-watch.ts';
+import {readHangupAsSuccess} from '../cli/pty-hangup.ts';
+import {movedCwdLine, movedSpawn} from '../cli/spawn-cwd.ts';
 
 /** The marker line's name (ADR-0010 rule 1: a new family starts with `remote-oss-`). */
 const MARKER = 'remote-oss-cli-preload';
@@ -34,9 +48,21 @@ delete process.env.ELECTRON_RUN_AS_NODE;
 /** Where the editor keeps `node-pty`: handed by the host, and removed so no child of the CLI sees it. */
 const editorModules = process.env.REMOTE_OSS_EDITOR_MODULES;
 delete process.env.REMOTE_OSS_EDITOR_MODULES;
+/** Where the CLI's compiled code is cached, handed by the host and removed so no child of the CLI sees it. */
+const compileCache = process.env.REMOTE_OSS_COMPILE_CACHE;
+delete process.env.REMOTE_OSS_COMPILE_CACHE;
 /** The program whose spawns are answered here, handed by the host and removed so no child of the CLI sees it. */
 const noEngine = process.env.REMOTE_OSS_NO_ENGINE;
 delete process.env.REMOTE_OSS_NO_ENGINE;
+
+if (
+  compileCache !== undefined &&
+  compileCache !== '' &&
+  typeof module.enableCompileCache === 'function'
+) {
+  // The CLI's bundle is compiled once per version: a failure to keep its cache leaves it compiled at each start.
+  module.enableCompileCache(compileCache);
+}
 
 if (noEngine !== undefined && noEngine !== '') {
   const spawn = childProcess.spawn.bind(childProcess);
@@ -54,9 +80,50 @@ if (noEngine !== undefined && noEngine !== '') {
   childProcess.spawn = patched;
 }
 
+{
+  const spawn = childProcess.spawn.bind(childProcess);
+  let announced = false;
+  // On Windows, a spawn whose working directory Win32 can't represent runs from the temporary folder, and the first one says so; elsewhere the spawn is passed on without reading the current directory, which a removed folder makes throw.
+  const moving = ((command: string, ...rest: unknown[]) => {
+    if (process.platform !== 'win32') {
+      return (spawn as (...all: unknown[]) => unknown)(command, ...rest);
+    }
+    const [programArguments, options] = Array.isArray(rest[0])
+      ? [rest[0] as string[], rest[1]]
+      : [[], rest[0]];
+    const spawned = {
+      command,
+      programArguments,
+      cwd: (options as {cwd?: string} | undefined)?.cwd ?? process.cwd(),
+    };
+    const moved = movedSpawn(spawned, process.platform, tmpdir());
+    if (moved === spawned) {
+      return (spawn as (...all: unknown[]) => unknown)(command, ...rest);
+    }
+    if (!announced) {
+      announced = true;
+      process.stderr.write(`${movedCwdLine(spawned.cwd, String(moved.cwd))}\n`);
+    }
+    const given = options as {env?: NodeJS.ProcessEnv} | undefined;
+    return spawn(command, moved.programArguments, {
+      ...given,
+      cwd: moved.cwd,
+      ...(moved.environment === undefined
+        ? {}
+        : {env: {...(given?.env ?? process.env), ...moved.environment}}),
+    });
+  }) as typeof childProcess.spawn;
+  childProcess.spawn = moving;
+}
+
 /** The marker: whether `node-pty` loads in this process, and which copy did. */
 function marker(loaded: boolean, from: 'default' | 'editor' | 'none'): string {
   return `${JSON.stringify({marker: MARKER, nodePty: {loaded, from}})}\n`;
+}
+
+/** The marker of a hangup read as success: the command as the CLI started it. */
+function hangupMarker(command: string): string {
+  return `${JSON.stringify({marker: MARKER, ptyHangup: {command}})}\n`;
 }
 
 if (
@@ -80,7 +147,12 @@ if (
   });
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the CLI's own loader is `require`
-    require('node-pty');
+    const loaded = require('node-pty') as {
+      spawn: (...spawnArguments: never[]) => unknown;
+    };
+    readHangupAsSuccess(loaded, command => {
+      process.stderr.write(hangupMarker(command));
+    });
     process.stderr.write(marker(true, from));
   } catch {
     process.stderr.write(marker(false, 'none'));
@@ -102,14 +174,23 @@ function signalGroup(name: 'SIGTERM' | 'SIGKILL'): void {
   }
 }
 
-if (process.platform !== 'win32') {
-  const startedBy = process.ppid;
-  setInterval(() => {
-    if (process.ppid !== startedBy) {
-      setTimeout(() => {
-        signalGroup('SIGKILL');
-      }, GROUP_GRACE_MILLISECONDS).unref();
-      signalGroup('SIGTERM');
-    }
-  }, PARENT_POLL_MILLISECONDS).unref();
-}
+const startedBy = process.ppid;
+let ending = false;
+setInterval(() => {
+  if (
+    ending ||
+    !parentEnded(NODE_GROUP_SYSTEM.posix, startedBy, process.ppid, processRuns)
+  ) {
+    return;
+  }
+  ending = true;
+  if (NODE_GROUP_SYSTEM.posix) {
+    setTimeout(() => {
+      signalGroup('SIGKILL');
+    }, GROUP_GRACE_MILLISECONDS).unref();
+    signalGroup('SIGTERM');
+  } else {
+    // Windows has no process groups: the CLI's process tree, the CLI included, is ended at once.
+    NODE_GROUP_SYSTEM.killTree(process.pid);
+  }
+}, PARENT_POLL_MILLISECONDS).unref();

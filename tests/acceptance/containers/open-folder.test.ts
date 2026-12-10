@@ -21,7 +21,10 @@ import {
   statusItem,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {engineSuffix} from '../windows/platform-forms.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 
 /**
  * Opens a local window on a folder of its own and gives its name. The rows start from a window with a folder because
@@ -46,6 +49,16 @@ function startOpenFolder(name: string): Promise<void> {
   return running;
 }
 
+/** The text of core's progress notice that shows while the extensions of a window start, and goes by itself. */
+const STARTING_NOTICE = 'Activating Extensions...';
+
+/** The notification centre of window `name` without core's notice that the window's extensions are starting. */
+async function settledNotifications(name: string): Promise<string[]> {
+  return (await notificationCentre(name)).filter(
+    text => text !== STARTING_NOTICE,
+  );
+}
+
 describe('Open Folder in Container (card containers-17)', function () {
   this.timeout(600_000);
 
@@ -58,23 +71,23 @@ describe('Open Folder in Container (card containers-17)', function () {
     deepStrictEqual(
       {
         remoteName: (await windowState('open-b')).remoteName,
-        title: await windowTitle('open-b'),
+        title: withoutAdministratorMark(await windowTitle('open-b')),
         containerCount: (await devContainersOf(folder)).length,
       },
       {
         remoteName: 'dev-container',
-        title: '[open-b [Dev Container: Open B]]',
+        title: `[open-b [Dev Container: Open B${engineSuffix()}]]`,
         containerCount: 1,
       },
     );
   });
 
   it('F-0403 AC-13 (open-again): picking the folder the container window shows changes nothing', async () => {
-    const folder = `${variable('HARNESS_RUN_FOLDER')}/open-b`;
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'open-b');
     const before = {
-      title: await windowTitle('open-b'),
+      title: withoutAdministratorMark(await windowTitle('open-b')),
       indicator: await indicatorOf('open-b'),
-      centre: await notificationCentre('open-b'),
+      centre: await settledNotifications('open-b'),
     };
     const running = startOpenFolder('open-b');
     await answerFolderDialog('open-b', folder);
@@ -82,9 +95,9 @@ describe('Open Folder in Container (card containers-17)', function () {
     await new Promise(resolve => setTimeout(resolve, 5000));
     deepStrictEqual(
       {
-        title: await windowTitle('open-b'),
+        title: withoutAdministratorMark(await windowTitle('open-b')),
         indicator: await indicatorOf('open-b'),
-        centre: await notificationCentre('open-b'),
+        centre: await settledNotifications('open-b'),
         containerCount: (await devContainersOf(folder)).length,
       },
       {...before, containerCount: 1},
@@ -95,13 +108,13 @@ describe('Open Folder in Container (card containers-17)', function () {
   it('F-0403 AC-14: Escape in the folder dialog leaves the window as it was and makes no container', async () => {
     const folder = devContainerFolder('open-escape');
     const empty = await startWindow('open-escape-from');
-    const title = await windowTitle(empty);
+    const title = withoutAdministratorMark(await windowTitle(empty));
     const running = startOpenFolder(empty);
     await cancelFolderDialog(empty);
     await running;
     deepStrictEqual(
       {
-        title: await windowTitle(empty),
+        title: withoutAdministratorMark(await windowTitle(empty)),
         remoteName: (await windowState(empty)).remoteName,
         containers: await devContainersOf(folder),
       },
@@ -125,7 +138,7 @@ describe('Open Folder in Container (card containers-17)', function () {
           folderDialog: await folderDialogOpen(empty),
         },
         {
-          message: 'Docker version 17.12.0 or later required.',
+          message: missingDockerReading(bogus).message,
           folderDialog: false,
         },
       );
@@ -167,7 +180,7 @@ describe('Open Folder in Container (card containers-17)', function () {
       await connectedToContainer('c74-removed-b');
       const restored = {
         remoteName: (await windowState('c74-removed-b')).remoteName,
-        title: await windowTitle('c74-removed-b'),
+        title: withoutAdministratorMark(await windowTitle('c74-removed-b')),
         created: (await devContainersOf(other)).length,
       };
       await closeWindow('c74-removed-b');
@@ -176,8 +189,8 @@ describe('Open Folder in Container (card containers-17)', function () {
         {
           refused: {
             dialog: [
-              'Docker version 17.12.0 or later required.',
-              `Command not found: '${bogus}'. Check the license for details.`,
+              missingDockerReading(bogus).message,
+              missingDockerReading(bogus).details,
             ],
             picker: false,
             remoteName: 'dev-container',
@@ -185,7 +198,7 @@ describe('Open Folder in Container (card containers-17)', function () {
           },
           restored: {
             remoteName: 'dev-container',
-            title: '[c74-removed-b [Dev Container: Removed B]]',
+            title: `[c74-removed-b [Dev Container: Removed B${engineSuffix()}]]`,
             created: 1,
           },
         },

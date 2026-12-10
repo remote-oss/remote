@@ -14,6 +14,7 @@ export type FailureStringId =
   | 'S015'
   | 'S022'
   | 'S024'
+  | 'S026'
   | 'S027'
   | 'S029'
   | 'S030'
@@ -64,6 +65,7 @@ export type FailureStringId =
   | 'S140'
   | 'S142'
   | 'S146'
+  | 'S153'
   | 'S157'
   | 'S158'
   | 'S162'
@@ -93,6 +95,7 @@ export const FAILURE_TEMPLATES: Readonly<Record<FailureStringId, string>> = {
   S015: 'Cancel',
   S022: 'Close Remote',
   S024: 'Configure SSH Hosts...',
+  S026: 'Connect to VS Code Server - retry {0}',
   S027: 'Connecting was canceled',
   S029: 'Copying VS Code Server to host with scp',
   S030: 'Could not establish connection to "{0}"',
@@ -143,6 +146,7 @@ export const FAILURE_TEMPLATES: Readonly<Record<FailureStringId, string>> = {
   S140: 'The operation timed out',
   S142: 'The process tried to write to a nonexistent pipe',
   S146: "The remote host's architecture is not supported",
+  S153: 'Unsupported script type. Provide a .ps1 script on Windows.',
   S157: 'Waiting for other windows to connect',
   S158: 'Waiting for port forwarding to be ready',
   S162: 'about SSH configuration files',
@@ -169,14 +173,7 @@ export const FAILURE_TEMPLATES: Readonly<Record<FailureStringId, string>> = {
   S161: 'Windows remotes do not support local bootstrap',
 };
 
-/** The two dialogs of a missing or unusable server download location, which have no string id yet. */
-export const SERVER_SOURCE_TEMPLATES = {
-  noServerSource:
-    "{2} knows no download location for the server of {0}. Set {1} to a URL template for this editor's server builds.",
-  invalidServerTemplate:
-    'The value of {1} is not a usable server download URL template: {3}.',
-  openSetting: 'Open Setting',
-} as const;
+export {SERVER_SOURCE_TEMPLATES} from 'lib-server';
 
 /** A template as it is, the English text: what the log says, which is not translated. */
 export function english(template: string): string {

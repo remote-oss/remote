@@ -7,7 +7,7 @@
   "label": "spec:reviewed",
   "title": "Extension manifest, activation and capability declarations",
   "epic": "E01",
-  "acCount": 24,
+  "acCount": 22,
   "surfaces": {
    "commands": [
     "remote-containers.revealLogTerminal",
@@ -112,7 +112,7 @@
   "label": "spec:reviewed",
   "title": "Logging, the log terminal and log files",
   "epic": "E01",
-  "acCount": 34,
+  "acCount": 33,
   "surfaces": {
    "commands": [
     "remote-containers.revealLogTerminal",
@@ -202,7 +202,7 @@
   "label": "spec:reviewed",
   "title": "Workspace trust integration",
   "epic": "E01",
-  "acCount": 47,
+  "acCount": 55,
   "surfaces": {
    "commands": [
     "remote-containers.reopenInContainer",
@@ -592,7 +592,7 @@
   "label": "spec:reviewed",
   "title": "Settings catalogue and legacy setting migration",
   "epic": "E01",
-  "acCount": 31,
+  "acCount": 34,
   "surfaces": {
    "commands": [
     "remote-containers.settings"
@@ -704,7 +704,7 @@
   "candidateLibrary": "lib-identifiers",
   "area": "C",
   "reuse": [],
-  "errorPaths": 5,
+  "errorPaths": 7,
   "notes": "Manifest catalogue of 43 keys plus a small read-time migration layer: legacy and new keys with per-key precedence, dotfiles trio reversed, empty legacy value ignored. Read at each connect or rebuild.",
   "questions": [
    "Should a single settings-read helper with legacy fallback live in lib-identifiers or in containers only?",
@@ -837,7 +837,7 @@
   "label": "spec:draft",
   "title": "Help, feedback and getting started",
   "epic": "E01",
-  "acCount": 22,
+  "acCount": 26,
   "surfaces": {
    "commands": [
     "remote-containers.getHelp",

@@ -50,7 +50,7 @@ const LAUNCHER_MODE = 0o755;
 const DATA_MODE = 0o644;
 
 /** The name of the launcher, which the product's quality decides. */
-function launcherNameOf(quality: string): string {
+export function launcherNameOf(quality: string): string {
   return quality === 'insider' ? 'devcontainer-insiders' : 'devcontainer';
 }
 
@@ -87,6 +87,11 @@ function editorGroupOf(facts: CliBinFacts): CliBinGroup {
   };
 }
 
+/** The `cli-bin` folder of the extension's global storage folder `storage`. */
+export function cliBinFolderOf(storage: string): string {
+  return path.join(storage, 'cli-bin');
+}
+
 /**
  * Writes `cli-bin` under `storage` as far as it is out of date. A group whose key file holds what it should isn't
  * touched. It throws when the file system does, and the caller logs that.
@@ -96,7 +101,7 @@ export async function refreshCliBin(
   facts: CliBinFacts,
   files: CliBinFs,
 ): Promise<void> {
-  const folder = path.join(storage, 'cli-bin');
+  const folder = cliBinFolderOf(storage);
   const stale: CliBinGroup[] = [];
   for (const group of [extensionGroupOf(facts), editorGroupOf(facts)]) {
     if (

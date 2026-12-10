@@ -14,7 +14,7 @@ import {
   powershellQuote,
 } from 'lib-host';
 import type {Logger} from 'lib-log';
-import {redirectAllows} from 'lib-product';
+import {type RedirectRule, redirectAllows} from 'lib-product';
 import type {Plan} from '../install/plan.ts';
 import {runStep, type StepRun} from '../lifecycle/run-step.ts';
 import {releaseSessionLock, sessionLockPath} from '../locks/session-lock.ts';
@@ -22,11 +22,13 @@ import {
   exhaustedFailure,
   type HostLockLoop,
   type RetriesExhausted,
+  prerequisiteDetail,
   scriptFailure,
   type WriteFailure,
 } from '../lifecycle/runtime.ts';
 import type {Verification} from '../policy/record.ts';
 import type {ScriptParameters} from '../scripts/bootstrap.ts';
+import type {StepwiseAction} from '../scripts/steps.ts';
 import {
   parseProgressLine,
   type ProgressStep,
@@ -38,6 +40,8 @@ import type {
   DownloadBounds,
   DownloadPort,
   DownloadResult,
+  RelayOutcome,
+  RelaySink,
 } from './ports.ts';
 import {authorizationOf, parseNetrc} from './netrc.ts';
 import {verifyArchive} from './verify.ts';
@@ -66,7 +70,17 @@ export type ArchiveCache =
       /** The full path of the archive in the cache; the folder is the caller's. */
       kind: 'kept';
       archivePath: string;
+      /** Where the SHA-256 of each archive that was verified when it was kept is recorded, apart from the cache. */
+      hashes: KeptArchiveHashes;
     };
+
+/** The SHA-256 of each kept archive as it was when it passed the checks of its download. */
+export interface KeptArchiveHashes {
+  /** The recorded SHA-256 of the archive at `archivePath`, or none. */
+  read(archivePath: string): string | undefined;
+  /** Records `sha256` for `archivePath`, in place of an earlier one. */
+  record(archivePath: string, sha256: string): Promise<void>;
+}
 
 /** What one transfer is asked to do. */
 export interface TransferInput {
@@ -119,6 +133,27 @@ export interface TransferDependencies {
   sessionLock?: boolean;
 }
 
+/** The log text of an unpack failure: the step, the tool's exit and the free space, then the tool's own text. */
+export function unpackDetailOf(
+  failure: Extract<TransferFailure, {kind: 'unpack'}>,
+): string {
+  if (failure.missing !== undefined) {
+    return `unpack (missing ${failure.missing})`;
+  }
+  if (failure.step === undefined) {
+    return 'unpack';
+  }
+  const held = [failure.step];
+  if (failure.status !== undefined) {
+    held.push(`exit ${String(failure.status)}`);
+  }
+  if (failure.freeKilobytes !== undefined) {
+    held.push(`${String(failure.freeKilobytes)} KiB free`);
+  }
+  const head = `unpack (${held.join(', ')})`;
+  return failure.error === undefined ? head : `${head}: ${failure.error}`;
+}
+
 /** Why the server is not installed. */
 export type TransferFailure =
   | {
@@ -135,8 +170,22 @@ export type TransferFailure =
       status?: number;
     }
   | {kind: 'downloadTimeout'; reason: 'deadline' | 'stalled'}
+  /** The host lacks a library the server needs: the host's own text names it and the command that installs it. */
+  | {kind: 'hostLibraryMissing'; detail: string}
   | {kind: 'verification'; mismatch: 'checksum' | 'length'}
-  | {kind: 'unpack'; missing?: string}
+  | {
+      kind: 'unpack';
+      /** The program the unpack needs that the host lacks. */
+      missing?: string;
+      /** The step of the unpack that failed, as the script named it. */
+      step?: string;
+      /** The exit status of the tool that failed, when it gave one. */
+      status?: number;
+      /** The KiB the file system of the install folder held free at the failure. */
+      freeKilobytes?: number;
+      /** The text the failing tool wrote, at most its last 400 bytes. */
+      error?: string;
+    }
   /** A manual bootstrap's archive is not at its path, or could not be staged; `detail` is the file system's text. */
   | {kind: 'localBootstrap'; cause: 'missing'; path: string}
   | {kind: 'localBootstrap'; cause: 'unreadable'; detail: string}
@@ -175,6 +224,7 @@ interface Delivery {
   archivePath: string;
   removeArchive: boolean;
   archiveIntoInstall?: boolean;
+  archiveSha256?: string;
 }
 
 function failed(failure: TransferFailure): TransferOutcome {
@@ -231,8 +281,24 @@ function outcomeOf(
     }
     case 'NoDownloaderAvailable':
       return failed({kind: 'serverDownload', cause: 'noDownloader'});
-    case 'UnpackFailed':
-      return failed({kind: 'unpack'});
+    case 'UnpackFailed': {
+      const {unpackStep, unpackStatus, unpackFree, unpackError} =
+        block.installFacts;
+      const status = Number(unpackStatus);
+      const freeKilobytes = Number(unpackFree);
+      return failed({
+        kind: 'unpack',
+        ...(unpackStep === undefined ? {} : {step: unpackStep}),
+        ...(Number.isInteger(status) ? {status} : {}),
+        ...(Number.isInteger(freeKilobytes) ? {freeKilobytes} : {}),
+        ...(unpackError === undefined ? {} : {error: unpackError}),
+      });
+    }
+    case 'LinuxPrereqs':
+      return failed({
+        kind: 'hostLibraryMissing',
+        detail: prerequisiteDetail(block.serverFacts),
+      });
     case 'CommandMissing': {
       // The program `tar` or `gzip` the unpack needs, which the script found missing before it unpacked.
       const {missing} = block.installFacts;
@@ -465,6 +531,9 @@ async function deliver(
     archivePath: remotePath,
     removeArchive: true,
     archiveIntoInstall: intoInstall,
+    ...(input.parameters.treeOnly === true
+      ? {archiveSha256: await dependencies.files.sha256(localFile)}
+      : {}),
   });
   if (leftArchive(outcome)) {
     await discardCopy(input, dependencies, remotePath);
@@ -585,6 +654,18 @@ async function copyWatched(
     : outcome;
 }
 
+/** Whether the kept archive is the file whose SHA-256 was recorded when its download passed the checks. */
+async function keptArchiveIsAsVerified(
+  cache: Extract<ArchiveCache, {kind: 'kept'}>,
+  files: ClientFilePort,
+): Promise<boolean> {
+  const recorded = cache.hashes.read(cache.archivePath);
+  return (
+    recorded !== undefined &&
+    (await files.sha256(cache.archivePath)) === recorded
+  );
+}
+
 /** Why the downloaded archive was not kept, or nothing when the rename made it the cache entry. */
 async function keep(
   files: ClientFilePort,
@@ -696,7 +777,7 @@ export function addressForLog(address: string): string {
 
 /** The `Authorization` value of each address, from the client's netrc; a file that cannot be read gives none, and is logged without its text. */
 async function authorizationsOf(
-  dependencies: TransferDependencies,
+  dependencies: Pick<TransferDependencies, 'credentials' | 'logger'>,
 ): Promise<(address: string) => string | undefined> {
   const {credentials, logger} = dependencies;
   try {
@@ -711,6 +792,45 @@ async function authorizationsOf(
     );
     return () => undefined;
   }
+}
+
+/** One archive the client relays instead of downloading it to a file: where it is, and its bounds. */
+export interface ArchiveRelay {
+  address: string;
+  redirect: RedirectRule;
+  downloadBounds: DownloadBounds;
+  cancellation: AbortSignal;
+}
+
+/**
+ * Relays the archive of `relay` to `sink`, as the transfer would download it: with the netrc's authorization, the
+ * request's bounds and its deadline, and redirects only to the hosts its rule allows. Each share of the body received
+ * goes to `onPercent`.
+ */
+export async function relayArchive(
+  relay: ArchiveRelay,
+  dependencies: Pick<
+    TransferDependencies,
+    'download' | 'credentials' | 'logger'
+  >,
+  sink: RelaySink,
+  onPercent: (percent: number) => void,
+): Promise<RelayOutcome> {
+  const authorizationFor = await authorizationsOf(dependencies);
+  return dependencies.download.relay(
+    {
+      address: relay.address,
+      cancellation: AbortSignal.any([
+        relay.cancellation,
+        AbortSignal.timeout(relay.downloadBounds.deadlineMilliseconds),
+      ]),
+      redirect: relay.redirect,
+      authorizationFor,
+      ...relay.downloadBounds,
+      onPercent,
+    },
+    sink,
+  );
 }
 
 /**
@@ -782,14 +902,15 @@ function unpackFailed(outcome: TransferOutcome): boolean {
 
 /**
  * A manual bootstrap: the user's archive at `file` is staged in the client's temporary folder and delivered, with no
- * download on either side; a missing file and a file that cannot be staged end the transfer before any copy.
+ * download on either side; nothing at the path, or a file that cannot be staged, ends the transfer before any copy.
+ * Whatever is at the path is staged unchecked, a folder too.
  */
 async function viaBootstrap(
   input: TransferInput,
   dependencies: TransferDependencies,
   file: string,
 ): Promise<TransferOutcome> {
-  if (!(await dependencies.files.exists(file))) {
+  if (!(await dependencies.files.entryExists(file))) {
     return failed({kind: 'localBootstrap', cause: 'missing', path: file});
   }
   const staged = await dependencies.files.stage(file, input.clientFolder);
@@ -808,21 +929,42 @@ async function viaBootstrap(
  * then either becomes the cache entry by a rename or is deleted when the transfer ends. An entry that was found and
  * that the host cannot unpack is deleted and downloaded once more, so a bad entry does not fail every later connect.
  */
-async function viaClient(
+function viaClient(
   input: TransferInput,
   dependencies: TransferDependencies,
 ): Promise<TransferOutcome> {
   if (input.bootstrapArchive !== undefined) {
     return viaBootstrap(input, dependencies, input.bootstrapArchive);
   }
+  return viaClientTo(input, dependencies, file =>
+    deliver(input, dependencies, file),
+  );
+}
+
+/** What the client's archive is handed to once it is a file on the client: the host's install of it. */
+type ArchiveHandler = (localFile: string) => Promise<TransferOutcome>;
+
+/**
+ * The client's part of an install: the archive from the cache or from a download, checked, and handed to `deliverFile`.
+ * Nothing is tried on the host when it fails.
+ */
+async function viaClientTo(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+  deliverFile: ArchiveHandler,
+): Promise<TransferOutcome> {
   const {cache} = input;
   if (
     cache.kind === 'kept' &&
     (await dependencies.files.exists(cache.archivePath))
   ) {
-    const found = await deliver(input, dependencies, cache.archivePath);
-    if (!unpackFailed(found)) {
-      return found.kind === 'transferred' ? {...found, fromCache: true} : found;
+    if (await keptArchiveIsAsVerified(cache, dependencies.files)) {
+      const found = await deliverFile(cache.archivePath);
+      if (!unpackFailed(found)) {
+        return found.kind === 'transferred'
+          ? {...found, fromCache: true}
+          : found;
+      }
     }
     await removeQuietly(dependencies.files, cache.archivePath);
   }
@@ -839,14 +981,18 @@ async function viaClient(
       return failure;
     }
     if (cache.kind === 'none') {
-      return await deliver(input, dependencies, temporary);
+      return await deliverFile(temporary);
     }
+    await cache.hashes.record(
+      cache.archivePath,
+      await dependencies.files.sha256(temporary),
+    );
     const notKept = await keep(
       dependencies.files,
       temporary,
       cache.archivePath,
     );
-    return notKept ?? (await deliver(input, dependencies, cache.archivePath));
+    return notKept ?? (await deliverFile(cache.archivePath));
   } finally {
     await removeQuietly(dependencies.files, temporary);
   }
@@ -870,4 +1016,72 @@ export async function transfer(
     return outcome;
   }
   return (first === 'host' ? viaClient : viaHost)(input, dependencies);
+}
+
+/** The script run of one stepwise step: the step, and what it reads on its standard input. */
+async function stepwiseRun(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+  step: StepwiseAction,
+  archiveFile?: string,
+): Promise<TransferOutcome> {
+  const parameters: ScriptParameters = {
+    ...input.parameters,
+    archiveUrl: input.plan.address,
+  };
+  const stepRun = await dependencies.lockLoop(
+    () =>
+      runStep(
+        dependencies.channel,
+        {installMode: 'stepwise', step},
+        parameters,
+        {
+          cancellation: input.cancellation,
+          ...(archiveFile === undefined
+            ? {}
+            : {input: {kind: 'file', localFile: archiveFile}}),
+        },
+      ),
+    input.cancellation,
+  );
+  return outcomeOf(stepRun, input.plan);
+}
+
+/**
+ * Installs the client's archive on the host in separate steps: the staging folder is made, the archive is streamed into
+ * the unpack step's standard input, and the unpacked folder is renamed into place; this window unpacked it, so it is never reported as installed by another. The first step that does not end well
+ * ends the install.
+ */
+async function unpackStepwise(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+  localFile: string,
+): Promise<TransferOutcome> {
+  dependencies.onPhase({kind: 'installing'});
+  const prepared = await stepwiseRun(input, dependencies, 'prepare');
+  if (prepared.kind === 'failed') {
+    return prepared;
+  }
+  const unpacked = await stepwiseRun(input, dependencies, 'unpack', localFile);
+  if (unpacked.kind === 'failed') {
+    return unpacked;
+  }
+  const activated = await stepwiseRun(input, dependencies, 'activate');
+  return activated.kind === 'transferred'
+    ? {kind: 'transferred', installFolder: activated.installFolder}
+    : activated;
+}
+
+/**
+ * Installs the server archive on the host in the stepwise mode: the client downloads the archive or finds it in its
+ * cache, and the host is never asked to download. A download that fails on the client fails the transfer with its own
+ * kind, whatever the plan says about a fallback.
+ */
+export function stepwiseTransfer(
+  input: TransferInput,
+  dependencies: TransferDependencies,
+): Promise<TransferOutcome> {
+  return viaClientTo(input, dependencies, file =>
+    unpackStepwise(input, dependencies, file),
+  );
 }

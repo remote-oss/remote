@@ -20,7 +20,8 @@ export type ScriptStep =
   | 'stopCli'
   | 'kill'
   | 'uninstall'
-  | 'cleanup';
+  | 'cleanup'
+  | 'heldServer';
 
 /** The extra actions of a stepwise install, in the order they run. */
 export type StepwiseAction = 'prepare' | 'unpack' | 'activate';
@@ -58,6 +59,10 @@ export interface StartParameters {
   useHostProxy: boolean;
   /** Whether the server leaves the user's login-shell environment to the extension, when the policy allows it. */
   forceDisableUserEnv: boolean;
+  /** Whether the server starts with its own `--disable-telemetry`, when the policy allows it. */
+  disableTelemetry: boolean;
+  /** Whether the install and start scripts trace their commands to standard error and the server logs at trace level, when the policy allows it; the token is kept out of the trace. */
+  debug?: boolean;
   /** Whether the server's own requirements helper runs before a launch (policy `bundledHelper`). */
   requirementsHelper: boolean;
   /** How many seconds the start waits for the ready line before it fails. */
@@ -107,10 +112,24 @@ export interface ScriptParameters {
    * folder.
    */
   installTree: string;
+  /**
+   * Whether an install into `installTree` only puts the tree in place: it makes no data folder and no link, takes its
+   * lock in the temporary folder, and leaves every file of the tree the installing user's, writable by no other and readable by every user.
+   */
+  treeOnly?: boolean;
+  /**
+   * The SHA-256 the archive at `archivePath` has on the client, which a tree-only install checks right before it unpacks
+   * the archive; a tree-only install with none unpacks nothing.
+   */
+  archiveSha256?: string;
+  /** Whether an install on a musl host first checks that `libstdc++` is there, and fails with the install command when it is not. */
+  alpineProbe?: boolean;
   proxy: ProxyVariables;
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */
     useConfigurationFiles: boolean;
+    /** Whether only `wget` downloads on the host, a `curl` that is there going unused (WSL's in-distro fallback). */
+    wgetOnly?: boolean;
     timeoutSeconds: number;
   };
   lock: {
@@ -154,6 +173,14 @@ const LOCK_FACTS: ReadonlyArray<StepOutcome<string>> = [
   {key: 'server.lockHeld', only: POSIX_ONLY},
 ];
 
+/** What a failed unpack of the archive reports: the step that failed, the tool's status, its text and the free space. */
+const UNPACK_FACTS: ReadonlyArray<StepOutcome<string>> = [
+  {key: 'install.unpackStep', only: POSIX_ONLY},
+  {key: 'install.unpackStatus', only: POSIX_ONLY},
+  {key: 'install.unpackFree', only: POSIX_ONLY},
+  {key: 'install.unpackError', only: POSIX_ONLY},
+];
+
 /** What an install of the server or the CLI reports: its lock, its download and its times. */
 const INSTALL_OUTCOMES: StepOutcomes = {
   statuses: [
@@ -168,7 +195,9 @@ const INSTALL_OUTCOMES: StepOutcomes = {
   facts: [
     ...LOCK_FACTS,
     {key: 'install.missing', only: POSIX_ONLY},
+    ...UNPACK_FACTS,
     'server.downloadStatus',
+    'server.downloadError',
     'timing.download',
     'timing.install',
   ],
@@ -191,6 +220,7 @@ export const STEP_OUTCOMES: Readonly<
       'host.libc',
       'host.kernel',
       'host.release',
+      'host.prettyName',
       'host.tool.<tool>',
       'host.wgetBusybox',
       'host.shell',
@@ -204,10 +234,12 @@ export const STEP_OUTCOMES: Readonly<
   install: {
     statuses: [
       ...INSTALL_OUTCOMES.statuses,
+      {key: 'LinuxPrereqs', only: POSIX_ONLY},
       {key: 'ServerFailedToStart', only: POWERSHELL_ONLY},
     ],
     facts: [
       ...INSTALL_OUTCOMES.facts,
+      {key: 'server.prerequisites.<line>', only: POSIX_ONLY},
       'server.installDir',
       {key: 'server.treeInstalled', only: POSIX_ONLY},
       {key: 'server.installLink', only: POSIX_ONLY},
@@ -226,14 +258,28 @@ export const STEP_OUTCOMES: Readonly<
     facts: ['server.stagingDir'],
   },
   unpack: {
-    statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
+    statuses: [
+      'Ok',
+      'UnpackFailed',
+      {key: 'CommandMissing', only: POSIX_ONLY},
+      {key: 'LinuxPrereqs', only: POSIX_ONLY},
+    ],
     facts: [
+      {key: 'server.prerequisites.<line>', only: POSIX_ONLY},
       {key: 'install.missing', only: POSIX_ONLY},
+      ...UNPACK_FACTS,
       {key: 'server.identityFrom', only: POSIX_ONLY},
       {key: 'server.identityTo', only: POSIX_ONLY},
     ],
   },
-  activate: {statuses: ['Ok', 'UnpackFailed'], facts: ['server.installDir']},
+  activate: {
+    statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
+    facts: [
+      'server.installDir',
+      {key: 'install.missing', only: POSIX_ONLY},
+      ...UNPACK_FACTS,
+    ],
+  },
   start: {
     statuses: [
       'Ok',
@@ -259,6 +305,7 @@ export const STEP_OUTCOMES: Readonly<
       {key: 'server.prerequisitesHelper', only: POSIX_ONLY},
       {key: 'server.prerequisites.<line>', only: POSIX_ONLY},
       {key: 'host.note', only: POWERSHELL_ONLY},
+      {key: 'server.startDetached', only: POWERSHELL_ONLY},
     ],
   },
   installExtensions: {
@@ -275,6 +322,7 @@ export const STEP_OUTCOMES: Readonly<
       'cli.tokenMissing',
       'cli.tokenInvalid',
       {key: 'cli.parent', only: POWERSHELL_ONLY},
+      {key: 'cli.startDetached', only: POWERSHELL_ONLY},
     ],
   },
   stopCli: {statuses: ['Ok'], facts: ['cli.stopped']},
@@ -284,6 +332,7 @@ export const STEP_OUTCOMES: Readonly<
     statuses: ['Ok', 'LockBusy', 'CreateInstallDirFailed'],
     facts: [...LOCK_FACTS],
   },
+  heldServer: {statuses: ['Ok'], facts: ['server.alive', 'server.port']},
 };
 
 /** The statuses or fact keys of `outcomes` that the interpreter's script may report. */
@@ -312,6 +361,7 @@ export type FunctionRole =
   | 'leave'
   | 'process'
   | 'secretToken'
+  | 'alpine'
   | 'serverTree'
   | 'stop'
   | 'cliStart'
@@ -331,12 +381,13 @@ const STEP_ROLES: Readonly<
     'fetch',
     'unpack',
     'identity',
+    'alpine',
     'leave',
   ],
   discard: ['common'],
   prepare: ['common'],
-  unpack: ['common', 'unpack', 'identity'],
-  activate: ['common'],
+  unpack: ['common', 'unpack', 'identity', 'alpine'],
+  activate: ['common', 'unpack'],
   start: ['common', 'environment', 'lock', 'process', 'secretToken', 'leave'],
   installExtensions: ['common', 'environment'],
   installCli: [
@@ -353,6 +404,7 @@ const STEP_ROLES: Readonly<
   kill: ['common', 'process', 'serverTree', 'stop'],
   uninstall: ['common', 'process', 'serverTree', 'stop'],
   cleanup: ['common', 'lock', 'folderKind'],
+  heldServer: ['common', 'process'],
 };
 
 /** The roles of one request's script: its step's, and the tree's when an install or a start uses a server tree. */
@@ -395,6 +447,8 @@ export function parameterValuesOf(
       'USE_CONFIGURATION_FILES',
       yesNo(parameters.downloader.useConfigurationFiles),
     ],
+    ['WGET_ONLY', yesNo(parameters.downloader.wgetOnly === true)],
+    ['ALPINE_PROBE', yesNo(parameters.alpineProbe === true)],
     ['DOWNLOAD_SECONDS', parameters.downloader.timeoutSeconds],
     ['LOCK_METHOD', parameters.lock.method],
     ['LOCK_IN_TEMPORARY', yesNo(parameters.lock.inTemporaryFolder)],
@@ -408,6 +462,7 @@ export function parameterValuesOf(
     ['REQUIREMENTS_HELPER', yesNo(start.requirementsHelper)],
     ['READY_SECONDS', start.readySeconds],
     ['SOCKET_MODE', yesNo(start.socketMode)],
+    ['DEBUG_TRACE', yesNo(start.debug === true)],
     ['CLI_NAME', parameters.cli?.name ?? ''],
     ['CLI_DATA', parameters.cli?.dataFolder ?? ''],
     ['CLI_STOP_PID', parameters.cli?.stopProcessId ?? ''],
@@ -446,6 +501,8 @@ export function startWordsOf(start: StartParameters): readonly StartWord[] {
       : []),
     ...(start.useHostProxy ? ['--use-host-proxy'] : []),
     ...(start.forceDisableUserEnv ? ['--force-disable-user-env'] : []),
+    ...(start.disableTelemetry ? ['--disable-telemetry'] : []),
+    ...(start.debug === true ? ['--log', 'trace'] : []),
   ];
   return [
     {text: '--start-server'},

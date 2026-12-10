@@ -11,23 +11,26 @@ const MANIFEST = JSON.parse(
 };
 
 const REOPEN_COMMAND = 'remote-containers.reopenInContainer';
+/** The reopen command of the remote indicator's row, which shows its own failure. */
+const INDICATOR_COMMAND =
+  'remote-containers.reopenInContainerFromRemoteIndicator';
 
-/** The `when` clause the menu `menu` gives the reopen command, or `undefined` when it names no clause. */
-function clauseOf(menu: string): string | undefined {
+/** The `when` clause the menu `menu` gives `command`, or `undefined` when it names no clause. */
+function clauseOf(menu: string, command: string): string | undefined {
   const entries = (
     MANIFEST.contributes.menus[menu] as Array<Record<string, unknown>>
-  ).filter(entry => entry.command === REOPEN_COMMAND);
+  ).filter(entry => entry.command === command);
   if (entries.length !== 1) {
     throw new Error(
-      `expected exactly one ${REOPEN_COMMAND} entry in ${menu}, found ${String(entries.length)}`,
+      `expected exactly one ${command} entry in ${menu}, found ${String(entries.length)}`,
     );
   }
   return entries[0]?.when as string | undefined;
 }
 
 /**
- * Whether `clause` holds in `context`: the terms are joined by ` && `; a term is `!name` or `name != number`. Any other
- * term throws.
+ * Whether `clause` holds in `context`: the terms are joined by ` && `; a term is `!name`, `name != number` or
+ * `name =~ /pattern/`. Any other term throws.
  */
 function holds(
   clause: string,
@@ -42,6 +45,17 @@ function holds(
         value === 0 ||
         value === ''
       )) {
+        return false;
+      }
+      continue;
+    }
+    const matching = /^(\S+) =~ \/(.*)\/$/.exec(term);
+    if (matching !== null) {
+      if (
+        !new RegExp(matching[2] ?? '').test(
+          String(context[matching[1] ?? ''] ?? ''),
+        )
+      ) {
         return false;
       }
       continue;
@@ -67,8 +81,8 @@ const BASE = {
   'remote-containers:standingDown': false,
 };
 
-const PALETTE = clauseOf('commandPalette');
-const INDICATOR = clauseOf('statusBar/remoteIndicator');
+const PALETTE = clauseOf('commandPalette', REOPEN_COMMAND);
+const INDICATOR = clauseOf('statusBar/remoteIndicator', INDICATOR_COMMAND);
 
 /** Whether the reopen command lists in both menus of `context`. */
 function listings(
@@ -90,6 +104,19 @@ describe('F-0401 availability of Reopen in Container (card containers-40)', () =
       false,
       false,
     ]);
+  });
+
+  it('F-1302 AC-6 (a2s), F-0107: an SSH, a tunnel and a WSL window with a folder list the command in the palette and the indicator', () => {
+    deepStrictEqual(
+      ['ssh-remote', 'tunnel', 'wsl'].map(remoteName =>
+        listings({...BASE, remoteName}),
+      ),
+      [
+        [true, true],
+        [true, true],
+        [true, true],
+      ],
+    );
   });
 
   it('F-0401 AC-6 (a3): a dev container window that is not a recovery container does not list the command', () => {

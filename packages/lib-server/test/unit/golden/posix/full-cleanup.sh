@@ -15,6 +15,8 @@ INSTALL_TREE='/srv/tree'
 PROXY_HTTP='http://proxy:3128'
 PROXY_HTTPS='http://it'\''s:3129'
 USE_CONFIGURATION_FILES='yes'
+WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='45'
 LOCK_METHOD='flock'
 LOCK_IN_TEMPORARY='yes'
@@ -28,17 +30,24 @@ SERVER_PORT='8000-9000'
 REQUIREMENTS_HELPER='yes'
 READY_SECONDS='3'
 SOCKET_MODE='yes'
+DEBUG_TRACE='no'
 CLI_NAME='codium-abc1230000000000000000000000000000000000'
 CLI_DATA='/home/u/.cli'
 CLI_STOP_PID='4242'
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"
@@ -53,6 +62,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s
@@ -85,6 +97,25 @@ lock_path() {
     echo "$DATA_DIR/bin/$1/$LOCK_PREFIX.$1"
   fi
 }
+lock_owned() {
+  [ -n "$(find -L "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]
+}
+lock_file_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ -L "$LOCK_CANDIDATE" ] || [ ! -f "$LOCK_CANDIDATE" ] || ! lock_owned "$LOCK_CANDIDATE"; then
+    LOCK_ERROR='not a file of the user alone'
+    return 1
+  fi
+}
+lock_opened_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ ! -L "$LOCK_CANDIDATE" ] && [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] && lock_owned /dev/fd/9; then
+    return 0
+  fi
+  exec 9>&-
+  LOCK_ERROR='not a file of the user alone'
+  return 1
+}
 lock_link() {
   if LOCK_ERROR=$(ln "$LOCK_CANDIDATE" "$LOCK_CANDIDATE.target" 2>&1); then
     LOCK_ERROR=''
@@ -99,7 +130,10 @@ lock_descriptor() {
     LOCK_TRIES=$((LOCK_TRIES + 1))
     if LOCK_ERROR=$(flock -n 9 2>&1); then
       LOCK_ERROR=''
-      [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && return 0
+      if [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ]; then
+        lock_opened_is_ours || return 2
+        return 0
+      fi
       LOCK_SESSION=
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
@@ -119,6 +153,10 @@ lock_take() {
       LOCK_ERROR='not a regular file'
       return 2
     fi
+    if [ -e "$LOCK_CANDIDATE" ] && ! lock_owned "$LOCK_CANDIDATE"; then
+      LOCK_ERROR='not a file of the user alone'
+      return 2
+    fi
   fi
   if [ "$(lock_method)" = flock ]; then
     LOCK_SESSION=
@@ -128,12 +166,14 @@ lock_take() {
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
       exec 9>>"$LOCK_CANDIDATE"
+      lock_opened_is_ours || return 2
     fi
     lock_descriptor || return $?
     [ -z "$LOCK_SESSION" ] || fact server.lockHeld yes
   else
     for LOCK_ATTEMPT in 1 2; do
       LOCK_ERROR=$( { true >>"$LOCK_CANDIDATE"; } 2>&1 ) || return 2
+      lock_file_is_ours || return 2
       lock_link
       LOCK_STATUS=$?
       [ "$LOCK_STATUS" = 2 ] || break
@@ -159,9 +199,13 @@ take_lock_or_finish() {
     0) ;;
     1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;
     *)
-      fact server.lockPath "$LOCK_CANDIDATE"
-      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
-      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then
+        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy
+      else
+        fact server.lockPath "$LOCK_CANDIDATE"
+        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
+        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      fi
       ;;
   esac
 }
@@ -189,6 +233,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -221,10 +267,12 @@ remove_install() {
 [ -n "$DATA_ROOT" ] && [ -n "$DATA_FOLDER" ] || finish Ok
 [ -d "$DATA_DIR/bin" ] || finish Ok
 INDEX=0
+# The current install is always kept and is one of the installs the policy keeps, whenever it was modified.
+[ "$CLEANUP_KIND" != keepNewest ] || [ ! -d "$DATA_DIR/bin/$COMMIT" ] || INDEX=1
 ls -t "$DATA_DIR/bin" 2>/dev/null | while IFS= read -r NAME; do
+  [ "$NAME" != "$COMMIT" ] || continue
   KIND=$(folder_kind "$NAME")
   [ "$CLEANUP_KIND" != keepNewest ] || [ "$KIND" != commit ] || INDEX=$((INDEX + 1))
-  [ "$NAME" != "$COMMIT" ] || continue
   case $CLEANUP_KIND in
     keepNewest)
       case $KIND in

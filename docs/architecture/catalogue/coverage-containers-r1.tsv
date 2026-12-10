@@ -3,7 +3,7 @@ F-0101.AC-1	todo
 F-0101.AC-2	todo	
 F-0101.AC-3	acceptance	
 F-0101.AC-3b	acceptance	
-F-0101.AC-4	todo	
+F-0101.AC-4	acceptance	
 F-0101.AC-5	acceptance	
 F-0101.AC-6	todo	
 F-0101.AC-7	acceptance	
@@ -12,7 +12,7 @@ F-0101.AC-9	todo
 F-0101.AC-10	todo	
 F-0101.AC-12	todo	
 F-0101.AC-13	todo	
-F-0101.AC-14	todo	
+F-0101.AC-14	unit	
 F-0101.AC-15	acceptance	
 F-0101.AC-17	todo	
 F-0101.AC-17b	todo	
@@ -35,7 +35,7 @@ F-0106.AC-8	unit
 F-0106.AC-8a	acceptance	
 F-0106.AC-9	acceptance	
 F-0106.AC-10	acceptance	
-F-0106.AC-11	todo	
+F-0106.AC-11	acceptance	
 F-0106.AC-12	todo	
 F-0106.AC-13	acceptance	
 F-0106.AC-14	todo	
@@ -52,7 +52,7 @@ F-0106.AC-24	todo
 F-0106.AC-25	acceptance	
 F-0106.AC-26	todo	
 F-0106.AC-27	acceptance	
-F-0106.AC-28	todo	
+F-0106.AC-28	acceptance	
 F-0106.AC-29	core	core: the workspace wording of the Workspace Trust dialog
 F-0106.AC-30	acceptance	
 F-0106.AC-31	todo	
@@ -75,26 +75,26 @@ F-0106.AC-47	acceptance
 F-0106.AC-48	acceptance	
 F-0106.AC-49	acceptance	
 F-0106.AC-50	acceptance	
-F-0106.AC-51	todo	
+F-0106.AC-51	acceptance	
 F-0201.AC-1	acceptance	
 F-0201.AC-2	acceptance	
 F-0201.AC-3	unit	
 F-0201.AC-4	acceptance	
 F-0201.AC-5	acceptance	
-F-0201.AC-6	todo	
+F-0201.AC-6	acceptance	
 F-0201.AC-7	unit	
 F-0201.AC-8	unit	
 F-0201.AC-9	todo	
 F-0201.AC-10	acceptance	
 F-0201.AC-11	acceptance	
 F-0201.AC-12	todo	
-F-0201.AC-13	todo	
+F-0201.AC-13	acceptance	
 F-0201.AC-14	todo	
 F-0201.AC-15	unit	
 F-0201.AC-16	unit	
 F-0201.AC-17	todo	
 F-0201.AC-18	todo	
-F-0201.AC-20	unit	
+F-0201.AC-20	open	(e20-hang-first), (e20-hang-second), (e20-slow-build), (e20-slow-pull)
 F-0201.AC-21	unit	
 F-0201.AC-22	unit	
 F-0201.AC-23	todo	
@@ -108,7 +108,7 @@ F-0201.AC-30	acceptance
 F-0201.AC-31	unit	
 F-0201.AC-32	unit	
 F-0201.AC-33	acceptance	
-F-0201.AC-34	todo	
+F-0201.AC-34	acceptance	
 F-0201.AC-35	todo	
 F-0201.AC-36	unit	
 F-0201.AC-37	todo	
@@ -123,9 +123,9 @@ F-0201.AC-45	acceptance
 F-0201.AC-46	unit	
 F-0201.AC-47	unit	
 F-0201.AC-48	unit	
-F-0201.AC-49	todo	
+F-0201.AC-49	acceptance	
 F-0201.AC-50	acceptance	
-F-0201.AC-51	todo	
+F-0201.AC-51	acceptance	
 F-0201.AC-52	todo	
 F-0201.AC-53	todo	
 F-0201.AC-54	todo	
@@ -134,13 +134,13 @@ F-0201.AC-56	acceptance
 F-0205.AC-1	acceptance	
 F-0205.AC-2	todo	
 F-0205.AC-2a	todo	
-F-0205.AC-3	todo	
-F-0205.AC-4	todo	
-F-0205.AC-5	todo	
+F-0205.AC-3	acceptance	
+F-0205.AC-4	acceptance	
+F-0205.AC-5	acceptance	
 F-0205.AC-6	todo	
 F-0205.AC-6a	todo	
 F-0205.AC-6b	todo	
-F-0205.AC-7	todo	
+F-0205.AC-7	open	(c205-refused-attach), (c205-refused-reopen)
 F-0205.AC-7a	todo	
 F-0205.AC-7b	todo	
 F-0205.AC-7c	todo	
@@ -148,7 +148,7 @@ F-0205.AC-7d	todo
 F-0205.AC-8	todo	
 F-0205.AC-9	todo	
 F-0205.AC-10	todo	
-F-0205.AC-11	todo	
+F-0205.AC-11	open	(c205-wrong-passive), (c205-empty-passive), (c205-wrong-explicit), (c205-empty-explicit)
 F-0205.AC-12	todo	
 F-0205.AC-12a	todo	
 F-0205.AC-13	todo	
@@ -162,7 +162,7 @@ F-0205.AC-15a	acceptance
 F-0205.AC-16	acceptance	
 F-0205.AC-17	core	core: the Docker CLI keeps a context under the HOME it was made in (BR-2); the extension passes no HOME of its own
 F-0205.AC-18	acceptance	
-F-0205.AC-19	todo	
+F-0205.AC-19	open	(c205-switch-back), (c205-passphrase-escape), (c205-escape-explicit)
 F-0205.AC-20	acceptance	
 F-0205.AC-21	todo	
 F-0205.AC-22	todo	
@@ -189,8 +189,8 @@ F-0205.AC-42	acceptance
 F-0205.AC-43	todo	
 F-0205.AC-44	todo	
 F-0205.AC-45	todo	
-F-0205.AC-46	todo	
-F-0205.AC-47	todo	
+F-0205.AC-46	open	remote-oss/remote-containers#160: the window keys its answers by endpoint, so a text-only replay to another server is refused as a credential leak; the spec restates this first: (c205-replay-restated)
+F-0205.AC-47	acceptance	
 F-0205.AC-48	todo	
 F-0205.AC-49	todo	
 F-0205.AC-50	acceptance	
@@ -198,7 +198,7 @@ F-0205.AC-51	acceptance
 F-0205.AC-52	acceptance	
 F-0205.AC-53	todo	
 F-0205.AC-54	todo	
-F-0205.AC-55	todo	
+F-0205.AC-55	open	remote-oss/remote-containers#160: the window keys its answers by endpoint, so a text-only replay to another server is refused as a credential leak; the spec restates this first: (c205-replay-restated)
 F-0301.AC-1	acceptance	
 F-0301.AC-2	acceptance	
 F-0301.AC-3	acceptance	
@@ -217,7 +217,7 @@ F-0301.AC-15	unit
 F-0301.AC-16	acceptance	
 F-0301.AC-17	acceptance	
 F-0301.AC-18	acceptance	
-F-0301.AC-19	todo	
+F-0301.AC-19	acceptance	
 F-0301.AC-20	acceptance	
 F-0301.AC-21	acceptance	
 F-0301.AC-22	acceptance	
@@ -226,7 +226,7 @@ F-0301.AC-24	todo
 F-0301.AC-25	acceptance	
 F-0301.AC-26	unit	
 F-0301.AC-27	todo	
-F-0301.AC-28	todo	
+F-0301.AC-28	acceptance	
 F-0301.AC-29	acceptance	
 F-0301.AC-30	unit	
 F-0301.AC-31	unit	
@@ -246,18 +246,18 @@ F-0301.AC-49	acceptance
 F-0301.AC-50	acceptance	
 F-0301.AC-51	todo	
 F-0301.AC-52	todo	
-F-0301.AC-53	todo	
+F-0301.AC-53	acceptance	
 F-0301.AC-54	acceptance	
 F-0301.AC-55	acceptance	
 F-0301.AC-56	acceptance	
-F-0301.AC-57	todo	
+F-0301.AC-57	acceptance	
 F-0301.AC-59	acceptance	
 F-0301.AC-60	acceptance	
 F-0301.AC-61	todo	
 F-0301.AC-62	acceptance	
 F-0301.AC-63	acceptance	
-F-0301.AC-64	todo	
-F-0301.AC-65	todo	
+F-0301.AC-64	acceptance	
+F-0301.AC-65	acceptance	
 F-0301.AC-66	acceptance	
 F-0301.AC-67	todo	
 F-0301.AC-68	acceptance	
@@ -269,6 +269,7 @@ F-0301.AC-73	todo
 F-0301.AC-74	unit	
 F-0301.AC-75	acceptance	
 F-0301.AC-76	unit	
+F-0301.AC-77	acceptance	
 F-0302.AC-1	acceptance	
 F-0302.AC-2	todo	
 F-0302.AC-3	acceptance	
@@ -285,7 +286,7 @@ F-0302.AC-13	acceptance
 F-0302.AC-14	acceptance	
 F-0302.AC-15	acceptance	
 F-0302.AC-16	acceptance	
-F-0302.AC-17	todo	
+F-0302.AC-17	open	(c161-trust-mirrored), (c161-trust-stored), (c161-trust-add)
 F-0302.AC-18	acceptance	
 F-0302.AC-19	todo	
 F-0302.AC-20	todo	
@@ -303,7 +304,7 @@ F-0302.AC-31	acceptance
 F-0302.AC-32	acceptance	
 F-0302.AC-33	acceptance	
 F-0302.AC-34	acceptance	
-F-0302.AC-35	todo	
+F-0302.AC-35	acceptance	
 F-0302.AC-36	acceptance	
 F-0302.AC-37	acceptance	
 F-0302.AC-38	acceptance	
@@ -326,7 +327,7 @@ F-0401.AC-8	acceptance
 F-0401.AC-9	acceptance	
 F-0401.AC-10	acceptance	
 F-0401.AC-11	acceptance	
-F-0401.AC-12	todo	
+F-0401.AC-12	acceptance	
 F-0401.AC-13	acceptance	
 F-0401.AC-14	todo	
 F-0401.AC-15	acceptance	
@@ -343,17 +344,17 @@ F-0402.AC-2	acceptance
 F-0402.AC-3	acceptance	
 F-0402.AC-4	acceptance	
 F-0402.AC-5	acceptance	
-F-0402.AC-6	todo	
+F-0402.AC-6	acceptance	
 F-0402.AC-7	acceptance	
 F-0402.AC-8	acceptance	
 F-0402.AC-9	acceptance	
-F-0402.AC-10	todo	
+F-0402.AC-10	acceptance	
 F-0402.AC-11	unit	
 F-0402.AC-12	unit	
 F-0402.AC-13	unit	
 F-0402.AC-14	unit	
-F-0402.AC-15	todo	
-F-0402.AC-16	todo	
+F-0402.AC-15	acceptance	
+F-0402.AC-16	acceptance	
 F-0403.AC-1	acceptance	
 F-0403.AC-2	acceptance	
 F-0403.AC-3	core	core: the folder dialog's typing, descending, .. and confirming are core's file dialog
@@ -364,7 +365,7 @@ F-0403.AC-7	acceptance
 F-0403.AC-8	todo	
 F-0403.AC-9	acceptance	
 F-0403.AC-10	acceptance	
-F-0403.AC-11	todo	
+F-0403.AC-11	open	(c71-inspect), (c184-both)
 F-0403.AC-12	acceptance	
 F-0403.AC-13	acceptance	
 F-0403.AC-14	acceptance	
@@ -374,7 +375,7 @@ F-0403.AC-17	acceptance
 F-0403.AC-18	todo	
 F-0403.AC-19	todo	
 F-0403.AC-20	acceptance	
-F-0403.AC-21	todo	
+F-0403.AC-21	acceptance	
 F-0403.AC-22	todo	
 F-0403.AC-23	acceptance	
 F-0403.AC-24	todo	
@@ -424,7 +425,7 @@ F-0408.AC-3	acceptance
 F-0408.AC-4	todo	
 F-0408.AC-5	acceptance	
 F-0408.AC-6	todo	
-F-0408.AC-7	todo	
+F-0408.AC-7	acceptance	
 F-0408.AC-8	acceptance	
 F-0408.AC-9	acceptance	
 F-0408.AC-10	acceptance	
@@ -434,7 +435,7 @@ F-0408.AC-13	acceptance
 F-0408.AC-14	acceptance	
 F-0408.AC-15	acceptance	
 F-0408.AC-16	todo	
-F-0408.AC-17	todo	
+F-0408.AC-17	acceptance	
 F-0408.AC-18	acceptance	
 F-0408.AC-19	acceptance	
 F-0408.AC-20	acceptance	
@@ -460,8 +461,8 @@ F-0409.AC-12	acceptance
 F-0409.AC-13	acceptance	
 F-0409.AC-14	todo	
 F-0409.AC-15	unit	
-F-0409.AC-16	todo	
-F-0409.AC-17	todo	
+F-0409.AC-16	acceptance	
+F-0409.AC-17	acceptance	
 F-0409.AC-18	todo	
 F-0409.AC-19	todo	
 F-0409.AC-20	acceptance	
@@ -514,8 +515,8 @@ F-0410.AC-16	todo
 F-0410.AC-16a	acceptance	
 F-0410.AC-16b	acceptance	
 F-0410.AC-16c	acceptance	
-F-0410.AC-17	todo	
-F-0410.AC-18	todo	
+F-0410.AC-17	acceptance	
+F-0410.AC-18	acceptance	
 F-0410.AC-19	todo	
 F-0410.AC-20	todo	
 F-0410.AC-21	acceptance	
@@ -528,7 +529,7 @@ F-0410.AC-27	acceptance
 F-0410.AC-28	acceptance	
 F-0410.AC-29	acceptance	
 F-0410.AC-30	todo	
-F-0410.AC-31	todo	
+F-0410.AC-31	acceptance	
 F-0410.AC-32	todo	
 F-0411.AC-1	acceptance	
 F-0411.AC-2	acceptance	
@@ -544,25 +545,25 @@ F-0411.AC-11	todo
 F-0411.AC-12	acceptance	
 F-0411.AC-13	todo	
 F-0411.AC-14	acceptance	
-F-0411.AC-15	todo	
+F-0411.AC-15	acceptance	
 F-0411.AC-16	acceptance	
 F-0411.AC-17	acceptance	
 F-0411.AC-18	acceptance	
 F-0411.AC-19	acceptance	
 F-0411.AC-20	todo	
 F-0411.AC-21	todo	
-F-0411.AC-22	todo	
-F-0411.AC-23	todo	
-F-0411.AC-24	todo	
-F-0411.AC-25	todo	
+F-0411.AC-22	acceptance	
+F-0411.AC-23	open	(c3020-local-drive), (c3022-execute-in-wsl)
+F-0411.AC-24	acceptance	
+F-0411.AC-25	acceptance	
 F-0411.AC-26	todo	
 F-0411.AC-27	todo	
 F-0411.AC-28	acceptance	
 F-0411.AC-29	todo	
 F-0411.AC-30	acceptance	
-F-0411.AC-31	todo	
-F-0411.AC-32	todo	
-F-0411.AC-33	todo	
+F-0411.AC-31	acceptance	
+F-0411.AC-32	acceptance	
+F-0411.AC-33	acceptance	
 F-0411.AC-34	todo	
 F-0411.AC-35	acceptance	
 F-0411.AC-36	acceptance	
@@ -667,7 +668,8 @@ F-0414.AC-48	acceptance
 F-0414.AC-49	acceptance	
 F-0414.AC-50	todo	
 F-0414.AC-51	acceptance	
-F-0414.AC-52	todo	
+F-0414.AC-52	acceptance	
+F-0414.AC-53	acceptance	
 F-0415.AC-1	acceptance	
 F-0415.AC-2	acceptance	
 F-0415.AC-3	acceptance	
@@ -751,7 +753,7 @@ F-0416.AC-37	todo
 F-0416.AC-38	todo	
 F-0416.AC-39	todo	
 F-0416.AC-40	acceptance	
-F-0416.AC-41	todo	
+F-0416.AC-41	acceptance	
 F-0416.AC-42	acceptance	
 F-0416.AC-43	acceptance	
 F-0416.AC-44	acceptance	
@@ -761,7 +763,7 @@ F-0416.AC-47	acceptance
 F-0416.AC-48	todo	
 F-0416.AC-49	todo	
 F-0416.AC-50	todo	
-F-0416.AC-51	todo	
+F-0416.AC-51	acceptance	
 F-0416.AC-52	todo	
 F-0417.AC-1	acceptance	
 F-0417.AC-2	acceptance	
@@ -771,13 +773,13 @@ F-0417.AC-5	acceptance
 F-0417.AC-6	acceptance	
 F-0417.AC-7	acceptance	
 F-0417.AC-8	acceptance	
-F-0417.AC-9	todo	
+F-0417.AC-9	acceptance	
 F-0417.AC-10	acceptance	
-F-0417.AC-11	todo	
+F-0417.AC-11	unit	
 F-0417.AC-12	acceptance	
 F-0417.AC-13	acceptance	
-F-0417.AC-14	todo	
-F-0417.AC-15	todo	
+F-0417.AC-14	acceptance	
+F-0417.AC-15	acceptance	
 F-0417.AC-16	acceptance	
 F-0417.AC-17	acceptance	
 F-0417.AC-18	acceptance	
@@ -805,8 +807,8 @@ F-0417.AC-39	acceptance
 F-0417.AC-40	acceptance	
 F-0417.AC-41	todo	
 F-0417.AC-42	todo	
-F-0417.AC-43	todo	
-F-0417.AC-44	todo	
+F-0417.AC-43	acceptance	
+F-0417.AC-44	unit	
 F-0417.AC-45	acceptance	
 F-0417.AC-46	acceptance	
 F-0417.AC-47	todo	
@@ -815,9 +817,9 @@ F-0417.AC-49	todo
 F-0417.AC-50	todo	
 F-0417.AC-51	acceptance	
 F-0417.AC-52	todo	
-F-0417.AC-53	todo	
+F-0417.AC-53	unit	
 F-0417.AC-54	acceptance	
-F-0417.AC-55	todo	
+F-0417.AC-55	acceptance	
 F-0417.AC-56	acceptance	
 F-0417.AC-57	acceptance	
 F-0417.AC-58	acceptance	
@@ -834,6 +836,8 @@ F-0417.AC-68	acceptance
 F-0417.AC-69	acceptance	
 F-0417.AC-70	acceptance	
 F-0417.AC-71	todo	
+F-0417.AC-72	acceptance	
+F-0417.AC-73	acceptance	
 F-0419.AC-1	acceptance	
 F-0419.AC-2	acceptance	
 F-0419.AC-3	unit	
@@ -849,7 +853,6 @@ F-0419.AC-12	unit
 F-0419.AC-13	todo	
 F-0419.AC-14	acceptance	
 F-0419.AC-15	acceptance	
-F-0419.AC-16	acceptance	
 F-0419.AC-17	acceptance	
 F-0419.AC-18	todo	
 F-0419.AC-19	todo	
@@ -857,9 +860,6 @@ F-0419.AC-20	acceptance
 F-0419.AC-21	acceptance	
 F-0419.AC-22	acceptance	
 F-0419.AC-23	acceptance	
-F-0419.AC-24	acceptance	
-F-0419.AC-25	acceptance	
-F-0419.AC-26	acceptance	
 F-0419.AC-27	acceptance	
 F-0419.AC-28	todo	
 F-0419.AC-29	acceptance	
@@ -875,6 +875,8 @@ F-0419.AC-38	todo
 F-0419.AC-39	acceptance	
 F-0419.AC-40	acceptance	
 F-0419.AC-42	acceptance	
+F-0419.AC-43	acceptance	
+F-0419.AC-44	acceptance	
 F-0501.AC-1	acceptance	
 F-0501.AC-2	acceptance	
 F-0501.AC-3	todo	
@@ -886,7 +888,7 @@ F-0501.AC-8	acceptance
 F-0501.AC-9	core	core: an authority nothing resolves opens a local empty window
 F-0501.AC-10	core	core: a single-colon vscode-remote argument read as a local path
 F-0501.AC-11	todo	
-F-0501.AC-12	todo	
+F-0501.AC-12	acceptance	
 F-0501.AC-13	todo	
 F-0501.AC-14	todo	
 F-0501.AC-15	acceptance	
@@ -954,12 +956,12 @@ F-0503.AC-6	acceptance
 F-0503.AC-7	acceptance	
 F-0503.AC-8	todo	
 F-0503.AC-9	acceptance	
-F-0503.AC-10	acceptance	
+F-0503.AC-10	todo	
 F-0503.AC-11	acceptance	
 F-0503.AC-12	acceptance	
 F-0503.AC-13	acceptance	
 F-0503.AC-14	acceptance	
-F-0503.AC-15	todo	
+F-0503.AC-15	acceptance	
 F-0503.AC-16	acceptance	
 F-0503.AC-17	acceptance	
 F-0503.AC-18	acceptance	
@@ -990,15 +992,16 @@ F-0503.AC-42	todo
 F-0503.AC-43	acceptance	
 F-0503.AC-44	acceptance	
 F-0503.AC-45	acceptance	
-F-0503.AC-46	todo	
+F-0503.AC-46	acceptance	
 F-0503.AC-47	todo	
-F-0503.AC-48	todo	
+F-0503.AC-48	unit	
 F-0503.AC-49	todo	
 F-0503.AC-50	unit	
 F-0503.AC-51	unit	
 F-0503.AC-52	unit	
 F-0503.AC-53	unit	
 F-0503.AC-54	unit	
+F-0503.AC-55	acceptance	
 F-0504.AC-1	acceptance	
 F-0504.AC-2	acceptance	
 F-0504.AC-3	unit	
@@ -1031,6 +1034,7 @@ F-0504.AC-29	unit
 F-0504.AC-30	unit	
 F-0504.AC-31	unit	
 F-0504.AC-32	acceptance	
+F-0504.AC-33	todo	
 F-0505.AC-1	acceptance	
 F-0505.AC-2	acceptance	
 F-0505.AC-3	acceptance	
@@ -1068,6 +1072,7 @@ F-0505.AC-35	core	core: the Extensions view and the disabled-extension hover
 F-0505.AC-36	todo	
 F-0505.AC-37	todo	
 F-0505.AC-38	core	core: the local certificates, from the server's host proxy
+F-0505.AC-39	acceptance	
 F-0801.AC-1	acceptance	
 F-0801.AC-2	acceptance	
 F-0801.AC-3	acceptance	
@@ -1080,7 +1085,7 @@ F-0801.AC-9	acceptance
 F-0801.AC-10	acceptance	
 F-0801.AC-11	acceptance	
 F-0801.AC-12	todo	
-F-0801.AC-13	todo	
+F-0801.AC-13	acceptance	
 F-0801.AC-14	acceptance	
 F-0801.AC-15	acceptance	
 F-0801.AC-16	acceptance	
@@ -1103,7 +1108,7 @@ F-0801.AC-31	todo
 F-0801.AC-32	acceptance	
 F-0801.AC-33	acceptance	
 F-0801.AC-34	todo	
-F-0801.AC-35	todo	
+F-0801.AC-35	acceptance	
 F-0801.AC-36	acceptance	
 F-0801.AC-37	acceptance	
 F-0801.AC-38	acceptance	
@@ -1111,7 +1116,7 @@ F-0801.AC-39	acceptance
 F-0801.AC-40	acceptance	
 F-0801.AC-41	acceptance	
 F-0801.AC-42	acceptance	
-F-0802.AC-1	todo	
+F-0802.AC-1	acceptance	
 F-0802.AC-2	acceptance	
 F-0802.AC-3	acceptance	
 F-0802.AC-4	acceptance	
@@ -1147,14 +1152,15 @@ F-0802.AC-33	acceptance
 F-0802.AC-34	acceptance	
 F-0802.AC-35	acceptance	
 F-0802.AC-36	unit	
-F-0802.AC-37	todo	
+F-0802.AC-37	acceptance	
+F-0802.AC-38	acceptance	
 F-0803.AC-1	acceptance	
 F-0803.AC-2	acceptance	
 F-0803.AC-3	acceptance	
 F-0803.AC-4	acceptance	
 F-0803.AC-5	acceptance	
 F-0803.AC-6	todo	
-F-0803.AC-7	todo	
+F-0803.AC-7	acceptance	
 F-0803.AC-8	acceptance	
 F-0803.AC-9	acceptance	
 F-0803.AC-10	acceptance	
@@ -1181,7 +1187,7 @@ F-0803.AC-30	acceptance
 F-0803.AC-31	acceptance	
 F-0803.AC-32	acceptance	
 F-0804.AC-1	acceptance	
-F-0804.AC-2	todo	
+F-0804.AC-2	open	(owners), (long-detail)
 F-0804.AC-3	acceptance	
 F-0804.AC-4	acceptance	
 F-0804.AC-5	acceptance	
@@ -1195,20 +1201,21 @@ F-0804.AC-12	todo
 F-0804.AC-13	todo	
 F-0804.AC-14	acceptance	
 F-0804.AC-15	acceptance	
-F-0804.AC-16	todo	
-F-0804.AC-17	todo	
-F-0804.AC-18	todo	
+F-0804.AC-16	acceptance	
+F-0804.AC-17	acceptance	
+F-0804.AC-18	acceptance	
 F-0804.AC-19	acceptance	
 F-0804.AC-20	todo	
 F-0804.AC-21	acceptance	
 F-0804.AC-22	todo	
 F-0804.AC-23	acceptance	
-F-0804.AC-24	todo	
+F-0804.AC-24	acceptance	
 F-0804.AC-25	acceptance	
 F-0804.AC-26	acceptance	
 F-0804.AC-27	todo	
 F-0804.AC-28	todo	
 F-0804.AC-29	acceptance	
+F-0804.AC-30	acceptance	
 F-0805.AC-1	acceptance	
 F-0805.AC-2	acceptance	
 F-0805.AC-3	acceptance	
@@ -1217,8 +1224,8 @@ F-0805.AC-5	acceptance
 F-0805.AC-6	acceptance	
 F-0805.AC-7	acceptance	
 F-0805.AC-8	todo	
-F-0805.AC-9	todo	
-F-0805.AC-10	todo	
+F-0805.AC-9	acceptance	
+F-0805.AC-10	acceptance	
 F-0805.AC-11	acceptance	
 F-0805.AC-12	acceptance	
 F-0805.AC-13	acceptance	
@@ -1236,20 +1243,20 @@ F-0901.AC-3	todo
 F-0901.AC-4	unit	
 F-0901.AC-5	acceptance	
 F-0901.AC-6	acceptance	
-F-0901.AC-7	todo	
+F-0901.AC-7	acceptance	
 F-0901.AC-8	acceptance	
 F-0901.AC-9	unit	
 F-0901.AC-10	acceptance	
 F-0901.AC-11	unit	
-F-0901.AC-12	todo	
+F-0901.AC-12	acceptance	
 F-0901.AC-13	todo	
 F-0901.AC-14	todo	
 F-0901.AC-15	unit	
-F-0901.AC-16	todo	
+F-0901.AC-16	acceptance	
 F-0901.AC-17	todo	
-F-0901.AC-18	todo	
+F-0901.AC-18	acceptance	
 F-0901.AC-19	todo	
-F-0901.AC-20	todo	
+F-0901.AC-20	acceptance	
 F-0901.AC-21	todo	
 F-0901.AC-22	unit	
 F-0901.AC-23	todo	
@@ -1257,17 +1264,17 @@ F-0901.AC-24	unit
 F-0901.AC-25	unit	
 F-0901.AC-26	todo	
 F-0901.AC-27	todo	
-F-0901.AC-28	todo	
+F-0901.AC-28	acceptance	
 F-0901.AC-29	todo	
 F-0901.AC-30	acceptance	
 F-0901.AC-31	acceptance	
-F-0901.AC-32	todo	
-F-0901.AC-33	todo	
+F-0901.AC-32	acceptance	
+F-0901.AC-33	acceptance	
 F-0901.AC-34	todo	
 F-0901.AC-35	unit	
 F-0901.AC-36	unit	
 F-0901.AC-37	acceptance	
-F-0901.AC-38	todo	
+F-0901.AC-38	unit	
 F-0901.AC-39	unit	
 F-0901.AC-40	unit	
 F-0901.AC-41	todo	
@@ -1279,15 +1286,16 @@ F-0901.AC-46	todo
 F-0901.AC-47	todo	
 F-0901.AC-48	unit	
 F-0901.AC-49	unit	
-F-0901.AC-50	todo	
+F-0901.AC-50	unit	
 F-0901.AC-51	todo	
-F-0901.AC-52	todo	
+F-0901.AC-52	unit	
 F-0901.AC-53	todo	
 F-0901.AC-54	unit	
 F-0901.AC-55	unit	
 F-0901.AC-56	todo	
 F-0901.AC-57	acceptance	
-F-0901.AC-58	todo	
+F-0901.AC-58	acceptance	
+F-0901.AC-59	acceptance	
 F-0902.AC-1	acceptance	
 F-0902.AC-2	acceptance	
 F-0902.AC-3	acceptance	
@@ -1295,18 +1303,18 @@ F-0902.AC-4	todo
 F-0902.AC-5	acceptance	
 F-0902.AC-6	acceptance	
 F-0902.AC-7	todo	
-F-0902.AC-8	todo	
-F-0902.AC-9	todo	
-F-0902.AC-10	todo	
+F-0902.AC-8	acceptance	
+F-0902.AC-9	acceptance	
+F-0902.AC-10	acceptance	
 F-0902.AC-11	acceptance	
 F-0902.AC-12	acceptance	
 F-0902.AC-13	acceptance	
 F-0902.AC-14	todo	
 F-0902.AC-17	acceptance	
 F-0902.AC-18	todo	
-F-0902.AC-19	todo	
-F-0902.AC-20	todo	
-F-0902.AC-21	todo	
+F-0902.AC-19	acceptance	
+F-0902.AC-20	acceptance	
+F-0902.AC-21	acceptance	
 F-0902.AC-22	todo	
 F-0902.AC-23	todo	
 F-0902.AC-24	acceptance	
@@ -1314,7 +1322,7 @@ F-0902.AC-25	acceptance
 F-0902.AC-26	todo	
 F-0902.AC-27	todo	
 F-0902.AC-28	acceptance	
-F-0902.AC-29	todo	
+F-0902.AC-29	acceptance	
 F-0902.AC-30	todo	
 F-0902.AC-31	acceptance	
 F-0902.AC-32	todo	
@@ -1325,7 +1333,7 @@ F-0902.AC-36	acceptance
 F-0902.AC-37	acceptance	
 F-0902.AC-38	acceptance	
 F-0902.AC-39	acceptance	
-F-0902.AC-40	todo	
+F-0902.AC-40	open	(image-row), (volume-row)
 F-0902.AC-41	todo	
 F-0902.AC-42	todo	
 F-0902.AC-43	todo	
@@ -1340,7 +1348,7 @@ F-0902.AC-53	todo
 F-0902.AC-56	acceptance	
 F-0902.AC-57	acceptance	
 F-0903.AC-1	acceptance	
-F-0903.AC-2	todo	
+F-0903.AC-2	acceptance	
 F-0903.AC-3	todo	
 F-0903.AC-4	todo	
 F-0903.AC-5	todo	
@@ -1352,12 +1360,12 @@ F-0903.AC-10	unit
 F-0903.AC-11	todo	
 F-0903.AC-12	todo	
 F-0903.AC-13	acceptance	
-F-0903.AC-14	todo	
+F-0903.AC-14	unit	
 F-0903.AC-15	todo	
 F-0903.AC-16	todo	
 F-0903.AC-17	todo	
 F-0903.AC-18	core	core: the generated Focus on Details command and its listing in the palette
-F-0903.AC-19	todo	
+F-0903.AC-19	acceptance	
 F-0903.AC-20	todo	
 F-0903.AC-21	todo	
 F-0903.AC-22	todo	
@@ -1369,12 +1377,13 @@ F-0903.AC-27	acceptance
 F-0903.AC-28	acceptance	
 F-0903.AC-29	acceptance	
 F-0903.AC-30	acceptance	
-F-0903.AC-31	todo	
-F-0903.AC-32	todo	
+F-0903.AC-31	acceptance	
+F-0903.AC-32	acceptance	
 F-0903.AC-33	acceptance	
 F-0903.AC-34	unit	
 F-0903.AC-35	acceptance	
-F-0903.AC-36	todo	
+F-0903.AC-36	acceptance	
+F-0903.AC-37	todo	
 F-0906.AC-1	acceptance	
 F-0906.AC-2	todo	
 F-0906.AC-3	todo	
@@ -1438,6 +1447,8 @@ F-1101.AC-37	acceptance
 F-1101.AC-38	acceptance	
 F-1101.AC-39	acceptance	
 F-1101.AC-40	acceptance	
+F-1101.AC-41	acceptance	
+F-1101.AC-42	acceptance	
 F-1102.AC-1	acceptance	
 F-1102.AC-2	acceptance	
 F-1102.AC-3	core	core: the auto-forward notification, its buttons and its one entry (F-1102 BR-9, BR-10; the window has core's Ports features through the key set in register-connector.test.ts 'F-1102 duty 2')

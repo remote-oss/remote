@@ -26,9 +26,9 @@ const CONFIGURATION: ConfigurationResult = {
   mergedConfiguration: undefined,
 };
 const STARTING =
-  '[Starting Docker (show log)](command:remote-containers.revealLogTerminal)';
+  '[Starting Docker (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 
 /** The folders of the fake file system: what each holds. */
 const ONE_FILE: Record<string, string[]> = {
@@ -105,8 +105,13 @@ function portsOf(scene: Scene): PreReloadPorts {
       return scene.check(dialogs);
     },
     dialogs: {
+      installInWSL: () => Promise.resolve(),
       showError: message => {
         later(scene, `check dialog ${message}`);
+        return Promise.resolve(undefined);
+      },
+      showModal: (icon, message) => {
+        later(scene, `check ${icon} dialog ${message}`);
         return Promise.resolve(undefined);
       },
       openExternal: () => Promise.resolve(undefined),
@@ -362,32 +367,49 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
     ]);
   });
 
-  it('F-0202 AC-31, AC-33: a check that takes two seconds shows S332, and a check dialog closes it before it shows; S283 never shows', async () => {
-    const scene = sceneOf();
-    scene.check = async dialogs => {
-      await dialogs.showError('Docker is missing', '', []);
-      return 'stopped';
-    };
-    const running = beforeReload(portsOf(scene), REQUEST);
-    await settled();
-    scene.timers[0]?.();
-    scene.hold.resolve(undefined);
-    const outcome = await running;
-    await settled();
-    deepStrictEqual(
-      [outcome.choice, scene.order, scene.timers.length],
-      [
-        {kind: 'stopped'},
+  for (const [kind, shown, seen] of [
+    [
+      'error',
+      async (dialogs: EngineDialogPort) => {
+        await dialogs.showError('Docker is missing', '', []);
+      },
+      'check dialog Docker is missing',
+    ],
+    [
+      'info',
+      async (dialogs: EngineDialogPort) => {
+        await dialogs.showModal('info', 'Docker is missing', '', []);
+      },
+      'check info dialog Docker is missing',
+    ],
+  ] as const) {
+    it(`F-0202 AC-31, AC-33, F-0201 AC-34: a check that takes two seconds shows S332, and a check dialog (${kind}) closes it before it shows; S283 never shows`, async () => {
+      const scene = sceneOf();
+      scene.check = async dialogs => {
+        await shown(dialogs);
+        return 'stopped';
+      };
+      const running = beforeReload(portsOf(scene), REQUEST);
+      await settled();
+      scene.timers[0]?.();
+      scene.hold.resolve(undefined);
+      const outcome = await running;
+      await settled();
+      deepStrictEqual(
+        [outcome.choice, scene.order, scene.timers.length],
         [
-          `firstCheck ${FOLDER}`,
-          `progress shown ${STARTING}`,
-          'progress closed',
-          'check dialog Docker is missing',
+          {kind: 'stopped'},
+          [
+            `firstCheck ${FOLDER}`,
+            `progress shown ${STARTING}`,
+            'progress closed',
+            seen,
+          ],
+          1,
         ],
-        1,
-      ],
-    );
-  });
+      );
+    });
+  }
 
   it('F-0202 AC-32: Cancel on S332 ends the command cancelled, aborts the check, and reads nothing, though the check had not failed', async () => {
     const scene = sceneOf();
@@ -478,6 +500,26 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
     );
   });
 
+  it('F-0408 AC-8: the checks’ time is logged when the progress closes, from the start of the progress to its close', async () => {
+    const scene = sceneOf();
+    scene.hold.resolve(undefined);
+    const before = await beforeReload(portsOf(scene), REQUEST);
+    const open = lines(scene);
+    before.progress.close();
+    before.progress.close();
+    deepStrictEqual(
+      [open, lines(scene)],
+      [
+        ['info: Reading configuration', 'info: Reading configuration: 5 ms'],
+        [
+          'info: Reading configuration',
+          'info: Reading configuration: 5 ms',
+          'info: the checks before the reload took 15 ms',
+        ],
+      ],
+    );
+  });
+
   it('F-0408 AC-8: a read that throws still logs the time it took, and the failure is the command’s', async () => {
     const scene = sceneOf();
     scene.read = Promise.reject(new Error('no disk'));
@@ -490,7 +532,11 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
       [failure, lines(scene)],
       [
         'no disk',
-        ['info: Reading configuration', 'info: Reading configuration: 5 ms'],
+        [
+          'info: Reading configuration',
+          'info: the checks before the reload took 10 ms',
+          'info: Reading configuration: 10 ms',
+        ],
       ],
     );
   });
@@ -573,7 +619,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
   }
 
   /** The command over its scene, whose chosen configuration asks for `FEATURE`. */
-  function commandOf(): {
+  function commandOf(handedOver?: string[]): {
     scene: CommandScene;
     start: () => Promise<BeforeReload>;
   } {
@@ -596,7 +642,9 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             lockfile: () => undefined,
           },
           dialogs: {
+            installInWSL: () => Promise.resolve(),
             showError: noOperation,
+            showModal: noOperation,
             openExternal: noOperation,
             revealLog: () => undefined,
           },
@@ -652,6 +700,14 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             translate: identity,
           },
           clock: () => 0,
+          ...(handedOver === undefined
+            ? {}
+            : {
+                handOverChosen: (folder: string, configFile: string) => {
+                  handedOver.push(`${folder} ${configFile}`);
+                  return Promise.resolve();
+                },
+              }),
           problematic: {
             manifest: {
               environment: {},
@@ -675,6 +731,22 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     }
     return {scene, start};
   }
+
+  it('F-0417 BR-5 (#3440): the chosen configuration is handed over as soon as it is chosen, while the Feature check after the choice still waits on its warning', async () => {
+    const handedOver: string[] = [];
+    const {scene, start} = commandOf(handedOver);
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    await settled();
+    const whileWarning = [...handedOver];
+    scene.warn.resolve('cancel');
+    const outcome = await running;
+    deepStrictEqual(
+      [whileWarning, outcome.choice.kind],
+      [[`${FOLDER} ${FOLDER}/.devcontainer/devcontainer.json`], 'rejected'],
+    );
+  });
 
   it('coverage-117: a refusal warning that fails while the checks are not cancelled rethrows', async () => {
     const {scene, start} = commandOf();

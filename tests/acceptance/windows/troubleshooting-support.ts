@@ -16,7 +16,7 @@ import {INSTALL_MILLISECONDS} from './maintenance.ts';
 import {terminalTabsOf, terminalText} from './renderer.ts';
 
 /** The name of the terminal the table is written into. */
-const NAME = 'Remote - SSH: Session Troubleshooting';
+export const TROUBLESHOOTING_NAME = 'Remote - SSH: Session Troubleshooting';
 /** How long the terminal has, after the failure dialog, to be among the terminals: about a second, and a margin. */
 export const TERMINAL_MILLISECONDS = 5_000;
 
@@ -51,23 +51,58 @@ export async function tableOf(name: string): Promise<string[]> {
  */
 export async function wholeTableOf(name: string): Promise<string[]> {
   await inWindow(name, 'workbench.action.toggleMaximizedPanel');
+  if (process.platform === 'win32') {
+    await widenTerminal(name);
+  }
   try {
-    await waitFor(
-      'the whole table in view',
-      async () => {
-        const lines = await tableOf(name).catch(() => []);
-        return (
-          lines[0]?.startsWith('╔') === true &&
-          lines.at(-1)?.startsWith('╚') === true
-        );
-      },
-      30_000,
-    );
+    try {
+      await waitFor(
+        'the whole table in view',
+        async () => {
+          const lines = await tableOf(name).catch(() => []);
+          return (
+            lines[0]?.startsWith('╔') === true &&
+            lines.at(-1)?.startsWith('╚') === true
+          );
+        },
+        30_000,
+      );
+    } catch (caught) {
+      const text = await terminalText(name).catch(() => 'no terminal text');
+      throw new Error(
+        `${String(caught)}; the terminal showed:\n${text.slice(-2000)}`,
+        {cause: caught},
+      );
+    }
     return await tableOf(name);
   } finally {
+    if (process.platform === 'win32') {
+      await inWindow(name, 'workbench.action.terminal.fontZoomReset');
+    }
     await inWindow(name, 'workbench.action.toggleMaximizedPanel');
   }
 }
+
+/**
+ * Gives the terminal of window `name` more columns: a Windows runner's window is narrow, and the table wraps to the
+ * terminal's width (a column of two characters on the first Windows run) until the sidebars are closed and the font
+ * is smaller. The table redraws when the width changes.
+ */
+async function widenTerminal(name: string): Promise<void> {
+  for (const command of [
+    'workbench.action.closeSidebar',
+    'workbench.action.closeAuxiliaryBar',
+    ...Array.from(
+      {length: TERMINAL_ZOOM_STEPS},
+      () => 'workbench.action.terminal.fontZoomOut',
+    ),
+  ]) {
+    await inWindow(name, command);
+  }
+}
+
+/** How many steps the terminal's font is made smaller by on Windows. */
+const TERMINAL_ZOOM_STEPS = 4;
 
 /** The cells of a table row, trimmed. */
 export function cellsOf(line: string | undefined): string[] {
@@ -93,7 +128,9 @@ export function firstRowOf(table: readonly string[]): string[] {
 
 /** The terminals of window `name` that are the troubleshooting one. */
 export async function troubleshootingTabs(name: string): Promise<string[]> {
-  return (await terminalTabsOf(name)).filter(label => label.includes(NAME));
+  return (await terminalTabsOf(name)).filter(label =>
+    label.includes(TROUBLESHOOTING_NAME),
+  );
 }
 
 /**

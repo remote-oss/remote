@@ -22,6 +22,7 @@ import {
   userSettings,
 } from '../windows/harness.ts';
 import {closeAllButLocal} from '../windows/maintenance.ts';
+import {workbenchSettled} from '../windows/workbench-settle.ts';
 import {changeTimeline} from '../windows/change-timeline.ts';
 import {explainedFailure} from '../windows/connect-failure.ts';
 import {
@@ -30,12 +31,15 @@ import {
   type StateReads,
 } from '../windows/reconnection-state.ts';
 import {
+  answerDialog,
   dialogOf,
   notifications,
   pageFocusFacts,
+  paletteRun,
   statusBarText,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The account of the `password-retry` alias, which asks for its password up to three times. */
 const ACCOUNT = 'harness-pwonly';
@@ -88,11 +92,11 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     ]);
     await openWindow('password-retry', name, ACCOUNT);
     await connectedWithin(name, 120_000, ACCOUNT);
+    await workbenchSettled();
     const mark = connectionLog().length;
     const asked = recordLines('maskedInput', name).length;
     const endedAt = Date.now();
-    // The window's page is read once before the outage: core's dialog did not show in a window whose page the harness
-    // had not read before the shared connection ended (21 of 24 rows of the third wrong password), and shows in one it had.
+    // The window's page is read once before the outage, which the failure's explanation reports.
     const readStarted = Date.now();
     await statusBarText(name, 'status.host');
     const readEnded = Date.now();
@@ -122,6 +126,16 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
       agentLife: () => agentLife(name),
       rendererLines: () => rendererLines(name),
       timeline: () => timeline.lines(),
+      probeDialog: async () => {
+        await paletteRun(name, 'File: Clear Recently Opened');
+        const shown = await waitForDialog(name, 5_000).then(
+          each => `showed at once: ${JSON.stringify(each.message)}`,
+          () => 'did not show within 5 s',
+        );
+        // The dialog is core's own confirmation: Cancel leaves the recent list as it is.
+        await answerDialog(name, 'Cancel').catch(() => undefined);
+        return shown;
+      },
     };
     const dialog = await waitForDialog(name, 180_000).catch(
       async (caught: unknown) => {
@@ -153,7 +167,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     deepStrictEqual(result, {
       dialog: {
         details: 'Cannot reconnect. Please reload the window.',
-        buttons: ['Cancel', 'Reload Window'],
+        buttons: coreButtons(['Cancel', 'Reload Window']),
       },
       later: 'Cannot reconnect. Please reload the window.',
       indicator: 'Disconnected from SSH: password-retry',
@@ -173,7 +187,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     deepStrictEqual(result, {
       dialog: {
         details: 'Cannot reconnect. Please reload the window.',
-        buttons: ['Cancel', 'Reload Window'],
+        buttons: coreButtons(['Cancel', 'Reload Window']),
       },
       later: 'Cannot reconnect. Please reload the window.',
       indicator: 'Disconnected from SSH: password-retry',

@@ -16,3 +16,36 @@ export const WEB_REJECTION =
 
 /** Why the browser cannot resolve a WSL window. */
 export const WEB_RESOLVE_REFUSAL = 'WSL on the web requires an exec server.';
+
+/** The error of a connect command on a Windows machine without WSL. */
+export const WSL_NOT_DETECTED =
+  'Windows Subsystem for Linux not detected. The WSL extension requires Windows 10 with the Windows Subsystem for Linux feature installed.';
+
+/** The button of that error that installs WSL. */
+export const INSTALL_NOW_BUTTON = 'Install Now';
+
+/** The button of that error that opens the page about installing WSL. */
+export const DOCUMENTATION_BUTTON = 'Documentation';
+
+/** The page that tells how to install WSL, which the Documentation button opens. */
+export const INSTALL_WSL_PAGE =
+  'https://github.com/remote-oss/remote/blob/main/docs/remote-wsl/installing-wsl.md';
+
+/** The message of the failure dialog when the start step ended before it reported that the server listens. */
+export const SERVER_CLOSED_UNEXPECTEDLY =
+  'VS Code Server for WSL closed unexpectedly.';
+
+/** The message of the failure dialog when a step in the distribution wrote no line for `{0}` seconds. */
+export const SERVER_SILENT =
+  'VS Code Server for WSL failed to start. No messages received for {0}s';
+
+/** The message of the failure dialog when the server listens but did not report its node path. */
+export const SERVER_NODE_MISSING =
+  'Did not receive location of the remote node executable';
+
+/** The message of the failure dialog when the Windows-side proxy cannot be set up; `{0}` is the cause. */
+export const PROXY_FAILED =
+  'Exception while setting up the WSL server proxy: {0}';
+
+/** The detail under the message of every start-failure dialog. */
+export const CHECK_WSL_TERMINAL = 'Check WSL terminal for more details.';

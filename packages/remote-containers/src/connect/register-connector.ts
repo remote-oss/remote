@@ -5,12 +5,15 @@
  * "(show log)" link runs. The first connection of a window also stores its Open Recent entry with its label.
  */
 
+import {appleLabelOf} from '../attach/apple-label.ts';
+import {appleTargetOf, applePickKeyOf} from '../attach/apple-payload.ts';
 import {
   type ContainerTarget,
   type DecodedTarget,
   type LabelFormatterHost,
   type LastResolve,
   enablePortsViewWhenConnected,
+  encodeAuthority,
   type PortsViewHost,
   type Registration,
   registerAuthorityLabel,
@@ -30,7 +33,7 @@ import {attachedTargetOf} from '../attach/payload.ts';
 import {k8sLabelOf} from '../attach/k8s-label.ts';
 import {k8sPickKeyOf} from '../attach/k8s-pick-record.ts';
 import {k8sTargetOf, podShaped} from '../attach/k8s-payload.ts';
-import {runtimeCommands} from '../identifiers.generated.ts';
+import {commands} from '../identifiers.generated.ts';
 import type {Forwarder} from '../ports/forwarder.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {attachRecoveryPresenterOf} from '../surfaces/attach-recovery.ts';
@@ -41,11 +44,19 @@ import {
 import type {ContainerConnector} from './connector.ts';
 import {attachWarningRefused, malformedAuthority} from './failures.ts';
 import {phaseTitleOf, startTitleOf} from './progress-titles.ts';
-import {volumeTargetOf} from '../volumes/volume-payload.ts';
+import {windowKindOfPayload} from '../surfaces/window-kind.ts';
+import {
+  type DevContainerVolume,
+  volumeTargetOf,
+} from '../volumes/volume-payload.ts';
 import type {IntentMemento} from '../state/timed-store.ts';
 import {knownName, recordKnownName} from './known-names.ts';
 import {type RecentLabelPorts, storeRecentLabel} from './recent-label.ts';
-import {workspaceSuffixOf} from './window-identity.ts';
+import {type WindowIdentity, workspaceSuffixOf} from './window-identity.ts';
+import {
+  type RecoveryWindowPorts,
+  recoveryWindowConnected,
+} from '../volumes/recovery-window.ts';
 
 /** How long a connect runs before its progress shows, so that a connect to a running container shows none. */
 const PROGRESS_DELAY_MILLISECONDS = 500;
@@ -56,8 +67,24 @@ const PROGRESS_DELAY_MILLISECONDS = 500;
  * serve the window.
  */
 export const RESOLVER_EDITOR_OPTIONS: ResolverEditorOptions = {
-  detailsCommand: runtimeCommands.revealLogTerminal,
+  detailsCommand: commands.revealLogTerminal.id,
 };
+
+/**
+ * The target a label names: the one the editor handed over, its payload followed by the outer hop that was resolved
+ * before it when the authority had none, since the window's own authority has it and a label applies to exactly that.
+ */
+export function labelledTarget(decoded: DecodedTarget): DecodedTarget {
+  const {target, rawHostString} = decoded;
+  return !('payload' in target) ||
+    target.outer === undefined ||
+    rawHostString.includes('@')
+    ? decoded
+    : {
+        ...decoded,
+        rawHostString: `${rawHostString}@${encodeAuthority(target.outer)}`,
+      };
+}
 
 /** What the registration needs of the editor. */
 export interface ConnectorRegistrationHost {
@@ -74,6 +101,19 @@ export interface ConnectorRegistrationHost {
   translate: Translate;
   /** Opens the forwards the connection declares, once core has the connection. */
   forwarder: Forwarder;
+  /** What a connected Recovery Container window shows and opens. */
+  recovery: RecoveryWindowPorts;
+}
+
+/** The recovery container's volume the window `decoded` is, or none when it is another window. */
+function recoveryOf(
+  decoded: DecodedTarget | undefined,
+): DevContainerVolume | undefined {
+  const volume =
+    decoded === undefined || !('payload' in decoded.target)
+      ? undefined
+      : volumeTargetOf(decoded.target.payload);
+  return volume?.recovery === true ? volume : undefined;
 }
 
 /** The path of the configuration file a folder's target names. */
@@ -81,11 +121,10 @@ function configFileOf(folder: DevContainerFolder): string {
   return folder.configFile.fsPath ?? folder.configFile.path;
 }
 
-/** What the activation hands over: whether the proposed resolvers API is there, and the log to reveal. */
+/** What the activation hands over: whether the proposed resolvers API is there, and the log. */
 export interface ConnectorServed {
   /** Whether the editor grants the resolvers proposal. */
   resolversGranted: boolean;
-  revealLog(): void;
   /** The extension's log, for a canonical mapping that failed. */
   logger: Logger;
 }
@@ -104,47 +143,67 @@ export async function registerContainerResolver(
   const {translate} = host;
   let handle:
     Extract<Registration, {kind: 'registered'}>['resolver'] | undefined;
+  /** What the connected window `decoded` shows after its folder: the connection's own identity, or the recovery label. */
+  function identityOf(decoded: DecodedTarget): WindowIdentity | undefined {
+    return recoveryOf(decoded) === undefined
+      ? connector.heldIdentity()
+      : {
+          name: undefined,
+          context: connector.heldIdentity()?.context,
+          recovery: true,
+        };
+  }
   function currentTarget(): DevContainerFolder | undefined {
     return decodedFolderOf(handle?.currentConnection()?.decodedTarget);
   }
   let label: {dispose(): void} | undefined;
+  /** Whether the held `label` is the one an exploring window registers when its resolve begins. */
+  let exploredLabel = false;
+  /** Whether a resolve of this extension host has connected: set once, never cleared. */
+  let connectedBefore = false;
   let disposed = false;
   let recentLabelStored = false;
   let dialogs = 0;
   /**
    * The label of a window that is disconnected and has none yet: the name the latest attempt read from the
-   * configuration, kept once its container was ready, or the name this profile last connected the folder with, else
-   * none; never while a dialog is open.
+   * configuration, kept once its container was ready, or the name this profile last connected the folder with; never
+   * while a dialog is open. With neither a name nor a context the manifest's formatter labels the window, since the
+   * editor keeps every formatter it is given and would show a registered one in the next window while its resolve
+   * runs. An exploring window's own label is dropped for the same reason, and nothing takes its place, but only when
+   * no resolve of the window has connected: a connected Explore window that is stopped from outside keeps Inspect
+   * Volume through core's reconnect.
    */
   function registerDisconnectedLabel(): void {
+    if (exploredLabel) {
+      if (!connectedBefore) {
+        label?.dispose();
+        label = undefined;
+        exploredLabel = false;
+      }
+      return;
+    }
     const target = handle?.currentConnection()?.decodedTarget;
     if (target === undefined || label !== undefined || disposed) {
       return;
     }
     const folder = decodedFolderOf(target);
+    const identity =
+      connector.attemptIdentity() ??
+      (folder === undefined
+        ? undefined
+        : knownName(host.knownNames, folder.hostPath, configFileOf(folder)));
+    if (
+      (identity?.name === undefined || identity.name === '') &&
+      identity?.context === undefined
+    ) {
+      return;
+    }
     label = registerAuthorityLabel(
       host.labels,
-      target,
-      workspaceSuffixOf(
-        connector.attemptIdentity() ??
-          (folder === undefined
-            ? undefined
-            : knownName(
-                host.knownNames,
-                folder.hostPath,
-                configFileOf(folder),
-              )),
-        translate,
-      ),
+      labelledTarget(target),
+      workspaceSuffixOf(identity, translate),
     );
   }
-  // First, before anything that can fail: the command only shows the log, so it works without the proposals.
-  const logCommand = host.commands.registerCommand(
-    runtimeCommands.revealLogTerminal,
-    () => {
-      served.revealLog();
-    },
-  );
   const dialogPresenter = recoveryPresenterOf(
     {...host.presenter, disconnected: registerDisconnectedLabel},
     () => currentTarget(),
@@ -152,11 +211,19 @@ export async function registerContainerResolver(
     translate,
     () => {
       const decoded = handle?.currentConnection()?.decodedTarget;
-      return (
-        decoded !== undefined &&
-        'payload' in decoded.target &&
-        volumeTargetOf(decoded.target.payload) !== undefined
-      );
+      return decoded !== undefined && 'payload' in decoded.target
+        ? windowKindOfPayload(decoded.target.payload)
+        : 'plain';
+    },
+    () => {
+      const decoded = handle?.currentConnection()?.decodedTarget;
+      const outer =
+        decoded !== undefined && 'payload' in decoded.target
+          ? decoded.target.outer
+          : undefined;
+      return outer?.family === 'ssh-remote'
+        ? encodeAuthority(outer)
+        : undefined;
     },
   );
   /** The connector for the `dev-container` authority, which decodes only its own payloads: one that reads as an attached container or a pod is malformed here. */
@@ -164,6 +231,29 @@ export async function registerContainerResolver(
     ...connector,
     connect: input => {
       const {payload} = input.target as ContainerTarget;
+      const volume = volumeTargetOf(payload);
+      if (volume?.inspectVolume === true) {
+        label?.dispose();
+        label = registerAuthorityLabel(
+          host.labels,
+          labelledTarget({
+            family: 'dev-container',
+            rawHostString: input.rawHostString,
+            target: input.target,
+          }),
+          workspaceSuffixOf(
+            {
+              name: undefined,
+              context: undefined,
+              ...(volume.recovery === true
+                ? {recovery: true}
+                : {explored: true}),
+            },
+            translate,
+          ),
+        );
+        exploredLabel = true;
+      }
       return 'malformed' in attachedTargetOf(payload) && !podShaped(payload)
         ? connector.connect(input)
         : Promise.resolve(malformedAuthority());
@@ -206,19 +296,34 @@ export async function registerContainerResolver(
     const {resolver} = registration;
     handle = resolver;
     enablePortsViewWhenConnected(resolver, host.portsView, served.logger);
+    forwardHeldPortsWhenConnected(
+      resolver,
+      host.forwarder,
+      connector,
+      () => disposed,
+    );
     resolver.onResolveSettled(() => {
       const connection = resolver.currentConnection();
       if (connection === undefined || disposed) {
         return;
       }
       if (connection.state === 'connected') {
-        void host.forwarder.forward(connector.heldPorts());
+        connectedBefore = true;
         label?.dispose();
         label = registerAuthorityLabel(
           host.labels,
-          connection.decodedTarget,
-          workspaceSuffixOf(connector.heldIdentity(), translate),
+          labelledTarget(connection.decodedTarget),
+          workspaceSuffixOf(identityOf(connection.decodedTarget), translate),
         );
+        exploredLabel = false;
+        const recovery = recoveryOf(connection.decodedTarget);
+        if (recovery !== undefined) {
+          void recoveryWindowConnected(
+            host.recovery,
+            encodeAuthority(connection.decodedTarget),
+            recovery,
+          );
+        }
         const folder = decodedFolderOf(connection.decodedTarget);
         if (folder !== undefined) {
           void recordKnownName(
@@ -257,7 +362,7 @@ export async function registerContainerResolver(
     dispose: () => {
       disposed = true;
       label?.dispose();
-      logCommand.dispose();
+      exploredLabel = false;
       if (registration.kind === 'registered') {
         registration.resolver.dispose();
       }
@@ -277,14 +382,42 @@ export interface AttachedRegistrationPorts {
   confirm(): Promise<boolean>;
 }
 
+/**
+ * Hands the connection's held ports to the forwarder after every resolve of `resolver` that settles connected, until
+ * `isDisposed` holds: the ports the configuration declares go to C17.
+ */
+function forwardHeldPortsWhenConnected(
+  resolver: Extract<Registration, {kind: 'registered'}>['resolver'],
+  forwarder: Forwarder,
+  connector: ContainerConnector,
+  isDisposed: () => boolean,
+): void {
+  resolver.onResolveSettled(() => {
+    if (!isDisposed() && resolver.currentConnection()?.state === 'connected') {
+      void forwarder.forward(connector.heldPorts(), {
+        clear: () => connector.clearRequireLocalPort(),
+        restore: () => connector.restoreRequireLocalPort(),
+      });
+    }
+  });
+}
+
 /** What differs between the families that register through the attach family's registration. */
 export interface AttachedFamily {
   /** The authority family the resolver is registered for. */
-  family: 'attached-container' | 'k8s-container';
+  family: 'attached-container' | 'k8s-container' | 'apple-container';
   /** The name of the target a payload names in the record of picks; none for a payload that names no target. */
   pickKeyOf(payload: string): string | undefined;
-  /** The suffix of the label a failure that leaves the window disconnected sets; none when the payload names none. */
-  disconnectedSuffixOf(decoded: DecodedTarget | undefined): string | undefined;
+  /**
+   * The suffix of the window's label, which a resolve that settles connected sets, and a failure that leaves the window
+   * disconnected; none when the payload names none.
+   */
+  labelSuffixOf(decoded: DecodedTarget | undefined): string | undefined;
+  /**
+   * Whether a connected window forwards the ports its configuration declares: only an attached container has an attach
+   * file to declare them; a Kubernetes pod's and an Apple container's windows have none.
+   */
+  forwardsDeclaredPorts: boolean;
 }
 
 /** The attached container family: the label of the container the attempt found, with the engine the payload pins. */
@@ -294,11 +427,12 @@ export function attachedContainerFamilyOf(
 ): AttachedFamily {
   return {
     family: 'attached-container',
+    forwardsDeclaredPorts: true,
     pickKeyOf: payload => {
       const target = attachedTargetOf(payload);
       return 'malformed' in target ? undefined : attachPickKeyOf(target);
     },
-    disconnectedSuffixOf: decoded => {
+    labelSuffixOf: decoded => {
       const target =
         decoded !== undefined && 'payload' in decoded.target
           ? attachedTargetOf(decoded.target.payload)
@@ -313,6 +447,7 @@ export function attachedContainerFamilyOf(
           : {image: found.image, name: found.name},
         target,
         translate,
+        connector.routedAlias(),
       );
     },
   };
@@ -322,11 +457,12 @@ export function attachedContainerFamilyOf(
 export function k8sContainerFamilyOf(translate: Translate): AttachedFamily {
   return {
     family: 'k8s-container',
+    forwardsDeclaredPorts: false,
     pickKeyOf: payload => {
       const target = k8sTargetOf(payload);
       return 'malformed' in target ? undefined : k8sPickKeyOf(target);
     },
-    disconnectedSuffixOf: decoded => {
+    labelSuffixOf: decoded => {
       const target =
         decoded !== undefined && 'payload' in decoded.target
           ? k8sTargetOf(decoded.target.payload)
@@ -338,10 +474,32 @@ export function k8sContainerFamilyOf(translate: Translate): AttachedFamily {
   };
 }
 
+/** The Apple container family: the label of the container the payload names, which it carries itself. */
+export function appleContainerFamilyOf(): AttachedFamily {
+  return {
+    family: 'apple-container',
+    forwardsDeclaredPorts: false,
+    pickKeyOf: payload => {
+      const target = appleTargetOf(payload);
+      return 'malformed' in target ? undefined : applePickKeyOf(target);
+    },
+    labelSuffixOf: decoded => {
+      const target =
+        decoded !== undefined && 'payload' in decoded.target
+          ? appleTargetOf(decoded.target.payload)
+          : undefined;
+      return target === undefined || 'malformed' in target
+        ? undefined
+        : appleLabelOf(target);
+    },
+  };
+}
+
 /**
  * Registers the resolver of an attached family's authority: the same connector, the attach family's presenter, shared by
- * the families (S033 and its recovery picker), and the window's label, which a failure that leaves the window
- * disconnected sets from `family`.
+ * the families (S033 and its recovery picker), and the window's label, which every resolve that settles connected and
+ * a failure that leaves the window disconnected set from `family`. The label the attach command registered in the
+ * window it ran in reaches this window only through the editor's cache of labels, which a new window may read first.
  */
 export async function registerAttachedResolver(
   host: ConnectorRegistrationHost,
@@ -354,15 +512,20 @@ export async function registerAttachedResolver(
   let handle:
     Extract<Registration, {kind: 'registered'}>['resolver'] | undefined;
   let label: {dispose(): void} | undefined;
-  /** The label of the disconnected window, from what the family reads of its payload. */
-  function registerDisconnectedLabel(): void {
+  let disposed = false;
+  /** The window's label, from what the family reads of its payload; it replaces the one registered before. */
+  function registerWindowLabel(): void {
     const decoded = handle?.currentConnection()?.decodedTarget;
-    const suffix = family.disconnectedSuffixOf(decoded);
+    const suffix = family.labelSuffixOf(decoded);
     if (decoded === undefined || suffix === undefined) {
       return;
     }
     label?.dispose();
-    label = registerAuthorityLabel(host.labels, decoded, suffix);
+    label = registerAuthorityLabel(
+      host.labels,
+      labelledTarget(decoded),
+      suffix,
+    );
   }
   const presenter = attachRecoveryPresenterOf(
     {
@@ -378,7 +541,7 @@ export async function registerAttachedResolver(
       later: task => {
         host.presenter.later(task);
       },
-      disconnected: registerDisconnectedLabel,
+      disconnected: registerWindowLabel,
       logger: served.logger,
     },
     translate,
@@ -426,10 +589,32 @@ export async function registerAttachedResolver(
   );
   if (registration.kind === 'registered') {
     handle = registration.resolver;
+    enablePortsViewWhenConnected(
+      registration.resolver,
+      host.portsView,
+      served.logger,
+    );
+    if (family.forwardsDeclaredPorts) {
+      forwardHeldPortsWhenConnected(
+        registration.resolver,
+        host.forwarder,
+        connector,
+        () => disposed,
+      );
+    }
+    registration.resolver.onResolveSettled(() => {
+      if (
+        !disposed &&
+        registration.resolver.currentConnection()?.state === 'connected'
+      ) {
+        registerWindowLabel();
+      }
+    });
   }
   return {
     registration: registration.kind,
     dispose: () => {
+      disposed = true;
       label?.dispose();
       if (registration.kind === 'registered') {
         registration.resolver.dispose();

@@ -2,10 +2,15 @@
 !package.json
 !package.nls*.json
 !LICENSE
+!CHANGELOG.md
 !l10n/bundle.l10n.*.json
 !dist/extension.js
 !dist/cli-preload.js
 !dist/helper-launcher.js
 !dist/shutdown-helper.js
+!dist/askpass.js
+!dist/cli-launcher.js
 !dist/devcontainers-cli/**
+!dist/cli-hashes.json
 !resources/**
+!icon.png

@@ -234,32 +234,52 @@ class Relay {
   }
 }
 
+/** Whether `signal` has fired by now; a call, so a check after an await is not read as the check before it. */
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+/**
+ * Where the system program `name` is: `<SystemRoot>\Sysnative` for a 32-bit process on 64-bit Windows (which Windows
+ * marks with `PROCESSOR_ARCHITEW6432`), `<SystemRoot>\System32` otherwise; none without a `SystemRoot`. Whether the file
+ * is there is not asked.
+ */
+export function systemProgramPath(
+  session: WslSession,
+  name: string,
+): string | undefined {
+  if (session.systemRoot === undefined) {
+    return undefined;
+  }
+  const folder =
+    session.environment.PROCESSOR_ARCHITEW6432 === undefined
+      ? 'System32'
+      : 'Sysnative';
+  return `${session.systemRoot}\\${folder}\\${name}`;
+}
+
 /** Runs `wsl.exe` through `ports`. */
 export function createWslRunner(ports: WslRunnerPorts): WslRunner {
   const {spawner, files, session} = ports;
 
-  async function locate(): Promise<
-    {kind: 'located'; path: string} | RunFailed
-  > {
-    if (session.systemRoot !== undefined) {
-      const system = `${session.systemRoot}\\System32\\wsl.exe`;
-      if (await files.exists(system)) {
-        return {kind: 'located', path: system};
-      }
+  /**
+   * The system program `name`, or why there is none: it is looked for in one place only, and the PATH is never
+   * searched.
+   */
+  async function systemProgram(
+    name: string,
+  ): Promise<{kind: 'located'; path: string} | RunFailed> {
+    const path = systemProgramPath(session, name);
+    if (path === undefined) {
+      return failed('wslMissing', 'SystemRoot is not set');
     }
-    const folders = (session.environment.PATH ?? session.environment.Path ?? '')
-      .split(';')
-      .filter(folder => folder !== '');
-    for (const folder of folders) {
-      const candidate = `${folder.replace(/\\$/, '')}\\wsl.exe`;
-      if (await files.exists(candidate)) {
-        return {kind: 'located', path: candidate};
-      }
-    }
-    return failed(
-      'wslMissing',
-      'wsl.exe is neither in System32 nor on the PATH',
-    );
+    return (await files.exists(path))
+      ? {kind: 'located', path}
+      : failed('wslMissing', `${path} does not exist`);
+  }
+
+  function locate(): Promise<{kind: 'located'; path: string} | RunFailed> {
+    return systemProgram('wsl.exe');
   }
 
   /** Starts `program` with `programArguments`, or why it cannot start. */
@@ -311,6 +331,10 @@ export function createWslRunner(ports: WslRunnerPorts): WslRunner {
       return started;
     }
     const {process: handle} = started;
+    if (cancellation.aborted) {
+      handle.kill();
+      return failed('cancelled', 'cancelled while the program started');
+    }
     let output: Uint8Array = new Uint8Array(0);
     handle.onOutput(chunk => {
       output = joined(output, chunk);
@@ -343,6 +367,9 @@ export function createWslRunner(ports: WslRunnerPorts): WslRunner {
     if (located.kind === 'failed') {
       return located;
     }
+    if (isAborted(request.cancellation)) {
+      return failed('cancelled', 'cancelled while the program was located');
+    }
     const finished = await runDecoded(
       located.path,
       [...VERB_ARGUMENTS[request.verb], ...request.operands],
@@ -362,14 +389,14 @@ export function createWslRunner(ports: WslRunnerPorts): WslRunner {
     if (cancellation.aborted) {
       return failed('cancelled', 'cancelled before the run');
     }
-    const program =
-      session.systemRoot === undefined
-        ? undefined
-        : `${session.systemRoot}\\System32\\wslconfig.exe`;
-    if (program === undefined || !(await files.exists(program))) {
-      return failed('wslMissing', 'wslconfig.exe is not in System32');
+    const located = await systemProgram('wslconfig.exe');
+    if (located.kind === 'failed') {
+      return located;
     }
-    return runDecoded(program, ['/setdefault', name], cancellation);
+    if (isAborted(cancellation)) {
+      return failed('cancelled', 'cancelled while the program was located');
+    }
+    return runDecoded(located.path, ['/setdefault', name], cancellation);
   }
 
   /** The arguments that run the program in the distro. */
@@ -452,6 +479,9 @@ export function createWslRunner(ports: WslRunnerPorts): WslRunner {
     if (located.kind === 'failed') {
       return located;
     }
+    if (request.cancellation.aborted) {
+      return failed('cancelled', 'cancelled while the program was located');
+    }
     const started = await start(
       located.path,
       execArguments(request),
@@ -462,6 +492,10 @@ export function createWslRunner(ports: WslRunnerPorts): WslRunner {
     }
     const {process: handle} = started;
     const {cancellation} = request;
+    if (cancellation.aborted) {
+      handle.kill();
+      return failed('cancelled', 'cancelled while the program started');
+    }
     let kept: Uint8Array = new Uint8Array(0);
     function keep(chunk: Uint8Array): void {
       if (kept.length < CLASSIFY_BYTES) {

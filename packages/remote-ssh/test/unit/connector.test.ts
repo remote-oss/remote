@@ -11,7 +11,11 @@ import {
 } from '../../src/pipeline/connector.ts';
 import type {ConnectSteps} from '../../src/pipeline/steps.ts';
 import {
+  BRIDGE_ADDRESS,
+  CLI_PLAN,
+  cliSteps,
   endTunnel,
+  failing,
   INPUT,
   LINKED,
   type Recording,
@@ -31,9 +35,11 @@ function connectorOptions(
   return {
     maximumReconnectionAttempts: options.maximumReconnectionAttempts,
     preconnectMilliseconds: options.preconnectMilliseconds,
+    cliTakeUpMilliseconds: 50,
     logger: options.logger,
     serve: options.serve,
     useExecServer: options.useExecServer,
+    manualBootstrap: false,
     settingLines: options.settingLines,
     writeWindowStart: options.writeWindowStart,
   };
@@ -243,6 +249,195 @@ describe('the connector over the connect pipeline', () => {
         [],
       ],
     );
+  });
+
+  describe('F-2502 BR-2, F-2103 AC-4 (#3092, #3821): the window label is told when the resolve completes, never for a failed one', () => {
+    /**
+     * Connects with `changes` (given the connector and a recorder of steps, when a function), and gives the order in
+     * which the steps ran and the label was told.
+     */
+    async function orderOf(
+      changes:
+        | Partial<ConnectSteps>
+        | ((
+            given: SshConnector,
+            note: (step: string) => void,
+          ) => Partial<ConnectSteps>),
+      options: Partial<ConnectOptions> = {},
+    ): Promise<string[]> {
+      const order: string[] = [];
+      function note(step: string): void {
+        order.push(step);
+      }
+      const {recording, options: base} = setup();
+      const connector: SshConnector = connectorOf({
+        stepsFor: () =>
+          steps(recording, {
+            start: () => {
+              order.push('server started');
+              return Promise.resolve(STARTED);
+            },
+            ...(typeof changes === 'function'
+              ? changes(connector, note)
+              : changes),
+          }),
+        terminalMode: () => false,
+        options: {...connectorOptions(base), ...options},
+        revealLog: () => undefined,
+        applyTerminalEnvironment: () => undefined,
+      });
+      connector.onHostReported(() => {
+        order.push('label told');
+      });
+      await connector.connect(HOST_INPUT);
+      return order;
+    }
+
+    /** The labels told by a connect whose window cancels it while its server start gives `outcome`. */
+    function toldWhenCancelledStart(
+      outcome: Awaited<ReturnType<ConnectSteps['start']>>,
+    ): Promise<string[]> {
+      return orderOf(given => ({
+        start: () => {
+          given.cancel();
+          return Promise.resolve(outcome);
+        },
+      }));
+    }
+
+    it('a connect whose plan installs the server directly tells the label after the server started, once the resolve succeeded', async () => {
+      deepStrictEqual(await orderOf({}), ['server started', 'label told']);
+    });
+
+    /**
+     * The steps of a CLI-path connect whose window port opens and whose first serve gives `served`, noting the port's
+     * opening and the serve's end as `servedNote`.
+     */
+    function cliServing(
+      served: {kind: 'serving'} | {kind: 'controlClosed'},
+      servedNote: string,
+    ): (
+      given: SshConnector,
+      note: (step: string) => void,
+    ) => Partial<ConnectSteps> {
+      return (given, note) => ({
+        plan: () => ({plan: CLI_PLAN}),
+        openBridge: () => {
+          note('port open');
+          return Promise.resolve({
+            address: BRIDGE_ADDRESS,
+            onLost: () => undefined,
+            firstServe: () => {
+              note(servedNote);
+              return Promise.resolve(served);
+            },
+            close: () => undefined,
+          });
+        },
+      });
+    }
+
+    it('a connect whose plan is the CLI path tells the label once the window’s port to the program is open, before the server is served', async () => {
+      deepStrictEqual(
+        await orderOf(cliServing({kind: 'serving'}, 'server served')),
+        ['port open', 'label told', 'server served'],
+      );
+    });
+
+    it('a connect whose plan is the CLI path and whose server fails after the port opened keeps the label: the resolve had completed', async () => {
+      deepStrictEqual(
+        await orderOf(cliServing({kind: 'controlClosed'}, 'serve failed')),
+        ['port open', 'label told', 'serve failed'],
+      );
+    });
+
+    it('a connect whose plan is the CLI path and that ends before the window’s port opens tells no label', async () => {
+      deepStrictEqual(
+        await orderOf({
+          plan: () => ({plan: CLI_PLAN}),
+          openBridge: () =>
+            Promise.resolve({busyRange: {first: 41060, last: 41061}}),
+        }),
+        [],
+      );
+    });
+
+    it('a connect whose plan is the CLI path and that a step cancels before the port opens tells no label', async () => {
+      deepStrictEqual(
+        await orderOf({
+          plan: () => ({plan: CLI_PLAN}),
+          gate: () => Promise.resolve({kind: 'cancelled'}),
+        }),
+        [],
+      );
+    });
+
+    it('a connect with the setting on and no CLI source, whose plan is a direct install, holds the label until it is connected', async () => {
+      deepStrictEqual(await orderOf({}, {useExecServer: true}), [
+        'server started',
+        'label told',
+      ]);
+    });
+
+    it('a direct install whose resolve fails after the host reported tells no label', async () => {
+      deepStrictEqual(await orderOf({openTunnel: tunnelFails}), [
+        'server started',
+      ]);
+    });
+
+    it('a connect whose CLI install falls back to the direct install, and whose window tunnel then fails, tells no label', async () => {
+      const {recording, options: base} = setup();
+      const connector = connectorOf({
+        stepsFor: () =>
+          cliSteps(recording, {controlEndings: 0}, undefined, given => ({
+            ...failing('installCli', {
+              kind: 'failed',
+              failure: {
+                kind: 'serverDownload',
+                cause: 'downloadFailed',
+                status: 404,
+              },
+            })(given),
+            openTunnel: tunnelFails,
+          })),
+        terminalMode: () => false,
+        options: connectorOptions(base),
+        revealLog: () => undefined,
+        applyTerminalEnvironment: () => undefined,
+      });
+      connector.onHostReported(() => {
+        recording.calls.push('label told');
+      });
+      await connector.connect(HOST_INPUT);
+      deepStrictEqual(
+        [
+          recording.calls.includes('plan direct'),
+          recording.calls.includes('label told'),
+        ],
+        [true, false],
+      );
+    });
+
+    it('a direct install cancelled by the window while its server start fails for another reason tells no label', async () => {
+      deepStrictEqual(
+        await toldWhenCancelledStart({
+          kind: 'failed',
+          failure: {kind: 'serverStart'},
+        }),
+        [],
+      );
+    });
+
+    it('a direct install whose connect a step ends as cancelled, with no abort, tells no label', async () => {
+      deepStrictEqual(
+        await orderOf({gate: () => Promise.resolve({kind: 'cancelled'})}),
+        [],
+      );
+    });
+
+    it('a direct install whose resolve is cancelled after the host reported tells no label', async () => {
+      deepStrictEqual(await toldWhenCancelledStart(STARTED), []);
+    });
   });
 
   it('F-2304: the stages of the connect reach the phase listeners', async () => {
@@ -715,6 +910,43 @@ describe('the connector over the connect pipeline', () => {
     );
   });
 
+  it('F-2408 5.1 step 3: the wait for the host lock is a stage with the details link, the attempt, and not quiet', async () => {
+    deepStrictEqual(
+      (await phasesHeardAfter({kind: 'waitingForHostLock', retry: 2})).filter(
+        phase => phase.name === 'waitingForHostLock',
+      ),
+      [{name: 'waitingForHostLock', retry: 2, details: true}],
+    );
+  });
+
+  it('F-2408 5.1 step 3: a prompt during the wait re-tells the stage with its attempt', async () => {
+    const heard = await phasesHeardAfter(
+      {kind: 'waitingForHostLock', retry: 3},
+      {kind: 'promptShown'},
+    );
+    deepStrictEqual(
+      heard
+        .filter(phase => phase.name === 'waitingForHostLock')
+        .map(phase => phase.retry),
+      [3, 3],
+    );
+  });
+
+  it('F-2408 5.1 step 3: the wait for the host lock is logged with its attempt', async () => {
+    deepStrictEqual(
+      (
+        await progressLogged(
+          {kind: 'waitingForHostLock', retry: 1},
+          {kind: 'waitingForHostLock', retry: 2},
+        )
+      ).slice(0, 2),
+      [
+        'Progress: waitingForHostLock retry 1',
+        'Progress: waitingForHostLock retry 2',
+      ],
+    );
+  });
+
   it('F-2108 AC-3: the running script stage opens the progress, with no details link and not quiet', async () => {
     deepStrictEqual(
       (await phasesHeardAfter({kind: 'runningPreconnectScript'})).filter(
@@ -872,6 +1104,22 @@ describe('the connector over the connect pipeline', () => {
         connectorFor().connector.heldHost(),
       ],
       [undefined, undefined, undefined, undefined],
+    );
+  });
+
+  it('F-2304 AC-34: a connect is in progress from its start to its end, and not before or after', async () => {
+    const seen: boolean[] = [];
+    const {connector, recording} = connectorFor({
+      decideTerms: (...given) => {
+        seen.push(connector.connecting());
+        return steps(recording).decideTerms(...given);
+      },
+    });
+    const before = connector.connecting();
+    await connector.connect(HOST_INPUT);
+    deepStrictEqual(
+      [before, seen, connector.connecting()],
+      [false, [true], false],
     );
   });
 

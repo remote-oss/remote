@@ -1,16 +1,12 @@
 /**
  * @fileoverview The forwards of a connection: once core has the connection, a notice is shown for each entry that
- * starts with a dash, and once the port attributes the connection wrote are in effect in the window, one tunnel is
- * opened per declared forward over core's own tunnel service. A tunnel that cannot be opened is logged and dropped;
- * nothing is shown for it.
+ * starts with a dash, and one tunnel is opened per declared forward over core's own tunnel service, all requested at
+ * once. Core's own detection may forward a port whose listener it sees before our tunnel is in its model, so the
+ * requests go out without waiting for the port attributes; core applies a label that arrives later to the open
+ * tunnel. A tunnel that cannot be opened is logged and dropped; nothing is shown for it.
  */
 
-import type {Scheduler} from 'lib-helper';
 import type {Logger} from 'lib-log';
-import {
-  untilAttributesInEffect,
-  type AttributeEvents,
-} from './attributes-in-effect.ts';
 import {filled} from '../surfaces/filled.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {
@@ -37,20 +33,41 @@ export interface ForwarderPorts {
   tunnels: TunnelHost;
   /** Shows `text` as an error that blocks nothing and has no buttons. */
   showError(text: string): unknown;
-  logger: Pick<Logger, 'warn' | 'info'>;
+  logger: Pick<Logger, 'warn'>;
   translate: Translate;
-  /** The window's port attribute settings, which the forwards wait for. */
-  attributes: AttributeEvents;
-  scheduler: Scheduler;
+  /** Whether the window's `remote.portsAttributes` or `remote.otherPortsAttributes` hold `requireLocalPort`, which core reads. */
+  windowHoldsRequireLocalPort(): boolean;
+  /** The clock, in milliseconds. */
+  clock(): number;
+  /** Resolves after `milliseconds`. */
+  pause(milliseconds: number): Promise<void>;
 }
+
+/** The two writes of the machine settings around the declared forwards. */
+export interface AttributeSteps {
+  /** Removes `requireLocalPort` from the machine settings. */
+  clear(): Promise<void>;
+  /** Sets the full port attributes in the machine settings. */
+  restore(): Promise<void>;
+}
+
+/** How long the forwards wait for the window to read its port attributes without `requireLocalPort`. */
+const WINDOW_WAIT_MILLISECONDS = 5000;
+
+/** How often the window's attributes are read while the forwards wait. */
+const WINDOW_POLL_MILLISECONDS = 100;
 
 /** The forwarder of the extension. */
 export interface Forwarder {
   /**
-   * Shows the notices for the dashed entries of `declared`, waits for its port attributes to be in effect, and opens
-   * the forwards it names; it never rejects.
+   * Shows the notices for the dashed entries of `declared` and opens the forwards it names; it never rejects. Around
+   * the forwards, `attributes` clears `requireLocalPort` and the forwards wait until the window reads its port
+   * attributes without it, and `attributes` restores it once they have settled.
    */
-  forward(declared: DeclaredPorts | undefined): Promise<void>;
+  forward(
+    declared: DeclaredPorts | undefined,
+    attributes: AttributeSteps,
+  ): Promise<void>;
 }
 
 /** The text of a thrown value: an error's message, or the value as text. */
@@ -58,36 +75,24 @@ function messageOf(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
-/**
- * Waits for the port attributes `declared` wrote to be in effect in the window. The bound and a failure to read the
- * window's settings are logged, and neither keeps the forwards from opening.
- */
-async function attributesSettled(
-  declared: DeclaredPorts,
-  ports: ForwarderPorts,
-): Promise<void> {
-  try {
-    const wait = await untilAttributesInEffect(
-      declared.attributeSettings ?? {},
-      ports.attributes,
-      ports.scheduler,
-    );
-    if (wait === 'bound') {
-      ports.logger.info(
-        'the declared forwards open before the port attributes are in effect in the window',
+/** Waits until the window's port attributes hold no `requireLocalPort`, or the bound runs out, which is logged. */
+async function windowWithout(ports: ForwarderPorts): Promise<void> {
+  const until = ports.clock() + WINDOW_WAIT_MILLISECONDS;
+  while (ports.windowHoldsRequireLocalPort()) {
+    if (ports.clock() >= until) {
+      ports.logger.warn(
+        'requireLocalPort still set after 5 s; forwarding the declared ports anyway',
       );
+      return;
     }
-  } catch (caught) {
-    ports.logger.warn(
-      `the declared forwards open without waiting: the port attributes could not be read: ${messageOf(caught)}`,
-    );
+    await ports.pause(WINDOW_POLL_MILLISECONDS);
   }
 }
 
 /** A forwarder over the editor's tunnels. */
 export function forwarderOf(ports: ForwarderPorts): Forwarder {
   return {
-    forward: async declared => {
+    forward: async (declared, attributes) => {
       if (declared === undefined) {
         return;
       }
@@ -100,24 +105,28 @@ export function forwarderOf(ports: ForwarderPorts): Forwarder {
           filled(ports.translate, PORT_TEMPLATES.S278, [written]),
         );
       }
-      await attributesSettled(declared, ports);
-      for (const {host, port} of forwards) {
-        const protocol = defaultProtocolOf(
-          port,
-          declared.portsAttributes,
-          declared.otherPortsAttributes,
-        );
-        try {
-          await ports.tunnels.openTunnel({
-            remoteAddress: {host, port},
-            ...(protocol === undefined ? {} : {protocol}),
-          });
-        } catch (caught) {
-          ports.logger.warn(
-            `the forward of ${host}:${String(port)} was refused: ${messageOf(caught)}`,
+      await attributes.clear();
+      await windowWithout(ports);
+      await Promise.all(
+        forwards.map(async ({host, port}) => {
+          const protocol = defaultProtocolOf(
+            port,
+            declared.portsAttributes,
+            declared.otherPortsAttributes,
           );
-        }
-      }
+          try {
+            await ports.tunnels.openTunnel({
+              remoteAddress: {host, port},
+              ...(protocol === undefined ? {} : {protocol}),
+            });
+          } catch (caught) {
+            ports.logger.warn(
+              `the forward of ${host}:${String(port)} was refused: ${messageOf(caught)}`,
+            );
+          }
+        }),
+      );
+      await attributes.restore();
     },
   };
 }

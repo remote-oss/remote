@@ -8,6 +8,7 @@ import {
   pageTitleFor,
   pagesForState,
   pagesOfRemoteness,
+  paletteCommandWhen,
   pressUntilClosed,
   withoutAdministratorMark,
   retypingOf,
@@ -622,6 +623,43 @@ describe('retypingOf (card #2756)', () => {
         retypingOf(`${PATH}/`, reading(`${PATH}/`, ['a']), wait, 60_000),
       ],
       [undefined, undefined],
+    );
+  });
+
+  it('card #5087: a file’s path held for more than two seconds with the parent’s list is shown, and is never typed again with a closing slash', () => {
+    const wait: FolderDialogWait = {slashed: false};
+    const stalled = reading(PATH, ['a', 'b']);
+    deepStrictEqual(
+      [
+        retypingOf(PATH, stalled, wait, 1000, true),
+        retypingOf(PATH, stalled, wait, 2999, true),
+        retypingOf(PATH, stalled, wait, 3001, true),
+        wait.slashed,
+        retypingOf(PATH, reading('/home/harness/', ['..']), wait, 3100, true),
+      ],
+      [undefined, undefined, 'shown', false, {text: PATH}],
+    );
+  });
+});
+
+describe('the keyboard before a palette command (card #2424)', () => {
+  it("card #2424: a keyboard in the terminal's textarea moves to the editor group, as a user clicking the editor would", () => {
+    deepStrictEqual(
+      paletteCommandWhen('xterm-helper-textarea'),
+      'workbench.action.focusActiveEditorGroup',
+    );
+  });
+
+  it('card #2424: a keyboard anywhere else, on another xterm element, on the textarea’s class with another class beside it, or on a page with no active element, moves nowhere', () => {
+    deepStrictEqual(
+      [
+        paletteCommandWhen(''),
+        paletteCommandWhen('monaco-workbench'),
+        paletteCommandWhen('quick-input-widget'),
+        paletteCommandWhen('xterm-screen'),
+        paletteCommandWhen('xterm-helper-textarea focused'),
+      ],
+      [undefined, undefined, undefined, undefined, undefined],
     );
   });
 });

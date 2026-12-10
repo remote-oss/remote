@@ -1,7 +1,8 @@
 /**
  * @fileoverview F-1101 AC-23 (card tooling-123): a dev container on an engine in its own network namespace, here the
  * run's second daemon reached as `tcp://` through `docker.host`. forwardPorts goes through the window's tunnel to this
- * machine, while appPort publishes on the engine's side only.
+ * machine, while appPort publishes on the engine's side only. The workspace is a named volume of that engine, as a
+ * configuration for a remote engine has it (F-0205): the engine can't bind a folder of this machine.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -13,6 +14,7 @@ import {
   engineSettingsAre,
   secondEngine,
 } from '../windows/engine-fixture.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {
   closeWindow,
@@ -25,6 +27,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {statusItem} from '../windows/renderer.ts';
+import {mismatchReport} from './mismatch-report.ts';
 import {echoes, freePort, rowsWhen, showPorts} from './ports-support.ts';
 
 describe('the ports of a dev container on an engine of its own namespace (card tooling-123)', function () {
@@ -52,24 +55,34 @@ describe('the ports of a dev container on an engine of its own namespace (card t
         name: 'Ports Elsewhere',
         image: variable('HARNESS_DEVCONTAINER_IMAGE'),
         runArgs: runLabelArguments(),
+        workspaceMount: `source=${runScopedName('c205ports-workspace')},target=/workspaces/c205-ports,type=volume`,
+        workspaceFolder: '/workspaces/c205-ports',
         forwardPorts: [forwarded],
         appPort: [published, `${String(host)}:${String(container)}`],
       }),
     );
-    const second = await secondEngine({shared});
+    const second = await secondEngine();
     const engine = {DOCKER_HOST: second.address};
     let window: string | undefined;
     try {
       await engineSettingsAre(saved, {'docker.host': second.address});
       window = await openFolderWindow(folder);
       await reopenInContainer(window);
+      // Core forwards a port it detects while this forward is still opening as a second row of the same port.
+      await showPorts(window);
+      await rowsWhen(window, shown =>
+        shown.some(
+          each =>
+            each.port === String(forwarded) && each.origin === 'Dev Containers',
+        ),
+      );
       const [found = ''] = (
         await dockerWith(
           engine,
           'ps',
           '-q',
           '--filter',
-          `label=devcontainer.local_folder=${folder}`,
+          `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
         )
       ).split('\n');
       await dockerWith(
@@ -92,26 +105,37 @@ describe('the ports of a dev container on an engine of its own namespace (card t
         () => true,
         () => false,
       );
-      await showPorts(window);
+      const open = window;
       const rows = await rowsWhen(window, shown => shown.length > 0);
-      deepStrictEqual(
-        {
-          answersHere,
-          publishedHere: await echoes(`127.0.0.1:${String(published)}`),
-          hostHere: await echoes(`127.0.0.1:${String(host)}`),
-          staticRows: rows.filter(
-            each => each.origin === 'Statically Forwarded',
-          ).length,
-          status: (await statusItem(window, 'status.forwardedPorts')).ariaLabel,
-        },
-        {
-          answersHere: true,
-          publishedHere: false,
-          hostHere: false,
-          staticRows: 0,
-          status: `Forwarded Ports: ${String(forwarded)}`,
-        },
-      );
+      const observed = {
+        answersHere,
+        publishedHere: await echoes(`127.0.0.1:${String(published)}`),
+        hostHere: await echoes(`127.0.0.1:${String(host)}`),
+        staticRows: rows.filter(each => each.origin === 'Statically Forwarded')
+          .length,
+        status: (await statusItem(window, 'status.forwardedPorts')).ariaLabel,
+      };
+      const expected = {
+        answersHere: true,
+        publishedHere: false,
+        hostHere: false,
+        staticRows: 0,
+        status: `Forwarded Ports: ${String(forwarded)}`,
+      };
+      try {
+        deepStrictEqual(observed, expected);
+      } catch (mismatch) {
+        throw new Error(
+          await mismatchReport(
+            mismatch,
+            rows,
+            async () =>
+              (await statusItem(open, 'status.forwardedPorts')).ariaLabel,
+            () => new Promise(resolve => setTimeout(resolve, 1000)),
+          ),
+          {cause: mismatch},
+        );
+      }
     } finally {
       if (window !== undefined) {
         await closeWindow(window).catch(() => undefined);

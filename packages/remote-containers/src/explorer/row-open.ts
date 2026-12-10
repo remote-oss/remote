@@ -55,6 +55,7 @@ export interface RowOpenPorts extends Pick<
   | 'opener'
   | 'shutdown'
   | 'logger'
+  | 'platform'
 > {
   window: {serializedFile: ReopenPorts['window']['serializedFile']};
   /** The Docker CLI for a program. */
@@ -124,7 +125,11 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
       return;
     }
     // A relative value has no base here: it names no program, whatever the check said.
-    const executable = executableOf(ports.settings.dockerPath(), undefined);
+    const executable = executableOf(
+      ports.settings.dockerPath(),
+      undefined,
+      ports.platform,
+    );
     if (executable.kind !== 'spawn') {
       logger.info(`${title} found no Docker program`);
       return;
@@ -142,6 +147,10 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
       logger.info(`${title} found no folder and configuration in the row`);
       return;
     }
+    // The folder row of a dev container's recorded sub-folder opens that folder, not the configuration's.
+    const subFolder = containerRow.viewItem.split(' ').includes('devFolder')
+      ? containerRow.description
+      : undefined;
     const {choice, progress} = await commandBeforeReload(
       ports,
       () => Promise.resolve('proceed'),
@@ -149,20 +158,27 @@ export function rowOpenOf(ports: RowOpenPorts): RowOpen {
       executable.file,
       configFile,
     );
+    let reloaded = false;
     try {
       if (choice.kind !== 'chosen') {
         return;
       }
-      await reloadIntoContainer(ports, {
+      reloaded = await reloadIntoContainer(ports, {
         title,
         target,
         folder,
         dockerFile: executable.file,
-        chosen: choice,
+        chosen:
+          subFolder === undefined
+            ? choice
+            : {...choice, workspaceFolder: subFolder},
         progress,
       });
     } finally {
       progress.close();
+      if (!reloaded) {
+        await ports.shutdown.releaseHandOver();
+      }
     }
   }
 

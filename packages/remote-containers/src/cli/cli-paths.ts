@@ -35,8 +35,19 @@ export const BOOTSTRAP_CLI = {
   preload: '/usr/local/share/remote-oss/cli-preload.js',
 } as const;
 
+/** The CLI of our built bootstrap image: the files its definition copies in, run on the image's own `node`. */
+export const BUILT_IN_BOOTSTRAP_CLI: PlacedCli = {
+  node: 'node',
+  entry: BOOTSTRAP_CLI.entry,
+  preload: BOOTSTRAP_CLI.preload,
+  editorModules: '',
+};
+
 /** The names in the bootstrap image's build context of the CLI's folder and the preload, which the image's definition copies in. */
 export const CONTEXT_NAMES = {
   cliFolder: 'devcontainers-cli',
   preload: 'cli-preload.js',
 } as const;
+
+/** The CLI as it was placed on a remote host: its files there, and the `node` that runs it. */
+export type PlacedCli = CliPaths & {node: string};

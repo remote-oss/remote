@@ -1,11 +1,15 @@
 import {deepStrictEqual} from 'node:assert';
+import {existsSync, readFileSync, readdirSync} from 'node:fs';
+import path from 'node:path';
 import {EDITOR_ENGINE} from './editor-floor.ts';
 import {
   BASE_BUNDLE_LEFT_OUT,
   BUNDLED_DEPENDENCY_FOLDERS,
+  GALLERY_BANNER_COLOURS,
   SHIPPED_EXTENSION_IDS,
   vsixProblems,
 } from './vsix-rules.ts';
+import {REPOSITORY_ROOT} from './repository.ts';
 
 describe('vsix-rules', () => {
   const manifest = {
@@ -67,6 +71,37 @@ describe('vsix-rules', () => {
       [
         ['packages/remote-ssh: the license is not MIT'],
         ['packages/remote-ssh: the license is not MIT'],
+      ],
+    );
+  });
+
+  it('ruling-3397-store-pages: a MAINTAINERS.md in the VSIX, at its root or below, is a problem, and the package folders hold one each beside a README with no maintainers block', () => {
+    const packages = path.join(REPOSITORY_ROOT, 'packages');
+    // The extensions' READMEs are store pages; the libraries' are the repository's own.
+    const folders = readdirSync(packages).filter(
+      folder =>
+        folder.startsWith('remote-') &&
+        existsSync(path.join(packages, folder, 'README.md')),
+    );
+    deepStrictEqual(
+      [
+        vsixProblems('remote-ssh', manifest, [...files, 'MAINTAINERS.md']),
+        vsixProblems('remote-ssh', manifest, [...files, 'docs/MAINTAINERS.md']),
+        folders.filter(folder =>
+          readFileSync(
+            path.join(packages, folder, 'README.md'),
+            'utf8',
+          ).includes('For maintainers'),
+        ),
+        folders.filter(
+          folder => !existsSync(path.join(packages, folder, 'MAINTAINERS.md')),
+        ),
+      ],
+      [
+        ['packages/remote-ssh: the VSIX holds MAINTAINERS.md'],
+        ['packages/remote-ssh: the VSIX holds docs/MAINTAINERS.md'],
+        [],
+        [],
       ],
     );
   });
@@ -281,9 +316,69 @@ describe('vsix-rules', () => {
     );
   });
 
-  it('tooling-95: the shipped ids are the release one and 0.2 set, and WSL', () => {
+  it('tooling-95: a galleryBanner off the table colour is a problem, and the table colour, or none, passes', () => {
+    deepStrictEqual(
+      [
+        vsixProblems(
+          'remote-ssh',
+          {...manifest, galleryBanner: {color: '#123456', theme: 'dark'}},
+          files,
+        ),
+        vsixProblems(
+          'remote-ssh',
+          {...manifest, galleryBanner: {color: '#CF8A00', theme: 'dark'}},
+          files,
+        ),
+        vsixProblems('remote-ssh', manifest, files),
+      ],
+      [
+        [
+          'packages/remote-ssh: the galleryBanner colour is #123456, the table holds #CF8A00',
+        ],
+        [],
+        [],
+      ],
+    );
+  });
+
+  it('ruling-3373-readmes: each README icon under assets/icons/ is the byte-for-byte copy of its package icon, and no package icon lacks its copy', () => {
+    const copies = path.join(REPOSITORY_ROOT, 'assets', 'icons');
+    const packages = path.join(REPOSITORY_ROOT, 'packages');
+    // remote-server's package icon comes with its package (#3355); until then its README copy is the only one.
+    const ofPackages = readdirSync(packages).filter(folder =>
+      existsSync(path.join(packages, folder, 'icon.png')),
+    );
+    const differing = readdirSync(copies)
+      .map(file => file.replace(/\.png$/, ''))
+      .filter(folder => existsSync(path.join(packages, folder, 'icon.png')))
+      .filter(
+        folder =>
+          !readFileSync(path.join(copies, `${folder}.png`)).equals(
+            readFileSync(path.join(packages, folder, 'icon.png')),
+          ),
+      );
+    const missing = ofPackages.filter(
+      folder => !existsSync(path.join(copies, `${folder}.png`)),
+    );
+    deepStrictEqual([differing, missing], [[], []]);
+  });
+
+  it('tooling-95: the banner colour table is the user icon table, all seven extensions', () => {
+    deepStrictEqual(GALLERY_BANNER_COLOURS, {
+      'remote-oss.remote-containers': '#E2552B',
+      'remote-oss.remote-explorer': '#C9357F',
+      'remote-oss.vscode-remote-extensionpack': '#0E9F77',
+      'remote-oss.remote-server': '#4A5868',
+      'remote-oss.remote-ssh-edit': '#6B4FD8',
+      'remote-oss.remote-ssh': '#CF8A00',
+      'remote-oss.remote-wsl': '#1C7FD6',
+    });
+  });
+
+  it('tooling-95: the shipped ids are the release one and 0.2 set, WSL and the tunnels client', () => {
     deepStrictEqual(SHIPPED_EXTENSION_IDS, [
       'remote-oss.remote-containers',
+      'remote-oss.remote-server',
       'remote-oss.remote-ssh',
       'remote-oss.remote-ssh-edit',
       'remote-oss.remote-explorer',
@@ -318,6 +413,31 @@ describe('vsix-rules', () => {
           'packages/remote-containers: remote-oss.remote-containers ships l10n/bundle.l10n.json, the English base table; only its locale bundles ship',
         ],
         [],
+        [],
+      ],
+    );
+  });
+
+  it('tooling-95: the l10n tables sit in the folder the manifest names, a table outside it is a problem, and no table passes', () => {
+    const wslManifest = {...manifest, name: 'remote-wsl', l10n: './l10n'};
+    deepStrictEqual(
+      [
+        vsixProblems('remote-wsl', wslManifest, [
+          ...files,
+          'l10n/bundle.l10n.json',
+          'l10n/bundle.l10n.de.json',
+        ]),
+        vsixProblems('remote-wsl', wslManifest, [
+          ...files,
+          'locales/bundle.l10n.de.json',
+        ]),
+        vsixProblems('remote-wsl', wslManifest, files),
+      ],
+      [
+        [],
+        [
+          'packages/remote-wsl: locales/bundle.l10n.de.json is an l10n table outside l10n, the folder the manifest names',
+        ],
         [],
       ],
     );

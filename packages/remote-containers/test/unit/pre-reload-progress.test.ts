@@ -6,7 +6,7 @@ import {
 import {settled} from './pending.ts';
 
 const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 
 /** The timer and the notification a row steers, and what they recorded. */
 interface Recording {
@@ -19,7 +19,14 @@ interface Recording {
   cancels: Array<() => void>;
   /** How often the progress asked its owner to stop the work. */
   stopped: number;
+  /** The log lines the progress wrote. */
+  logged: string[];
+  /** What the clock says at its next reading; each reading adds `step`. */
+  now: number;
 }
+
+/** How far each reading of the clock moves it, in milliseconds. */
+const CLOCK_STEP = 7;
 
 function progressOf(): {
   recording: Recording;
@@ -33,6 +40,8 @@ function progressOf(): {
     closes: 0,
     cancels: [],
     stopped: 0,
+    logged: [],
+    now: 100,
   };
   return {
     recording,
@@ -57,6 +66,17 @@ function progressOf(): {
         },
         () => {
           recording.stopped += 1;
+        },
+        {
+          clock: () => {
+            recording.now += CLOCK_STEP;
+            return recording.now;
+          },
+          logger: {
+            info: line => {
+              recording.logged.push(line);
+            },
+          },
         },
       ),
   };
@@ -115,6 +135,47 @@ describe('the progress before a reload (card containers-24, ruling (c))', () => 
     deepStrictEqual(
       [recording.closes, recording.stopped, recording.stops],
       [1, 1, 1],
+    );
+  });
+
+  it('the first close logs how long the checks took, counted from the start, and only then', async () => {
+    const {recording, start} = progressOf();
+    const progress = start();
+    recording.fire[0]?.();
+    await settled();
+    const before = [...recording.logged];
+    progress.close();
+    progress.close();
+    deepStrictEqual(
+      [before, recording.logged],
+      [[], ['the checks before the reload took 7 ms']],
+    );
+  });
+
+  it('a close before 500 ms logs too, with no notice shown', () => {
+    const {recording, start} = progressOf();
+    start().close();
+    deepStrictEqual(
+      [recording.shown, recording.logged],
+      [[], ['the checks before the reload took 7 ms']],
+    );
+  });
+
+  it('Cancel logs the time once, then the close that follows says nothing more', async () => {
+    const {recording, start} = progressOf();
+    const progress = start();
+    recording.fire[0]?.();
+    await settled();
+    recording.cancels[0]?.();
+    const afterCancel = [...recording.logged];
+    progress.close();
+    deepStrictEqual(
+      [afterCancel, recording.logged, recording.stopped],
+      [
+        ['the checks before the reload took 7 ms'],
+        ['the checks before the reload took 7 ms'],
+        1,
+      ],
     );
   });
 });

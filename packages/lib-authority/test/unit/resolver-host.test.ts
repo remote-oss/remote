@@ -17,6 +17,7 @@ import {
   type ResolverEditor,
   type ResolverHandle,
   type ResolverOptions,
+  WSL_RESOLVER_OPTIONS,
 } from '../../src/index.ts';
 
 const AUTHORITY = 'ssh-remote+my-alias';
@@ -233,8 +234,16 @@ class FakeEditor implements ResolverEditor {
     return 'window-1';
   }
 
+  workspace: string | undefined = '/home/user/project';
+
   windowWorkspace(): string | undefined {
-    return '/home/user/project';
+    return this.workspace;
+  }
+
+  authority: string | undefined;
+
+  windowAuthority(): string | undefined {
+    return this.authority;
   }
 
   reloadWindow(): PromiseLike<unknown> {
@@ -1711,6 +1720,75 @@ describe('the resolver host: exec servers', () => {
   });
 });
 
+describe('the resolver host settings of the WSL family (card #5224, con-4)', () => {
+  /** A WSL family set up with the options the family turns on, its progress taking the connector's title. */
+  function wslSetup(): Promise<Setup> {
+    return setup({
+      family: 'wsl',
+      ...WSL_RESOLVER_OPTIONS,
+      startTitle: () => {
+        throw new Error('the title is the connector’s');
+      },
+    });
+  }
+
+  it('(con4-options) the family turns the six options on', () => {
+    deepStrictEqual(WSL_RESOLVER_OPTIONS, {
+      malformedHandled: true,
+      emptyStageClearsText: true,
+      barFromConnector: true,
+      titleFromConnector: true,
+      presentInsideProgress: true,
+      progressDelayMilliseconds: 1500,
+    });
+  });
+
+  it('(con4-silent) a malformed authority of the family ends as the handled error with no connect and no progress', async () => {
+    const context = await wslSetup();
+    let error = 'resolved';
+    try {
+      await resolve(context, 'wsl+Ubuntu@nope+x');
+    } catch (caught) {
+      error = caught instanceof EditorError ? caught.origin : 'other';
+    }
+    deepStrictEqual(
+      [
+        error,
+        context.connector.inputs.length,
+        context.editor.progressRuns.length,
+      ],
+      ['notAvailable(handled=true)', 0, 0],
+    );
+  });
+
+  it('(con4-no-phase-before-title) a stage before one that carries the title opens no progress', async () => {
+    const context = await wslSetup();
+    context.connector.phases = [{name: 'startingSubsystem'}];
+    await resolve(context, 'wsl+Ubuntu');
+    deepStrictEqual(context.editor.progressRuns.length, 0);
+  });
+
+  it('(con4-delay) the progress of a connect whose stage carried the title opens only after 1500 ms', async () => {
+    const context = await wslSetup();
+    const gate = releaseGate();
+    context.connector.hold = gate.promise;
+    context.connector.phases = [
+      {name: 'startingSubsystem', progressTitle: 'Starting VS Code in WSL (x)'},
+    ];
+    const running = resolve(context, 'wsl+Ubuntu');
+    await Promise.resolve();
+    const before = context.editor.progressRuns.length;
+    const delays = context.editor.timers.map(timer => timer.milliseconds);
+    context.editor.fireTimers();
+    gate.release();
+    await running;
+    deepStrictEqual(
+      [before, delays.includes(1500), context.editor.progressRuns.length],
+      [0, true, 1],
+    );
+  });
+});
+
 describe('the resolver host options of the WSL family (card wsl-18)', () => {
   const MALFORMED_WSL = 'wsl+Ubuntu@nope+x';
   const MALFORMED_SSH = 'ssh-remote+7b7d';
@@ -1998,6 +2076,13 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
     );
   });
 
+  it('(con4-presenter-inside) with the family’s presentInsideProgress, the progress is still open while the presenter has not answered', async () => {
+    const {progressEndedWhilePresenting} = await presented({
+      presentInsideProgress: WSL_RESOLVER_OPTIONS.presentInsideProgress,
+    });
+    deepStrictEqual(progressEndedWhilePresenting, 0);
+  });
+
   it('wsl-18: without presentInsideProgress, the progress has ended before the presenter answers', async () => {
     const {progressEndedWhilePresenting} = await presented({});
     deepStrictEqual(progressEndedWhilePresenting, 1);
@@ -2045,6 +2130,151 @@ describe('the resolver host: the outer authority’s exec server (card wsl-38)',
       execServer: OUTER,
     });
     deepStrictEqual(context.connector.inputs[0]?.execServer === OUTER, true);
+  });
+
+  it('F-0705 AC-26: a container authority handed with an exec server and no outer hop takes the outer hop that the window’s own folder still has', async () => {
+    const context = await setup({family: 'dev-container'});
+    context.editor.workspace =
+      'vscode-remote://dev-container%2B7b7d@ssh-remote%2Bengine-host/volume';
+    await resolverOf(context.editor).resolve('dev-container+7b7d', {
+      resolveAttempt: 1,
+      execServer: OUTER,
+    });
+    deepStrictEqual(context.connector.inputs[0]?.target, {
+      payload: '7b7d',
+      outer: {
+        family: 'ssh-remote',
+        target: {kind: 'plain', text: 'engine-host'},
+        rawHostString: 'engine-host',
+      },
+    });
+  });
+
+  /** The targets the connector gets for each `[window authority, handed authority, exec server]`, in a window with no folder. */
+  async function targetsInFolderlessWindow(
+    cases: ReadonlyArray<
+      readonly [string | undefined, string, typeof OUTER | undefined]
+    >,
+  ): Promise<unknown[]> {
+    const seen: unknown[] = [];
+    for (const [authority, handed, execServer] of cases) {
+      const context = await setup({family: 'attached-container'});
+      context.editor.workspace = undefined;
+      context.editor.authority = authority;
+      await resolverOf(context.editor).resolve(handed, {
+        resolveAttempt: 1,
+        ...(execServer === undefined ? {} : {execServer}),
+      });
+      seen.push(context.connector.inputs[0]?.target);
+    }
+    return seen;
+  }
+
+  const ENGINE_HOST_ATTACHED = 'attached-container+7b7d@ssh-remote+engine-host';
+
+  it('F-0601 AC-25: a container authority handed with an exec server, in a window with no folder whose own authority is that one followed by an outer hop, takes that hop', async () => {
+    deepStrictEqual(
+      await targetsInFolderlessWindow([
+        [ENGINE_HOST_ATTACHED, 'attached-container+7b7d', OUTER],
+      ]),
+      [
+        {
+          payload: '7b7d',
+          outer: {
+            family: 'ssh-remote',
+            target: {kind: 'plain', text: 'engine-host'},
+            rawHostString: 'engine-host',
+          },
+        },
+      ],
+    );
+  });
+
+  it('F-0601 AC-25: a window authority that is not the handed one followed by a hop, or has no hop, or no exec server was handed, leaves the target as the editor gave it', async () => {
+    deepStrictEqual(
+      await targetsInFolderlessWindow([
+        [
+          'attached-container+aaaa@ssh-remote+engine-host',
+          'attached-container+7b7d',
+          OUTER,
+        ],
+        ['attached-container+7b7d', 'attached-container+7b7d', OUTER],
+        [ENGINE_HOST_ATTACHED, 'attached-container+7b7d', undefined],
+        [
+          'dev-container+7b7d@ssh-remote+engine-host',
+          'attached-container+7b7d',
+          OUTER,
+        ],
+        [undefined, 'attached-container+7b7d', OUTER],
+      ]),
+      Array(5).fill({payload: '7b7d'}),
+    );
+  });
+
+  it('F-0705 AC-26: with no exec server, a folder that has no outer hop, or one that is not a URI, the target stays as the editor gave it', async () => {
+    const seen: unknown[] = [];
+    for (const [workspace, execServer] of [
+      [
+        'vscode-remote://dev-container%2B7b7d@ssh-remote%2Bengine-host/volume',
+        undefined,
+      ],
+      ['vscode-remote://dev-container%2B7b7d/volume', OUTER],
+      ['/home/user/project', OUTER],
+      ['vscode-remote://dev-container%2B7b7d@%E0%A4%A/volume', OUTER],
+      ['vscode-remote://ssh-remote%2Bengine-host/volume', OUTER],
+      [undefined, OUTER],
+    ] as const) {
+      const context = await setup({family: 'dev-container'});
+      context.editor.workspace = workspace;
+      await resolverOf(context.editor).resolve('dev-container+7b7d', {
+        resolveAttempt: 1,
+        ...(execServer === undefined ? {} : {execServer}),
+      });
+      seen.push(context.connector.inputs[0]?.target);
+    }
+    deepStrictEqual(seen, Array(6).fill({payload: '7b7d'}));
+  });
+
+  const ENGINE_HOST_OUTER = {
+    family: 'ssh-remote',
+    target: {kind: 'plain', text: 'engine-host'},
+    rawHostString: 'engine-host',
+  };
+
+  it('F-0705 AC-26: an authority that already has an outer hop keeps it, whatever the window’s folder has', async () => {
+    const context = await setup({family: 'dev-container'});
+    context.editor.workspace =
+      'vscode-remote://dev-container%2B7b7d@ssh-remote%2Bengine-host/volume';
+    await resolverOf(context.editor).resolve(
+      'dev-container+7b7d@ssh-remote+other',
+      {resolveAttempt: 1, execServer: OUTER},
+    );
+    deepStrictEqual(context.connector.inputs[0]?.target, {
+      payload: '7b7d',
+      outer: {
+        ...ENGINE_HOST_OUTER,
+        target: {kind: 'plain', text: 'other'},
+        rawHostString: 'other',
+      },
+    });
+  });
+
+  it('F-0705 AC-26: a window folder of another container family, a malformed one and one whose escape is bad leave the target as the editor gave it', async () => {
+    const seen: unknown[] = [];
+    for (const workspace of [
+      'vscode-remote://attached-container%2B7b7d@ssh-remote%2Bengine-host/volume',
+      'vscode-remote://nonsense%2B7b7d@ssh-remote%2Bengine-host/volume',
+      'vscode-remote://dev-container+7b7d@ssh-remote+engine-host%E0%A4%A/volume',
+    ]) {
+      const context = await setup({family: 'dev-container'});
+      context.editor.workspace = workspace;
+      await resolverOf(context.editor).resolve('dev-container+7b7d', {
+        resolveAttempt: 1,
+        execServer: OUTER,
+      });
+      seen.push(context.connector.inputs[0]?.target);
+    }
+    deepStrictEqual(seen, Array(3).fill({payload: '7b7d'}));
   });
 
   it('wsl-38: a resolve without one gives the connector an input with no execServer key', async () => {

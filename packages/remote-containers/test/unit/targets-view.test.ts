@@ -1,3 +1,4 @@
+import {QUERY_TIMEOUT_MILLISECONDS} from '../../src/engine/query-deadline.ts';
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
@@ -22,9 +23,14 @@ import {
   REGISTRATION_POLL_MILLISECONDS,
   REGISTRATION_POLLS,
 } from '../../src/explorer/when-registered.ts';
+import type {QuestionOutcome} from '../../src/engine/ssh-questions.ts';
 import type {TargetRow} from '../../src/explorer/targets-model.ts';
 import {fakeEngine, type FakeEngine} from './fake-engine.ts';
+import {fakeTreeView} from './fake-tree-view.ts';
 import {pendingOf, settled} from './pending.ts';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
+import {whenHolds} from './when-clause.ts';
 
 const CLOCK = Date.parse('2026-10-14T12:00:00Z');
 const FOLDER = '/w/proj';
@@ -39,6 +45,8 @@ interface FakeContainer {
   image: string;
   state: string;
   labels: Record<string, string> | null;
+  /** The bind mounts the container has. */
+  mounts?: ReadonlyArray<{source: string; destination: string}>;
 }
 
 function containerOf(
@@ -63,6 +71,11 @@ function inspectJson(containers: readonly FakeContainer[]): string {
       Name: `/${each.name}`,
       Created: '2026-10-14T10:00:00.000000000Z',
       Config: {Image: each.image, Labels: each.labels},
+      Mounts: (each.mounts ?? []).map(mount => ({
+        Type: 'bind',
+        Source: mount.source,
+        Destination: mount.destination,
+      })),
       State: {
         Status: each.state,
         StartedAt: '2026-10-14T10:00:05.000000000Z',
@@ -82,6 +95,8 @@ interface Scene {
   /** What the view asked the clock for, and how many of those waits were stopped. */
   timers: Array<{milliseconds: number; callback: () => void}>;
   stopped: number;
+  /** The deadlines of the view's docker calls, which are not the view's own waits. */
+  deadlines: Array<{milliseconds: number; callback: () => void}>;
   commandFailure: Error | undefined;
   containers: FakeContainer[];
   /** What `docker ps` and `docker inspect` answer; a function when a row holds or changes the answer. */
@@ -96,6 +111,8 @@ interface Scene {
   runs: string[];
   signals: AbortSignal[];
   engineFiles: string[];
+  /** The outcome each listing was given to fill in. */
+  outcomes: QuestionOutcome[];
   contexts: Array<[string, boolean]>;
   created: Array<{viewId: string; provider: TargetsProvider}>;
   visibility: Array<(visible: boolean) => void>;
@@ -121,6 +138,7 @@ function sceneOf(): Scene {
     commands: [`${views.targetsContainers}.focus`],
     timers: [],
     stopped: 0,
+    deadlines: [],
     commandFailure: undefined,
     containers: [],
     listing: undefined,
@@ -133,6 +151,7 @@ function sceneOf(): Scene {
     runs: [],
     signals: [],
     engineFiles: [],
+    outcomes: [],
     contexts: [],
     created: [],
     visibility: [],
@@ -153,7 +172,6 @@ function sceneOf(): Scene {
 /** A fake `docker` that records its runs under `name`. */
 function engineOf(scene: Scene, name: string): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options) => {
       scene.runs.push(`${name} ${String(argv[0])}`);
       scene.signals.push(options.cancellation);
@@ -183,6 +201,7 @@ function engineOf(scene: Scene, name: string): EngineHost {
 
 function portsOf(scene: Scene): TargetsViewPorts {
   const ports: Omit<TargetsViewPorts, 'events'> = {
+    platform: 'linux',
     loaded: () => {
       scene.loads += 1;
     },
@@ -203,28 +222,23 @@ function portsOf(scene: Scene): TargetsViewPorts {
         const subscription = provider.onDidChangeTreeData(() => {
           scene.changes += 1;
         });
-        return {
-          onDidChangeVisibility: listener => {
-            scene.visibility.push(listener);
-            return {
-              dispose: () => {
-                scene.disposed.push('visibility');
-              },
-            };
-          },
-          dispose: () => {
-            scene.disposed.push('view');
-            subscription.dispose();
-          },
-        };
+        return fakeTreeView(scene, 'view', () => {
+          subscription.dispose();
+        });
       },
     },
     held: () => scene.held,
     dockerPath: () => scene.dockerPath,
     folders: () => scene.folders,
+    folderHistory: () => Promise.resolve({}),
     engineFor: file => {
       scene.engineFiles.push(file);
       return engineOf(scene, 'setting');
+    },
+    engineObservedFor: (file, trigger, outcome) => {
+      scene.engineFiles.push(file);
+      scene.outcomes.push(outcome);
+      return engineOf(scene, trigger === 'user' ? 'setting' : 'background');
     },
     exists: file => Promise.resolve(scene.existing.has(file)),
     now: () => CLOCK,
@@ -257,6 +271,10 @@ function portsOf(scene: Scene): TargetsViewPorts {
       };
     },
     setTimer: (milliseconds, callback) => {
+      if (milliseconds === QUERY_TIMEOUT_MILLISECONDS) {
+        scene.deadlines.push({milliseconds, callback});
+        return () => undefined;
+      }
       scene.timers.push({milliseconds, callback});
       return () => {
         scene.stopped += 1;
@@ -326,6 +344,10 @@ function connectionOf(scene: Scene, containerId: string): HeldConnection {
     hostPath: FOLDER,
     remoteWorkspaceFolder: '/workspaces/proj',
     engine: engineOf(scene, 'held'),
+    shell: engineOf(scene, 'held'),
+    dockerPath: 'docker',
+    engineHost: 'local',
+    remoteUser: 'vscode',
     configFile: `${FOLDER}/.devcontainer/devcontainer.json`,
     created: false,
   };
@@ -378,7 +400,249 @@ async function populatedThenHeld(scene: Scene) {
   return {view, provider, hold};
 }
 
+/** The configuration file of the Compose dev container the rows of AC-38 show. */
+const COMPOSE_CONFIGURATION = '/f/proj/.devcontainer/devcontainer.json';
+
+/** The package's own manifest, whose menus say which actions a row offers. */
+const MANIFEST = JSON.parse(
+  readFileSync(
+    path.join(import.meta.dirname, '..', '..', 'package.json'),
+    'utf8',
+  ),
+) as {
+  contributes: {
+    commands: Array<{command: string; title: string}>;
+    menus: Record<
+      string,
+      Array<{command: string; group?: string; when?: string}>
+    >;
+  };
+};
+
+const ENGLISH = JSON.parse(
+  readFileSync(
+    path.join(import.meta.dirname, '..', '..', 'package.nls.json'),
+    'utf8',
+  ),
+) as Record<string, string>;
+
+/** The two actions of a folder that is not open: it opens in the current window or in a new one. */
+const OPEN_ACTIONS = [
+  'Open in Container in Current Window',
+  'Open in Container in New Window',
+];
+
+/** A Docker Compose dev container of the folder `/f/proj`, which mounts it at `/workspaces/proj`. */
+function composeContainerOf(containerId: string): FakeContainer {
+  return {
+    ...containerOf(containerId, {
+      'devcontainer.local_folder': '/f/proj',
+      'com.docker.compose.project': 'proj_devcontainer',
+    }),
+    mounts: [{source: '/f/proj', destination: '/workspaces/proj'}],
+  };
+}
+
+/** The rows under the first container row of the first group of `provider`. */
+async function childRowsOf(
+  provider: TargetsProvider,
+): Promise<readonly TargetsNode[]> {
+  const [group] = await provider.getChildren(undefined);
+  const [parent] = group === undefined ? [] : await provider.getChildren(group);
+  return parent === undefined ? [] : provider.getChildren(parent);
+}
+
+/** The titles of the actions the manifest offers on `node`: the inline ones and the menu's, each in the manifest's order. */
+function actionsOfItem(
+  provider: TargetsProvider,
+  node: TargetsNode,
+): {inline: string[]; menu: string[]} {
+  const keys = {
+    view: views.targetsContainers,
+    viewItem: provider.getTreeItem(node).contextValue ?? '',
+    canReopenLocally: true,
+  };
+  function titleOf(command: string): string {
+    const title = MANIFEST.contributes.commands.find(
+      entry => entry.command === command,
+    )?.title;
+    return title === undefined
+      ? 'Close Workspace'
+      : (ENGLISH[title.replaceAll('%', '')] ?? title);
+  }
+  function titlesOf(inline: boolean): string[] {
+    return (MANIFEST.contributes.menus['view/item/context'] ?? [])
+      .filter(
+        entry =>
+          (entry.group?.startsWith('inline@') === true) === inline &&
+          whenHolds(entry.when ?? 'true', keys),
+      )
+      .map(entry => titleOf(entry.command));
+  }
+  return {inline: titlesOf(true), menu: titlesOf(false)};
+}
+
+describe('the engine the views of a window read with', () => {
+  it('#3776: a window holding a container reads with its connection’s engine, and a pod window, whose engine is kubectl, reads with the local engine as a window holding none', async () => {
+    const containerScene = sceneOf();
+    await engineOfWindow(
+      portsOf(containerScene),
+      connectionOf(containerScene, OWN_ID),
+    )?.run(
+      ['ps'],
+      {kind: 'none'},
+      {cancellation: new AbortController().signal},
+    );
+    const podScene = sceneOf();
+    await engineOfWindow(portsOf(podScene), {
+      ...connectionOf(podScene, OWN_ID),
+      podWindow: true,
+    })?.run(
+      ['ps'],
+      {kind: 'none'},
+      {cancellation: new AbortController().signal},
+    );
+    deepStrictEqual(
+      [containerScene.runs, podScene.runs, podScene.engineFiles],
+      [['held ps'], ['setting ps'], ['docker']],
+    );
+  });
+});
+
+/** The view over one container whose first listing hangs until it is cancelled and whose later listings wait for `hold`. */
+async function supersededScene() {
+  const scene = sceneOf();
+  scene.containers = [containerOf(OTHER)];
+  const {view, provider} = await shown(scene);
+  const before = idsOf(await provider.getChildren(undefined));
+  const hold = pendingOf<EngineRunOutcome>();
+  let hung: AbortSignal | undefined;
+  scene.listing = () => {
+    if (hung !== undefined) {
+      return hold.promise;
+    }
+    hung = scene.signals.at(-1);
+    return new Promise(resolve => {
+      hung?.addEventListener('abort', () => {
+        resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
+      });
+    });
+  };
+  scene.runs.length = 0;
+  return {
+    view,
+    provider,
+    before,
+    hung: () => hung,
+    listed: () => scene.runs.filter(run => run.endsWith(' ps')).length,
+    changePath: () => {
+      scene.dockerPath = 'other-docker';
+      scene.pathListeners.forEach(listener => {
+        listener();
+      });
+    },
+    release: () => {
+      hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
+    },
+  };
+}
+
 describe('the Dev Containers view (card containers-30)', () => {
+  it('F-0201 AC-20 (c4896-view-deadline): a docker ps that never exits is cancelled when the 60 s deadline of the engine check is up, and the view says the containers could not be listed', async () => {
+    const scene = sceneOf();
+    scene.listing = () =>
+      new Promise(resolve => {
+        scene.signals.at(-1)?.addEventListener('abort', () => {
+          resolve({kind: 'ran', status: undefined, stdout: '', stderr: ''});
+        });
+      });
+    const {provider} = await shown(scene);
+    const listing = provider.getChildren(undefined);
+    await settled();
+    scene.deadlines[0]?.callback();
+    await listing;
+    deepStrictEqual(
+      [
+        scene.deadlines.length,
+        scene.signals.some(each => each.aborted),
+        lines(scene),
+      ],
+      [
+        1,
+        true,
+        ['info: the containers could not be listed: exit status undefined'],
+      ],
+    );
+  });
+
+  it('F-0901 6.21, F-0201 AC-20 (c4962-path-supersedes): a change of dockerPath ends the listing that hangs on the old program and lists again at once, and the new tree is read within 5 s', async () => {
+    const scene = await supersededScene();
+    const hungRefresh = scene.view.refresh();
+    await settled();
+    scene.changePath();
+    scene.release();
+    const read = await Promise.race([
+      hungRefresh.then(async () => scene.provider.getChildren(undefined)),
+      new Promise<'late'>(resolve => {
+        setTimeout(() => {
+          resolve('late');
+        }, 5000);
+      }),
+    ]);
+    await settled();
+    deepStrictEqual(
+      [
+        scene.hung()?.aborted,
+        scene.listed(),
+        read === 'late' ? read : idsOf(read),
+      ],
+      [true, 2, scene.before],
+    );
+  });
+
+  it('F-0201 AC-20 (c4962-joins-new): the end of the superseded listing leaves the new listing running, and a refresh that comes during it follows it with one read of its own, since only a read the user started may ask a question', async () => {
+    const scene = await supersededScene();
+    const superseded = scene.view.refresh();
+    await settled();
+    scene.changePath();
+    await superseded;
+    await settled();
+    const joined = scene.view.refresh();
+    await settled();
+    scene.release();
+    await joined;
+    await settled();
+    deepStrictEqual(scene.listed(), 3);
+  });
+
+  it('F-0201 AC-20 (c4962-no-reread): a change that comes after the supersession makes the new listing read once more, and the superseded one does not read again', async () => {
+    const scene = await supersededScene();
+    const superseded = scene.view.refresh();
+    await settled();
+    scene.changePath();
+    const changed = scene.view.changed();
+    await superseded;
+    await settled();
+    const afterSuperseded = scene.listed();
+    scene.release();
+    await changed;
+    await settled();
+    deepStrictEqual([afterSuperseded, scene.listed()], [2, 3]);
+  });
+
+  it('F-0201 AC-20 (c4962-flag-reset): a change that was flagged while the superseded listing ran does not make the new listing read twice', async () => {
+    const scene = await supersededScene();
+    const superseded = scene.view.refresh();
+    await settled();
+    const changed = scene.view.changed();
+    scene.changePath();
+    await settled();
+    scene.release();
+    await Promise.all([superseded, changed]);
+    await settled();
+    deepStrictEqual(scene.listed(), 2);
+  });
+
   it('F-0906 7.E1: a view that core registers after the package activated is shown on the next look, once, and then no look is made', async () => {
     const scene = sceneOf();
     scene.commands = [];
@@ -526,6 +790,24 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
+  it('F-0901 §16, 6.7: a view disposed while a rebuild runs does not start the events process when the rebuild ends', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OTHER)];
+    const {view} = await populatedAndVisible(scene);
+    const hold = pendingOf<EngineRunOutcome>();
+    scene.listing = () => hold.promise;
+    const refreshing = view.refresh();
+    await settled();
+    view.dispose();
+    hold.resolve({kind: 'ran', status: 0, stdout: '', stderr: ''});
+    await refreshing;
+    await settled();
+    deepStrictEqual(
+      scene.docker.setting?.processes.map(each => each.killed),
+      [true],
+    );
+  });
+
   it('F-0901 §16, AC-56: a Docker event rebuilds the tree once, after the quiet moment, with one change and no Refresh', async () => {
     const scene = sceneOf();
     const {provider} = await populatedAndVisible(scene);
@@ -632,28 +914,7 @@ describe('the Dev Containers view (card containers-30)', () => {
     await settled();
     deepStrictEqual(
       [scene.runs, Object.keys(scene.docker)],
-      [['setting ps', 'setting inspect'], []],
-    );
-  });
-
-  it('F-0901 6.21: a dockerPath change while a read runs waits for it and then reads again with the new program', async () => {
-    const scene = sceneOf();
-    scene.containers = [containerOf(OTHER)];
-    const {view, hold, provider} = await populatedThenHeld(scene);
-    const refreshing = view.refresh();
-    await settled();
-    scene.runs.length = 0;
-    scene.dockerPath = '/other/docker';
-    scene.pathListeners[0]?.();
-    await settled();
-    const during = [...scene.runs];
-    scene.listing = undefined;
-    hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
-    await refreshing;
-    await settled();
-    deepStrictEqual(
-      [during, scene.runs, idsOf(await rowsOf(provider))],
-      [[], ['setting inspect', 'setting ps', 'setting inspect'], [OTHER]],
+      [['background ps', 'background inspect'], []],
     );
   });
 
@@ -801,10 +1062,86 @@ describe('the Dev Containers view (card containers-30)', () => {
     deepStrictEqual(
       [scene.runs, scene.docker.setting?.processes.map(each => each.killed)],
       [
-        ['setting ps', 'setting inspect'],
+        ['background ps', 'background inspect'],
         [true, false],
       ],
     );
+  });
+
+  it('F-0205 AC-26, AC-47, AC-55: what the user started (the view shown, a Refresh) reads with the engine that may ask a question, and what the window started (a change of the engine, of the Docker program or of the trust, a Docker event) reads with the one that may not', async () => {
+    const scene = sceneOf();
+    const {view} = await populatedAndVisible(scene);
+    async function read(start: () => unknown): Promise<string[]> {
+      scene.runs.length = 0;
+      await start();
+      await settled();
+      return scene.runs.filter(run => run.endsWith(' ps'));
+    }
+    const shownAgain = await read(() => {
+      scene.visibility[0]?.(false);
+      scene.visibility[0]?.(true);
+    });
+    const refreshed = await read(() => view.refresh());
+    const engineChanged = await read(() => scene.engineListeners[0]?.());
+    const pathChanged = await read(() => scene.pathListeners[0]?.());
+    const trustGranted = await read(() => scene.trustListeners[0]?.());
+    const event = await read(() => {
+      scene.docker.setting?.processes
+        .at(-1)
+        ?.print('{"Type":"container","Action":"start"}\n');
+      scene.timers.at(-1)?.callback();
+    });
+    deepStrictEqual(
+      [shownAgain, refreshed, engineChanged, pathChanged, trustGranted, event],
+      [
+        ['setting ps'],
+        ['setting ps'],
+        ['background ps'],
+        ['background ps'],
+        ['background ps'],
+        ['background ps'],
+      ],
+    );
+  });
+
+  it('F-0205 AC-11, AC-19, AC-26, AC-47, BR-20: a failed listing shows the generic welcome after a box was answered or dismissed, the credentials welcome after the window’s own listing was refused or a remembered answer failed again, and a user’s listing that meets a remembered decline leaves what the view showed', async () => {
+    const scene = sceneOf();
+    const {view, provider} = await shown(scene);
+    scene.visibility[0]?.(true);
+    function failingWith(flags: Partial<QuestionOutcome>): void {
+      scene.listing = () => {
+        Object.assign(scene.outcomes.at(-1) ?? {}, flags);
+        return {kind: 'ran', status: 1, stdout: '', stderr: 'denied'};
+      };
+    }
+    function welcomeNow(): string | undefined {
+      return scene.contexts.slice(-4).find(([, value]) => value)?.[0];
+    }
+    async function after(
+      flags: Partial<QuestionOutcome>,
+      start: () => unknown,
+    ): Promise<string | undefined> {
+      failingWith(flags);
+      await start();
+      await settled();
+      return welcomeNow();
+    }
+    const seen = [
+      await after({boxClosed: true}, () => provider.getChildren(undefined)),
+      await after({declinedApplied: true, refused: true}, () => view.refresh()),
+      await after({refused: true}, () => scene.engineListeners[0]?.()),
+      await after({declinedApplied: true, refused: true}, () => view.refresh()),
+      await after({replayed: true}, () => view.refresh()),
+      await after({boxClosed: true}, () => view.refresh()),
+    ];
+    deepStrictEqual(seen, [
+      'remote-containers:needsDockerStartOrInstall',
+      'remote-containers:needsDockerStartOrInstall',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsSSHCredentials',
+      'remote-containers:needsDockerStartOrInstall',
+    ]);
   });
 
   it('F-0205 BR-17, BR-19: in a dev container window a change of the engine changes nothing: no read and the events process stays', async () => {
@@ -824,6 +1161,16 @@ describe('the Dev Containers view (card containers-30)', () => {
     const subscribed = scene.pathSubscriptions;
     view.dispose();
     deepStrictEqual([subscribed, scene.pathSubscriptions], [1, 0]);
+  });
+
+  it('F-0901 AC-6 (c3769-tooltip): a row’s tooltip is shown as a markdown text of the same words, and a header has none', () => {
+    deepStrictEqual(
+      [
+        specOf(rowOf({})).tooltipAsText,
+        specOf(groupOf('Group x')).tooltipAsText,
+      ],
+      [true, undefined],
+    );
   });
 
   it('F-0901 3.3, BR-13: a header is expanded and bare, and a row carries its id, texts and token string, and is expanded only with children under it', () => {
@@ -849,6 +1196,7 @@ describe('the Dev Containers view (card containers-30)', () => {
           label: 'Label',
           description: 'name',
           tooltip: 'Label (name) Running',
+          tooltipAsText: true,
           contextValue: 'container dev running',
           expanded: false,
           icon: {kind: 'theme', id: 'vm-running'},
@@ -872,14 +1220,74 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
-  it('F-0901 AC-37: the folder row of a Compose dev container has the codicon folder, and the package icon folder-active while it is the window’s own', () => {
+  it('F-0901 AC-38, AC-13 (c165-recent-icon-part): the folder row that is not the window’s own, a recent folder of an attached container or the folder of a Compose dev container, has the package icon folder.svg, and the package icon folder-active.svg while it is the window’s own', () => {
     deepStrictEqual(
       (['folder', 'folderActive'] as const).map(
         icon => specOf(rowOf({icon})).icon,
       ),
       [
-        {kind: 'theme', id: 'folder'},
+        {kind: 'resource', file: 'folder.svg'},
         {kind: 'resource', file: 'folder-active.svg'},
+      ],
+    );
+  });
+
+  it('F-0901 AC-38, AC-13, BR-8 (c165-recent-icon-compose): the folder row of a Compose dev container, from a window that holds nothing, has the icon folder.svg, its label as its tooltip and the two open actions inline and in its menu, and no Close Workspace, Reopen or Remove Recent Folder', async () => {
+    const scene = sceneOf();
+    scene.containers = [composeContainerOf(OTHER)];
+    scene.existing = new Set([COMPOSE_CONFIGURATION]);
+    const {provider} = await shown(scene);
+    const children = await childRowsOf(provider);
+    const [child] = children;
+    deepStrictEqual(
+      [
+        children.length,
+        child === undefined ? undefined : provider.getTreeItem(child),
+        child === undefined ? undefined : actionsOfItem(provider, child),
+      ],
+      [
+        1,
+        {
+          id: `${OTHER}/folder`,
+          label: 'proj',
+          description: '/workspaces/proj',
+          tooltip: 'proj',
+          tooltipAsText: true,
+          contextValue: 'folder openFolder',
+          expanded: false,
+          icon: {kind: 'resource', file: 'folder.svg'},
+        },
+        {
+          inline: OPEN_ACTIONS,
+          menu: OPEN_ACTIONS,
+        },
+      ],
+    );
+  });
+
+  it('F-0901 AC-38, BR-8 (c165-active-icon-compose): from the window of the container the folder row has the icon folder-active.svg, the tooltip Active Folder with its label, no inline action and the menu Close Workspace and Reopen Folder Locally', async () => {
+    const scene = sceneOf();
+    scene.containers = [composeContainerOf(OWN_ID)];
+    scene.existing = new Set([COMPOSE_CONFIGURATION]);
+    scene.held = connectionOf(scene, OWN_ID);
+    const {provider} = await shown(scene);
+    const children = await childRowsOf(provider);
+    const [child] = children;
+    const item = child === undefined ? undefined : provider.getTreeItem(child);
+    deepStrictEqual(
+      [
+        children.length,
+        item?.icon,
+        item?.tooltip,
+        item?.contextValue,
+        child === undefined ? undefined : actionsOfItem(provider, child),
+      ],
+      [
+        1,
+        {kind: 'resource', file: 'folder-active.svg'},
+        'Active Folder proj',
+        'folder own activeFolder',
+        {inline: [], menu: ['Close Workspace', 'Reopen Folder Locally']},
       ],
     );
   });
@@ -965,6 +1373,42 @@ describe('the Dev Containers view (card containers-30)', () => {
     hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
     await refreshes;
     deepStrictEqual(scene.runs, ['setting ps', 'setting inspect']);
+  });
+
+  it('F-0901 AC-13 (c165-changed-registered-part): a change before core registers the view reads nothing, and once it is registered the change reads the list again', async () => {
+    const scene = sceneOf();
+    scene.commands = [];
+    const view = showTargetsWhenRegistered(portsOf(scene));
+    await settled();
+    await view.changed();
+    const before = [...scene.runs];
+    scene.commands = [`${views.targetsContainers}.focus`];
+    scene.timers[0]?.callback();
+    await settled();
+    scene.runs.length = 0;
+    await view.changed();
+    view.dispose();
+    deepStrictEqual([before, scene.runs], [[], ['background ps']]);
+  });
+
+  it('F-0901 AC-13 (c165-changed-part): a change during a read makes another read follow it, which two refreshes do not, and without a read it is one read', async () => {
+    const scene = sceneOf();
+    const {view, hold} = await populatedThenHeld(scene);
+    scene.runs.length = 0;
+    const during = Promise.all([view.refresh(), view.changed()]);
+    await settled();
+    hold.resolve({kind: 'ran', status: 0, stdout: `${OTHER}\n`, stderr: ''});
+    await during;
+    const afterChange = [...scene.runs];
+    scene.runs.length = 0;
+    await view.changed();
+    deepStrictEqual(
+      [afterChange, scene.runs],
+      [
+        ['setting ps', 'setting inspect', 'setting ps', 'setting inspect'],
+        ['background ps', 'background inspect'],
+      ],
+    );
   });
 
   it('F-0901 7.E1: each welcome key is set for its welcome, and no key for a tree with containers', async () => {
@@ -1143,6 +1587,22 @@ describe('the Dev Containers view (card containers-30)', () => {
         own === undefined ? undefined : specOf(own).icon,
       ],
       [true, false, {kind: 'resource', file: 'vm-active.svg'}],
+    );
+  });
+
+  it('#3776, F-0903 AC-37: a pod window lists the local engine’s containers as an unconnected window does, with none marked as its own, even one whose id is the pod’s', async () => {
+    const scene = sceneOf();
+    scene.containers = [containerOf(OWN_ID), containerOf(OTHER)];
+    scene.held = {...connectionOf(scene, OWN_ID), podWindow: true};
+    const {provider} = await shown(scene);
+    const rows = await rowsOf(provider);
+    deepStrictEqual(
+      [
+        scene.runs[0],
+        rows.map(entry => entry.id).sort(),
+        rows.filter(entry => tokensOf(entry).includes('own')).length,
+      ],
+      ['setting ps', [OTHER, OWN_ID].sort(), 0],
     );
   });
 

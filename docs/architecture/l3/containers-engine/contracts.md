@@ -95,6 +95,10 @@ as the window's connection, and a connect that fails after phase E ends it.
    run 1 succeeded: a failed `postCreateCommand` isn't marked, so run 2 would run it again. The CLI's markers skip what
    already ran. Both take the relay variables as `--remote-env`. Their
    outcome is logged, as the single background run's was; the lifecycle presenter takes their JSON log streams.
+   The presenter is told how the run shows (`backgroundStarted(display)`): `terminal` for a container `prepare` made,
+   and `logOnly` for an attached container that `adopt` took (F-0602 §3.3, AC-32). A `logOnly` run shows S085 from its
+   first `postCreate` event until it ends, opens no "Configuring..." terminal and reveals no output surface; its output
+   reaches only the Dev Containers log (card #4423).
 10. Return `Connected{address: {host: '127.0.0.1', port}, connectionToken, extensionHostEnv, environmentTunnels: [],
    trusted}`, where `extensionHostEnv` is step 7's environment. `trusted` is `false` for a folder, and `true` for a clone in a volume (F-0106 BR-13's forced trust,
    brief-volumes §3.8); the family registers with `allowsTrust: true`, so lib-authority passes it on. No tunnel factory
@@ -124,7 +128,9 @@ environment setting is taken. A host wins over a context, and a context brings i
 joins only when nothing else picks the engine. C3, C11, C15 and the shutdown helper spawn with the coordinate and never
 read the settings; a connected window's engine comes from its payload. C2 raises an engine-change event, with no payload, when the effective engine of a local window changes: the current context or its endpoint, when no setting or variable names the engine; C15 is its only listener.
 
-**The shutdown protocol's Compose member (F-0417; containers-144, #1912).** A window tells the shutdown helper about its connection with `register` (the folder, the configuration file and the engine coordinates), then `container` (the container and what its end owes it). An attached window registers with the container's name as its identity (`{containerName}`) and `owning: false`: it counts as a live user of its container in another connection's check, and its own end stops nothing (containers-163, #2030). A Compose configuration adds a third message, `compose`: `{connectionId, project, service, scope}`, the project name and scope that C7's resolve computed. C7 sends it before `up`, so a window still starting its services already counts. An image configuration sends no `compose`. When a Compose connection ends the helper waits 10 s and runs `docker ps` filtered by `com.docker.compose.project=<project>` with the service label in the format, then `docker kill` for each running container of the connection's scope that no other live connection uses (a connection uses a container when it is connected to it, or when it is a live connection of the same project and engine whose scope names the service; an action of `none` still counts). When another live connection is connected to the closing connection's primary service's container (an attach window, or a window on the same primary service), the close kills nothing of its scope and counts its running services as skipped (athena's ruling reading-1912-primary-in-use, amending brief-compose §6.2). A live connection for the same folder and configuration on the same engine counts as holding the project even before it has said which one, so a reloading window is not stopped under. At the last close of the project it also kills the running containers of the services that earlier closes of the project left running. It calls Compose never and creates nothing; a failure is one log line and is not retried.
+**The nested resolve over an SSH window's exec server (F-1302 R-89; containers-174, #3245).** A resolve whose authority has an outer `ssh-remote` hop takes the exec server of that resolve's `ConnectInput.execServer`, makes the SSH host from it (`connect/ssh-connect.ts`: C2's `execServerEngineHost`, C3's `execServerCliHost` over the CLI placed beside the host's server by `placeCli`, a bridge that reads the configuration through the exec server, and the host's own path checks) and uses it for that connect alone: nothing holds an exec server across resolves, a reconnection included. The paths are the SSH host's, POSIX, as they are; the engine variables are the settings' only, since the host's own environment is the host's. A resolve with no exec server is `remoteEngine`; a host that cannot be made (no environment, no user) is `containerSetupFailed` with the reason logged. An outer hop that is not an SSH host, and a volume or attached payload with an SSH hop, stay `remoteEngine` until their own cards.
+
+**The shutdown protocol's Compose member (F-0417; containers-144, #1912).** A window tells the shutdown helper about its connection with `register` (the folder, the configuration file and the engine coordinates), then `container` (the container and what its end owes it). An attached window registers with the container's name as its identity (`{containerName}`) and `owning: false`: it counts as a live user of its container in another connection's check, and its own end stops nothing (containers-163, #2030). A Compose configuration adds a third message, `compose`: `{connectionId, project, service, scope}`, the project name and scope that C7's resolve computed. C7 sends it before `up`, so a window still starting its services already counts. An image configuration sends no `compose`. When a Compose connection ends the helper waits 10 s and runs `docker ps` filtered by `com.docker.compose.project=<project>` with the service label in the format, then `docker kill` for each running container of the connection's scope that no other live connection uses (a connection uses a container when it is connected to it, or when it is a live connection of the same project and engine whose scope names the service; an action of `none` still counts). The primary service's container is judged like the others, so a container another live connection uses stays running even when it is the closing connection's own primary (F-0417 AC-15, BR-7; athena's 2026-11-03 ruling retired reading-1912-primary-in-use). The helper lists the project's containers with `--no-trunc`, since the windows tell it whole container ids. A live connection for the same folder and configuration on the same engine counts as holding the project even before it has said which one, so a reloading window is not stopped under. At the last close of the project it also kills the running containers of the services that earlier closes of the project left running. It calls Compose never and creates nothing; a failure is one log line and is not retried.
 
 ## 3. The `dev-container` payload (F-0501 BR-2a)
 
@@ -178,7 +184,7 @@ lib-authority's `containerCodec('attached-container', …)` carries it the same 
 
 | Port | Operations | Real adapter |
 |---|---|---|
-| `EngineHost` (C2) | `run(argv, {stdin?, environment?, cancellation}) → {status, stdout, stderr}`; `spawn(argv, …) → a live process` | `child_process.spawn` with `shell: false` (F-0201) |
+| `EngineHost` (C2) | `run(argv, {stdin?, environment?, cancellation}) → {status, stdout, stderr}`; `spawn(argv, …) → a live process` | `child_process.spawn` with `shell: false` (F-0201); `execServerEngineHost` for a window nested in an SSH window, `docker` spawned through that resolve's exec server |
 | `CliHost` (C3) | `run(arguments, onJsonLine, cancellation, onStdin?) → {kind: 'ran', result: <the first stdout line, or undefined>, status: <the exit status, or null after an abort>}`, or `{kind: 'spawnFailed', message}` when the process can't start; `onStdin`, when given, gets the writer for the CLI's stdin and the run's `StdinPresentation` once the host knows it, from the preload's `remote-oss-cli-preload` marker: `echoed` when the preload loaded `node-pty` (the run's reader is a pty, which echoes), `plain` when it didn't or no marker came (amended 2026-10-14 on #764, 2026-10-15 on remote-containers#124, 2026-10-16 for ADR-0011) | spawns `process.execPath` with `ELECTRON_RUN_AS_NODE=1` and `REMOTE_OSS_EDITOR_MODULES=<appRoot>/node_modules.asar` on the bundled CLI's entry script, after the preload, which removes both variables and resolves `node-pty` from the editor's folder for this process alone (ADR-0009, ADR-0011); the CLI's stdin is piped |
 | `TrustPort` (C5) | `isTrusted()`, `request(message) → granted or not` | `vscode.workspace` (proposal `workspaceTrust`) |
 | `ConfigFiles` (C4) | `exists`, `read`, `list` over workspace URIs | `vscode.workspace.fs` |
@@ -229,12 +235,47 @@ lib-authority's `containerCodec('attached-container', …)` carries it the same 
    - `<platform>` is the first probe's `templatePlatformOf`, checked against `^[a-z0-9-]+$` and passed as a script
      parameter, never interpolated unchecked.
    - The script reports through our result block (ADR-0010).
-   - A refused or failed root step is logged and the connect goes on, so the remote user's install fails or succeeds on
-     its own terms.
-   - The install, the start and the commit folder stay the remote user's (0755): F-0419 calls the owner reference data
-     for its layout decision, and a later container's other user can read and run it.
-   - Running the whole tree install as root is rejected, because it would leave root-owned files in the user's
-     `~/.vscode-server`.
+   - **Superseded for security (amended 2026-12-02, daedalus; #3604, ruling-3604-server-tree and
+     ruling-3604-extension-cache, athena's design check a7c0add and its amendments).** The paragraph above and F-0419
+     AC-37's 0777 and BR-16's "used as is" are deviated from on purpose: any container user could rename or plant a
+     commit folder, or a cached package, that another container then runs. The release notes list both deviations.
+   - **The settle, top down.** The fixed root step first makes the volume root (`/vscode`) root's and closed to writes by
+     any other user, so nothing under it can be renamed while the rest is settled. Then `<server>/`, `bin/` and
+     `bin/<platform>/` become root 0755, and `extensionsCache-<app>/` root 1777. A link or a file in a folder's place is
+     moved aside (`<name>.replaced.<pid>`), a missing folder is made, and an existing one gets owner and mode, which
+     repairs a 0.1.0 volume on its first connect.
+   - **The commit folder is checked before any server runs from it.** It must be a real folder of root's, holding
+     nothing of another user's and nothing group or world writable, with its launcher executable. Anything else is moved
+     aside as `<commit>_replaced.<pid>`, a name no install takes (F-0503 BR-6), and installed again.
+   - **What was moved aside is removed without root walking a tree another user may write** (amendment to
+     ruling-3604-server-tree, 2026-12-02). Every `<commit>_replaced.<digits>` entry in the platform folder, this
+     connect's and any an earlier one left, is sorted by the same root step, with no chown or chmod first:
+     - a link or a file is unlinked by root;
+     - a tree only root may write (every entry root's, none group or world writable) is removed by root;
+     - a tree whose top folder is one other user's, holding nothing a third user may write, is emptied by an exec as
+       that user with the primary group of its account in `/etc/passwd` (the user's own id when it has no account or
+       that group is 0), never the tree's own group, which an archive chooses; root then removes only the empty top
+       folder (`rmdir`);
+     - any other tree stays.
+
+     A tree that stays is named in the log. Only our own name is touched; the reference's `{commit}_{epoch-ms}`
+     partials stay.
+   - **Root installs the tree alone.** The install's transfer runs over the root channel in lib-server's `treeOnly`
+     mode. It keeps BR-6's staging: unpack into `{commit}_{epoch-ms}`, then rename to `{commit}` only when the launcher
+     is in place. Before the rename, it gives every file of the tree to root and takes write access from every other
+     user. Its lock is in the temporary folder. It makes no data folder and no link. The remote user's start makes
+     `~/<data folder>/bin/<commit>` a link to the tree. Nothing writes inside `<commit>/` at run time. A failure of the
+     root install itself (download, unpack, a damaged cached archive) takes the transfer's own path, a second download
+     and then S034, and never falls back.
+   - **No root, no shared tree.** When the container runs no command of ours as root, or the step can't settle the
+     volume, the server is installed in the remote user's own data folder (the no-volume install), and the log says
+     why: `the server is installed in <user>'s own folder, not the volume's shared tree, since <reason>`.
+   - **The extensions cache** stays shared, but a shared package is never installed as found. The container copies it
+     into its own cache, where only its user writes, and checks the SHA-256 of the copy against the checksum the gallery
+     publishes for that version. Only a match is installed. On a mismatch, no published checksum, or no `sha256sum` in
+     the container, the server installs the extension from the gallery, and the log says why. The container's entry is
+     that copy, never a link to the shared file, which deviates from F-0419 AC-5's link. A link 0.1.0 left there is
+     replaced.
 3. **lib-authority:** nothing new. `Failed.silent`, `Connected.trusted` and the container codec already exist (dossier
    Q3 and Q6 are answered by them).
 
@@ -353,3 +394,48 @@ export function joinedCandidates(local: readonly Candidate[], external: readonly
   in a local window of one folder.
 - The chosen candidate's own path is the payload's `configFile`; the reopen notification (F-0402) uses S368 whenever the folder's
   configuration is external, a stored one or a mirrored one, even when the folder has its own.
+- **The reopen notification in a plain remote window (F-0402 AC-16, PRE-4, BR-16; `ruling-3015-remote-reopen`).** `offerReopen`
+  skips a window only when its remote name is `dev-container` or `attached-container`; a window of `ssh-remote`, `wsl` or a
+  tunnel is offered like a local one. Its roots may be of scheme `file` or `vscode-remote`. The port
+  `configurationKind(root, external)` takes the whole root: a `file` root is read on this machine, as before; a `vscode-remote`
+  root is read through the editor's file system (`vscode.workspace.fs`, by the root's URI path), because Dev Containers runs on
+  the client (`extensionKind` ui) and the configuration is on the host (`editorListing`, `kindOfFileType`). The external sources
+  stay the client's: the user data store and `dev.containers.repositoryConfigurationPaths` are read locally, whichever root is
+  asked about; only the root's Git remotes are read from the host, from its `.git/config` through the editor
+  (`remoteLinesOfGitConfig`), so a host folder with no committed configuration still gets the repository configuration's wording
+  (AC-10) when its remote matches. The user data variant (a write to the extension's store, F-0801 AC-13) is offered in local windows only: F-0801 offers no S026 location in a remote window. "Reopen in Container" in such a window runs
+  the command as from any window, and answers as it does today there until F-1302 builds the SSH path.
+
+## 9. Host paths (`src/host-path.ts`, reading-2828-host-paths on #2828)
+
+```ts
+export interface HostPath {
+  join(...parts: string[]): string;
+  nameOf(value: string): string;
+  equal(left: string, right: string): boolean;
+  holdsSeparator(value: string): boolean;
+  isAbsolute(value: string): boolean;
+  resolve(base: string, relative: string): string;
+}
+export const WINDOWS_PATHS: HostPath;
+export const POSIX_PATHS: HostPath;
+export function hostPathOf(platform: string): HostPath;
+export function hostPathOfFolder(folder: string): HostPath;
+```
+
+- A path is joined, named and compared as the host that holds it writes it, and no module compares or joins a host path
+  any other way.
+  - **A local folder in a Windows UI** (a drive letter or UNC form) is a Windows path. `join` uses `\`, `nameOf` cuts at
+    either separator, and `equal` ignores case, the drive letter included, and treats `\` and `/` as one.
+  - **Every other folder** (a Linux or macOS UI's own, and any folder in a container or on a remote host) is a POSIX path.
+    It's joined and named at `/` and compared exactly.
+- `hostPathOf(platform)` is the UI's own, used where BR-3 names a folder label by the UI's platform: the Dev Containers
+  view's rows and the Details title.
+- `hostPathOfFolder(folder)` tells the host from the folder's form, used where the folder itself is at hand:
+  - configuration discovery's files (F-0301), whose `relative` keeps `/`;
+  - the store slot of a folder (F-0302 BR-4);
+  - a relative `dev.containers.dockerPath` (F-0201 AC-55): it's relative when it holds the separator of the host that
+    holds the trusted folder and isn't absolute by that host's rule, and it's resolved by that host's rules. With no
+    trusted folder, it's read by the rules of the platform the program runs on, `hostPathOf(platform)`. The platform
+    comes from the composition root through each caller's ports (ADR-0013): `C:/x` is absolute on Windows and relative
+    on Linux and macOS, where it names no program.

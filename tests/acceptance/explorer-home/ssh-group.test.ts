@@ -111,9 +111,11 @@ describe("the SSH group's hand-overs to Remote - SSH (card coverage-102, part 2)
   it('F-5102 AC-3 (no-palette): the Command Palette lists neither command of the group, by title', async () => {
     const window = await viewWindow('group-palette');
     try {
-      const listed = (
-        await Promise.all([GEAR, PLUS].map(text => paletteRows(window, text)))
-      ).flat();
+      // One palette at a time: two read at once in one window close each other's.
+      const listed = [
+        ...(await paletteRows(window, GEAR)),
+        ...(await paletteRows(window, PLUS)),
+      ];
       deepStrictEqual(
         listed.filter(
           label =>
@@ -162,7 +164,7 @@ describe("the SSH group's hand-overs to Remote - SSH (card coverage-102, part 2)
     }
   });
 
-  it("F-5102 AC-12 (plus-input): the plus and its menu entry open the input of the companion's own palette command at once, with its title, placeholder and an empty value", async () => {
+  it("F-5102 AC-12, F-2204 AC-30 (plus-input): the plus and its menu entry open the input of the companion's own palette command at once, with its title, placeholder and an empty value", async () => {
     sshFile('config', ['Host user-one']);
     const window = await viewWindow('group-plus');
     try {

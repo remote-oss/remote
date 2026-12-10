@@ -5,9 +5,32 @@
 
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {waitFor} from '../windows/harness.ts';
+import {openMemoryWindow} from '../windows/folder-windows.ts';
+import {waitFor, windowEvents} from '../windows/harness.ts';
+import {
+  CLONE_WARNING,
+  type StartedClone,
+  startCloneIn,
+} from '../windows/clone-start.ts';
+import {
+  dialogOf,
+  notificationLinks,
+  notificationProgress,
+  statusBarText,
+  windowTitle,
+} from '../windows/renderer.ts';
+import {extensionStateOf} from '../windows/global-state.ts';
+import {CLONE_TRUST_KEY} from '../../../packages/remote-containers/src/volumes/clone-command.ts';
 
 const execFileAsync = promisify(execFile);
+
+export {CLONE_WARNING, type StartedClone};
+
+/** The repository the rows clone: public, with a `.devcontainer/devcontainer.json`. */
+export const REPOSITORY = 'https://github.com/microsoft/vscode-remote-try-node';
+
+/** The repository's own name: the folder under `/workspaces`, and the window's. */
+export const FOLDER = 'vscode-remote-try-node';
 
 /** The lines `docker` prints for `argv`, without empty ones. */
 export async function dockerLines(...argv: string[]): Promise<string[]> {
@@ -91,4 +114,105 @@ export async function removeClone(repository: string): Promise<void> {
   for (const volume of volumes) {
     await execFileAsync('docker', ['volume', 'rm', '-f', volume]);
   }
+}
+
+/** Whether the profile's global state already holds the clone warning's Got It record. */
+export async function cloneWarningGiven(): Promise<boolean> {
+  const entries = await extensionStateOf('remote-oss.remote-containers');
+  return entries[CLONE_TRUST_KEY] === true;
+}
+
+/**
+ * Runs the command in a new memory-folder window with `source` typed into its pick, giving the warning its Got It when
+ * it shows (the first time in the profile). It gives the window, and the mark of its quick inputs taken with the pick open.
+ */
+export async function startClone(source: string): Promise<StartedClone> {
+  return startCloneIn(await openMemoryWindow(), source);
+}
+
+/** The bootstrap containers, in any state, by the image they run. */
+export function bootstrapContainers(): Promise<string[]> {
+  return dockerLines(
+    'ps',
+    '-a',
+    '-q',
+    '--filter',
+    'ancestor=vsc-volume-bootstrap:latest',
+  );
+}
+
+/** The name of the one volume the clone of `repository` made. */
+export async function volumeOf(repository: string): Promise<string> {
+  return String((await clonedVolumes(repository))[0]?.split(' ')[0]);
+}
+
+/** What a window shows while it reloads and connects: its titles, indicators, connecting messages, link and dialogs. */
+export interface Sampled {
+  titles: string[];
+  hosts: string[];
+  messages: string[];
+  bars: string[];
+  links: string[];
+  dialogs: string[];
+}
+
+/** Samples window `name` every 80 ms until the returned function is called, which gives what it saw, each kind sorted. */
+export function sampledWindow(name: string): () => Promise<Sampled> {
+  const titles = new Set<string>();
+  const hosts = new Set<string>();
+  const messages = new Set<string>();
+  const bars = new Set<string>();
+  const links = new Set<string>();
+  const dialogs = new Set<string>();
+  const watch = {done: false};
+  const sampling = (async () => {
+    while (!watch.done) {
+      titles.add(await windowTitle(name).catch(() => ''));
+      hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
+      const toast = await notificationProgress(
+        name,
+        'Connecting to Dev Container',
+      ).catch(() => undefined);
+      if (toast !== undefined) {
+        messages.add(toast.message);
+        bars.add(`${toast.message} | ${toast.progress}`);
+        if (toast.message.endsWith(': Cloning Repository')) {
+          links.add(
+            JSON.stringify(
+              await notificationLinks(
+                name,
+                'Connecting to Dev Container',
+              ).catch(() => []),
+            ),
+          );
+        }
+      }
+      const dialog = await dialogOf(name).catch(() => undefined);
+      if (dialog !== undefined) {
+        dialogs.add(dialog.message);
+      }
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+  })();
+  return async () => {
+    watch.done = true;
+    await sampling;
+    titles.delete('');
+    hosts.delete('');
+    return {
+      titles: [...titles].sort(),
+      hosts: [...hosts].sort(),
+      messages: [...messages].sort(),
+      bars: [...bars].sort(),
+      links: [...links],
+      dialogs: [...dialogs],
+    };
+  };
+}
+
+/** How many times the extension host of window `name` has activated or deactivated, which a reload does. */
+export function lifecycleOf(name: string): number {
+  return windowEvents(name).filter(
+    each => each.event === 'activated' || each.event === 'deactivated',
+  ).length;
 }

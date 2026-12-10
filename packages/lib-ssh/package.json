@@ -8,9 +8,9 @@
       "types": "./.tsc/src/index.d.ts",
       "default": "./src/index.ts"
     },
-    "./testing/idle-leader": {
-      "types": "./.tsc/src/testing/idle-leader.d.ts",
-      "default": "./src/testing/idle-leader.ts"
+    "./testing/wrapper-probe": {
+      "types": "./.tsc/src/testing/wrapper-probe.d.ts",
+      "default": "./src/testing/wrapper-probe.ts"
     },
     "./testing/recording-terminal": {
       "types": "./.tsc/src/testing/recording-terminal.d.ts",

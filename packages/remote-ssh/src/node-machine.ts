@@ -5,6 +5,7 @@
  */
 
 import {randomBytes, randomInt} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import {type AddressInfo, createServer} from 'node:net';
 import path from 'node:path';
 import {nodeLocalPort, nodePortProber} from 'lib-forwarding';
@@ -17,8 +18,16 @@ import {
   nodeCredentialsPort,
   nodeLockFiles,
 } from 'lib-server';
-import {clientPlatformOf, nodeLocalFiles, nodeProcessSpawner} from 'lib-ssh';
-import {HELPER_CLIENT_WAITS} from './pipeline/bounds.ts';
+import {
+  type ClientEnvironment,
+  clientPlatformOf,
+  nodeLocalFiles,
+  nodeProcessSpawner,
+} from 'lib-ssh';
+import {
+  HELD_SERVER_CHECK_MILLISECONDS,
+  HELPER_CLIENT_WAITS,
+} from './pipeline/bounds.ts';
 import type {ConnectMachine} from './connect-ports.ts';
 import {HeldClientLocks} from './pipeline/client-lock-step.ts';
 import {nodePreconnectFiles} from './preconnect/node-files.ts';
@@ -51,10 +60,11 @@ export interface MachineFacts {
 /** The places the client search reads from the environment. */
 export function clientSearchOf(
   environment: Readonly<Record<string, string | undefined>>,
-): {searchPath: string; programFilesFolder: string} {
+): ClientEnvironment {
   return {
     searchPath: environment.PATH ?? environment.Path ?? '',
     programFilesFolder: environment.ProgramFiles ?? '',
+    systemRootFolder: environment.SystemRoot ?? environment.SYSTEMROOT ?? '',
   };
 }
 
@@ -83,6 +93,33 @@ export function drawLinkNumber(): number {
   return randomInt(1, 1_000_000_000);
 }
 
+/**
+ * The status the server on this machine's `address` answers a plain request carrying `connectionToken` with, over the
+ * editor's own `httpGet`; none when nothing answers within `boundMilliseconds`, or the connect is cancelled.
+ */
+export function serverStatusOver(
+  httpGet: HttpGet,
+  boundMilliseconds = HELD_SERVER_CHECK_MILLISECONDS,
+): ConnectMachine['serverStatus'] {
+  return async (address, connectionToken, cancellation) => {
+    try {
+      const reply = await httpGet(
+        `http://${address.host}:${String(address.port)}/?tkn=${encodeURIComponent(connectionToken)}`,
+        {
+          redirect: 'manual',
+          signal: AbortSignal.any([
+            cancellation,
+            AbortSignal.timeout(boundMilliseconds),
+          ]),
+        },
+      );
+      return reply.status;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 /** The machine over Node, from the extension's `places` and Node's `facts`. */
 export function nodeMachineOf(
   places: MachinePlaces,
@@ -97,6 +134,7 @@ export function nodeMachineOf(
     preconnectFiles: nodePreconnectFiles,
     processEnvironment: facts.environment,
     clientSearch: clientSearchOf(facts.environment),
+    fileExists: existsSync,
     spawner: nodeProcessSpawner,
     helpers: nodeClientEnvironment(
       places.runtime,
@@ -142,5 +180,6 @@ export function nodeMachineOf(
     prober: nodePortProber(),
     newTemporaryToken,
     drawLinkNumber,
+    serverStatus: serverStatusOver(places.httpGet),
   };
 }

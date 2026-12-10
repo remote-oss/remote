@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   openFolderWindow,
@@ -17,10 +17,12 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {installedIn} from '../windows/container-extensions.ts';
+import {ownExtensionsOf} from '../windows/own-extensions.ts';
 import {
   dialogOf,
   extensionStatusShown,
   notificationCentre,
+  openNotificationCentre,
   toastFacts,
 } from '../windows/renderer.ts';
 
@@ -96,6 +98,7 @@ describe('the configuration’s extensions in the container (card containers-16)
     const installed = await installedIn(containerId);
     const notices = await settledCentre(name);
     if (notices.length > 0) {
+      await openNotificationCentre(name);
       console.log(
         `gate-row-12 notices with their sources: ${JSON.stringify(await toastFacts(name))}`,
       );
@@ -105,8 +108,9 @@ describe('the configuration’s extensions in the container (card containers-16)
       [
         installed.filter(entry => entry.startsWith(DRACULA_PREFIX)).length,
         notices,
+        ownExtensionsOf(installed),
       ],
-      [1, []],
+      [1, [], []],
     );
   });
 
@@ -213,15 +217,16 @@ describe('the configuration’s extensions in the container (card containers-16)
         folders => startingWith(folders, DRACULA_PREFIX).length > 0,
       );
       await closeWindow(name);
-      deepStrictEqual(startingWith(installed, DRACULA_PREFIX), [
-        `${DRACULA_PREFIX}2.24.2${UNIVERSAL}`,
-      ]);
+      deepStrictEqual(
+        [startingWith(installed, DRACULA_PREFIX), ownExtensionsOf(installed)],
+        [[`${DRACULA_PREFIX}2.24.2${UNIVERSAL}`], []],
+      );
     } finally {
       await removeContainers(folder);
     }
   });
 
-  it('F-0505 AC-3 (c66-prerelease): an id suffixed with @prerelease installs the latest pre-release when the extension has one, newer than its stable version, and the latest version when it has none', async () => {
+  it('F-0505 AC-3 (c66-prerelease): an id suffixed with @prerelease installs the latest pre-release when the extension has one, one that is not its stable version, and the latest version when it has none', async () => {
     const folder = devContainerFolder('c66-prerelease', {
       customizations: {
         vscode: {
@@ -271,6 +276,39 @@ describe('the configuration’s extensions in the container (card containers-16)
       deepStrictEqual(startingWith(installed, DRACULA_PREFIX).length, 1);
     } finally {
       await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-39 (c5333-folder-only): an id that only the folder’s own settings name, under either key, is not installed in the new container', async () => {
+    const folder = devContainerFolder('c5333-folder-only', {
+      customizations: {vscode: {extensions: [YAML_ID]}},
+    });
+    mkdirSync(path.join(folder, '.vscode'), {recursive: true});
+    writeFileSync(
+      path.join(folder, '.vscode', 'settings.json'),
+      JSON.stringify({
+        'dev.containers.defaultExtensions': [DRACULA_ID],
+        'remote.containers.defaultExtensions': [DRACULA_ID],
+      }),
+    );
+    await setUserSetting('dev.containers.defaultExtensions', undefined);
+    await setUserSetting('remote.containers.defaultExtensions', undefined);
+    try {
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, YAML_PREFIX).length > 0,
+      );
+      await closeWindow(name);
+      deepStrictEqual(
+        [
+          startingWith(installed, YAML_PREFIX).length,
+          startingWith(installed, DRACULA_PREFIX),
+        ],
+        [1, []],
+      );
+    } finally {
       await removeContainers(folder);
     }
   });

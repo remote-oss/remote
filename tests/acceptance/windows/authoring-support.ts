@@ -16,7 +16,7 @@ import path from 'node:path';
 import {promisify} from 'node:util';
 import {openFolderWindow} from './folder-windows.ts';
 import {
-  closeWindow,
+  closeContained,
   inWindow,
   startInWindow,
   variable,
@@ -28,6 +28,8 @@ import {
   chooseQuickPickRow,
   type DetailedQuickPickRow,
   detailedQuickPickRows,
+  dialogOf,
+  dismissClosing,
   moveQuickPickFocus,
   notificationCentre,
   pressEscape,
@@ -175,11 +177,8 @@ export async function takeFeatureScreen(
 
 const execFileAsync = promisify(execFile);
 
-/**
- * Removes the containers made for `folder`. The configuration a wizard writes carries no label of the run, so the
- * run's own clean-up does not find them, and one left behind holds the `vscode` volume.
- */
-async function removeContainersAt(folder: string): Promise<void> {
+/** The containers made for `folder`, in any state, whether or not the configuration carries a label of the run. */
+export async function containersAt(folder: string): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', [
     'ps',
     '--all',
@@ -187,13 +186,26 @@ async function removeContainersAt(folder: string): Promise<void> {
     '--filter',
     `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   ]);
-  const found = stdout.split('\n').filter(line => line !== '');
+  return stdout.split('\n').filter(line => line !== '');
+}
+
+/**
+ * Removes the containers made for `folder`. The configuration a wizard writes carries no label of the run, so the
+ * run's own clean-up does not find them, and one left behind holds the `vscode` volume.
+ */
+export async function removeContainersAt(folder: string): Promise<void> {
+  const found = await containersAt(folder);
   if (found.length > 0) {
     await execFileAsync('docker', ['rm', '--force', ...found]);
   }
 }
 
-/** Runs `body` over a window with the files, closes the window after, and removes the containers made for its folder. */
+/**
+ * Runs `body` over a window with the files, closes the window after, and removes the containers made for its folder. A
+ * window that a row left with unsaved changes is closed through core's save prompt with Don't Save, so it does not stay
+ * open for the rows after it. `closeContained` waits as long as `closeWindow` did for each close, and ends the window's
+ * extension host when two closes fail; it throws only for a host it refuses to end, which this catch swallows.
+ */
 export async function withWindow(
   name: string,
   contents: Readonly<Record<string, string>>,
@@ -203,7 +215,7 @@ export async function withWindow(
   try {
     await body(window, folder);
   } finally {
-    await closeWindow(window).catch(() => undefined);
+    await closeContained(window, dismissClosing).catch(() => undefined);
     await removeContainersAt(folder).catch(() => undefined);
   }
 }
@@ -254,6 +266,14 @@ export async function writtenToStore(
       ),
     60_000,
   );
+}
+
+/** How many times the download host's request log asks for the template and Feature index. */
+export function indexRequests(): number {
+  const logFile = variable('HARNESS_DOWNLOADS_LOG');
+  return (existsSync(logFile) ? readFileSync(logFile, 'utf8') : '')
+    .split('\n')
+    .filter(line => line.includes('devcontainer-index.json')).length;
 }
 
 /** The files named `relatives` under `folder`, those that exist. */
@@ -378,12 +398,15 @@ export async function writeToStore(
   await takeFeatureScreen(window);
 }
 
-/** The files under `folder`, relative and sorted. */
+/** The files under `folder`, named with `/` separators, relative and sorted. */
 export function filesIn(folder: string): string[] {
   return readdirSync(folder, {recursive: true, withFileTypes: true})
     .filter(entry => entry.isFile())
     .map(entry =>
-      path.relative(folder, path.join(entry.parentPath, entry.name)),
+      path
+        .relative(folder, path.join(entry.parentPath, entry.name))
+        .split(path.sep)
+        .join('/'),
     )
     .sort();
 }
@@ -398,7 +421,9 @@ export async function indicatorMenu(name: string): Promise<string[]> {
   );
   await waitFor(
     'the indicator menu',
-    async () => (await quickPickRows(name).catch(() => [])).length > 0,
+    async () =>
+      (await quickPickOf(name)) !== undefined &&
+      (await quickPickRows(name).catch(() => [])).length > 0,
     30_000,
   );
   const labels = (await quickPickRows(name)).map(entry => entry.label);
@@ -415,10 +440,11 @@ export function neighboursOf(
 }
 
 /**
- * Runs the command in `window` as a user does, from the command palette: core then shows its own dialog when the
- * command fails, which a command started through the harness's agent does not (the agent receives the error).
+ * Runs the command in `window` as a user does, from the command palette, without waiting for it: core then shows its
+ * own dialog when the command fails, which a command started through the harness's agent does not (the agent receives
+ * the error).
  */
-export async function startFromPalette(window: string): Promise<void> {
+export async function runFromPalette(window: string): Promise<void> {
   const item = `Dev Containers: ${ADD_ITEM}`;
   await startInWindow(window, 'workbench.action.showCommands');
   await waitForQuickPick(window, 30_000);
@@ -429,6 +455,69 @@ export async function startFromPalette(window: string): Promise<void> {
     30_000,
   );
   await acceptQuickPick(window);
+}
+
+/** The bound on the hosted runners for the words "immediately" and "no perceptible delay" of F-0804 (AC-16, AC-24). */
+export const IMMEDIATE_MILLISECONDS = 2000;
+
+/**
+ * Whether the window shows no pick and no dialog from some read after `since` (a time from `Date.now()`) to the
+ * mark `milliseconds` after it: it reads every 50 ms to the mark, a first clear read must come, and a screen shown
+ * again after it makes the answer false, however long it stays and whenever it is hidden.
+ */
+export async function clearThrough(
+  window: string,
+  since: number,
+  milliseconds: number,
+): Promise<boolean> {
+  let cleared = false;
+  while (Date.now() - since < milliseconds) {
+    const shown =
+      (await quickPickOf(window)) !== undefined ||
+      (await dialogOf(window)) !== undefined;
+    if (!shown) {
+      cleared = true;
+    } else if (cleared) {
+      return false;
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return cleared;
+}
+
+/**
+ * The milliseconds from the first read that shows the screen whose placeholder is `placeholder` to the first read
+ * that draws a row of it, reading every 50 ms; the screen's whole list, which its virtualized rendering does not draw
+ * at once, then has to hold `label`.
+ */
+export async function listedAfterShown(
+  window: string,
+  placeholder: string,
+  label: string,
+): Promise<number> {
+  const deadline = Date.now() + 60_000;
+  let shownAt: number | undefined;
+  while (Date.now() < deadline) {
+    if ((await quickPickOf(window))?.placeholder === placeholder) {
+      shownAt ??= Date.now();
+      if ((await quickPickRows(window)).length > 0) {
+        const milliseconds = Date.now() - shownAt;
+        if (
+          (await allQuickPickRows(window)).some(each => each.label === label)
+        ) {
+          return milliseconds;
+        }
+        throw new Error(`the screen ${placeholder} did not list ${label}`);
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error(`the screen ${placeholder} did not list a row`);
+}
+
+/** Runs the command in `window` from the palette and waits for the location pick. */
+export async function startFromPalette(window: string): Promise<void> {
+  await runFromPalette(window);
   await waitFor(
     'the location pick',
     async () =>

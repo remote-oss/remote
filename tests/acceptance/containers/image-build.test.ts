@@ -1,13 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  activeEditorOf,
   closeWindow,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   reopenInContainer,
@@ -15,31 +16,48 @@ import {
   startInWindow,
   variable,
   waitFor,
+  windowState,
 } from '../windows/harness.ts';
+import {folderHashOf} from '../windows/editor-folder.ts';
 import {
   acceptQuickPick,
+  answerDialog,
   dialogOf,
   editorTabs,
   notifications,
   INDICATOR_MILLISECONDS,
+  problemsOf,
   quickPickOf,
   statusItem,
   statusItemText,
   typeInQuickPick,
-  waitForDialog,
+  waitForDialogReading,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {recoveryDialog, type DialogReading} from '../windows/dialog-reading.ts';
+import {
+  cliReadsImageWithoutPull,
+  containerLabel,
+  engineSuffix,
+  labelNote,
+  userIdSyncs,
+} from '../windows/platform-forms.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {pullsSince} from './resolve-support.ts';
 
 const execFileAsync = promisify(execFile);
 
-/** The string of the editor's table that the failed-setup dialog shows, and F-0410's three buttons, sorted. */
+/** The string of the editor's table that the failed-setup dialog shows. */
 const S034 = 'An error occurred setting up the container.';
-const RECOVERY_BUTTONS = [
-  'Edit devcontainer.json Locally',
-  'More Actions...',
-  'Retry',
-];
+
+/**
+ * How the build tool ends the path of a context that is not there: the configuration's folder, then the context, in the
+ * platform's separators and quoted as the tool quotes the path in its message, which writes a backslash twice.
+ */
+const CONTEXT_PATH_END = JSON.stringify(
+  path.join('.devcontainer', 'no-such-folder'),
+).slice(1, -1);
 
 /** How long a connect that ends in a dialog takes. */
 const DIALOG_MILLISECONDS = 180_000;
@@ -65,6 +83,24 @@ async function repositoriesStarting(prefix: string): Promise<string[]> {
     .sort();
 }
 
+/** The Dockerfile of a non-root image on the run's: a layer of its own holding `marker`, then the user. */
+function nonRootDockerfile(marker: string): string {
+  return `FROM ${base()}\nRUN echo ${marker} > /c52-marker\nUSER node\n`;
+}
+
+/** The layer digests of `imageTag`, in image order. */
+async function layersOf(imageTag: string): Promise<string[]> {
+  return (
+    await docker(
+      'image',
+      'inspect',
+      '-f',
+      '{{range .RootFS.Layers}}{{.}} {{end}}',
+      imageTag,
+    )
+  ).split(' ');
+}
+
 /** The part of a `vsc-` tag that names `folder`: its base name in lower case, with what Docker does not take dropped. */
 function nameOf(folder: string): string {
   return path
@@ -73,9 +109,9 @@ function nameOf(folder: string): string {
     .replaceAll(/[^a-z0-9_.-]/g, '');
 }
 
-/** The tag the CLI gives the image it builds for `folder`, without `-uid`. */
+/** The tag the CLI gives the image it builds for `folder`, without `-uid`: its hash is of the folder as the editor names it (on Windows with a lower-case drive letter). */
 function tagOf(folder: string): string {
-  return `vsc-${nameOf(folder)}-${createHash('sha256').update(folder).digest('hex')}`;
+  return `vsc-${nameOf(folder)}-${folderHashOf(folder)}`;
 }
 
 /** Removes the containers of `folder` and the images the CLI made for it, and `extra` ones. */
@@ -111,9 +147,33 @@ function argumentsOf(
   return Object.fromEntries([['args', values]]);
 }
 
+/** The title of the connect's progress notice (S087), and of the one while the configuration is read (S283). */
+const CONNECTING = 'Connecting to Dev Container (show log)';
+const READING = 'Reading Dev Container Configuration (show log)';
+
+/** The stages the editor shows after the connecting title and a colon. */
+const STAGES = ['Cloning Repository', 'Installing server', 'Starting server'];
+
+/** The first sentence of the reopen prompt of a folder that holds a configuration (S186). */
+const REOPEN_PROMPT = 'Folder contains a Dev Container configuration file.';
+
+/**
+ * Whether `text` is a notice that the connect, or the folder's reopen prompt, shows of itself and that no row about a
+ * cache is about: a title of the connect's progress in full, with or without one of its stages, or the reopen prompt. A
+ * text that only begins with a title, such as one that names a cache after it, is not one.
+ */
+function isConnectNotice(text: string): boolean {
+  return (
+    text === CONNECTING ||
+    text === READING ||
+    STAGES.some(stage => text === `${CONNECTING}: ${stage}`) ||
+    text.startsWith(REOPEN_PROMPT)
+  );
+}
+
 /**
  * Samples the notifications and the dialog of window `name` while `connect` goes on, and gives what they showed besides the
- * connecting toast of the connect itself.
+ * connect's own notices (`isConnectNotice`).
  */
 async function shownDuring(
   name: string,
@@ -125,10 +185,7 @@ async function shownDuring(
     while (!gate.done) {
       try {
         for (const text of await notifications(name)) {
-          if (
-            !text.startsWith('Connecting to Dev Container') &&
-            !text.startsWith('Folder contains')
-          ) {
+          if (!isConnectNotice(text)) {
             shown.add(text);
           }
         }
@@ -183,8 +240,11 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
   it('F-0412 AC-1, AC-2 (i1): an image-only configuration builds no vsc- image of the folder, and a root image runs as the literal image string', async () => {
     const folder = devContainerFolder('c52-image-only', {name: 'Image Only'});
     try {
+      const mark = containersLog().length;
+      const since = Math.floor(Date.now() / 1000);
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
+      const lines = containersLogSince(mark);
       const [containerId = ''] = await devContainersOf(folder);
       const image = await docker(
         'inspect',
@@ -194,15 +254,26 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       );
       const made = await repositoriesStarting(`vsc-${nameOf(folder)}-`);
       await closeWindow(name);
-      deepStrictEqual([image, made], [base(), []]);
+      deepStrictEqual(
+        {
+          image,
+          made,
+          pulled: cliReadsImageWithoutPull()
+            ? lines.some(line => line.includes('Pulling from'))
+            : (await pullsSince(since)).trim() !== '',
+        },
+        {image: base(), made: [], pulled: false},
+        `the connect's log:\n${lines.join('\n')}`,
+      );
     } finally {
       await cleanUp(folder);
     }
   });
 
-  it('F-0412 AC-3, AC-7 (i3): a non-root image runs a -uid image built on it, and a built image keeps its unsuffixed tag beside the -uid one', async () => {
+  it('F-0412 AC-3, AC-7 (i3): where the CLI syncs the account to the host’s ids a non-root image runs a -uid image built on it and a built image keeps its unsuffixed tag beside the -uid one, and where it does not the image and the built image run as they are', async () => {
+    const syncs = userIdSyncs();
     const nonRoot = 'c52-nonroot:1';
-    await buildTag(nonRoot, `FROM ${base()}\nUSER node\n`);
+    await buildTag(nonRoot, nonRootDockerfile('one'));
     const imageFolder = devContainerFolder('c52-nonroot-image', {
       name: 'Non Root',
       image: nonRoot,
@@ -223,6 +294,12 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         '{{.Config.Image}}',
         firstId,
       );
+      const uidTag = `${tagOf(imageFolder)}-uid`;
+      const baseLayers = await layersOf(nonRoot);
+      const uidLayers = syncs ? await layersOf(uidTag) : [];
+      const imageImages = await repositoriesStarting(
+        `vsc-${nameOf(imageFolder)}-`,
+      );
       await closeWindow(first);
       const second = await openFolderWindow(builtFolder);
       await reopenInContainer(second);
@@ -238,12 +315,24 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       );
       await closeWindow(second);
       deepStrictEqual(
-        [imageRun, builtRun, builtImages],
-        [
-          `${tagOf(imageFolder)}-uid`,
-          `${tagOf(builtFolder)}-uid`,
-          [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
-        ],
+        syncs
+          ? [
+              imageRun,
+              baseLayers.every(layer => uidLayers.includes(layer)),
+              imageImages,
+              builtRun,
+              builtImages,
+            ]
+          : [imageRun, imageImages, builtRun, builtImages],
+        syncs
+          ? [
+              uidTag,
+              true,
+              [uidTag],
+              `${tagOf(builtFolder)}-uid`,
+              [tagOf(builtFolder), `${tagOf(builtFolder)}-uid`],
+            ]
+          : [nonRoot, [], tagOf(builtFolder), [tagOf(builtFolder)]],
       );
     } finally {
       await cleanUp(imageFolder);
@@ -361,6 +450,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       ['c58-schema-both', {image: base(), build: {dockerfile: 'Dockerfile'}}],
     ] as const;
     const problems: string[] = [];
+    const messages: string[] = [];
     for (const [folderName, configuration] of folders) {
       const folder = devContainerFolder(folderName, {
         name: folderName,
@@ -391,11 +481,17 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         // The language service validates a moment after the editor opens the file.
         await new Promise(resolve => setTimeout(resolve, 8000));
         problems.push((await statusItem(name, 'status.problems')).text);
+        messages.push(
+          ...(await problemsOf(name)).map(
+            problem =>
+              `${folderName}: ${problem.severity} ${problem.file} ${problem.message}`,
+          ),
+        );
       } finally {
         await closeWindow(name);
       }
     }
-    deepStrictEqual(problems, ['0  0', '0  2']);
+    deepStrictEqual(problems, ['0  0', '0  2'], messages.join('\n'));
   });
 
   it('F-0412 AC-5 (i5): a target stage is built with its dependencies only, and a stage it does not depend on never runs, in the nested form and in the top-level dockerFile form', async () => {
@@ -479,8 +575,23 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
           lines.some(line =>
             line.endsWith('importing cache manifest from c52-never-pushed:1'),
           ),
+          [
+            READING,
+            `${CONNECTING}: Installing server`,
+            `${CONNECTING}: importing cache manifest from c52-never-pushed:1 failed`,
+            `${READING}: could not import the cache`,
+            'importing cache manifest from c52-never-pushed:1 failed',
+            'Error: could not import the cache',
+          ].map(isConnectNotice),
         ],
-        ['built', undefined, [], [], true],
+        [
+          'built',
+          undefined,
+          [],
+          [],
+          true,
+          [true, true, false, false, false, false],
+        ],
       );
       await closeWindow(name);
     } finally {
@@ -508,11 +619,11 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const name = await openFolderWindow(folder);
         await reopenInContainer(name);
         seen.push([
-          await windowTitle(name),
+          withoutAdministratorMark(await windowTitle(name)),
           await statusItemText(
             name,
             'status.host',
-            'Dev Container: Title Name',
+            containerLabel('Title Name'),
             INDICATOR_MILLISECONDS,
           ),
         ]);
@@ -521,16 +632,14 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         await cleanUp(folder);
       }
     }
-    deepStrictEqual(seen, [
-      [
-        '[c52-title-image [Dev Container: Title Name]]',
-        'Dev Container: Title Name',
-      ],
-      [
-        '[c52-title-build [Dev Container: Title Name]]',
-        'Dev Container: Title Name',
-      ],
-    ]);
+    deepStrictEqual(
+      seen,
+      ['c52-title-image', 'c52-title-build'].map(folderName => [
+        `[${folderName} [Dev Container: Title Name${engineSuffix()}]]`,
+        containerLabel('Title Name'),
+      ]),
+      labelNote('Title Name'),
+    );
   });
 
   it('F-0412 AC-17, AC-34 (i17): the name part of the vsc- tag is the folder’s name in lower case with what Docker does not take dropped', async () => {
@@ -569,7 +678,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     );
   });
 
-  it('F-0412 AC-35 (i35): the hash part of the vsc- tag is the SHA-256 of the folder’s absolute path (the Remote-SSH half of the criterion waits for remote engines)', async () => {
+  it('F-0412 AC-35 (i35-part): the hash part of the vsc- tag is the SHA-256 of the folder’s absolute path (the Remote-SSH half of the criterion waits for remote engines)', async () => {
     const folder = devContainerFolder('c52-tag-hash', {
       name: 'Tag Hash',
       image: undefined,
@@ -624,7 +733,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     }
   });
 
-  it('F-0412 AC-10 (i10): an image that cannot start shows the generic dialog with F-0410’s buttons, and nothing but a container is made', async () => {
+  it('F-0412 AC-10 (i10): an image that cannot start shows the generic dialog with F-0410’s buttons, Retry primary and the error icon, and Edit devcontainer.json Locally returns to the local folder with devcontainer.json open', async () => {
     const folder = devContainerFolder('c52-cannot-start', {
       name: 'Cannot Start',
       image: undefined,
@@ -634,18 +743,32 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     try {
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+      await answerDialog(name, 'Edit devcontainer.json Locally');
+      const configuration = path.join(
+        folder,
+        '.devcontainer',
+        'devcontainer.json',
+      );
+      await waitFor(
+        'the configuration to be open',
+        async () =>
+          (await activeEditorOf(name).catch(() => null)) === configuration,
+        60_000,
+      );
+      const state = await windowState(name);
+      const opened = await activeEditorOf(name);
       await closeWindow(name);
       deepStrictEqual(
-        [shown.message, shown.details, [...shown.buttons].sort()],
-        ['', S034, RECOVERY_BUTTONS],
+        {shown, remoteName: state.remoteName, opened},
+        {shown: recoveryDialog(S034), remoteName: null, opened: configuration},
       );
     } finally {
       await cleanUp(folder);
     }
   });
 
-  it('F-0412 AC-11 (build-error-logged): a build step that fails shows the generic dialog, and the Dev Containers log holds BuildKit’s error for that step and a line saying the build failed to solve', async () => {
+  it('F-0412 AC-11 (build-error-logged): a build step that fails shows the generic dialog of AC-10, and the Dev Containers log holds BuildKit’s error for that step and a line saying the build failed to solve', async () => {
     const folder = devContainerFolder('c62-build-error', {
       name: 'Build Error',
       image: undefined,
@@ -659,18 +782,20 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       const lines = containersLogSince(mark);
       await closeWindow(name);
       deepStrictEqual(
         [
-          shown.details,
+          shown,
           lines.some(line =>
-            line.includes('RUN echo c62-step-output && false'),
+            /^#\d+ ERROR: process "\/bin\/sh -c echo c62-step-output && false" did not complete successfully: exit code: 1$/.test(
+              line,
+            ),
           ),
           lines.some(line => line.includes('failed to solve')),
         ],
-        [S034, true, true],
+        [recoveryDialog(S034), true, true],
       );
     } finally {
       await cleanUp(folder);
@@ -706,6 +831,25 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
   }
 
   /**
+   * The cache-import steps BuildKit wrote, one entry for each step in the order first seen. A step spanning a progress
+   * tick is written twice, in progress and then with its `done`, and a loaded machine writes the whole import again: the
+   * entry has `done` when the step's done form was written, whatever else was.
+   */
+  function importSteps(lines: readonly string[]): string[] {
+    const steps = new Map<string, boolean>();
+    for (const line of lines.filter(each =>
+      /importing cache manifest from|inferred cache manifest type/.test(each),
+    )) {
+      const step = line
+        .replace(/^#\d+ /, '')
+        .replace(/:\d+\//, ':<port>/')
+        .replace(/ done$/, '');
+      steps.set(step, (steps.get(step) ?? false) || line.endsWith(' done'));
+    }
+    return [...steps].map(([step, done]) => (done ? `${step} done` : step));
+  }
+
+  /**
    * Connects a dev container whose build names `imageTag` in `cacheFrom`, and gives what the log held while it built:
    * the cache-import lines BuildKit wrote, the lines about the cache that say it failed, and the folder's containers.
    */
@@ -728,20 +872,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const containers = (await devContainersOf(folder)).length;
       await closeWindow(name);
       return {
-        // The log can hold the import more than once when the machine is loaded: each distinct line counts.
-        imported: [
-          ...new Set(
-            lines
-              .filter(line =>
-                /importing cache manifest from|inferred cache manifest type/.test(
-                  line,
-                ),
-              )
-              .map(line =>
-                line.replace(/^#\d+ /, '').replace(/:\d+\//, ':<port>/'),
-              ),
-          ),
-        ],
+        imported: importSteps(lines),
         failed: lines.filter(
           line => /cache/i.test(line) && /fail|error/i.test(line),
         ),
@@ -850,8 +981,8 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         },
       ],
     ];
-    const seen: Array<[string, string, string[], string[], string[], Facts]> =
-      [];
+    const seen: Array<[string, DialogReading, string[], string[], Facts]> = [];
+    const readings: string[] = [];
     for (const [folderName, configuration, dockerfile] of cases) {
       const folder = devContainerFolder(folderName, {
         name: 'Fails',
@@ -865,20 +996,23 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         const name = await openFolderWindow(folder);
         await reopenStarted(name);
         const started = Date.now();
-        const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+        const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
         const elapsed = Date.now() - started;
         const lines = containersLogSince(mark);
+        readings.push(
+          `${folderName}: the dialog showed after ${String(elapsed)} ms, from ${new Date(started).toISOString()}; log lines with an error or the context folder: ${JSON.stringify(lines.filter(line => line.includes('ERROR') || line.includes('no-such-folder')))}${folderName === 'c52-missing-context' ? `; the stamped log of its connect: ${JSON.stringify(containersLogStampedSince(mark))}` : ''}`,
+        );
         seen.push([
           folderName,
-          shown.details,
-          [...shown.buttons].sort(),
+          shown,
           await devContainersOf(folder),
           await repositoriesStarting(`vsc-${nameOf(folder)}-`),
           {
-            contextNotFound: lines.some(line =>
-              /^ERROR: failed to build: unable to prepare context: path ".*\/no-such-folder" not found$/.test(
-                line,
-              ),
+            contextNotFound: lines.some(
+              line =>
+                line.startsWith(
+                  'ERROR: failed to build: unable to prepare context: path "',
+                ) && line.endsWith(`${CONTEXT_PATH_END}" not found`),
             ),
             pullFailures:
               lines.filter(line => line.startsWith('Retrying (Attempt '))
@@ -904,12 +1038,12 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       seen,
       cases.map(([folderName, , , facts]) => [
         folderName,
-        S034,
-        RECOVERY_BUTTONS,
+        recoveryDialog(S034),
         [],
         [],
         facts,
       ]),
+      readings.join('\n'),
     );
   });
 
@@ -957,22 +1091,20 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const dialog = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const dialog = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       const lines = containersLogSince(mark);
       deepStrictEqual(
         {
           nameLength: nameOf(folder).length,
           tagLength: tagOf(folder).length > 255,
-          dialog: [dialog.details, [...dialog.buttons].sort()],
+          dialog,
           engineError: lines.some(line =>
             line.includes(
               'repository name must not be more than 255 characters',
             ),
           ),
           fullHash: lines.some(line =>
-            line.includes(
-              `-${createHash('sha256').update(folder).digest('hex')}`,
-            ),
+            line.includes(`-${folderHashOf(folder)}`),
           ),
           containers: await devContainersOf(folder),
           images: await repositoriesStarting(`vsc-${nameOf(folder)}-`),
@@ -980,7 +1112,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
         {
           nameLength: 200,
           tagLength: true,
-          dialog: [S034, RECOVERY_BUTTONS],
+          dialog: recoveryDialog(S034),
           engineError: true,
           fullHash: true,
           containers: [],

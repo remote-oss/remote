@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import {MemoryFiles} from 'lib-state/testing/memory-files';
 import {
   openPendingEdit,
   PENDING_EDITS_KEY,
@@ -8,22 +9,17 @@ import {
   takePendingEdit,
 } from '../../src/open/pending-edit.ts';
 import type {IntentMemento} from '../../src/state/timed-store.ts';
+import {
+  handoffFolderOf,
+  pendingEditHandoffsOn,
+  writeRawHandoff,
+} from './handoff-kinds.fixture.ts';
 
-/** A memento over one map. */
-function memento(initial?: unknown): {
-  port: IntentMemento;
-  held: () => unknown;
-} {
-  let held = initial;
+/** A memento over one map of an earlier version. */
+function earlierMemento(initial?: unknown): IntentMemento {
   return {
-    port: {
-      get: key => (key === PENDING_EDITS_KEY ? held : undefined),
-      update: (key, value) => {
-        held = value;
-        return Promise.resolve();
-      },
-    },
-    held: () => held,
+    get: key => (key === PENDING_EDITS_KEY ? initial : undefined),
+    update: () => Promise.resolve(),
   };
 }
 
@@ -31,49 +27,98 @@ const CONFIG = '/w/proj/.devcontainer/devcontainer.json';
 const LOG_FILE = '/logs/dev-containers-attempt-20261101T120000.log';
 
 describe('the pending edit (card containers-11)', () => {
-  it('F-0410 AC-4: a stored edit is taken once for the same folder', async () => {
-    const store = memento();
-    await storePendingEdit(store.port, '/w/proj', CONFIG, 1000);
+  it('F-0410 AC-4: a stored edit is taken once for the same folder, and its file is gone', async () => {
+    const files = new MemoryFiles();
+    const handoffs = pendingEditHandoffsOn(files);
+    await storePendingEdit(handoffs, '/w/proj', CONFIG);
+    const first = takePendingEdit(handoffs, '/w/proj');
     deepStrictEqual(
       [
-        await takePendingEdit(store.port, '/w/proj', 2000),
-        await takePendingEdit(store.port, '/w/proj', 2000),
+        first,
+        takePendingEdit(handoffs, '/w/proj'),
+        files.names(handoffFolderOf('pending-edit')),
       ],
-      [{configFile: CONFIG}, undefined],
+      [{configFile: CONFIG}, undefined, []],
     );
   });
 
   it("F-0410 AC-4: another folder's edit is not taken", async () => {
-    const store = memento();
-    await storePendingEdit(store.port, '/w/a', CONFIG, 1000);
+    const handoffs = pendingEditHandoffsOn(new MemoryFiles());
+    await storePendingEdit(handoffs, '/w/a', CONFIG);
     deepStrictEqual(
-      [
-        await takePendingEdit(store.port, '/w/b', 1000),
-        await takePendingEdit(store.port, '/w/a', 1000),
-      ],
+      [takePendingEdit(handoffs, '/w/b'), takePendingEdit(handoffs, '/w/a')],
       [undefined, {configFile: CONFIG}],
     );
   });
 
-  it('contracts: a value of another shape is dropped', async () => {
-    const store = memento({'/w/p': {storedAt: 1000, value: {configFile: 3}}});
-    deepStrictEqual(await takePendingEdit(store.port, '/w/p', 1000), undefined);
-  });
-
-  it('F-0410 AC-4: an edit older than five minutes is not taken', async () => {
-    const store = memento();
-    await storePendingEdit(store.port, '/w/p', CONFIG, 0);
+  it('contracts: a file or an earlier value of another shape is dropped', () => {
+    const files = new MemoryFiles();
+    const earlier = pendingEditHandoffsOn(
+      files,
+      earlierMemento({'/w/p': {storedAt: 1000, value: {configFile: 3}}}),
+    );
+    writeRawHandoff(
+      files,
+      'pending-edit',
+      '/w/q',
+      JSON.stringify({storedAt: 1000, value: {configFile: 3}}),
+    );
     deepStrictEqual(
-      await takePendingEdit(store.port, '/w/p', 300_001),
-      undefined,
+      [takePendingEdit(earlier, '/w/p'), takePendingEdit(earlier, '/w/q')],
+      [undefined, undefined],
     );
   });
 
-  it('R-27: the key is the extension’s own', () => {
+  it('F-0410 AC-4: an edit older than five minutes is not taken', async () => {
+    const files = new MemoryFiles();
+    const handoffs = pendingEditHandoffsOn(files);
+    await storePendingEdit(handoffs, '/w/p', CONFIG);
+    files.clock += 300_001;
+    deepStrictEqual(takePendingEdit(handoffs, '/w/p'), undefined);
+  });
+
+  it('R-27: the key an earlier version kept it under is the extension’s own', () => {
     deepStrictEqual(
       PENDING_EDITS_KEY,
       'remote-oss.remote-containers.pendingEdits',
     );
+  });
+
+  it('F-0410 AC-4: an edit that an earlier version kept in the global state is taken, and left where it is', () => {
+    const handoffs = pendingEditHandoffsOn(
+      new MemoryFiles(),
+      earlierMemento({'/w/p': {storedAt: 1000, value: {configFile: CONFIG}}}),
+    );
+    deepStrictEqual(
+      [takePendingEdit(handoffs, '/w/p'), takePendingEdit(handoffs, '/w/p')],
+      [{configFile: CONFIG}, {configFile: CONFIG}],
+    );
+  });
+
+  it('F-0410 AC-4: the window that reloads leaves the edit, another window writes the global state from a stale copy, and the window it switches to still takes the edit; the control: the same edit in the global state is lost', async () => {
+    const files = new MemoryFiles();
+    const leaving = pendingEditHandoffsOn(files);
+    const arriving = pendingEditHandoffsOn(files);
+    await storePendingEdit(leaving, '/w/proj', CONFIG);
+    const shared: {value: Record<string, unknown>} = {value: {}};
+    const stale = {...shared.value};
+    shared.value = {'/w/proj': {storedAt: 1000, value: {configFile: CONFIG}}};
+    shared.value = {...stale, other: 1};
+    deepStrictEqual(
+      [takePendingEdit(arriving, '/w/proj'), shared.value['/w/proj']],
+      [{configFile: CONFIG}, undefined],
+    );
+  });
+
+  it('F-0410 AC-4: two windows that activate at once on the same folder, one opens the edit', async () => {
+    const files = new MemoryFiles();
+    const leaving = pendingEditHandoffsOn(files);
+    await storePendingEdit(leaving, '/w/proj', CONFIG);
+    const taken = [
+      pendingEditHandoffsOn(files),
+      pendingEditHandoffsOn(files),
+    ].map(window => takePendingEdit(window, '/w/proj'));
+    deepStrictEqual(taken, [{configFile: CONFIG}, undefined]);
   });
 });
 
@@ -82,35 +127,43 @@ describe('the pending edit at activation (card containers-11)', () => {
   async function activated(
     options: {
       remoteName?: string;
-      folders?: Array<{scheme: string; fsPath: string}>;
+      folders?: Array<{
+        scheme: string;
+        fsPath: string;
+        authority?: string;
+        path?: string;
+      }>;
+      storedKey?: string;
       openFails?: unknown;
       logFile?: string;
       logExists?: boolean;
     } = {},
   ) {
-    const store = memento();
+    const files = new MemoryFiles();
+    const handoffs = pendingEditHandoffsOn(files);
     await storePendingEdit(
-      store.port,
-      '/w/proj',
+      handoffs,
+      options.storedKey ?? '/w/proj',
       CONFIG,
-      1000,
       options.logFile,
     );
-    const opened: string[] = [];
+    const opened: Array<string | [string, string]> = [];
     const events: string[] = [];
     const sink = new MemorySink();
     await openPendingEdit({
-      memento: store.port,
+      handoffs,
       remoteName: () => options.remoteName,
-      folders: () => options.folders ?? [{scheme: 'file', fsPath: '/w/proj'}],
-      now: () => 2000,
+      folders: () =>
+        (options.folders ?? [{scheme: 'file', fsPath: '/w/proj'}]).map(
+          folder => ({authority: '', path: folder.fsPath, ...folder}),
+        ),
       openLog: file => {
         events.push(`openLog ${file}`);
         return Promise.resolve();
       },
       exists: () => Promise.resolve(options.logExists ?? true),
-      open: file => {
-        opened.push(file);
+      open: (file, authority) => {
+        opened.push(authority === undefined ? file : [authority, file]);
         events.push(`open ${file}`);
         return 'openFails' in options
           ? // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- the row feeds a rejection that is not an Error
@@ -123,13 +176,58 @@ describe('the pending edit at activation (card containers-11)', () => {
       opened,
       events,
       lines: sink.lines.map(line => `${line.level}: ${line.message}`),
-      left: store.held(),
+      left: files.names(handoffFolderOf('pending-edit')),
     };
   }
 
   it('F-0410 AC-4: a local window with one file folder opens its pending edit', async () => {
     const seen = await activated();
-    deepStrictEqual([seen.opened, seen.left], [[CONFIG], {}]);
+    deepStrictEqual([seen.opened, seen.left], [[CONFIG], []]);
+  });
+
+  /** An SSH window of the host `ssh-remote+box` with one `vscode-remote` folder `/home/u/proj`. */
+  const SSH_FOLDER = {
+    scheme: 'vscode-remote',
+    fsPath: '/home/u/proj',
+    authority: 'ssh-remote+box',
+    path: '/home/u/proj',
+  };
+  const SSH_WINDOW = {
+    remoteName: 'ssh-remote',
+    storedKey: 'vscode-remote://ssh-remote+box/home/u/proj',
+    folders: [SSH_FOLDER],
+  };
+
+  it('F-0202 AC-27: an SSH window with one vscode-remote folder opens its pending edit through the host', async () => {
+    const seen = await activated(SSH_WINDOW);
+    deepStrictEqual(
+      [seen.opened, seen.left],
+      [[['ssh-remote+box', CONFIG]], []],
+    );
+  });
+
+  it('F-0202 AC-27: an SSH window takes no edit kept for a local folder, and a local window none kept for an SSH folder', async () => {
+    const sshTakesLocal = await activated({
+      ...SSH_WINDOW,
+      storedKey: '/home/u/proj',
+    });
+    const localTakesSsh = await activated({
+      storedKey: SSH_WINDOW.storedKey,
+      folders: [{scheme: 'file', fsPath: '/home/u/proj'}],
+    });
+    deepStrictEqual([sshTakesLocal.opened, localTakesSsh.opened], [[], []]);
+  });
+
+  it('F-0202 AC-27: an SSH window with two folders, or a folder that is not on the host, takes nothing', async () => {
+    const pair = await activated({
+      ...SSH_WINDOW,
+      folders: [SSH_FOLDER, SSH_FOLDER],
+    });
+    const local = await activated({
+      ...SSH_WINDOW,
+      folders: [{scheme: 'file', fsPath: '/home/u/proj'}],
+    });
+    deepStrictEqual([pair.opened, local.opened], [[], []]);
   });
 
   it('F-0410: a window with a remoteName takes nothing', async () => {
@@ -155,10 +253,7 @@ describe('the pending edit at activation (card containers-11)', () => {
     const seen = await activated({
       folders: [{scheme: 'file', fsPath: '/w/other'}],
     });
-    deepStrictEqual(
-      [seen.opened, Object.keys(seen.left as object)],
-      [[], ['/w/proj']],
-    );
+    deepStrictEqual([seen.opened, seen.left.length], [[], 1]);
   });
 
   it('F-0410: a failed open is logged at warn, and the activation goes on', async () => {
@@ -204,19 +299,20 @@ describe('the pending edit at activation (card containers-11)', () => {
   });
 
   it('F-0410 AC-4: the log file is stored with the configuration and comes back with it, an old record without one still parses, and a log file that is no text is dropped', async () => {
-    const store = memento();
-    await storePendingEdit(store.port, '/w/a', CONFIG, 1000, LOG_FILE);
-    const earlier = memento({
-      '/w/b': {storedAt: 1000, value: {configFile: CONFIG}},
-    });
-    const malformed = memento({
-      '/w/c': {storedAt: 1000, value: {configFile: CONFIG, logFile: 3}},
-    });
+    const files = new MemoryFiles();
+    const stored = pendingEditHandoffsOn(
+      files,
+      earlierMemento({
+        '/w/b': {storedAt: 1000, value: {configFile: CONFIG}},
+        '/w/c': {storedAt: 1000, value: {configFile: CONFIG, logFile: 3}},
+      }),
+    );
+    await storePendingEdit(stored, '/w/a', CONFIG, LOG_FILE);
     deepStrictEqual(
       [
-        await takePendingEdit(store.port, '/w/a', 1000),
-        await takePendingEdit(earlier.port, '/w/b', 1000),
-        await takePendingEdit(malformed.port, '/w/c', 1000),
+        takePendingEdit(stored, '/w/a'),
+        takePendingEdit(stored, '/w/b'),
+        takePendingEdit(stored, '/w/c'),
       ],
       [
         {configFile: CONFIG, logFile: LOG_FILE},
@@ -226,14 +322,16 @@ describe('the pending edit at activation (card containers-11)', () => {
     );
   });
 
-  /** The log lines of an activation whose memento read fails by `failure`. */
+  /** The log lines of an activation whose read of the handoff fails by `failure`. */
   async function linesAfterFailedRead(failure: () => never): Promise<string[]> {
     const sink = new MemorySink();
+    const handoffs = pendingEditHandoffsOn(new MemoryFiles());
     await openPendingEdit({
-      memento: {get: failure, update: () => Promise.resolve()},
+      handoffs: {...handoffs, store: {...handoffs.store, take: failure}},
       remoteName: () => undefined,
-      folders: () => [{scheme: 'file', fsPath: '/w/proj'}],
-      now: () => 2000,
+      folders: () => [
+        {scheme: 'file', fsPath: '/w/proj', authority: '', path: '/w/proj'},
+      ],
       open: () => Promise.resolve(),
       openLog: () => Promise.resolve(),
       exists: () => Promise.resolve(true),

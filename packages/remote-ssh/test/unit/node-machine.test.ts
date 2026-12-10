@@ -6,9 +6,11 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import {createServer} from 'node:net';
+import {createServer as createHttpServer} from 'node:http';
+import {createServer, type Socket} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import type {HttpGet} from 'lib-server';
 import {
   clientSearchOf,
   drawLinkNumber,
@@ -16,6 +18,7 @@ import {
   type MachinePlaces,
   newTemporaryToken,
   nodeMachineOf,
+  serverStatusOver,
 } from '../../src/node-machine.ts';
 import {PROFILE} from './server-steps.fixture.ts';
 
@@ -50,11 +53,149 @@ function bindable(port: number): Promise<boolean> {
   });
 }
 
-describe('the machine a connect runs on', () => {
-  it('F-2101: the client search reads PATH and ProgramFiles', () => {
+/** The editor's `fetch` as the machine's `httpGet`: here, Node's own. */
+function editorFetch(...request: Parameters<HttpGet>): ReturnType<HttpGet> {
+  return fetch(...request);
+}
+
+describe('the status a server on this machine answers (card #2995, ruling-2995-shared-reuse)', () => {
+  /** A loopback HTTP server that answers every request with `status`, recording the paths it was asked for. */
+  async function answering(status: number) {
+    const paths: string[] = [];
+    const server = createHttpServer((request, reply) => {
+      paths.push(request.url ?? '');
+      reply.writeHead(status);
+      reply.end();
+    });
+    await new Promise<void>(resolve => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const {port} = server.address() as {port: number};
+    return {server, port, paths};
+  }
+
+  it("F-2407 6.4 step 2: the request carries the token in its query, and the status is the server's", async () => {
+    const statuses: Array<number | undefined> = [];
+    const asked: string[] = [];
+    for (const status of [404, 403]) {
+      const {server, port, paths} = await answering(status);
+      try {
+        statuses.push(
+          await serverStatusOver(editorFetch)(
+            {host: '127.0.0.1', port},
+            'a b/c',
+            new AbortController().signal,
+          ),
+        );
+        asked.push(...paths);
+      } finally {
+        server.close();
+      }
+    }
     deepStrictEqual(
-      clientSearchOf({PATH: '/usr/bin', ProgramFiles: 'C:\\Program Files'}),
-      {searchPath: '/usr/bin', programFilesFolder: 'C:\\Program Files'},
+      [statuses, asked],
+      [
+        [404, 403],
+        ['/?tkn=a%20b%2Fc', '/?tkn=a%20b%2Fc'],
+      ],
+    );
+  });
+
+  it('F-2407 6.4 step 3: nothing listening is no status', async () => {
+    const {server, port} = await answering(200);
+    server.close();
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(
+      await serverStatusOver(editorFetch)(
+        {host: '127.0.0.1', port},
+        'token',
+        new AbortController().signal,
+      ),
+      undefined,
+    );
+  });
+
+  /**
+   * A loopback port that takes connections and never answers. Each connection it takes handles its own `'error'`, as a
+   * reset from the peer ends that connection and no other row, and `end` closes the port and the connections it took.
+   */
+  async function silent() {
+    const taken = new Set<Socket>();
+    const sockets = createServer(socket => {
+      taken.add(socket);
+      socket.on('error', () => {
+        socket.destroy();
+      });
+      socket.once('close', () => {
+        taken.delete(socket);
+      });
+    });
+    await new Promise<void>(resolve => {
+      sockets.listen(0, '127.0.0.1', resolve);
+    });
+    const {port} = sockets.address() as {port: number};
+    function end(): void {
+      sockets.close();
+      for (const socket of taken) {
+        socket.destroy();
+      }
+    }
+    return {end, port};
+  }
+
+  it('F-2407 6.4 step 3, ruling-2995-shared-reuse: a server that does not answer within the bound is no status', async () => {
+    const {end, port} = await silent();
+    try {
+      deepStrictEqual(
+        await serverStatusOver(editorFetch, 50)(
+          {host: '127.0.0.1', port},
+          'token',
+          new AbortController().signal,
+        ),
+        undefined,
+      );
+    } finally {
+      end();
+    }
+  });
+
+  it('F-2407 6.4 step 3: a check the connect cancels is no status', async () => {
+    const {end, port} = await silent();
+    const cancellation = new AbortController();
+    try {
+      const pending = serverStatusOver(editorFetch)(
+        {host: '127.0.0.1', port},
+        'token',
+        cancellation.signal,
+      );
+      cancellation.abort();
+      deepStrictEqual(await pending, undefined);
+    } finally {
+      end();
+    }
+  });
+});
+
+describe('the machine a connect runs on', () => {
+  it('F-2101: the client search reads PATH, ProgramFiles and SystemRoot', () => {
+    deepStrictEqual(
+      clientSearchOf({
+        PATH: '/usr/bin',
+        ProgramFiles: 'C:\\Program Files',
+        SystemRoot: 'C:\\Windows',
+      }),
+      {
+        searchPath: '/usr/bin',
+        programFilesFolder: 'C:\\Program Files',
+        systemRootFolder: 'C:\\Windows',
+      },
+    );
+  });
+
+  it('F-2101.AC-22: SystemRoot is read in the upper case an environment copy may spell it', () => {
+    deepStrictEqual(
+      clientSearchOf({SYSTEMROOT: 'C:\\Windows'}).systemRootFolder,
+      'C:\\Windows',
     );
   });
 
@@ -69,6 +210,7 @@ describe('the machine a connect runs on', () => {
     deepStrictEqual(clientSearchOf({}), {
       searchPath: '',
       programFilesFolder: '',
+      systemRootFolder: '',
     });
   });
 
@@ -106,16 +248,23 @@ describe('the machine a connect runs on', () => {
 
   it("ruled on #253 Q8: the helper and askpass are the extension's bundles, run by the editor", () => {
     deepStrictEqual(nodeMachineOf(PLACES, FACTS).bundles, {
-      helperScript:
-        '/extensions/remote-oss.remote-ssh/dist/connection-helper.js',
-      askpassProgram: '/extensions/remote-oss.remote-ssh/dist/askpass.js',
+      helperScript: path.join(
+        '/extensions/remote-oss.remote-ssh',
+        'dist',
+        'connection-helper.js',
+      ),
+      askpassProgram: path.join(
+        '/extensions/remote-oss.remote-ssh',
+        'dist',
+        'askpass.js',
+      ),
       runtime: '/editor/code',
     });
   });
 
   it("contracts §9: the registry is in the profile's storage, the endpoints in the user's runtime folder", () => {
     deepStrictEqual(nodeMachineOf(PLACES, FACTS).folders, {
-      registry: '/storage/remote-oss.remote-ssh/registry',
+      registry: path.join('/storage', 'remote-oss.remote-ssh', 'registry'),
       runtime: '/run/user/1000',
       clientTemporary: '/tmp',
     });

@@ -61,6 +61,7 @@ const PROBE_BODY: readonly string[] = [
   "Add-Fact 'host.libc' 'unknown'",
   "Add-Fact 'host.kernel' ([System.Environment]::OSVersion.Version.ToString())",
   "Add-Fact 'host.release' 'windows'",
+  "Add-Fact 'host.prettyName' ''",
   "foreach ($Tool in @('wget', 'curl', 'tar', 'unzip', 'flock', 'gzip')) {",
   "  if (Test-Program ($Tool + '.exe')) {",
   "    Add-Fact ('host.tool.' + $Tool) 'yes'",
@@ -241,16 +242,26 @@ function startBody(start: StartParameters): string[] {
     "  Add-Fact 'server.launching' 'yes'",
     `  $LaunchProgram = ${LAUNCHER_PATH}`,
     '  $LaunchArguments = $SERVER_ARGUMENTS',
+    // Outside the session's job first: Windows OpenSSH ends the session's processes with it. Where that cannot be done the
+    // start is today's, which ends with the connection, and the fact says why.
+    '  $Detached = Start-Detached $LaunchProgram $SERVER_ARGUMENTS $LOG_FILE $ERROR_LOG_FILE $PWD.ProviderPath',
+    '  if ($Detached.Id -eq 0) {',
+    "    Add-Fact 'server.startDetached' $Detached.Reason",
     // A batch file is run by cmd, which strips the first and last quote of a line that starts with one; /s keeps every
     // inner quote, so the launcher's path and each start word reach the batch file whole.
-    "  if ($LaunchProgram.EndsWith('.cmd')) {",
-    `    $LaunchArguments = '/d /s /c "' + (ConvertTo-WindowsArgument $LaunchProgram) + ' ' + $SERVER_ARGUMENTS + '"'`,
-    '    $LaunchProgram = $env:ComSpec',
+    "    if ($LaunchProgram.EndsWith('.cmd')) {",
+    `      $LaunchArguments = '/d /s /c "' + (ConvertTo-WindowsArgument $LaunchProgram) + ' ' + $SERVER_ARGUMENTS + '"'`,
+    '      $LaunchProgram = $env:ComSpec',
+    '    }',
+    '    $Launch = @{FilePath = $LaunchProgram; ArgumentList = $LaunchArguments; PassThru = $true; RedirectStandardOutput = $LOG_FILE; RedirectStandardError = $ERROR_LOG_FILE}',
     '  }',
-    '  $Launch = @{FilePath = $LaunchProgram; ArgumentList = $LaunchArguments; PassThru = $true; RedirectStandardOutput = $LOG_FILE; RedirectStandardError = $ERROR_LOG_FILE}',
     '  try {',
-    '    $ServerProcess = Start-Program $Launch',
-    "    [System.IO.File]::WriteAllText($PID_FILE, [string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks)",
+    '    if ($Detached.Id -eq 0) {',
+    '      $ServerProcess = Start-Program $Launch',
+    '    } else {',
+    '      $ServerProcess = Get-Process -Id $Detached.Id -ErrorAction Stop',
+    '    }',
+    "    Set-Content -LiteralPath $PID_FILE -Value ([string]$ServerProcess.Id + ' ' + [string]$ServerProcess.StartTime.Ticks) -NoNewline -Encoding ascii",
     '  } catch {',
     '    $Message = Get-FailureMessage $_',
     '    if ($null -ne $ServerProcess) {',
@@ -319,6 +330,24 @@ const KILL_BODY: readonly string[] = [
   "Complete-Step 'Ok'",
 ];
 
+/**
+ * Whether the server the data folder's commit recorded still runs, and the port its log last named, for a window that
+ * takes up a running server; it starts nothing, takes no lock and changes nothing.
+ */
+const HELD_SERVER_BODY: readonly string[] = [
+  ...SERVER_LINE_PATTERNS,
+  "if ($null -eq (Get-RecordedServer ($BOOT_PREFIX + '.pid'))) {",
+  "  Add-Fact 'server.alive' 'no'",
+  "  Complete-Step 'Ok'",
+  '}',
+  "Add-Fact 'server.alive' 'yes'",
+  "$HeldReady = Select-String -LiteralPath ($BOOT_PREFIX + '.log') -Pattern $ReadyPattern -ErrorAction SilentlyContinue | Select-Object -Last 1",
+  'if ($null -ne $HeldReady) {',
+  "  Add-Fact 'server.port' $HeldReady.Matches[0].Groups[1].Value",
+  '}',
+  "Complete-Step 'Ok'",
+];
+
 /** Uninstall: the servers ended, in the install root's data folder and the home's, and the data folder removed. */
 const UNINSTALL_BODY: readonly string[] = [
   ...DATA_FOLDER_GUARD,
@@ -335,8 +364,9 @@ const UNINSTALL_BODY: readonly string[] = [
 ];
 
 /**
- * Cleanup: the installs under `bin/`, newest first, removed by the policy's kind; the current commit is always kept,
- * and an install whose lock another step holds is left. Of the policy that keeps the newest, only the commits are ranked
+ * Cleanup: the installs under `bin/`, newest first, removed by the policy's kind; the current commit is always kept and
+ * counts as one of the installs the policy that keeps the newest keeps, and an install whose lock another step holds is
+ * left. Of the policy that keeps the newest, only the commits are ranked
  * and kept, a leftover is removed only when it has not been modified for an hour (it may be an install in progress),
  * and any other folder is left alone.
  */
@@ -347,14 +377,18 @@ const CLEANUP_BODY: readonly string[] = [
   "  Complete-Step 'Ok'",
   '}',
   '$Index = 0',
+  '# The current install is always kept and is one of the installs the policy keeps, whenever it was modified.',
+  "if (($CLEANUP_KIND -eq 'keepNewest') -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($BinFolder, $COMMIT)) -PathType Container)) {",
+  '  $Index = 1',
+  '}',
   'foreach ($Folder in @(Get-ChildItem -LiteralPath $BinFolder -Force | Sort-Object -Property LastWriteTime -Descending)) {',
   '  $Name = $Folder.Name',
+  '  if ($Name -eq $COMMIT) {',
+  '    continue',
+  '  }',
   '  $Kind = Get-FolderKind $Name',
   "  if (($CLEANUP_KIND -eq 'keepNewest') -and ($Kind -eq 'commit')) {",
   '    $Index++',
-  '  }',
-  '  if ($Name -eq $COMMIT) {',
-  '    continue',
   '  }',
   '  switch ($CLEANUP_KIND) {',
   "    'keepNewest' {",
@@ -420,9 +454,9 @@ const INSTALL_CLI_BODY: readonly string[] = [
   "  Complete-Step 'CreateInstallDirFailed'",
   '}',
   'try {',
-  '  New-Folder $INSTALL_DIR',
+  '  New-Folder $DATA_DIR',
   '} catch {',
-  '  Write-Failed $INSTALL_DIR (Get-FailureMessage $_)',
+  '  Write-Failed $DATA_DIR (Get-FailureMessage $_)',
   '}',
   'if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {',
   "  Add-Fact 'cli.path' $CLI_FILE",
@@ -438,7 +472,7 @@ const INSTALL_CLI_BODY: readonly string[] = [
   '  $Archive = $ARCHIVE_PATH',
   '} else {',
   "  $Archive = $CLI_STAGING + '.archive.' + $PID",
-  '  if ((Save-Archive $ARCHIVE_URL $Archive) -ne 0) {',
+  '  if ((Save-Archive $ARCHIVE_URL $Archive $true) -ne 0) {',
   '    Remove-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue',
   '    Clear-Staging',
   "    Exit-Step 'ServerDownloadFailed'",
@@ -508,8 +542,22 @@ const START_CLI_BODY: readonly string[] = [
   "  Add-Fact 'cli.parent' 'none'",
   '}',
   'try {',
-  "  [System.IO.File]::WriteAllText($CliLog, '')",
-  "  $CliProcess = Start-Program @{FilePath = $CLI_FILE; ArgumentList = $CliArguments; PassThru = $true; RedirectStandardOutput = $CliLog; RedirectStandardError = ($CliLog + '.err')}",
+  "  Set-Content -LiteralPath $CliLog -Value '' -NoNewline",
+  // Outside the session's job first, as the server's start. The CLI's facts name the CLI's own process, the child of
+  // the command interpreter that Create returns; when it does not show, the wrapper ends and the start is today's.
+  '  $CliProcess = $null',
+  "  $Detached = Start-Detached $CLI_FILE $CliArguments $CliLog ($CliLog + '.err') $PWD.ProviderPath",
+  '  if ($Detached.Id -ne 0) {',
+  '    $CliProcess = Find-ChildProgram $Detached.Id $CLI_FILE',
+  '    if ($null -eq $CliProcess) {',
+  '      Stop-ServerTree $Detached.Id',
+  "      $Detached = @{Id = 0; Reason = 'the CLI did not start under process ' + [string]$Detached.Id + ' within 5 s'}",
+  '    }',
+  '  }',
+  '  if ($null -eq $CliProcess) {',
+  "    Add-Fact 'cli.startDetached' $Detached.Reason",
+  "    $CliProcess = Start-Program @{FilePath = $CLI_FILE; ArgumentList = $CliArguments; PassThru = $true; RedirectStandardOutput = $CliLog; RedirectStandardError = ($CliLog + '.err')}",
+  '  }',
   '} catch {',
   "  Complete-Step 'ServerFailedToStart'",
   '}',
@@ -566,6 +614,8 @@ function bodyOf(
       return UNINSTALL_BODY;
     case 'cleanup':
       return CLEANUP_BODY;
+    case 'heldServer':
+      return HELD_SERVER_BODY;
     case 'installCli':
       return INSTALL_CLI_BODY;
     case 'startCli':
@@ -587,6 +637,7 @@ export const POWERSHELL_STEPS: ReadonlySet<BootstrapRequest['step']> = new Set([
   'kill',
   'uninstall',
   'cleanup',
+  'heldServer',
   'installCli',
   'startCli',
   'stopCli',

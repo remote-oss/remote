@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {execFile} from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -7,7 +8,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import {mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {promisify} from 'node:util';
 import {
   activations,
   openFolderWindow,
@@ -17,6 +21,8 @@ import {
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   isTrusted,
@@ -37,6 +43,8 @@ import {
   answerFolderDialog,
   dialogOf,
   clickButton,
+  dialogIconOf,
+  dialogLinks,
   dialogText,
   dialogTextAt,
   hasStatusItem,
@@ -51,13 +59,21 @@ import {
   waitForDialogOfName,
   welcomeText,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+import {coreButtons, folderUriOf} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   stateOf as containerStateOf,
   VIEW,
 } from '../windows/dev-containers-view.ts';
 import {answerNativeFolderDialog} from './native-folder-dialog.ts';
-import {folderWrapper, recordedCalls} from '../windows/folder-wrapper.ts';
+import {folderProgram, recordedCalls} from '../windows/folder-wrapper.ts';
+import {closeLeftoverWindows} from '../windows/maintenance.ts';
+import {registryRequests} from '../windows/registry-log.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
+
+const execFileAsync = promisify(execFile);
 
 /** The question core asks of a folder, F-0106 5.0 step 2. */
 /** The button of the Workspace Trust editor that trusts the folder. */
@@ -65,12 +81,20 @@ const TRUST_BUTTON = 'Trust';
 
 const TRUST_QUESTION = 'Do you trust the authors of the files in this folder?';
 
+/** The host requirements dialog's text, STR:S244. */
+const S244 =
+  'Not all host requirements in devcontainer.json are met by the Docker daemon.';
+
 /** The start of the discovery notification, which F-0301 5.0 step 2 shows in Restricted Mode as well. */
 const DISCOVERY = 'Folder contains a Dev Container configuration file.';
 
 /** The body the extension gives core's dialog, STR:S265. */
 const S265 =
   'Opening a folder in a Dev Container may execute arbitrary code both inside and outside the container.';
+
+/** VS Code core's line under the extension's message in its trust dialog, with the "our docs" link. */
+const TRUST_RECOMMENDATION =
+  "If you don't trust the authors of these files, we do not recommend continuing as the files may be malicious. See our docs to learn more.";
 
 /** The text of the connect progress toast. */
 const CONNECTING = 'Connecting to Dev Container (show log)';
@@ -85,8 +109,29 @@ function inRun(name: string): string {
   return path.join(variable('HARNESS_RUN_FOLDER'), name);
 }
 
-/** Writes the program that records each Docker call it gets in the run's folder, and gives its path. */
-function dockerRecorder(): string {
+/**
+ * An `initializeCommand` that creates the empty file `file` on the host, in the host's own shell. On Windows the CLI
+ * starts `cmd.exe /c <command>` with the command as one argument, whose inner quotes cmd cannot read, so the path,
+ * which holds no space, goes unquoted.
+ */
+function touchCommand(file: string): string {
+  return process.platform === 'win32' ? `type nul > ${file}` : `touch ${file}`;
+}
+
+/**
+ * Whether the run's host can start the shell script that records Docker's calls as `dev.containers.dockerPath`: Windows
+ * starts no script without a shell, so the recorded calls are proved on Linux and macOS (reading-2828-dockerpath-windows).
+ */
+const RECORDS_CALLS = process.platform !== 'win32';
+
+/** What a row compares in place of the recorded calls on Windows: they are proved on the other platforms. */
+const NOT_RECORDED = 'recorded on Linux and macOS only';
+
+/** Writes the program that records each Docker call it gets in the run's folder, and gives its path; none on Windows. */
+function dockerRecorder(): string | undefined {
+  if (!RECORDS_CALLS) {
+    return undefined;
+  }
   const recorder = inRun('docker-recorder');
   writeFileSync(
     recorder,
@@ -98,9 +143,16 @@ function dockerRecorder(): string {
 
 /**
  * The Docker calls the open commands make, from the recorder's file: the engine check's `version` and the CLI's work on
- * the folder. The Dev Containers view lists the engine's containers on its own, so its calls are not counted.
+ * the folder. The Dev Containers view lists the engine's containers on its own, so its calls are not counted. On Windows,
+ * the Dev Containers log's `Reading configuration` lines since the log held `mark` lines: a command writes it once it has
+ * passed trust and goes on to check the engine and read the configuration.
  */
-function commandDockerCalls(): string[] {
+function commandDockerCalls(mark: number): string[] {
+  if (!RECORDS_CALLS) {
+    return containersLogSince(mark).filter(
+      line => line === 'Reading configuration',
+    );
+  }
   const file = inRun('gate-trust-docker-calls');
   return existsSync(file)
     ? readFileSync(file, 'utf8')
@@ -114,13 +166,16 @@ function commandDockerCalls(): string[] {
 }
 
 /** What has run on the host for `folder`, as a row reads it: the Docker calls, the initialize hook and the containers. */
-async function ranOnHost(folder: string): Promise<{
+async function ranOnHost(
+  folder: string,
+  mark: number,
+): Promise<{
   dockerCalls: boolean;
   initialized: boolean;
   containers: string[];
 }> {
   return {
-    dockerCalls: commandDockerCalls().length > 0,
+    dockerCalls: commandDockerCalls(mark).length > 0,
     initialized: existsSync(inRun('gate-trust-initialized')),
     containers: await devContainersOf(folder),
   };
@@ -137,15 +192,23 @@ const ANSWERED_DIALOG_MILLISECONDS = 60_000;
  * naming which it was: the same question shown again after the page held none (core asked a second time, a behaviour of
  * the product), no dialog at all (the next question never came), or the answered dialog never closed (a stale dialog).
  */
-async function dialogAfter(name: string, answered: string) {
+async function afterAnswered<Found>(
+  name: string,
+  answered: string,
+  look: (milliseconds: number) => Promise<Found>,
+  messageOf: (found: Found) => string,
+): Promise<Found> {
   let gone = false;
   const deadline = Date.now() + ANSWERED_DIALOG_MILLISECONDS;
   while (Date.now() < deadline) {
-    const shown = await waitForDialog(name, 300).catch(() => undefined);
+    const shown = await look(300).then(
+      found => ({found}),
+      () => undefined,
+    );
     if (shown === undefined) {
       gone = true;
-    } else if (shown.message !== answered) {
-      return shown;
+    } else if (messageOf(shown.found) !== answered) {
+      return shown.found;
     } else if (gone) {
       throw new Error(
         `window ${name}: same question again: ${JSON.stringify(answered)} was on the page again after the page held no dialog, once it had been answered Cancel`,
@@ -159,16 +222,43 @@ async function dialogAfter(name: string, answered: string) {
   );
 }
 
+/** The next dialog of window `name` after the one saying `answered` was answered, in the window's own page. */
+function dialogAfter(name: string, answered: string) {
+  return afterAnswered(
+    name,
+    answered,
+    milliseconds => waitForDialog(name, milliseconds),
+    shown => shown.message,
+  );
+}
+
+/** The next dialog of the window `name`, wherever its page is, after the one saying `answered` was answered. */
+function dialogOfNameAfter(name: string, answered: string) {
+  return afterAnswered(
+    name,
+    answered,
+    milliseconds => waitForDialogOfName(name, milliseconds),
+    shown => shown.dialog.message,
+  );
+}
+
 describe('Dev Containers trust gate rows (card containers-12)', function () {
   this.timeout(600_000);
 
-  it('F-0106 AC-3, AC-4, AC-7, F-0401 AC-21, F-0201 AC-12 (gate-row-11): Reopen in Container in an untrusted folder asks core’s dialog with S265 before anything runs (BR-2); Cancel leaves everything as it was, twice (6.4); Trust Folder & Continue goes on to the container', async () => {
+  // A row that fails before its own close, and the windows that a row opens to open an entry from and never closes, would
+  // stay in the editor's list for the rest of the launch (#2936).
+  afterEach(async () => {
+    await closeLeftoverWindows();
+  });
+
+  it('F-0207 AC-16, F-0106 AC-3, AC-4, AC-7, F-0401 AC-21, F-0201 AC-55 (gate-row-11): Reopen in Container in an untrusted folder asks core’s dialog, with its shield icon, S265 first and then core’s recommendation line once with the “our docs” link, before anything runs (BR-2); Cancel leaves everything as it was, twice (6.4); Trust Folder & Continue goes on to the container', async () => {
     await setUserSetting('dev.containers.dockerPath', dockerRecorder());
     try {
       const folder = devContainerFolder('gate-trust', {
         name: 'Gate Trust',
-        initializeCommand: `touch ${inRun('gate-trust-initialized')}`,
+        initializeCommand: touchCommand(inRun('gate-trust-initialized')),
       });
+      const logMark = containersLog().length;
       const name = await openFolderWindow(folder);
       const untrustedAtOpen = (await isTrusted(name)) === false;
       const activated = activations(name);
@@ -177,9 +267,11 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         const running = inWindow(name, 'remote-containers.reopenInContainer');
         const shown = await waitForDialog(name);
         const text = await dialogText(name);
+        const icon = await dialogIconOf(name);
+        const links = await dialogLinks(name);
         const whileOpen = {
-          host: await ranOnHost(folder),
-          title: await windowTitle(name),
+          host: await ranOnHost(folder, logMark),
+          title: withoutAdministratorMark(await windowTitle(name)),
         };
         const before = await notifications(name);
         await answerDialog(name, 'Cancel');
@@ -190,14 +282,23 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
           text => !text.startsWith(DISCOVERY),
         );
         declined.push({
-          shown: [shown.message, text?.includes(S265), shown.buttons],
+          shown: [
+            shown.message,
+            text?.includes(S265),
+            shown.buttons,
+            icon?.split(' ').includes('codicon-shield'),
+            (text ?? '').split(TRUST_RECOMMENDATION).length - 1,
+            links,
+            text?.includes(S265) === true &&
+              text.indexOf(S265) < text.indexOf(TRUST_RECOMMENDATION),
+          ],
           whileOpen,
           after: {
             dialog: await dialogOf(name),
             trusted: await isTrusted(name),
             remoteName: (await windowState(name)).remoteName,
             activated: activations(name),
-            host: await ranOnHost(folder),
+            host: await ranOnHost(folder, logMark),
             noNewNotification: after.every(text => before.includes(text)),
           },
         });
@@ -207,20 +308,24 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       );
       const reopened = reopenInContainer(name);
       await waitForDialog(name);
-      const whileAcceptOpen = await ranOnHost(folder);
+      const whileAcceptOpen = await ranOnHost(folder, logMark);
       await answerDialog(name, 'Trust Folder & Continue');
       await reopened;
       const accepted = {
         remoteName: (await windowState(name)).remoteName,
         initialized: existsSync(inRun('gate-trust-initialized')),
-        dockerCalls: commandDockerCalls().length > 0,
+        dockerCalls: commandDockerCalls(logMark).length > 0,
         containerCount: (await devContainersOf(folder)).length,
       };
       const expectedDeclined = {
         shown: [
           TRUST_QUESTION,
           true,
-          ['Manage', 'Cancel', 'Trust Folder & Continue'],
+          coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
+          true,
+          1,
+          ['our docs'],
+          true,
         ],
         whileOpen: {host: NOTHING_RAN, title: `[${name}]`},
         after: {
@@ -252,13 +357,14 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     }
   });
 
-  it('F-0106 AC-27 (gate-row-11b): trust comes before the engine check (BR-8); after the accept a bogus dockerPath shows the pre-flight dialog, and the trust stays', async () => {
+  it('F-0207 AC-16, F-0106 AC-27 (gate-row-11b): trust comes before the engine check (BR-8); Trust Folder & Continue trusts the folder in place without a window reload and the flow goes on: a bogus dockerPath shows the pre-flight dialog, and the trust stays', async () => {
     const bogus = inRun('no-such-docker');
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
       const folder = devContainerFolder('gate-trust-noengine');
       const name = await openFolderWindow(folder);
       const untrustedAtOpen = (await isTrusted(name)) === false;
+      const activated = activations(name);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       const first = await waitForDialog(name);
       await answerDialog(name, 'Trust Folder & Continue');
@@ -280,14 +386,16 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
           second: second.message,
           trusted: await trustSettled(name, true),
           remoteName: (await windowState(name)).remoteName,
+          activated: activations(name),
           containers: await devContainersOf(folder),
         },
         {
           untrustedAtOpen: true,
           first: TRUST_QUESTION,
-          second: 'Docker version 17.12.0 or later required.',
+          second: missingDockerReading(bogus).message,
           trusted: true,
           remoteName: null,
+          activated,
           containers: [],
         },
       );
@@ -306,6 +414,54 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     await reopened;
     return name;
   }
+
+  it('F-0106 AC-2 (c69-reload): (BR-13) a connected window of a folder trusted at the first Reopen is reloaded and connects again with no second trust question', async () => {
+    const folder = devContainerFolder('gate-trust-reload', {
+      name: 'Trust Reload',
+    });
+    const name = await trustedContainerWindow(folder);
+    try {
+      await reloadWindow(name);
+      const dialog = await Promise.race([
+        waitForDialog(name, 90_000).then(
+          shown => shown.message,
+          () => undefined,
+        ),
+        connectedToContainer(name, 90_000).then(() => undefined),
+      ]);
+      await connectedToContainer(name, 300_000).catch(() => undefined);
+      deepStrictEqual(
+        {
+          dialog,
+          remoteName: (await windowState(name)).remoteName,
+          trusted: await trustSettled(name, true),
+        },
+        {dialog: undefined, remoteName: 'dev-container', trusted: true},
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0106 AC-2 (c69-reload-missing): (BR-13) a connected window of a trusted folder whose configuration file is gone is reloaded: F-0410’s dialog shows at once, with no trust question', async () => {
+    const folder = devContainerFolder('gate-trust-missing', {
+      name: 'Trust Missing',
+    });
+    const name = await trustedContainerWindow(folder);
+    try {
+      rmSync(path.join(folder, '.devcontainer'), {recursive: true});
+      await reloadWindow(name);
+      const shown = await waitForDialog(name, 90_000);
+      deepStrictEqual(
+        [shown.message, shown.details],
+        ['', 'An error occurred setting up the container.'],
+      );
+    } finally {
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
 
   it('containers-22 (t1) F-0106 6.11: after a trusted Reopen, the connected window is trusted by the local folder’s entry and shows no Restricted Mode item', async () => {
     const folder = devContainerFolder('gate-trust-held', {name: 'Trust Held'});
@@ -371,7 +527,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         declined: [S360, true, ['OK']],
         trusted: false,
         containers: [containerId],
-        folders: [`file://${folder}`],
+        folders: [folderUriOf(folder)],
       },
     );
     await closeWindow(name);
@@ -393,14 +549,14 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     );
     await clickButton(name, "Don't Trust");
     const reloaded = reloadWindow(name);
-    await waitForDialog(name);
+    const asked = await waitForDialog(name);
     await waitFor(
       'the reload to stop the container',
       async () => (await containerStateOf(containerId)) === 'exited',
       120_000,
     );
     await answerDialog(name, answer);
-    return {name, folder, containerId, reloaded};
+    return {name, folder, containerId, reloaded, asked: asked.message};
   }
 
   it('F-0106 AC-48 (c123-restart-accepted): Trust Folder & Continue after the reload stopped the container starts that same container again, without a build, and the window connects to it', async () => {
@@ -422,11 +578,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
   });
 
   it('F-0106 AC-48 (c123-restart-declined): declining the trust dialog after the reload stopped the container leaves that container stopped', async () => {
-    const {name, folder, containerId, reloaded} = await stoppedThenAnswered(
-      'restart-declined',
-      'Cancel',
-    );
-    await waitForDialog(name);
+    const {name, folder, containerId, reloaded, asked} =
+      await stoppedThenAnswered('restart-declined', 'Cancel');
+    await dialogAfter(name, asked);
     await answerDialog(name, 'OK');
     await reloaded;
     await waitFor(
@@ -576,9 +730,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       devContainerFolder('open-decline-from'),
     );
     await openFolderFrom(from, folder);
-    await waitForDialog('open-decline');
+    const asked = await waitForDialog('open-decline');
     await answerDialog('open-decline', 'Cancel');
-    const declined = await waitForDialog('open-decline');
+    const declined = await dialogAfter('open-decline', asked.message);
     const declinedText = await dialogText('open-decline');
     await answerDialog('open-decline', 'OK');
     await waitFor(
@@ -605,9 +759,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     const folder = devContainerFolder('open-wait', {name: 'Open Wait'});
     const from = await openFolderWindow(devContainerFolder('open-wait-from'));
     await openFolderFrom(from, folder);
-    await waitForDialog('open-wait');
+    const asked = await waitForDialog('open-wait');
     await answerDialog('open-wait', 'Cancel');
-    const declined = await waitForDialog('open-wait');
+    const declined = await dialogAfter('open-wait', asked.message);
     const declinedText = await dialogText('open-wait');
     await waitFor(
       'the window to be the local folder again, with no OK pressed',
@@ -638,27 +792,34 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
   it('F-0201 AC-55 (t55): a relative dockerPath in the folder runs nothing while the folder is untrusted, in the window, the view, the trust dialog and its Cancel; after Trust Folder & Continue the wrapper runs the checks and the window connects', async () => {
     const calls = inRun('t55-calls');
     const folder = devContainerFolder('gate-trust-wrapper', {name: 'Wrapper'});
-    folderWrapper(folder, calls);
-    await setUserSetting('dev.containers.dockerPath', 'tools/dk');
+    await setUserSetting(
+      'dev.containers.dockerPath',
+      folderProgram(folder, calls),
+    );
+    /** The calls the folder's program recorded; on Windows, where it records none, that they are proved elsewhere. */
+    function callsOf(): string[] | string {
+      return RECORDS_CALLS ? recordedCalls(calls) : NOT_RECORDED;
+    }
+    const noCalls = RECORDS_CALLS ? [] : NOT_RECORDED;
     try {
       const name = await openFolderWindow(folder);
       const untrusted = (await isTrusted(name)) === false;
       await new Promise(resolve => setTimeout(resolve, 5000));
-      const atOpen = recordedCalls(calls);
+      const atOpen = callsOf();
       await inWindow(name, 'workbench.view.remote');
       await new Promise(resolve => setTimeout(resolve, 5000));
       const view = {
         welcome: await welcomeText(name, VIEW),
-        calls: recordedCalls(calls),
+        calls: callsOf(),
       };
       // A change of the Docker configuration is what the engine watch reads the engine again for; the folder's program must not run for it either.
       mkdirSync(inRun('docker-config'), {recursive: true});
       writeFileSync(path.join(inRun('docker-config'), 'config.json'), '{}');
       await new Promise(resolve => setTimeout(resolve, 6000));
-      const afterConfigurationChange = recordedCalls(calls);
+      const afterConfigurationChange = callsOf();
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       const shown = await waitForDialog(name);
-      const whileAsking = recordedCalls(calls);
+      const whileAsking = callsOf();
       await answerDialog(name, 'Cancel');
       await running;
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -666,7 +827,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         remoteName: (await windowState(name)).remoteName,
         trusted: await isTrusted(name),
         containers: await devContainersOf(folder),
-        calls: recordedCalls(calls),
+        calls: callsOf(),
       };
       const reopened = reopenInContainer(name);
       await waitForDialog(name);
@@ -675,7 +836,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       const connected = {
         remoteName: (await windowState(name)).remoteName,
         dialog: await dialogOf(name),
-        wrapped: recordedCalls(calls).some(call => call.startsWith('version')),
+        wrapped: RECORDS_CALLS
+          ? recordedCalls(calls).some(call => call.startsWith('version'))
+          : NOT_RECORDED,
       };
       await closeWindow(name);
       deepStrictEqual(
@@ -691,25 +854,25 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         },
         {
           untrusted: true,
-          atOpen: [],
+          atOpen: noCalls,
           view: {
             welcome:
               'Get started with containers by installing Docker or by visiting the help view. Refresh after installation and startup.',
-            calls: [],
+            calls: noCalls,
           },
-          afterConfigurationChange: [],
+          afterConfigurationChange: noCalls,
           asked: TRUST_QUESTION,
-          whileAsking: [],
+          whileAsking: noCalls,
           declined: {
             remoteName: null,
             trusted: false,
             containers: [],
-            calls: [],
+            calls: noCalls,
           },
           connected: {
             remoteName: 'dev-container',
             dialog: undefined,
-            wrapped: true,
+            wrapped: RECORDS_CALLS ? true : NOT_RECORDED,
           },
         },
       );
@@ -808,7 +971,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     const folder = devContainerFolder(key, {name: key});
     const from = await openFolderWindow(devContainerFolder(`${key}-from`));
     await open(from, folder);
-    await waitForDialog(key);
+    const asked = await waitForDialog(key);
     const authority = decodeURIComponent(
       (await windowState(key)).folders[0] ?? '',
     );
@@ -826,7 +989,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       indicator: await statusBarText(key, 'status.host'),
     };
     await answerDialog(key, 'Cancel');
-    await waitForDialog(key);
+    await dialogAfter(key, asked.message);
     await answerDialog(key, 'OK');
     await closeWindow(key);
     return {shown, folder};
@@ -839,13 +1002,110 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     );
     deepStrictEqual(shown, {
       title: true,
-      hostPath: folder,
+      hostPath: editorFolderOf(folder),
       remoteName: 'dev-container',
       indicator: 'Opening Remote...',
     });
   });
 
-  it('F-0106 AC-50 (c123-native-dialog): with the editor’s own folder dialog off, Open Folder in Container on an untrusted folder switches the window and shows Opening Remote... before core asks, as with the in-window dialog', async () => {
+  it('F-0206 AC-53 (c3714-label-only-part): Open Folder in Container onto a folder whose not-local image alone records CPUs above the daemon’s makes no registry request and no pull before the trust dialog, shows no host requirements dialog, and the window switches to the folder and asks for trust first', async () => {
+    const reference = `${variable('HARNESS_REGISTRY').replace('127.0.0.1', 'localhost')}/c3714-label-only:${String(Date.now())}`;
+    const context = await mkdtemp(path.join(tmpdir(), 'c3714-'));
+    await writeFile(
+      path.join(context, 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nLABEL devcontainer.metadata='[{"hostRequirements":{"cpus":1024}}]'\n`,
+    );
+    await execFileAsync('docker', ['build', '--tag', reference, context]);
+    await execFileAsync('docker', ['push', reference]);
+    await execFileAsync('docker', ['image', 'rm', reference]);
+    const folder = devContainerFolder('c3714-label', {
+      name: 'c3714-label',
+      image: reference,
+    });
+    try {
+      const from = await openFolderWindow(
+        devContainerFolder('c3714-label-from'),
+      );
+      const before = await registryRequests('c3714-label-only');
+      await openFolderFrom(from, folder);
+      const asked = await waitForDialog('c3714-label');
+      const shown = {
+        first: asked.message,
+        requests: (await registryRequests('c3714-label-only')) - before,
+        local: await execFileAsync('docker', [
+          'image',
+          'inspect',
+          '--format',
+          '{{.Id}}',
+          reference,
+        ]).then(
+          () => true,
+          () => false,
+        ),
+        remoteName: (await windowState('c3714-label')).remoteName,
+      };
+      await answerDialog('c3714-label', 'Cancel');
+      await dialogAfter('c3714-label', asked.message);
+      await answerDialog('c3714-label', 'OK');
+      await closeWindow('c3714-label');
+      deepStrictEqual(shown, {
+        first: TRUST_QUESTION,
+        requests: 0,
+        local: false,
+        remoteName: 'dev-container',
+      });
+    } finally {
+      await removeContainers(folder);
+      await execFileAsync('docker', [
+        'image',
+        'rm',
+        '--force',
+        reference,
+      ]).catch(() => undefined);
+      await rm(context, {recursive: true, force: true});
+    }
+  });
+
+  it('F-0206 AC-31 (c3714-own-file): Open Folder in Container onto a folder whose own file asks for CPUs above the daemon’s shows the host requirements dialog in the calling window while it still shows its own folder, and the target’s trust dialog only after Continue', async () => {
+    const folder = devContainerFolder('c3714-own', {
+      name: 'c3714-own',
+      hostRequirements: {cpus: 1024},
+    });
+    try {
+      const from = await openFolderWindow(devContainerFolder('c3714-own-from'));
+      await openFolderFrom(from, folder);
+      const shown = await waitForDialog(from);
+      const seen = {
+        message: shown.message,
+        buttons: [...shown.buttons].sort(),
+        stillFrom: (await windowTitle(from)).includes('c3714-own-from'),
+      };
+      await answerDialog(from, 'Continue');
+      const asked = await waitForDialog('c3714-own');
+      const afterContinue = asked.message;
+      await answerDialog('c3714-own', 'Cancel');
+      await dialogAfter('c3714-own', asked.message);
+      await answerDialog('c3714-own', 'OK');
+      await closeWindow('c3714-own');
+      deepStrictEqual(
+        {...seen, afterContinue},
+        {
+          message: S244,
+          buttons: ['Cancel', 'Continue'],
+          stillFrom: true,
+          afterContinue: TRUST_QUESTION,
+        },
+      );
+    } finally {
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0106 AC-50 (c123-native-dialog): with the editor’s own folder dialog off, Open Folder in Container on an untrusted folder switches the window and shows Opening Remote... before core asks, as with the in-window dialog', async function () {
+    // The chooser is answered through xdotool on the harness's X11 display, which only the Linux launches have.
+    if (process.platform !== 'linux') {
+      this.skip();
+    }
     await setUserSetting('files.simpleDialog.enable', false);
     try {
       const {shown, folder} = await switchedBeforeCore(
@@ -857,7 +1117,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       );
       deepStrictEqual(shown, {
         title: true,
-        hostPath: folder,
+        hostPath: editorFolderOf(folder),
         remoteName: 'dev-container',
         indicator: 'Opening Remote...',
       });
@@ -944,9 +1204,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     const from = await openFolderWindow(devContainerFolder(`${name}-from`));
     const before = windowNames().filter(isOpen);
     await openFolderFrom(from, folder);
-    await waitForDialog(name);
+    const asked = await waitForDialog(name);
     await decline(name);
-    const declined = await waitForDialog(name);
+    const declined = await dialogAfter(name, asked.message);
     const declinedText = await dialogText(name);
     await finish(name);
     await waitFor(
@@ -982,7 +1242,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
   function declinedOpenExpected(folder: string) {
     return {
       declined: [S360, true, ['OK']],
-      folders: [`file://${folder}`],
+      folders: [folderUriOf(folder)],
       remoteName: null,
       trusted: false,
     };
@@ -1076,9 +1336,9 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     );
     await clickButton(name, "Don't Trust");
     const reloaded = reloadWindow(name);
-    await waitForDialog(name);
+    const trustAsked = await waitForDialog(name);
     await answerDialog(name, 'Cancel');
-    await waitForDialog(name);
+    await dialogAfter(name, trustAsked.message);
     await answerDialog(name, 'OK');
     await reloaded;
     await closeWindow(name);
@@ -1097,7 +1357,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     const asked = question.dialog;
     const askedText = await dialogTextAt(question.address);
     await answerDialogAt(question.address, 'Cancel');
-    const refusal = await waitForDialogOfName(name);
+    const refusal = await dialogOfNameAfter(name, asked.message);
     const declined = refusal.dialog;
     const declinedText = await dialogTextAt(refusal.address);
     await answerDialogAt(refusal.address, 'OK');
@@ -1129,7 +1389,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     await closeWindow(name);
   });
 
-  it('F-0106 AC-28 (c69-28): with no Docker engine, Open Folder in Container shows the Docker-availability dialog before any picker', async () => {
+  it('F-0106 AC-28 (c69-28): with no Docker engine, Open Folder in Container and Try a Dev Container Sample each show the Docker-availability dialog before any picker, and no trust or confirmation surface follows it', async () => {
     const bogus = inRun('c69-no-docker');
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
@@ -1137,23 +1397,33 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         name: 'C69 No Docker',
       });
       const name = await openFolderWindow(folder);
-      const running = inWindow(name, 'remote-containers.openFolder');
-      const dialog = await waitForDialog(name);
-      deepStrictEqual(
-        {
+      const read: unknown[] = [];
+      for (const command of [
+        'remote-containers.openFolder',
+        'remote-containers.trySample',
+      ]) {
+        const running = inWindow(name, command);
+        const dialog = await waitForDialog(name);
+        const shown = {
           dialog: [dialog.message, dialog.details],
           pick: await quickPickOf(name),
-        },
-        {
-          dialog: [
-            'Docker version 17.12.0 or later required.',
-            `Command not found: '${bogus}'. Check the license for details.`,
-          ],
-          pick: undefined,
-        },
-      );
-      await answerDialog(name, 'Cancel');
-      await running;
+        };
+        await answerDialog(name, 'Cancel');
+        await running;
+        read.push({
+          ...shown,
+          after: {dialog: await dialogOf(name), pick: await quickPickOf(name)},
+        });
+      }
+      const expected = {
+        dialog: [
+          missingDockerReading(bogus).message,
+          missingDockerReading(bogus).details,
+        ],
+        pick: undefined,
+        after: {dialog: undefined, pick: undefined},
+      };
+      deepStrictEqual(read, [expected, expected]);
       await closeWindow(name);
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
@@ -1217,14 +1487,15 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     try {
       const folder = devContainerFolder('c74-manage', {
         name: 'C74 Manage',
-        initializeCommand: `touch ${inRun('gate-trust-initialized')}`,
+        initializeCommand: touchCommand(inRun('gate-trust-initialized')),
       });
       const name = await openFolderWindow(folder);
       const activated = activations(name);
       // The Docker log and the initialize marker belong to the whole file, so the rows before this one may have
       // left their traces: the marker goes, and the log is compared with what it held.
       rmSync(inRun('gate-trust-initialized'), {force: true});
-      const callsBefore = commandDockerCalls();
+      const logMark = containersLog().length;
+      const callsBefore = commandDockerCalls(logMark);
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
       const shown = await waitForDialog(name);
@@ -1236,8 +1507,8 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         remoteName: (await windowState(name)).remoteName,
         trusted: await isTrusted(name),
         activated: activations(name),
-        title: await windowTitle(name),
-        newDockerCalls: commandDockerCalls().slice(callsBefore.length),
+        title: withoutAdministratorMark(await windowTitle(name)),
+        newDockerCalls: commandDockerCalls(logMark).slice(callsBefore.length),
         initialized: existsSync(inRun('gate-trust-initialized')),
         containers: await devContainersOf(folder),
       };
@@ -1245,7 +1516,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       deepStrictEqual(state, {
         shown: [
           TRUST_QUESTION,
-          ['Manage', 'Cancel', 'Trust Folder & Continue'],
+          coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
         ],
         dialog: undefined,
         remoteName: null,
@@ -1290,7 +1561,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       indicator: await statusBarText('c74-untrusted', 'status.host'),
     };
     await answerDialog('c74-untrusted', 'Cancel');
-    const declined = await waitForDialog('c74-untrusted');
+    const declined = await dialogAfter('c74-untrusted', asked.message);
     const declinedText = await dialogText('c74-untrusted');
     await answerDialog('c74-untrusted', 'OK');
     await waitFor(
@@ -1324,7 +1595,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
           indicator: 'Opening Remote...',
         },
         declined: [S360, true, ['OK']],
-        after: {folders: [`file://${folder}`], trusted: false},
+        after: {folders: [folderUriOf(folder)], trusted: false},
       },
     );
   });

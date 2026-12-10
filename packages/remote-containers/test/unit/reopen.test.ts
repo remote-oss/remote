@@ -1,14 +1,13 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {reopenHandlersOf} from '../../src/open/reopen.ts';
-import {
-  REBUILD_INTENTS_KEY,
-  type RebuildOptions,
-} from '../../src/open/rebuild-intent.ts';
+import {type RebuildOptions} from '../../src/open/rebuild-intent.ts';
 import type {ReopenPorts} from '../../src/open/reopen-ports.ts';
 import {pendingOf, settled} from './pending.ts';
 import {
   CONFIG,
+  FOLDER,
   CONFIGURATION,
   linesOf,
   portsOf,
@@ -83,6 +82,9 @@ const READING = [
   'info: Reading configuration: 0 ms',
 ];
 
+/** What the log says when the progress of the checks closes, with the fake clock that never moves. */
+const CHECKS_TOOK = 'info: the checks before the reload took 0 ms';
+
 /** The host path the dev-container authority of the first open command names. */
 function hostPathOpened(state: Setup): string | undefined {
   const authority = (state.commands[0]?.parameters[0] as {authority: string})
@@ -142,7 +144,7 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0417 BR-9: the window tells the shutdown helper that it leaves, once and just before the reload; a flow that stops before the reload tells nothing', async () => {
+  it('F-0417 BR-9, BR-5 (#3440): the window hands the reopened container over as soon as the configuration is chosen, tells the shutdown helper that it leaves just before the reload, and hands the same container over again then; a flow that stops before the choice tells nothing and takes back what it may hold', async () => {
     const reloaded = setup();
     await reopened(reloaded);
     await settled();
@@ -151,12 +153,16 @@ describe('Reopen in Container', () => {
     await reopened(stopped);
     deepStrictEqual(
       [
-        [reloaded.left, reloaded.order.filter(step => step !== 'store')],
-        [stopped.left, stopped.commands.length],
+        [
+          reloaded.left,
+          reloaded.handedOver.length,
+          reloaded.order.filter(step => step !== 'store'),
+        ],
+        [stopped.left, stopped.handedOver.length, stopped.commands.length],
       ],
       [
-        [1, ['leave', 'open']],
-        [0, 0],
+        [1, 2, ['handOver', 'leave', 'handOver', 'open']],
+        [0, 0, 0],
       ],
     );
   });
@@ -323,7 +329,7 @@ describe('Reopen in Container', () => {
       ),
       {
         confirms: [
-          "The workspace could fail to open in a container: Folder '/w/sibling' is not a subfolder of shared root folder '/w/p'.",
+          `The workspace could fail to open in a container: Folder '${path.resolve('/w/sibling')}' is not a subfolder of shared root folder '${path.join('/w/p')}'.`,
         ],
         opened: ['vscode.openFolder'],
         checked: true,
@@ -362,25 +368,86 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0405 AC-35: a saved or an unsaved workspace with a root that is not a local folder does nothing and shows nothing', async () => {
-    const seen = [];
-    for (const workspaceFile of [
-      {scheme: 'file', fsPath: '/w/p/team.code-workspace'},
-      {scheme: 'untitled', fsPath: '/Untitled-1'},
-    ]) {
-      const state = setup();
-      state.workspaceFile = workspaceFile;
-      state.folders = [{scheme: 'memfs', fsPath: '/'}];
-      const {lines} = await reopened(state);
-      seen.push([state.modals, state.calls, state.commands, lines]);
-    }
-    const nothing = [
-      [],
-      [],
-      [],
-      ['info: Reopen in Container does nothing in this window'],
-    ];
-    deepStrictEqual(seen, [nothing, nothing]);
+  it('F-0405 AC-35, F-0404.AC-13: a saved workspace whose only root is virtual asks the S363 dialog naming S408, and Cancel runs nothing; an untitled one of the same root gets the save-first modal, and nothing else', async () => {
+    const saved = setup();
+    saved.workspaceFile = {scheme: 'file', fsPath: '/w/p/team.code-workspace'};
+    saved.folders = [{scheme: 'memfs', fsPath: '/'}];
+    saved.workspaceRead = {
+      kind: 'text',
+      text: '{"folders": [{"uri": "memfs:/"}]}',
+    };
+    saved.continueAnswer = false;
+    const savedSeen = await reopened(saved);
+    const untitled = setup();
+    untitled.workspaceFile = {scheme: 'untitled', fsPath: '/Untitled-1'};
+    untitled.folders = [{scheme: 'memfs', fsPath: '/'}];
+    const untitledSeen = await reopened(untitled);
+    deepStrictEqual(
+      [
+        [
+          saved.confirms,
+          saved.modals,
+          saved.calls,
+          saved.commands,
+          savedSeen.lines,
+        ],
+        [
+          untitled.modals,
+          untitled.confirms,
+          untitled.calls,
+          untitled.commands,
+          untitledSeen.lines,
+        ],
+      ],
+      [
+        [
+          [
+            "The workspace could fail to open in a container: Workspace contains folder 'memfs:/' not on the local file system.",
+          ],
+          [],
+          ['ensureTrusted'],
+          [],
+          [],
+        ],
+        [
+          [
+            'You need to first save your workspace in a folder containing all its workspace folders.',
+          ],
+          [],
+          [],
+          [],
+          [],
+        ],
+      ],
+    );
+  });
+
+  it('F-0404.AC-13: an untitled workspace whose only root is on disk takes the folder route on that root, with no save-first modal', async () => {
+    const state = setup();
+    state.workspaceFile = {scheme: 'untitled', fsPath: '/Untitled-1'};
+    state.folders = [{scheme: 'file', fsPath: '/w/p/a'}];
+    state.existing = ['/w/p/a/.devcontainer/devcontainer.json'];
+    state.read = {...CONFIGURATION, workspaceFolder: '/workspaces/p/a'};
+    await reopened(state);
+    deepStrictEqual(
+      [
+        state.modals,
+        state.calls,
+        state.commands.map(each => each.command),
+        (state.commands[0]?.parameters[0] as {path: string}).path,
+      ],
+      [
+        [],
+        [
+          'ensureTrusted',
+          'firstCheck /w/p/a',
+          'readConfiguration /w/p/a',
+          'pinnedEngine',
+        ],
+        ['vscode.openFolder'],
+        '/workspaces/p/a',
+      ],
+    );
   });
 
   it('F-0401 6.5: a remote window with a workspace file does nothing and shows nothing', async () => {
@@ -400,7 +467,7 @@ describe('Reopen in Container', () => {
         state.remoteName = 'dev-container';
       },
       state => {
-        state.remoteName = 'ssh-remote';
+        state.remoteName = 'attached-container';
       },
       state => {
         state.folders = [];
@@ -542,7 +609,7 @@ describe('Reopen in Container', () => {
     );
   });
 
-  it('F-0410 AC-13, F-0414 AC-9: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
+  it('F-0410 AC-13: a merged read that fails with requirements met or absent shows no dialog and the window reloads, where the resolve shows the failure', async () => {
     const state = setup();
     state.readQueue = [{kind: 'configurationFailed', message: 'no image'}];
     await reopened(state);
@@ -604,10 +671,42 @@ describe('Reopen in Container', () => {
         state.timers.map(timer => timer.milliseconds),
       ],
       [
-        [`progress shown ${START}`, 'leave', 'progress closed', 'open'],
+        [
+          `progress shown ${START}`,
+          'handOver',
+          'progress closed',
+          'leave',
+          'handOver',
+          'open',
+        ],
         [2000, 500],
       ],
     );
+  });
+
+  it('F-0408 5.0 step 2, BR-13, AC-6: the progress closes when the reading ends, while the engine has not answered yet and nothing has opened', async () => {
+    const state = setup();
+    const reading = pendingOf<undefined>();
+    const engine = pendingOf<undefined>();
+    state.waitOnRead = reading.promise;
+    state.waitOnEngine = engine.promise;
+    const {ports} = portsOf(state);
+    const running = handlerOf(ports)();
+    await settled();
+    state.timers[1]?.callback();
+    reading.resolve(undefined);
+    await settled();
+    const whileAsked = [
+      [...state.calls].includes('pinnedEngine'),
+      [...state.order],
+    ];
+    engine.resolve(undefined);
+    await running;
+    await settled();
+    deepStrictEqual(whileAsked, [
+      true,
+      [`progress shown ${START}`, 'handOver', 'progress closed'],
+    ]);
   });
 
   it('F-0408 AC-7: Cancel on the progress ends Reopen with no reload, no other notification and a line in the log', async () => {
@@ -680,6 +779,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'info: no dev container configuration in /w/p',
           'info: Reading configuration: 0 ms',
+          CHECKS_TOOK,
           'info: Reopen in Container found no configuration in /w/p',
         ],
       ],
@@ -776,6 +876,7 @@ describe('Reopen in Container', () => {
           'info: Reading configuration',
           'warn: the merged configuration could not be read (buildFailed: no build); the configuration is read without it',
           'warn: the configuration could not be read: buildFailed: no build',
+          CHECKS_TOOK,
           'info: Reading configuration: 0 ms',
         ],
         1,
@@ -791,21 +892,16 @@ describe('Reopen in Container', () => {
       'info: Reading configuration',
       'warn: the merged configuration could not be read (noResult); the configuration is read without it',
       'warn: the configuration could not be read: noResult',
+      CHECKS_TOOK,
       'info: Reading configuration: 0 ms',
     ]);
   });
 
-  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step', async () => {
+  it('contracts §6: a read the CLI was cancelled in opens nothing and logs only the reading step and the time the checks took', async () => {
     const state = setup();
     state.read = {kind: 'cancelled'};
     const {lines} = await reopened(state);
-    deepStrictEqual(
-      [state.commands, lines],
-      [
-        [],
-        ['info: Reading configuration', 'info: Reading configuration: 0 ms'],
-      ],
-    );
+    deepStrictEqual([state.commands, lines], [[], [...READING, CHECKS_TOOK]]);
   });
 
   it('F-0401 BR-1: an editor that refuses the open is logged with its reason', async () => {
@@ -815,6 +911,7 @@ describe('Reopen in Container', () => {
     deepStrictEqual(lines, [
       'info: Reading configuration',
       'info: Reading configuration: 0 ms',
+      CHECKS_TOOK,
       'warn: Reopen in Container was refused: x',
     ]);
   });
@@ -875,12 +972,11 @@ describe('Reopen in Container', () => {
       [
         [
           [
-            REBUILD_INTENTS_KEY,
+            authority.slice('dev-container+'.length),
             {
-              [authority.slice('dev-container+'.length)]: {
-                storedAt: 1000,
-                value: {removeExistingContainer: true, buildNoCache: false},
-              },
+              removeExistingContainer: true,
+              buildNoCache: false,
+              hostId: 'host',
             },
           ],
         ],
@@ -935,8 +1031,22 @@ describe('Reopen in Container', () => {
       seen.push([state.commands, lines]);
     }
     deepStrictEqual(seen, [
-      [[], [...READING, 'warn: the rebuild intent could not be stored: disk']],
-      [[], [...READING, 'warn: the rebuild intent could not be stored: gone']],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: disk',
+        ],
+      ],
+      [
+        [],
+        [
+          ...READING,
+          CHECKS_TOOK,
+          'warn: the rebuild intent could not be stored: gone',
+        ],
+      ],
     ]);
   });
 
@@ -1050,6 +1160,56 @@ describe('Reopen in Container', () => {
       };
     }
 
+    it('F-0417 BR-5 (#3440): each way the command ends after the choice without the reload takes the hand-over back: Cancel on the Feature warning, a store that fails, a refused reload, an error', async () => {
+      const ends: Array<(state: Setup) => void> = [
+        state => {
+          state.manifest = DISALLOWED;
+          state.read = askingFor('ghcr.io/o/features/bad:1');
+        },
+        state => {
+          state.intentFailure = new Error('disk');
+        },
+        state => {
+          state.rejects = 'refused';
+        },
+        state => {
+          state.engineFailure = new Error('no engine');
+        },
+      ];
+      const seen = [];
+      for (const end of ends) {
+        const state = setup();
+        end(state);
+        await reopened(state, {buildNoCache: false}).catch(() => undefined);
+        seen.push([state.handedOver.length > 0, state.released > 0]);
+      }
+      deepStrictEqual(seen, [
+        [true, true],
+        [true, true],
+        [true, true],
+        [true, true],
+      ]);
+    });
+
+    it('F-0417 BR-5 (#3440): a command stopped before the choice hands nothing over, and a reload that goes through takes nothing back', async () => {
+      const stopped = setup();
+      stopped.check = 'stopped';
+      await reopened(stopped);
+      const reloaded = setup();
+      await reopened(reloaded);
+      await settled();
+      deepStrictEqual(
+        [
+          [stopped.handedOver.length, stopped.commands.length],
+          [reloaded.handedOver.length > 0, reloaded.released],
+        ],
+        [
+          [0, 0],
+          [true, 0],
+        ],
+      );
+    });
+
     it('F-0414 AC-17: a requested Feature the manifest disallows is told with S059 and S275, Cancel and Learn More, and the window is not reloaded', async () => {
       const state = setup();
       state.manifest = DISALLOWED;
@@ -1133,5 +1293,220 @@ describe('Reopen in Container', () => {
         [],
       );
     });
+  });
+});
+
+describe('Reopen in Container in an SSH window', () => {
+  /** A window on the folder `FOLDER` of the SSH host `devbox`. */
+  function sshWindow(): Setup {
+    const state = setup();
+    state.remoteName = 'ssh-remote';
+    state.folders = [{scheme: 'vscode-remote', fsPath: FOLDER, path: FOLDER}];
+    return state;
+  }
+
+  it('F-1302 AC-6: the exec server is asked for before the trust check, the checks run on the host\u2019s ports, and the window reloads on the container authority with the SSH authority as its outer hop', async () => {
+    const state = sshWindow();
+    await reopened(state);
+    const parameter = state.commands[0]?.parameters[0] as
+      {authority: string; path: string} | undefined;
+    deepStrictEqual(
+      [
+        state.calls.slice(0, 3),
+        state.commands.map(each => each.command),
+        parameter?.authority.startsWith('dev-container+'),
+        parameter?.authority.endsWith('@ssh-remote+devbox'),
+      ],
+      [
+        ['hostRoute', 'ensureTrusted', 'host engine'],
+        ['vscode.openFolder'],
+        true,
+        true,
+      ],
+    );
+  });
+
+  it('F-1302 AC-6: the rebuild variants take the same route', async () => {
+    const state = sshWindow();
+    await reopened(state, {buildNoCache: false});
+    deepStrictEqual([state.calls[0], state.commands.length], ['hostRoute', 1]);
+  });
+
+  it('F-1302 AC-13: a refused exec server shows its reason in one dialog, and the window is left as it was: no trust check, no engine check, no reload', async () => {
+    const state = sshWindow();
+    state.route = {kind: 'refused', reason: 'direct mode has no exec server'};
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.shown, state.commands],
+      [
+        ['hostRoute'],
+        [
+          'error Dev Containers could not use the remote host of this window. direct mode has no exec server',
+        ],
+        [],
+      ],
+    );
+  });
+
+  it('F-1302 AC-6: a window whose folder is not the one folder of the host, or that shows a workspace, does nothing after the route', async () => {
+    const twoFolders = sshWindow();
+    twoFolders.folders = [
+      ...twoFolders.folders,
+      {scheme: 'vscode-remote', fsPath: '/q', path: '/q'},
+    ];
+    const plainFile = sshWindow();
+    plainFile.folders = [{scheme: 'file', fsPath: '/w/p', path: '/w/p'}];
+    await reopened(twoFolders);
+    await reopened(plainFile);
+    deepStrictEqual(
+      [
+        twoFolders.calls,
+        plainFile.calls,
+        twoFolders.commands,
+        plainFile.commands,
+      ],
+      [['hostRoute'], ['hostRoute'], [], []],
+    );
+  });
+
+  it('F-0107, F-1301 BR-9: a WSL window is offered the command but asks for no exec server, as its distro is reached through wsl.exe; a local window is not routed', async () => {
+    const wslWindow = sshWindow();
+    wslWindow.remoteName = 'wsl';
+    const plainFile = setup();
+    await reopened(wslWindow);
+    await reopened(plainFile);
+    deepStrictEqual(
+      [
+        wslWindow.calls.includes('hostRoute'),
+        plainFile.calls.includes('hostRoute'),
+      ],
+      [false, false],
+    );
+  });
+});
+
+describe('Reopen in Container in a WSL window', () => {
+  /** A window on the folder `folder` of the distro of a `wsl+<distro>` window. */
+  function wslWindow(folder = FOLDER): Setup {
+    const state = setup();
+    state.remoteName = 'wsl';
+    state.folders = [{scheme: 'vscode-remote', fsPath: folder, path: folder}];
+    return state;
+  }
+
+  it('F-1301 BR-9, F-0201 BR-11 7.E13: the distro is reached before the trust check, the first check runs on its ports and never asks for an exec server, and the reload has no outer hop', async () => {
+    const state = wslWindow();
+    await reopened(state);
+    const parameter = state.commands[0]?.parameters[0] as
+      {authority: string} | undefined;
+    deepStrictEqual(
+      [
+        state.calls.slice(0, 3),
+        state.calls.includes('hostRoute'),
+        state.commands.map(each => each.command),
+        parameter?.authority.startsWith('dev-container+'),
+        parameter?.authority.includes('@'),
+      ],
+      [
+        ['distroRoute', 'ensureTrusted', 'distro engine'],
+        false,
+        ['vscode.openFolder'],
+        true,
+        false,
+      ],
+    );
+  });
+
+  it('F-1301 BR-9, F-0201 BR-11 7.E14: a folder under /mnt is first checked in the distro, as a distro folder is', async () => {
+    const state = wslWindow('/mnt/c/work/proj');
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls.slice(0, 3), state.calls.includes('hostRoute')],
+      [['distroRoute', 'ensureTrusted', 'distro engine'], false],
+    );
+  });
+
+  it('F-1301 BR-9: the rebuild variants take the same route', async () => {
+    const state = wslWindow();
+    await reopened(state, {buildNoCache: true});
+    deepStrictEqual(
+      [
+        state.calls[0],
+        state.calls.includes('hostRoute'),
+        state.commands.length,
+      ],
+      ['distroRoute', false, 1],
+    );
+  });
+
+  it('F-1301 BR-9: a distro that cannot be reached shows its reason in one dialog, and the window is left as it was', async () => {
+    const state = wslWindow();
+    state.route = {kind: 'refused', reason: 'WSL holds no distro named Gone'};
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.shown, state.commands],
+      [
+        ['distroRoute'],
+        [
+          'error Dev Containers could not use the remote host of this window. WSL holds no distro named Gone',
+        ],
+        [],
+      ],
+    );
+  });
+});
+
+describe('Reopen in Container when the WSL distro of a local window cannot be had (card #2157, F-0207 7.E7, BR-17)', () => {
+  const REFUSAL = `Dev Containers could not find the folder ${FOLDER} in the WSL distro "nosuch": WSL has no distro of that name.`;
+
+  it('F-0207 AC-21: the command rejects with the failure after the trust check, before any Docker check, read or open', async () => {
+    const state = setup();
+    state.distroRefusal = REFUSAL;
+    const {ports} = portsOf(state);
+    const outcome = await handlerOf(ports)().then(
+      () => 'resolved',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      [outcome, state.calls, state.distroLookups, state.commands],
+      [REFUSAL, ['ensureTrusted'], [FOLDER], []],
+    );
+  });
+
+  it('F-0207 AC-41: a declined trust request ends the command before the distro is looked up', async () => {
+    const state = setup();
+    state.distroRefusal = REFUSAL;
+    state.trust = 'declined';
+    await reopened(state);
+    deepStrictEqual(
+      [state.calls, state.distroLookups],
+      [['ensureTrusted'], []],
+    );
+  });
+
+  it('F-0207 BR-17: a window reached through WSL or SSH looks up no distro of the settings, and a local one whose distro can be had goes on', async () => {
+    /** A window of the remote `remoteName` on the folder. */
+    function remoteWindow(remoteName: string): Setup {
+      const state = setup();
+      state.remoteName = remoteName;
+      state.folders = [{scheme: 'vscode-remote', fsPath: FOLDER, path: FOLDER}];
+      return state;
+    }
+    const wslWindow = remoteWindow('wsl');
+    const sshWindow = remoteWindow('ssh-remote');
+    const local = setup();
+    for (const state of [wslWindow, sshWindow, local]) {
+      await reopened(state);
+    }
+    deepStrictEqual(
+      [
+        wslWindow.distroLookups,
+        sshWindow.distroLookups,
+        local.distroLookups,
+        local.commands.length,
+      ],
+      [[], [], [FOLDER], 1],
+    );
   });
 });

@@ -14,6 +14,8 @@ $INSTALL_TREE = '/srv/tree'
 $PROXY_HTTP = 'http://proxy:3128'
 $PROXY_HTTPS = 'http://it''s:3129'
 $USE_CONFIGURATION_FILES = 'yes'
+$WGET_ONLY = 'no'
+$ALPINE_PROBE = 'no'
 $DOWNLOAD_SECONDS = '45'
 $LOCK_METHOD = 'flock'
 $LOCK_IN_TEMPORARY = 'yes'
@@ -27,6 +29,7 @@ $SERVER_PORT = '8000-9000'
 $REQUIREMENTS_HELPER = 'yes'
 $READY_SECONDS = '3'
 $SOCKET_MODE = 'yes'
+$DEBUG_TRACE = 'no'
 $CLI_NAME = 'codium-abc1230000000000000000000000000000000000'
 $CLI_DATA = '/home/u/.cli'
 $CLI_STOP_PID = '4242'
@@ -56,6 +59,13 @@ function Complete-Step([string]$Status) {
 function Test-Program([string]$Name) {
   return $null -ne (Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue)
 }
+function Stop-ServerTree([int]$ServerId) {
+  if (Test-Program 'taskkill.exe') {
+    & taskkill.exe /PID $ServerId /T /F *> $null
+  } else {
+    Stop-Process -Id $ServerId -Force -ErrorAction SilentlyContinue
+  }
+}
 function New-Folder([string]$Path) {
   [void][System.IO.Directory]::CreateDirectory($Path)
 }
@@ -79,6 +89,20 @@ function Start-Program([hashtable]$Launch) {
     $Launch.WindowStyle = 'Hidden'
   }
   return Start-Process @Launch
+}
+function Start-Detached([string]$Program, [string]$Arguments, [string]$OutputFile, [string]$ErrorFile, [string]$Folder) {
+  try {
+    $Line = '"' + $env:ComSpec + '" /d /s /c "' + (ConvertTo-WindowsArgument $Program) + ' ' + $Arguments + ' > ' + (ConvertTo-WindowsArgument $OutputFile) + ' 2> ' + (ConvertTo-WindowsArgument $ErrorFile) + '"'
+    $Block = [string[]]@(Get-ChildItem Env: | ForEach-Object { $_.Name + '=' + $_.Value })
+    $Startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{EnvironmentVariables = $Block; ShowWindow = [uint16]0}
+    $Created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine = $Line; CurrentDirectory = $Folder; ProcessStartupInformation = $Startup} -ErrorAction Stop
+    if ($Created.ReturnValue -ne 0) {
+      return @{Id = 0; Reason = 'Win32_Process.Create returned ' + [string]$Created.ReturnValue}
+    }
+    return @{Id = [int]$Created.ProcessId; Reason = ''}
+  } catch {
+    return @{Id = 0; Reason = Get-FailureMessage $_}
+  }
 }
 function ConvertTo-WindowsArgument([string]$Value) {
   return '"' + ([regex]::Replace($Value, '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
@@ -168,7 +192,7 @@ function Enter-LockOrComplete([string]$Commit) {
     Write-Failed $script:LockCandidate $script:LockError
   }
 }
-function Save-Archive([string]$Address, [string]$Archive) {
+function Save-Archive([string]$Address, [string]$Archive, [bool]$ReportProgress = $false) {
   [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
   $Request = @{Uri = $Address; OutFile = $Archive; UseBasicParsing = $true; TimeoutSec = [int]$DOWNLOAD_SECONDS; ErrorAction = 'Stop'}
   if ($Address.StartsWith('https:') -and $env:https_proxy) {
@@ -176,14 +200,72 @@ function Save-Archive([string]$Address, [string]$Archive) {
   } elseif ($Address.StartsWith('http:') -and $env:http_proxy) {
     $Request.Proxy = $env:http_proxy
   }
+  if (-not $ReportProgress) {
+    try {
+      Invoke-WebRequest @Request
+      return 0
+    } catch {
+      $Response = $_.Exception.Response
+      if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+        Add-Fact 'server.downloadStatus' '404'
+      }
+      return 1
+    }
+  }
+  Write-StepProgress 'download' 0
+  $Total = 0
   try {
-    Invoke-WebRequest @Request
-    return 0
+    $Head = @{Uri = $Address; UseBasicParsing = $true; Method = 'Head'; TimeoutSec = [int]$DOWNLOAD_SECONDS; ErrorAction = 'Stop'}
+    if ($Address.StartsWith('https:') -and $env:https_proxy) {
+      $Head.Proxy = $env:https_proxy
+    } elseif ($Address.StartsWith('http:') -and $env:http_proxy) {
+      $Head.Proxy = $env:http_proxy
+    }
+    $Length = (Invoke-WebRequest @Head).Headers['Content-Length']
+    if ($null -ne $Length) {
+      $Total = [long]@($Length)[0]
+    }
   } catch {
-    $Response = $_.Exception.Response
-    if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+    $Total = 0
+  }
+  try {
+    $Job = Start-Job -ScriptBlock {
+      param($Download)
+      $ProgressPreference = 'SilentlyContinue'
+      try {
+        Invoke-WebRequest @Download | Out-Null
+        0
+      } catch {
+        $Response = $_.Exception.Response
+        if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+          404
+        } else {
+          1
+        }
+      }
+    } -ArgumentList $Request
+    $Last = 0
+    while ((Get-Job -Id $Job.Id).State -eq 'Running') {
+      Start-Sleep -Seconds 1
+      $Item = Get-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
+      if ($Total -gt 0 -and $null -ne $Item) {
+        $Percent = [int][math]::Floor($Item.Length * 100 / $Total)
+        if ($Percent -le 95 -and ($Percent - $Last) -ge 5) {
+          Write-StepProgress 'download' $Percent
+          $Last = $Percent
+        }
+      }
+    }
+    $Status = Receive-Job -Job $Job -Wait
+    if ($Status -eq 0) {
+      Write-StepProgress 'download' 100
+      return 0
+    }
+    if ($Status -eq 404) {
       Add-Fact 'server.downloadStatus' '404'
     }
+    return 1
+  } catch {
     return 1
   }
 }
@@ -247,9 +329,9 @@ if ($DATA_ROOT -eq '' -or $CLI_NAME -eq '') {
   Complete-Step 'CreateInstallDirFailed'
 }
 try {
-  New-Folder $INSTALL_DIR
+  New-Folder $DATA_DIR
 } catch {
-  Write-Failed $INSTALL_DIR (Get-FailureMessage $_)
+  Write-Failed $DATA_DIR (Get-FailureMessage $_)
 }
 if (Test-Path -LiteralPath $CLI_FILE -PathType Leaf) {
   Add-Fact 'cli.path' $CLI_FILE
@@ -265,7 +347,7 @@ if ($ARCHIVE_PATH -ne '') {
   $Archive = $ARCHIVE_PATH
 } else {
   $Archive = $CLI_STAGING + '.archive.' + $PID
-  if ((Save-Archive $ARCHIVE_URL $Archive) -ne 0) {
+  if ((Save-Archive $ARCHIVE_URL $Archive $true) -ne 0) {
     Remove-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
     Clear-Staging
     Exit-Step 'ServerDownloadFailed'

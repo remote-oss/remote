@@ -9,7 +9,13 @@
  * a lower-case letter (`AC-17b`). A test row proves the
  * criteria its name starts with (feature ids, each with its `AC-` numbers, after a space or a dot, in a `, `-separated list, then a colon). The check fails when a line is malformed, when a tag asks for a
  * kind of row that does not cite the criterion, when a row cites a criterion the file does not have, or when an
- * acceptance row names a feature of a file and no criterion. It prints how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the exit code. Exit 0
+ * acceptance row names a feature of a file and no criterion. A set that names a proving table is checked against it
+ * too: every criterion has a line there, every line of the table is in the set, and every line's second field is a
+ * proving row's number or a `DOC` with a note. The catalogue's `acCount` of a feature the files hold must equal the
+ * count of its distinct criterion ids, in the table and in the feature's JSON entry: a lettered id counts on its own,
+ * `AC-17b` apart from `AC-17`; a feature without a line is skipped, a set not seeded yet keeping its count. It prints
+ * how many criteria each tag holds, per file. A `todo` line a row already cites gets a note, which never changes the
+ * exit code. Exit 0
  * when it passes, 1 with problems, 2 when a file cannot be read.
  *
  * A line tagged `open` is one a person has decided to prove with the acceptance rows its reason names, by their case
@@ -66,10 +72,10 @@ const READABLE_SET = 'slice1';
 const AC_PATTERN = /^(F-\d{4})\.AC-(\d+)([a-z]?)$/;
 
 /**
- * One feature's part of a cite: its id, then its criteria, `AC-1` or a list `AC-1, AC-3b`, after a space or a dot. A
- * number may end in a lower-case letter.
+ * One feature's part of a cite: its id, then its criteria, `AC-1`, `BR-2` or `PRE-3`, or a list of them, after a space
+ * or a dot. A number may end in a lower-case letter.
  */
-const FEATURE_CITE = String.raw`F-\d{4}[ .]AC-\d+[a-z]?(?:, ?AC-\d+[a-z]?)*`;
+const FEATURE_CITE = String.raw`F-\d{4}[ .](?:AC|BR|PRE)-\d+[a-z]?(?:, ?(?:AC|BR|PRE)-\d+[a-z]?)*`;
 
 /**
  * The criteria a name or cite starts with: one or more feature cites separated by `, `, then an optional lower-case case
@@ -125,15 +131,11 @@ export function citedBy(name: string): string[] {
   }
   const criteria: string[] = [];
   for (const featureCite of (match[1] ?? '').matchAll(
-    /(F-\d{4})[ .]AC-(\d+[a-z]?)((?:, ?AC-\d+[a-z]?)*)/g,
+    /(F-\d{4})[ .]((?:AC|BR|PRE)-\d+[a-z]?(?:, ?(?:AC|BR|PRE)-\d+[a-z]?)*)/g,
   )) {
-    const [, feature, first, rest] = featureCite;
-    const numbers = [
-      first,
-      ...[...(rest ?? '').matchAll(/AC-(\d+[a-z]?)/g)].map(each => each[1]),
-    ];
-    for (const number of numbers) {
-      criteria.push(`${String(feature)}.AC-${String(number)}`);
+    const [, feature, idList] = featureCite;
+    for (const idMatch of (idList ?? '').matchAll(/AC-(\d+[a-z]?)/g)) {
+      criteria.push(`${String(feature)}.AC-${String(idMatch[1])}`);
     }
   }
   return criteria;
@@ -331,6 +333,79 @@ function reasonProblems(
   }
 }
 
+/** One line of the proving table: its place, the criterion it names, the proving row's number or `DOC`, and the note. */
+interface CardLine {
+  number: number;
+  id: string;
+  card: string;
+  note: string;
+}
+
+/** A proving row's number: a sharp followed by digits. */
+const CARD_NUMBER_PATTERN = /^#\d+$/;
+
+/** Reads the lines of the proving table's text: a criterion id, the proving row's number or `DOC`, a gist and a note, tab-separated, under a header. */
+function cardLinesOf(text: string): CardLine[] {
+  const lines: CardLine[] = [];
+  text
+    .split('\n')
+    .slice(1)
+    .forEach((content, offset) => {
+      const number = offset + 2;
+      if (content === '') {
+        return;
+      }
+      const [criterion = '', value = '', , note = ''] = content.split('\t');
+      lines.push({number, id: criterion, card: value, note});
+    });
+  return lines;
+}
+
+/** Checks a scope's lines against its proving table: every criterion named there, every line of the table in the set, and every second field a proving row's number or a `DOC` with a note. */
+function cardProblems(
+  scope: CoverageScope,
+  lines: readonly Line[],
+  root: string,
+  problems: string[],
+): void {
+  const cards = scope.cards;
+  if (cards === undefined) {
+    return;
+  }
+  if (!existsSync(path.join(root, cards))) {
+    problems.push(`${cards}: the cards file does not exist`);
+    return;
+  }
+  const cardLines = cardLinesOf(readFileSync(path.join(root, cards), 'utf8'));
+  const named = new Set(cardLines.map(each => each.id));
+  for (const line of lines) {
+    if (!named.has(line.id)) {
+      problems.push(
+        `${place(scope.file, line.number)}: ${line.id} has no card in ${cards}`,
+      );
+    }
+  }
+  const inSet = new Set(lines.map(line => line.id));
+  for (const cardLine of cardLines) {
+    if (!inSet.has(cardLine.id)) {
+      problems.push(
+        `${place(cards, cardLine.number)}: ${cardLine.id} is in ${cards} but not in the coverage set`,
+      );
+    }
+    if (cardLine.card === 'DOC') {
+      if (cardLine.note === '') {
+        problems.push(
+          `${place(cards, cardLine.number)}: ${cardLine.id} is DOC and has no note`,
+        );
+      }
+    } else if (!CARD_NUMBER_PATTERN.test(cardLine.card)) {
+      problems.push(
+        `${place(cards, cardLine.number)}: card "${cardLine.card}" is neither a card number nor DOC`,
+      );
+    }
+  }
+}
+
 /** The rows that cite a criterion, the acceptance rows apart from the unit rows. */
 interface Citations {
   acceptance: Row[];
@@ -364,7 +439,10 @@ interface Effective {
   missing: string[];
 }
 
-/** The tag a line counts as: an `open` line is `acceptance` once every row it names exists, and `todo` before. */
+/**
+ * The tag a line counts as: an `open` line counts as the weakest kind among its named rows — `acceptance` when every
+ * named row is an acceptance row, `unit` when any named row is a unit row — and `todo` while any is missing.
+ */
 function effectiveOf(
   line: Line,
   citations: ReadonlyMap<string, Citations>,
@@ -372,14 +450,26 @@ function effectiveOf(
   if (line.tagName !== 'open') {
     return {counted: line.tagName as Tag, rows: [], missing: []};
   }
-  const cited = citations.get(line.id)?.acceptance ?? [];
-  const named = namedLabels(line).map(label => ({
-    label,
-    found: cited.find(each => caseLabelOf(each.name) === label),
-  }));
+  const cited = citations.get(line.id) ?? {acceptance: [], unit: []};
+  const named = namedLabels(line).map(label => {
+    const inAcceptance = cited.acceptance.find(
+      each => caseLabelOf(each.name) === label,
+    );
+    const inUnit = cited.unit.find(each => caseLabelOf(each.name) === label);
+    return {
+      label,
+      found: inAcceptance ?? inUnit,
+      unit: inAcceptance === undefined && inUnit !== undefined,
+    };
+  });
   const missing = named.filter(each => each.found === undefined);
   return {
-    counted: missing.length === 0 && named.length > 0 ? 'acceptance' : 'todo',
+    counted:
+      missing.length > 0 || named.length === 0
+        ? 'todo'
+        : named.some(each => each.unit)
+          ? 'unit'
+          : 'acceptance',
     rows: named.flatMap(each => (each.found === undefined ? [] : [each.found])),
     missing: missing.map(each => each.label),
   };
@@ -399,8 +489,11 @@ function rowProblems(
   const unitCited = new Set<string>();
   for (const testRow of rows) {
     const cited = citedBy(testRow.name);
+    const whole = !isPartLabel(caseLabelOf(testRow.name) ?? '');
     for (const criterion of cited) {
-      (testRow.acceptance ? acceptanceCited : unitCited).add(criterion);
+      if (whole) {
+        (testRow.acceptance ? acceptanceCited : unitCited).add(criterion);
+      }
       const feature = criterion.slice(0, 6);
       if (scope.features.includes(feature) && !known.has(criterion)) {
         problems.push(
@@ -488,7 +581,7 @@ function openProblems(
   const {missing} = effectiveOf(line, citations);
   if (missing.length > 0) {
     notes.push(
-      `${where}: ${line.id} is open and still counts as todo: no acceptance row cites it as ${missing.map(each => `(${each})`).join(', ')}`,
+      `${where}: ${line.id} is open and still counts as todo: no row cites it as ${missing.map(each => `(${each})`).join(', ')}`,
     );
   }
 }
@@ -510,6 +603,90 @@ function countsOf(
     counts[effectiveOf(line, citations).counted] += 1;
   }
   return counts;
+}
+
+/** A catalogue JSON entry: a feature and the count the catalogue holds of it. */
+interface CatalogueEntry {
+  id: string;
+  acCount?: number;
+}
+
+/**
+ * The problems of the catalogue's `acCount` against the coverage files: every feature the files hold must have a
+ * catalogue row and a JSON entry whose `acCount` equals the count of the feature's distinct criterion ids, the ids its
+ * lines hold with their letters, so `AC-17b` counts apart from `AC-17`. A feature without a line is skipped: a set that is
+ * not seeded yet keeps its count. Every set lies in the catalogue folder, so the table one level above it and the
+ * entries beside it are read once; without the table there is nothing to check, and the check skips it whole.
+ */
+function acCountProblems(
+  root: string,
+  read: ReadonlyArray<{lines: readonly Line[]}>,
+  problems: string[],
+): void {
+  const folder = path.dirname(COVERAGE_FILE);
+  const catalogueFile = path.join(root, folder, '..', 'catalogue.tsv');
+  if (!existsSync(catalogueFile)) {
+    return;
+  }
+  const counts = new Map<string, Set<string>>();
+  for (const {lines} of read) {
+    for (const line of lines) {
+      const criterionIds = counts.get(line.feature) ?? new Set<string>();
+      criterionIds.add(line.id);
+      counts.set(line.feature, criterionIds);
+    }
+  }
+  const [header = '', ...rows] = readFileSync(catalogueFile, 'utf8').split(
+    '\n',
+  );
+  const acIndex = header.split('\t').indexOf('acCount');
+  if (acIndex < 0) {
+    problems.push('the catalogue table has no acCount column');
+    return;
+  }
+  const acCounts = new Map<string, string>();
+  for (const each of rows) {
+    if (each === '') {
+      continue;
+    }
+    const parts = each.split('\t');
+    acCounts.set(parts[0] ?? '', parts[acIndex] ?? '');
+  }
+  const entries = new Map<string, number | undefined>();
+  for (const entry of sortedEntries(path.join(root, folder))) {
+    if (!entry.name.endsWith('.json')) {
+      continue;
+    }
+    const parsed = JSON.parse(
+      readFileSync(path.join(root, folder, entry.name), 'utf8'),
+    ) as CatalogueEntry[];
+    for (const item of parsed) {
+      entries.set(item.id, item.acCount);
+    }
+  }
+  for (const [feature, criterionIds] of counts) {
+    const count = criterionIds.size;
+    const acCount = acCounts.get(feature);
+    if (acCount === undefined) {
+      problems.push(
+        `${feature}: the catalogue has no row, but the coverage files hold ${String(count)} criteria`,
+      );
+    } else if (acCount !== String(count)) {
+      problems.push(
+        `${feature}: the catalogue's acCount is ${acCount}, but the coverage files hold ${String(count)} criteria`,
+      );
+    }
+    const entry = entries.get(feature);
+    if (entry === undefined) {
+      problems.push(
+        `${feature}: the catalogue's JSON has no entry, but the coverage files hold ${String(count)} criteria`,
+      );
+    } else if (entry !== count) {
+      problems.push(
+        `${feature}: the catalogue's JSON entry has acCount ${String(entry)}, but the coverage files hold ${String(count)} criteria`,
+      );
+    }
+  }
 }
 
 /**
@@ -565,9 +742,11 @@ export function checkCoverage(
   const {read, rows, citations} = found;
   const counts = read.map(({scope, lines}) => {
     reasonProblems(scope, lines, problems);
+    cardProblems(scope, lines, root, problems);
     rowProblems(scope, lines, rows, citations, problems, notes);
     return {file: scope.file, counts: countsOf(lines, citations)};
   });
+  acCountProblems(root, read, problems);
   return {
     kind: 'checked',
     problems: problems.sort(),

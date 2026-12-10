@@ -11,6 +11,7 @@
  * folder are removed at the end, whatever the outcome. Run `pnpm package` first; `pnpm test:acceptance` does both.
  */
 
+import {HOSTLESS_VARIABLE, hostlessRun} from './acceptance-hostless.ts';
 import {stopHelpersUnder} from './acceptance-helper-stop.ts';
 import {
   daemonLock,
@@ -24,10 +25,12 @@ import {
   startRunRegistry,
   SYSTEM_CLOCK,
 } from './acceptance-registry.ts';
+import {type RunCluster, startRunCluster} from './acceptance-kubernetes.ts';
 import {
   MINIROOTFS,
   prepareRunDistros,
   type RunWslDistros,
+  UBUNTU_ROOTFS,
 } from './acceptance-wsl.ts';
 import {pinnedSshClient} from './acceptance-ssh-client.ts';
 import {staleRefusal} from './acceptance-stale.ts';
@@ -38,7 +41,6 @@ import {
   prepareRunTemplates,
 } from './acceptance-templates.ts';
 import {spawn} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {
   appendFileSync,
   existsSync,
@@ -60,7 +62,9 @@ import {
   downloadHostArguments,
   CLI_ARCHIVES,
   CLI_ARCHIVES_REPOSITORY,
+  cliArchivesFolderOf,
   EARLIER_SERVER_ARCHIVE,
+  pinnedFileOf,
   type RunDownloads,
   startRunDownloads,
   UPDATE_SERVICE_NAME,
@@ -70,6 +74,10 @@ import {
   CLI_TEMPLATE_PATH,
   cliSourceEditorOf,
   commitOfEditor,
+  FIXTURE_LICENCE_LINES,
+  FIXTURE_LICENCE_PATH,
+  type FixtureLicence,
+  licenceUrlProblem,
   standInNameProblem,
 } from './acceptance-cli-editor.ts';
 import {
@@ -78,6 +86,7 @@ import {
   cleanPodmanRun,
   cleanRun,
   connectRunNetwork,
+  endRunEditors,
   loadImageIntoPodman,
   requirePodman,
   runFolderBase,
@@ -135,8 +144,20 @@ import {
   WINDOW_PORT_RANGE_SETTING,
   windowPortRangeProblem,
   withHarnessBases,
+  pathKeysOf,
+  runEnvironmentOf,
+  UNREACHABLE_GALLERY,
   withRunTokens,
+  withoutVariablesOf,
 } from './acceptance-launches.ts';
+import {
+  browserOriginsCommand,
+  reducedOrigins,
+  browsersStartedIn,
+  processListingCommand,
+  withBrowserStandIn,
+  writeBrowserStandIn,
+} from './browser-stand-in.ts';
 import {
   editorArguments,
   editorLogsEnvironment,
@@ -154,6 +175,8 @@ import {
   writeStandIns,
 } from './acceptance-plain.ts';
 import {knownRedsJudge} from './known-reds.ts';
+import {LOGS_FOLDER_VARIABLE, reportRunLogs} from './launch-logs.ts';
+import {macHostBlock, macHostLogin} from './acceptance-mac-host.ts';
 import {windowsHostBlock} from './acceptance-windows-host.ts';
 import {
   isMainModule,
@@ -177,7 +200,7 @@ export type {CommandResult} from './command-runner.ts';
  * grace out instead of reaching into the run's helpers. A row in acceptance.test.ts keeps this equal to the
  * extension's constant.
  */
-export const FRESH_RESOLVE_WAIT_MILLISECONDS = 3000;
+export const FRESH_RESOLVE_WAIT_MILLISECONDS = 5000;
 
 /**
  * The script every ports launch answers from: dismiss the connect's dialog and its pick of actions. A connected
@@ -268,17 +291,22 @@ const EXTENSIONS_UNDER_TEST = new Map([
  */
 export interface HarnessVariables {
   REMOTE_OSS_ACCEPTANCE: '1';
+  /**
+   * The launches of a hostless run, joined by commas: the run has no SSH host, so none of the host's variables below
+   * (tools/acceptance-hostless.ts's HOST_VARIABLES); a run with a host has none of this (#4465).
+   */
+  HARNESS_HOSTLESS?: string;
   /** The ssh_config whose `Host harness` reaches the container. */
-  HARNESS_SSH_CONFIG: string;
+  HARNESS_SSH_CONFIG?: string;
   /** The container id, for `docker exec` checks on the host. */
-  HARNESS_CONTAINER: string;
+  HARNESS_CONTAINER?: string;
   /**
    * The container ids of the run's hosts of other bases, as JSON from base to id: one per base that a launch of the run
    * connects to (`hostBase`), when there is one.
    */
   HARNESS_HOST_CONTAINERS?: string;
   /** The host's address on the run network, which the `routed` alias names; a route cut is scoped to it. */
-  HARNESS_ROUTED_ADDRESS: string;
+  HARNESS_ROUTED_ADDRESS?: string;
   /** The run's folder: user data, extensions, keys. */
   HARNESS_RUN_FOLDER: string;
   /** The run's id, which every Docker object of the run carries in its run label. */
@@ -302,9 +330,9 @@ export interface HarnessVariables {
   /** The URL of the run's control manifest on the download host, when a chosen launch asks for templates; harness-only. */
   REMOTE_OSS_CONTROL_MANIFEST?: string;
   /** The file with the bare password of the host's user `harness-pw`, mode 600: a test puts it in a script entry. */
-  HARNESS_PASSWORD_FILE: string;
+  HARNESS_PASSWORD_FILE?: string;
   /** The file with the base32 one-time-code secret of the Ubuntu 26.04 host's user `harness-2fa`, mode 600. */
-  HARNESS_TOTP_FILE: string;
+  HARNESS_TOTP_FILE?: string;
   /** The VSIX files to install, separated by the path delimiter; empty when none is packaged yet. */
   HARNESS_VSIX_FILES: string;
   /** The file the scripted adapters read their script from, in the run's folder. */
@@ -323,6 +351,8 @@ export interface HarnessVariables {
   HARNESS_VSCODIUM_EXECUTABLE?: string;
   /** The CLI-source copy of VSCodium (`tools/acceptance-cli-editor.ts`), only when a chosen launch starts it. */
   HARNESS_CLI_EDITOR_EXECUTABLE?: string;
+  /** The licence copy of VSCodium (`tools/acceptance-cli-editor.ts`), only when a chosen launch starts it. */
+  HARNESS_LICENCE_EDITOR_EXECUTABLE?: string;
   /** The commit of the CLI-source copy's `product.json`, which a row compares with the one the client's CLI request names. */
   HARNESS_CLIENT_COMMIT?: string;
   /** The version of the editor the tests run on: the recorded version, or the job's for a genuine launch. */
@@ -331,6 +361,8 @@ export interface HarnessVariables {
   HARNESS_VSCODE_EXECUTABLE?: string;
   /** The version of VS Code the genuine launches run, only when a chosen launch starts it. */
   HARNESS_GENUINE_VERSION?: string;
+  /** The base a container of the engine reaches the host at by its address, where one is known. */
+  HARNESS_DOWNLOADS_BRIDGE?: string;
   /** The download host's bases and request log (`tools/acceptance-downloads.ts`), in the VSCodium run only. */
   HARNESS_DOWNLOADS_HTTP?: string;
   HARNESS_DOWNLOADS_HTTPS?: string;
@@ -345,9 +377,22 @@ export interface HarnessVariables {
   /** The run's own ssh-agent, named for every launch's processes, and its socket for the tests; VSCodium run only. */
   SSH_AUTH_SOCK?: string;
   HARNESS_AGENT_SOCKET?: string;
+  HARNESS_OTHER_AGENT_SOCKET?: string;
   /** The file with the bare passphrase of the run's passphrase key, mode 600; VSCodium run only. */
   HARNESS_PASSPHRASE_FILE?: string;
 }
+
+/** The variables of the run's SSH host, or those of a hostless run, which name its launches instead (#4465). */
+type HostVariables = Pick<
+  HarnessVariables,
+  | 'HARNESS_HOSTLESS'
+  | 'HARNESS_SSH_CONFIG'
+  | 'HARNESS_CONTAINER'
+  | 'HARNESS_HOST_CONTAINERS'
+  | 'HARNESS_ROUTED_ADDRESS'
+  | 'HARNESS_PASSWORD_FILE'
+  | 'HARNESS_TOTP_FILE'
+>;
 
 /** Waits the given number of milliseconds. */
 export type Sleeper = (milliseconds: number) => Promise<void>;
@@ -363,12 +408,13 @@ export interface HarnessDependencies {
   vscodiumExecutable: () => Promise<string>;
   /**
    * Makes the run's CLI-source copy of the VSCodium at `executable` in `runFolder`, its `product.json` naming
-   * `template`, and gives the copy's executable.
+   * `template`, and gives the copy's executable; with a `licence`, the licence copy, which lists it too.
    */
   cliEditor: (
     executable: string,
     runFolder: string,
     template: string,
+    licence?: FixtureLicence,
   ) => string;
   /** The VS Code executable of `version`, downloading the editor when it is missing. */
   vscodeExecutable: (version: string) => Promise<string>;
@@ -406,11 +452,18 @@ export interface HarnessDependencies {
     earlier: boolean,
     cliArchives: boolean,
     cliStandIn: boolean,
+    macHost: boolean,
   ) => Promise<RunDownloads>;
   /** Starts the run's own ssh-agent on `socket`, with no askpass of its own; the VSCodium run only. */
   startAgent: (socket: string) => Started;
   /** Starts the run's registry for a launch that asks for one; the VSCodium run only. */
   startRegistry: (runId: string) => Promise<RunRegistry>;
+  /** Starts the run's Kubernetes cluster for a launch that asks for one, its pod on the run's dev container image. */
+  startCluster: (
+    runId: string,
+    runFolder: string,
+    image: string | undefined,
+  ) => Promise<RunCluster>;
   /** Imports the run's own WSL distros for a launch that asks for them, on a Windows client only. */
   prepareWslDistros: (
     runId: string,
@@ -420,6 +473,10 @@ export interface HarnessDependencies {
   pinnedSshClient: () => string;
   /** The `winhost` block of the run's ssh_config for the Windows SSH host of the platform workflow, on a Windows client only. */
   windowsHostBlock: (runFolder: string) => Promise<string>;
+  /** The `mac-self` block of the run's ssh_config for the client's own sshd, on a macOS client only. */
+  macHostBlock: typeof macHostBlock;
+  /** Logs in to `mac-self` through the run's ssh_config at `configFile`, and throws with ssh's verbose lines when it is refused. */
+  macHostLogin: typeof macHostLogin;
   /** Publishes the run's templates into the registry at `address` and writes the run's index; the run's dev container image names its `mini` template; gives the templates' registry. */
   prepareTemplates: (
     root: string,
@@ -433,6 +490,9 @@ export interface HarnessDependencies {
 const READY_ATTEMPTS = 40;
 
 const READY_INTERVAL = 500;
+
+/** How long one ssh attempt may take before it counts as failed. */
+const READY_ATTEMPT_MILLISECONDS = 12_000;
 
 /** The password account behind an OpenSSH ControlMaster of the given mode, its socket `socket` in `controlFolder`. */
 function masterAlias(
@@ -503,6 +563,18 @@ export function hostBaseVariables(
       };
 }
 
+/**
+ * The ProxyCommand of `proxy-ask-terminal`, which asks `Proceed? ` on the terminal ssh runs in before the handshake and
+ * then relays to the host's port: a `bash` over `/dev/tty` and `/dev/tcp`; on a Windows client, which has none of them,
+ * the Node program of the harness on the console.
+ */
+function askingProxy(port: number, platform: NodeJS.Platform): string {
+  if (platform === 'win32') {
+    return `"${sshConfigPath(process.execPath, platform)}" "${sshConfigPath(path.join(import.meta.dirname, 'proxy-ask-relay.ts'), platform)}" ${String(port)}`;
+  }
+  return `bash -c 'printf "Proceed? " >/dev/tty && read answer </dev/tty && exec 3<>/dev/tcp/127.0.0.1/${String(port)} && { cat <&3 & exec cat >&3; }'`;
+}
+
 /** The ssh_config of the run's host of `base`: the run's own for Alpine's host, `ssh_config-<base>` beside it otherwise. */
 export function sshConfigOf(
   runFolder: string,
@@ -517,11 +589,11 @@ export function sshConfigOf(
 /**
  * The ssh_config of the run: `Host harness` with the run's key, its own known-hosts file and no agent; three
  * aliases that fail for the failure rows: `refused` (a closed port), `nowhere` (a name that never resolves, RFC 6761)
- * and `stranger` (the harness host with an empty known-hosts file, so its key is unknown); `jumped` (the harness account through the harness host as a `ProxyJump`); `routed` (the harness
+ * and `stranger` (the harness host with an empty known-hosts file, so its key is unknown); `harness-second` (a second alias of the harness account on the same host, for two windows of two aliases); `jumped` (the harness account through the harness host as a `ProxyJump`); `routed` (the harness
  * account at the host's own address on the run network, which a route cut makes unreachable or silent); `changedkey` (the
  * harness host whose known-hosts file pins another key, so ssh finds the key changed); `noforward-key` (the harness account
  * with a key whose authorized_keys line carries `no-port-forwarding`); and the aliases of the
- * host's other accounts: `password` (login by password only), `password-retry` (the password-only account that asks again after a wrong password, three prompts, so that ssh's refusal names `password`) and `proxy-ask-terminal` (the same for a login terminal, which answers it) and `proxy-ask` (the password account behind a ProxyCommand that asks on the terminal), `password-ask` (the same account whose host key is
+ * host's other accounts: `password` (login by password only), `password-retry` (the password-only account that asks again after a wrong password, three prompts, so that ssh's refusal names `password`) and `proxy-ask-terminal` (the same for a login terminal, which answers it) and `proxy-ask` (the password account behind a ProxyCommand that asks on the terminal), `held` (the harness account behind a ProxyCommand that never connects, so a connect stays in flight), `password-ask` (the same account whose host key is
  * asked, against its own known-hosts file a test deletes to make the key unknown again), `noforward` (TCP
  * forwarding refused), `nosocket` (stream-local forwarding refused), `noall` (all forwarding refused), `mute` (a login shell that does not answer), `harness-fish` (a login shell that is fish), `readonly` (a server data folder that exists
  * and cannot be written) and `master` and `master-ask` (the password account behind a ControlMaster); and `agentfwd`,
@@ -543,8 +615,7 @@ export function harnessSshConfig(
 ): string {
   const folder = sshConfigPath(runFolder, platform);
   const agent = sshConfigPath(agentSocket, platform);
-  return [
-    'Host harness',
+  const harnessLines = [
     '  HostName 127.0.0.1',
     `  Port ${String(port)}`,
     '  User harness',
@@ -555,6 +626,10 @@ export function harnessSshConfig(
     '  BatchMode yes',
     '  ConnectTimeout 10',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts')}`,
+  ];
+  return [
+    'Host harness',
+    ...harnessLines,
     '',
     'Host 127.0.0.1',
     `  Port ${String(port)}`,
@@ -585,6 +660,9 @@ export function harnessSshConfig(
     '  IdentityAgent none',
     '  StrictHostKeyChecking ask',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts_stranger')}`,
+    '',
+    'Host harness-second',
+    ...harnessLines,
     '',
     'Host routed',
     `  HostName ${routedAddress}`,
@@ -647,12 +725,17 @@ export function harnessSshConfig(
     '  StrictHostKeyChecking accept-new',
     `  UserKnownHostsFile ${path.posix.join(folder, 'known_hosts_proxy-ask-terminal')}`,
     ...PASSWORD_LINES.map(line => `  ${line}`),
-    `  ProxyCommand bash -c 'printf "Proceed? " >/dev/tty && read answer </dev/tty && exec 3<>/dev/tcp/127.0.0.1/${String(port)} && { cat <&3 & exec cat >&3; }'`,
+    `  ProxyCommand ${askingProxy(port, platform)}`,
     '',
     // The password account behind a ProxyCommand that asks on the terminal, which a window without one cannot answer.
     ...accountAlias('proxy-ask', 'harness-pw', port, folder, [
       ...PASSWORD_LINES,
       `ProxyCommand setsid bash -c 'printf "Proceed? " >/dev/tty && read answer </dev/tty && exec 3<>/dev/tcp/127.0.0.1/${String(port)} && { cat <&3 & exec cat >&3; }'`,
+    ]),
+    // The harness account behind a ProxyCommand that never connects, so a window on it stays at its resolve until the row ends it.
+    ...accountAlias('held', 'harness', port, folder, [
+      ...keyLines(folder),
+      'ProxyCommand sleep 3600',
     ]),
     'Host password-ask',
     '  HostName 127.0.0.1',
@@ -1028,8 +1111,9 @@ function keyLines(runFolder: string): string[] {
  * `fwd-gateway` (`GatewayPorts yes` with a `LocalForward`), `fwd-remote` (a `RemoteForward` to a port of the client),
  * `fwd-dynamic` (a `DynamicForward`), `fwd-open` and `fwd-noopen` (a dynamic `RemoteForward` with `PermitRemoteOpen`
  * `any` and `none`, an option of the client's configuration), `fwd-clearall` (`ClearAllForwardings yes`), `fwd-exit`
- * (`ExitOnForwardFailure yes` alone) and `fwd-dynamic-exit` (a `DynamicForward` for a port the row holds, with
- * `ExitOnForwardFailure yes`). Each is the alias's name, its account and its lines.
+ * (`ExitOnForwardFailure yes` alone), `fwd-dynamic-exit` (a `DynamicForward` for a port the row holds, with
+ * `ExitOnForwardFailure yes`), and `fwd-bind-wait` and `fwd-bind-host` (no lines: the account under names no other row
+ * opens, so a row reads a first connect's label). Each is the alias's name, its account and its lines.
  */
 export const FORWARD_ALIASES: ReadonlyArray<
   readonly [string, string, readonly string[]]
@@ -1057,6 +1141,8 @@ export const FORWARD_ALIASES: ReadonlyArray<
     'harness',
     ['DynamicForward 13030', 'ExitOnForwardFailure yes'],
   ],
+  ['fwd-bind-wait', 'harness', []],
+  ['fwd-bind-host', 'harness', []],
 ];
 
 /**
@@ -1123,14 +1209,14 @@ const EPHEMERAL_RANGE_FILE = '/proc/sys/net/ipv4/ip_local_port_range';
 
 /**
  * The editor's user settings of a launch, in its user-data folder: the extensions under test read the harness's
- * ssh_config, and `extra` is the launch's own settings. With a launch, the same bytes go to
- * `<run folder>/<label>-settings.json`, so a row compares the file the editor read with the one its launch got. The
- * launch's `settingsTail` is text put after the last member with no comma before it: a syntax error, after members the
- * editor still reads.
+ * ssh_config, which a hostless run has none of (#4465), and `extra` is the launch's own settings. With a launch, the
+ * same bytes go to `<run folder>/<label>-settings.json`, so a row compares the file the editor read with the one its
+ * launch got. The launch's `settingsTail` is text put after the last member with no comma before it: a syntax error,
+ * after members the editor still reads.
  */
 export function writeUserSettings(
   runFolder: string,
-  configFile: string,
+  configFile: string | undefined,
   extra: Readonly<Record<string, unknown>> = {},
   launch?: Launch,
   ephemeral: string | undefined = kernelEphemeralRange(),
@@ -1146,7 +1232,12 @@ export function writeUserSettings(
   }
   const tail = launch?.settingsTail;
   const written = JSON.stringify(
-    {'remote.SSH.configFile': configFile, ...extra},
+    {
+      ...(configFile === undefined
+        ? {}
+        : {'remote.SSH.configFile': configFile}),
+      ...extra,
+    },
     null,
     2,
   );
@@ -1162,17 +1253,20 @@ export function writeUserSettings(
   }
 }
 
-async function waitForHost(
+/**
+ * Waits until the host accepts SSH: each attempt is ended by its own timeout and counts as failed, and after the last
+ * attempt the host's own error is thrown.
+ */
+export async function waitForHost(
   dependencies: HarnessDependencies,
   configFile: string,
 ): Promise<void> {
   for (let attempt = 1; attempt <= READY_ATTEMPTS; attempt++) {
-    const result = dependencies.command('ssh', [
-      '-F',
-      configFile,
-      'harness',
-      'true',
-    ]);
+    const result = dependencies.command(
+      'ssh',
+      ['-F', configFile, 'harness', 'true'],
+      READY_ATTEMPT_MILLISECONDS,
+    );
     if (result.status === 0) {
       return;
     }
@@ -1258,12 +1352,18 @@ async function prepare(
     return timedStep(name, PREPARE_STEP_MILLISECONDS, work);
   }
   const runId = acceptanceRunId(process.env, process.pid);
+  console.log(
+    `acceptance: the environment names the search path ${pathKeysOf(process.env).join(', ') || '(nothing)'}`,
+  );
   const podman = chosen.some(launch => launch.engine === 'podman');
   if (podman) {
     requirePodman(command);
   }
+  // A run made only of hostless launches reaches no host: it starts none, nor the download host that serves one and the
+  // engine's containers, nor the dev container image (#4465).
+  const hostless = hostlessRun(chosen);
   const downloads =
-    editor === 'vscodium'
+    editor === 'vscodium' && !hostless
       ? await step('the download servers', () =>
           dependencies.startDownloads(
             root,
@@ -1271,6 +1371,7 @@ async function prepare(
             chosen.some(launch => launch.earlierServerArchive === true),
             chosen.some(startsPinnedCliEditor),
             chosen.some(startsStandInCliEditor),
+            chosen.some(launch => launch.macHost === true),
           ),
         )
       : undefined;
@@ -1284,66 +1385,106 @@ async function prepare(
     const agent = dependencies.startAgent(agentSocket);
     stops.push(() => agent.stop());
   }
-  const host = startHostContainer(command, root, runId, runFolder, [
-    ...(downloads === undefined
-      ? []
-      : downloadHostArguments(downloads.containerAddress)),
-    ...(keys?.hostArguments ?? []),
-  ]);
-  started.push(host.container);
-  const port = host.port;
-  const routedAddress = connectRunNetwork(command, runId, host.container);
-  const configFile = sshConfigOf(runFolder);
-  writeFileSync(
-    configFile,
-    harnessSshConfig(
-      port,
-      runFolder,
-      agentSocket,
-      routedAddress,
-      controlFolderOf(runFolder),
-    ),
-  );
-  if (chosen.some(launch => launch.windowsHost === true)) {
-    appendFileSync(configFile, await dependencies.windowsHostBlock(runFolder));
+  // Its variables name its launches in place of a host, and its settings name no ssh_config.
+  const hostVariables = hostless
+    ? {[HOSTLESS_VARIABLE]: chosen.map(launch => launch.label).join(',')}
+    : await startRunHost();
+  if (hostless) {
+    writeUserSettings(runFolder, undefined);
   }
-  writeUserSettings(runFolder, configFile);
-  await step('the host answering', () => waitForHost(dependencies, configFile));
-  // A launch whose window connects to a host of another base gets that host beside the run's, one per base, with the
-  // same key and password, the same download names and its own ssh_config.
-  const baseHosts: Partial<Record<HostBase, string>> = {};
-  for (const base of HOST_BASE_VARIANTS.filter(variant =>
-    chosen.some(launch => launch.hostBase === variant),
-  )) {
-    const baseHost = startHostContainer(
-      command,
-      root,
-      runId,
-      runFolder,
-      [
-        ...(downloads === undefined
-          ? []
-          : downloadHostArguments(downloads.containerAddress)),
-        ...(keys?.hostArguments ?? []),
-      ],
-      base,
-    );
-    started.push(baseHost.container);
-    baseHosts[base] = baseHost.container;
-    const baseConfig = sshConfigOf(runFolder, base);
+
+  /** Starts the run's SSH host and a host of each other base its launches connect to, and gives their variables. */
+  async function startRunHost(): Promise<HostVariables> {
+    const host = startHostContainer(command, root, runId, runFolder, [
+      ...(downloads === undefined
+        ? []
+        : downloadHostArguments(downloads.containerAddress)),
+      ...(keys?.hostArguments ?? []),
+    ]);
+    started.push(host.container);
+    const port = host.port;
+    const routedAddress = connectRunNetwork(command, runId, host.container);
+    const configFile = sshConfigOf(runFolder);
     writeFileSync(
-      baseConfig,
+      configFile,
       harnessSshConfig(
-        baseHost.port,
+        port,
         runFolder,
         agentSocket,
-        connectRunNetwork(command, runId, baseHost.container),
+        routedAddress,
         controlFolderOf(runFolder),
       ),
     );
-    await step(`the ${base} host answering`, () =>
-      waitForHost(dependencies, baseConfig),
+    if (chosen.some(launch => launch.windowsHost === true)) {
+      appendFileSync(
+        configFile,
+        await dependencies.windowsHostBlock(runFolder),
+      );
+    }
+    if (chosen.some(launch => launch.macHost === true)) {
+      appendFileSync(
+        configFile,
+        await dependencies.macHostBlock(
+          process.env,
+          process.platform,
+          path.join(runFolder, 'known_hosts'),
+        ),
+      );
+      dependencies.macHostLogin(configFile);
+    }
+    writeUserSettings(runFolder, configFile);
+    await step('the host answering', () =>
+      waitForHost(dependencies, configFile),
     );
+    // A launch whose window connects to a host of another base gets that host beside the run's, one per base, with the
+    // same key and password, the same download names and its own ssh_config.
+    const baseHosts: Partial<Record<HostBase, string>> = {};
+    for (const base of HOST_BASE_VARIANTS.filter(variant =>
+      chosen.some(launch => launch.hostBase === variant),
+    )) {
+      const baseHost = startHostContainer(
+        command,
+        root,
+        runId,
+        runFolder,
+        [
+          ...(downloads === undefined
+            ? []
+            : downloadHostArguments(downloads.containerAddress)),
+          ...(keys?.hostArguments ?? []),
+        ],
+        base,
+      );
+      started.push(baseHost.container);
+      for (const line of baseHost.aptFetchLines) {
+        console.log(`acceptance: host ${base}: ${line}`);
+      }
+      baseHosts[base] = baseHost.container;
+      const baseConfig = sshConfigOf(runFolder, base);
+      writeFileSync(
+        baseConfig,
+        harnessSshConfig(
+          baseHost.port,
+          runFolder,
+          agentSocket,
+          connectRunNetwork(command, runId, baseHost.container),
+          controlFolderOf(runFolder),
+        ),
+      );
+      await step(`the ${base} host answering`, () =>
+        waitForHost(dependencies, baseConfig),
+      );
+    }
+    return {
+      HARNESS_SSH_CONFIG: configFile,
+      HARNESS_CONTAINER: host.container,
+      ...(Object.keys(baseHosts).length === 0
+        ? {}
+        : {HARNESS_HOST_CONTAINERS: JSON.stringify(baseHosts)}),
+      HARNESS_ROUTED_ADDRESS: routedAddress,
+      HARNESS_PASSWORD_FILE: host.passwordFile,
+      HARNESS_TOTP_FILE: host.totpFile,
+    };
   }
   await step('the suite bundle', () => dependencies.bundleSuite(root));
   const vscodium =
@@ -1362,6 +1503,30 @@ async function prepare(
           runFolder,
           `${cliBaseOf(downloads.variables, chosen)}${CLI_TEMPLATE_PATH}`,
         );
+  // The licence copy names the client's loopback, where the client itself reaches the download host, for its template
+  // and its terms alike; no CLI archive is ever fetched from it.
+  const licenceBase =
+    downloads === undefined
+      ? ''
+      : (downloads.variables.HARNESS_DOWNLOADS_LOCAL ??
+        downloads.variables.HARNESS_DOWNLOADS_HTTP ??
+        '');
+  const licenceUrl = `${licenceBase}${FIXTURE_LICENCE_PATH}`;
+  const licenceProblem = licenceUrlProblem(licenceUrl, licenceBase);
+  if (chosen.some(startsLicenceEditor) && licenceProblem !== undefined) {
+    throw new Error(licenceProblem);
+  }
+  const licenceEditor =
+    vscodium === undefined ||
+    downloads === undefined ||
+    !chosen.some(startsLicenceEditor)
+      ? undefined
+      : dependencies.cliEditor(
+          vscodium,
+          runFolder,
+          `${licenceBase}${CLI_TEMPLATE_PATH}`,
+          {lines: FIXTURE_LICENCE_LINES, url: licenceUrl},
+        );
   const nameProblem =
     cliEditor === undefined || !chosen.some(startsStandInCliEditor)
       ? undefined
@@ -1369,8 +1534,16 @@ async function prepare(
   if (nameProblem !== undefined) {
     throw new Error(nameProblem);
   }
+  // The CLI-source copy's commit, or the editor's own for a VSCodium run: the window's rows and the cases' host
+  // setup name it as the commit the server installs under.
   const clientCommit =
-    cliEditor === undefined ? undefined : commitOfEditor(cliEditor);
+    cliEditor !== undefined
+      ? commitOfEditor(cliEditor)
+      : licenceEditor !== undefined
+        ? commitOfEditor(licenceEditor)
+        : vscodium !== undefined
+          ? commitOfEditor(vscodium)
+          : undefined;
   const vsixFiles = packagedExtensions(root);
   if (
     editor === 'vscodium' &&
@@ -1424,6 +1597,10 @@ async function prepare(
     // The editor's command line writes a log session as the editor does: into the run's folder, not the user's.
     const stateBefore = process.env.XDG_STATE_HOME;
     process.env.XDG_STATE_HOME = stateFolderOf(runFolder, 'install');
+    const galleryBefore = Object.keys(UNREACHABLE_GALLERY).map(
+      name => [name, process.env[name]] as const,
+    );
+    Object.assign(process.env, UNREACHABLE_GALLERY);
     try {
       await step(
         `installing the extensions into ${String(installs.length)} folders`,
@@ -1449,6 +1626,13 @@ async function prepare(
       } else {
         process.env.XDG_STATE_HOME = stateBefore;
       }
+      for (const [name, value] of galleryBefore) {
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, name);
+        } else {
+          process.env[name] = value;
+        }
+      }
     }
   }
   const launches = editor === 'vscodium' ? launchesOf(root) : [];
@@ -1463,9 +1647,10 @@ async function prepare(
       writeStandIns(runFolder, launch, standInEngines(root, launch), root);
     }
   }
-  const devContainerImage = launches.some(needsDevContainerImage)
-    ? devContainerImageFor(command, root, runId)
-    : undefined;
+  const devContainerImage =
+    !hostless && launches.some(needsDevContainerImage)
+      ? devContainerImageFor(command, root, runId)
+      : undefined;
   const registry = chosen.some(
     launch => launch.registry === true || launch.templates === true,
   )
@@ -1473,6 +1658,14 @@ async function prepare(
     : undefined;
   if (registry !== undefined) {
     stops.push(() => registry.stop());
+  }
+  const cluster = chosen.some(launch => launch.kubernetes === true)
+    ? await step('the Kubernetes cluster', () =>
+        dependencies.startCluster(runId, runFolder, devContainerImage),
+      )
+    : undefined;
+  if (cluster !== undefined) {
+    stops.push(() => cluster.stop());
   }
   const wslDistros = chosen.some(launch => launch.wslDistros === true)
     ? await step('the WSL distributions', () =>
@@ -1503,12 +1696,7 @@ async function prepare(
       : undefined;
   return {
     REMOTE_OSS_ACCEPTANCE: '1',
-    HARNESS_SSH_CONFIG: configFile,
-    HARNESS_CONTAINER: host.container,
-    ...(Object.keys(baseHosts).length === 0
-      ? {}
-      : {HARNESS_HOST_CONTAINERS: JSON.stringify(baseHosts)}),
-    HARNESS_ROUTED_ADDRESS: routedAddress,
+    ...hostVariables,
     HARNESS_RUN_FOLDER: runFolder,
     HARNESS_RUN_ID: runId,
     ...(devContainerImage === undefined
@@ -1528,8 +1716,6 @@ async function prepare(
           REMOTE_OSS_TEMPLATE_INDEX: `${templateIndex}/templates/devcontainer-index.json`,
           REMOTE_OSS_CONTROL_MANIFEST: `${templateIndex}/control/devcontainer-control-manifest.json`,
         }),
-    HARNESS_PASSWORD_FILE: host.passwordFile,
-    HARNESS_TOTP_FILE: host.totpFile,
     REMOTE_OSS_ACCEPTANCE_SCRIPT: path.join(runFolder, 'script.json'),
     REMOTE_OSS_ACCEPTANCE_RECORD: path.join(runFolder, 'record.jsonl'),
     REMOTE_OSS_ACCEPTANCE_SIGNALS: path.join(runFolder, 'signals'),
@@ -1541,6 +1727,9 @@ async function prepare(
     ...(cliEditor === undefined
       ? {}
       : {HARNESS_CLI_EDITOR_EXECUTABLE: cliEditor}),
+    ...(licenceEditor === undefined
+      ? {}
+      : {HARNESS_LICENCE_EDITOR_EXECUTABLE: licenceEditor}),
     ...(clientCommit === undefined
       ? {}
       : {HARNESS_CLIENT_COMMIT: clientCommit}),
@@ -1557,6 +1746,10 @@ async function prepare(
       : {
           SSH_AUTH_SOCK: agentSocket,
           HARNESS_AGENT_SOCKET: agentSocket,
+          HARNESS_OTHER_AGENT_SOCKET: path.join(
+            path.dirname(agentSocket),
+            'other.sock',
+          ),
           HARNESS_PASSPHRASE_FILE: keys.passphraseFile,
         }),
   };
@@ -1596,16 +1789,24 @@ export function standInEngines(root: string, launch: Launch): string {
   return manifest.engines?.vscode ?? '';
 }
 
-/** Copies the host extensions of the launches into the host's home folder of the user harness. */
+/**
+ * Copies the host extensions of the launches into the host's home folder of the user harness; a hostless run has no
+ * host, so it throws on any (#4465).
+ */
 function prepareHost(
   command: CommandRunner,
   root: string,
-  container: string,
+  container: string | undefined,
   launches: readonly Launch[],
 ): void {
   for (const extension of new Set(
     runnerLaunches(launches).flatMap(launch => launch.hostExtensions ?? []),
   )) {
+    if (container === undefined) {
+      throw new Error(
+        `the run is hostless, so it has no host for the host extension ${extension}`,
+      );
+    }
     const folder = hostExtensionFolder(extension);
     checked(command, 'docker', [
       'cp',
@@ -1661,14 +1862,15 @@ function runHostSetup(
  * each attempt of a VSCodium launch finds the run's base settings plus the launch's own, so none inherits another's.
  * A launch with host setup runs it on its own host before each attempt (the harness host, or the host of its
  * `hostBase` in `baseContainers`), and waits the helper's grace after the launch before it, so its resolve finds no
- * live helper of the run. A launch whose rows fail is followed in the report by its failureReport.
+ * live helper of the run. A launch whose rows fail is followed in the report by its failureReport. A hostless run has
+ * no `configFile` and no `container`, and a launch that needs the harness host throws in it (#4465).
  */
 export async function runLaunches(
   runFolder: string,
-  configFile: string,
+  configFile: string | undefined,
   launches: ReadonlyArray<Launch | undefined>,
   command: CommandRunner,
-  container: string,
+  container: string | undefined,
   sleep: Sleeper,
   runLaunch: (launch?: Launch) => Promise<AttemptResult>,
   beforeAttempt: (launch: Launch) => Promise<void> = () => Promise.resolve(),
@@ -1727,7 +1929,7 @@ export async function runLaunches(
   /** The container of the host the launch's window connects to: the harness host, or the run's host of its base. */
   function hostContainerOf(launch: Launch): string {
     if (launch.hostBase === undefined) {
-      return container;
+      return harnessHostOf(launch);
     }
     const based = baseContainers[launch.hostBase];
     if (based === undefined) {
@@ -1738,6 +1940,16 @@ export async function runLaunches(
     return based;
   }
 
+  /** The harness host's container, for a launch that reaches it; a hostless run has none, and its launch throws. */
+  function harnessHostOf(launch: Launch): string {
+    if (container === undefined) {
+      throw new Error(
+        `${launch.label}: the run is hostless, so it has no harness host`,
+      );
+    }
+    return container;
+  }
+
   /** The launch's attempts (one, or two after a hung window). */
   function runAttempts(launch: Launch | undefined): Promise<number> {
     return runWithRetry(async () => {
@@ -1745,7 +1957,7 @@ export async function runLaunches(
       if (launch !== undefined) {
         const wanted = launch.publisherDownloads !== true;
         if (wanted !== pinned) {
-          runHostSetup(command, container, [
+          runHostSetup(command, harnessHostOf(launch), [
             {command: updateServicePinCommand(wanted)},
           ]);
           pinned = wanted;
@@ -1768,7 +1980,7 @@ export async function runLaunches(
           withRunTokens(
             withHarnessBases(settingsOfLaunch(launch), bases),
             runFolder,
-            process.env.PATH ?? '',
+            runEnvironmentOf(process.env, {}).PATH ?? '',
           ),
           launch,
         );
@@ -1898,9 +2110,10 @@ export function markDownloadRequests(
 
 /**
  * How long the run waits before a client-search launch, in milliseconds: the connection helper of the launch before it
- * ends when its grace after the last window has passed (3 s), and a live helper would be reused without a check.
+ * ends when its grace after the last window has passed (5 s, with 2 s to spare), and a live helper would be reused
+ * without a check.
  */
-const HELPER_GONE_MILLISECONDS = 5000;
+const HELPER_GONE_MILLISECONDS = 7000;
 
 /**
  * Runs the acceptance tests and returns the exit code for the process: the first failing run's test-cli code, or 1
@@ -1954,6 +2167,8 @@ export async function runAcceptance(
   const runFolder = mkdtempSync(
     path.join(runFolderBase(), `acceptance-${runId}-`),
   );
+  // No launch may reach the runner's real browser: its PATH starts with the recording one (#3545).
+  writeBrowserStandIn(runFolder);
   const started: string[] = [];
   const stops: Array<() => Promise<void>> = [];
   const startedSeconds = Date.now() / 1000;
@@ -2059,7 +2274,22 @@ export async function runAcceptance(
         knownRedsJudge(root, runFolder, process.env),
       )),
     );
-    exitCode = exitCodes.find(code => code !== 0) ?? 0;
+    const listing = processListingCommand(process.platform);
+    const browsers = browsersStartedIn(
+      dependencies.command(listing.program, listing.programArguments).stdout,
+      Date.now() / 1000 - startedSeconds,
+    );
+    if (browsers.length > 0) {
+      console.error(
+        `acceptance: a real browser started during the run, so a link reached it past the recording one: ${browsers.join(', ')}`,
+      );
+      const origins = browserOriginsCommand(process.platform, browsers);
+      console.error(
+        `acceptance: where they came from (process, parent, start, program, hosts):\n${reducedOrigins(process.platform, dependencies.command(origins.program, origins.programArguments).stdout)}`,
+      );
+    }
+    exitCode =
+      exitCodes.find(code => code !== 0) ?? (browsers.length > 0 ? 1 : 0);
   } catch (error) {
     console.error(`acceptance: ${failureText(error)}`);
     exitCode = 1;
@@ -2072,9 +2302,14 @@ export async function runAcceptance(
     }
     // What the rows made under the run's label goes too, before the run folder, since it also ends an editor still on
     // one of the run's user-data folders. A failed clean-up fails the run, and an earlier failure keeps its code.
+    // A hostless run made nothing in the engine, so its clean-up ends the run's editors and calls no engine (#4465).
     const cleanUps = [
       () => {
-        cleanRun(dependencies.command, runId);
+        if (hostlessRun(chosen)) {
+          endRunEditors(dependencies.command, runId);
+        } else {
+          cleanRun(dependencies.command, runId);
+        }
       },
       ...(chosen.some(launch => launch.engine === 'podman')
         ? [
@@ -2092,6 +2327,8 @@ export async function runAcceptance(
         exitCode = exitCode === 0 ? 1 : exitCode;
       }
     }
+    // The windows' agent events and the editors' main logs outlive the folder when the job keeps them (#5035).
+    reportRunLogs(runFolder, process.env[LOGS_FOLDER_VARIABLE]);
     // On a Windows client a file of the run folder can be held for a moment after its last user ends (a container's
     // bind through WSL letting go), and rmSync then fails with EPERM or EBUSY at once unless it may try again.
     rmSync(runFolder, {
@@ -2153,7 +2390,7 @@ export function acceptanceConfiguration(
   files: string;
   launchArgs: string[];
   env: Record<string, string | undefined>;
-  mocha: {ui: 'bdd'; timeout: number};
+  mocha: {ui: 'bdd'; timeout: number; forbidOnly: true};
 } {
   const runFolder = environment.HARNESS_RUN_FOLDER ?? '';
   return {
@@ -2165,10 +2402,14 @@ export function acceptanceConfiguration(
     launchArgs: editorArguments(runFolder),
     env: {
       ...environment,
-      ...editorLogsEnvironment(stateFolderOf(runFolder, 'runner'), undefined),
+      ...editorLogsEnvironment(
+        stateFolderOf(runFolder, 'runner'),
+        undefined,
+        userDataFolderOf(runFolder),
+      ),
       HARNESS_USER_DATA: userDataFolderOf(runFolder),
     },
-    mocha: {ui: 'bdd', timeout: 60_000},
+    mocha: {ui: 'bdd', timeout: 60_000, forbidOnly: true},
   };
 }
 
@@ -2183,8 +2424,8 @@ export function vscodiumConfiguration(
   const files = launchFiles(runFolder, launch.label);
   const acceptance = path.join(root, 'tests', 'acceptance');
   const runner = path.join(acceptance, launch.runner);
-  const launchEnvironment = withRunTokens(
-    launch.environment,
+  const launchEnvironment = withBrowserStandIn(
+    withRunTokens(launch.environment, runFolder, environment.PATH ?? ''),
     runFolder,
     environment.PATH ?? '',
   );
@@ -2193,6 +2434,7 @@ export function vscodiumConfiguration(
     ...editorLogsEnvironment(
       stateFolderOf(runFolder, launch.label),
       launchEnvironment,
+      userDataFolderOf(runFolder, launch),
     ),
     REMOTE_OSS_ACCEPTANCE_LOG: files.logFile,
     REMOTE_OSS_ACCEPTANCE_WINDOWS: path.join(
@@ -2211,6 +2453,7 @@ export function vscodiumConfiguration(
       : {}),
     ...launchEnvironment,
   };
+  withoutVariablesOf(env, launch.withoutVariables);
   return {
     label: launch.label,
     // A launch of a case with a stand-in CLI starts the run's CLI-source copy; the run makes the copy only when it chose
@@ -2242,7 +2485,7 @@ export function vscodiumConfiguration(
       ...editorArguments(runFolder, launch.proposedApi !== false),
     ],
     env,
-    mocha: {ui: 'bdd' as const, timeout: 120_000},
+    mocha: {ui: 'bdd' as const, timeout: 120_000, forbidOnly: true},
   };
 }
 
@@ -2362,9 +2605,10 @@ async function vscodeExecutable(version: string): Promise<string> {
   );
 }
 
-/** What the VSCodium download needs from outside: the network and the unpacking. */
+/** What the VSCodium download needs from outside: the network, the archive's write and the unpacking. */
 export interface VscodiumTransfer {
   download: (url: string) => Promise<Uint8Array>;
+  writeFile: (file: string, bytes: Uint8Array) => void;
   unpack: (archive: Uint8Array, folder: string) => void;
 }
 
@@ -2394,8 +2638,10 @@ export function vscodiumCliOf(
 
 /**
  * The VSCodium executable of the pinned release under `<root>/.vscode-test`, in a folder of the release and the
- * client's platform, so a build of another architecture is never taken for it. A missing build is downloaded, checked
- * against the release's sha256 and unpacked; one already there is used as it is.
+ * client's platform, so a build of another architecture is never taken for it. A missing build is unpacked from its
+ * release asset in the run's download cache, `<root>/.vscode-test/downloads`, which CI restores by the pins: an asset
+ * there with the release's sha256 is taken as it is, any other is downloaded, checked and written there first. A build
+ * already unpacked is used as it is.
  */
 export async function vscodiumExecutableOf(
   root: string,
@@ -2422,11 +2668,14 @@ export async function vscodiumExecutableOf(
   if (expected === undefined) {
     throw new Error(`no VSCodium build is pinned for ${key}`);
   }
-  const archive = await transfer.download(releaseAssetUrlOf(build.asset));
-  if (createHash('sha256').update(archive).digest('hex') !== expected) {
-    throw new Error('the VSCodium download does not match its checksum');
-  }
-  transfer.unpack(archive, folder);
+  const archive = await pinnedFileOf(
+    path.join(root, '.vscode-test', 'downloads', build.asset),
+    releaseAssetUrlOf(build.asset),
+    expected,
+    transfer,
+    'the VSCodium download does not match its checksum',
+  );
+  transfer.unpack(readFileSync(archive), folder);
   return executable;
 }
 
@@ -2468,11 +2717,10 @@ export async function runWithRetry(
 
 /**
  * The pauses, in milliseconds, before each retry of a download that failed: four tries in all, the pauses growing, so
- * that a burst of the release network's errors (504s that last a minute) passes before the last try.
+ * that a burst of the release network's errors (504s that last a minute) passes before the third try, and the last
+ * waits three minutes, as long as github.com has been seen refusing a runner (connect timeouts, 403s: #3197).
  */
-export const DOWNLOAD_PAUSES_MILLISECONDS: readonly number[] = [
-  5000, 15_000, 45_000,
-];
+const DOWNLOAD_PAUSES_MILLISECONDS: readonly number[] = [5000, 15_000, 180_000];
 
 /**
  * The text of a failure for the harness's line: an Error's message; when that is empty, its cause's text; when it
@@ -2694,7 +2942,7 @@ export function runTestCli(
       path.join(root, 'tests', 'acceptance', 'vscode-test.mjs'),
       ...(label === undefined ? [] : ['--label', label]),
     ],
-    {cwd: root, env: {...process.env, ...variables}},
+    {cwd: root, env: runEnvironmentOf(process.env, variables)},
     undefined,
     launchLimits(variables.HARNESS_RUN_FOLDER, runCommand),
   );
@@ -2738,7 +2986,7 @@ function cliBaseOf(
 }
 
 /** Whether a launch starts the run's CLI-source copy of VSCodium, which needs the CLI archives' token. */
-function startsPinnedCliEditor(launch: Launch): boolean {
+export function startsPinnedCliEditor(launch: Launch): boolean {
   return launch.kind === 'plain' && launch.cliSource === true;
 }
 
@@ -2747,14 +2995,19 @@ function startsStandInCliEditor(launch: Launch): boolean {
   return launch.kind === undefined && launch.cliStandIn === true;
 }
 
+/** Whether a launch starts the run's licence copy of VSCodium, which lists licence lines of the run's own. */
+function startsLicenceEditor(launch: Launch): boolean {
+  return launch.kind === 'plain' && launch.fixtureLicence === true;
+}
+
 /** Whether a launch starts the run's CLI-source copy of VSCodium. */
 function startsCliEditor(launch: Launch): boolean {
   return startsPinnedCliEditor(launch) || startsStandInCliEditor(launch);
 }
 
 /**
- * The executable a plain launch starts: VS Code for a launch that names it as its client, the CLI-source copy for a
- * launch that asks for it, the run's VSCodium otherwise.
+ * The executable a plain launch starts: VS Code for a launch that names it as its client, the licence copy or the
+ * CLI-source copy for a launch that asks for one, the run's VSCodium otherwise.
  */
 export function editorExecutableOf(
   variables: HarnessVariables,
@@ -2762,6 +3015,9 @@ export function editorExecutableOf(
 ): string {
   if (launch.kind === 'plain' && launch.client === 'vscode') {
     return variables.HARNESS_VSCODE_EXECUTABLE ?? '';
+  }
+  if (startsLicenceEditor(launch)) {
+    return variables.HARNESS_LICENCE_EDITOR_EXECUTABLE ?? '';
   }
   return (
     (startsCliEditor(launch)
@@ -2983,12 +3239,14 @@ export function retriedGhcrLayer(
     );
 }
 
-/** Downloads `url` into memory through `fetcher`, with retries. */
+/** Downloads `url` into memory through `fetcher`, with retries, and reports the download on its first try. */
 export async function downloadWithRetry(
   url: string,
   fetcher: typeof fetch = fetch,
   pause: Sleeper = delay,
+  report: (line: string) => void = console.log.bind(console),
 ): Promise<Uint8Array> {
+  report(`acceptance: downloading ${url}`);
   return withRetries(
     async () => {
       const response = await answerOf(fetcher, url);
@@ -2998,7 +3256,7 @@ export async function downloadWithRetry(
       return new Uint8Array(await response.arrayBuffer());
     },
     pause,
-    console.log.bind(console),
+    report,
   );
 }
 
@@ -3008,13 +3266,14 @@ const REDIRECTS: readonly number[] = [301, 302, 303, 307, 308];
 /**
  * Downloads a private release asset from its API `address` with `token`, with retries. The API answers with a
  * redirect to a signed address, which is fetched without the token. With no token, the download fails and names the
- * variable that holds it.
+ * variable that holds it. Each failed try is reported through `report`, which writes to the output by default.
  */
 export async function privateAssetDownload(
   address: string,
   token: string | undefined,
   fetcher: typeof fetch = fetch,
   pause: Sleeper = delay,
+  report: (line: string) => void = console.log.bind(console),
 ): Promise<Uint8Array> {
   if (token === undefined || token === '') {
     throw new Error(
@@ -3047,7 +3306,7 @@ export async function privateAssetDownload(
       return new Uint8Array(await response.arrayBuffer());
     },
     pause,
-    console.log.bind(console),
+    report,
   );
 }
 
@@ -3108,7 +3367,11 @@ if (isMainModule(import.meta.url)) {
           REPOSITORY_ROOT,
           process.platform,
           process.arch,
-          {download: downloadWithRetry, unpack: unpackArchive},
+          {
+            download: downloadWithRetry,
+            writeFile: writeFileSync,
+            unpack: unpackArchive,
+          },
         ),
         cliEditor: cliSourceEditorOf.bind(undefined, runCommand),
         runTests: runTestCli,
@@ -3121,7 +3384,7 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             runFolder,
             runId,
-            MINIROOTFS,
+            {alpine: MINIROOTFS, ubuntu: UBUNTU_ROOTFS},
             url => downloadWithRetry(url),
             console.error.bind(console),
           ),
@@ -3131,6 +3394,8 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             path.join(runFolder, 'known_hosts'),
           ),
+        macHostBlock,
+        macHostLogin,
         pinnedSshClient: () =>
           pinnedSshClient(
             runCommand,
@@ -3139,6 +3404,19 @@ if (isMainModule(import.meta.url)) {
           ),
         startRegistry: runId =>
           startRunRegistry(runCommand, SYSTEM_CLOCK, runId),
+        startCluster: (runId, runFolder, image) =>
+          startRunCluster(runCommand, downloadWithRetry, {
+            runId,
+            runFolder,
+            cacheFolder: path.join(
+              REPOSITORY_ROOT,
+              '.vscode-test',
+              'downloads',
+              'kubernetes',
+            ),
+            image,
+            machine: `${process.platform}-${process.arch}`,
+          }),
         prepareTemplates: (root, runFolder, address, devContainerImage) =>
           prepareRunTemplates(
             runCommand,
@@ -3149,7 +3427,14 @@ if (isMainModule(import.meta.url)) {
             undefined,
             devContainerImage,
           ),
-        startDownloads: (root, runFolder, earlier, cliArchives, cliStandIn) =>
+        startDownloads: (
+          root,
+          runFolder,
+          earlier,
+          cliArchives,
+          cliStandIn,
+          macHost,
+        ) =>
           startRunDownloads(
             runCommand,
             downloadWithRetry,
@@ -3166,10 +3451,12 @@ if (isMainModule(import.meta.url)) {
                       address,
                       process.env.REMOTE_OSS_CLI_ARCHIVES_TOKEN,
                     ),
+                  archivesFolder: cliArchivesFolderOf(process.env),
                 }
               : undefined,
             undefined,
             cliStandIn,
+            macHost,
           ),
         runPlain: (root, variables, launch) =>
           runPlainLaunch(
@@ -3177,7 +3464,7 @@ if (isMainModule(import.meta.url)) {
             {
               runFolder: variables.HARNESS_RUN_FOLDER,
               executable: editorExecutableOf(variables, launch),
-              environment: {...process.env, ...variables},
+              environment: runEnvironmentOf(process.env, variables),
             },
             launch,
             {

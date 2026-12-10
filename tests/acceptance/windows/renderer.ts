@@ -8,20 +8,69 @@
  */
 
 import {combineQuickPickReads, type QuickPickRead} from './quick-pick-reads.ts';
+import {enumOptionsPageOf} from './settings-reader.ts';
+
 import {
   mergeReads,
+  shownLabels,
   wheelDirection,
+  wheelTopProbe,
   type ViewRowRead,
 } from '../../../tools/view-rows.ts';
+import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {inWindow, isOpen, variable, windowState} from './harness.ts';
+import {
+  DIALOG_BOX,
+  DIALOG_BUTTONS,
+  DIALOG_READING_EXPRESSION,
+  readingOf,
+  type DialogKind,
+  type DialogReading,
+  type PageDialog,
+} from './dialog-reading.ts';
+import type {InputBoxFacts} from './settled-answer.ts';
+import {
+  connectDiagnosis,
+  environmentOf,
+  inWindow,
+  isOpen,
+  variable,
+  windowEvents,
+  windowNames,
+  windowState,
+} from './harness.ts';
+import {staleFailure} from './stale-windows.ts';
+import {
+  activateWindowWithin,
+  activeWindowName,
+  drive,
+  windowsOf,
+  type ActivationOutcome,
+  type KeyDriver,
+  type WindowCandidate,
+  type WindowInstant,
+} from './display.ts';
+import {explainedFailure} from './connect-failure.ts';
+import {
+  commandListed,
+  filteredBy,
+  type Listing,
+  settledListing,
+} from './palette-wait.ts';
+import {indicatorAfterOpening} from './indicator.ts';
 import {
   dispatchAt,
   evaluateAt,
   LONG_READ_MILLISECONDS,
   unavailableWhenNoAnswer,
 } from './page-protocol.ts';
+import {dismissalOf} from './close-dismissal.ts';
+import {backKeybinding, closeWindowStroke} from './platform-forms.ts';
 import {
+  type AgentAnswer,
+  agentDescription,
+  answerOf,
+  askedState,
   type DebugTarget,
   listedTargets,
   localPageAmong,
@@ -29,6 +78,7 @@ import {
   pagesDescription,
   portIn,
   REMEMBERED_PAGES,
+  restartDescription,
 } from './page-list.ts';
 
 /** How long a wait for the renderer lasts, in milliseconds. */
@@ -82,39 +132,30 @@ const first = () => {
 };`;
 
 /**
- * The wheel to the list's top, standing on the list's `labels` and `move`: the wheel's sign that scrolls the list
- * up varies with the build, so it is probed — at a boundary only one sign moves — and a move's direction, told by
- * its labels with `wheelDirection`'s own text (the page runs the very function the unit rows test), sets the
- * sign; the list is wheeled up with it until it stands at its top.
+ * The probe of the wheel to the list's top, standing on the list's `labels` and `move`: the wheel's sign that
+ * scrolls the list up varies with the build, so it is probed — at a boundary only one sign moves — and a move's
+ * direction, told by its labels with `wheelDirection`'s own text (the page runs the very functions the unit rows
+ * test), settles the sign; a list that is still filling its rows tells no direction from three reads, and the
+ * probe stands unsettled, for the walk to read the list where it stands. `toTop` wheels the list up with the
+ * settled sign, and fails when 200 moves do not reach the top.
  */
-const WHEEL_TO_TOP = `const direction = ${wheelDirection.toString()};
+const WHEEL_TOP_PROBE = `const wheelDirection = ${wheelDirection.toString()};
+const wheelTopProbe = ${wheelTopProbe.toString()};
 const probe = async delta => {
   const before = labels();
   const moved = await move(delta);
   return {delta, moved, before, after: labels()};
 };
-let upSign = 0;
-let topStep = await probe(-400);
-if (!topStep.moved) {
-  topStep = await probe(400);
-}
-if (topStep.moved) {
-  const way = direction(topStep.before, topStep.after);
-  if (way === 'down') {
-    upSign = -topStep.delta;
-  } else if (way === 'up') {
-    upSign = topStep.delta;
-  } else {
-    throw new Error('the wheel to the top could not tell its direction');
+const wheelTop = await wheelTopProbe(probe);
+const toTop = async sign => {
+  let moves = 0;
+  while (sign !== 0 && moves < 200 && (await move(sign))) {
+    moves += 1;
   }
-}
-let topMoves = 0;
-while (upSign !== 0 && topMoves < 200 && (await move(upSign))) {
-  topMoves += 1;
-}
-if (upSign !== 0 && topMoves >= 200) {
-  throw new Error('the list did not reach its top in 200 moves');
-}`;
+  if (sign !== 0 && moves >= 200) {
+    throw new Error('the list did not reach its top in 200 moves');
+  }
+};`;
 
 /** A row of a view, as the window shows it. */
 export interface ViewRow {
@@ -169,6 +210,35 @@ export async function toastsOfPages(): Promise<string[]> {
     );
   }
   return messages;
+}
+
+/**
+ * The details of the dialog each page of the editor has open, whatever the page's title: a window whose page cannot be
+ * told from another's (two folder-less windows are both titled `[]`) still shows its dialog here.
+ */
+export async function dialogsOfPages(): Promise<string[]> {
+  const shown: string[] = [];
+  for (const page of await pages()) {
+    if (page.webSocketDebuggerUrl === undefined) {
+      continue;
+    }
+    const dialog = await evaluateAt<ShownDialog | null>(
+      page.webSocketDebuggerUrl,
+      'a page',
+      DIALOG_EXPRESSION,
+    );
+    if (dialog !== null) {
+      shown.push(`${dialog.message} ${dialog.details}`.trim());
+    }
+  }
+  return shown;
+}
+
+/** Whether the launch's editor has a debugging port, which the renderer helpers need: a plain launch may have none. */
+export function rendererAvailable(): boolean {
+  return existsSync(
+    path.join(variable('HARNESS_USER_DATA'), 'DevToolsActivePort'),
+  );
 }
 
 /** The port the editor chose, from the file it writes in the launch's user-data folder. */
@@ -284,10 +354,11 @@ async function pages(): Promise<DebugTarget[]> {
 }
 
 /**
- * The title of a window as the lookup of its page reads it: without the ` [Administrator]` the editor adds to every title
- * when it runs elevated, as it does on Windows runners, so that the empty window is `[]` there too and a title with the
- * mark does not read as a remote one. Only the lookup of a page by its title uses it: the pages are listed with the
- * titles the editor gave them, and a row that asserts a window's title reads `document.title`, with the mark.
+ * A window's title without the ` [Administrator]` the editor adds to every title when it runs elevated, as it does on
+ * Windows runners. The mark is core's, not the product's, and no criterion's title has it, so a row that asserts a
+ * title drops it and asserts everything else as it stands, the engine's suffix and the labels included; the lookup of a
+ * page by its title drops it too, so that the empty window is `[]` there as well and a title with the mark does not
+ * read as a remote one. Only the exact trailing mark is dropped.
  */
 export function withoutAdministratorMark(title: string): string {
   return title.replace(/ \[Administrator\]$/u, '');
@@ -324,6 +395,51 @@ export async function pageFocusFacts(): Promise<string[]> {
   return lines;
 }
 
+/** The class of the element that holds the keyboard in the page of window `name`, read the way the focus facts read it; an empty one while the page has no active element. */
+async function activeElementClassOf(name: string): Promise<string> {
+  const address = await pageOf(name);
+  return evaluateAt<string>(
+    address,
+    `page ${name}`,
+    `(() => {
+      const element = document.activeElement;
+      return element === null ? '' : String(element.className);
+    })()`,
+  );
+}
+
+/** The class of the element that holds a terminal's keyboard: the helper textarea of the window's terminal widget. */
+const TERMINAL_TEXTAREA_CLASS = 'xterm-helper-textarea';
+
+/**
+ * The command that puts the keyboard where a palette command reaches it, given the class of the page's active
+ * element: while the keyboard is in the terminal's textarea, the editor group's focus, the way a user clicking the
+ * editor would. A revealed login terminal holds the keyboard for the life of the connection (F-2308), and a quick
+ * input does not take it from there, so a palette command sent to such a window reaches the terminal, not the
+ * workbench (#2424).
+ */
+export function paletteCommandWhen(classOfActive: string): string | undefined {
+  return classOfActive === TERMINAL_TEXTAREA_CLASS
+    ? 'workbench.action.focusActiveEditorGroup'
+    : undefined;
+}
+
+/**
+ * Puts the keyboard of window `name` where a palette command reaches it: a page whose active element is the
+ * terminal's textarea gets the editor group focused, with the move told on stderr and the element that held the
+ * keyboard named; a page a read cannot say is left as it is.
+ */
+export async function focusForPalette(name: string): Promise<void> {
+  const classOfActive = await activeElementClassOf(name).catch(() => '');
+  const command = paletteCommandWhen(classOfActive);
+  if (command !== undefined) {
+    process.stderr.write(
+      `window ${name}, before a palette command: the keyboard stood in ${classOfActive}, and the editor group takes it\n`,
+    );
+    await inWindow(name, command);
+  }
+}
+
 /** The number of renderer pages, one per open window: a window that reloads in place keeps its page count. */
 export async function pageCount(): Promise<number> {
   return (await pages()).length;
@@ -358,26 +474,29 @@ export function pageTitleByName(
 }
 
 /**
- * The state of window `name` for the page choice, or `undefined` when it doesn't arrive within `remaining`
- * milliseconds: a window that never reports a page of its own fails with the titles, not the agent's wait.
+ * What a failure says of the window's restart: the windows whose agent activated after its last deactivation, and the
+ * tail of the extension host's log from the folder its last activation reported.
  */
-async function stateForPage(
-  name: string,
-  remaining: number,
-): Promise<Awaited<ReturnType<typeof windowState>> | undefined> {
-  const state = windowState(name);
-  state.catch(() => undefined);
-  let timer: NodeJS.Timeout | undefined;
+function agentsSinceDeactivation(name: string): string {
   try {
-    return await Promise.race([
-      state,
-      new Promise<undefined>(resolve => {
-        timer = setTimeout(resolve, remaining, undefined);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
+    return agentsSinceDeactivationOf(name);
+  } catch (caught) {
+    // A failure's own text must not hide the failure: a record that cannot be read is said so.
+    return `the restart could not be read: ${caught instanceof Error ? caught.message : String(caught)}`;
   }
+}
+
+/** The restart's facts of window `name`, which throw when a record or the log cannot be read. */
+function agentsSinceDeactivationOf(name: string): string {
+  return restartDescription(
+    windowEvents(name),
+    new Map(
+      windowNames()
+        .filter(other => other !== name)
+        .map(other => [other, windowEvents(other)] as const),
+    ),
+    file => (existsSync(file) ? readFileSync(file, 'utf8') : undefined),
+  );
 }
 
 /**
@@ -390,10 +509,14 @@ export async function pageOf(
 ): Promise<string> {
   let titles: string[] = [];
   let described = '';
+  let answer: AgentAnswer = 'not asked';
   const started = Date.now();
   return settled(
     () =>
-      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}`,
+      `one page of window ${name} among ${JSON.stringify(titles)}; the pages and who remembers each: ${described}; ${agentDescription(
+        windowEvents(name).map(each => each.event),
+        answer,
+      )}; ${agentsSinceDeactivation(name)}`,
     async () => {
       const found = (await pages()).map(page => ({
         ...page,
@@ -431,10 +554,13 @@ export async function pageOf(
         REMEMBERED_PAGES.set(name, local.id);
         return local.webSocketDebuggerUrl;
       }
-      const state = await stateForPage(
+      const state = await askedState(
+        () => windowState(name),
         name,
+        isOpen,
         milliseconds - (Date.now() - started),
       );
+      answer = answerOf(state);
       if (state === undefined) {
         return undefined;
       }
@@ -474,6 +600,40 @@ export async function rememberPage(name: string): Promise<void> {
 }
 
 /**
+ * Remembers the page at `address` for window `name`, without the page choice: the page a window's own open added to
+ * the editor's list is its own, whatever titles the list holds.
+ */
+export async function rememberPageAt(
+  name: string,
+  address: string,
+): Promise<void> {
+  const found = await pages();
+  const page = found.find(each => each.webSocketDebuggerUrl === address);
+  if (page === undefined) {
+    throw new Error(
+      `no page of the editor's list is at ${address}; the list holds ${JSON.stringify(
+        found.map(each => each.title),
+      )}`,
+    );
+  }
+  REMEMBERED_PAGES.set(name, page.id);
+}
+
+/**
+ * The title and address of each page of the editor's list at `addresses`, for the addresses the list still
+ * holds: the words a failure that cannot tell the pages apart names in its message.
+ */
+export async function titledPagesAt(
+  addresses: string[],
+): Promise<Array<[string, string]>> {
+  const found = await pages();
+  return addresses.flatMap((address): Array<[string, string]> => {
+    const page = found.find(each => each.webSocketDebuggerUrl === address);
+    return page === undefined ? [] : [[page.title, address]];
+  });
+}
+
+/**
  * Evaluates `expression` in window `name`'s page and returns its value; a thrown error fails with its text. A read that
  * a reload of the window meets (Retry at a connection dialog reloads it) ends with the protocol's "Inspected target
  * navigated or closed", since the page it asked is gone: it asks the page that replaces it, for as long as a wait lasts.
@@ -507,6 +667,129 @@ async function evaluate<Value>(
   }
 }
 
+/**
+ * The reads of a focus wait, so a test can stand a display driver and a page in for the harness's: the grab, the
+ * page's own report of the focus, the window the display's active window is, and the display's windows at the row's
+ * instants.
+ */
+export interface FocusReads {
+  /** Asks the window manager to give window `name` the display's focus, bounded, so a manager that never confirms goes on as no answer; off Linux, where there is no key driver to ask, the window's page is asked for the focus over the protocol, as a click on the window does. */
+  activate(name: string): Promise<ActivationOutcome>;
+  /** Whether the page of window `name` holds the focus. */
+  pageHasFocus(name: string): Promise<boolean>;
+  /** The window the display's active window is. */
+  activeWindowName(): Promise<string>;
+  /** The display's visible windows at named instants of the row, for the timeout readout; none while the row holds no instants. */
+  windowInstants?(): Promise<WindowInstant[]>;
+}
+
+/**
+ * The reads of a focus wait over the harness's own display and pages. The activation reads the display through the
+ * key driver, and Windows and macOS have no X display and no key driver, as `displayStepFor` says: there the window's
+ * page is asked for the focus over the protocol, as a click on the window does, and the window the page belongs to
+ * comes to the front with it. The wait ends on the page's own report of the focus, as it does everywhere else, and a
+ * bring to front that fails is no answer, as the wait's other failed reads are. The platform, the key driver and the
+ * bring to front are parameters, so a unit row can stand each in for the row's own.
+ */
+export function harnessFocusReads(
+  platform: string = process.platform,
+  driver: KeyDriver = drive,
+  bringToFront: (name: string) => Promise<void> = bringPageToFront,
+): FocusReads {
+  return {
+    activate: async name => {
+      if (platform === 'linux') {
+        return activateWindowWithin(name, driver);
+      }
+      await bringToFront(name).catch(() => undefined);
+      return {windowId: undefined, confirmed: false, candidates: []};
+    },
+    pageHasFocus: name => evaluate<boolean>(name, 'document.hasFocus()'),
+    activeWindowName,
+  };
+}
+
+/** Brings the page of window `name` to the front over the protocol, as a click on the window does; the window the page belongs to comes to the front with it, so a window that holds the focus gives it to this one. */
+async function bringPageToFront(name: string): Promise<void> {
+  await dispatchAt(await pageOf(name), name, [
+    {method: 'Page.bringToFront', params: {}},
+  ]);
+}
+
+/** What a focus wait last read of the display, for its timeout: the window it held, the display's windows for the name and their managedness, whether the manager confirmed it, the active window, and the display's windows at the row's instants. */
+interface FocusReadout {
+  windowId: string | undefined;
+  candidates: WindowCandidate[];
+  confirmed: boolean;
+  activeWindowName: string;
+  instants: WindowInstant[];
+}
+
+/** The focus wait's timeout, naming the window the display last held for the name, the display's windows for the name with their managedness, whether the manager confirmed it, the window the display's active window is, and the display's windows at the row's instants. */
+function focusTimeout(name: string, readout: FocusReadout): string {
+  const held =
+    readout.windowId === undefined
+      ? 'no visible window'
+      : `window ${readout.windowId}`;
+  const windows =
+    readout.candidates.length === 0
+      ? ''
+      : `, the display's windows for it ${readout.candidates
+          .map(
+            each => `${each.id} (${each.managed ? 'managed' : 'no WM_STATE'})`,
+          )
+          .join(', ')}`;
+  const instants =
+    readout.instants.length === 0
+      ? ''
+      : `, the display's windows ${readout.instants
+          .map(instant => `${instant.label} ${windowsOf(instant.windows)}`)
+          .join(', and ')}`;
+  return (
+    `window ${name} to hold the focus: the display last held ${held} for it${windows}, ` +
+    `its activation was ${readout.confirmed ? 'confirmed' : 'not confirmed'} by the window manager, ` +
+    `and the display's active window is ${readout.activeWindowName}${instants}`
+  );
+}
+
+/**
+ * Gives window `name` the display's focus through the window manager, as a click on the window does, and waits for
+ * the page to report the focus: a window the window manager left unfocused hides its quick input, and a palette run in
+ * it never shows. The manager's `--sync` activation is asked for on every pass, so the grab stays ordered against
+ * what the display does between the passes.
+ */
+export async function focusWindow(
+  name: string,
+  reads: FocusReads = harnessFocusReads(),
+  waitMilliseconds: number = WAIT_MILLISECONDS,
+): Promise<void> {
+  // The row's instants are its own fixed snapshots of the display, so the read asks them once; a read that fails is no answer.
+  const instants = await (
+    reads.windowInstants?.() ?? Promise.resolve([] as WindowInstant[])
+  ).catch(() => [] as WindowInstant[]);
+  const readout: FocusReadout = {
+    windowId: undefined,
+    candidates: [],
+    confirmed: false,
+    activeWindowName: 'unreadable',
+    instants,
+  };
+  await settled(
+    () => focusTimeout(name, readout),
+    async () => {
+      const outcome = await reads.activate(name);
+      readout.windowId = outcome.windowId;
+      readout.candidates = outcome.candidates;
+      readout.confirmed = outcome.confirmed;
+      readout.activeWindowName = await reads
+        .activeWindowName()
+        .catch((reading: unknown) => String(reading));
+      return (await reads.pageHasFocus(name)) || undefined;
+    },
+    waitMilliseconds,
+  );
+}
+
 /** How many terminals' text areas window `name`'s page holds and the titles of its terminal tabs. */
 export interface TerminalPageFacts {
   rows: number;
@@ -535,6 +818,14 @@ export async function terminalPageFacts(
 /** The page-side lookup of a view's pane by its header title; `undefined` when no pane has it. */
 function paneExpression(viewName: string): string {
   return `[...document.querySelectorAll('.pane')].find(pane => pane.querySelector('.pane-header .title')?.textContent === ${JSON.stringify(viewName)})`;
+}
+
+/**
+ * The page-side lookup of the rows of the pane in scope (`pane`) labelled `rowLabel`, an array. A sticky (pinned) copy
+ * of a row, which core draws above a scrolled list, is not the row: counting it makes two rows of one.
+ */
+function rowsLabelled(rowLabel: string): string {
+  return `[...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`;
 }
 
 /** Whether the keyboard focus of window `name` is inside the pane whose header title is `viewName`. */
@@ -622,6 +913,13 @@ export async function renderedRows(
   );
 }
 
+/** The reads of a virtualized list's walk, and whether the walk stood at the list's top. */
+interface ViewRowsWalk {
+  settled: boolean;
+  reads: ViewRowRead[][];
+  probeReads?: number;
+}
+
 /**
  * The rows of view `viewName` in window `name`, in the order shown; `undefined` when the window has no such view. A
  * virtualized list keeps only the rows of its viewport in the DOM, so a list that overflows its container is read
@@ -629,13 +927,15 @@ export async function renderedRows(
  * above it, and the top's read and the reads of the walk over the list are merged with the values of the read that
  * first shows a row. The list is wheeled back to its top, so a later user action finds it there. The wheel's sign
  * that scrolls a list varies with the build, so it is probed, and a list that overflows moves for exactly one of
- * the two.
+ * the two. A list that is still filling its rows tells the wheel no direction, so the read stands where the list
+ * stands, is told on stderr with the rows it shows, and the list is left where it is for the next read's own
+ * wheel.
  */
 export async function viewRows(
   name: string,
   viewName: string,
 ): Promise<ViewRow[] | undefined> {
-  const reads = await evaluate<ViewRowRead[][] | null>(
+  const walk = await evaluate<ViewRowsWalk | null>(
     name,
     `(async () => {
       const pane = ${paneExpression(viewName)};
@@ -645,16 +945,26 @@ export async function viewRows(
       const read = () =>
         [...pane.querySelectorAll('[role="treeitem"]')]
           .filter(row => row.getAttribute('aria-level') !== null)
-          .map(row => ({
-            label: row.querySelector('.label-name')?.textContent ?? '',
-            description: row.querySelector('.label-description')?.textContent ?? '',
-            level: Number(row.getAttribute('aria-level')),
-            // null across the protocol: a row without the attribute is not expanded.
-            expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
-          }));
+          .map(row => {
+            const indexAttr = row.getAttribute('data-index');
+            const index = Number(indexAttr);
+            // The merge keys rows by the list's own index of each: a row without a whole-number one would merge
+            // away, so the read fails naming it.
+            if (indexAttr === null || indexAttr === '' || !Number.isInteger(index)) {
+              throw new Error('a list row without its data-index: ' + JSON.stringify(row.querySelector('.label-name')?.textContent ?? ''));
+            }
+            return {
+              label: row.querySelector('.label-name')?.textContent ?? '',
+              description: row.querySelector('.label-description')?.textContent ?? '',
+              level: Number(row.getAttribute('aria-level')),
+              // null across the protocol: a row without the attribute is not expanded.
+              expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
+              index,
+            };
+          });
       ${LIST_CONTAINER}
       if (list === undefined) {
-        return [read()];
+        return {settled: true, reads: [read()]};
       }
       ${ROW_LABELS}
       ${WHEEL_SETTLE}
@@ -696,7 +1006,14 @@ export async function viewRows(
         window.remoteOssViewRowsTrace = walkTrace.join(' ');
         return first() !== before;
       };
-      ${WHEEL_TO_TOP}
+      ${WHEEL_TOP_PROBE}
+      if (!wheelTop.settled) {
+        // The list is still filling its rows, and its wheel tells no direction: the walk reads it where it stands
+        // and stands, so the read's wait may wheel it again once its rows have told.
+        window.remoteOssViewRowsTrace = undefined;
+        return {settled: false, reads: [read()], probeReads: wheelTop.reads};
+      }
+      await toTop(wheelTop.sign);
       // The walk stands at the list's top now, where a fresh read would, so the reads after it read the list the
       // way a fresh one would: the top's read, the read after the probe of the wheel that scrolls the list down,
       // the reads of the walk over the list, and the read that closes it, once the list is wheeled back to its top
@@ -729,18 +1046,30 @@ export async function viewRows(
       await wait(200);
       reads.push(read());
       window.remoteOssViewRowsTrace = undefined;
-      return reads;
+      return {settled: true, reads};
     })()`,
     LONG_READ_MILLISECONDS,
     'String(window.remoteOssViewRowsTrace ?? null)',
   );
-  if (reads === null) {
+  if (walk === null) {
     return undefined;
+  }
+  if (!walk.settled) {
+    process.stderr.write(
+      `window ${name}, view ${viewName}: the wheel to the top could not tell its direction in ${String(
+        walk.probeReads,
+      )} reads, and the list stands where it is, showing ${
+        shownLabels(walk.reads.flatMap(read => read.map(each => each.label))) ||
+        'no row'
+      }\n`,
+    );
   }
   // The protocol returns values as JSON, where `expanded: undefined` would drop: the null a read did not draw
   // is no state.
-  return mergeReads(reads).map(each => ({
-    ...each,
+  return mergeReads(walk.reads).map(each => ({
+    label: each.label,
+    description: each.description,
+    level: each.level,
     expanded: each.expanded ?? undefined,
   }));
 }
@@ -794,8 +1123,9 @@ async function clickAction(
 /**
  * Wheels the one row labelled `rowLabel` of view `viewName` in window `name` into the viewport of its virtualized
  * list, so the row is drawn where an action on it is looked for: the list is wheeled to its top and then down over
- * the row, and it stands where the row was found; `false` when the row is not drawn then, so the look for the
- * action stands and fails naming it.
+ * the row, and it stands where the row was found; a list that is still filling its rows is wheeled down over the
+ * row where it stands; `false` when the row is not drawn then, so the look for the action stands and fails naming
+ * it.
  */
 async function ensureRowDrawn(
   name: string,
@@ -829,7 +1159,10 @@ async function ensureRowDrawn(
         await wheel(delta);
         return first() !== before;
       };
-      ${WHEEL_TO_TOP}
+      ${WHEEL_TOP_PROBE}
+      if (wheelTop.settled) {
+        await toTop(wheelTop.sign);
+      }
       let down = 0;
       if (await move(-400)) {
         down = -400;
@@ -855,6 +1188,14 @@ async function ensureRowDrawn(
  * DOM, so the row is wheeled into the list's viewport first; the row's actions stay out of sight until it is
  * hovered, so the row is hovered again before each re-read until they are drawn.
  */
+
+/**
+ * Clicks the inline action `actionTitle` of the one row labelled `rowLabel` in view `viewName` of window `name`. The
+ * action is looked for where the row is drawn, and a virtualized list keeps only the rows of its viewport in the
+ * DOM, so the row is wheeled into the list's viewport first; the row's actions stay out of sight until it is
+ * hovered, so the row is hovered again before each re-read until they are drawn. A sticky (pinned) copy of a row is not
+ * the row.
+ */
 export async function rowAction(
   name: string,
   viewName: string,
@@ -862,18 +1203,69 @@ export async function rowAction(
   actionTitle: string,
 ): Promise<void> {
   await ensureRowDrawn(name, viewName, rowLabel);
-  await clickAction(
-    name,
-    viewName,
-    `[...pane.querySelectorAll('[role="treeitem"]')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)})`,
-    actionTitle,
-    () => hoverRowIfPresent(name, viewName, rowLabel),
+  await clickAction(name, viewName, rowsLabelled(rowLabel), actionTitle, () =>
+    hoverRowIfPresent(name, viewName, rowLabel),
   );
 }
 
 /**
- * The titles of the inline actions of the one row labelled `rowLabel` in view `viewName` of window `name`, in the order
- * shown. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
+ * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
+ * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
+ * mid-render, is found; it fails naming the row when it never is.
+ */
+export async function rowTooltip(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string> {
+  await hoverRow(name, viewName, rowLabel, position);
+  const point = await settled(
+    () =>
+      `the row ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        point => point ?? undefined,
+      ),
+  );
+  await dispatchAt(await pageOf(name), name, [
+    {
+      method: 'Input.dispatchMouseEvent',
+      params: {type: 'mouseMoved', ...point},
+    },
+  ]);
+  const deadline = Date.now() + 4_000;
+  let text = '';
+  while (text === '' && Date.now() < deadline) {
+    text = await evaluate<string>(
+      name,
+      "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+    );
+    if (text === '') {
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  }
+  await hoverRow(name, viewName, undefined);
+  // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
+  return text.replaceAll('\u00a0', ' ');
+}
+
+/** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
+export async function rowTooltipAfterRebuild(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string> {
+  let tooltip = '';
+  for (let attempt = 0; attempt < 6 && tooltip === ''; attempt += 1) {
+    tooltip = await rowTooltip(name, viewName, rowLabel);
+  }
+  return tooltip;
+}
+
+/**
+ * The titles of the inline actions of the one row labelled `rowLabel` in view `viewName` of window `name`, in the
+ * order shown. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
  */
 export async function rowActionTitles(
   name: string,
@@ -888,7 +1280,7 @@ export async function rowActionTitles(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')].map(label => label.getAttribute('aria-label') ?? '');
@@ -901,12 +1293,14 @@ export async function rowActionTitles(
 
 /**
  * The point of the one row labelled `rowLabel` in view `viewName` of window `name`, the centre of its box, or to the
- * corner of the window when `rowLabel` is `undefined`, so that no row is hovered; none when the view has not one.
+ * corner of the window when `rowLabel` is `undefined`, so that no row is hovered; none when the view has not one. A
+ * sticky (pinned) copy of a row is not the row.
  */
 async function rowPoint(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
+  position: RowPosition = {index: 0, count: 1},
 ): Promise<{x: number; y: number} | null> {
   return evaluate<{x: number; y: number} | null>(
     name,
@@ -915,11 +1309,11 @@ async function rowPoint(
         return {x: 1, y: 1};
       }
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel ?? '')});
-      if (rows.length !== 1) {
+      const rows = ${rowsLabelled(rowLabel ?? '')};
+      if (rows.length !== ${String(position.count)}) {
         return null;
       }
-      const box = rows[0].getBoundingClientRect();
+      const box = rows[${String(position.index)}].getBoundingClientRect();
       return {x: box.x + box.width / 2, y: box.y + box.height / 2};
     })()`,
   );
@@ -948,11 +1342,15 @@ export async function hoverRow(
   name: string,
   viewName: string,
   rowLabel: string | undefined,
+  position?: RowPosition,
 ): Promise<void> {
   const point = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
-    () => rowPoint(name, viewName, rowLabel).then(point => point ?? undefined),
+    () =>
+      rowPoint(name, viewName, rowLabel, position).then(
+        found => found ?? undefined,
+      ),
   );
   await moveMouseTo(name, point);
 }
@@ -974,6 +1372,35 @@ async function hoverRowIfPresent(
 }
 
 /**
+ * The text of the hover that the row labelled `rowLabel` of view `viewName` in window `name` draws, as the editor draws
+ * it two seconds after the mouse rests on the row (not its accessible label, which the screen reader reads); the mouse
+ * is then taken off every row. With `position`, the row is the one at that place among the rows with the label.
+ */
+export async function rowHoverText(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string> {
+  await hoverRow(name, viewName, rowLabel, position);
+  await new Promise(resolve => setTimeout(resolve, 2_000));
+  // The editor keeps the hover widgets it drew before in the page, hidden and empty: the one that shows is the one read.
+  const text = await evaluate<string>(
+    name,
+    `(() => {
+      const shown = [...document.querySelectorAll('.monaco-hover')].filter(hover => {
+        const box = hover.getBoundingClientRect();
+        const style = getComputedStyle(hover);
+        return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+      });
+      return shown.at(-1)?.querySelector('.monaco-hover-content')?.textContent ?? '';
+    })()`,
+  );
+  await hoverRow(name, viewName, undefined);
+  return text;
+}
+
+/**
  * Clicks the label of the one row labelled `rowLabel` in view `viewName` of window `name` with the mouse, which selects
  * and focuses it. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
  */
@@ -990,7 +1417,7 @@ export async function clickRowLabel(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           if (rows.length !== 1) {
             return null;
           }
@@ -1012,6 +1439,178 @@ export async function clickRowLabel(
 }
 
 /**
+ * The labels of the rows of the Remote Explorer's "Help and feedback" pane, in the order they are drawn. That pane's
+ * renderer is core's own: each row carries its text in its `.help-item-label`, and holds no standard tree row's
+ * `.label-name`. None when the window has no such pane.
+ */
+export async function helpPanelRows(
+  name: string,
+): Promise<string[] | undefined> {
+  const labels = await evaluate<string[] | null>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      if (pane === undefined) {
+        return null;
+      }
+      return [...pane.querySelectorAll('[role="treeitem"]')]
+        .map(row => row.querySelector('.help-item-label')?.textContent ?? '');
+    })()`,
+  );
+  return labels ?? undefined;
+}
+
+/**
+ * Clicks with the mouse the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`, which
+ * selects and focuses it, and gives back the point the click landed on. Its rows hold their text in
+ * `.help-item-label`, so the row is found there, where `clickRowLabel` finds no `.label-name`. The click waits for
+ * the row's stillness: the list drops a click that lands while the pane is still settling after its expansion, so
+ * the row's place is read twice, a poll apart, and the click waits until the two reads give the same box — the row
+ * did not move between the two reads, and the click lands where the row was. Each call starts by clearing the
+ * stored place, so the two reads are the call's own; a read that finds no one row drawn clears it.
+ */
+async function clickHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<{x: number; y: number}> {
+  await evaluate<undefined>(name, 'window.remoteOssHelpRowPlace = undefined;');
+  const point = await settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of the Help and feedback pane in window ${name}`,
+    async () => {
+      const found = await evaluate<{x: number; y: number} | null>(
+        name,
+        `(() => {
+          const pane = ${paneExpression('Help and feedback')};
+          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)});
+          if (rows.length !== 1) {
+            window.remoteOssHelpRowPlace = undefined;
+            return null;
+          }
+          const box = rows[0].querySelector('.help-item-label').getBoundingClientRect();
+          const place = {x: box.x, y: box.y, width: box.width, height: box.height};
+          const last = window.remoteOssHelpRowPlace;
+          const still = last !== undefined && last.label === ${JSON.stringify(rowLabel)} && last.place.x === place.x && last.place.y === place.y && last.place.width === place.width && last.place.height === place.height;
+          window.remoteOssHelpRowPlace = {label: ${JSON.stringify(rowLabel)}, place};
+          return still ? {x: place.x + place.width / 2, y: place.y + place.height / 2} : null;
+        })()`,
+      );
+      return found ?? undefined;
+    },
+  );
+  await dispatchAt(
+    await pageOf(name),
+    name,
+    ['mousePressed', 'mouseReleased'].map(type => ({
+      method: 'Input.dispatchMouseEvent',
+      params: {type, ...point, button: 'left', clickCount: 1},
+    })),
+  );
+  return point;
+}
+
+/**
+ * What the list of the "Help and feedback" pane of window `name` holds after the click on the one row labelled
+ * `rowLabel`: whether that row is the selected one, whether its box still holds the point the click landed on, and
+ * the label of the row the list holds selected, or none. The pane's rows select on a click, and the selected row is
+ * what an Enter then activates.
+ */
+async function helpRowSelection(
+  name: string,
+  rowLabel: string,
+  point: {x: number; y: number},
+): Promise<{
+  selected: boolean;
+  boxHoldsPoint: boolean;
+  selectedRow: string | null;
+}> {
+  return evaluate<{
+    selected: boolean;
+    boxHoldsPoint: boolean;
+    selectedRow: string | null;
+  }>(
+    name,
+    `(() => {
+      const pane = ${paneExpression('Help and feedback')};
+      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])];
+      const row = rows.find(
+        candidate =>
+          candidate.querySelector('.help-item-label')?.textContent === ${JSON.stringify(rowLabel)},
+      );
+      const box = row?.querySelector('.help-item-label')?.getBoundingClientRect();
+      const boxHoldsPoint =
+        box !== undefined &&
+        ${JSON.stringify(point.x)} >= box.x &&
+        ${JSON.stringify(point.x)} <= box.x + box.width &&
+        ${JSON.stringify(point.y)} >= box.y &&
+        ${JSON.stringify(point.y)} <= box.y + box.height;
+      const chosen = rows.find(candidate => candidate.classList.contains('selected'));
+      return {
+        selected: row !== undefined && row.classList.contains('selected'),
+        boxHoldsPoint,
+        selectedRow: chosen?.querySelector('.help-item-label')?.textContent ?? null,
+      };
+    })()`,
+  );
+}
+
+/**
+ * Activates the one row labelled `rowLabel` of the "Help and feedback" pane of window `name`: the click on the row
+ * selects it and activates it at once — the activation opens the row's pick, or the row's link — so no key follows the
+ * click, and an Enter there would be the pick's own accept of the row it has focused. The list drops a click that
+ * lands while it is still settling after the pane's expansion: every click waits for the row's stillness before it
+ * lands (`clickHelpPanelRow`), and a click still dropped is repeated, up to five, with a short pause between the
+ * attempts, until the row is the selected one. When the row never becomes selected, the error names what each
+ * attempt read: the point its click landed on, whether the row's box at the selection read still held that point,
+ * and the row the list held selected, or none.
+ */
+export async function activateHelpPanelRow(
+  name: string,
+  rowLabel: string,
+): Promise<void> {
+  const attempts: Array<{
+    point: {x: number; y: number};
+    boxHoldsPoint: boolean;
+    selectedRow: string | null;
+  }> = [];
+  let selected = false;
+  for (let attempt = 0; attempt < 5 && !selected; attempt += 1) {
+    const point = await clickHelpPanelRow(name, rowLabel);
+    const selection = await helpRowSelection(name, rowLabel, point);
+    selected = selection.selected;
+    attempts.push({
+      point,
+      boxHoldsPoint: selection.boxHoldsPoint,
+      selectedRow: selection.selectedRow,
+    });
+    if (!selected) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  }
+  if (!selected) {
+    throw new Error(
+      `the ${rowLabel} row of the Help and feedback pane of window ${name} never became its list's selected row; the attempts read, in order: ${JSON.stringify(attempts)}`,
+    );
+  }
+}
+
+/**
+ * The labels of the rows the view `viewName` of window `name` has selected; the list of a single-selection view holds
+ * at most one.
+ */
+export async function selectedRows(
+  name: string,
+  viewName: string,
+): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `(() => {
+      const pane = ${paneExpression(viewName)};
+      return [...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row).selected, [role="treeitem"]:not(.monaco-tree-sticky-row)[aria-selected="true"]') ?? [])].map(row => row.querySelector('.label-name')?.textContent ?? '');
+    })()`,
+  );
+}
+/**
  * The tooltip the editor draws for the inline action `actionTitle` of the one row labelled `rowLabel` in view
  * `viewName` of window `name`, read after the mouse rests on the action; the mouse is moved away again. The row's
  * actions stay out of sight until the row is hovered, so the row is hovered again before each re-read until the
@@ -1032,7 +1631,7 @@ export async function actionTooltip(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           const action = rows.length === 1 ? [...rows[0].querySelectorAll('.actions .action-label')].find(label => (label.getAttribute('aria-label') ?? '').startsWith(${JSON.stringify(actionTitle)})) : undefined;
           if (action === undefined) {
             return null;
@@ -1080,7 +1679,7 @@ export async function shownRowActionTitles(
         name,
         `(() => {
           const pane = ${paneExpression(viewName)};
-          const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = ${rowsLabelled(rowLabel)};
           return rows.length !== 1
             ? null
             : [...rows[0].querySelectorAll('.actions .action-label')]
@@ -1089,6 +1688,37 @@ export async function shownRowActionTitles(
         })()`,
       );
       return titles ?? undefined;
+    },
+  );
+}
+
+/** The codicons of the inline actions shown on the row labelled `rowLabel` of view `viewName` in window `name`, in order. */
+export async function shownRowActionIcons(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const icons = await evaluate<string[] | null>(
+        name,
+        `(() => {
+          const pane = ${paneExpression(viewName)};
+          const rows = ${rowsLabelled(rowLabel)};
+          return rows.length !== 1
+            ? null
+            : [...rows[0].querySelectorAll('.actions .action-label')]
+                .filter(label => label.getBoundingClientRect().width > 0 && getComputedStyle(label.closest('.actions')).display !== 'none')
+                .map(label => {
+                  const glyphs = [...label.classList, ...([...(label.querySelector('.codicon')?.classList ?? [])])];
+                  const glyph = glyphs.find(each => each.startsWith('codicon-') && each !== 'codicon-modifier-spin');
+                  return glyph?.slice('codicon-'.length) ?? '';
+                });
+        })()`,
+      );
+      return icons ?? undefined;
     },
   );
 }
@@ -1109,6 +1739,72 @@ export async function titleActions(
   );
 }
 
+/** What a view showed at one moment: the facts a flash of the welcome text, of a message or of the title actions would change. */
+export interface ViewFrame {
+  /** The page's clock, in milliseconds since the epoch, when the frame was taken. */
+  at: number;
+  titleActions: string[];
+  /** The words of the welcome text; empty when the view shows none. */
+  welcome: string;
+  /** The message the tree shows above its rows; empty when it shows none. */
+  message: string;
+  /** Each row that has a description, as `description icon`, in order. */
+  rows: string[];
+}
+
+/**
+ * Starts recording the frames of view `viewName` in window `name`: one at the start, and one on every change of the
+ * page that changes what a frame holds, so that a state that lasts for one repaint is in the record. A record that
+ * runs already is emptied.
+ */
+export async function watchView(name: string, viewName: string): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      window.__viewWatch?.stop();
+      const frames = [];
+      const take = () => {
+        const pane = ${paneExpression(viewName)};
+        const message = pane?.querySelector('.message');
+        const frame = {
+          at: Date.now(),
+          titleActions: pane === undefined ? [] : [...pane.querySelectorAll('.pane-header .actions .action-label')].map(label => label.getAttribute('aria-label') ?? ''),
+          welcome: (pane?.querySelector('.welcome-view-content')?.innerText ?? '').replace(/\\s+/g, ' ').trim(),
+          message: message !== null && message !== undefined && message.getClientRects().length > 0 ? (message.innerText ?? '').trim() : '',
+          rows: [...(pane?.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)') ?? [])]
+            .filter(row => (row.querySelector('.label-description')?.textContent ?? '') !== '')
+            .map(row => {
+              const icon = row.querySelector('.custom-view-tree-node-item-icon');
+              const image = icon?.style.backgroundImage.match(/([^/]+\\.svg)/)?.[1];
+              const codicon = [...(icon?.classList ?? [])].find(each => each.startsWith('codicon-') && each !== 'codicon-colored');
+              return row.querySelector('.label-description').textContent + ' ' + (image ?? codicon?.slice('codicon-'.length) ?? '');
+            }),
+        };
+        const last = frames[frames.length - 1];
+        if (last === undefined || JSON.stringify({...last, at: 0}) !== JSON.stringify({...frame, at: 0})) {
+          frames.push(frame);
+        }
+      };
+      const observer = new MutationObserver(take);
+      observer.observe(document.documentElement, {subtree: true, childList: true, characterData: true, attributes: true});
+      const timer = setInterval(take, 50);
+      window.__viewWatch = {frames, stop: () => { observer.disconnect(); clearInterval(timer); }};
+      take();
+      return null;
+    })()`,
+  );
+}
+
+/** The frames that {@link watchView} recorded in window `name`, in the order taken. */
+export async function viewFrames(name: string): Promise<ViewFrame[]> {
+  return evaluate<ViewFrame[]>(name, `[...(window.__viewWatch?.frames ?? [])]`);
+}
+
+/** Stops the record of {@link watchView} in window `name`. */
+export async function unwatchView(name: string): Promise<void> {
+  await evaluate<null>(name, `(window.__viewWatch?.stop(), null)`);
+}
+
 /** Clicks the title action `actionTitle` of view `viewName` in window `name`. */
 export async function titleAction(
   name: string,
@@ -1126,16 +1822,24 @@ export async function titleAction(
 
 /**
  * Clicks the twistie of the one row labelled `rowLabel` in view `viewName` of window `name`, which collapses or expands
- * it. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found.
+ * it. The row is wheeled into the list's viewport first, since a virtualized list keeps only the rows of its viewport
+ * in the DOM; the look then waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is
+ * found, and a look that never finds it fails naming what the last look saw. The look counts the rows of the list,
+ * leaving the sticky (pinned) rows out — a pinned copy of the host row stands beside the real one whenever the list
+ * stands scrolled into the host's section.
  */
 export async function toggleRow(
   name: string,
   viewName: string,
   rowLabel: string,
 ): Promise<void> {
+  let lastLook = '';
+  await ensureRowDrawn(name, viewName, rowLabel);
   await settled(
     () =>
-      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}${
+        lastLook === '' ? '' : ` (the last look: ${lastLook})`
+      }`,
     async () => {
       const missing = await evaluate<string | null>(
         name,
@@ -1144,7 +1848,7 @@ export async function toggleRow(
           if (pane === undefined) {
             return 'no view ' + ${JSON.stringify(viewName)};
           }
-          const rows = [...pane.querySelectorAll('[role="treeitem"]')].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+          const rows = [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].filter(row => row.getAttribute('aria-level') !== null).filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
           if (rows.length !== 1) {
             return rows.length + ' rows labelled ' + ${JSON.stringify(JSON.stringify(rowLabel))};
           }
@@ -1152,6 +1856,7 @@ export async function toggleRow(
           return null;
         })()`,
       );
+      lastLook = missing ?? '';
       return missing === null ? 'clicked' : undefined;
     },
   );
@@ -1177,7 +1882,7 @@ function rowMenuScript(
 ): string {
   return `(async () => {
       const pane = ${paneExpression(viewName)};
-      const rows = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].filter(row => row.querySelector('.label-name')?.textContent === ${JSON.stringify(rowLabel)});
+      const rows = ${rowsLabelled(rowLabel)};
       if (rows.length !== ${String(position.count)}) {
         return ${missing};
       }
@@ -1219,6 +1924,105 @@ export async function rowContextMenu(
         ),
       );
       return menu ?? undefined;
+    },
+  );
+}
+
+/**
+ * Expands the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is collapsed: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function expandedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = ${rowsLabelled(rowLabel)}[0];
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'false') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * Collapses the row `rowLabel` of view `viewName` in window `name` by its twistie, when it is expanded: a row that
+ * turns into a parent while the view is shown keeps the state it had as a leaf. Waits until the row has a state.
+ */
+export async function collapsedRow(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+): Promise<void> {
+  await settled(
+    () =>
+      `the row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name} to have an expansion state`,
+    async () => {
+      const state = await evaluate<boolean | null>(
+        name,
+        `(() => {
+      const pane = ${paneExpression(viewName)};
+      const row = ${rowsLabelled(rowLabel)}[0];
+      if (row === undefined || !row.hasAttribute('aria-expanded')) {
+        return null;
+      }
+      if (row.getAttribute('aria-expanded') === 'true') {
+        row.querySelector('.monaco-tl-twistie')?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      return true;
+    })()`,
+      );
+      return state ?? undefined;
+    },
+  );
+}
+
+/**
+ * The titles of the inline actions that show when the pointer is over the row `rowLabel` of view `viewName` in window
+ * `name`, in order. It waits for the row to be drawn, as `rowContextMenu` does.
+ */
+export async function rowInlineActions(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position: RowPosition = {index: 0, count: 1},
+): Promise<string[]> {
+  return settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const titles = await evaluate<string[] | null>(
+        name,
+        `(async () => {
+      const pane = ${paneExpression(viewName)};
+      const rows = ${rowsLabelled(rowLabel)};
+      if (rows.length !== ${String(position.count)}) {
+        return null;
+      }
+      const row = rows[${String(position.index)}];
+      row.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const titles = [...row.querySelectorAll('.actions-container .action-label')].map(label => label.getAttribute('aria-label') ?? label.getAttribute('title') ?? '');
+      row.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
+      return titles;
+    })()`,
+      );
+      return titles ?? undefined;
     },
   );
 }
@@ -1270,6 +2074,74 @@ export async function rowMenuAction(
       `window ${name}, view ${viewName}, row ${JSON.stringify(rowLabel)}: ${outcome ?? 'no reply'}`,
     );
   }
+}
+
+/**
+ * Opens the context menu of the row `rowLabel` of view `viewName` in window `name`, runs `between` with the menu still
+ * open, then clicks its item `itemLabel`: an action on a menu whose offer is stale by the time it is clicked. It gives the
+ * items the menu offered when it opened, and fails naming them when the item is not among them.
+ */
+export async function rowMenuActionAfter(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  itemLabel: string,
+  between: () => Promise<void>,
+): Promise<string[]> {
+  const offered = await settled(
+    () =>
+      `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
+    async () => {
+      const items = await evaluate<string[] | null>(
+        name,
+        rowMenuScript(
+          viewName,
+          rowLabel,
+          'null',
+          `return items.map(label => label.textContent ?? '');`,
+        ),
+      );
+      return items ?? undefined;
+    },
+  );
+  if (!offered.includes(itemLabel)) {
+    throw new Error(
+      `window ${name}, view ${viewName}, row ${JSON.stringify(rowLabel)}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)}`,
+    );
+  }
+  await between();
+  const clicked = await evaluate<boolean>(
+    name,
+    `(() => {
+      const item = [...document.querySelectorAll('.context-view .monaco-menu .action-label')].find(label => label.textContent === ${JSON.stringify(itemLabel)});
+      if (item === undefined) {
+        return false;
+      }
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        (item.closest('li') ?? item).dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button: 0}));
+      }
+      return true;
+    })()`,
+  );
+  if (!clicked) {
+    throw new Error(
+      `window ${name}, view ${viewName}, row ${JSON.stringify(rowLabel)}: the menu that offered ${JSON.stringify(itemLabel)} was gone before it was clicked`,
+    );
+  }
+  return offered;
+}
+
+/** The text in the Extensions view's search box of window `name`; none when the view is not drawn. */
+export async function extensionsSearchText(
+  name: string,
+): Promise<string | undefined> {
+  return evaluate<string | null>(
+    name,
+    `(() => {
+  const box = document.querySelector('.extensions-viewlet .suggest-input-container .monaco-editor .view-lines');
+  return box === null ? null : (box.textContent ?? '').replaceAll('\\u00a0', ' ');
+})()`,
+  ).then(text => text ?? undefined);
 }
 
 /** One section of the Extensions view: its title and the display names of its entries. */
@@ -1334,9 +2206,20 @@ export async function extensionContextMenu(
   return menu;
 }
 
-/** The display language window `name` runs in, as its page reports it: the one the editor was started with (`--locale`). */
+/**
+ * The display language window `name` was started with (`--locale`), as the editor's configuration for its extension host
+ * says it. The page's `navigator.language` follows `--locale` only where core passes Electron its language, which it
+ * does not on macOS, and the language core resolved is `en` when no language pack is installed.
+ */
 export async function displayLanguageOf(name: string): Promise<string> {
-  return evaluate<string>(name, 'navigator.language');
+  const configuration = await environmentOf(name, 'VSCODE_NLS_CONFIG');
+  const {userLocale} = JSON.parse(configuration ?? '{}') as {
+    userLocale?: string;
+  };
+  if (userLocale === undefined) {
+    throw new Error(`window ${name}: its NLS configuration has no userLocale`);
+  }
+  return userLocale;
 }
 
 /** The language the editor's own strings of window `name` are in: the one an installed language pack gave it, else `en`. */
@@ -1489,6 +2372,88 @@ export async function terminalTabsOf(name: string): Promise<string[]> {
   return evaluate<string[]>(
     name,
     `[...document.querySelectorAll('.terminal-tabs-entry')].map(entry => (entry.textContent ?? '').trim()).filter(label => label !== '')`,
+  );
+}
+
+/**
+ * The label of the terminal tab of window `name` that is the active one, as the panel lists it: the row the tab list
+ * shows selected; none while the panel is not shown or no tab is selected.
+ */
+export async function activeTerminalTab(
+  name: string,
+): Promise<string | undefined> {
+  const label = await evaluate<string | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('.terminal-tabs-entry')]
+        .map(entry => entry.closest('.monaco-list-row'))
+        .find(each => each !== null && each.classList.contains('selected'));
+      return row === undefined ? null : (row.textContent ?? '').trim();
+    })()`,
+  );
+  return label ?? undefined;
+}
+
+/** Clicks, with the mouse, the terminal tab of window `name` whose label starts with `prefix`, which makes it the active one. */
+export async function clickTerminalTab(
+  name: string,
+  prefix: string,
+): Promise<void> {
+  const point = await evaluate<{x: number; y: number} | null>(
+    name,
+    `(() => {
+      const entry = [...document.querySelectorAll('.terminal-tabs-entry')].find(each => (each.textContent ?? '').trim().startsWith(${JSON.stringify(prefix)}));
+      if (entry === undefined) {
+        return null;
+      }
+      const box = entry.getBoundingClientRect();
+      return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    })()`,
+  );
+  if (point === null) {
+    throw new Error(
+      `window ${name}: no terminal tab starting ${JSON.stringify(prefix)}`,
+    );
+  }
+  await dispatchAt(
+    await pageOf(name),
+    name,
+    ['mousePressed', 'mouseReleased'].map(type => ({
+      method: 'Input.dispatchMouseEvent',
+      params: {type, ...point, button: 'left', clickCount: 1},
+    })),
+  );
+}
+
+/** The label of the selected tab of window `name`'s editor, the one shown; none when no tab is selected. With one group it is the active tab. */
+export async function activeEditorTab(
+  name: string,
+): Promise<string | undefined> {
+  const title = await evaluate<string | null>(
+    name,
+    `document.querySelector('.editor-group-container .tabs-container .tab[aria-selected="true"]')?.getAttribute('aria-label') ?? null`,
+  );
+  return title ?? undefined;
+}
+
+/**
+ * The terminals the Terminal panel of window `name` lists, in order, whether as its one tab or as the tab list: a panel
+ * with a single terminal hides the list and names the terminal in the panel's title; none while the panel is not shown. A
+ * label repeats once for each terminal that bears it.
+ */
+export async function panelTerminalsOf(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `(() => {
+      const panel = document.querySelector('.part.panel');
+      if (panel === null) {
+        return [];
+      }
+      const labels = [...panel.querySelectorAll('.single-terminal-tab, .terminal-tabs-entry')]
+        .map(each => (each.textContent ?? '').trim())
+        .filter(label => label !== '');
+      return labels;
+    })()`,
   );
 }
 
@@ -1723,6 +2688,86 @@ export async function issueReporterExtensions(): Promise<string[]> {
     })()`,
   );
   return names;
+}
+
+/** The form of an open "Issue Reporter" window as it holds it: the source it has selected, its Extension list and its selection, and the text of its body field. */
+export interface IssueReporterForm {
+  /** The text of the source option the form has selected. */
+  source: string;
+  /** The names its Extension list holds, in the order shown, without its prompt. */
+  extensions: string[];
+  /** The text of the Extension option the form has selected; none when the list holds a selection not yet. */
+  extension: string | undefined;
+  /** The text of its body field; none when the form holds no readable body field. */
+  body: string | undefined;
+}
+
+/** The address of the open "Issue Reporter" window; it fails when no such window opens. */
+async function issueReporterAddress(): Promise<string> {
+  return settled(
+    () => 'the Issue Reporter window',
+    async () => {
+      return (await listedTargets(await debuggingPort())).find(
+        target => target.type === 'page' && target.title === 'Issue Reporter',
+      )?.webSocketDebuggerUrl;
+    },
+  );
+}
+
+/**
+ * The form of the open "Issue Reporter" window, read once as it holds it: the read changes nothing in it, and the
+ * window stays open. Its Extension list may still fill when the read comes in, so a caller that needs a selection
+ * waits for `extension` to be named.
+ */
+export async function issueReporterForm(): Promise<IssueReporterForm> {
+  const form = await evaluateAt<{
+    source: string;
+    extensions: string[];
+    extension: string | null;
+    body: string | null;
+  }>(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      const optionText = option => (option?.textContent ?? '').trim();
+      const source = [...(document.getElementById('issue-source')?.options ?? [])].find(option => option.selected);
+      const selector = document.getElementById('extension-selector');
+      const selected = [...(selector?.options ?? [])].find(option => option.selected);
+      const body = [...document.querySelectorAll('textarea')].map(textarea => textarea.value).find(text => text !== '');
+      return {
+        source: optionText(source),
+        extensions: [...(selector?.options ?? [])].map(optionText).filter(text => text !== '' && !/select extension/i.test(text)),
+        extension: selected === undefined ? null : optionText(selected),
+        body: body === undefined ? null : body,
+      };
+    })()`,
+  );
+  return {
+    source: form.source,
+    extensions: form.extensions,
+    extension: form.extension ?? undefined,
+    body: form.body ?? undefined,
+  };
+}
+
+/** How many "Issue Reporter" windows the run's editor holds open. */
+export async function issueReporterWindows(): Promise<number> {
+  const targets = await listedTargets(await debuggingPort());
+  return targets.filter(
+    target => target.type === 'page' && target.title === 'Issue Reporter',
+  ).length;
+}
+
+/** Closes the open "Issue Reporter" window, as the window's own close does; it fails when no such window opens. */
+export async function closeIssueReporter(): Promise<void> {
+  await evaluateAt(
+    await issueReporterAddress(),
+    'the Issue Reporter window',
+    `(() => {
+      setTimeout(() => window.close(), 100);
+      return null;
+    })()`,
+  );
 }
 
 /** The text of the FEATURES tab of the details page open in window `name`, which the call selects. */
@@ -1964,41 +3009,196 @@ export async function portRowAction(
   }
 }
 
-/** Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop changing. */
-async function openedPalette(name: string, text: string): Promise<string[]> {
+/** How long the palette is read for a command to be listed: 120 reads, a quarter of a second apart. */
+const PALETTE_LISTED_READS = 120;
+
+/**
+ * The rows of the quick pick of window `name` and the one the list has focused; none while the quick input does not
+ * hold `typed` yet, so that rows left by a palette that is closing, or by the one typed before, are not read as this
+ * one's.
+ */
+async function listingOf(name: string, typed: string): Promise<Listing> {
+  if ((await inputBoxFacts(name)).value !== typed) {
+    return {labels: [], focused: undefined, inputHeld: false};
+  }
+  const rows = await quickPickRows(name);
+  return {
+    labels: rows.map(each => each.label),
+    focused: rows.find(each => each.focused)?.label,
+    inputHeld: true,
+  };
+}
+
+/** What the palette of window `name` lists, once its rows and focus stop changing, `maxReads` reads at most. */
+function steadyListing(
+  name: string,
+  typed: string,
+  listed: (listing: Listing) => boolean,
+  maxReads: number,
+): Promise<{labels: readonly string[]; listed: boolean}> {
+  return settledListing(() => listingOf(name, typed), {
+    steadyReads: 3,
+    maxReads,
+    listed,
+    pause: () => new Promise(resolve => setTimeout(resolve, 250)),
+  });
+}
+
+/**
+ * Opens the Command Palette of window `name` with F1, types `text`, and gives the labels of its rows once they stop
+ * changing and `listed` accepts them, with whether it did within `maxReads` reads. `listed` is also given what the
+ * palette listed before the typing, which is read first when `withBaseline` is set.
+ */
+async function openedPalette(
+  name: string,
+  text: string,
+  listed: (listing: Listing, baseline: Listing) => boolean = () => true,
+  maxReads = 40,
+  withBaseline = false,
+): Promise<{
+  labels: readonly string[];
+  listed: boolean;
+  before: readonly string[];
+}> {
   await pressStroke(await pageOf(name), name, {
     key: 'F1',
     code: 'F1',
     windowsVirtualKeyCode: 112,
     nativeVirtualKeyCode: 112,
   });
+  if (withBaseline) {
+    // The palette may open with the text of the last time still in it, whose rows are not what it lists before a typing.
+    await keyInFolderDialog(name, undefined, '>');
+  }
+  const baseline = withBaseline
+    ? await steadyListing(
+        name,
+        '>',
+        listing => listing.labels.length > 0,
+        PALETTE_LISTED_READS,
+      )
+    : {labels: [], listed: true};
+  if (!baseline.listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} listed nothing before "${text}" was typed: ${JSON.stringify(baseline.labels)}`,
+    );
+  }
   // The palette starts with `>`, which is what makes it list commands.
   await keyInFolderDialog(name, undefined, `>${text}`);
-  let labels: string[] = [];
-  let steady = 0;
-  for (let attempt = 0; attempt < 40 && steady < 3; attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, 250));
-    const now = (await quickPickRows(name)).map(each => each.label);
-    steady = JSON.stringify(now) === JSON.stringify(labels) ? steady + 1 : 0;
-    labels = now;
-  }
-  return labels;
+  return {
+    ...(await steadyListing(
+      name,
+      `>${text}`,
+      listing =>
+        listed(listing, {
+          labels: baseline.labels,
+          focused: undefined,
+          inputHeld: true,
+        }),
+      maxReads,
+    )),
+    before: baseline.labels,
+  };
 }
 
-/** The labels of the rows the Command Palette of window `name` lists for `text`; the palette is closed again with Escape. */
+/**
+ * The labels of the rows the Command Palette of window `name` lists for `text`, once a row names `text` or the palette
+ * says nothing matches, so that a row's absence is read from a filtered palette; one that never filters fails the call.
+ * The palette is closed again with Escape.
+ */
 export async function paletteRows(
   name: string,
   text: string,
 ): Promise<string[]> {
-  const labels = await openedPalette(name, text);
+  const {labels, listed, before} = await openedPalette(
+    name,
+    text,
+    (listing, baseline) => filteredBy(listing, baseline),
+    PALETTE_LISTED_READS,
+    true,
+  );
   await pressEscape(name);
-  return labels;
+  if (!listed) {
+    throw new Error(
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}, and before the typing ${JSON.stringify(before)}`,
+    );
+  }
+  return [...labels];
 }
 
-/** Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does. */
+/**
+ * The labels of the rows the Command Palette of window `name` lists for `text`, filtered as {@link paletteRows} reads
+ * them, and the label of the row the list has focused. The palette is closed again with Escape.
+ */
+export async function paletteFocus(
+  name: string,
+  text: string,
+): Promise<{labels: string[]; focused: string | undefined}> {
+  const {labels, listed, before} = await openedPalette(
+    name,
+    text,
+    (listing, baseline) => filteredBy(listing, baseline),
+    PALETTE_LISTED_READS,
+    true,
+  );
+  const focused = (await quickPickRows(name)).find(
+    entry => entry.focused,
+  )?.label;
+  await pressEscape(name);
+  if (!listed) {
+    throw new Error(
+      `the Command Palette of window ${name} had not filtered by "${text}"; it listed ${JSON.stringify(labels)}, and before the typing ${JSON.stringify(before)}`,
+    );
+  }
+  return {labels: [...labels], focused};
+}
+
+/**
+ * Runs the first command the Command Palette of window `name` lists for `text`, as Enter on it does, once a row names
+ * it: a palette that has not listed it yet is waited for, and one that never does fails the call, so that Enter never
+ * reaches the focused terminal or a row of what the palette listed before.
+ */
 export async function paletteRun(name: string, text: string): Promise<void> {
-  await openedPalette(name, text);
+  const {labels, listed} = await openedPalette(
+    name,
+    text,
+    listing => commandListed(listing, text),
+    PALETTE_LISTED_READS,
+  );
+  if (!listed) {
+    await pressEscape(name);
+    throw new Error(
+      `the Command Palette of window ${name} did not list "${text}"; it listed ${JSON.stringify(labels)}`,
+    );
+  }
   await pressKey(await pageOf(name), name, 'Enter');
+}
+
+/** What the quick input box of window `name` shows now: whether it is open, its value, its message and whether it validates. */
+export async function inputBoxFacts(name: string): Promise<InputBoxFacts> {
+  return evaluate<InputBoxFacts>(
+    name,
+    `(() => {
+      const input = ${FOLDER_DIALOG_INPUT};
+      if (input === null) {
+        return {open: false, value: '', message: '', validating: false, focused: false};
+      }
+      const widget = input.closest('.quick-input-widget');
+      return {
+        open: true,
+        value: input.value,
+        message: widget.querySelector('.quick-input-message')?.textContent ?? '',
+        validating: widget.querySelector('.monaco-progress-container.active') !== null,
+        focused: document.activeElement === input,
+      };
+    })()`,
+  );
+}
+
+/** Sets the value of the input of the quick input box open in window `name`, as a user's typing would. */
+export function typeInInputBox(name: string, text: string): Promise<void> {
+  return keyInFolderDialog(name, undefined, text);
 }
 
 /** Types `text` into the input box a command of window `name` shows, and accepts it. */
@@ -2022,7 +3222,10 @@ export interface Problem {
 /** The windows whose Problems panel `problemsOf` maximized, so that it shows many rows at once. */
 const maximizedPanels = new Set<string>();
 
-/** Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. */
+/**
+ * Focuses the Problems panel of window `name`, maximized, and reads its problems in the order shown. A sticky (pinned)
+ * copy of a file's row is not a row.
+ */
 export async function problemsOf(name: string): Promise<Problem[]> {
   await paletteRun(name, 'Problems: Focus on Problems View');
   if (!maximizedPanels.has(name)) {
@@ -2034,7 +3237,7 @@ export async function problemsOf(name: string): Promise<Problem[]> {
     `(() => {
       const problems = [];
       let file = '';
-      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]')) {
+      for (const row of document.querySelectorAll('.markers-panel [role="treeitem"]:not(.monaco-tree-sticky-row)')) {
         if (row.getAttribute('aria-level') === '1') {
           const folder = row.querySelector('.label-description')?.textContent ?? '';
           const label = row.querySelector('.label-name')?.textContent ?? '';
@@ -2068,6 +3271,8 @@ export interface RowDetails {
   ariaLabel: string;
   /** The codicon of the row (`vm-running`), or the file name of its own icon (`vm-active.svg`). */
   icon: string;
+  /** Whether the row is expanded (`true`) or collapsed (`false`); none for a row with nothing under it. */
+  expanded: boolean | undefined;
 }
 
 /** The rows of view `viewName` in window `name` with their icons and accessible labels; `undefined` when no pane has the view. */
@@ -2083,7 +3288,7 @@ export async function rowDetails(
       if (pane === undefined) {
         return null;
       }
-      return [...pane.querySelectorAll('[role="treeitem"]')].map(row => {
+      return [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')].map(row => {
         const icon = row.querySelector('.custom-view-tree-node-item-icon');
         const image = icon?.style.backgroundImage.match(/([^/]+\\.svg)/)?.[1];
         const codicon = [...(icon?.classList ?? [])].find(each => each.startsWith('codicon-') && each !== 'codicon-colored');
@@ -2092,6 +3297,7 @@ export async function rowDetails(
           description: row.querySelector('.label-description')?.textContent ?? '',
           ariaLabel: row.getAttribute('aria-label') ?? '',
           icon: image ?? codicon?.slice('codicon-'.length) ?? '',
+          expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : undefined,
         };
       });
     })()`,
@@ -2112,9 +3318,7 @@ export async function labelCut(
     name,
     `(() => {
       const pane = ${paneExpression(viewName)};
-      const row = [...(pane?.querySelectorAll('[role="treeitem"]') ?? [])].find(
-        each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)},
-      );
+      const row = ${rowsLabelled(label)}[0];
       const container = row?.querySelector('.monaco-icon-label-container');
       return container === undefined || container === null
         ? null
@@ -2146,6 +3350,23 @@ export async function welcomeText(
   );
 }
 
+/** The message the tree of view `viewName` in window `name` shows above its rows (`TreeView.message`); none when it shows none. */
+export async function treeMessage(
+  name: string,
+  viewName: string,
+): Promise<string | undefined> {
+  return (
+    (await evaluate<string | null>(
+      name,
+      `(() => {
+      const pane = ${paneExpression(viewName)};
+      const message = pane?.querySelector('.message');
+      return message !== null && message !== undefined && message.getClientRects().length > 0 ? message.innerText || null : null;
+    })()`,
+    )) ?? undefined
+  );
+}
+
 /** The words of the links in the welcome text of view `viewName` in window `name`, in order; none when it shows none. */
 export async function welcomeLinks(
   name: string,
@@ -2156,6 +3377,20 @@ export async function welcomeLinks(
     `(() => {
       const pane = ${paneExpression(viewName)};
       return [...(pane?.querySelectorAll('.welcome-view-content a') ?? [])].map(link => link.textContent ?? '');
+    })()`,
+  );
+}
+
+/** The links in the welcome text of view `viewName` in window `name`, in order, each as its words and the target it opens (`command:...`). */
+export async function welcomeLinkTargets(
+  name: string,
+  viewName: string,
+): Promise<string[][]> {
+  return evaluate<string[][]>(
+    name,
+    `(() => {
+      const pane = ${paneExpression(viewName)};
+      return [...(pane?.querySelectorAll('.welcome-view-content a') ?? [])].map(link => [link.textContent ?? '', link.getAttribute('data-href') ?? link.getAttribute('href') ?? '']);
     })()`,
   );
 }
@@ -2285,22 +3520,10 @@ export async function selectRemote(
   }
 }
 
-/** The box of core's open dialog, and its buttons inside it ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`). */
-const DIALOG_BOX = '.monaco-dialog-box';
-
-const DIALOG_BUTTONS = '.dialog-buttons .monaco-button';
-
-/** The page-side reading of the open dialog: `null` when none is open. */
+/** The page-side reading of the open dialog, as its message, its detail and its buttons: `null` when none is open. */
 const DIALOG_EXPRESSION = `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  if (box === null) {
-    return null;
-  }
-  return {
-    message: box.querySelector('.dialog-message-text')?.textContent ?? '',
-    details: box.querySelector('.dialog-message-detail')?.textContent ?? '',
-    buttons: [...box.querySelectorAll('${DIALOG_BUTTONS}')].map(button => button.textContent ?? ''),
-  };
+  const reading = ${DIALOG_READING_EXPRESSION};
+  return reading === null ? null : {message: reading.message, details: reading.details, buttons: reading.buttons};
 })()`;
 
 /**
@@ -2312,6 +3535,24 @@ export async function notifications(name: string): Promise<string[]> {
     name,
     `[...document.querySelectorAll('.notifications-toasts .notification-list-item-message')].map(each => each.textContent ?? '')`,
   );
+}
+
+/** How long `notificationsSettled` gives a late toast to be drawn before it reads the toasts on screen. */
+const NOTICE_WAIT_MILLISECONDS = 5_000;
+
+/**
+ * The notification toasts of window `name`, after a wait for the late ones: a toast the extension host shows reaches
+ * the page some time after the command that raised it has returned, so the read stands until one is drawn or the
+ * wait expires, and a notice that comes late is still read; with none shown it answers the empty list.
+ */
+export async function notificationsSettled(name: string): Promise<string[]> {
+  const deadline = Date.now() + NOTICE_WAIT_MILLISECONDS;
+  let shown = await notifications(name);
+  while (shown.length === 0 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    shown = await notifications(name);
+  }
+  return shown;
 }
 
 /** The state of a toast's progress bar, read in the page: core draws `infinite` on an indeterminate bar's `.monaco-progress-container` ([oss] `src/vs/base/browser/ui/progressbar/progressbar.ts`). */
@@ -2350,6 +3591,70 @@ export async function notificationProgress(
   ).then(found => found ?? undefined);
 }
 
+/**
+ * Starts recording, in the page of window `name`, each toast that starts with `messageStart` as it is drawn and
+ * each state of its progress bar (`message | bar`), so a toast that is gone before a read of the page comes round is
+ * still seen. A page that reloads loses its record, so a row that waits across a reload calls this again, and
+ * calling it again keeps the record.
+ */
+export async function watchToasts(
+  name: string,
+  messageStart: string,
+): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__toastLog === undefined) {
+        const log = new Set();
+        window.__toastLog = log;
+        const read = () => {
+          for (const item of document.querySelectorAll('.notifications-toasts .notification-list-item')) {
+            const message = item.querySelector('.notification-list-item-message')?.textContent ?? '';
+            if (message.startsWith(${JSON.stringify(messageStart)})) {
+              log.add(message + ' | ' + ${TOAST_PROGRESS});
+            }
+          }
+        };
+        new MutationObserver(read).observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+          attributeFilter: ['class'],
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
+export async function toastsSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
+}
+
+/** Empties the record of {@link watchToasts} in window `name`, for a row that reads one attempt at a time. */
+export async function forgetToasts(name: string): Promise<void> {
+  await evaluate<null>(name, `(window.__toastLog?.clear(), null)`);
+}
+
+/** The percentage a toast's progress bar shows, from the width of its bit, or nothing when the toast or the bar is not there or is indeterminate. */
+export async function notificationPercent(
+  name: string,
+  messageStart: string,
+): Promise<number | undefined> {
+  return evaluate<number | null>(
+    name,
+    `(() => {
+  const item = [...document.querySelectorAll('.notifications-toasts .notification-list-item')].find(each => (each.querySelector('.notification-list-item-message')?.textContent ?? '').startsWith(${JSON.stringify(messageStart)}));
+  const bit = item?.parentElement?.querySelector('.monaco-progress-container:not(.infinite) .progress-bit') ?? null;
+  const width = bit === null ? '' : bit.style.width;
+  return width.endsWith('%') ? Number(width.slice(0, -1)) : null;
+})()`,
+  ).then(found => found ?? undefined);
+}
+
 /** Puts the keyboard focus on the toast list of window `name`, as "Notifications: Focus Notification Toast" does; false when no toast is shown. */
 export async function focusToasts(name: string): Promise<boolean> {
   return evaluate<boolean>(
@@ -2376,6 +3681,22 @@ export async function statusBarText(
     name,
     `(document.getElementById(${JSON.stringify(itemId)})?.textContent ?? '').trim()`,
   );
+}
+
+/**
+ * The remote indicator of window `name`, which has connected a moment ago, once it has left `Opening Remote...` (up to ten
+ * seconds): `connectedWithin` proves the remote file system works, not that core has painted the indicator.
+ */
+export async function connectedIndicator(name: string): Promise<string> {
+  try {
+    return await indicatorAfterOpening({
+      read: () => statusBarText(name, 'status.host'),
+      pause: () => new Promise(resolve => setTimeout(resolve, 50)),
+      now: () => Date.now(),
+    });
+  } catch (caught) {
+    throw await explainedFailure(caught, () => connectDiagnosis(name));
+  }
 }
 
 /**
@@ -2457,17 +3778,24 @@ export interface ToastFacts {
   buttons: Array<{label: string; primary: boolean}>;
 }
 
-/** The notifications on screen of window `name` (its toasts, or the centre once that is open) in the order shown, each with its source, severity, links and buttons. */
-export async function toastFacts(name: string): Promise<ToastFacts[]> {
-  return evaluate<ToastFacts[]>(
-    name,
-    `[...document.querySelectorAll('.notifications-toasts .notification-list-item, .notifications-center.visible .notification-list-item')].map(item => ({
+/** The page script that reads each notification item `selector` matches, in the order shown, as {@link ToastFacts}. */
+function factsScript(selector: string): string {
+  return `[...document.querySelectorAll('${selector}')].map(item => ({
   message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
   source: (item.querySelector('.notification-list-item-details-row .monaco-button-dropdown, .notification-list-item-source')?.textContent ?? '').trim(),
   severity: ['info', 'warning', 'error'].find(each => item.querySelector('.notification-list-item-icon.codicon-' + each) !== null) ?? '',
   links: [...item.querySelectorAll('.notification-list-item-message a')].map(each => ({text: each.textContent ?? '', href: each.getAttribute('href') ?? each.getAttribute('data-href') ?? ''})),
   buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => ({label: each.textContent ?? '', primary: !each.classList.contains('secondary')})),
-}))`,
+}))`;
+}
+
+/** The notifications on screen of window `name` (its toasts, or the centre once that is open) in the order shown, each with its source, severity, links and buttons. */
+export async function toastFacts(name: string): Promise<ToastFacts[]> {
+  return evaluate<ToastFacts[]>(
+    name,
+    factsScript(
+      `.notifications-toasts .notification-list-item, ${OPEN_CENTRE} .notification-list-item`,
+    ),
   );
 }
 
@@ -2526,30 +3854,122 @@ export interface CentreNotification {
   buttons: string[];
 }
 
+/** Opens the notification centre of the page when it is closed, and gives whether it is open. */
+const CENTRE_OPENS = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') !== null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
+/** Closes the notification centre of the page when it is open, and gives whether it is closed. */
+const CENTRE_CLOSES = `(() => {
+  if (document.querySelector('${OPEN_CENTRE}') === null) {
+    return true;
+  }
+  document.querySelector('${CENTRE_BELL}')?.click();
+  return false;
+})()`;
+
 /**
- * Each notification of window `name`, newest first, read in the notification centre, which this opens when it is
- * closed. Unlike the toasts, the centre holds a notification core did not raise as a toast.
+ * Opens the notification centre of window `name` and leaves it open, for a read that takes the centre's notifications
+ * with the toasts; gives whether the centre was closed, so the caller can close it again.
  */
+export async function openNotificationCentre(name: string): Promise<boolean> {
+  let wasClosed = false;
+  await settled(
+    () => `the notification centre of window ${name} to open`,
+    async () => {
+      if (await evaluate<boolean>(name, CENTRE_OPENS)) {
+        return true;
+      }
+      wasClosed = true;
+      return undefined;
+    },
+  );
+  return wasClosed;
+}
+
+/** Closes the notification centre of window `name`, which shows the window's new notifications as toasts again. */
+export async function closeNotificationCentre(name: string): Promise<void> {
+  await settled(
+    () => `the notification centre of window ${name} to close`,
+    async () =>
+      (await evaluate<boolean>(name, CENTRE_CLOSES)) ? true : undefined,
+  );
+}
+
+/** The notifications the open notification centre of window `name` lists, newest first. */
+async function centreList(name: string): Promise<CentreNotification[]> {
+  return evaluate<CentreNotification[]>(
+    name,
+    `[...document.querySelectorAll('${OPEN_CENTRE} .notification-list-item')].map(item => ({
+  message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
+  buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
+}))`,
+  );
+}
+
+/** Whether two notifications of a list have the same key: their message and their buttons. */
+function listedTwice(keys: readonly unknown[]): boolean {
+  const texts = keys.map(each => JSON.stringify(each));
+  return new Set(texts).size !== texts.length;
+}
+
+/**
+ * The notifications `read` gives from the notification centre of window `name`, which holds a notification core did not
+ * raise as a toast. The read leaves the centre as it found it: a centre it opened is closed again, since an open centre
+ * keeps core from raising new notifications as toasts.
+ *
+ * Core never holds two equal notifications: it closes the older one. Its centre can still list one twice, after the
+ * centre was open with nothing in it, got a notification and was closed, since closing then leaves the list it hid on
+ * opening as it was, and the next opening adds every notification to that list again. A read that lists one twice (by
+ * `key`) is that list; closing the centre once it has shown clears the list, so the read closes it, opens it and reads
+ * again.
+ */
+async function centreRead<T>(
+  name: string,
+  read: () => Promise<T[]>,
+  key: (each: T) => unknown,
+): Promise<T[]> {
+  const opened = await openNotificationCentre(name);
+  let list = await read();
+  if (listedTwice(list.map(key))) {
+    await closeNotificationCentre(name);
+    await openNotificationCentre(name);
+    list = await read();
+  }
+  if (opened) {
+    await closeNotificationCentre(name);
+  }
+  return list;
+}
+
+/** Each notification of window `name`, newest first, read in the notification centre (see {@link centreRead}). */
 export async function centreNotifications(
   name: string,
 ): Promise<CentreNotification[]> {
-  return settled(
-    () => `the notification centre of window ${name}`,
-    async () =>
-      (await evaluate<CentreNotification[] | null>(
+  return centreRead(
+    name,
+    () => centreList(name),
+    each => [each.message, each.buttons],
+  );
+}
+
+/**
+ * Each notification of window `name`, newest first, with its source, severity, links and buttons, read in the
+ * notification centre (see {@link centreRead}), for a row that counts the notifications it reads.
+ */
+export async function centreFacts(name: string): Promise<ToastFacts[]> {
+  return centreRead(
+    name,
+    () =>
+      evaluate<ToastFacts[]>(
         name,
-        `(() => {
-  const centre = document.querySelector('${OPEN_CENTRE}');
-  if (centre === null) {
-    document.querySelector('${CENTRE_BELL}')?.click();
-    return null;
-  }
-  return [...centre.querySelectorAll('.notification-list-item')].map(item => ({
-    message: item.querySelector('.notification-list-item-message')?.textContent ?? '',
-    buttons: [...item.querySelectorAll('.notification-list-item-buttons-container .monaco-button')].map(each => each.textContent ?? ''),
-  }));
-})()`,
-      )) ?? undefined,
+        factsScript(`${OPEN_CENTRE} .notification-list-item`),
+      ),
+    each => [each.message, each.buttons.map(button => button.label)],
   );
 }
 
@@ -2582,7 +4002,7 @@ export async function noticesOnceSettled(
 
 /**
  * The toasts of window `name` once the editor's own progress has gone, for a row that asserts that no toast shows. It
- * reads the toasts only: reading the notification centre opens it, which hides the toasts the row reads next.
+ * reads the toasts only.
  */
 export async function toastsOnceSettled(
   name: string,
@@ -2888,6 +4308,37 @@ export async function dialogOf(name: string): Promise<ShownDialog | undefined> {
   );
 }
 
+/**
+ * Whether the open dialog of window `name` shows a message line: the editor draws the `.dialog-message-text` element of
+ * a modal only when its options carry a detail, so a dialog with no detail shows its one text in the detail element
+ * and has no message line. `false` when no dialog is open.
+ */
+export async function dialogHasMessageLine(name: string): Promise<boolean> {
+  return evaluate<boolean>(
+    name,
+    `(() => {
+      const box = document.querySelector('${DIALOG_BOX}');
+      if (box === null) {
+        return false;
+      }
+      return box.querySelector('.dialog-message-text') !== null;
+    })()`,
+  );
+}
+
+/**
+ * Answers the dialog that stops window `name` from closing: "Don't Save" where the dialog has that button (core's save
+ * prompt of a window with unsaved changes), Escape for any other.
+ */
+export async function dismissClosing(name: string): Promise<void> {
+  const dismissal = dismissalOf((await dialogOf(name))?.buttons ?? []);
+  if (dismissal === 'escape') {
+    await pressEscape(name);
+  } else {
+    await answerDialog(name, dismissal.button);
+  }
+}
+
 /** Clicks the status bar item `itemId` of window `name`, as a user's click on its label does. */
 export async function clickStatusItem(
   name: string,
@@ -2988,22 +4439,45 @@ export async function statusItemIcons(
   );
 }
 
-/** The kind of the open dialog, as its icon says ([oss] `src/vs/base/browser/ui/dialog/dialog.ts`): the icon element carries `codicon-dialog-<kind>`. */
-export type DialogKind = 'info' | 'warning' | 'error';
+export type {DialogKind};
+
+/** The dialog open in window `name`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+export async function dialogReadingOf(
+  name: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluate<PageDialog | null>(name, DIALOG_READING_EXPRESSION),
+  );
+}
 
 /** The kind of the dialog open in window `name`, or `undefined` when none is open or its icon names no kind. */
 export async function dialogKindOf(
   name: string,
 ): Promise<DialogKind | undefined> {
+  return (await dialogReadingOf(name))?.kind;
+}
+
+/**
+ * The classes of the icon of the dialog open in window `name`: `dialog-icon codicon codicon-loading codicon-modifier-spin`
+ * for the countdown of a connection that is being restored, an error or warning icon for the others; `undefined` when
+ * no dialog is open or it draws no icon.
+ */
+export async function dialogIconOf(name: string): Promise<string | undefined> {
   return (
-    (await evaluate<DialogKind | null>(
+    (await evaluate<string | null>(
       name,
-      `(() => {
-  const icon = document.querySelector('${DIALOG_BOX} .dialog-icon');
-  const kind = /codicon-dialog-(info|warning|error)/.exec(icon?.className ?? '');
-  return kind === null ? null : kind[1];
-})()`,
+      `document.querySelector('${DIALOG_BOX} .dialog-icon')?.className ?? null`,
     )) ?? undefined
+  );
+}
+
+/** The text of each link in the message of the dialog open in window `name` (its buttons are not links), in order; empty when there is none or no dialog. */
+export async function dialogLinks(name: string): Promise<string[]> {
+  return (
+    (await evaluate<string[] | null>(
+      name,
+      `[...document.querySelectorAll('${DIALOG_BOX} .dialog-message-container a')].map(link => link.textContent)`,
+    )) ?? []
   );
 }
 
@@ -3022,6 +4496,10 @@ export async function waitForDialog(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
 ): Promise<ShownDialog> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   try {
     return await settled(
       () => `a dialog in window ${name}`,
@@ -3047,6 +4525,18 @@ export async function waitForDialog(
       {cause: caught},
     );
   }
+}
+
+/** Waits until window `name` shows a dialog and returns it as one reading, its primary button and kind with it; it fails naming the window. */
+export async function waitForDialogReading(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<DialogReading> {
+  return settled(
+    () => `a dialog in window ${name}`,
+    () => dialogReadingOf(name),
+    milliseconds,
+  );
 }
 
 /**
@@ -3100,13 +4590,27 @@ export interface DialogElsewhere {
   address: string;
 }
 
+/** The titles of the editor's pages now, for a failure to name what is open. */
+export async function pageTitles(): Promise<string[]> {
+  return (await pages()).map(page => page.title);
+}
+
+/** The addresses of the renderer's pages now, for a later wait that only takes a page opened after them. */
+export async function pageAddresses(): Promise<string[]> {
+  return (await pages()).flatMap(page =>
+    page.webSocketDebuggerUrl === undefined ? [] : [page.webSocketDebuggerUrl],
+  );
+}
+
 /**
- * Waits until a page other than window `name`'s shows a dialog, for a window that has no agent to name it by (a
- * failed attach shows its dialog and reports nothing).
+ * Waits until a page other than window `name`'s, and none of the pages at `skipped`, shows a dialog, for a window that
+ * has no agent to name it by (a failed attach shows its dialog and reports nothing). A page left from an earlier row
+ * can hold a dialog of its own, so a row that opens a window gives the pages it saw before.
  */
 export async function waitForDialogElsewhere(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
+  skipped: readonly string[] = [],
 ): Promise<DialogElsewhere> {
   const own = await pageOf(name);
   return settled(
@@ -3114,7 +4618,11 @@ export async function waitForDialogElsewhere(
     async () => {
       for (const page of await pages()) {
         const address = page.webSocketDebuggerUrl;
-        if (address !== undefined && address !== own) {
+        if (
+          address !== undefined &&
+          address !== own &&
+          !skipped.includes(address)
+        ) {
           const dialog = await evaluateAt<ShownDialog | null>(
             address,
             `page ${page.title}`,
@@ -3178,6 +4686,19 @@ export async function dialogTextAt(
   );
 }
 
+/** The dialog open in the page at `address`, read at one instant with its primary button and its kind, or `undefined` when none is. */
+export async function dialogReadingAt(
+  address: string,
+): Promise<DialogReading | undefined> {
+  return readingOf(
+    await evaluateAt<PageDialog | null>(
+      address,
+      `page ${address}`,
+      DIALOG_READING_EXPRESSION,
+    ),
+  );
+}
+
 /** Clicks the button `label` of the dialog open in the page at `address`. */
 export async function answerDialogAt(
   address: string,
@@ -3190,6 +4711,29 @@ export async function answerDialogAt(
   );
   if (missing !== null) {
     throw new Error(`page ${address}: ${missing}`);
+  }
+}
+
+/** Closes the window whose page is at `address`, which no agent names, and waits until the page has left the list. */
+export async function closePageAt(
+  address: string,
+  milliseconds = 30_000,
+): Promise<void> {
+  if (!(await pageAddresses()).includes(address)) {
+    return;
+  }
+  await pressStroke(address, `page ${address}`, closeWindowStroke());
+  const deadline = Date.now() + milliseconds;
+  for (;;) {
+    if (!(await pageAddresses()).includes(address)) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(
+        `page ${address}: still listed ${String(milliseconds)} ms after Close Window`,
+      );
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
 }
 
@@ -3228,16 +4772,7 @@ export async function dialogDetailLines(name: string): Promise<string[]> {
 export async function primaryButtonOf(
   name: string,
 ): Promise<string | undefined> {
-  return (
-    (await evaluate<string | null>(
-      name,
-      `(() => {
-  const box = document.querySelector('${DIALOG_BOX}');
-  const primary = [...(box?.querySelectorAll('${DIALOG_BUTTONS}') ?? [])].filter(button => !button.classList.contains('secondary'));
-  return primary.length === 1 ? (primary[0].textContent ?? '') : null;
-})()`,
-    )) ?? undefined
-  );
+  return (await dialogReadingOf(name))?.primary;
 }
 
 /** The quick pick the window shows ([oss] `src/vs/platform/quickinput/browser/`): its widget, its input and its rows. */
@@ -3259,6 +4794,49 @@ const QUICK_PICK_EXPRESSION = `(() => {
     items: [...widget.querySelectorAll('.quick-input-list .monaco-list-row')].map(row => row.querySelector('.label-name')?.textContent ?? ''),
   };
 })()`;
+
+/**
+ * Starts recording, in the page of window `name`, each time its quick input (a quick pick or an input box) becomes
+ * visible, and gives how many it has recorded so far: the mark to give {@link quickInputsSince}. A page that reloads
+ * loses its record, so this is called once the page is the one the row reads. Calling it again keeps the record.
+ */
+export async function watchQuickInput(name: string): Promise<number> {
+  return evaluate<number>(
+    name,
+    `(() => {
+      if (window.__quickInputLog === undefined) {
+        const log = [];
+        window.__quickInputLog = log;
+        let shown = false;
+        new MutationObserver(() => {
+          const widget = document.querySelector('${QUICK_WIDGET}');
+          const visible = widget !== null && widget.style.display !== 'none';
+          if (visible && !shown) {
+            log.push(widget.querySelector('.quick-input-box input')?.getAttribute('placeholder') ?? '');
+          }
+          shown = visible;
+        }).observe(document.documentElement, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+        });
+      }
+      return window.__quickInputLog.length;
+    })()`,
+  );
+}
+
+/** The placeholder of each quick input that became visible in window `name` after `mark` of them, as {@link watchQuickInput} recorded. */
+export async function quickInputsSince(
+  name: string,
+  mark: number,
+): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `(window.__quickInputLog ?? []).slice(${String(mark)})`,
+  );
+}
 
 /** The quick pick open in window `name`, or `undefined` when none is. */
 export async function quickPickOf(
@@ -3396,6 +4974,101 @@ export async function detailedQuickPickRows(
   );
 }
 
+/** What the filter highlights in a row of a quick pick: the matched pieces of its label and of its second line. */
+export interface QuickPickHighlights {
+  label: string;
+  /** The pieces of the label the filter marks, in order. */
+  inLabel: string[];
+  /** The pieces of the second line the filter marks, in order. */
+  inDetail: string[];
+}
+
+/** The rows of the quick pick open in window `name` with the text the filter highlights in each one's label and second line; none when no quick pick is open. */
+export async function quickPickHighlights(
+  name: string,
+): Promise<QuickPickHighlights[]> {
+  return evaluate<QuickPickHighlights[]>(
+    name,
+    `[...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].map(row => ({
+      label: row.querySelector('.label-name')?.textContent ?? '',
+      inLabel: [...row.querySelectorAll('.label-name .highlight')].filter(each => each.closest('.quick-input-list-label-meta') === null).map(each => each.textContent ?? ''),
+      inDetail: [...row.querySelectorAll('.quick-input-list-label-meta .monaco-icon-label .highlight')].map(each => each.textContent ?? ''),
+    }))`,
+  );
+}
+
+/**
+ * The text of the hover that the second line of the row labelled `label` of the quick pick open in window `name`
+ * draws when the mouse rests on it, within 3 s of the mouse arriving; the mouse is then taken off the pick. Empty when
+ * the row has no second line or the hover never comes.
+ */
+export async function quickPickDetailHover(
+  name: string,
+  label: string,
+): Promise<string> {
+  const point = await evaluate<{x: number; y: number} | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const detail = row?.querySelector('.quick-input-list-label-meta .monaco-icon-label');
+      if (detail === null || detail === undefined) {
+        return null;
+      }
+      const box = detail.getBoundingClientRect();
+      return {x: box.x + box.width / 2, y: box.y + box.height / 2};
+    })()`,
+  );
+  if (point === null) {
+    return '';
+  }
+  await moveMouseTo(name, point);
+  let hover = '';
+  for (let tries = 0; tries < 30 && hover === ''; tries += 1) {
+    hover = (
+      await evaluate<string>(
+        name,
+        `(document.querySelector('.workbench-hover, .monaco-hover')?.textContent ?? '').replaceAll('\\u00a0', ' ').trim()`,
+      )
+    ).trim();
+    if (hover === '') {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  await moveMouseTo(name, {x: 1, y: 1});
+  return hover;
+}
+
+/** How the second line of a quick pick row fits its row: the CSS that cuts a long line, and whether the line runs past the row. */
+export interface QuickPickDetailFit {
+  textOverflow: string;
+  whiteSpace: string;
+  overflows: boolean;
+}
+
+/**
+ * How the second line of the row labelled `label` of the quick pick open in window `name` fits its row, read from the
+ * line's text box: its computed `text-overflow` and `white-space`, and whether its text is wider than the box shows.
+ * None when the row has no second line.
+ */
+export async function quickPickDetailFit(
+  name: string,
+  label: string,
+): Promise<QuickPickDetailFit | undefined> {
+  const read = await evaluate<QuickPickDetailFit | null>(
+    name,
+    `(() => {
+      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const line = row?.querySelector('.quick-input-list-label-meta .monaco-icon-label-container');
+      if (line === null || line === undefined) {
+        return null;
+      }
+      const style = getComputedStyle(line);
+      return {textOverflow: style.textOverflow, whiteSpace: style.whiteSpace, overflows: line.scrollWidth > line.clientWidth};
+    })()`,
+  );
+  return read ?? undefined;
+}
+
 /**
  * The whole quick pick open in window `name`, in list order, however many rows its virtualized list renders at once.
  * The list reveals its rows only to the pick's arrow key (a wheel moves it not at all), so the read walks the focus
@@ -3516,6 +5189,18 @@ export async function pressQuickPickRowButton(
   }
 }
 
+/** Waits until window `name` shows a quick pick, empty and busy or with items, and returns it. */
+export async function waitForOpenQuickPick(
+  name: string,
+  milliseconds = WAIT_MILLISECONDS,
+): Promise<ShownQuickPick> {
+  return settled(
+    () => `an open quick pick in window ${name}`,
+    () => quickPickOf(name),
+    milliseconds,
+  );
+}
+
 /** Waits until window `name` shows a quick pick and returns it. */
 export async function waitForQuickPick(
   name: string,
@@ -3533,33 +5218,108 @@ export async function waitForQuickPick(
   );
 }
 
+/** How long a typed filter has to leave the item in the pick's list before the item counts as missing. */
+const FILTER_MILLISECONDS = 10_000;
+
+/** What the choice of an item of a quick pick asks of a window, so a test can stand a pick whose list draws few rows in. */
+export interface ItemPickReads {
+  /** Waits for the quick pick open in window `name`; a pick that does not show in time fails. */
+  quickPick(name: string): Promise<ShownQuickPick>;
+  /** Types `text` into the pick's input, which filters its items. */
+  type(name: string, text: string): Promise<void>;
+  /** Whether the pick's list, once the filter has applied, holds the item labelled `label`. */
+  lists(name: string, label: string): Promise<boolean>;
+  /** Empties the pick's input and gives the labels of every item, drawn or not. */
+  everyLabel(name: string): Promise<string[]>;
+  /** Presses Enter in window `name`. */
+  enter(name: string): Promise<void>;
+}
+
+/** The reads of the choice of an item over the harness's own pick. */
+function harnessItemPickReads(): ItemPickReads {
+  return {
+    quickPick: name => waitForQuickPick(name, 30_000),
+    type: typeInQuickPick,
+    lists: (name, label) =>
+      settled(
+        () => `the item ${JSON.stringify(label)} in the pick of window ${name}`,
+        async () =>
+          (await quickPickOf(name))?.items.includes(label) ? true : undefined,
+        FILTER_MILLISECONDS,
+      ).then(
+        () => true,
+        () => false,
+      ),
+    everyLabel: async name => {
+      await clearQuickPickInput(name);
+      return (await allQuickPickRows(name)).map(entry => entry.label);
+    },
+    enter: pressEnter,
+  };
+}
+
 /**
  * Chooses the item labelled `label` of the quick pick open in window `name`: it types the label into the pick's input,
- * which leaves that item alone and active, and presses Enter. It fails naming the items when the pick lacks the label.
+ * which leaves that item alone and active, and presses Enter. The label is looked for in the list after the filter has
+ * applied, because the pick's virtualized list draws only as many rows as its window has room for, and the item can be
+ * one it has not drawn. It fails naming every item of the pick when the filter leaves none labelled `label`.
  */
 export async function chooseQuickPickItem(
   name: string,
   label: string,
+  reads: ItemPickReads = harnessItemPickReads(),
 ): Promise<void> {
-  const shown = await waitForQuickPick(name, 30_000);
-  if (!shown.items.includes(label)) {
+  await reads.quickPick(name);
+  await reads.type(name, label);
+  if (!(await reads.lists(name, label))) {
     throw new Error(
-      `window ${name}: no item ${JSON.stringify(label)} among ${JSON.stringify(shown.items)}`,
+      `window ${name}: no item ${JSON.stringify(label)} among ${JSON.stringify(await reads.everyLabel(name))}`,
     );
   }
-  await typeInQuickPick(name, label);
-  await pressKey(await pageOf(name), name, 'Enter');
+  await reads.enter(name);
+}
+
+/** The reads of a quick pick's row wait, so a test can stand a window's pick and the display's active window in for the harness's. */
+export interface PickReads {
+  /** Waits for the quick pick open in window `name`; a pick that does not show in time fails. */
+  quickPick(name: string): Promise<ShownQuickPick>;
+  /** The window the display's active window is. */
+  activeWindowName(): Promise<string>;
+}
+
+/** The reads of a quick pick's row wait over the harness's own pick and display. */
+function harnessPickReads(): PickReads {
+  return {
+    quickPick: name => waitForQuickPick(name, 30_000),
+    activeWindowName,
+  };
 }
 
 /**
  * Chooses the row labelled `label` of the quick pick open in window `name` by the keys a user presses: the arrow keys
- * from the focused row to it, then Enter. Unlike {@link chooseQuickPickItem} it types no filter, so every row stays.
+ * from the focused row to it, then Enter. Unlike {@link chooseQuickPickItem} it types no filter, so every row stays. A
+ * pick that does not settle fails naming the pages and the display's active window, so that a taker of the focus the
+ * pages cannot see is named with the failure.
  */
 export async function chooseQuickPickRow(
   name: string,
   label: string,
+  reads: PickReads = harnessPickReads(),
 ): Promise<void> {
-  await waitForQuickPick(name, 30_000);
+  try {
+    await reads.quickPick(name);
+  } catch (caught) {
+    const pages = await pageFocusFacts().catch((reading: unknown) => [
+      `unreadable: ${String(reading)}`,
+    ]);
+    const displayWindowName = await reads
+      .activeWindowName()
+      .catch((reading: unknown) => String(reading));
+    throw new Error(
+      `${String(caught)}; pages ${JSON.stringify(pages)}, the display's active window ${JSON.stringify(displayWindowName)}`,
+      {cause: caught},
+    );
+  }
   const address = await pageOf(name);
   for (let presses = 0; presses < 100; presses += 1) {
     const rows = await quickPickRows(name);
@@ -3718,6 +5478,14 @@ export async function editorGroups(name: string): Promise<EditorTab[][]> {
   );
 }
 
+/** The full names the tabs of window `name` carry as their `aria-label` and as their tooltip, in the order shown. */
+export async function editorTabNames(name: string): Promise<string[][]> {
+  return evaluate<string[][]>(
+    name,
+    `[...document.querySelectorAll('.editor-group-container .tabs-container .tab')].map(tab => [tab.getAttribute('aria-label') ?? '', tab.getAttribute('title') ?? '', tab.querySelector('.monaco-icon-label')?.getAttribute('title') ?? ''])`,
+  );
+}
+
 /** The tab labels of each editor group of window `name`, the groups in the order shown. */
 export async function editorGroupLabels(name: string): Promise<string[][]> {
   return (await editorGroups(name)).map(group =>
@@ -3752,6 +5520,31 @@ export interface SettingsTab {
   selected: boolean;
 }
 
+/**
+ * Selects the Settings editor's scope tab labelled exactly `label` in window `name`, as a click on its label does. It
+ * fails naming the tabs found when there is no such tab.
+ */
+export async function settingsTab(name: string, label: string): Promise<void> {
+  const missing = await evaluate<string | null>(
+    name,
+    `(() => {
+  const root = document.querySelector('.settings-editor');
+  const tabs = [...(root?.querySelectorAll('*') ?? [])].filter(each => each.children.length === 0 && /^(User|Remote \\[.*\\]|Workspace)$/.test((each.textContent ?? '').trim()) && each.closest('.settings-header') !== null);
+  const wanted = tabs.filter(each => (each.textContent ?? '').trim() === ${JSON.stringify(label)});
+  if (wanted.length !== 1) {
+    return 'no ' + ${JSON.stringify(label)} + ' tab among ' + JSON.stringify(tabs.map(each => (each.textContent ?? '').trim()));
+  }
+  (wanted[0].closest('.action-item, [role="tab"]') ?? wanted[0]).dispatchEvent(
+    new MouseEvent('click', {bubbles: true}),
+  );
+  return null;
+})()`,
+  );
+  if (missing !== null) {
+    throw new Error(`window ${name}: ${missing}`);
+  }
+}
+
 /** The scope tabs of the Settings editor open in window `name`, in the order shown. */
 export async function settingsTabs(name: string): Promise<SettingsTab[]> {
   return evaluate<SettingsTab[]>(
@@ -3779,6 +5572,22 @@ export async function hasStatusItem(
   return evaluate<boolean>(
     name,
     `document.getElementById(${JSON.stringify(itemId)}) !== null`,
+  );
+}
+
+/** The text of the status bar of window `name`, item by item as the bar shows them. */
+export async function statusBarContents(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.statusbar')?.innerText ?? ''",
+  );
+}
+
+/** The text the Output panel of window `name` shows now: the lines of the channel it has open. */
+export async function outputPanelText(name: string): Promise<string> {
+  return evaluate<string>(
+    name,
+    "document.querySelector('.part.panel .view-lines')?.innerText ?? ''",
   );
 }
 
@@ -3897,13 +5706,15 @@ const SLASH_AFTER_MILLISECONDS = 2000;
  * once, after {@link SLASH_AFTER_MILLISECONDS}, when the input holds it and the list stays the parent's, as it does for a
  * name that is not a folder (about one dialog in a hundred, measured on a folder that exists: the same text typed again
  * changes nothing for the dialog, a closing slash makes it list the folder), and nothing otherwise. The input is then
- * `typed/`, which the dialog takes for the same folder.
+ * `typed/`, which the dialog takes for the same folder. For a `file` the slash would name a folder that does not exist,
+ * so a path the input holds for that long with the parent's list is `'shown'`: the parent's list is a file's own.
  */
 export function retypingOf(
   typed: string,
   reading: FolderDialogReading,
   wait: FolderDialogWait,
   now: number,
+  file = false,
 ): 'shown' | {text: string} | undefined {
   if (reading.value.replace(/\/$/, '') !== typed.replace(/\/$/, '')) {
     wait.waitingSince = undefined;
@@ -3913,6 +5724,11 @@ export function retypingOf(
     return 'shown';
   }
   wait.waitingSince ??= now;
+  if (file) {
+    return now - wait.waitingSince > SLASH_AFTER_MILLISECONDS
+      ? 'shown'
+      : undefined;
+  }
   if (
     !wait.slashed &&
     !typed.endsWith('/') &&
@@ -3980,7 +5796,7 @@ async function keyInFolderDialog(
   name: string,
   key: 'Enter' | 'Escape' | undefined,
   typed?: string,
-  waiting?: {retries: number},
+  waiting?: {retries: number; file?: boolean},
 ): Promise<void> {
   await settled(
     () => `the folder dialog of window ${name}`,
@@ -4034,7 +5850,13 @@ async function keyInFolderDialog(
         `the folder dialog of window ${name} to show ${typed}${wait.slashed ? ' (typed again with a closing slash)' : ''}; it last read ${JSON.stringify(lastReading)}`,
       async () => {
         lastReading = await read();
-        const next = retypingOf(typed, lastReading, wait, Date.now());
+        const next = retypingOf(
+          typed,
+          lastReading,
+          wait,
+          Date.now(),
+          waiting.file === true,
+        );
         if (next === 'shown') {
           return true;
         }
@@ -4397,6 +6219,7 @@ export async function typeInFocus(name: string, text: string): Promise<void> {
 }
 
 /** The modifier bits of the protocol's key events. */
+const ALT_BIT = 1;
 const ALT_AND_CONTROL = 3;
 
 /** The key events' fields of the characters that are not letters, which the keys press by their name. */
@@ -4422,6 +6245,48 @@ export async function pressControlAlt(
 
 /** The modifier bit of Shift in the protocol's key events. */
 const SHIFT = 8;
+
+/** Presses the Space key in window `name`, as the keyboard does. */
+export async function pressSpace(name: string): Promise<void> {
+  await pressStroke(await pageOf(name), name, {
+    key: ' ',
+    code: 'Space',
+    windowsVirtualKeyCode: 32,
+    nativeVirtualKeyCode: 32,
+  });
+}
+
+/** Presses Shift+ArrowDown or Shift+ArrowUp in window `name`, as the keyboard does. */
+export async function pressShiftArrow(
+  name: string,
+  arrow: 'ArrowDown' | 'ArrowUp',
+): Promise<void> {
+  await pressStroke(await pageOf(name), name, {
+    key: arrow,
+    code: arrow,
+    windowsVirtualKeyCode: VIRTUAL_KEY_CODES[arrow],
+    nativeVirtualKeyCode: VIRTUAL_KEY_CODES[arrow],
+    modifiers: SHIFT,
+  });
+}
+
+/**
+ * Presses Ctrl+Alt+F`number` in window `name`, as the keyboard does, so that a user keybinding on it runs its
+ * command.
+ */
+export async function pressControlAltF(
+  name: string,
+  number: number,
+): Promise<void> {
+  const key = `F${String(number)}`;
+  await pressStroke(await pageOf(name), name, {
+    key,
+    code: key,
+    windowsVirtualKeyCode: 111 + number,
+    nativeVirtualKeyCode: 111 + number,
+    modifiers: ALT_AND_CONTROL,
+  });
+}
 
 /** The protocol virtual key code of F10. */
 const F10_KEY_CODE = 121;
@@ -4466,6 +6331,14 @@ export function answerFolderDialog(
   folder: string,
 ): Promise<void> {
   return keyInFolderDialog(name, 'Enter', folder, {retries: 3});
+}
+
+/**
+ * Types the path of the file `file` into window `name`'s dialog and confirms it, as Enter does with no item focused. The
+ * path is never typed again with a closing slash, which would name a folder that does not exist.
+ */
+export function answerFileDialog(name: string, file: string): Promise<void> {
+  return keyInFolderDialog(name, 'Enter', file, {retries: 3, file: true});
 }
 
 /** Closes window `name`'s folder dialog with Escape. */
@@ -4642,6 +6515,34 @@ export async function pressQuickPickBack(name: string): Promise<void> {
   );
 }
 
+/** The protocol modifier bit a keybinding's modifier name names, so a chord's data reads as its bits. */
+function backModifierBits(
+  modifiers: 'ALT' | 'ALT_AND_CONTROL' | 'CONTROL',
+): number {
+  if (modifiers === 'ALT') {
+    return ALT_BIT;
+  }
+  if (modifiers === 'ALT_AND_CONTROL') {
+    return ALT_AND_CONTROL;
+  }
+  return CONTROL;
+}
+
+/**
+ * Presses the platform's keybinding of the quick input's Back in window `name`, as the platform forms'
+ * `backKeybinding` gives it (card #3484's derivation).
+ */
+export async function pressQuickPickBackKey(name: string): Promise<void> {
+  const binding = backKeybinding();
+  await pressStroke(await pageOf(name), name, {
+    key: binding.key,
+    code: binding.code,
+    windowsVirtualKeyCode: binding.windowsVirtualKeyCode,
+    nativeVirtualKeyCode: binding.windowsVirtualKeyCode,
+    modifiers: backModifierBits(binding.modifiers),
+  });
+}
+
 /** The rows of the multi-select quick pick open in window `name` with the state of each one's checkbox. */
 export async function quickPickChecks(
   name: string,
@@ -4655,18 +6556,35 @@ export async function quickPickChecks(
   );
 }
 
-/** Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. */
+/**
+ * Clicks the checkbox of the row labelled `label` of the multi-select quick pick open in window `name`. A row the
+ * virtualized list has not drawn is revealed by the pick's arrow key, as `allQuickPickRows` reveals them, so a list
+ * of two-line rows, which draws fewer of them, meets the same call.
+ */
 export async function toggleQuickPickRow(
   name: string,
   label: string,
 ): Promise<void> {
   await evaluate<null>(
     name,
-    `(() => {
-      const row = [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
-      row.querySelector('.monaco-custom-toggle').click();
+    `{(async () => {
+      const list = document.querySelector('${QUICK_WIDGET} .quick-input-list .monaco-list');
+      const rowOf = () => [...document.querySelectorAll('${QUICK_WIDGET} .quick-input-list .monaco-list-row[role=checkbox]')].find(each => each.querySelector('.label-name')?.textContent === ${JSON.stringify(label)});
+      const focusOf = () => list.querySelector('.monaco-list-row.focused')?.getAttribute('aria-posinset') ?? null;
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const setSize = Number(list.querySelector('.monaco-list-row')?.getAttribute('aria-setsize') ?? 0);
+      for (let guard = 0; rowOf() === undefined && guard < setSize + 20; guard += 1) {
+        const before = focusOf();
+        list.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, bubbles: true, cancelable: true}));
+        for (let tick = 0; tick < 40 && focusOf() === before; tick += 1) {
+          await wait(16);
+        }
+        await wait(16);
+      }
+      rowOf().querySelector('.monaco-custom-toggle').click();
       return null;
-    })()`,
+    })()}`,
+    LONG_READ_MILLISECONDS,
   );
 }
 
@@ -4684,6 +6602,16 @@ export async function quickPickChrome(
         okShown: ok !== null && ok !== undefined && ok.getBoundingClientRect().width > 0,
       };
     })()`,
+  );
+}
+
+/** The labels of the footer buttons of the multi-select quick pick open in window `name`, in the order they are drawn. */
+export async function quickPickFooter(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `[...document.querySelectorAll('${QUICK_WIDGET} .quick-input-action .monaco-button')]
+      .filter(button => button.getBoundingClientRect().width > 0)
+      .map(button => button.textContent ?? '')`,
   );
 }
 
@@ -4718,6 +6646,23 @@ export async function pressQuickPickOk(name: string): Promise<void> {
   );
 }
 
+/** Clicks the button whose text is `text` in the modal dialog open in window `name`; it fails naming the button when none is. */
+export async function clickDialogButton(
+  name: string,
+  text: string,
+): Promise<void> {
+  const pressed = await evaluate<boolean>(
+    name,
+    `(() => {
+      const button = [...document.querySelectorAll('.monaco-dialog-box .monaco-button')].find(each => (each.textContent ?? '').trim() === ${JSON.stringify(text)});
+      button?.click();
+      return button !== undefined;
+    })()`,
+  );
+  if (!pressed) {
+    throw new Error(`window ${name}: no dialog button ${JSON.stringify(text)}`);
+  }
+}
 /**
  * Clicks the button of the quick input open in window `name` whose text is `label`: a button of the input's own, as
  * the folder dialog's "Show Local". It fails naming the buttons it found.
@@ -4816,4 +6761,69 @@ export async function markedTerminalTabs(name: string): Promise<string[]> {
     name,
     `[...document.querySelectorAll('.single-terminal-tab, .terminal-tabs-entry')].filter(tab => tab.querySelector('.codicon-warning') !== null).map(tab => tab.getAttribute('aria-label') ?? tab.getAttribute('title') ?? (tab.textContent ?? '').trim())`,
   );
+}
+
+/** What the Settings editor shows for one setting: its title and description, and the lines its control holds. */
+export interface SettingsItem {
+  /** The title of the setting, with the indicator core appends, for example (Applies to all profiles). */
+  title: string;
+  /** The description below it, as written in the manifest. */
+  description: string;
+  /** The lines the control holds: the options of a dropdown with the highlighted one's description, or the empty list of a checkbox. */
+  control: string[];
+}
+
+/** Each setting the Settings editor of window `name` lists, in order; none when it lists no setting. */
+export async function settingsItems(name: string): Promise<SettingsItem[]> {
+  return evaluate<SettingsItem[]>(
+    name,
+    `(() => {
+      const items = [...document.querySelectorAll('.settings-editor .setting-item')];
+      return items.map(item => ({
+        title: (item.querySelector('.setting-item-title')?.textContent ?? '').trim(),
+        description: (item.querySelector('.setting-item-description')?.textContent ?? '').trim(),
+        control: (item.querySelector('.setting-item-control')?.innerText ?? '').split('\\n').map(line => line.trim()).filter(line => line !== ''),
+      }));
+    })()`,
+  );
+}
+
+/** Chooses the option `option` in the first dropdown the Settings editor of window `name` lists. */
+export async function chooseSettingOption(
+  name: string,
+  option: string,
+): Promise<void> {
+  const chosen = await evaluate<boolean>(
+    name,
+    `(() => {
+      const select = document.querySelector('.settings-editor select');
+      if (select === null) {
+        return false;
+      }
+      select.value = ${JSON.stringify(option)};
+      select.dispatchEvent(new Event('change', {bubbles: true}));
+      return true;
+    })()`,
+  );
+  if (!chosen) {
+    throw new Error(`window ${name}: the settings editor lists no dropdown`);
+  }
+}
+
+/** Each option of the enum setting `settingId`'s dropdown in window `name`, as its label and the description its details pane shows when highlighted; the dropdown is closed again with Escape and the setting is left as it was. When the control is a native select whose dropdown the editor draws no DOM for, the options are read from the select itself, with the descriptions it holds; when the editor lists no dropdown, the failure names the items it does list, each with its class and its keys, and the row's control when it has one. */
+export async function enumOptionsOf(
+  name: string,
+  settingId: string,
+): Promise<Array<{label: string; description: string}>> {
+  const result = await evaluate<{
+    options: Array<{label: string; description: string}> | null;
+    readout: string;
+    control: string;
+  }>(name, enumOptionsPageOf(settingId));
+  if (result.options === null) {
+    throw new Error(
+      `window ${name}: the settings editor lists no dropdown for ${JSON.stringify(settingId)}; the items stand ${result.readout}${result.control === '' ? '' : `, and the row's control is ${result.control}`}`,
+    );
+  }
+  return result.options;
 }

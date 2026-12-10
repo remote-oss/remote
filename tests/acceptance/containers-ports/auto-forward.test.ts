@@ -10,6 +10,7 @@ import {
   reopenInContainer,
   waitFor,
 } from '../windows/harness.ts';
+import {hostListeningAddresses} from '../windows/host-listeners.ts';
 import {
   answerDialog,
   dialogOf,
@@ -24,19 +25,18 @@ import {
 import {
   folderOf,
   freePort,
-  browserOpens,
-  ensureListening,
   isFree,
   listenInTerminal,
+  listeningPorts,
   localPortOf,
   occupy,
   portsOf,
   portsWindows,
   reloaded,
-  recordBrowserOpens,
   rowsWhen,
   showPorts,
 } from './ports-support.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {forwardByHand} from '../windows/forward-support.ts';
 
 const execFileAsync = promisify(execFile);
@@ -44,12 +44,10 @@ const execFileAsync = promisify(execFile);
 /** How long after a declared port's row shows core has surely made its first scan of the listening ports. */
 const INITIAL_SCAN_MILLISECONDS = 10_000;
 
-/** The addresses the host listens on for local port `port`, as `ss -ltn` writes them. */
+/** The addresses the host listens on for local port `port`, by the platform's own listing. */
 async function listeningFor(port: number): Promise<string[]> {
-  const {stdout} = await execFileAsync('ss', ['-ltn']);
-  return stdout
-    .split('\n')
-    .map(line => line.trim().split(/\s+/)[3] ?? '')
+  const addresses = await hostListeningAddresses();
+  return addresses
     .filter(address => address.endsWith(`:${String(port)}`))
     .sort();
 }
@@ -596,7 +594,8 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
   });
 
   it('F-1101 AC-21 (overlap-regexes): of two regex keys that both match a detected listener’s command line, the one listed first gives the row its label', async () => {
-    const outcomes: string[][] = [];
+    const outcomes: Array<{listening: boolean; rows: string[]}> = [];
+    const traces: string[][] = [];
     for (const [name, attributes] of [
       ['c73-ac21c', {lk: {label: 'FirstRegex'}, cat: {label: 'SecondRegex'}}],
       ['c73-ac21d', {cat: {label: 'SecondRegex'}, lk: {label: 'FirstRegex'}}],
@@ -608,21 +607,30 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       const stop = await listenInTerminal(window, containerId, port);
       try {
         await showPorts(window);
-        await rowsWhen(window, shown => shown.length > 0);
+        const trace: string[] = [];
+        await rowsWhen(window, shown => shown.length > 0, trace);
+        traces.push(trace);
         await new Promise(resolve => setTimeout(resolve, 3000));
-        outcomes.push(
-          portsOf(await portsRows(window)).map(text =>
+        outcomes.push({
+          listening: (await listeningPorts(containerId)).includes(String(port)),
+          rows: portsOf(await portsRows(window)).map(text =>
             text.replace(String(port), '<port>'),
           ),
-        );
+        });
       } finally {
         await stop();
       }
     }
-    deepStrictEqual(outcomes, [
-      ['FirstRegex (<port>)'],
-      ['SecondRegex (<port>)'],
-    ]);
+    const expected = [
+      {listening: true, rows: ['FirstRegex (<port>)']},
+      {listening: true, rows: ['SecondRegex (<port>)']},
+    ];
+    if (JSON.stringify(outcomes) !== JSON.stringify(expected)) {
+      process.stderr.write(
+        `overlap-regexes rows by second: ${JSON.stringify(traces)}\n`,
+      );
+    }
+    deepStrictEqual(outcomes, expected);
   });
 
   /** A port at or above 10000 that is not a multiple of 1000, free on the host. */
@@ -642,20 +650,26 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       await bigPort(),
       await bigPort(),
     ];
-    const logFile = recordBrowserOpens();
+    installBrowser();
     const browserWindow = await connectedWith('c73b-ac14a', {
       forwardPorts: [browserDecl],
       portsAttributes: {[String(browserDecl)]: {onAutoForward: 'openBrowser'}},
       otherPortsAttributes: {onAutoForward: 'openBrowser'},
     });
+    // Core forwards a port it detects while this forward is still opening as a second row of the same port.
+    await showPorts(browserWindow);
+    await rowsWhen(browserWindow, shown =>
+      shown.some(
+        each =>
+          each.port === String(browserDecl) && each.origin === 'Dev Containers',
+      ),
+    );
     const [browserContainer = ''] = await devContainersOf(
       folderOf('c73b-ac14a'),
     );
     const browserStops = [
       await listenIn(browserContainer, browserDecl),
-      await ensureListening(browserContainer, browserDet, () =>
-        listenInTerminal(browserWindow, browserContainer, browserDet),
-      ),
+      await listenInTerminal(browserWindow, browserContainer, browserDet),
     ];
     const previewWindow = await connectedWith('c73b-ac14b', {
       forwardPorts: [previewDecl, ignored],
@@ -665,14 +679,21 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       },
       otherPortsAttributes: {onAutoForward: 'openPreview'},
     });
+    await showPorts(previewWindow);
+    await rowsWhen(previewWindow, shown =>
+      [previewDecl, ignored].every(port =>
+        shown.some(
+          each =>
+            each.port === String(port) && each.origin === 'Dev Containers',
+        ),
+      ),
+    );
     const [previewContainer = ''] = await devContainersOf(
       folderOf('c73b-ac14b'),
     );
     const previewStops = [
       await listenIn(previewContainer, previewDecl),
-      await ensureListening(previewContainer, previewDet, () =>
-        listenInTerminal(previewWindow, previewContainer, previewDet),
-      ),
+      await listenInTerminal(previewWindow, previewContainer, previewDet),
       await listenIn(previewContainer, ignored),
     ];
     try {
@@ -712,7 +733,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
               .map(entry => entry.label)
               .filter(label => label.startsWith('localhost:')),
           ],
-          browser: browserOpens(logFile),
+          browser: openedUrls(),
           notices: [
             (await notificationCentre(browserWindow)).filter(text =>
               [browserDecl, browserDet].some(port =>
@@ -770,7 +791,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
     while (port === 9229 || !(await isFree(port))) {
       port -= 1;
     }
-    const logFile = recordBrowserOpens();
+    installBrowser();
     const window = await connectedWith('c73b-ac14p', {
       forwardPorts: [port],
       portsAttributes: {[String(port)]: {onAutoForward: 'openPreview'}},
@@ -828,7 +849,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
           notice: (await notificationCentre(window)).filter(text =>
             text.includes(String(port)),
           ),
-          browser: browserOpens(logFile),
+          browser: openedUrls(),
         },
         {
           tabOpened: true,
@@ -857,8 +878,10 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
       otherPortsAttributes: {onAutoForward: 'ignore'},
     });
     const [ignoreId = ''] = await devContainersOf(folderOf('c73b-ac28a'));
-    const stopIgnore = await ensureListening(ignoreId, ignoredPort, () =>
-      listenInTerminal(ignoreWindow, ignoreId, ignoredPort),
+    const stopIgnore = await listenInTerminal(
+      ignoreWindow,
+      ignoreId,
+      ignoredPort,
     );
     try {
       await showPorts(ignoreWindow);
@@ -890,9 +913,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
     const plainPort = await freePort();
     const plainWindow = await connectedWith('c73b-ac28b', {});
     const [plainId = ''] = await devContainersOf(folderOf('c73b-ac28b'));
-    const stopPlain = await ensureListening(plainId, plainPort, () =>
-      listenInTerminal(plainWindow, plainId, plainPort),
-    );
+    const stopPlain = await listenInTerminal(plainWindow, plainId, plainPort);
     try {
       // The rows are read from the Ports view, so it is shown first; a view that is not shown has no table to read.
       await showPorts(plainWindow);

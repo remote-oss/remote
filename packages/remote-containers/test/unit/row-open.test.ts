@@ -13,6 +13,7 @@ import {
   portsOf,
   setup,
   type Setup,
+  releasedByReload,
 } from './reopen.fixture.ts';
 
 /** A dev container row that offers the open commands. */
@@ -60,7 +61,6 @@ function commandsOf(
   const asked: string[][] = [];
   const programs: string[] = [];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       asked.push([...argv]);
       return Promise.resolve(answer);
@@ -77,6 +77,11 @@ function commandsOf(
     cancellation: new AbortController().signal,
   });
   return {commands, asked, programs};
+}
+
+/** The commands and the addresses of the opens the setup recorded. */
+function addressOf(state: Setup): unknown[] {
+  return state.commands.map(each => [each.command, each.parameters[0]]);
 }
 
 /** The window options and the configuration file of the open the setup recorded. */
@@ -100,6 +105,19 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     deepStrictEqual([state.calls, state.commands, asked], [[], [], []]);
   });
 
+  it('F-0417 BR-5 (#3440): Current Window takes the hand-over back when the reload is refused, and nothing back when it goes through', async () => {
+    deepStrictEqual(
+      await releasedByReload(async state => {
+        await commandsOf(state, inspected(LABELS)).commands.current(OPEN_ROW);
+        await settled();
+      }),
+      [
+        [true, 1],
+        [true, 0],
+      ],
+    );
+  });
+
   it('F-0902 AC-17: Current Window reloads this window on the row’s configuration, tells the shutdown helper, and shows no picker', async () => {
     const state = setup();
     state.existing = [CONFIG, '/w/p/.devcontainer/other/devcontainer.json'];
@@ -119,7 +137,7 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     );
   });
 
-  it('F-0901 AC-37: the folder row of a Compose dev container opens the window of its container, and a folder row without a container or without the folder token does nothing', async () => {
+  it('F-0901: the folder row of a Compose dev container opens the window of its container, and a folder row without a container or without the folder token does nothing', async () => {
     const state = setup();
     const {commands, asked} = commandsOf(state, inspected(LABELS));
     const folderRow = {
@@ -143,14 +161,58 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
     );
   });
 
-  it('F-0902 AC-6: New Window opens another window and leaves the issuing window as it is: the shutdown helper is not told', async () => {
+  it('F-0902 AC-6, #3440: New Window opens another window and leaves the issuing window as it is: no leave, and the hand-over it made at the choice is taken back once the new window opens, since that window registers on its own', async () => {
     const state = setup();
     const {commands} = commandsOf(state, inspected(LABELS));
     await commands.inNewWindow(OPEN_ROW);
     await settled();
     deepStrictEqual(
-      [state.left, openedOf(state), state.order],
-      [0, [{forceNewWindow: true, forceReuseWindow: false}], ['open']],
+      [
+        state.left,
+        state.handedOver.length,
+        state.released > 0,
+        openedOf(state),
+        state.order,
+      ],
+      [
+        0,
+        1,
+        true,
+        [{forceNewWindow: true, forceReuseWindow: false}],
+        ['handOver', 'open'],
+      ],
+    );
+  });
+
+  it('F-0409 AC-17: the sub-folder row’s Current Window and New Window open the same remote address, on the same authority and the same path, and differ only in the window options', async () => {
+    const subFolderRow = {
+      ...OPEN_ROW,
+      id: 'target/folder',
+      containerId: 'target',
+      description: '/workspaces/p/inner',
+      viewItem: 'folder devFolder openFolder',
+    };
+    const current = setup();
+    await commandsOf(current, inspected(LABELS)).commands.current(subFolderRow);
+    await settled();
+    const opened = setup();
+    await commandsOf(opened, inspected(LABELS)).commands.inNewWindow(
+      subFolderRow,
+    );
+    await settled();
+    deepStrictEqual(
+      [
+        addressOf(current),
+        openedOf(current),
+        openedOf(opened),
+        (current.commands[0]?.parameters[0] as {path: string}).path,
+      ],
+      [
+        addressOf(opened),
+        [{forceNewWindow: false, forceReuseWindow: true}],
+        [{forceNewWindow: true, forceReuseWindow: false}],
+        '/workspaces/p/inner',
+      ],
     );
   });
 
@@ -201,7 +263,6 @@ describe('the open commands of the Dev Containers rows (card containers-103)', (
       const commands = rowOpenOf({
         ...ports,
         engineFor: () => ({
-          // eslint-disable-next-line id-length -- the port's method is named run
           run: () => Promise.resolve(inspected(labels)),
           spawn: () => Promise.resolve({kind: 'failed', detail: 'none'}),
         }),

@@ -15,6 +15,8 @@ INSTALL_TREE='/srv/tree'
 PROXY_HTTP='http://proxy:3128'
 PROXY_HTTPS='http://it'\''s:3129'
 USE_CONFIGURATION_FILES='yes'
+WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='45'
 LOCK_METHOD='flock'
 LOCK_IN_TEMPORARY='yes'
@@ -28,17 +30,24 @@ SERVER_PORT='8000-9000'
 REQUIREMENTS_HELPER='yes'
 READY_SECONDS='3'
 SOCKET_MODE='yes'
+DEBUG_TRACE='no'
 CLI_NAME='codium-abc1230000000000000000000000000000000000'
 CLI_DATA='/home/u/.cli'
 CLI_STOP_PID='4242'
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"
@@ -53,6 +62,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s
@@ -98,6 +110,25 @@ lock_path() {
     echo "$DATA_DIR/bin/$1/$LOCK_PREFIX.$1"
   fi
 }
+lock_owned() {
+  [ -n "$(find -L "$1" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]
+}
+lock_file_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ -L "$LOCK_CANDIDATE" ] || [ ! -f "$LOCK_CANDIDATE" ] || ! lock_owned "$LOCK_CANDIDATE"; then
+    LOCK_ERROR='not a file of the user alone'
+    return 1
+  fi
+}
+lock_opened_is_ours() {
+  [ "$LOCK_IN_TEMPORARY" = yes ] || return 0
+  if [ ! -L "$LOCK_CANDIDATE" ] && [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && [ -f /dev/fd/9 ] && lock_owned /dev/fd/9; then
+    return 0
+  fi
+  exec 9>&-
+  LOCK_ERROR='not a file of the user alone'
+  return 1
+}
 lock_link() {
   if LOCK_ERROR=$(ln "$LOCK_CANDIDATE" "$LOCK_CANDIDATE.target" 2>&1); then
     LOCK_ERROR=''
@@ -112,7 +143,10 @@ lock_descriptor() {
     LOCK_TRIES=$((LOCK_TRIES + 1))
     if LOCK_ERROR=$(flock -n 9 2>&1); then
       LOCK_ERROR=''
-      [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ] && return 0
+      if [ "$LOCK_CANDIDATE" -ef /dev/fd/9 ]; then
+        lock_opened_is_ours || return 2
+        return 0
+      fi
       LOCK_SESSION=
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
@@ -132,6 +166,10 @@ lock_take() {
       LOCK_ERROR='not a regular file'
       return 2
     fi
+    if [ -e "$LOCK_CANDIDATE" ] && ! lock_owned "$LOCK_CANDIDATE"; then
+      LOCK_ERROR='not a file of the user alone'
+      return 2
+    fi
   fi
   if [ "$(lock_method)" = flock ]; then
     LOCK_SESSION=
@@ -141,12 +179,14 @@ lock_take() {
       [ -d "${LOCK_CANDIDATE%/*}" ] || mkdir -p "${LOCK_CANDIDATE%/*}" 2>/dev/null
       LOCK_ERROR=$( ( exec 9>>"$LOCK_CANDIDATE" ) 2>&1 ) || return 2
       exec 9>>"$LOCK_CANDIDATE"
+      lock_opened_is_ours || return 2
     fi
     lock_descriptor || return $?
     [ -z "$LOCK_SESSION" ] || fact server.lockHeld yes
   else
     for LOCK_ATTEMPT in 1 2; do
       LOCK_ERROR=$( { true >>"$LOCK_CANDIDATE"; } 2>&1 ) || return 2
+      lock_file_is_ours || return 2
       lock_link
       LOCK_STATUS=$?
       [ "$LOCK_STATUS" = 2 ] || break
@@ -172,9 +212,13 @@ take_lock_or_finish() {
     0) ;;
     1) fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy ;;
     *)
-      fact server.lockPath "$LOCK_CANDIDATE"
-      fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
-      write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      if [ "$LOCK_IN_TEMPORARY" = yes ] && [ -e "$LOCK_CANDIDATE" ] && [ ! -O "$LOCK_CANDIDATE" ]; then
+        fact server.lockPath "$LOCK_CANDIDATE"; finish LockBusy
+      else
+        fact server.lockPath "$LOCK_CANDIDATE"
+        fact server.lockInTemporary "$LOCK_IN_TEMPORARY"
+        write_failed "$LOCK_CANDIDATE" "$LOCK_ERROR"
+      fi
       ;;
   esac
 }
@@ -202,6 +246,8 @@ take_start_lock_or_finish() {
 }
 lock_release() {
   [ -n "${LOCK_HELD:-}" ] || return 0
+  [ -z "${FETCH_PID:-}" ] || kill "$FETCH_PID" 2>/dev/null
+  [ -z "${FETCH_RESPONSE:-}" ] || rm -f "$FETCH_RESPONSE"
   if [ "$(lock_method)" = flock ]; then
     exec 9>&-
   else
@@ -229,6 +275,30 @@ leave() {
   lock_release
   finish "$1"
 }
+archive_checked() {
+  [ "${ARCHIVE_CHECK:-}" = yes ] || return 0
+  [ -n "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
+  [ "$(sha256sum <"$1" 2>/dev/null | cut -d " " -f 1)" = "$ARCHIVE_SHA256" ] || { unpack_step archiveCheck; return 1; }
+}
+seal_tree() {
+  chown -R -h "$(id -u):$(id -g)" "$1" 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  find "$1" ! -type l -exec chmod go-w,a+rX {} + 2>"$1/.unpack-seal-err"
+  SEAL_CODE=$?
+  if [ "$SEAL_CODE" != 0 ]; then
+    UNPACK_ERROR=$(tail -c 400 "$1/.unpack-seal-err" 2>/dev/null)
+    rm -f "$1/.unpack-seal-err"
+    unpack_step seal
+    return 1
+  fi
+  rm -f "$1/.unpack-seal-err"
+}
 ensure_install_link() {
   if [ -L "$INSTALL_DIR" ]; then
     if [ "$(readlink "$INSTALL_DIR")" = "$INSTALL_TREE" ]; then
@@ -253,25 +323,33 @@ ensure_install_link() {
   }
   fact server.installLink made
 }
+fill_tree_staging() {
+  unpack_into "$1" "$TREE_STAGING" || return 1
+  [ -x "$TREE_STAGING/$LAUNCHER" ] || { unpack_step launcherMissing; return 1; }
+  [ "${TREE_SEALED:-}" != yes ] || seal_tree "$TREE_STAGING"
+}
 install_tree() {
   TREE_SUFFIX=$STAGING_SUFFIX
   TREE_TRIES=1
   until mkdir "${INSTALL_TREE}_$TREE_SUFFIX" 2>/dev/null; do
-    [ "$TREE_TRIES" -lt 100 ] || return 1
+    [ "$TREE_TRIES" -lt 100 ] || { unpack_step sibling; return 1; }
     TREE_TRIES=$((TREE_TRIES + 1))
     TREE_SUFFIX=$((TREE_SUFFIX + 1))
   done
   TREE_STAGING=${INSTALL_TREE}_$TREE_SUFFIX
-  unpack_into "$1" "$TREE_STAGING" || return 1
-  [ -x "$TREE_STAGING/$LAUNCHER" ] || return 1
+  fill_tree_staging "$1" || {
+    rm -rf "$TREE_STAGING"
+    return 1
+  }
   if [ -x "$INSTALL_TREE/$LAUNCHER" ]; then
     rm -rf "$TREE_STAGING"
     return 0
   fi
   mv "$TREE_STAGING" "$INSTALL_TREE" || {
-    [ -x "$INSTALL_TREE/$LAUNCHER" ] || return 1
     rm -rf "$TREE_STAGING"
-    return 0
+    unpack_step rename
+    [ -x "$INSTALL_TREE/$LAUNCHER" ]
+    return
   }
   rm -rf "${INSTALL_TREE:?}/${TREE_STAGING##*/}"
   [ -x "$INSTALL_TREE/$LAUNCHER" ]
@@ -308,6 +386,7 @@ started() {
     *) start_failed ;;
   esac
   fact server.pid "$2"
+  { set +x; } 2>/dev/null
   fact server.token "$(cat "$TOKEN_FILE" 2>/dev/null)"
   fact server.log "$LOG_FILE"
   if [ "$LAUNCHED" = yes ]; then
@@ -385,7 +464,7 @@ fi
   WRITE_ERROR=$( (umask 077; printf '' >"$LOG_FILE") 2>&1 ) || write_failed_leave "$LOG_FILE" "$WRITE_ERROR"
   printf '%s\n' 'server.launching=yes'
   fact server.launching yes
-  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 8>&- 9>&- &
+  nohup "$INSTALL_DIR/$LAUNCHER" "$@" </dev/null >"$LOG_FILE" 2>&1 3>&- 8>&- 9>&- &
   SERVER_PID=$!
   WRITE_ERROR=$( { echo "$SERVER_PID" >"$PID_FILE"; } 2>&1 ) || { kill "$SERVER_PID" 2>/dev/null; write_failed_leave "$PID_FILE" "$WRITE_ERROR"; }
   LAUNCHED=yes

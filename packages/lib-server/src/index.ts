@@ -63,6 +63,7 @@ export {
   type MaintenanceOutcome,
   uninstall,
 } from './lifecycle/maintenance.ts';
+export {heldServer, type HeldServerOutcome} from './lifecycle/held-server.ts';
 export {
   plan,
   type ExistingLayout,
@@ -71,7 +72,15 @@ export {
   type PlanFailure,
   type PlanInput,
   type PlanNote,
+  serverDataFolderOf,
 } from './install/plan.ts';
+export {
+  exactEntry,
+  hostAlias,
+  type HostTarget,
+  type InstallFolder,
+  installFolderFor,
+} from './install/install-folder.ts';
 export {
   type ExtensionResult,
   type ExtensionsNotRun,
@@ -82,6 +91,7 @@ export {
 } from './lifecycle/extensions.ts';
 export {
   type HostLockLoop,
+  insideSessionLine,
   isAcceptedBindHost,
   rangeProblem,
   type RuntimeDependencies,
@@ -104,6 +114,22 @@ export {
   type LicenceTerms,
   type ModalAnswer,
 } from './gate/licence-gate.ts';
+export {answeredOrAborted, filled, type Translate} from './gate/dialog-text.ts';
+export {
+  type LicenceDialogPort,
+  type LicenceNames,
+  licenceModalOf,
+} from './gate/licence-modal.ts';
+export {
+  openSettingLabel,
+  SERVER_SOURCE_TEMPLATES,
+  type ServerSourceNames,
+  serverSourceText,
+} from './gate/server-source-dialogs.ts';
+export {
+  type AcceptanceState,
+  acceptanceStoreOf,
+} from './gate/acceptance-store.ts';
 export {
   type Clock,
   type ClientLockOptions,
@@ -123,26 +149,36 @@ export type {
   DownloadPort,
   DownloadRequest,
   DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
 } from './transfer/ports.ts';
 export {
   addressForLog,
   type ArchiveCache,
+  type ArchiveRelay,
+  type KeptArchiveHashes,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
+  relayArchive,
+  stepwiseTransfer,
   transfer,
   type TransferDependencies,
   type TransferFailure,
   type TransferInput,
   type TransferOutcome,
   type TransferPhase,
+  unpackDetailOf,
 } from './transfer/transfer.ts';
 export {
   type CliInstallOutcome,
   type CliPlacement,
+  type CliServerSource,
   type CliStopOutcome,
   installCli,
   startCli,
   stopCli,
+  stopCliScript,
 } from './lifecycle/cli.ts';
 export {proxyVariableText} from './proxy-variable-text.ts';
 export {
@@ -172,6 +208,7 @@ export {
   type CliControlFailure,
   type CliServeParams,
   type CliSocket,
+  type DelegatedDownload,
   openCliControl,
   type ServerLogLine,
 } from './cli-control/client.ts';
@@ -206,4 +243,19 @@ export {
   type WatchedExecServer,
   watchedExecServer,
 } from './cli-control/exec-server.ts';
-export {type S045Event, s045EventOf} from './cli-control/progress.ts';
+export {endTree, execServerChannel} from './cli-control/exec-host-channel.ts';
+export {
+  type HostProcess,
+  type HostSpawn,
+  type HostSpawnRequest,
+  REPORTING_SCRIPT,
+  spawnOnHost,
+} from './cli-control/host-process.ts';
+export {
+  agentHostLogOf,
+  cliServerFolderOf,
+  type S045Event,
+  s045EventOf,
+  s045EventOfAgentHostLine,
+  s045EventOfPhase,
+} from './cli-control/progress.ts';

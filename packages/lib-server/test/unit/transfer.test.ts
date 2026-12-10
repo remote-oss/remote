@@ -11,6 +11,7 @@ import {
 } from 'lib-host/testing/recording-channel';
 import {
   type ArchiveCache,
+  type KeptArchiveHashes,
   type DownloadBounds,
   type DownloadPlan,
   type DownloadRequest,
@@ -19,6 +20,7 @@ import {
   PROGRESS_PREFIX,
   RESULT_BEGIN,
   RESULT_END,
+  stepwiseTransfer,
   transfer,
   type TransferOutcome,
   type TransferPhase,
@@ -79,6 +81,30 @@ const KEPT =
   '/client/cache/abc1230000000000000000000000000000000000/server.tar.gz';
 
 const TEMPORARY = `${KEPT}_1700000000000-${TOKEN}`;
+
+/** The hashes of a store that has recorded the empty digest, which the stand-in files give every file, for the kept archive. */
+const KEPT_HASHES: KeptArchiveHashes = {
+  read: () => '',
+  record: () => Promise.resolve(),
+};
+
+/** A store of hashes that starts with `recorded` and notes each record it is given. */
+function hashesRecording(recorded: Record<string, string>): {
+  hashes: KeptArchiveHashes;
+  records: string[];
+} {
+  const records: string[] = [];
+  return {
+    records,
+    hashes: {
+      read: archivePath => recorded[archivePath],
+      record: (archivePath, sha256) => {
+        records.push(`${archivePath} ${sha256}`);
+        return Promise.resolve();
+      },
+    },
+  };
+}
 
 const CHANNEL_CLOSED: ChannelFailure = {
   kind: 'channelClosed',
@@ -161,6 +187,8 @@ interface Setup {
   token?: string;
   /** Replaces the commit of the script parameters. */
   commit?: string;
+  /** Makes the install a tree-only one into a tree. */
+  treeOnly?: boolean;
   bounds?: DownloadBounds;
   /** Makes the download port take the request and never answer. */
   downloadNever?: boolean;
@@ -188,6 +216,10 @@ interface Setup {
   sessionLock?: boolean;
   /** The user's archive of a manual bootstrap. */
   bootstrapArchive?: string;
+  /** Runs the stepwise install instead of the single-script one. */
+  stepwise?: boolean;
+  /** Paths where an entry that is not a file is, such as a folder. */
+  entries?: string[];
   /** How staging that archive ends; it fails when absent. */
   staged?: {kind: 'staged'; archive: string} | {kind: 'failed'; detail: string};
 }
@@ -198,6 +230,9 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
     platformHint: setup.windows === true ? 'windows' : 'linux',
     scripts: setup.answers ?? (setup.installs ?? [INSTALLED]).map(answering),
     copies: setup.copies ?? [{matches: () => true, ending: {kind: 'copied'}}],
+    localFiles: new Map(
+      setup.stepwise === true ? [[LOCAL_FILE, new Uint8Array()]] : [],
+    ),
     hostPaths: new Map(
       setup.inPlace === true
         ? [[setup.cache?.kind === 'kept' ? KEPT : LOCAL_FILE, IN_PLACE]]
@@ -211,12 +246,15 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
   const sink = new MemorySink();
   const results = [...(setup.downloadResults ?? [DOWNLOADED])];
   let netrcReads = 0;
-  const outcome = await transfer(
+  const outcome = await (setup.stepwise === true ? stepwiseTransfer : transfer)(
     {
       plan: plan(setup.plan),
       parameters: {
         ...parametersFor(),
         ...(setup.commit === undefined ? {} : {commit: setup.commit}),
+        ...(setup.treeOnly === true
+          ? {installTree: '/v/bin/linux-x64/abc', treeOnly: true}
+          : {}),
       },
       clientFolder: CLIENT_FOLDER,
       downloadBounds: setup.bounds ?? BOUNDS,
@@ -244,6 +282,7 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
         },
       },
       download: {
+        relay: () => Promise.reject(new Error('not relayed')),
         download: request => {
           downloads.push(request);
           if (setup.downloadNever === true) {
@@ -269,6 +308,11 @@ async function runTransfer(setup: Setup = {}): Promise<TransferRun> {
           Promise.resolve(
             (setup.existing?.includes(file) ?? false) ||
               (renames.length > 0 && setup.appearsAfterRename === file),
+          ),
+        entryExists: file =>
+          Promise.resolve(
+            (setup.existing?.includes(file) ?? false) ||
+              (setup.entries?.includes(file) ?? false),
           ),
         size: file => Promise.resolve(setup.sizes?.[file] ?? 0),
         sha256: file => Promise.resolve(setup.digests?.[file] ?? ''),
@@ -620,11 +664,57 @@ describe('the fallback from the host to the client (F-2405.BR-2, BR-4)', () => {
     );
   });
 
+  it('F-6302 AC-5 (con3-alpine-failure): a host whose install found libstdc++ missing fails as a missing library with the host’s text, and no client download follows even under the fallback', async () => {
+    const {outcome, downloads} = await runTransfer({
+      plan: FALLBACK,
+      installs: [
+        block('LinuxPrereqs', 'server.prerequisites.1=libstdc++ is missing'),
+      ],
+    });
+    deepStrictEqual(
+      [failureOf(outcome), downloads],
+      [{kind: 'hostLibraryMissing', detail: 'libstdc++ is missing'}, []],
+    );
+  });
+
   it('F-2402 7.E3: a CommandMissing block that names no program is an unpack failure that names none', async () => {
     const {outcome} = await runTransfer({
       installs: [block('CommandMissing')],
     });
     deepStrictEqual(failureOf(outcome), {kind: 'unpack'});
+  });
+
+  it('F-0503 7.E2 (card #4322): an unpack failure maps the facts the install script wrote, and drops the ones that are not integers', async () => {
+    const outcomes = await Promise.all(
+      [
+        block(
+          'UnpackFailed',
+          'install.unpackStep=extract',
+          'install.unpackStatus=2',
+          'install.unpackFree=18432',
+          'install.unpackError=gzip: stdin: unexpected end of file',
+        ),
+        block(
+          'UnpackFailed',
+          'install.unpackStatus=abc',
+          'install.unpackFree=18.5',
+        ),
+        block('UnpackFailed'),
+      ].map(async answers =>
+        failureOf((await runTransfer({installs: [answers]})).outcome),
+      ),
+    );
+    deepStrictEqual(outcomes, [
+      {
+        kind: 'unpack',
+        step: 'extract',
+        status: 2,
+        freeKilobytes: 18432,
+        error: 'gzip: stdin: unexpected end of file',
+      },
+      {kind: 'unpack'},
+      {kind: 'unpack'},
+    ]);
   });
 
   it('F-2405.AC-1: the phases of a fallback are downloading, downloading locally, copying, installing', async () => {
@@ -733,6 +823,27 @@ describe('a download on the client (F-2405.BR-3, BR-5)', () => {
     deepStrictEqual(
       scriptsOf(channel).map(script => script.includes("ARCHIVE_PATH=''")),
       [false],
+    );
+  });
+
+  it('#3700: a tree-only install is given the client’s SHA-256 of the file it copied, and another install is given none', async () => {
+    const digest = 'd'.repeat(64);
+    const treeOnly = await runTransfer({
+      plan: CLIENT,
+      treeOnly: true,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    const plain = await runTransfer({
+      plan: CLIENT,
+      digests: {[LOCAL_FILE]: digest},
+    });
+    deepStrictEqual(
+      [treeOnly.channel, plain.channel].map(channel =>
+        installsOf(channel).map(script =>
+          script.includes(`ARCHIVE_SHA256='${digest}'`),
+        ),
+      ),
+      [[true], [false]],
     );
   });
 
@@ -1229,7 +1340,7 @@ describe('the copy left on the host is deleted (V4)', () => {
 describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
 
   it('F-6301.BR-5: the download goes to a temporary name beside the cache entry', async () => {
@@ -1258,6 +1369,48 @@ describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
   it('F-6301.BR-4: an entry already in the cache is used without a download', async () => {
     const {downloads} = await runTransfer({...KEEP, existing: [KEPT]});
     deepStrictEqual(downloads, []);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache with no recorded hash is not used: it is deleted and the archive is downloaded', async () => {
+    const {hashes} = hashesRecording({});
+    const {downloads, removed} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+    });
+    deepStrictEqual([downloads.length, removed.includes(KEPT)], [1, true]);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache whose digest is not the recorded one is not used: it is deleted and the archive is downloaded', async () => {
+    const {hashes} = hashesRecording({[KEPT]: 'aaaa'});
+    const {downloads, removed} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+      digests: {[KEPT]: 'bbbb'},
+    });
+    deepStrictEqual([downloads.length, removed.includes(KEPT)], [1, true]);
+  });
+
+  it('#4140 (b9f3c08): an entry in the cache whose digest is the recorded one is used without a download', async () => {
+    const {hashes} = hashesRecording({[KEPT]: 'aaaa'});
+    const {downloads} = await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      existing: [KEPT],
+      digests: {[KEPT]: 'aaaa'},
+    });
+    deepStrictEqual(downloads, []);
+  });
+
+  it('#4140 (b9f3c08): a download that is kept records the digest it had when it passed its checks', async () => {
+    const {hashes, records} = hashesRecording({});
+    await runTransfer({
+      ...KEEP,
+      cache: {kind: 'kept', archivePath: KEPT, hashes},
+      digests: {[TEMPORARY]: 'cccc'},
+    });
+    deepStrictEqual(records, [`${KEPT} cccc`]);
   });
 
   it('containers-130: an entry already in the cache is told in the outcome, and a download is not', async () => {
@@ -1319,7 +1472,7 @@ describe('the kept cache (F-6301.BR-4, BR-5, BR-14)', () => {
 describe('the check of a download (F-6301.BR-6)', () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
   const ANNOUNCED = 'ab12';
 
@@ -1790,7 +1943,7 @@ describe('the host of the final response (contracts V4, redirects)', () => {
 describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
   const FOUND: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
     existing: [KEPT],
     copies: [
       {matches: () => true, ending: {kind: 'copied'}},
@@ -1844,7 +1997,7 @@ describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
   it('V4: a download of this run that the host cannot unpack is not downloaded again', async () => {
     const {downloads} = await runTransfer({
       plan: {where: 'client'},
-      cache: {kind: 'kept', archivePath: KEPT},
+      cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
       installs: [block('UnpackFailed')],
     });
     deepStrictEqual(downloads.length, 1);
@@ -1854,7 +2007,7 @@ describe('a cache entry the host cannot unpack (F-6301.BR-4)', () => {
 describe("the names of the transfer's files (F-6301.BR-14)", () => {
   const KEEP: Setup = {
     plan: {where: 'client'},
-    cache: {kind: 'kept', archivePath: KEPT},
+    cache: {kind: 'kept', archivePath: KEPT, hashes: KEPT_HASHES},
   };
 
   async function destinationFor(token: string): Promise<string[]> {
@@ -2217,6 +2370,24 @@ describe('a manual bootstrap (F-2406, ruling-2878-manual-bootstrap)', () => {
     );
   });
 
+  it("F-2406 BR-4, 7.E3 (card #2949): a folder at the archive's path is staged and copied as any file is, not refused as missing", async () => {
+    const bootstrapped = await runTransfer({
+      plan: {where: 'client', clientFallback: false},
+      bootstrapArchive: ARCHIVE,
+      entries: [ARCHIVE],
+      staged: {kind: 'staged', archive: STAGED},
+    });
+    deepStrictEqual(
+      {
+        kind: bootstrapped.outcome.kind,
+        copied: bootstrapped.channel.calls.flatMap(call =>
+          call.operation === 'copyToHost' ? [call.request.localFile] : [],
+        ),
+      },
+      {kind: 'transferred', copied: [STAGED]},
+    );
+  });
+
   it('5.0 steps 4–6, BR-6: a staged archive is copied and installed into the install folder, with no download', async () => {
     const bootstrapped = await runTransfer({
       plan: {where: 'client', clientFallback: false},
@@ -2242,5 +2413,117 @@ describe('a manual bootstrap (F-2406, ruling-2878-manual-bootstrap)', () => {
         intoInstall: true,
       },
     );
+  });
+});
+
+/** The step each script the channel ran is, by what only that step's body holds. */
+function stepwiseStepsOf(channel: RecordingChannel): string[] {
+  return scriptsOf(channel).map(script => {
+    if (script.includes('cat >"$STAGING.archive"')) {
+      return 'unpack';
+    }
+    return script.includes('ASIDE=') ? 'activate' : 'prepare';
+  });
+}
+
+/** What each stepwise step prints, in order: the staging folder made, the archive unpacked, the folder put in place. */
+const STEPWISE_OK = [
+  block('Ok', 'server.stagingDir=/staging'),
+  block('Ok'),
+  block('Ok', `server.installDir=${INSTALL_FOLDER}`),
+] as const;
+
+describe('the stepwise install (card #5222, con-2)', () => {
+  it('(con2-steps) the host is asked to prepare, to unpack and to activate, in that order, and the install folder is reported', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: STEPWISE_OK,
+    });
+    deepStrictEqual(
+      [stepwiseStepsOf(channel), outcome],
+      [
+        ['prepare', 'unpack', 'activate'],
+        {kind: 'transferred', installFolder: INSTALL_FOLDER},
+      ],
+    );
+  });
+
+  it('(con2-steps) the unpack step reads the client archive on its standard input', async () => {
+    const {channel} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: STEPWISE_OK,
+    });
+    deepStrictEqual(
+      channel.calls.flatMap(call =>
+        call.operation === 'runScript' ? [call.request.input] : [],
+      )[1],
+      {kind: 'file', localFile: LOCAL_FILE},
+    );
+  });
+
+  it('(con2-no-fallback) a failed client download fails the install with its own kind, though the plan allows the host a try, and the host runs no step', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client', ...FALLBACK},
+      downloadResults: [{kind: 'failed', detail: 'fetch failed'}],
+    });
+    deepStrictEqual(
+      [failureOf(outcome), scriptsOf(channel)],
+      [{kind: 'localDownload', cause: 'network', detail: 'fetch failed'}, []],
+    );
+  });
+
+  it('(con2-no-fallback) the single-script install of the same plan falls back to the host after the same failure', async () => {
+    const {channel} = await runTransfer({
+      plan: {where: 'client', ...FALLBACK},
+      downloadResults: [{kind: 'failed', detail: 'fetch failed'}],
+    });
+    deepStrictEqual(installsOf(channel).length, 1);
+  });
+
+  it('(con2-steps) a prepare step that fails ends the install before the unpack', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: [block('CreateInstallDirFailed')],
+    });
+    deepStrictEqual(
+      [stepwiseStepsOf(channel), outcome.kind],
+      [['prepare'], 'failed'],
+    );
+  });
+
+  it('(con2-steps) an unpack step that fails ends the install before the activate, with its facts', async () => {
+    const {channel, outcome} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: [
+        STEPWISE_OK[0],
+        block('UnpackFailed', 'install.unpackStep=stage'),
+      ],
+    });
+    deepStrictEqual(
+      [stepwiseStepsOf(channel), failureOf(outcome)],
+      [['prepare', 'unpack'], {kind: 'unpack', step: 'stage'}],
+    );
+  });
+
+  it('(con2-steps) the install says it is installing once, when the archive reaches the host', async () => {
+    const {phases} = await runTransfer({
+      stepwise: true,
+      plan: {where: 'client'},
+      installs: STEPWISE_OK,
+    });
+    deepStrictEqual(
+      phases.filter(phase => phase.kind === 'installing'),
+      [{kind: 'installing'}],
+    );
+  });
+
+  it('(con2-single-unchanged) the single-script install is one install script and nothing else', async () => {
+    const {channel} = await runTransfer();
+    deepStrictEqual(scriptsOf(channel).length, 1);
   });
 });

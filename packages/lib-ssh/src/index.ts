@@ -107,6 +107,8 @@ export {
   judge,
   scpProgram,
   VERSION_ARGUMENTS,
+  firstOnSearchPath,
+  windowsBundled,
 } from './client/locate.ts';
 export {
   ConnectWait,
@@ -117,11 +119,6 @@ export {
   createNodeProcessSpawner,
   nodeProcessSpawner,
 } from './process/node-spawner.ts';
-export {
-  endProcessGroup,
-  type GroupSystem,
-  reapProcessGroup,
-} from './process/process-group.ts';
 export type {
   ProcessHandle,
   ProcessSpawner,
@@ -154,6 +151,7 @@ export {
   bootstrapEventOf,
   bootstrapLogLine,
   connectionStart,
+  loginShellStart,
   tunnelStart,
   sessionStart,
   sessionStartFor,
@@ -172,7 +170,11 @@ export {
   type Refusal,
   type ScriptFailureReason,
   readConnectionRequest,
+  type SharedCli,
+  type SharedCliStore,
+  SHARED_CLI_STOP_MILLISECONDS,
   type SharedRecord,
+  STOP_SHARED_CLI,
   type StoredAgentLink,
   type StoredDisplay,
 } from './connection-server/messages.ts';
@@ -236,6 +238,10 @@ export {
   isTerminalPrompt,
 } from './terminal/prompt-reader.ts';
 export {TerminalStream} from './terminal/terminal-stream.ts';
+export {
+  windowsWrapperCommand,
+  windowsWrapperScript,
+} from './terminal/windows-wrapper.ts';
 export {
   TerminalSessionRunner,
   type TerminalRunnerOptions,

@@ -4,6 +4,7 @@
  * connection's switches. The values are as the editor reports them; the steps judge them.
  */
 
+import type {ClientPlatform} from 'lib-ssh';
 import {
   type DefaultForwards,
   effectiveUseLocalServer,
@@ -32,13 +33,25 @@ const LISTED_BY_THE_SEARCH: ReadonlyArray<keyof typeof settings> = [
   'permitPtyAllocation',
 ];
 
-/** The settings of the log's listing: every setting of the table but those the client search lists, each with its id and its effective value. */
+/**
+ * The settings of the log's listing: every setting of the table but those the client search lists, each with its id
+ * and its effective value; `remote.SSH.useExecServer` is false while the manual bootstrap is on.
+ */
 export function listedSettings(
   host: SettingHost,
 ): Array<readonly [string, unknown]> {
+  const bootstrapping = localDownloadModeOf(host) === 'manualBootstrap';
   return (Object.keys(settings) as Array<keyof typeof settings>)
     .filter(entry => !LISTED_BY_THE_SEARCH.includes(entry))
-    .map(entry => [settings[entry].id, valueOf(host, entry)] as const);
+    .map(
+      entry =>
+        [
+          settings[entry].id,
+          bootstrapping && entry === 'useExecServer'
+            ? false
+            : valueOf(host, entry),
+        ] as const,
+    );
 }
 
 /** A switch's value: true only for the boolean true. */
@@ -80,6 +93,14 @@ export function localDownloadModeOf(host: SettingHost): LocalDownloadMode {
     return 'manualBootstrap';
   }
   return mode === 'always' || mode === 'off' ? mode : 'auto';
+}
+
+/** `remote.SSH.useExecServer` as a connect uses it: false while the manual bootstrap is on, whatever is configured. */
+export function effectiveUseExecServer(host: SettingHost): boolean {
+  return (
+    truthyOf(host, 'useExecServer') &&
+    localDownloadModeOf(host) !== 'manualBootstrap'
+  );
 }
 
 /** `remote.SSH.enableAgentForwarding`: on unless it is the boolean false, as its default of true reads. */
@@ -129,9 +150,12 @@ export function connectionSettingsOf(
 }
 
 /** The settings the terms read, with the shared connection as the connect uses it: off in socket mode. */
-export function termsSettingsOf(host: SettingHost): TermsSettings {
+export function termsSettingsOf(
+  host: SettingHost,
+  platform: ClientPlatform,
+): TermsSettings {
   return {
-    useLocalServer: effectiveUseLocalServer(tunnelSettingsOf(host)),
+    useLocalServer: effectiveUseLocalServer(tunnelSettingsOf(host, platform)),
     useLocalServerSetting: switchOf(host, 'useLocalServer'),
     remotePlatform: valueOf(host, 'remotePlatform'),
     windowsRemotes: valueOf(host, 'windowsRemotes'),
@@ -139,11 +163,18 @@ export function termsSettingsOf(host: SettingHost): TermsSettings {
   };
 }
 
-/** The settings that choose the window tunnel's path and whether the shared connection is used. */
-export function tunnelSettingsOf(host: SettingHost): TunnelSettings {
+/**
+ * The settings that choose the window tunnel's path and whether the shared connection is used. On a Windows client the
+ * shared connection is never used, whatever `remote.SSH.useLocalServer` says: its `ssh` would ask its questions through an
+ * askpass program that Windows cannot start safely, and each window's own `ssh` asks them through the login terminal.
+ */
+export function tunnelSettingsOf(
+  host: SettingHost,
+  platform: ClientPlatform,
+): TunnelSettings {
   return {
     listenOnSocket: switchOf(host, 'remoteServerListenOnSocket'),
-    useLocalServer: switchOf(host, 'useLocalServer'),
+    useLocalServer: platform !== 'windows' && switchOf(host, 'useLocalServer'),
     enableDynamicForwarding: switchOf(host, 'enableDynamicForwarding'),
   };
 }
@@ -161,7 +192,16 @@ export function overrideOf(host: SettingHost): OverrideValue | undefined {
     : undefined;
 }
 
+/** The user's own value of `remote.SSH.serverDownloadRedirectHosts`: the one the editor holds for the user, whatever it is. */
+export function redirectHostsOf(host: SettingHost): unknown {
+  return host.inspectSetting(settings.serverDownloadRedirectHosts.id)
+    .globalValue;
+}
+
 /** Whether a connect runs in terminal mode: each window its own `ssh`, when the shared connection is not in effect. */
-export function terminalModeOf(host: SettingHost): boolean {
-  return !effectiveUseLocalServer(tunnelSettingsOf(host));
+export function terminalModeOf(
+  host: SettingHost,
+  platform: ClientPlatform,
+): boolean {
+  return !effectiveUseLocalServer(tunnelSettingsOf(host, platform));
 }

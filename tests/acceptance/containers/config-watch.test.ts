@@ -44,6 +44,7 @@ import {
   toastWhen,
 } from '../windows/config-watch-support.ts';
 import {storeRoot} from '../windows/authoring-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The text of the error dialog of a setup that fails (F-0410's). */
 const S034 = 'An error occurred setting up the container.';
@@ -74,7 +75,7 @@ function dockerfileFolder(
 describe('the rebuild prompt when the configuration changes (card coverage-106)', function () {
   this.timeout(900_000);
 
-  it('F-0303 AC-1, AC-2 (c106-image): an edit of devcontainer.json shows the notification within 3 s with Rebuild and Ignore; Rebuild replaces the container in the same window with the new setting, and a reload then shows nothing', async () => {
+  it('F-0303 AC-1, AC-2, F-0405 AC-9 (c106-image): an edit of devcontainer.json shows the notification within 3 s with Rebuild and Ignore; Rebuild replaces the container in the same window with the new setting, and a reload then shows nothing', async () => {
     const folder = devContainerFolder('c106-image', {name: 'C106 Image'});
     const name = await openFolderWindow(folder);
     try {
@@ -627,11 +628,7 @@ describe('the rebuild prompt when the configuration changes (card coverage-106)'
           afterReload,
         ],
         [
-          [
-            '',
-            S034,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          ['', S034, recoveryButtons()],
           true,
           {hashes: before, containers: []},
           [],

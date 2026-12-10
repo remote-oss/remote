@@ -1,8 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
 import {
-  type FailedKind,
-  type FailureDetail,
-  type FailureContext,
+  directInstallRefusal,
+  EXEC_SERVER_MANUAL_BOOTSTRAP,
+  EXEC_SERVER_NO_CLI,
+  EXEC_SERVER_SETTING_OFF,
   failedWith,
   KIND_MAY_RECOVER,
   ofAcquire,
@@ -13,6 +14,9 @@ import {
   ofStart,
   ofTransfer,
   reconnectionLimitReached,
+  type FailedKind,
+  type FailureContext,
+  type FailureDetail,
 } from '../../src/pipeline/failure.ts';
 
 const RECONNECTION: FailureContext = {
@@ -235,6 +239,7 @@ const EVERY_CASE: ReadonlyArray<readonly [string, FailureDetail]> = [
   ],
   ['verification', ofTransfer({kind: 'verification', mismatch: 'checksum'})],
   ['unpack', ofTransfer({kind: 'unpack'})],
+  ['unpack at a step', ofTransfer({kind: 'unpack', step: 'extract'})],
   ['unpack of a missing program', ofTransfer({kind: 'unpack', missing: 'tar'})],
   [
     'copy',
@@ -502,6 +507,23 @@ describe('the reading of each library failure (no library text is shown)', () =>
     );
   });
 
+  it('F-2406 BR-2 (card #2971): a direct install refuses an exec server for the manual bootstrap, else for the setting off, else for the platform', () => {
+    deepStrictEqual(
+      [
+        directInstallRefusal({useExecServer: false, manualBootstrap: true}),
+        directInstallRefusal({useExecServer: true, manualBootstrap: true}),
+        directInstallRefusal({useExecServer: false, manualBootstrap: false}),
+        directInstallRefusal({useExecServer: true, manualBootstrap: false}),
+      ],
+      [
+        EXEC_SERVER_MANUAL_BOOTSTRAP,
+        EXEC_SERVER_MANUAL_BOOTSTRAP,
+        EXEC_SERVER_SETTING_OFF,
+        EXEC_SERVER_NO_CLI,
+      ],
+    );
+  });
+
   it('F-2409 7.E2: a failed start with useExecServer off gives STR:S135', () => {
     deepStrictEqual(ofStart({kind: 'serverStart'}, {useExecServer: false}), {
       kind: 'serverStart',
@@ -581,6 +603,16 @@ describe('the reading of each library failure (no library text is shown)', () =>
         problem: {kind: 'unknownPlaceholder', name: 'foo'},
       }).reason,
       {id: 'templateUnknownPlaceholder', values: ['${foo}']},
+    );
+  });
+
+  it('F-7902 rule 3: an empty placeholder gives the unknown-placeholder wording, the same value form', () => {
+    deepStrictEqual(
+      ofPlan({
+        kind: 'invalidOverride',
+        problem: {kind: 'noValue', name: 'quality'},
+      }).reason,
+      {id: 'templateUnknownPlaceholder', values: ['${quality}']},
     );
   });
 
@@ -702,17 +734,37 @@ describe('the reading of each library failure (no library text is shown)', () =>
     });
   });
 
-  it('F-2403 7.E2: an unpack that failed gives the install reason S075', () => {
+  it('F-2403 7.E2: an unpack that failed gives the install reason S075 and logs the unpack', () => {
     deepStrictEqual(ofTransfer({kind: 'unpack'}), {
       kind: 'serverInstall',
       reason: {id: 'S075'},
+      logDetail: 'unpack',
     });
+  });
+
+  it("F-0503 7.E2 (card #4322): an unpack that failed at a step logs the step, the exit, the free space and the tool's text, and keeps S075", () => {
+    deepStrictEqual(
+      ofTransfer({
+        kind: 'unpack',
+        step: 'extract',
+        status: 2,
+        freeKilobytes: 18432,
+        error: 'gzip: stdin: unexpected end of file',
+      }),
+      {
+        kind: 'serverInstall',
+        reason: {id: 'S075'},
+        logDetail:
+          'unpack (extract, exit 2, 18432 KiB free): gzip: stdin: unexpected end of file',
+      },
+    );
   });
 
   it('F-2402 7.E3: an unpack that stopped for a program the host lacks gives the install reason S075 as well, with the program left to the hint', () => {
     deepStrictEqual(ofTransfer({kind: 'unpack', missing: 'tar'}), {
       kind: 'serverInstall',
       reason: {id: 'S075'},
+      logDetail: 'unpack (missing tar)',
     });
   });
 
@@ -776,6 +828,20 @@ describe('the reading of each library failure (no library text is shown)', () =>
         kind: 'prerequisiteMissing',
         reason: {id: 'S144'},
         logDetail: 'Warning: Missing GLIBC',
+      },
+    );
+  });
+
+  it('F-6302 AC-5 (con3-alpine-failure): a missing library found before the unpack is the same prerequisite failure, with the host’s text for the log and the reason S144', () => {
+    deepStrictEqual(
+      ofTransfer({
+        kind: 'hostLibraryMissing',
+        detail: 'libstdc++ is missing',
+      }),
+      {
+        kind: 'prerequisiteMissing',
+        reason: {id: 'S144'},
+        logDetail: 'libstdc++ is missing',
       },
     );
   });

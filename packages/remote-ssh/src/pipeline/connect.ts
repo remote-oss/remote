@@ -10,17 +10,17 @@
 import type {Connected, Failed} from 'lib-authority';
 import {shouldApplyDefaults} from 'lib-forwarding';
 import type {Logger} from 'lib-log';
-import type {SessionCheck} from 'lib-ssh';
-import type {
-  CliControl,
-  ProbedHost,
-  StartedServer,
-  TransferPhase,
+import type {SessionCheck, SharedRecord} from 'lib-ssh';
+import {
+  type CliControl,
+  insideSessionLine,
+  type ProbedHost,
+  type StartedServer,
+  type TransferPhase,
 } from 'lib-server';
 import {
   CONNECT_WAIT_TIMEOUT,
-  EXEC_SERVER_NO_CLI,
-  EXEC_SERVER_SETTING_OFF,
+  directInstallRefusal,
   execServerNotSetUp,
   type FailureContext,
   type FailureDetail,
@@ -49,6 +49,7 @@ import type {
   ConnectWaits,
   StepFailure,
   StepResult,
+  TunnelOpening,
 } from './steps.ts';
 
 /** What the window is told while the connect runs, in the order the steps happen. */
@@ -59,6 +60,8 @@ export type PhaseEvent =
   | {kind: 'opened'}
   | {kind: 'runningPreconnectScript'}
   | {kind: 'waitingForOtherWindow'}
+  /** The host's lock is held by another connect: `retry` is the attempts that found it held. */
+  | {kind: 'waitingForHostLock'; retry: number}
   | {kind: 'downloading'}
   | {kind: 'downloadingLocally'}
   | {kind: 'copyingWithScp'}
@@ -76,15 +79,21 @@ export interface ConnectOptions {
    * whose record holds it. Nothing before it means the host was reached.
    */
   onHostReported?: () => void;
+  /** Called once the window's local port to the host's program is open, on the CLI path, before the server is served. */
+  onWindowPortOpen?: () => void;
   /** The value of `remote.SSH.maxReconnectionAttempts`, as the user wrote it. */
   maximumReconnectionAttempts: unknown;
   /** How long the pre-connection script may take, with its question to the user. */
   preconnectMilliseconds: number;
+  /** How long a later window waits for the command-line program its connection shares to take its token. */
+  cliTakeUpMilliseconds: number;
   logger: Logger;
   /** The editor's commit and quality, which the CLI path's `serve` names. */
   serve: {commit: string; quality: string};
-  /** The value of `remote.SSH.useExecServer`, read when the connect starts. */
+  /** The effective value of `remote.SSH.useExecServer`, read when the connect starts: false in the manual bootstrap. */
   useExecServer: boolean;
+  /** Whether `remote.SSH.localServerDownload` turns the manual bootstrap on, read when the connect starts. */
+  manualBootstrap: boolean;
   /** The lines of the settings listing, as the settings are when the connect starts. */
   settingLines: readonly string[];
   /** Writes the editor version, the extension and the platform to the log when the window has not yet. */
@@ -195,8 +204,10 @@ type Purpose = 'window' | 'control';
 /** What a connect has made so far, to give back when it fails; the tunnel is last, and it is the window's to close. */
 interface Held {
   lease?: ConnectionLease | undefined;
-  /** The alias's client install lock, from the start of the window's setup until its install phase is over. */
+  /** The alias's client install lock, from the open of the window's connection until its install phase is over. */
   clientLock?: ClientLockHold | undefined;
+  /** Whether an attempt of this connect took the client lock over, which every later attempt of it carries on. */
+  tookOver?: boolean | undefined;
 }
 
 /** The text of anything a step throws. */
@@ -221,12 +232,7 @@ function contextOf(
 }
 
 /** The checks that come first, in the order of their failures. */
-const CHECKS = [
-  'checkConfigFile',
-  'checkStartSettings',
-  'validate',
-  'checkInstallFolder',
-] as const;
+const CHECKS = ['checkConfigFile', 'checkStartSettings', 'validate'] as const;
 
 /** One connect: runs the steps in order and returns the connection, or the failure. */
 export function connect(
@@ -394,6 +400,13 @@ async function runSteps(
       return failure(invalid.failure);
     }
   }
+  // Shared, the install folder is checked by the start of a connection server, or once a joined one has no live server.
+  if (steps.lookupBeforeConnection()) {
+    const folder = steps.checkInstallFolder(input);
+    if (folder.kind === 'failed') {
+      return failure(folder.failure);
+    }
+  }
   if (input.attempt === 1) {
     const script = await runBounded(
       signal => steps.preconnect(input, signal),
@@ -431,19 +444,6 @@ async function runSteps(
     }
     waits = located.value;
   }
-  if (purpose === 'window') {
-    const clientLock = await steps.holdClientLock(
-      input,
-      () => {
-        options.onPhase({kind: 'waitingForOtherWindow'});
-      },
-      cancellation,
-    );
-    if (clientLock.kind === 'failed') {
-      return failure(clientLock.failure);
-    }
-    held.clientLock = clientLock.value;
-  }
   /**
    * Opens the connection and probes the host with `attemptTerms`: the step failure to return, a failed connect already
    * given back, or the lease and the host.
@@ -463,7 +463,7 @@ async function runSteps(
     if (connection.kind === 'failed') {
       return {failed: connection.failure};
     }
-    const opened = connection.value;
+    let opened = connection.value;
     held.lease = opened;
     options.onHostReported?.();
     if (opened.storedRecord === undefined) {
@@ -471,9 +471,50 @@ async function runSteps(
       // the title alone. A reuse stays quiet, so that a reload of a connected window shows no progress.
       options.onPhase({kind: 'opened'});
     }
+    const waitsOfLease = waits === undefined;
     waits ??= opened.waits;
     if (waits === undefined) {
       throw new Error('the connection was opened with no waits and no lookup');
+    }
+    // The lock is taken once the connection is open, so that a window joining another's login answers its question
+    // through the connection server; it still covers the probe, the CLI's take-up and the install.
+    if (purpose === 'window') {
+      const clientLock = await steps.holdClientLock(
+        input,
+        () => {
+          options.onPhase({kind: 'waitingForOtherWindow'});
+        },
+        cancellation,
+      );
+      if (clientLock.kind === 'failed') {
+        return {ended: failure(clientLock.failure)};
+      }
+      held.clientLock = clientLock.value;
+      // A retry finds the lock free and takes it with no takeover of its own, but it leases the alias's helper no more
+      // than the first attempt did: the other window's install is still running behind it.
+      held.tookOver = held.tookOver === true || clientLock.value.takenOver;
+      if (held.tookOver) {
+        const own = await steps.openOwnConnection(
+          input,
+          attemptTerms,
+          cancellation,
+        );
+        if (own !== undefined) {
+          opened.release();
+          held.lease = undefined;
+          if (own.kind === 'failed') {
+            return {failed: own.failure};
+          }
+          options.logger.info(
+            'the client lock was taken over: this connect uses a connection of its own',
+          );
+          opened = own.value;
+          held.lease = opened;
+          if (waitsOfLease && opened.waits !== undefined) {
+            waits = opened.waits;
+          }
+        }
+      }
     }
     const dropped = cancelled();
     if (dropped !== undefined) {
@@ -506,6 +547,9 @@ async function runSteps(
     // choice is tried at once and kept nowhere.
     held.lease?.release();
     held.lease = undefined;
+    // The first attempt's client lock goes with its lease: the retry takes the lock again, and would wait on this
+    // window's own file while it stayed held.
+    installed();
     const picked = await steps.pickAfterBrokenPipe(input, cancellation);
     const stopped = cancelled();
     if (stopped !== undefined) {
@@ -538,6 +582,202 @@ async function runSteps(
     host,
     cancellation,
   );
+
+  /** Opens the window's tunnel to `server`, with the phases of its wait and its setup. */
+  function tunnelTo(server: StartedServer, signal: AbortSignal) {
+    return steps.openTunnel(
+      input,
+      lease,
+      server,
+      () => {
+        options.onPhase({kind: 'waitingForForwarding'});
+      },
+      signal,
+      () => {
+        options.onPhase({kind: 'settingUpTunnel'});
+      },
+    );
+  }
+
+  /** The bound of the tunnel step: on the SOCKS path only, since a second `ssh` has bounds of its own and a login to wait for. */
+  function tunnelBound(): number | undefined {
+    return steps.tunnelPath() === 'socks'
+      ? tunnelWaits.tunnelMilliseconds
+      : undefined;
+  }
+
+  /** The window's connection over `tunnel` to `server`, with the settings write and the forwards of a connect that worked. */
+  function connectionOver(
+    tunnel: TunnelOpening,
+    server: StartedServer,
+  ): Connection {
+    void quietly('the platform setting', () =>
+      steps.rememberPlatform(input, host.operatingSystem),
+    );
+    startDefaultForwards();
+    steps.linkAgent(lease, forwarding.agentLink);
+    return {
+      connected: {
+        ...tunnel.opened,
+        connectionToken: server.connectionToken,
+        trusted: false,
+      },
+      serverPort: server.endpoint.kind === 'port' ? server.endpoint.port : 0,
+      forwarding,
+      checkSession: () => lease.checkSession(),
+      release: () => {
+        tunnel.close();
+        lease.release();
+      },
+      onTransport: listener => {
+        let tunnelEndActive = true;
+        const stopLease = lease.onNotice(notice => {
+          if (notice.type === 'transportLost') {
+            listener('lost');
+          } else if (notice.type === 'helperGone') {
+            listener('closed');
+          }
+        });
+        tunnel.onClosed(detail => {
+          if (!tunnelEndActive) {
+            return;
+          }
+          options.logger.warn(`the window tunnel ended: ${detail}`);
+          listener('lost');
+        });
+        return () => {
+          tunnelEndActive = false;
+          stopLease();
+        };
+      },
+    };
+  }
+
+  /**
+   * The window's connection to the server a running connection server holds, when the host says it still runs on the
+   * record's port in the record's data folder and it answers with the record's token; the old installs are pruned
+   * there, as every direct install prunes, since only a direct install stores the record. None when any of that fails,
+   * so that the full setup follows at the current settings.
+   */
+  async function heldServerConnection(
+    record: SharedRecord,
+  ): Promise<Connection | Failed | undefined> {
+    const {dataFolder} = record;
+    if (dataFolder === undefined) {
+      options.logger.info(
+        'the shared record names no data folder: setting the server up anew',
+      );
+      return undefined;
+    }
+    const held = await steps.heldServer(
+      input,
+      lease,
+      host,
+      dataFolder,
+      cancellation,
+    );
+    if (held.kind !== 'alive' || held.port !== record.remotePort) {
+      options.logger.info(
+        `the held server is not running on port ${String(record.remotePort)} (${held.kind === 'alive' ? `its log names port ${String(held.port)}` : held.reason}): setting the server up anew`,
+      );
+      return cancelled();
+    }
+    const server: StartedServer = {
+      endpoint: {kind: 'port', port: record.remotePort},
+      processId: 0,
+      connectionToken: record.connectionToken,
+      reused: true,
+    };
+    const tunnel = await bounded(
+      signal => tunnelTo(server, signal),
+      tunnelBound(),
+      cancellation,
+      late => {
+        if (late.kind === 'done') {
+          late.value.close();
+        }
+      },
+    );
+    if ('interrupted' in tunnel || tunnel.value.kind !== 'done') {
+      options.logger.info(
+        "the held server's tunnel did not open: setting the server up anew",
+      );
+      return cancelled();
+    }
+    const opening = tunnel.value.value;
+    const answers = await steps.serverAnswers(
+      opening.opened.address,
+      record.connectionToken,
+      cancellation,
+    );
+    if (!answers) {
+      opening.close();
+      options.logger.info(
+        'the held server did not answer with its token: setting the server up anew',
+      );
+      return cancelled();
+    }
+    options.logger.info(
+      `the held server on port ${String(record.remotePort)} answered: using it`,
+    );
+    options.logger.info(listeningLine(record.remotePort));
+    await afterReuse(dataFolder);
+    installed();
+    return connectionOver(opening, server);
+  }
+
+  /**
+   * What a connect does on a server that was already running, in `dataFolder`, the folder it was installed in: prunes
+   * the old installs there, then installs the default extensions the host lacks, before the window's remote extension
+   * host starts.
+   */
+  async function afterReuse(dataFolder: string): Promise<void> {
+    await pruneOldInstalls(dataFolder);
+    await quietly('the default extensions', () =>
+      steps.installExtensions(input, lease, cancellation, dataFolder),
+    );
+  }
+
+  /**
+   * Prunes the installs older than the five newest in `dataFolder`, or in the settings' data folder when none is given,
+   * taking the locks as an install does (the host's system decides the method). A failure is only logged.
+   */
+  async function pruneOldInstalls(dataFolder?: string): Promise<void> {
+    await quietly('the clean-up of old installs', async () => {
+      const outcome = await steps.maintain(
+        input,
+        lease,
+        'cleanup',
+        cancellation,
+        host,
+        dataFolder,
+      );
+      if (outcome.kind !== 'done') {
+        options.logger.warn(
+          `the clean-up of old installs ended with ${outcome.kind}`,
+        );
+      }
+    });
+  }
+
+  // A connection server another window started: its live server is used as it is when this connect is certainly a direct
+  // install, as the held server is; else the folder is checked here and the full setup follows at the current settings.
+  if (!steps.lookupBeforeConnection() && !lease.startedHelper) {
+    if (
+      purpose === 'window' &&
+      lease.storedRecord !== undefined &&
+      steps.certainlyDirect(input, host)
+    ) {
+      const takenUp = await heldServerConnection(lease.storedRecord);
+      if (takenUp !== undefined) {
+        return takenUp;
+      }
+    }
+    const folder = steps.checkInstallFolder(input);
+    if (folder.kind === 'failed') {
+      return failure(folder.failure);
+    }
+  }
   let planned = steps.plan(input, host);
   if ('failure' in planned) {
     return failure(ofPlan(planned.failure));
@@ -555,9 +795,7 @@ async function runSteps(
   }
   if (purpose === 'control') {
     if (planned.plan.kind !== 'cli') {
-      return failure(
-        options.useExecServer ? EXEC_SERVER_NO_CLI : EXEC_SERVER_SETTING_OFF,
-      );
+      return failure(directInstallRefusal(options));
     }
     const holding = await holdOverCli({
       input,
@@ -567,6 +805,7 @@ async function runSteps(
       steps,
       logger: options.logger,
       useExecServer: options.useExecServer,
+      takeUpMilliseconds: options.cliTakeUpMilliseconds,
       cancellation,
     });
     if (holding.kind === 'held') {
@@ -593,6 +832,11 @@ async function runSteps(
       serve: options.serve,
       useExecServer: options.useExecServer,
       failedOf: detail => failedWith(detail, contextOf(input, options, detail)),
+      onWindowPortOpen: () => {
+        options.onWindowPortOpen?.();
+      },
+      onServerPhase: options.onPhase,
+      takeUpMilliseconds: options.cliTakeUpMilliseconds,
       cancellation,
     });
     if (overCli.kind === 'connected') {
@@ -676,48 +920,25 @@ async function runSteps(
       "the server has no requirements helper; the host's requirements weren't checked",
     );
   }
+  for (const notice of started.notices) {
+    if (notice.kind === 'startedInsideSession') {
+      options.logger.warn(insideSessionLine(notice));
+    }
+  }
   if (started.server.endpoint.kind === 'port') {
     options.logger.info(listeningLine(started.server.endpoint.port));
   }
   // The direct install, which is the legacy mode and the exec server mode of an editor that names no CLI source, prunes
-  // the installs older than the five newest on every connect and reload, once this connect's server runs, taking the
-  // locks as the install did (the host's system decides the method); a connect over the CLI never gets here. A failure
-  // is only logged.
-  await quietly('the clean-up of old installs', async () => {
-    const outcome = await steps.maintain(
-      input,
-      lease,
-      'cleanup',
-      cancellation,
-      host,
-    );
-    if (outcome.kind !== 'done') {
-      options.logger.warn(
-        `the clean-up of old installs ended with ${outcome.kind}`,
-      );
-    }
-  });
+  // the old installs on every connect and reload, once this connect's server runs; a connect over the CLI never gets
+  // here.
   if (started.server.reused) {
-    await quietly('the default extensions', () =>
-      steps.installExtensions(input, lease, cancellation),
-    );
+    await afterReuse(planned.plan.dataFolder);
+  } else {
+    await pruneOldInstalls();
   }
   const tunnel = await runBounded(
-    signal =>
-      steps.openTunnel(
-        input,
-        lease,
-        started.server,
-        () => {
-          options.onPhase({kind: 'waitingForForwarding'});
-        },
-        signal,
-        () => {
-          options.onPhase({kind: 'settingUpTunnel'});
-        },
-      ),
-    // A second `ssh` has bounds of its own and a login to wait for, which a limit sized for the relay would cut off.
-    steps.tunnelPath() === 'socks' ? tunnelWaits.tunnelMilliseconds : undefined,
+    signal => tunnelTo(started.server, signal),
+    tunnelBound(),
     {kind: 'timeout'},
     late => {
       late.close();
@@ -737,6 +958,7 @@ async function runSteps(
         connectionToken: started.server.connectionToken,
         agentLink: forwarding.agentLink,
         display: forwarding.display,
+        dataFolder: planned.plan.dataFolder,
       });
       options.logger.info(
         `the shared record was ${stored ? 'stored' : 'declined by the connection'}`,
@@ -747,45 +969,5 @@ async function runSteps(
       `no shared record is stored: the server's endpoint is a ${endpoint.kind}`,
     );
   }
-  void quietly('the platform setting', () =>
-    steps.rememberPlatform(input, host.operatingSystem),
-  );
-  startDefaultForwards();
-  const {opened} = tunnel.value;
-  steps.linkAgent(lease, forwarding.agentLink);
-  return {
-    connected: {
-      ...opened,
-      connectionToken: started.server.connectionToken,
-      trusted: false,
-    },
-    serverPort: endpoint.kind === 'port' ? endpoint.port : 0,
-    forwarding,
-    checkSession: () => lease.checkSession(),
-    release: () => {
-      tunnel.value.close();
-      lease.release();
-    },
-    onTransport: listener => {
-      let tunnelEndActive = true;
-      const stopLease = lease.onNotice(notice => {
-        if (notice.type === 'transportLost') {
-          listener('lost');
-        } else if (notice.type === 'helperGone') {
-          listener('closed');
-        }
-      });
-      tunnel.value.onClosed(detail => {
-        if (!tunnelEndActive) {
-          return;
-        }
-        options.logger.warn(`the window tunnel ended: ${detail}`);
-        listener('lost');
-      });
-      return () => {
-        tunnelEndActive = false;
-        stopLease();
-      };
-    },
-  };
+  return connectionOver(tunnel.value, started.server);
 }

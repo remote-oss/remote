@@ -13,6 +13,8 @@ import {
 } from '../../src/authority/payload.ts';
 import {
   FIXTURE_STORAGE,
+  AGENT_KIND,
+  IPC_KIND,
   FOLDER,
   containerReadsFail,
   inputOf,
@@ -26,10 +28,14 @@ import {
   type Scene,
 } from './connector.fixture.ts';
 import {noEngineProgramOf} from '../../src/connect/connector.ts';
-import {REBUILD_INTENTS_KEY} from '../../src/open/rebuild-intent.ts';
+import type {ContainerCanonical} from '../../src/connect/container-trust.ts';
 import type {CliEvent} from '../../src/cli/cli-lines.ts';
 import type {RelayKind} from '../../src/relays/relay-host.ts';
 import {storePausedRetry} from '../../src/state/paused-retry.ts';
+import {handoffFolderOf} from './handoff-kinds.fixture.ts';
+import {settled} from './pending.ts';
+import {REQUEST_MILLISECONDS} from '../../src/shutdown/window-lease.ts';
+import {CREDENTIAL_WRAPPER_FOLDER} from '../../src/personalization/git-credentials.ts';
 
 function tick(): Promise<unknown> {
   return new Promise(resolve => setImmediate(resolve));
@@ -63,6 +69,19 @@ async function connected(scene: Scene) {
     throw new Error(`the connect failed: ${JSON.stringify(result)}`);
   }
   return result;
+}
+
+/** The CLI's answer for a configuration whose merged form is `merged`. */
+function configurationOf(
+  merged: Record<string, unknown>,
+): Scene['configuration'] {
+  return {
+    kind: 'configuration',
+    configuration: {name: 'Proj'},
+    workspaceFolder: '/workspaces/proj',
+    workspaceMount: undefined,
+    mergedConfiguration: merged,
+  };
 }
 
 /** The CLI's answer for a configuration whose layers list these extensions. */
@@ -138,6 +157,16 @@ describe('the container connector: the connect (card containers-08)', () => {
         scene.prepared.map(request => [request.folder, request.configFile]),
       ],
       [true, [['/work/proj', '/work/proj/.devcontainer/devcontainer.json']]],
+    );
+  });
+
+  it('F-0416 AC-41: a folder asks for its container with no default for the account id update, so the CLI keeps its own', async () => {
+    const scene = sceneOf();
+    scene.candidates = [{file: '/work/proj/.devcontainer/devcontainer.json'}];
+    await scene.connector.connect(inputOf(LEGACY));
+    deepStrictEqual(
+      scene.prepared.map(request => 'updateRemoteUserUidDefault' in request),
+      [false],
     );
   });
 
@@ -532,12 +561,12 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(
       [
         scene.prepared[0]?.rebuild,
-        scene.intentStore,
+        scene.files.names(handoffFolderOf('rebuild-intent')),
         messages(scene).includes(
           'the window asked for a rebuild (no cache: true)',
         ),
       ],
-      [{buildNoCache: true}, {}, true],
+      [{buildNoCache: true}, [], true],
     );
   });
 
@@ -549,8 +578,11 @@ describe('the container connector: the connect (card containers-08)', () => {
     scene.version = {status: 0, stderr: ''};
     await scene.connector.connect(inputOf(PAYLOAD, {attempt: 2}));
     deepStrictEqual(
-      [scene.intentStore, scene.prepared.map(request => request.rebuild)],
-      [{}, [undefined]],
+      [
+        scene.files.names(handoffFolderOf('rebuild-intent')),
+        scene.prepared.map(request => request.rebuild),
+      ],
+      [[], [undefined]],
     );
   });
 
@@ -561,10 +593,9 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(
       [
         scene.prepared[0]?.rebuild,
-        REBUILD_INTENTS_KEY in {[REBUILD_INTENTS_KEY]: 1},
-        Object.keys(scene.intentStore as object).length,
+        scene.files.names(handoffFolderOf('rebuild-intent')).length,
       ],
-      [undefined, true, 1],
+      [undefined, 1],
     );
   });
 
@@ -606,9 +637,9 @@ describe('the container connector: the connect (card containers-08)', () => {
   /** The memento of a scene, as the connector's store. */
   function mementoOf(scene: Scene) {
     return {
-      get: () => scene.intentStore,
+      get: () => scene.retryStore,
       update: (key: string, value: unknown) => {
-        scene.intentStore = value;
+        scene.retryStore = value;
         return Promise.resolve();
       },
     };
@@ -639,9 +670,9 @@ describe('the container connector: the connect (card containers-08)', () => {
     const scene = sceneOf();
     await connected(scene);
     const retry = scene.prepared[0]?.pausedRetry;
-    scene.intentError = new Error('store gone');
+    scene.retryError = new Error('store gone');
     const broken = await retry?.('a'.repeat(64));
-    scene.intentError = 'quota' as unknown as Error;
+    scene.retryError = 'quota' as unknown as Error;
     const refused = await retry?.('a'.repeat(64));
     deepStrictEqual(
       [
@@ -965,17 +996,64 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(actions, ['stop', 'none', 'stop']);
   });
 
-  it('F-0417 AC-60, BR-8, BR-5: a connect that fails after its container is ready has told the helper which container the window holds, and then that the connection ends, since a failed window holds nothing', async () => {
+  it('F-0417 AC-60, BR-8, BR-9 (#3779): a connect that fails after its container started has told the helper that container first, then that it failed, and does not leave, since a failure is not an ending', async () => {
     const scene = sceneOf();
     scene.server = failedServer();
     await scene.connector.connect(inputOf(PAYLOAD));
     deepStrictEqual(
       scene.shutdownSent.map(request => request.type),
-      ['register', 'container', 'leave'],
+      ['register', 'container', 'failed'],
     );
   });
 
-  it('F-0417 BR-8: a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one is a new connection', async () => {
+  it('F-0409 AC-13, F-0417 BR-9 (#3779): a connect that fails before it named a container, a paused one, tells the helper it failed and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'unusable', containerId: 'p1', status: 'paused'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(scene.shutdownSent.slice(1), [
+      {type: 'failed', connectionId: 'connection-1'},
+    ]);
+  });
+
+  it('F-0417 BR-4, BR-8 (#3779): a Compose connect that fails after its project was told says it failed after the project, and does not leave', async () => {
+    const scene = sceneOf();
+    scene.outcome = () => {
+      scene.prepared[0]?.composeIdentified?.({
+        project: 'proj',
+        service: 'app',
+        scope: ['app', 'db'],
+      });
+      return Promise.resolve({kind: 'buildFailed', message: 'db failed'});
+    };
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      scene.shutdownSent.map(request => request.type),
+      ['register', 'compose', 'failed'],
+    );
+  });
+
+  it('F-0417 BR-9 (#3779): only a connect’s own failure says failed: the window’s leave, a hand-over and its release after it send their own requests', async () => {
+    const scene = sceneOf();
+    scene.outcome = {kind: 'discoveryFailed', detail: 'no engine'};
+    await scene.connector.connect(inputOf(PAYLOAD));
+    await scene.connector.leaveShutdown();
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(
+        request => `${request.type} ${request.connectionId}`,
+      ),
+      [
+        'register connection-1',
+        'failed connection-1',
+        'leave connection-1',
+        'register connection-2',
+        'leave connection-2',
+      ],
+    );
+  });
+
+  it('F-0417 BR-8, 6.8 (#3779): a retry or a reconnection is the same connection and registers nothing again, and after a failed connect the next one, a Retry, ends the failed connection before it registers its own', async () => {
     const scene = sceneOf();
     await scene.connector.connect(inputOf(PAYLOAD));
     await scene.connector.connect(inputOf(PAYLOAD, {attempt: 2}));
@@ -998,6 +1076,7 @@ describe('the container connector: the connect (card containers-08)', () => {
         ],
         [
           'register connection-1',
+          'failed connection-1',
           'leave connection-1',
           'register connection-2',
           'container connection-2',
@@ -1035,6 +1114,71 @@ describe('the container connector: the connect (card containers-08)', () => {
     untrusted.trusted = false;
     untrusted.connector.announceShutdown(`dev-container+${PAYLOAD}`);
     deepStrictEqual([trusted.shutdownSent, untrusted.shutdownSent], [[], []]);
+  });
+
+  it('F-0417 BR-5, AC-61 (#3440): a hand-over before the reload names the identity and the engine the reloaded window will register, as a hand-over', async () => {
+    const handing = sceneOf();
+    await handing.connector.handOverShutdown(PAYLOAD);
+    const reloaded = sceneOf();
+    reloaded.connector.announceShutdown(`dev-container+${PAYLOAD}`);
+    const [handOver] = handing.shutdownSent;
+    const [register] = reloaded.shutdownSent;
+    deepStrictEqual(
+      [handing.shutdownSent.length, handOver],
+      [1, register === undefined ? undefined : {...register, handover: true}],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a second hand-over of the same container sends nothing, one of another container takes the first back first, and a release sends the leave of the one held once', async () => {
+    const scene = sceneOf();
+    const other = devContainerPayloadOf({...FOLDER, hostPath: '/w/other'});
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.handOverShutdown(PAYLOAD);
+    await scene.connector.handOverShutdown(other);
+    await scene.connector.releaseHandOverShutdown();
+    await scene.connector.releaseHandOverShutdown();
+    deepStrictEqual(
+      scene.shutdownSent.map(request => [request.type, request.connectionId]),
+      [
+        ['register', 'connection-1'],
+        ['leave', 'connection-1'],
+        ['register', 'connection-2'],
+        ['leave', 'connection-2'],
+      ],
+    );
+  });
+
+  it('F-0417 BR-5 (#3440): a payload that is malformed or legacy, or a folder that is not trusted, hands nothing over', async () => {
+    const trusted = sceneOf();
+    for (const payload of [
+      'not hex',
+      Buffer.from('/work/proj').toString('hex'),
+    ]) {
+      await trusted.connector.handOverShutdown(payload);
+    }
+    const untrusted = sceneOf();
+    untrusted.trusted = false;
+    await untrusted.connector.handOverShutdown(PAYLOAD);
+    deepStrictEqual([trusted.shutdownSent, untrusted.shutdownSent], [[], []]);
+  });
+
+  it('F-0417 BR-5 (#3440): a helper that does not answer the hand-over holds the reload back no longer than a request', async () => {
+    const scene = sceneOf();
+    scene.registerAnswer = () => new Promise<void>(() => undefined);
+    let handed = false;
+    const handing = scene.connector.handOverShutdown(PAYLOAD).then(() => {
+      handed = true;
+    });
+    await settled();
+    const before = handed;
+    for (const timer of scene.timers.splice(0)) {
+      timer();
+    }
+    await handing;
+    deepStrictEqual(
+      [before, handed, scene.timerDelays],
+      [false, true, [REQUEST_MILLISECONDS]],
+    );
   });
 
   it('F-0417 BR-5: a folder the user did not trust registers nothing, since the helper would run its Docker program', async () => {
@@ -1085,27 +1229,15 @@ describe('the container connector: the connect (card containers-08)', () => {
     deepStrictEqual(scene.prepared[0]?.cacheVolume, true);
   });
 
-  it('F-0411 BR-7: the consistency reaches the container request, the current key over the deprecated one, and unset is cached', async () => {
-    const requests: Array<[unknown, unknown]> = [
-      [undefined, undefined],
-      [undefined, 'delegated'],
-      ['consistent', 'delegated'],
-      ['fast', undefined],
-    ];
+  it('F-0411 BR-7: the effective consistency reaches the container request, and unset is cached', async () => {
     const consistencies: string[] = [];
-    for (const [current, legacy] of requests) {
+    for (const effective of [undefined, 'consistent', 'fast']) {
       const scene = sceneOf();
-      scene.workspaceMountConsistency = current;
-      scene.legacyWorkspaceMountConsistency = legacy;
+      scene.workspaceMountConsistency = effective;
       await connected(scene);
       consistencies.push(String(scene.prepared[0]?.workspaceMountConsistency));
     }
-    deepStrictEqual(consistencies, [
-      'cached',
-      'delegated',
-      'consistent',
-      'fast',
-    ]);
+    deepStrictEqual(consistencies, ['cached', 'consistent', 'fast']);
   });
 
   it('F-0411 AC-37: the worktree setting reaches the container request and both reads of the configuration, for the boolean and for the string', async () => {
@@ -1249,7 +1381,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
-  it('F-0408 AC-14: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
+  it('contracts §2 step 3: a container whose outcome carries the configuration up read takes its merged part from it, with no read of its own', async () => {
     const scene = sceneOf();
     scene.defaultExtensions = ['c.d'];
     scene.outcome = {
@@ -1424,16 +1556,6 @@ describe('the container connector: the connect (card containers-08)', () => {
     );
   });
 
-  it('F-0505 AC-27: the deprecated setting is used when the new one is unset', async () => {
-    const scene = sceneOf();
-    scene.deprecatedDefaultExtensions = ['x.y'];
-    await connected(scene);
-    deepStrictEqual(
-      scene.serverRequests.map(request => request.defaultExtensions),
-      [['x.y']],
-    );
-  });
-
   it('F-0505 6.4 step 8: the settings are read at each connect', async () => {
     const scene = sceneOf();
     scene.defaultExtensions = ['one.a'];
@@ -1537,8 +1659,9 @@ describe('the container connector: the connect (card containers-08)', () => {
       'containerReady',
       'container c1c1c1c1c1c1 was newly started',
       'no extensions to install',
+      'safe directory: Git accepts /workspaces/proj',
       'the environment probe (loginInteractiveShell) took 25 ms and gave 2 variables',
-      'Resolving Remote: 100 ms',
+      'Resolving Remote: 75 ms',
     ]);
   });
 
@@ -1557,7 +1680,7 @@ describe('the container connector: the connect (card containers-08)', () => {
     }
     deepStrictEqual(phaseLines(scene), [
       'Resolving Remote',
-      'Resolving Remote: 100 ms',
+      'Resolving Remote: 75 ms',
       'Reconnection attempt 1',
       'Reconnection attempt 1: 25 ms',
       'Reconnection attempt 2',
@@ -1582,7 +1705,7 @@ describe('the container connector: the connect (card containers-08)', () => {
           'Reconnection attempt 1',
           'Reconnection attempt 1: 25 ms',
           'Resolving Remote',
-          'Resolving Remote: 100 ms',
+          'Resolving Remote: 75 ms',
         ],
         ['Reconnection attempt 1', 'Reconnection attempt 1: 25 ms'],
       ],
@@ -2146,7 +2269,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
           resolve(STARTED_SERVER);
         };
       });
-    const result = await cancelledConnect(scene, gate, 2);
+    const result = await cancelledConnect(scene, gate, 7);
     deepStrictEqual(
       [failedKind(result), scene.relayRequests.length],
       ['cancelled', 0],
@@ -2181,7 +2304,7 @@ describe('the container connector: cancelling (card containers-08)', () => {
       new Promise(resolve => {
         gate.release = resolve;
       });
-    const result = await cancelledConnect(scene, gate, 8);
+    const result = await cancelledConnect(scene, gate, 10);
     deepStrictEqual(
       [failedKind(result), scene.relays.map(relay => relay.closed)],
       ['cancelled', [1]],
@@ -2222,12 +2345,22 @@ describe('the container connector: cancelling (card containers-08)', () => {
     deepStrictEqual(
       [created, found].map(scene => {
         const held = scene.connector.heldConnection();
-        return [held?.configFile, held?.created];
+        return [held?.configFile, held?.created, held?.podWindow];
       }),
       [
-        ['/work/proj/.devcontainer/devcontainer.json', true],
-        ['/work/proj/.devcontainer/devcontainer.json', false],
+        ['/work/proj/.devcontainer/devcontainer.json', true, undefined],
+        ['/work/proj/.devcontainer/devcontainer.json', false, undefined],
       ],
+    );
+  });
+
+  it('F-1302 AC-4, card #4979: a plain connect holds the program the settings name, resolved as the tools had it, and the engine on this machine', async () => {
+    const scene = sceneOf({dockerPath: '/opt/docker'});
+    await connected(scene);
+    const held = scene.connector.heldConnection();
+    deepStrictEqual(
+      [held?.dockerPath, held?.engineHost],
+      ['/opt/docker', 'local'],
     );
   });
 
@@ -2591,13 +2724,99 @@ describe('the container connector: the canonical path (card containers-22)', () 
     scene: Scene,
     paths: readonly string[],
     authority = AUTHORITY,
-  ): Promise<Array<string | undefined>> {
-    const answers: Array<string | undefined> = [];
+  ): Promise<unknown[]> {
+    const answers: unknown[] = [];
     for (const path of paths) {
       answers.push(await scene.connector.canonicalPathOf(authority, path));
     }
     return answers;
   }
+
+  /** The canonical URI of the extension's own scheme for `path` in the fixture's container. */
+  function trustedUri(path: string): unknown {
+    return {
+      scheme: 'dev-container-trust',
+      authority: READY.containerId,
+      path,
+    };
+  }
+
+  it('F-0411 AC-10 (#4421): a window the user trusted over its local folder records its container, and a path of it with no local path then names the container in the extension’s own scheme, while a mapped path keeps its local path', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/workspaces/proj';
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.trustStore,
+        await pathsOf(scene, [
+          '/tmp',
+          '/workspaces/main',
+          '/workspaces/proj/a',
+        ]),
+      ],
+      [
+        {trustedContainers: {[READY.containerId]: PAYLOAD}},
+        [trustedUri('/tmp'), trustedUri('/workspaces/main'), '/work/proj/a'],
+      ],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a record the store refuses to write leaves the connect connected, with one warning, and the container’s paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/workspaces/proj';
+    scene.trustWriteError = new Error('store gone');
+    const result = await connected(scene);
+    await Promise.resolve();
+    deepStrictEqual(
+      [
+        result.address.port,
+        messages(scene).filter(line =>
+          line.startsWith('the trusted container could not be recorded'),
+        ),
+        await pathsOf(scene, ['/tmp']),
+      ],
+      [
+        41000,
+        ['the trusted container could not be recorded: store gone'],
+        [undefined],
+      ],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a window whose folder has no local path records nothing, and its paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/tmp';
+    await connected(scene);
+    deepStrictEqual(
+      [scene.trustStore, await pathsOf(scene, ['/tmp'])],
+      [{}, [undefined]],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a window that starts untrusted drops its container’s record and keeps the others, and the container’s paths answer nothing', async () => {
+    const scene = sceneOf();
+    scene.trustStore = {
+      trustedContainers: {[READY.containerId]: PAYLOAD, other: 'elsewhere'},
+    };
+    scene.trusted = false;
+    scene.trustAnswer = false;
+    await scene.connector.connect(inputOf(PAYLOAD));
+    deepStrictEqual(
+      [scene.trustStore, await pathsOf(scene, ['/tmp'])],
+      [{trustedContainers: {other: 'elsewhere'}}, [undefined]],
+    );
+  });
+
+  it('F-0411 AC-10 (#4421): a recorded container the engine no longer has, or an engine that doesn’t answer, gives nothing', async () => {
+    const answers: unknown[] = [];
+    for (const answer of ['missing', 'unreachable'] as const) {
+      const scene = sceneOf();
+      scene.trustStore = {trustedContainers: {[READY.containerId]: PAYLOAD}};
+      scene.inspect = {answer};
+      answers.push(...(await pathsOf(scene, ['/tmp'])));
+    }
+    deepStrictEqual(answers, [undefined, undefined]);
+  });
 
   it('F-0106 6.11: the workspace folder and a file under it map to the local folder; a sibling and a path outside don’t', async () => {
     const scene = sceneOf();
@@ -2611,6 +2830,143 @@ describe('the container connector: the canonical path (card containers-22)', () 
       ]),
       ['/work/proj', '/work/proj/src/a.ts', undefined, undefined],
     );
+  });
+
+  it('F-0411 BR-12: with the common dir mounted, the .git of the main worktree and what is under it have their host paths, and nothing else of the folder that holds both does, not even the main worktree’s folder', async () => {
+    const scene = sceneOf();
+    scene.mountGitWorktreeCommonDir = true;
+    scene.hostFiles.set(
+      path.join('/work/proj', '.git'),
+      'gitdir: /work/main/.git/worktrees/proj\n',
+    );
+    const mainGit = path.join(path.resolve('/work/main'), '.git');
+    await connected(scene);
+    deepStrictEqual(
+      await pathsOf(scene, [
+        '/workspaces/main',
+        '/workspaces/main/.git',
+        '/workspaces/main/.git/worktrees/proj/HEAD',
+        '/workspaces/main/',
+        '/workspaces/main/src/a.ts',
+        '/workspaces/proj/src/a.ts',
+        '/workspaces/main-other',
+        '/etc/hosts',
+      ]),
+      [
+        undefined,
+        mainGit,
+        `${mainGit}/worktrees/proj/HEAD`,
+        undefined,
+        undefined,
+        '/work/proj/src/a.ts',
+        undefined,
+        undefined,
+      ],
+    );
+  });
+
+  it('F-0411 BR-12: a main worktree in another branch of the tree is placed through the nearest folder that holds both', async () => {
+    const scene = sceneOf();
+    scene.mountGitWorktreeCommonDir = true;
+    scene.outcome = {...READY, remoteWorkspaceFolder: '/workspaces/work/proj'};
+    scene.hostFiles.set(
+      path.join('/work/proj', '.git'),
+      'gitdir: ../../other/main/.git/worktrees/proj\n',
+    );
+    await connected(scene);
+    deepStrictEqual(
+      await pathsOf(scene, [
+        '/workspaces/other/main',
+        '/workspaces/other/main/.git',
+        '/workspaces/work/proj/a.ts',
+      ]),
+      [
+        undefined,
+        path.join(path.resolve('/other/main'), '.git'),
+        '/work/proj/a.ts',
+      ],
+    );
+  });
+
+  it('F-0411 BR-12: without the setting, or for a folder whose .git is no worktree’s or cannot be read, the main worktree has no canonical path', async () => {
+    const answers: Array<string | ContainerCanonical | undefined> = [];
+    for (const [setting, text] of [
+      [false, 'gitdir: /work/main/.git/worktrees/proj\n'],
+      [true, 'not a git file'],
+      [true, undefined],
+    ] as const) {
+      const scene = sceneOf();
+      scene.mountGitWorktreeCommonDir = setting;
+      if (text !== undefined) {
+        scene.hostFiles.set(path.join('/work/proj', '.git'), text);
+      }
+      await connected(scene);
+      answers.push(
+        await scene.connector.canonicalPathOf(
+          AUTHORITY,
+          '/workspaces/main/.git',
+        ),
+      );
+    }
+    deepStrictEqual(answers, [undefined, undefined, undefined]);
+  });
+
+  it('F-0106 6.11, F-0411 AC-4: a workspace folder written with a trailing slash maps the folder, written with or without it, and a file under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/srv/app/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/', '/srv/app/a.ts']),
+      ['/work/proj', '/work/proj', '/work/proj/a.ts'],
+    );
+  });
+
+  it('F-0106 6.11: a workspace folder that is the root of the container maps the root and everything under it', async () => {
+    const scene = sceneOf();
+    scene.configuration = {
+      kind: 'configuration',
+      configuration: {name: 'Proj'},
+      workspaceFolder: '/',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+    deepStrictEqual(await pathsOf(scene, ['/', '/a/b']), [
+      '/work/proj',
+      '/work/proj/a/b',
+    ]);
+  });
+
+  it('F-0106 6.11 (athena on #3804): a configuration that cannot be read leaves the window’s root folder to stand for the workspace folder: it maps to the host path, what is under it relatively, and anything else to nothing', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    scene.windowRoot = '/srv/app/';
+    deepStrictEqual(
+      await pathsOf(scene, ['/srv/app', '/srv/app/sub/a.ts', '/etc', '/srv']),
+      ['/work/proj', '/work/proj/sub/a.ts', undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): with no readable configuration and no root folder in the window nothing is mapped, and no default folder is guessed', async () => {
+    const scene = sceneOf();
+    scene.configuration = {kind: 'configurationFailed', message: 'not found'};
+    deepStrictEqual(
+      await pathsOf(scene, ['/workspaces/proj', '/workspaces/proj/a']),
+      [undefined, undefined],
+    );
+  });
+
+  it('F-0106 6.11 (athena on #3804): a readable configuration still decides the root, whatever the window shows', async () => {
+    const scene = sceneOf();
+    scene.windowRoot = '/srv/app';
+    deepStrictEqual(await pathsOf(scene, ['/workspaces/proj', '/srv/app']), [
+      '/work/proj',
+      undefined,
+    ]);
   });
 
   it("contracts §3.2: another family's authority and a payload that isn't a folder map nothing", async () => {
@@ -2958,10 +3314,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
       forwardPorts: [3000, 'side:4000'],
       portsAttributes: {'3000': {label: 'web'}},
       otherPortsAttributes: {onAutoForward: 'silent'},
-      attributeSettings: {
-        'remote.portsAttributes': {'3000': {label: 'web'}},
-        'remote.otherPortsAttributes': {onAutoForward: 'silent'},
-      },
     });
   });
 
@@ -2987,7 +3339,6 @@ describe('the container connector: the declared ports (card containers-72)', () 
           forwardPorts: undefined,
           portsAttributes: undefined,
           otherPortsAttributes: undefined,
-          attributeSettings: {},
         },
       ],
     );
@@ -3086,6 +3437,35 @@ describe('the container connector: the appPort rows (card containers-74)', () =>
     deepStrictEqual(await remoteEngineTunnels(scene), []);
   });
 
+  /** The tunnels a connect hands core for the engine pinned as `pinned`, for an `appPort` of one port. */
+  async function tunnelsOver(pinned: Partial<typeof FOLDER>): Promise<unknown> {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({appPort: [8080]});
+    const connection = await scene.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, ...pinned})),
+    );
+    return 'environmentTunnels' in connection
+      ? connection.environmentTunnels
+      : connection;
+  }
+
+  it('F-1101 AC-41: a Docker context, the current one or a named one, with no DOCKER_HOST gives the static rows', async () => {
+    const rows = [
+      {
+        remoteAddress: {host: '0.0.0.0', port: 8080},
+        localAddress: '127.0.0.1:8080',
+      },
+    ];
+    deepStrictEqual(await tunnelsOver({context: 'desktop-linux'}), rows);
+  });
+
+  it("F-1101 AC-41: a DOCKER_HOST naming the engine's own socket gives none", async () => {
+    deepStrictEqual(
+      await tunnelsOver({host: 'unix:///var/run/docker.sock'}),
+      [],
+    );
+  });
+
   it('F-1101 BR-14: a configuration that cannot be read hands core none', async () => {
     const scene = sceneOf();
     containerReadsFail(scene, {kind: 'configurationFailed', message: 'x'});
@@ -3167,7 +3547,7 @@ describe('the container connector: the extensions cache after the start (#1810)'
     const scene = sceneOf();
     const echo: RelayKind = {
       kind: 'echo',
-      variable: 'ECHO_SOCK',
+      variables: path => ({ECHO_SOCK: path}),
       connect: () => Promise.reject(new Error('unused')),
     };
     scene.relayKinds = [echo];
@@ -3179,14 +3559,414 @@ describe('the container connector: the extensions cache after the start (#1810)'
         request?.containerId,
         request?.remoteUser,
         request?.nodePath,
-        request?.dataFolder,
       ],
       [
-        [echo],
+        [AGENT_KIND, echo, IPC_KIND],
         'c1c1c1c1c1c1c1c1',
         'node',
         '/home/node/.server/bin/abc/node',
-        '/home/node/.server',
+      ],
+    );
+  });
+
+  /** A scene whose relay host started with the `ipc` variable. */
+  function withIpc(): Scene {
+    const scene = sceneOf();
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {REMOTE_CONTAINERS_IPC: '/tmp/i.sock'},
+        dispose: () => undefined,
+      },
+    };
+    return scene;
+  }
+
+  it('brief-personalization §3.3 (card containers-181): the connect’s kinds hold ipc unless the helper location is none, whether the user’s or the container’s', async () => {
+    const byDefault = sceneOf();
+    const byUser = sceneOf();
+    byUser.personalization.gitCredentialHelperConfigLocation = 'none';
+    const byContainer = sceneOf();
+    byContainer.machineSettingsFile =
+      '{"dev.containers.gitCredentialHelperConfigLocation": "none"}';
+    const scenes = [byDefault, byUser, byContainer];
+    for (const scene of scenes) {
+      await connected(scene);
+    }
+    deepStrictEqual(
+      scenes.map(scene =>
+        scene.relayHostRequests[0]?.kinds.map(kind => kind.kind),
+      ),
+      [['ssh-agent', 'ipc'], ['ssh-agent'], ['ssh-agent']],
+    );
+  });
+
+  it('brief-personalization §3.3 (card containers-181): with the ipc socket up, phase E writes the client as the remote user, then, as root, this connection’s wrapper for that user’s id and sets the system helper, once each', async () => {
+    const scene = withIpc();
+    scene.remoteUserId = '1234';
+    await connected(scene);
+    const system = scene.helperScripts[1] ?? '';
+    deepStrictEqual(
+      [
+        scene.helperScripts.length,
+        scene.helperScripts[0]?.includes('relay-ipc-'),
+        system.includes('git config --system --replace-all credential.helper'),
+        system.includes(`[ "$(id -u)" = '1234' ] || exit 0`),
+        system.includes(`exec '/home/node/.server/bin/abc/node' `),
+        scene.lifecycleRuns.slice(0, 3),
+        scene.sink.lines.filter(
+          line => line.message === 'the system Git credential helper is set',
+        ).length,
+      ],
+      [
+        2,
+        true,
+        true,
+        true,
+        true,
+        [
+          'server files',
+          'relay host',
+          'blocking {"REMOTE_CONTAINERS_IPC":"/tmp/i.sock"}',
+        ],
+        1,
+      ],
+    );
+  });
+
+  it('brief-personalization §3.3 (card containers-181): with the helper location none, or no ipc socket, nothing is written and no system step runs', async () => {
+    const none = withIpc();
+    none.personalization.gitCredentialHelperConfigLocation = 'none';
+    const noSocket = sceneOf();
+    await connected(none);
+    await connected(noSocket);
+    deepStrictEqual([none.helperScripts, noSocket.helperScripts], [[], []]);
+  });
+
+  it('F-0502 AC-2 (card #4814): the remote user’s id for the system helper is read while the relay host starts, not after it has', async () => {
+    const scene = withIpc();
+    let release: (() => void) | undefined;
+    scene.relayHostHold = new Promise(resolve => {
+      release = resolve;
+    });
+    const running = connected(scene);
+    for (let tick = 0; tick < 200 && scene.userIdReads === 0; tick += 1) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    const whileStarting = scene.userIdReads;
+    release?.();
+    await running;
+    deepStrictEqual([whileStarting, scene.userIdReads], [1, 1]);
+  });
+
+  it('brief-personalization §3.6 (card containers-181): a system step that fails is logged at warn, and the connect goes on', async () => {
+    const scene = withIpc();
+    scene.systemHelperStatus = 1;
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        'connectionToken' in result,
+      ],
+      [['the system credential helper was not set (exit 1)'], true],
+    );
+  });
+
+  it('brief-personalization §4.2 (card containers-181): phase P copies the Git configuration once, as the remote user, after the first background run; the main file goes in without core.editor', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    await scene.personalize();
+    const [probe = '', write = ''] = scene.copyScripts;
+    deepStrictEqual(
+      [
+        scene.copyScripts.length,
+        scene.hostConfigAsked,
+        probe.includes('REMOTE_OSS_XDG'),
+        write.includes(
+          `main ${Buffer.from('[user]\n\tname = A\n').toString('base64')}\n`,
+        ),
+        scene.sink.lines.some(
+          line => line.message === 'the Git configuration was copied: main',
+        ),
+        scene.lifecycleRuns.some(stage => stage.startsWith('background')),
+      ],
+      [2, 1, true, true, true, true],
+    );
+  });
+
+  it('F-1001 AC-5, AC-6 (card containers-181): with copyGitConfig off, in either key, nothing of the host is asked and nothing is run', async () => {
+    const current = sceneOf();
+    current.personalization.copyGitConfig = false;
+    const deprecated = sceneOf();
+    deprecated.personalization.deprecatedCopyGitConfig = false;
+    const scenes = [current, deprecated];
+    for (const scene of scenes) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      scenes.map(scene => [scene.hostConfigAsked, scene.copyScripts.length]),
+      [
+        [0, 0],
+        [0, 0],
+      ],
+    );
+  });
+
+  it('F-1001 AC-43 (card containers-181): the container XDG_CONFIG_HOME the configuration gives, remoteEnv before containerEnv, is the one the copy tests and writes', async () => {
+    const byContainer = sceneOf();
+    byContainer.configuration = configurationOf({
+      containerEnv: {XDG_CONFIG_HOME: '/home/node/.xdgc'},
+    });
+    const byRemote = sceneOf();
+    byRemote.configuration = configurationOf({
+      containerEnv: {XDG_CONFIG_HOME: '/home/node/.xdgc'},
+      remoteEnv: {XDG_CONFIG_HOME: '/home/node/.xdgr'},
+    });
+    const scenes = [byContainer, byRemote];
+    for (const scene of scenes) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      scenes.map(scene => [
+        scene.copyEnvironments[0]?.includes(
+          '"REMOTE_OSS_XDG":"/home/node/.xdgc"',
+        ),
+        scene.copyEnvironments[0]?.includes(
+          '"REMOTE_OSS_XDG":"/home/node/.xdgr"',
+        ),
+      ]),
+      [
+        [true, false],
+        [false, true],
+      ],
+    );
+  });
+
+  it('F-1002 5.3, BR-1 (card containers-181): phase P, after the copy, sets the global helper to the system step’s own value, once, as the remote user', async () => {
+    const scene = withIpc();
+    await connected(scene);
+    await scene.personalize();
+    const [global = ''] = scene.globalScripts;
+    deepStrictEqual(
+      [
+        scene.globalScripts.length,
+        global.includes(
+          `"REMOTE_OSS_HELPER":"!'${CREDENTIAL_WRAPPER_FOLDER}/git-credential-n1.sh'"`,
+        ),
+        scene.copyScripts.length,
+        scene.sink.lines.filter(
+          line => line.message === 'the global Git credential helper is set',
+        ).length,
+      ],
+      [1, true, 2, 1],
+    );
+  });
+
+  it('F-0411 BR-13 (safe-wired): the connect asks Git as the remote user about the workspace folder of a folder window, once, before it reports ready, and with Git accepting it nothing runs as root', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.safeScripts.length,
+        scene.safeScripts[0]?.includes(
+          '"REMOTE_OSS_FOLDER":"/workspaces/proj"',
+        ),
+        scene.safeRootCalls,
+      ],
+      [1, true, []],
+    );
+  });
+
+  it('F-0411 BR-13 (safe-before-ready): the connect waits for the safe-directory step: while Git’s answer is held the connect has not reported ready, and it reports ready once the answer comes', async () => {
+    const scene = sceneOf();
+    const gate: {release?: () => void} = {};
+    scene.safeHold = () =>
+      new Promise(resolve => {
+        gate.release = resolve;
+      });
+    const connecting = scene.connector.connect(inputOf(PAYLOAD));
+    let settled = false;
+    void connecting.then(() => {
+      settled = true;
+    });
+    for (let turn = 0; turn < 30; turn += 1) {
+      await tick();
+    }
+    const before = [
+      settled,
+      scene.safeScripts.length,
+      scene.relayRequests.length,
+    ];
+    gate.release?.();
+    const result = await connecting;
+    deepStrictEqual(
+      [before, 'connectionToken' in result],
+      [[false, 1, 0], true],
+    );
+  });
+
+  /** A scene whose Git refuses the workspace folder for its owner, on a bind mount of a host folder. */
+  function refusedScene(options: Parameters<typeof sceneOf>[1] = {}): Scene {
+    const scene = sceneOf({}, options);
+    scene.safeGit = {
+      status: 128,
+      text: "fatal: detected dubious ownership in repository at '/workspaces/proj'",
+    };
+    scene.mountsText = JSON.stringify([
+      {Type: 'bind', Source: '/host/proj', Destination: '/workspaces/proj'},
+    ]);
+    return scene;
+  }
+
+  it('F-0411 BR-13 (safe-wired-add): Git refusing the workspace folder for its owner, on a bind mount whose host folder the host user owns, adds the folder to the container’s system list once, as root, before the connect reports ready', async () => {
+    const scene = refusedScene();
+    await connected(scene);
+    deepStrictEqual(
+      scene.safeRootCalls.map(call => call.slice(-4)),
+      [
+        ['config', '--system', '--get-all', 'safe.directory'],
+        ['--system', '--add', 'safe.directory', '/workspaces/proj'],
+      ],
+    );
+  });
+
+  it('F-0411 BR-13 (safe-wired-foreign): the host shell says the folder is not the host user’s: nothing runs as root', async () => {
+    const scene = refusedScene();
+    scene.ownerText = 'owner=0 user=1000';
+    await connected(scene);
+    deepStrictEqual(scene.safeRootCalls, []);
+  });
+
+  it('F-0411 BR-13 (safe-wired-windows): on this machine’s Windows the owner is read from the Windows path of the mount’s source, a foreign repository root gets no entry, and the folder the window opened is never read', async () => {
+    const scene = refusedScene({clientPlatform: 'win32'});
+    scene.mountsText = JSON.stringify([
+      {
+        Type: 'bind',
+        Source: '/run/desktop/mnt/host/c/Users/other/repo',
+        Destination: '/workspaces/proj',
+      },
+    ]);
+    scene.ownerText = 'owner=0 user=1000';
+    await connected(scene);
+    const read = scene.engineCalls.find(call => call.argv[0] === '-NoProfile');
+    deepStrictEqual(
+      [
+        read?.environment,
+        scene.engineFiles.includes('powershell'),
+        scene.safeRootCalls,
+      ],
+      [{REMOTE_OSS_FOLDER: 'C:\\Users\\other\\repo'}, true, []],
+    );
+  });
+
+  it('F-1002 BR-1 (card containers-181): with the location system or none the global file is not touched', async () => {
+    const system = withIpc();
+    system.personalization.gitCredentialHelperConfigLocation = 'system';
+    const none = withIpc();
+    none.personalization.gitCredentialHelperConfigLocation = 'none';
+    for (const scene of [system, none]) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual([system.globalScripts, none.globalScripts], [[], []]);
+  });
+
+  it('F-1002 BR-5, 7.E1 (card containers-181): the global helper is set with copyGitConfig copyOff or a copy that threw, and not when the copy ended on an unreadable host file', async () => {
+    const copyOff = withIpc();
+    copyOff.personalization.copyGitConfig = false;
+    const threw = withIpc();
+    threw.hostSourcesFail = true;
+    const unreadable = withIpc();
+    unreadable.hostMainUnreadable = true;
+    for (const scene of [copyOff, threw, unreadable]) {
+      await connected(scene);
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      [copyOff, threw, unreadable].map(scene => scene.globalScripts.length),
+      [1, 1, 0],
+    );
+  });
+
+  it('F-1002 6.12 (card containers-181): the container XDG_CONFIG_HOME of the configuration is handed to the step, and a failing step or no system helper is logged or skipped, never failing the connect', async () => {
+    const withXdg = withIpc();
+    withXdg.configuration = configurationOf({
+      containerEnv: {XDG_CONFIG_HOME: '/home/node/.xdgc'},
+    });
+    const failing = withIpc();
+    failing.globalHelperStatus = 1;
+    const noHelper = withIpc();
+    noHelper.systemHelperStatus = 1;
+    const results = [];
+    for (const scene of [withXdg, failing, noHelper]) {
+      results.push(await connected(scene));
+      await scene.personalize();
+    }
+    deepStrictEqual(
+      [
+        withXdg.globalScripts[0]?.includes(
+          '"REMOTE_OSS_XDG":"/home/node/.xdgc"',
+        ),
+        failing.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        noHelper.globalScripts.length,
+        results.map(result => 'connectionToken' in result),
+      ],
+      [
+        true,
+        ['the global credential helper was not set (exit 1)'],
+        0,
+        [true, true, true],
+      ],
+    );
+  });
+
+  it('brief-personalization §3.6 (card containers-181): a host that cannot be read ends the copy with a warn line, never the connect', async () => {
+    const scene = sceneOf();
+    scene.hostSourcesFail = true;
+    await connected(scene);
+    await scene.personalize();
+    deepStrictEqual(
+      scene.sink.lines
+        .filter(line => line.level === 'warn')
+        .map(line => line.message),
+      ['the Git configuration was not copied: Error: the host files are gone'],
+    );
+  });
+
+  it('brief-personalization §3.6 (card containers-181): a client that is not written, or a remote user whose id is not read, is logged at warn, the system step is not run, and the connect goes on', async () => {
+    const noClient = withIpc();
+    noClient.clientStatus = 1;
+    const noId = withIpc();
+    noId.remoteUserId = '';
+    const results = [await connected(noClient), await connected(noId)];
+    deepStrictEqual(
+      [
+        noClient.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        noId.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        noClient.helperScripts.length,
+        noId.helperScripts.length,
+        results.map(result => 'connectionToken' in result),
+      ],
+      [
+        [
+          'the Git credential helper was not written: relay-ipc script not written (exit 1)',
+        ],
+        [
+          "the Git credential helper was not written: the remote user's id was not read (exit 0)",
+        ],
+        1,
+        1,
+        [true, true],
       ],
     );
   });
@@ -3205,6 +3985,149 @@ describe('the container connector: the extensions cache after the start (#1810)'
       'server start',
       'background {"ECHO_SOCK":"/tmp/e.sock"}',
     ]);
+  });
+
+  /** A scene whose relay host started with the agent relay's socket, and whose machine has an agent at `hostAgentPath`. */
+  function withAgentRelay(hostAgentPath: string | undefined): Scene {
+    const scene = sceneOf();
+    scene.hostAgentPath = hostAgentPath;
+    scene.relayHostStart = {
+      kind: 'started',
+      host: {
+        variables: {
+          SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        dispose: () => undefined,
+      },
+    };
+    return scene;
+  }
+
+  it('F-1003 AC-1, AC-20, 5.0 steps 3 and 5: with a host agent the relay path is SSH_AUTH_SOCK and the first of REMOTE_CONTAINERS_SOCKETS, in the lifecycle runs and the extension host, and the log says what it forwards to', async () => {
+    const scene = withAgentRelay('/run/user/1000/agent.sock');
+    const result = await connected(scene);
+    const variables =
+      '{"REMOTE_CONTAINERS_SOCKETS":"[\\"/tmp/remote-oss-abc123/ssh-agent.sock\\"]","SSH_AUTH_SOCK":"/tmp/remote-oss-abc123/ssh-agent.sock"}';
+    deepStrictEqual(
+      [
+        result.extensionHostEnv,
+        scene.lifecycleRuns.filter(entry => entry.startsWith('blocking')),
+        scene.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('ssh-agent:')),
+      ],
+      [
+        {
+          ALPHA: 'probe',
+          BRAVO: 'probe',
+          SSH_AUTH_SOCK: '/tmp/remote-oss-abc123/ssh-agent.sock',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        [`blocking ${variables}`],
+        [
+          'ssh-agent: SSH_AUTH_SOCK in container (/tmp/remote-oss-abc123/ssh-agent.sock) forwarded to local host (/run/user/1000/agent.sock).',
+        ],
+      ],
+    );
+  });
+
+  it('F-1003 AC-4, AC-8, 6.1 step 3: with no host agent SSH_AUTH_SOCK is not given, the socket is still listed first in REMOTE_CONTAINERS_SOCKETS, and nothing says it forwards', async () => {
+    const scene = withAgentRelay(undefined);
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        result.extensionHostEnv,
+        scene.sink.lines.filter(line => line.message.startsWith('ssh-agent:')),
+      ],
+      [
+        {
+          ALPHA: 'probe',
+          BRAVO: 'probe',
+          REMOTE_CONTAINERS_SOCKETS:
+            '["/tmp/remote-oss-abc123/ssh-agent.sock"]',
+        },
+        [],
+      ],
+    );
+  });
+
+  it('F-1003 AC-15, AC-16, 5.0 step 4: a machine with a known_hosts file has it copied once, whatever the agent, and one with none runs no copy', async () => {
+    const withFile = sceneOf();
+    withFile.hostKnownHosts = Buffer.from('host key\n');
+    const without = sceneOf();
+    await connected(withFile);
+    await connected(without);
+    deepStrictEqual(
+      [
+        withFile.knownHostsScripts.length,
+        withFile.knownHostsScripts[0]?.includes(
+          Buffer.from('host key\n').toString('base64'),
+        ),
+        without.knownHostsScripts.length,
+      ],
+      [1, true, 0],
+    );
+  });
+
+  /** The info lines of a connect, which say the Git credential helper is not enabled. */
+  function notEnabledLines(scene: Scene): string[] {
+    return scene.sink.lines
+      .filter(line => line.level === 'info')
+      .map(line => line.message)
+      .filter(message => message.includes('credential helper'));
+  }
+
+  it('brief-personalization §5 (card containers-181): phase E reads the container’s machine settings file under the server’s data folder, once', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    deepStrictEqual(
+      scene.machineReads.map(script =>
+        script.includes('/home/node/.server/data/Machine/settings.json'),
+      ),
+      [true],
+    );
+  });
+
+  it('brief-personalization §5 (card containers-181): a container’s none, or the user’s, is logged as the helper not enabled; the default says nothing', async () => {
+    const byContainer = sceneOf();
+    byContainer.machineSettingsFile =
+      '{"dev.containers.gitCredentialHelperConfigLocation": "none"}';
+    byContainer.personalization.gitCredentialHelperConfigLocation = 'global';
+    await connected(byContainer);
+    const byUser = sceneOf();
+    byUser.personalization.gitCredentialHelperConfigLocation = 'none';
+    await connected(byUser);
+    const byDefault = sceneOf();
+    await connected(byDefault);
+    deepStrictEqual([byContainer, byUser, byDefault].map(notEnabledLines), [
+      ['the Git credential helper is not enabled'],
+      ['the Git credential helper is not enabled'],
+      [],
+    ]);
+  });
+
+  it('brief-personalization §5 (card containers-181): a machine settings file that cannot be read is logged at warn, and the user’s values apply', async () => {
+    const scene = sceneOf();
+    scene.machineReadStatus = 2;
+    scene.personalization.gitCredentialHelperConfigLocation = 'none';
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.sink.lines
+          .filter(line => line.level === 'warn')
+          .map(line => line.message),
+        notEnabledLines(scene),
+      ],
+      [
+        [
+          "the container's machine settings were not read: settings file not read (exit 2)",
+        ],
+        ['the Git credential helper is not enabled'],
+      ],
+    );
   });
 
   it('brief-personalization §2 (#2086): a relay host that does not start is logged at warn, and the connect goes on with no relay variables', async () => {
@@ -3245,6 +4168,122 @@ describe('the container connector: the extensions cache after the start (#1810)'
     deepStrictEqual(
       [failing.relayHostsEnded, whileHeld, held.relayHostsEnded],
       [1, 0, 1],
+    );
+  });
+});
+
+describe('the connector and display forwarding (card containers-184)', () => {
+  /** The configuration of a window whose `devcontainer.json` holds `own`. */
+  function configurationWith(
+    own: Record<string, unknown>,
+  ): Scene['configuration'] {
+    return {
+      kind: 'configuration',
+      configuration: {name: 'Proj', ...own},
+      workspaceFolder: '/workspaces/proj',
+      workspaceMount: undefined,
+      mergedConfiguration: undefined,
+    };
+  }
+
+  it('F-1008 AC-7, AC-28: the relay kinds are asked for with the containerEnv of the window’s configuration', async () => {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({
+      containerEnv: {DISPLAY: ':5', OTHER: 'x'},
+    });
+    await connected(scene);
+    deepStrictEqual(scene.relayKindsAsked, [{DISPLAY: ':5', OTHER: 'x'}]);
+  });
+
+  it('F-1008 AC-1: a configuration that sets no containerEnv asks for the kinds with none', async () => {
+    const scene = sceneOf();
+    await connected(scene);
+    deepStrictEqual(scene.relayKindsAsked, [{}]);
+  });
+
+  it('F-1008 AC-2, AC-14: a container the connect creates gets the display mounts, asked for with whether the engine is the machine’s own', async () => {
+    const own = sceneOf();
+    own.displayMounts = [
+      'type=bind,source=/run/w,target=/tmp/vscode-wayland-a.sock',
+    ];
+    await connected(own);
+    const remote = sceneOf();
+    await remote.connector.connect(
+      inputOf(devContainerPayloadOf({...FOLDER, host: 'tcp://10.0.0.5:2375'})),
+    );
+    deepStrictEqual(
+      [
+        own.prepared.map(request => request.extraMounts),
+        own.displayMountsAsked,
+        remote.displayMountsAsked,
+      ],
+      [[own.displayMounts], [true], [false]],
+    );
+  });
+
+  it('F-1008 AC-2, AC-18: a container that carries the Wayland mount gets the wiring: the lifecycle commands and the extension host see WAYLAND_DISPLAY and XDG_RUNTIME_DIR', async () => {
+    const scene = sceneOf();
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.lifecycleRuns.find(entry => entry.startsWith('blocking ')),
+        result.extensionHostEnv.WAYLAND_DISPLAY,
+        result.extensionHostEnv.XDG_RUNTIME_DIR,
+        scene.waylandScripts.length,
+      ],
+      [
+        'blocking {"WAYLAND_DISPLAY":"vscode-wayland-ab.sock","XDG_RUNTIME_DIR":"/tmp/user/1000"}',
+        'vscode-wayland-ab.sock',
+        '/tmp/user/1000',
+        1,
+      ],
+    );
+  });
+
+  it('F-1008 AC-8: a configuration that names its own WAYLAND_DISPLAY gets no wiring, though the container carries the mount', async () => {
+    const scene = sceneOf();
+    scene.configuration = configurationWith({
+      containerEnv: {WAYLAND_DISPLAY: 'mine'},
+    });
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+        'XDG_RUNTIME_DIR' in result.extensionHostEnv,
+      ],
+      [0, false, false],
+    );
+  });
+
+  it('F-1008 AC-20, AC-4: a container without the Wayland mount gets no wiring', async () => {
+    const scene = sceneOf();
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+      ],
+      [0, false],
+    );
+  });
+
+  it('F-1008 AC-33: a wiring script that fails leaves the session with no Wayland variables, and the connect goes on', async () => {
+    const scene = sceneOf();
+    scene.waylandStatus = 5;
+    scene.outcome = () =>
+      Promise.resolve({...READY, waylandTarget: '/tmp/vscode-wayland-ab.sock'});
+    const result = await connected(scene);
+    deepStrictEqual(
+      [
+        scene.waylandScripts.length,
+        'WAYLAND_DISPLAY' in result.extensionHostEnv,
+      ],
+      [1, false],
     );
   });
 });

@@ -8,74 +8,206 @@
 #   against that stand-in for Docker Desktop (reading-2511-desktop-stand-in); the other steps reach it at the distro's
 #   address. The hosts' and containers' published ports are reached over WSL2's localhost forwarding.
 #   VSCodium answers on its debugging port there.
+#   The `containers-wsl` group runs the Dev Containers rows with their engine in that distro
+#   (`dev.containers.executeInWSL`), as a job of its own, and in the same job `containers-distro-only`'s, whose
+#   editor gets no docker.exe on its PATH and no DOCKER_HOST, so that the distro's engine is the only one (#4954).
+#   A hostless launch (`wsl-absent`, `wsl-nodistro`) has a group of its own with no Linux side: its run makes no SSH
+#   host and reaches no engine. `wsl-absent`'s job uninstalls WSL first; `wsl-nodistro`'s keeps the image's WSL, which
+#   has no distro, and each goes on only once wsl.exe reports that state (#4465).
 # - macos-15-intel: the macOS client, with colima's Docker for linux/x86_64 (about 10 minutes to start).
+# - unit (windows-2025): the unit suite on the Windows client, as ci.yml's unit job runs it on Linux (#3875).
 #
 # Each job runs `node tools/acceptance.ts --editor vscodium` for its launch list and leaves the run's summary in the job
-# summary. The run folder holds keys, so it is never uploaded. The Windows launches come in groups separated by `;`, and
-# each group is a job of its own (the schedule's containers launches each take hours there, and one job held all of them
-# past its 240 minutes: #2763).
+# summary. The run folder holds keys, so it is never uploaded: only each window's agent events and each editor's main
+# log are copied out of it, and kept for 30 days on the schedule and on a dispatch that asks (keep-logs, #5035), so a
+# red window's start can be read. Each client's launches come in groups separated by `;`,
+# and each group is a job of its own; a group that is one launch longer than a job's share is a job per run of its
+# test files (`tools/acceptance-parts.ts --platform-groups`). The containers launches take hours on these clients, and
+# one job held them past its 240 minutes (#2763); at the default target of 20 measured minutes, the jobs that ran past
+# it on run 47838168317 are each at most 120 (#4706).
+# macOS runs its containers groups in two halves of about the same measured minutes, one half a night on the schedule,
+# by the parity of its cron's UTC day number since 1970-01-01; its other groups run every night, and a dispatch runs
+# both halves unless it names one (macos-half) or its own launches (#4706).
 name: platform
 
 on:
   schedule:
-    - cron: '41 3 * * *'
+    # in the evening: GitHub starts this repository's scheduled runs 9 to 12 hours late (#4706, as ci.yml's nightly)
+    - cron: '41 18 * * *'
   workflow_dispatch:
     inputs:
       windows-launches:
         description: The launches of the Windows jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them
         type: string
-        default: local,remote,wsl,windows-host;containers-a;containers-b;containers-trust
+        default: local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass
       macos-launches:
-        description: The launches of the macOS job, joined by commas; none skips the job
+        description: The launches of the macOS jobs, joined by commas, in groups separated by semicolons with one job per group; none skips them; empty runs the every-night groups and the containers half macos-half names
         type: string
-        default: containers-a,containers-b,containers-trust,local,remote
+        default: ''
+      macos-half:
+        description: With macos-launches empty, which half of the macOS containers groups runs (the schedule runs the half of its cron day's parity)
+        type: choice
+        options: [both, even, odd]
+        default: both
+      platform-target:
+        description: The measured minutes a job's part of a long launch aims at, a whole number from 10 to 120; empty takes the default (20)
+        type: string
+        default: ''
+      windows-unit:
+        description: Also run the unit suite on the Windows client (about 15 minutes)
+        type: boolean
+        default: true
+      keep-logs:
+        description: Keep each launch's agent events and main logs as an artifact for 30 days, as the schedule does
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  # the Windows launch groups as a JSON list, one matrix job each
-  windows-groups:
-    if: github.event_name == 'schedule' || inputs.windows-launches != 'none'
+  # each client's launch groups as a JSON list of {name, launches}, one matrix job each
+  groups:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
-      groups: ${{ steps.groups.outputs.groups }}
+      windows: ${{ steps.groups.outputs.windows }}
+      macos: ${{ steps.groups.outputs.macos }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
       - id: groups
         env:
-          GROUPS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host;containers-a;containers-b;containers-trust' }}
-        run: echo "groups=$(jq -cn --arg text "$GROUPS_TEXT" '$text | split(";") | map(gsub("\\s"; "")) | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+          WINDOWS_TEXT: ${{ inputs.windows-launches || 'local,remote,wsl,windows-host,explorer-stand-in,ssh-win-bundled;containers-a;containers-b;containers-trust;containers-wsl,containers-distro-only;containers-desktop;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-ssh-noclient,containers-ssh-engine,ssh-containers;extensionpack,extensionpack-german,extensionpack-partial;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-view,containers-first-pr;containers-volume,containers-first-clone,ssh-containers-engine;containers-ports,containers-ports-ctx,containers-features;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown;ssh-askpass' }}
+          # macOS's groups: those that run every night, and the containers groups in two halves of about the same
+          # measured minutes (about 890 each on run 47838168317, a file new since then at its launch's ratio, #4706);
+          # the schedule runs one half a night. A launch whose passing rows ran over 120 minutes there in a group of
+          # several is a group of its own, so the target splits it by file
+          MACOS_EVERY: 'local,remote,mac-host,explorer-stand-in;extensionpack,extensionpack-german,extensionpack-partial'
+          MACOS_EVEN: 'containers-a;containers-volume;containers-first-clone,ssh-containers-engine;containers-ports;containers-ssh-noclient,containers-ssh-engine,ssh-containers;containers-features,containers-env-socket;containers-ports-ctx'
+          MACOS_ODD: 'containers-b;containers-trust;containers-standdown,containers-no-proposals,containers-nodocker;containers-killed-23,containers-killed-35,containers-killed-43;containers-env-host,containers-env-ctx,containers-ssh-env-host;containers-volume-trust,containers-config,containers-explorer;containers-context,containers-first-pr;containers-view;containers-agent,containers-agent-none,containers-agent-dead;containers-shutdown'
+          MACOS_TEXT: ${{ inputs.macos-launches }}
+          MACOS_HALF: ${{ inputs.macos-half }}
+          SCHEDULE: ${{ github.event.schedule }}
+          PLATFORM_TARGET: ${{ inputs.platform-target }}
+        run: |
+          groups_of() { if [ "$1" = none ]; then echo '[]'; else node tools/acceptance-parts.ts --platform-groups "$1" "$PLATFORM_TARGET"; fi; }
+          if [ -z "$MACOS_TEXT" ]; then
+            # a schedule's half follows the parity of the day of the latest cron time at or before the run, counted
+            # from 1970-01-01, not the day GitHub created the run 9 to 12 hours late: a change in that lag can't run one
+            # half twice in a row while it stays under 24 hours
+            day=$(( $(date -u +%s) / 86400 ))
+            half=${MACOS_HALF:-both}
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+              read -r cron_minute cron_hour _ <<< "$SCHEDULE"
+              day=$(( ($(date -u +%s) / 60 - (cron_hour * 60 + cron_minute)) / 1440 ))
+              half=$([ $(( day % 2 )) = 0 ] && echo even || echo odd)
+            fi
+            case "$half" in
+              even) MACOS_TEXT="$MACOS_EVERY;$MACOS_EVEN" left="$MACOS_ODD" ;;
+              odd) MACOS_TEXT="$MACOS_EVERY;$MACOS_ODD" left="$MACOS_EVEN" ;;
+              *) MACOS_TEXT="$MACOS_EVERY;$MACOS_EVEN;$MACOS_ODD" left='none' ;;
+            esac
+            echo "macOS containers groups: $half (UTC day $day, $(date -u -d "@$(( day * 86400 ))" +%F), $GITHUB_EVENT_NAME); left out: $left" |
+              tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          windows=$(groups_of "$WINDOWS_TEXT")
+          macos=$(groups_of "$MACOS_TEXT")
+          # Docker Desktop's engine replaces the WSL distro's in the job of containers-desktop, so it is a group of its
+          # own; so is a hostless launch, which --platform-groups itself refuses beside another (#4465)
+          if printf '%s' "$windows" | jq -e 'any(.[]; .launches | contains("containers-desktop") and (split(",") | length) > 1)' > /dev/null; then
+            echo "containers-desktop needs a group of its own: Docker Desktop's engine replaces the WSL distro's in its job"
+            exit 1
+          fi
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+
+  # The unit suite on GitHub's Windows client (#3875, athena's ruling on #3874): a row's Windows form (a client path, a
+  # .cmd spawn, the dialog's button order, a drive letter, the window's size, EPERM on clean-up) shows in the nightly
+  # run, and its reds become issues as the launches' do (athena, 2026-12-08). Never on a pull request, so ci.yml's gate
+  # never reads it.
+  unit-windows:
+    name: unit (windows-2025)
+    if: github.event_name == 'schedule' || inputs.windows-unit
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      # the repository's files with their LF line ends, as the rows read them; the image's git would write CRLF
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:unit --parallel --jobs 4
+      # the extensionless devcontainer launcher from Git Bash (#4852; containers-cli has no other Windows leg). It runs
+      # whether the unit suite passed or not, so a red unit row cannot hide it, and only on a build that succeeded; a
+      # pending row (no launcher built) fails it.
+      - id: build
+        if: ${{ !cancelled() }}
+        run: pnpm build
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm exec mocha --no-config --extension ts --timeout 300000 --forbid-pending tests/acceptance/containers-cli/git-bash.test.ts
 
   windows:
-    needs: windows-groups
+    needs: groups
+    if: needs.groups.outputs.windows != '[]'
+    name: windows (${{ matrix.group.name }})
     runs-on: windows-2025
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        launches: ${{ fromJSON(needs.windows-groups.outputs.groups) }}
+        group: ${{ fromJSON(needs.groups.outputs.windows) }}
+    # a group's name is at most 100 characters (platformGroupNameOf), so its concurrency group stays within GitHub's
+    # 400, past which no job of the matrix is created (#3552)
     concurrency:
-      group: platform-windows-${{ github.ref }}-${{ matrix.launches }}
+      group: platform-windows-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false
     defaults:
       run:
         shell: pwsh
     env:
-      LAUNCHES: ${{ matrix.launches }}
+      LAUNCHES: ${{ matrix.group.launches }}
       WSL_UTF8: '1'
+      # 'true' in a hostless launch's group, which the groups step keeps to that launch alone (#4465)
+      HOSTLESS: ${{ contains(matrix.group.launches, 'wsl-absent') || contains(matrix.group.launches, 'wsl-nodistro') }}
     steps:
+      # wsl-absent's rows read a machine without WSL: the job uninstalls it before anything else, with no restart, and
+      # goes on only once wsl.exe --status ends non-zero with the not-installed sentence. Without WSL, wsl.exe prints
+      # that sentence on its error output, in UTF-16LE, so both outputs are read and their NULs dropped before it is
+      # looked for.
+      - name: WSL uninstalled, for the wsl-absent launch
+        if: contains(env.LAUNCHES, 'wsl-absent')
+        run: |
+          wsl.exe --uninstall
+          "wsl.exe --uninstall ended $LASTEXITCODE"
+          $status = "$(wsl.exe --status 2>&1)" -replace "`0", ''
+          $statusCode = $LASTEXITCODE
+          "wsl.exe --status ended ${statusCode}: $status"
+          if ($statusCode -eq 0 -or -not $status.Contains('Windows Subsystem for Linux is not installed')) { 'WSL is still installed'; exit 1 }
+          exit 0
+      # wsl-nodistro's rows read WSL with no distro: the image's WSL as it comes. The job goes on only once wsl.exe
+      # --status ends 0 and wsl.exe -l -v says it has no installed distributions (#4464).
+      - name: WSL with no distro, for the wsl-nodistro launch
+        if: contains(env.LAUNCHES, 'wsl-nodistro')
+        run: |
+          $status = "$(wsl.exe --status)" -replace "`0", ''
+          $statusCode = $LASTEXITCODE
+          $listing = "$(wsl.exe -l -v)" -replace "`0", ''
+          $listingCode = $LASTEXITCODE
+          "wsl.exe --status ended ${statusCode}: $status"
+          "wsl.exe -l -v ended ${listingCode}: $listing"
+          if ($statusCode -ne 0 -or -not $listing.Contains('has no installed distributions')) { 'WSL is not installed with no distro'; exit 1 }
+          exit 0
       # the host images and their scripts are built in the WSL engine from this checkout, so they keep the repository's
       # LF line ends: a CRLF shell script would end the host's entrypoint at once
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: The Linux side, an Ubuntu distro in WSL2 with its own Docker engine
+        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
         timeout-minutes: 30
         run: |
           wsl --install Ubuntu-24.04 --no-launch --web-download
@@ -102,8 +234,10 @@ jobs:
           }
           if (-not $up) { wsl -d Ubuntu-24.04 -u root -- sh -c 'systemctl status docker --no-pager | tail -15'; exit 1 }
           "DOCKER_HOST=tcp://${engine}:2375" >> $env:GITHUB_ENV
-      # the image's Docker CLI has no buildx plugin, and the harness builds its images with `docker build --load`
+      # the image's Docker CLI has no buildx plugin, and the harness builds its images with `docker build --load`; Docker
+      # Desktop brings its own, which a plugin in the user's folder would shadow
       - name: Docker's buildx plugin for the Windows CLI
+        if: ${{ !contains(env.LAUNCHES, 'containers-desktop') && env.HOSTLESS != 'true' }}
         run: |
           $plugins = Join-Path $env:USERPROFILE '.docker\cli-plugins'
           New-Item -ItemType Directory -Force $plugins | Out-Null
@@ -112,10 +246,132 @@ jobs:
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne 'b39784aed5b3f9b24d1971bbcbad8c8206033fa63ed4fea82c9141728fe0ea26') { "docker-buildx.exe has sha256 $hash, not its pin"; exit 1 }
           docker buildx version
+      # Docker Desktop for the containers-desktop launch, its WSL 2 engine pinned by build and sha256 (the probe on #3020:
+      # download 3 s, install 55 s, engine 50 s on windows-2025), installed and started as a user does: the CLI's current
+      # context is Desktop's own, desktop-linux, and no DOCKER_HOST is set. Its resources\bin, with its CLI and buildx,
+      # leads the job's PATH. The user accepted Desktop's licence for these runs (#3020). It comes before the download
+      # host's rule, whose WSL adapter exists only once a WSL VM runs.
+      - name: Docker Desktop's WSL 2 engine, for the containers-desktop launch
+        if: contains(env.LAUNCHES, 'containers-desktop')
+        timeout-minutes: 20
+        env:
+          # Docker Desktop 4.99.0, build 245822 (2026-11-09), and the sha256 its checksums.txt gives for the installer
+          DESKTOP_URL: https://desktop.docker.com/win/main/amd64/245822/Docker%20Desktop%20Installer.exe
+          DESKTOP_SHA256: a5e299131c9c53d60f3f752b162078945eb5faf6eedcf0be20a214c6e6cea444
+          DESKTOP_BIN: C:\Program Files\Docker\Docker\resources\bin
+        run: |
+          # WSL as the probe found it before the install (the probe's engine came up after these two)
+          wsl --version
+          wsl --status
+          $installer = Join-Path $env:RUNNER_TEMP 'DockerDesktopInstaller.exe'
+          Invoke-WebRequest $env:DESKTOP_URL -OutFile $installer
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:DESKTOP_SHA256) { "the installer has sha256 $hash, not its pin"; exit 1 }
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $process = Start-Process $installer -Wait -PassThru -ArgumentList 'install', '--quiet', '--accept-license', '--backend=wsl-2', '--always-run-service'
+          "the installer exited {0} after {1:n0} s" -f $process.ExitCode, $clock.Elapsed.TotalSeconds
+          if ($process.ExitCode -ne 0) { exit 1 }
+          $docker = Join-Path $env:DESKTOP_BIN 'docker.exe'
+          # The image's own Docker Engine (the docker service, for Windows containers) holds \\.\pipe\docker_engine, the
+          # pipe Desktop's API proxy listens on. While it runs, Desktop's backend stops at once ("open
+          # \\.\pipe\docker_engine: Access is denied"), so it is stopped and kept off for this job.
+          Get-Service docker -ErrorAction SilentlyContinue | Format-Table -AutoSize Name, Status, StartType
+          Stop-Service docker -Force -ErrorAction SilentlyContinue
+          Set-Service docker -StartupType Disabled -ErrorAction SilentlyContinue
+          Get-Service docker -ErrorAction SilentlyContinue | Format-Table -AutoSize Name, Status, StartType
+          $clock.Restart()
+          Start-Process 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
+          # Desktop's own context, so the image's Windows engine can never answer for it
+          $os = ''
+          while ($os -ne 'linux' -and $clock.Elapsed.TotalMinutes -lt 12) {
+            Start-Sleep 5
+            $os = "$(& $docker --context desktop-linux version --format '{{.Server.Os}}' 2>$null)".Trim()
+          }
+          "the engine answered '{0}' after {1:n0} s" -f $os, $clock.Elapsed.TotalSeconds
+          if ($os -ne 'linux') {
+            # the backend's own logs and WSL's state, since the error dialog's text is the backend's
+            $logs = @(Get-ChildItem "$env:LOCALAPPDATA\Docker\log" -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+            $logs | Format-Table -AutoSize LastWriteTime, Length, FullName
+            $logs | Where-Object { $_.Name -match 'backend|wsl|vm|monitor|error' } | Select-Object -First 6 |
+              ForEach-Object { "--- $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+            wsl -l -v
+            wsl --status
+            exit 1
+          }
+          $context = "$(& $docker context show)".Trim()
+          if ($context -ne 'desktop-linux') { "the current context is '$context', not Desktop's desktop-linux"; & $docker context ls; exit 1 }
+          & $docker info --format '{{.OperatingSystem}} | {{.KernelVersion}}'
+          wsl -l -v
+          $env:DESKTOP_BIN >> $env:GITHUB_PATH
+      # An X server in the default WSL distro, for containers-desktop's Windows-local X11 rows (#4808, #4816): a window
+      # on Desktop's engine forwards X11 to the default distro's DISPLAY, which the extension reads inside the distro with
+      # `wsl.exe --exec` (no shell startup file runs there), through socat there. After Desktop's step its own distro is
+      # the only one and the default, so an Ubuntu distro is added and made the default. Where WSLg runs, it gives the
+      # distro DISPLAY=:0 and an X server on :0; otherwise an Xvfb is started on :0, by a wsl.exe that stays, so the
+      # server outlives this step. The step prints the distro's DISPLAY and X socket as the extension's probe sees them.
+      - name: An X server in the default WSL distro, for the containers-desktop launch
+        if: contains(env.LAUNCHES, 'containers-desktop')
+        timeout-minutes: 15
+        run: |
+          wsl --install Ubuntu-24.04 --no-launch --web-download
+          wsl --set-default Ubuntu-24.04
+          wsl -d Ubuntu-24.04 -u root -- sh -c 'apt-get update -qq; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb x11-utils socat 2>&1 | tail -2'
+          wsl -d Ubuntu-24.04 --exec sh -c 'for program in Xvfb xdpyinfo socat; do command -v $program || exit 1; done'
+          if ($LASTEXITCODE -ne 0) { "the distro lacks Xvfb, xdpyinfo or socat"; exit 1 }
+          # no double quote in it, which wsl.exe would take apart
+          $probe = 'echo DISPLAY=$DISPLAY; test -S /tmp/.X11-unix/X0 && echo X0=socket; test -d /mnt/wslg && echo WSLG=folder; true'
+          "the default distro before any X server is started here:"
+          $before = @(wsl -d Ubuntu-24.04 --exec sh -c $probe)
+          $before
+          if ($before -notcontains 'X0=socket') {
+            # a WSLg that is set up but not running leaves /tmp/.X11-unix a read-only mount or a link, where Xvfb can
+            # make no socket
+            wsl -d Ubuntu-24.04 -u root --exec sh -c 'if test -L /tmp/.X11-unix; then rm /tmp/.X11-unix; elif mountpoint -q /tmp/.X11-unix; then umount /tmp/.X11-unix; fi; mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix'
+            Start-Process wsl.exe -WindowStyle Hidden -ArgumentList '-d', 'Ubuntu-24.04', '-u', 'root', '--exec', 'Xvfb', ':0', '-nolisten', 'tcp'
+            $up = $false
+            for ($i = 0; $i -lt 30 -and -not $up; $i++) {
+              Start-Sleep 1
+              wsl -d Ubuntu-24.04 --exec test -S /tmp/.X11-unix/X0
+              $up = $LASTEXITCODE -eq 0
+            }
+            if (-not $up) { "Xvfb made no socket /tmp/.X11-unix/X0 in 30 s"; wsl -d Ubuntu-24.04 --exec sh -c 'ls -la /tmp/.X11-unix; findmnt /tmp/.X11-unix'; exit 1 }
+          }
+          "the default distro with its X server:"
+          $after = @(wsl -d Ubuntu-24.04 --exec sh -c $probe)
+          $after
+          $info = @(wsl -d Ubuntu-24.04 --exec xdpyinfo -display :0)
+          $answered = $LASTEXITCODE
+          $info | Select-Object -First 4
+          if ($answered -ne 0) { "no X server answers on :0 in the default distro"; exit 1 }
+          if ($after -notcontains 'DISPLAY=:0') {
+            # the other rows of the launch still run; the X11 rows say what they found
+            "::warning::the default distro's DISPLAY in a wsl.exe --exec session is not :0 ($($after -match '^DISPLAY=')), so the Windows-local X11 rows find no display there (#4816)"
+          }
       # the run's download host listens on the Windows side's WSL adapter, where the distro's containers reach it: inbound
       # to Node on that adapter only
       - name: The download host is reached from the WSL distro
+        if: env.HOSTLESS != 'true'
         run: New-NetFirewallRule -DisplayName 'acceptance download host from WSL' -Direction Inbound -Program (Get-Command node).Source -InterfaceAlias 'vEthernet (WSL*)' -Action Allow | Out-Null
+      # With Docker Desktop's engine the harness has the download host listen on the loopback only and gives the
+      # containers host-gateway as its address (clientReachOf), which Desktop forwards to the client's loopback. A listener
+      # there and a container that fetches from it through that name show both, in one line, before any row needs them.
+      - name: Docker Desktop's containers reach the download host's address
+        if: contains(env.LAUNCHES, 'containers-desktop')
+        timeout-minutes: 5
+        run: |
+          # Start-Process joins its arguments with spaces and quotes none, so the listener is a file
+          $script = Join-Path $env:RUNNER_TEMP 'reach-listener.js'
+          # text, or Invoke-WebRequest gives the body as bytes
+          "require('node:http').createServer((request, response) => response.writeHead(200, {'content-type': 'text/plain'}).end('reached')).listen(8077, '127.0.0.1')" | Set-Content $script
+          $listener = Start-Process node -PassThru -NoNewWindow -ArgumentList "`"$script`""
+          Start-Sleep 2
+          $local = try { (Invoke-WebRequest http://127.0.0.1:8077/ -UseBasicParsing -TimeoutSec 10).Content } catch { "$_" }
+          "the client's own fetch from 127.0.0.1:8077: '$local'"
+          docker pull -q mirror.gcr.io/library/alpine:3.22
+          $answer = "$(docker run --rm --add-host downloads:host-gateway mirror.gcr.io/library/alpine:3.22 wget -q -T 10 -O - http://downloads:8077/ 2>&1)".Trim()
+          Stop-Process -InputObject $listener -ErrorAction SilentlyContinue
+          "a container's fetch from downloads:8077 at host-gateway, the client's 127.0.0.1:8077: '$answer'"
+          if ($local -ne 'reached' -or $answer -ne 'reached') { exit 1 }
       # The image's OpenSSH for Windows, whose agent is a service on a named pipe (disabled until a job starts it); the
       # run's keys go into it and the run takes them out again.
       - name: The OpenSSH client and its agent service
@@ -153,12 +409,56 @@ jobs:
           "HARNESS_WINHOST_PORT=$port" >> $env:GITHUB_ENV
           "HARNESS_WINHOST_USER=$env:USERNAME" >> $env:GITHUB_ENV
           "HARNESS_WINHOST_IDENTITY=$key" >> $env:GITHUB_ENV
+      # The image's Mozilla tasks start Firefox on a schedule of their own, and the launches' guard fails a run in which
+      # any real browser starts: Firefox's Default Browser Agent started one 11 s after a green launch's last row
+      # (#5039). Every task under \Mozilla\ is disabled before the launches and an agent already running is stopped, so
+      # the guard stays strict. Disabling a task doesn't end an instance already running, whose State stays Running
+      # (#5140): the task is disabled first, so no trigger starts it again, then a running instance is ended. The step
+      # prints each task's state and whether it is enabled, and fails if one is still enabled
+      # (tools/mozilla-tasks.test.ts).
+      - name: Mozilla's scheduled tasks are disabled for the launches
+        run: |
+          $tasks = @(Get-ScheduledTask -TaskPath '\Mozilla\' -ErrorAction SilentlyContinue)
+          if ($tasks.Count -eq 0) { 'no scheduled task under \Mozilla\' }
+          $left = @()
+          foreach ($task in $tasks) {
+            $task | Disable-ScheduledTask | Out-Null
+            if ((Get-ScheduledTask -TaskPath $task.TaskPath -TaskName $task.TaskName).State -eq 'Running') {
+              $task | Stop-ScheduledTask
+            }
+            $now = Get-ScheduledTask -TaskPath $task.TaskPath -TaskName $task.TaskName
+            "$($task.TaskPath)$($task.TaskName): $($now.State), enabled $($now.Settings.Enabled)"
+            if ($now.Settings.Enabled -ne $false) { $left += $task.TaskName }
+          }
+          Get-Process -Name default-browser-agent -ErrorAction SilentlyContinue | ForEach-Object {
+            Stop-Process -Id $_.Id -Force
+            "stopped default-browser-agent $($_.Id)"
+          }
+          if ($left.Count -gt 0) { "still enabled: $($left -join ', ')"; exit 1 }
       # Docker Desktop's engine takes a Windows client's drive paths as bind sources, and the distro's engine does not,
       # so the launches reach it through a stand-in on 127.0.0.1 that rewrites them to the distro's /mnt paths and logs
       # each rewrite (reading-2511-desktop-stand-in). A process started in one step is gone by the next, so the stand-in
       # lives in this step, and the other steps use the engine's own address.
       - name: The launches
+        env:
+          REMOTE_OSS_LOGS_FOLDER: ${{ runner.temp }}/launch-logs
         run: |
+          # A hostless launch's run makes no host and reaches no engine, so no stand-in either (#4465)
+          if ($env:HOSTLESS -eq 'true') {
+            pnpm test:acceptance:vscodium --launches "$env:LAUNCHES"
+            $launched = $LASTEXITCODE
+            "The Windows launches ended with exit code ${launched}, with no SSH host and no engine: $env:LAUNCHES is hostless.`n" >> $env:GITHUB_STEP_SUMMARY
+            exit $launched
+          }
+          # Docker Desktop's own engine for containers-desktop: no stand-in in front of it
+          if ($env:LAUNCHES -like '*containers-desktop*') {
+            $desktop = "$(docker context show), $(docker info --format '{{.OperatingSystem}}')"
+            "Docker Desktop's engine: $desktop"
+            pnpm test:acceptance:vscodium --launches "$env:LAUNCHES"
+            $launched = $LASTEXITCODE
+            "The Windows launches ended with exit code ${launched}, against Docker Desktop's own engine ($desktop).`n" >> $env:GITHUB_STEP_SUMMARY
+            exit $launched
+          }
           $addressFile = Join-Path $env:RUNNER_TEMP 'engine-stand-in.address'
           $standInLog = Join-Path $env:RUNNER_TEMP 'engine-stand-in.log'
           $standIn = Start-Process node -PassThru -NoNewWindow -RedirectStandardOutput $standInLog -RedirectStandardError "$standInLog.err" -ArgumentList (Join-Path $env:GITHUB_WORKSPACE 'tools/engine-stand-in.ts'), '--engine', $env:DOCKER_HOST, '--address-file', $addressFile
@@ -171,11 +471,14 @@ jobs:
           }
           if ($address -notmatch '^tcp://127\.0\.0\.1:\d+$') { "no stand-in address in $addressFile`: '$address' (the stand-in exited: $($standIn.HasExited))"; Get-Content $standInLog, "$standInLog.err" -ErrorAction SilentlyContinue; exit 1 }
           $engine = $env:DOCKER_HOST
+          # the distro's own address, where the harness publishes an engine it starts in the distro: through WSL2's
+          # forwarding of 127.0.0.1, an exec's attached stdin does not arrive (#4613)
+          $env:HARNESS_ENGINE_DISTRO_ADDRESS = ([uri]$engine).Host
           $env:DOCKER_HOST = $address
           "the engine stand-in: $env:DOCKER_HOST, in front of $engine"
           docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
           if ($LASTEXITCODE -ne 0) { Get-Content $standInLog, "$standInLog.err" -ErrorAction SilentlyContinue; exit 1 }
-          pnpm test:acceptance:vscodium --launches $env:LAUNCHES
+          pnpm test:acceptance:vscodium --launches "$env:LAUNCHES"
           $launched = $LASTEXITCODE
           Stop-Process -InputObject $standIn -ErrorAction SilentlyContinue
           "the engine stand-in's log, every bind source it rewrote among it:"
@@ -184,9 +487,10 @@ jobs:
           "The Windows launches ended with exit code ${launched}. Their containers rows reach the engine through tools/engine-stand-in.ts, a stand-in for Docker Desktop's engine endpoint (reading-2511-desktop-stand-in), which rewrote $rewritten bind sources to the distro's /mnt paths.`n" >> $env:GITHUB_STEP_SUMMARY
           exit $launched
       # The wsl launch unregisters the two distros it imported when it ends, pass or fail, and the clean-up those of a
-      # killed run; the names come from wsl.exe, in UTF-8 since WSL_UTF8 is set.
+      # killed run; the names come from wsl.exe, in UTF-8 since WSL_UTF8 is set. A hostless group imports none, and its
+      # wsl.exe lists none and ends non-zero, so it has neither check.
       - name: The wsl launch's own distros are gone
-        if: always()
+        if: always() && env.HOSTLESS != 'true'
         run: |
           $left = @(wsl -l -q | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ -like 'acceptance-*' })
           if ($left.Count -gt 0) { "the launches left WSL distros: $($left -join ', ')"; exit 1 }
@@ -200,47 +504,168 @@ jobs:
           if (Test-Path $kept) { Copy-Item $kept (Join-Path $ssh 'sshd_config') -Force }
           Remove-Item (Join-Path $ssh 'administrators_authorized_keys') -Force -ErrorAction SilentlyContinue
           Remove-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
-      - if: always()
-        run: pnpm acceptance:clean
+      # A hostless group's machine has no engine (the image's own does not answer): its clean-up asks none (#4465). A
+      # job that stopped before its install ran nothing and has no pnpm to clean with.
+      # A run its job's time limit ends leaves its folder with the files it had not copied yet, and an always() step
+      # still runs after that cut (#5035); the files are kept on the schedule and when a dispatch asks.
+      - name: The launch logs a cut run left
+        if: always() && steps.install.outcome == 'success'
+        run: node tools/launch-logs.ts '${{ runner.temp }}/launch-logs'
+      - name: The launch logs are kept
+        if: always() && (github.event_name == 'schedule' || inputs.keep-logs)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-logs-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/launch-logs
+          retention-days: 30
+          if-no-files-found: ignore
+      - if: always() && steps.install.outcome == 'success'
+        run: pnpm acceptance:clean${{ env.HOSTLESS == 'true' && ' --hostless' || '' }}
       - name: No acceptance distro is left after the clean-up
-        if: always()
+        if: always() && env.HOSTLESS != 'true'
         run: |
           $left = @(wsl -l -q | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ -like 'acceptance-*' })
           if ($left.Count -gt 0) { "the clean-up left WSL distros: $($left -join ', ')"; exit 1 }
 
   macos:
-    if: github.event_name == 'schedule' || inputs.macos-launches != 'none'
+    needs: groups
+    if: needs.groups.outputs.macos != '[]'
+    name: macos (${{ matrix.group.name }})
     runs-on: macos-15-intel
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.groups.outputs.macos) }}
+    # a group's name is at most 100 characters (platformGroupNameOf), so its concurrency group stays within GitHub's
+    # 400, past which no job of the matrix is created (#3552)
     concurrency:
-      group: platform-macos-${{ github.ref }}
+      group: platform-macos-${{ github.ref }}-${{ matrix.group.name }}
       cancel-in-progress: false
     env:
-      LAUNCHES: ${{ inputs.macos-launches || 'containers-a,containers-b,containers-trust,local,remote' }}
+      LAUNCHES: ${{ matrix.group.launches }}
       # colima's VM shares the folders it mounts, and /tmp is not one of them: a bind mount from a run folder there is
       # empty in the container (#2763). /tmp/colima is mounted and stays short enough for the editor's socket path.
       HARNESS_RUN_BASE: /tmp/colima
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: Docker for linux/x86_64 through colima
         timeout-minutes: 25
         run: |
-          brew install colima docker docker-buildx >/dev/null
+          brew install colima docker docker-buildx docker-compose >/dev/null
           mkdir -p ~/.docker && printf '{"cliPluginsExtraDirs": ["%s/lib/docker/cli-plugins"]}\n' "$(brew --prefix)" > ~/.docker/config.json
           mkdir -p /tmp/colima
-          colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount /tmp/colima:w
-          # the launches that bring a Docker configuration of their own (containers-trust, containers-context) do not see
-          # colima's context and fall back to the default socket, which is colima's here as it is the engine's on Linux
+          # colima's VM resolves through its host gateway unless it is given resolvers, and on hosted macOS those
+          # lookups time out: a pull or a build in a row then fails or takes ten minutes (#5162).
+          colima start --cpu 3 --memory 8 --mount "$HOME:w" --mount /tmp/colima:w --dns 1.1.1.1 --dns 8.8.8.8
+          # The default socket is colima's here, as it is the engine's on Linux. colima makes its own context current,
+          # and the product names a context that isn't the default in the window's indicator ("… @ colima"), so the
+          # job goes back to the default context, which reaches the same engine (#3119).
           sudo ln -sf "$HOME/.colima/default/docker.sock" /var/run/docker.sock
-          docker --context default version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
+          docker context use default
+          docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
           docker buildx version
+          docker compose version
+          docker-compose version
+      # A VM that still can't resolve a registry fails here, as itself, and not as the rows' pull and build timeouts
+      # (#5162). The first line shows the resolvers colima gave the VM's dnsmasq; an image without one shows none. The
+      # lookup is getent's, through the VM's own resolver: colima's Ubuntu minimal image has no nslookup, host or dig
+      # (run 48406117864). A VM without getent fails as that, so a missing tool never reads as a broken resolver.
+      # tools/colima-dns.test.ts runs this step's script with a stand-in for colima.
+      - name: The colima VM resolves the registry
+        timeout-minutes: 2
+        run: |
+          colima ssh -- grep '^server=' /etc/dnsmasq.d/01-colima.conf || true
+          if ! colima ssh -- sh -c 'command -v getent'; then
+            echo "::error::colima's VM has no getent, so this step can't check its resolver (#5162)"
+            exit 1
+          fi
+          if ! colima ssh -- timeout 30 getent hosts registry-1.docker.io; then
+            echo "::error::colima's VM can't resolve registry-1.docker.io within 30 s, so every pull and build would time out (#5162)"
+            exit 1
+          fi
+      # The images the volume rows clone into, pulled once before any row: on a fresh runner the first pull through
+      # colima takes longer than a row's connect wait, and the first row on each image timed out (#5195). The step has
+      # its own timeout, so a slow pull is not read as colima's start; it is 30 minutes, since two sample images
+      # pulled side by side took 13 minutes with the resolver answering (#5162). tools/volume-images.ts names the
+      # images from the rows' sources, and the assignment stops the step when it names none;
+      # tools/volume-images.test.ts runs this step's script with a stand-in for docker.
+      - name: The images of the containers-volume rows
+        if: contains(env.LAUNCHES, 'containers-volume')
+        timeout-minutes: 30
+        run: |
+          images=$(node tools/volume-images.ts)
+          for image in $images; do
+            started=$(date +%s)
+            docker pull -q "$image"
+            echo "$image pulled in $(( $(date +%s) - started )) s"
+          done
+      # The machine's own sshd, for the mac-host launch (#4112): the image has Remote Login on and sshd on port 22
+      # (probe 47446691604), so the step only makes sure of it and gives the job's account a key of the run. The launch's
+      # windows reach it as `mac-self` with HARNESS_MACHOST_*. The step after the launches takes the key out again.
+      - name: The machine's own sshd, for the mac-host launch
+        if: contains(env.LAUNCHES, 'mac-host')
+        run: |
+          key="$RUNNER_TEMP/machost/id_ed25519"
+          mkdir -p "$(dirname "$key")"
+          ssh-keygen -q -t ed25519 -N '' -C mac-host-launch -f "$key"
+          # the image's ~/.ssh is 0777 (probe 47446691604), and sshd's StrictModes refuses a key under it
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          # a file that doesn't end in a newline would join the key to its last line
+          if [ -s ~/.ssh/authorized_keys ] && [ -n "$(tail -c 1 ~/.ssh/authorized_keys)" ]; then echo >> ~/.ssh/authorized_keys; fi
+          cat "$key.pub" >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          sudo systemsetup -setremotelogin on
+          nc -z -w 5 localhost 22
+          # what a refused key depends on, for the log
+          ls -ld ~ ~/.ssh ~/.ssh/authorized_keys
+          sudo sshd -T | grep -iE '^(authorizedkeysfile|pubkeyauthentication|strictmodes|allowusers|allowgroups|authenticationmethods) ' || true
+          echo "HARNESS_MACHOST_USER=$(id -un)" >> "$GITHUB_ENV"
+          echo "HARNESS_MACHOST_IDENTITY=$key" >> "$GITHUB_ENV"
       - name: The launches
+        env:
+          REMOTE_OSS_LOGS_FOLDER: ${{ runner.temp }}/launch-logs
         run: pnpm test:acceptance:vscodium --launches "$LAUNCHES"
+      # The colima VM's state after a red job (#4321): the server's unpack in a container failed in 4 of 864 logged
+      # installs on hosted macOS and in none of 1430 on Linux and Windows, and the product's line names no cause. Only
+      # names and numbers reach the log: the kernel's out-of-memory lines with their times, the VM's memory in MiB, its
+      # own disks (the folders it shares from the runner are left out) and the engine's disk use. A green job skips it.
+      - name: The colima VM after a failed launch
+        if: failure()
+        timeout-minutes: 3
+        run: |
+          echo "the VM kernel's out-of-memory lines:"
+          colima ssh -- sudo dmesg -T | grep -i -E 'out of memory|oom-kill|killed process' | tail -n 40 || true
+          echo "the VM's memory:"
+          colima ssh -- free -m || true
+          echo "the VM's disks:"
+          colima ssh -- df -h -x tmpfs -x devtmpfs -x overlay -x virtiofs || true
+          echo "the engine's disk use:"
+          docker system df || true
+      # the job's key out of the account's authorized_keys again, after the mac-host launch
+      - name: The mac-host launch's key is taken out
+        if: always() && contains(env.LAUNCHES, 'mac-host')
+        run: |
+          if [ -f ~/.ssh/authorized_keys ]; then
+            grep -v ' mac-host-launch$' ~/.ssh/authorized_keys > "$RUNNER_TEMP/authorized_keys" || true
+            cat "$RUNNER_TEMP/authorized_keys" > ~/.ssh/authorized_keys
+          fi
+      # A run its job's time limit ends leaves its folder with the files it had not copied yet, and an always() step
+      # still runs after that cut (#5035); the files are kept on the schedule and when a dispatch asks.
+      - name: The launch logs a cut run left
+        if: always() && steps.install.outcome == 'success'
+        run: node tools/launch-logs.ts '${{ runner.temp }}/launch-logs'
+      - name: The launch logs are kept
+        if: always() && (github.event_name == 'schedule' || inputs.keep-logs)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-logs-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/launch-logs
+          retention-days: 30
+          if-no-files-found: ignore
       - if: always()
         run: pnpm acceptance:clean

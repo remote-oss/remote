@@ -79,7 +79,34 @@ export interface DownloadPort {
    * cache folder removes such leftovers.
    */
   download(request: DownloadRequest): Promise<DownloadResult>;
+  /**
+   * Relays the archive to `sink` instead of a file, following redirects only to hosts the rule allows. A refused
+   * redirect, a final status other than success and a failed request each start the sink with an error status and no
+   * body; a body a bound cuts ends early, which the receiver sees as a short archive.
+   */
+  relay(request: RelayRequest, sink: RelaySink): Promise<RelayOutcome>;
 }
+
+/** Where a relayed download goes: its status and headers once, then the body's segments. */
+export interface RelaySink {
+  start(
+    status: number,
+    headers: ReadonlyArray<readonly [string, string]>,
+  ): void;
+  write(segment: Uint8Array): void;
+}
+
+/** One relayed download: a download whose body goes to a sink, not to a file. */
+export type RelayRequest = Omit<DownloadRequest, 'destination'>;
+
+/** Why a body's reading ended before its end: no bytes for the stall bound, or more than the size allows. */
+export type BodyCut = 'stalled' | 'tooLarge';
+
+/** How a relayed download ended. */
+export type RelayOutcome =
+  | {kind: 'relayed'}
+  | {kind: 'refused'; status: number; detail: string}
+  | {kind: 'cut'; ending: BodyCut};
 
 /** The client's files the transfer creates, checks, keeps or removes. */
 export interface ClientFilePort {
@@ -87,6 +114,8 @@ export interface ClientFilePort {
   remove(file: string): Promise<void>;
   /** Whether a file exists. */
   exists(file: string): Promise<boolean>;
+  /** Whether anything is at the path: a file, a folder, or a link to either. */
+  entryExists(file: string): Promise<boolean>;
   /** The size of a file in bytes. */
   size(file: string): Promise<number>;
   /** The SHA-256 of a file's bytes as lower-case hex. */
@@ -101,8 +130,9 @@ export interface ClientFilePort {
   ): Promise<{kind: 'renamed'} | {kind: 'failed'; detail: string}>;
   /**
    * Copies `source` into a new folder of its own in `folder`, under the manual bootstrap's fixed archive name with its
-   * `.done` marker file beside it, and gives the copy's path; the folder is left in place. A copy that fails
-   * carries the file system's text.
+   * `.done` marker file beside it, and gives the copy's path; the folder is left in place. Anything at `source` that is
+   * not a regular file (a folder, a named pipe, a socket or a device) is copied as an empty file, since the client
+   * never checks what it copies and a pipe would never end. A copy that fails carries the file system's text.
    */
   stage(
     source: string,

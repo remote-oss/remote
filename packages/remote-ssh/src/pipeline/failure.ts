@@ -6,6 +6,7 @@
 
 import type {Failed, FailureReason} from 'lib-authority';
 import type {ChannelFailure} from 'lib-host';
+import {unpackDetailOf} from 'lib-server';
 import type {
   PlanFailure,
   ProbeFailure,
@@ -308,12 +309,13 @@ export function ofConnection(failure: ConnectionFailure): FailureDetail & {
 
 /** What is wrong with the user's download address template, in words of ours. */
 function templateReason(problem: TemplateProblem): FailureReason {
-  return problem.kind === 'unknownPlaceholder'
-    ? {
-        id: 'templateUnknownPlaceholder',
-        values: [`\${${problem.name}}`],
-      }
-    : {id: 'templateNotHttp', values: []};
+  if (problem.kind === 'unknownPlaceholder' || problem.kind === 'noValue') {
+    return {
+      id: 'templateUnknownPlaceholder',
+      values: [`\${${problem.name}}`],
+    };
+  }
+  return {id: 'templateNotHttp', values: []};
 }
 
 /** The failure of the install plan, which is made before the host is asked anything. */
@@ -378,7 +380,7 @@ export function ofTransfer(
     case 'verification':
       return logged('serverDownload', failure.mismatch, DOWNLOAD_FAILED);
     case 'unpack':
-      return {kind: 'serverInstall', reason: INSTALL_FAILED};
+      return logged('serverInstall', unpackDetailOf(failure), INSTALL_FAILED);
     case 'copy':
       return ofChannel(failure.failure);
     case 'copyStalled':
@@ -389,6 +391,12 @@ export function ofTransfer(
       });
     case 'cancelled':
       return {kind: 'cancelled'};
+    case 'hostLibraryMissing':
+      return logged(
+        'prerequisiteMissing',
+        failure.detail,
+        PREREQUISITES_MISSING,
+      );
     case 'retriesExhausted':
       return ofExhausted(failure);
     case 'scriptFailed':
@@ -445,7 +453,7 @@ export function ofCliServe(
  * The reason a failed start gives: the server's own cause when it named one, else, when `useExecServer` is off, that it
  * failed to start. With it on and no cause, the dialog names only the host.
  */
-function startReason(
+export function startReason(
   failure: Extract<StartFailure, {kind: 'serverStart'}>,
   useExecServer: boolean,
 ): FailureReason | undefined {
@@ -472,6 +480,28 @@ export const EXEC_SERVER_NO_CLI: FailureDetail = {
     text: 'The exec server is not available for this host: there is no command-line program for its platform.',
   },
 };
+
+/** The refusal of an exec server while the manual bootstrap is on, which turns the exec server off. */
+export const EXEC_SERVER_MANUAL_BOOTSTRAP: FailureDetail = {
+  kind: 'execServerUnavailable',
+  reason: {
+    text: 'The exec server is off: the setting remote.SSH.localServerDownload is manual-bootstrap.',
+  },
+};
+
+/**
+ * The refusal of an exec server for a window whose server was installed directly: for the manual bootstrap, for the
+ * setting off, or else for the host's platform.
+ */
+export function directInstallRefusal(options: {
+  useExecServer: boolean;
+  manualBootstrap: boolean;
+}): FailureDetail {
+  if (options.manualBootstrap) {
+    return EXEC_SERVER_MANUAL_BOOTSTRAP;
+  }
+  return options.useExecServer ? EXEC_SERVER_NO_CLI : EXEC_SERVER_SETTING_OFF;
+}
 
 /** The refusal of an exec server while the window's connection to the host is lost. */
 export const EXEC_SERVER_LOST: FailureDetail = {
@@ -607,4 +637,13 @@ export function failedWith(
     hints: context.hints,
     diagnostics: context.diagnostics,
   };
+}
+
+/** The failure of a first `serve` whose download of the server made no progress for `seconds`. */
+export function ofCliDownloadStalled(seconds: number): FailureDetail {
+  return logged(
+    'serverDownload',
+    `the CLI's download of the server made no progress for ${String(seconds)} s`,
+    DOWNLOAD_FAILED,
+  );
 }

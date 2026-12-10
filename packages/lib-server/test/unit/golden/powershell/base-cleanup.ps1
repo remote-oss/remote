@@ -14,6 +14,8 @@ $INSTALL_TREE = ''
 $PROXY_HTTP = ''
 $PROXY_HTTPS = ''
 $USE_CONFIGURATION_FILES = 'no'
+$WGET_ONLY = 'no'
+$ALPINE_PROBE = 'no'
 $DOWNLOAD_SECONDS = '30'
 $LOCK_METHOD = 'link'
 $LOCK_IN_TEMPORARY = 'no'
@@ -27,6 +29,7 @@ $SERVER_PORT = '0'
 $REQUIREMENTS_HELPER = 'no'
 $READY_SECONDS = '3'
 $SOCKET_MODE = 'no'
+$DEBUG_TRACE = 'no'
 $CLI_NAME = ''
 $CLI_DATA = ''
 $CLI_STOP_PID = ''
@@ -56,6 +59,13 @@ function Complete-Step([string]$Status) {
 function Test-Program([string]$Name) {
   return $null -ne (Get-Command -Name $Name -CommandType Application -ErrorAction SilentlyContinue)
 }
+function Stop-ServerTree([int]$ServerId) {
+  if (Test-Program 'taskkill.exe') {
+    & taskkill.exe /PID $ServerId /T /F *> $null
+  } else {
+    Stop-Process -Id $ServerId -Force -ErrorAction SilentlyContinue
+  }
+}
 function New-Folder([string]$Path) {
   [void][System.IO.Directory]::CreateDirectory($Path)
 }
@@ -79,6 +89,20 @@ function Start-Program([hashtable]$Launch) {
     $Launch.WindowStyle = 'Hidden'
   }
   return Start-Process @Launch
+}
+function Start-Detached([string]$Program, [string]$Arguments, [string]$OutputFile, [string]$ErrorFile, [string]$Folder) {
+  try {
+    $Line = '"' + $env:ComSpec + '" /d /s /c "' + (ConvertTo-WindowsArgument $Program) + ' ' + $Arguments + ' > ' + (ConvertTo-WindowsArgument $OutputFile) + ' 2> ' + (ConvertTo-WindowsArgument $ErrorFile) + '"'
+    $Block = [string[]]@(Get-ChildItem Env: | ForEach-Object { $_.Name + '=' + $_.Value })
+    $Startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{EnvironmentVariables = $Block; ShowWindow = [uint16]0}
+    $Created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine = $Line; CurrentDirectory = $Folder; ProcessStartupInformation = $Startup} -ErrorAction Stop
+    if ($Created.ReturnValue -ne 0) {
+      return @{Id = 0; Reason = 'Win32_Process.Create returned ' + [string]$Created.ReturnValue}
+    }
+    return @{Id = [int]$Created.ProcessId; Reason = ''}
+  } catch {
+    return @{Id = 0; Reason = Get-FailureMessage $_}
+  }
 }
 function ConvertTo-WindowsArgument([string]$Value) {
   return '"' + ([regex]::Replace($Value, '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
@@ -184,14 +208,18 @@ if (-not (Test-Path -LiteralPath $BinFolder -PathType Container)) {
   Complete-Step 'Ok'
 }
 $Index = 0
+# The current install is always kept and is one of the installs the policy keeps, whenever it was modified.
+if (($CLEANUP_KIND -eq 'keepNewest') -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($BinFolder, $COMMIT)) -PathType Container)) {
+  $Index = 1
+}
 foreach ($Folder in @(Get-ChildItem -LiteralPath $BinFolder -Force | Sort-Object -Property LastWriteTime -Descending)) {
   $Name = $Folder.Name
+  if ($Name -eq $COMMIT) {
+    continue
+  }
   $Kind = Get-FolderKind $Name
   if (($CLEANUP_KIND -eq 'keepNewest') -and ($Kind -eq 'commit')) {
     $Index++
-  }
-  if ($Name -eq $COMMIT) {
-    continue
   }
   switch ($CLEANUP_KIND) {
     'keepNewest' {

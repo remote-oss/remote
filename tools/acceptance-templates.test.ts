@@ -40,6 +40,7 @@ import {
   templateRegistryOf,
 } from './acceptance-templates.ts';
 import type {CommandResult, CommandRunner} from './command-runner.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   FEATURES_REFERENCE,
@@ -49,7 +50,13 @@ import {
 } from './trim-template-index.ts';
 
 /** The run's own templates the index lists, in name order. */
-const CUSTOM_TEMPLATES = ['bare-lab', 'mini', 'options-lab', 'paths-free-lab'];
+const CUSTOM_TEMPLATES = [
+  'bare-lab',
+  'mini',
+  'options-lab',
+  'paths-bare-lab',
+  'paths-free-lab',
+];
 
 /** The folders of the run's own templates that are published: the listed ones and the unlisted, in name order. */
 const PUBLISHED_TEMPLATES = [...CUSTOM_TEMPLATES, ...UNLISTED_TEMPLATES].sort();
@@ -99,6 +106,9 @@ const CUSTOM_FEATURE_IDS = [
   'remote-oss-community/features/add-community',
   'remote-oss-community/features/add-community-tool',
   'remote-oss-community/features/adobe-community-kit',
+  'remote-oss-elsewhere/features/elsewhere-tool',
+  'remote-oss-elsewhere/features/elsewhere-bare',
+  'devcontainers-extra/features/extra-tool',
 ];
 
 /** The folders of the run's published Features, in name order. */
@@ -608,8 +618,8 @@ describe('the run templates', () => {
           templates?: Array<{id: string}>;
         }>;
       };
-      const featureCollections = index.collections.slice(-2);
-      const templates = index.collections.at(-3);
+      const featureCollections = index.collections.slice(-4);
+      const templates = index.collections.at(-5);
       deepStrictEqual(
         [
           registry,
@@ -1001,8 +1011,10 @@ describe('the run templates', () => {
           readdirSync(sources).map(name =>
             readFileSync(path.join(sources, name, 'install.sh'), 'utf8'),
           ),
-          statSync(path.join(sources, 'lab-options', 'install.sh')).mode &
-            0o111,
+          KEEPS_MODES
+            ? statSync(path.join(sources, 'lab-options', 'install.sh')).mode &
+              0o111
+            : undefined,
           community.namespace,
           [...labels].sort(),
           [...labels].sort((left, right) =>
@@ -1026,7 +1038,7 @@ describe('the run templates', () => {
             featureId =>
               `#!/bin/sh\nset -e\nmkdir -p /usr/local/share/remote-oss-run\nenv > /usr/local/share/remote-oss-run/${featureId}.env\n`,
           ),
-          0o111,
+          KEEPS_MODES ? 0o111 : undefined,
           'remote-oss-community/features',
           ['Add Community Tool', 'Adobe Community Kit', 'add-community'],
           ['Add Community Tool', 'add-community', 'Adobe Community Kit'],

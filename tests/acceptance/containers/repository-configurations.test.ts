@@ -10,9 +10,12 @@ import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {redact} from 'lib-log';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   runLabelArguments,
   startInWindow,
   variable,
@@ -25,6 +28,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   dialogOf,
   type NotificationLink,
@@ -49,6 +53,10 @@ const REOPEN = 'remote-containers.reopenInContainer';
 const EXTERNAL_NOTICE_START =
   'There is a Dev Container configuration available for this repository.';
 
+/** The whole reopen notification of a configuration outside the folder, the links as their words (S368 with S426). */
+const EXTERNAL_NOTICE =
+  'There is a Dev Container configuration available for this repository. Reopen folder to develop in a container (learn more).';
+
 /** The page the notification's last link opens. */
 const INTRODUCTION =
   'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md';
@@ -57,6 +65,14 @@ const INTRODUCTION =
 const WHERE_TITLE = 'Add Dev Container Configuration Files';
 
 const MAIN = '.devcontainer/devcontainer.json';
+
+/**
+ * `text` as the log has it: the logger masks a run of 32 or more word characters, which a CI run's folder name is
+ * (`acceptance-<run>-<attempt>-<job>-<suffix>`), so a path under it is logged with that folder as `[redacted]`.
+ */
+function logged(text: string): string {
+  return redact(text, []);
+}
 
 /** The configuration a row connects with: the run's image and the labels the run's clean-up finds it by. */
 function connectable(
@@ -170,72 +186,126 @@ async function bindMountsOf(folder: string): Promise<string[]> {
     .filter(line => line.endsWith(` -> /workspaces/${path.basename(folder)}`));
 }
 
+/** Opens `folder` with `roots` as the mirrored roots and tells whether the notification of a configuration outside the folder shows, with its text and links. */
+async function noticeFor(
+  label: string,
+  folder: string,
+  roots: readonly string[],
+): Promise<{shown: boolean; message: string[]; links: NotificationLink[]}> {
+  await setUserSetting(SETTING, roots);
+  const window = await openFolderWindow(folder);
+  try {
+    const shown = await waitFor(
+      `the notification of ${label}`,
+      async () =>
+        (await notificationCentre(window)).some(text =>
+          text.startsWith(EXTERNAL_NOTICE_START),
+        ),
+      12_000,
+    ).then(
+      () => true,
+      () => false,
+    );
+    const message = shown
+      ? (await notificationCentre(window)).filter(text =>
+          text.startsWith(EXTERNAL_NOTICE_START),
+        )
+      : [];
+    const links = shown
+      ? await notificationLinks(window, EXTERNAL_NOTICE_START)
+      : [];
+    return {shown, message, links};
+  } finally {
+    await closeWindow(window).catch(() => undefined);
+  }
+}
+
+/**
+ * Reopen in Container on a folder with no configuration of its own, whose remotes have one URL, with the setting
+ * `setting` naming the root of a mirrored configuration: the container is built from the mirrored file, with the folder
+ * as its workspace and no pick shown, and the mirrored file's removal later shows no notification.
+ */
+async function reopenedFromMirrored(
+  setting: string,
+  name: string,
+): Promise<void> {
+  const folder = repositoryWith(name, [
+    `https://github.com/o/${name}.git`,
+    `https://github.com/o/${name}.git`,
+  ]);
+  const root = freshFolder(`${name}-root`);
+  const mirrored = path.join(root, 'github.com', 'o', name);
+  const file = writeAt(
+    mirrored,
+    MAIN,
+    connectable({
+      name: 'X-${localWorkspaceFolderBasename}',
+      build: {dockerfile: 'Dockerfile', context: '..'},
+    }),
+  );
+  writeAt(
+    mirrored,
+    '.devcontainer/Dockerfile',
+    `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nCOPY seed.txt /seed.txt\n`,
+  );
+  writeAt(mirrored, 'seed.txt', 'from the mirrored folder\n');
+  await setUserSetting(setting, [root]);
+  const window = await openFolderWindow(folder);
+  try {
+    await startInWindow(window, REOPEN);
+    await connectedToContainer(window, 600_000);
+    const facts = {
+      title: (await windowTitle(window)).includes(`[Dev Container: X-${name}]`),
+      configFile: await labelOf(folder, 'devcontainer.config_file'),
+      localFolder: await labelOf(folder, 'devcontainer.local_folder'),
+      seed: await textInContainer(folder, '/seed.txt'),
+      mounts: await bindMountsOf(folder),
+      pick: await quickPickFacts(window),
+    };
+    await clearNotifications(window);
+    rmSync(file);
+    const notices = await noticesAfter(window, 25);
+    deepStrictEqual(
+      [facts, notices, (await windowState(window)).remoteName],
+      [
+        {
+          title: true,
+          configFile: editorFolderOf(file),
+          localFolder: editorFolderOf(folder),
+          seed: 'from the mirrored folder\n',
+          mounts: [`${folder} -> /workspaces/${name}`],
+          pick: undefined,
+        },
+        [],
+        'dev-container',
+      ],
+    );
+  } finally {
+    await closeWindow(window).catch(() => undefined);
+    await removeContainers(folder).catch(() => undefined);
+  }
+}
+
 describe('configurations outside the repository (card containers-161, F-0302)', function () {
   this.timeout(900_000);
 
   afterEach(async () => {
     await setUserSetting(SETTING, undefined);
+    await setUserSetting(
+      'remote.containers.repositoryConfigurationPaths',
+      undefined,
+    );
   });
 
   it('F-0302 AC-1, AC-16, AC-31, AC-46, F-0303 AC-19 (c161-reopen): Reopen in Container on a folder with no configuration of its own, whose two remotes have one URL, builds from the mirrored file with no pick, with the folder’s mount and labels, and the mirrored file’s deletion shows no notification', async () => {
-    const name = 'c161-reopen';
-    const folder = repositoryWith(name, [
-      `https://github.com/o/${name}.git`,
-      `https://github.com/o/${name}.git`,
-    ]);
-    const root = freshFolder(`${name}-root`);
-    const mirrored = path.join(root, 'github.com', 'o', name);
-    const file = writeAt(
-      mirrored,
-      MAIN,
-      connectable({
-        name: 'X-${localWorkspaceFolderBasename}',
-        build: {dockerfile: 'Dockerfile', context: '..'},
-      }),
+    await reopenedFromMirrored(SETTING, 'c161-reopen');
+  });
+
+  it('F-0102 AC-15, AC-7 (c161-reopen-legacy): the same Reopen in Container with the mirrored root named by remote.containers.repositoryConfigurationPaths builds from the mirrored file and shows no pick', async () => {
+    await reopenedFromMirrored(
+      'remote.containers.repositoryConfigurationPaths',
+      'c161-legacy',
     );
-    writeAt(
-      mirrored,
-      '.devcontainer/Dockerfile',
-      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nCOPY seed.txt /seed.txt\n`,
-    );
-    writeAt(mirrored, 'seed.txt', 'from the mirrored folder\n');
-    await setUserSetting(SETTING, [root]);
-    const window = await openFolderWindow(folder);
-    try {
-      await startInWindow(window, REOPEN);
-      await connectedToContainer(window, 600_000);
-      const facts = {
-        title: (await windowTitle(window)).includes(
-          `[Dev Container: X-${name}]`,
-        ),
-        configFile: await labelOf(folder, 'devcontainer.config_file'),
-        localFolder: await labelOf(folder, 'devcontainer.local_folder'),
-        seed: await textInContainer(folder, '/seed.txt'),
-        mounts: await bindMountsOf(folder),
-        pick: await quickPickFacts(window),
-      };
-      await clearNotifications(window);
-      rmSync(file);
-      const notices = await noticesAfter(window, 25);
-      deepStrictEqual(
-        [facts, notices, (await windowState(window)).remoteName],
-        [
-          {
-            title: true,
-            configFile: file,
-            localFolder: folder,
-            seed: 'from the mirrored folder\n',
-            mounts: [`${folder} -> /workspaces/${name}`],
-            pick: undefined,
-          },
-          [],
-          'dev-container',
-        ],
-      );
-    } finally {
-      await closeWindow(window).catch(() => undefined);
-      await removeContainers(folder).catch(() => undefined);
-    }
   });
 
   it('F-0302 AC-12, AC-13, AC-31, AC-37 (c161-pick): the folder’s own file and the mirrored files of two remotes under two roots are all listed, none collapsed, ordered by absolute path with the first focused, each named by its name or Main, with ~ paths for the external ones', async () => {
@@ -333,39 +403,12 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
     }
   });
 
-  it('F-0302 AC-3, AC-13, AC-36, AC-44 (c161-notice): the window of a repository with a mirrored file shows the notification with the repository’s wording, also beside its own file, for a portless ssh remote and for a subfolder; a root written with ~, ${env:HOME} or ${userHome} matches nothing and a trailing slash still matches', async () => {
+  it('F-0402 AC-10, F-0302 AC-3, AC-13, AC-36, AC-44 (c161-notice): the window of a repository with a mirrored file shows the notification with the repository’s wording, also beside its own file, for a portless ssh remote and for a subfolder; a root written with ~, ${env:HOME} or ${userHome} matches nothing and a trailing slash still matches', async () => {
     const name = 'c161-notice';
     const root = freshFolder(`${name}-root`);
     const home = os.homedir();
     const relative = path.relative(home, root);
     const underHome = !relative.startsWith('..') && !path.isAbsolute(relative);
-    async function noticeFor(
-      label: string,
-      folder: string,
-      roots: readonly string[],
-    ): Promise<{shown: boolean; links: NotificationLink[]}> {
-      await setUserSetting(SETTING, roots);
-      const window = await openFolderWindow(folder);
-      try {
-        const shown = await waitFor(
-          `the notification of ${label}`,
-          async () =>
-            (await notificationCentre(window)).some(text =>
-              text.startsWith(EXTERNAL_NOTICE_START),
-            ),
-          12_000,
-        ).then(
-          () => true,
-          () => false,
-        );
-        const links = shown
-          ? await notificationLinks(window, EXTERNAL_NOTICE_START)
-          : [];
-        return {shown, links};
-      } finally {
-        await closeWindow(window).catch(() => undefined);
-      }
-    }
     writeAt(
       root,
       path.join('example.com', 'o', name, MAIN),
@@ -409,6 +452,8 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
     deepStrictEqual(
       [
         Object.entries(outcomes).map(([key, each]) => [key, each.shown]),
+        outcomes.portless.message,
+        outcomes.beside.message,
         outcomes.portless.links,
         outcomes.beside.links,
       ],
@@ -422,10 +467,41 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
           ['env', false],
           ['tilde', false],
         ],
+        [EXTERNAL_NOTICE],
+        [EXTERNAL_NOTICE],
         links,
         links,
       ],
     );
+  });
+
+  it('F-0102 AC-28 (c3827-remote-forms): a remote written as git@github.com:o/r.git, an upstream remote of https://github.com/o/r.git beside an origin that matches nothing, and a git:// remote each show the notification of the mirrored configuration, and a remote that matches nothing shows none', async () => {
+    const name = 'c3827-forms';
+    const root = freshFolder(`${name}-root`);
+    for (const mirrored of ['github.com/o/r', 'example.com/o/r']) {
+      writeAt(root, path.join(mirrored, MAIN), connectable({name: 'Mirror'}));
+    }
+    const forms = {
+      shorthand: repositoryWith(`${name}-ssh`, ['git@github.com:o/r.git']),
+      beyondOrigin: repositoryWith(`${name}-other`, [
+        'https://nowhere.invalid/x/y.git',
+        'https://github.com/o/r.git',
+      ]),
+      gitScheme: repositoryWith(`${name}-git`, ['git://example.com/o/r.git']),
+      nothing: repositoryWith(`${name}-none`, [
+        'https://nowhere.invalid/x/y.git',
+      ]),
+    };
+    const shown: Record<string, boolean> = {};
+    for (const [form, folder] of Object.entries(forms)) {
+      shown[form] = (await noticeFor(form, folder, [root])).shown;
+    }
+    deepStrictEqual(shown, {
+      shorthand: true,
+      beyondOrigin: true,
+      gitScheme: true,
+      nothing: false,
+    });
   });
 
   it('F-0302 AC-11 (c161-none): roots with no file for the remote and a root that does not exist change nothing: no error, and the pick that asks where to create a configuration shows', async () => {
@@ -442,6 +518,45 @@ describe('configurations outside the repository (card containers-161, F-0302)', 
       deepStrictEqual(
         [title, await dialogOf(window)],
         [WHERE_TITLE, undefined],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0302 AC-32 (c161-reopen-log): Reopen in Container on a folder with an origin remote and roots with no mirrored file for it ends in the pick that asks where to create a configuration, and the Dev Containers log names the candidate path checked under each root', async () => {
+    const name = 'c161-reopen-log';
+    const folder = freshFolder(name);
+    execFileSync('git', ['init', '-q', folder]);
+    execFileSync('git', [
+      '-C',
+      folder,
+      'remote',
+      'add',
+      'origin',
+      `https://github.com/o/${name}.git`,
+    ]);
+    const root = freshFolder(`${name}-root`);
+    const other = freshFolder(`${name}-other-root`);
+    await setUserSetting(SETTING, [root, other]);
+    const window = await openFolderWindow(folder);
+    try {
+      const mark = containersLog().length;
+      await startInWindow(window, REOPEN);
+      await waitForQuickPick(window, 180_000);
+      await closeScreen(window);
+      const lines = containersLogSince(mark).filter(line =>
+        line.includes('looking for a configuration in'),
+      );
+      deepStrictEqual(
+        [root, other].map(each =>
+          lines.some(line =>
+            line.endsWith(
+              `looking for a configuration in ${logged(path.join(each, 'github.com', 'o', name))}`,
+            ),
+          ),
+        ),
+        [true, true],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);

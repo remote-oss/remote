@@ -7,10 +7,18 @@
 import {createWriteStream} from 'node:fs';
 import {mkdir} from 'node:fs/promises';
 import path from 'node:path';
-import {Readable} from 'node:stream';
+import {Readable, Writable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
-import {redirectAllows} from 'lib-product';
-import type {DownloadPort, DownloadRequest, DownloadResult} from './ports.ts';
+import {type RedirectRule, redirectAllows} from 'lib-product';
+import type {
+  BodyCut,
+  DownloadPort,
+  DownloadRequest,
+  DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
+} from './ports.ts';
 
 /** The one HTTP call the download makes: a GET that follows no redirect by itself. */
 export type HttpGet = (
@@ -24,17 +32,38 @@ export type HttpGet = (
 
 const MAXIMUM_REDIRECTS = 10;
 
-/** The final response of a download and the address it came from, following redirects only to hosts the rule allows. */
+/** What a refusal adds when the rule names the user's setting: where the host would be allowed. */
+function refusalHint(rule: RedirectRule): string {
+  return rule.kind === 'hosts' && rule.settingKey !== undefined
+    ? ` (not in the product's hosts or ${rule.settingKey})`
+    : '';
+}
+
+/** The hex SHA-256 a response announced in `X-SHA256`, in any letter case, when the header is exactly 64 hex digits. */
+function announcedSha256Of(header: string | null): string | undefined {
+  return header !== null && /^[0-9a-f]{64}$/i.test(header) ? header : undefined;
+}
+
+/**
+ * The final response of a download and the address it came from, following redirects only to hosts the rule allows,
+ * with the SHA-256 that any hop of the chain announced (the latest hop's, when several did).
+ */
 async function finalResponse(
   httpGet: HttpGet,
-  request: DownloadRequest,
-): Promise<{response: Response; address: string} | {refused: string}> {
+  request: RelayRequest,
+): Promise<
+  | {response: Response; address: string; announcedSha256: string | undefined}
+  | {refused: string}
+> {
   let address = request.address;
+  let announcedSha256: string | undefined;
   const firstProtocol = new URL(address).protocol;
   for (let redirects = 0; redirects <= MAXIMUM_REDIRECTS; redirects++) {
     const {hostname, protocol} = new URL(address);
     if (!redirectAllows(request.redirect, hostname)) {
-      return {refused: `redirected to ${hostname}`};
+      return {
+        refused: `redirected to ${hostname}${refusalHint(request.redirect)}`,
+      };
     }
     if (protocol !== firstProtocol && protocol === 'http:') {
       return {refused: `redirected to ${hostname} over http`};
@@ -47,9 +76,11 @@ async function finalResponse(
         ? {}
         : {headers: {Authorization: authorization}}),
     });
+    announcedSha256 =
+      announcedSha256Of(response.headers.get('x-sha256')) ?? announcedSha256;
     const next = response.headers.get('location');
     if (response.status < 300 || response.status >= 400 || next === null) {
-      return {response, address};
+      return {response, address, announcedSha256};
     }
     await response.body?.cancel();
     address = new URL(next, address).toString();
@@ -76,17 +107,41 @@ function announcedLengthOf(header: string | null): number | undefined {
   return header !== null && /^\d+$/.test(header) ? Number(header) : undefined;
 }
 
+/** How a body's reading ended. */
+type BodyEnding = 'done' | BodyCut;
+
+/** The bounds and the progress of a body's reading. */
+type BodyBounds = Pick<
+  DownloadRequest,
+  'stallMilliseconds' | 'maximumBytes' | 'onPercent'
+>;
+
 /** Writes the body to the destination, ending it as `stalled` or `tooLarge` when the bounds say so. */
 async function writeBody(
   body: ReadableStream<Uint8Array>,
   request: DownloadRequest,
   announcedLength: number | undefined,
-): Promise<'done' | 'stalled' | 'tooLarge'> {
+): Promise<BodyEnding> {
   await mkdir(path.dirname(request.destination), {recursive: true});
+  return drainBody(
+    body,
+    request,
+    announcedLength,
+    createWriteStream(request.destination, {flags: 'wx', mode: 0o600}),
+  );
+}
+
+/** Pipes the body into `sink`, ending it as `stalled` or `tooLarge` when the bounds say so. */
+async function drainBody(
+  body: ReadableStream<Uint8Array>,
+  request: BodyBounds,
+  announcedLength: number | undefined,
+  sink: Writable,
+): Promise<BodyEnding> {
   const ceiling = announcedLength ?? request.maximumBytes;
   const stream = Readable.fromWeb(body as never);
   let received = 0;
-  const state: {ending: 'done' | 'stalled' | 'tooLarge'} = {ending: 'done'};
+  const state: {ending: BodyEnding} = {ending: 'done'};
   let stall: NodeJS.Timeout | undefined;
   function armStall(): void {
     clearTimeout(stall);
@@ -107,7 +162,7 @@ async function writeBody(
     }
   });
   try {
-    await pipeline(stream, createWriteStream(request.destination));
+    await pipeline(stream, sink);
   } catch (caught) {
     if (state.ending === 'done') {
       throw caught;
@@ -163,7 +218,12 @@ export function downloadPortOf(httpGet: HttpGet): DownloadPort {
         }
         return {
           kind: 'downloaded',
-          facts: announcedLength === undefined ? {} : {announcedLength},
+          facts: {
+            ...(announcedLength === undefined ? {} : {announcedLength}),
+            ...(final.announcedSha256 === undefined
+              ? {}
+              : {announcedSha256: final.announcedSha256}),
+          },
           finalAddress: response.url === '' ? final.address : response.url,
         };
       } catch (caught) {
@@ -176,5 +236,72 @@ export function downloadPortOf(httpGet: HttpGet): DownloadPort {
             };
       }
     },
+    relay: (request, sink) => relayDownload(httpGet, request, sink),
   };
+}
+
+/** The status of a refused relay: a redirect the rule refuses, or a delegated request the client does not answer. */
+export const REFUSED_STATUS = 403;
+
+/** The status a relay answers with when the request itself failed. */
+const FAILED_STATUS = 502;
+
+/**
+ * Relays the archive at the request's address to `sink`, following redirects only to hosts the rule allows. A
+ * redirect the rule refuses, a final status other than success and a request that fails each start the sink with an
+ * error status and no body; a body the bounds cut ends early, which the receiver sees as a short archive.
+ */
+async function relayDownload(
+  httpGet: HttpGet,
+  request: RelayRequest,
+  sink: RelaySink,
+): Promise<RelayOutcome> {
+  let started = false;
+  function refuse(status: number, detail: string): RelayOutcome {
+    if (!started) {
+      sink.start(status, []);
+    }
+    return {kind: 'refused', status, detail};
+  }
+  try {
+    const final = await finalResponse(httpGet, request);
+    if ('refused' in final) {
+      return refuse(REFUSED_STATUS, final.refused);
+    }
+    const {response} = final;
+    if (!response.ok || response.body === null) {
+      await response.body?.cancel();
+      return refuse(
+        response.ok ? FAILED_STATUS : response.status,
+        `HTTP ${String(response.status)}`,
+      );
+    }
+    const announcedLength = announcedLengthOf(
+      response.headers.get('content-length'),
+    );
+    sink.start(
+      response.status,
+      announcedLength === undefined
+        ? []
+        : [['content-length', String(announcedLength)]],
+    );
+    started = true;
+    const ending = await drainBody(
+      response.body,
+      request,
+      announcedLength,
+      new Writable({
+        write: (chunk: Uint8Array, encoding, done) => {
+          sink.write(chunk);
+          done();
+        },
+      }),
+    );
+    return ending === 'done' ? {kind: 'relayed'} : {kind: 'cut', ending};
+  } catch (caught) {
+    return refuse(
+      FAILED_STATUS,
+      caught instanceof Error ? caught.message : String(caught),
+    );
+  }
 }

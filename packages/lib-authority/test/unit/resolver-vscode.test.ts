@@ -38,7 +38,7 @@ function uriOf(text: string): {toString(): string} {
 /** A fake editor with the workspace `place`: a workspace file, a folder, or neither. */
 function fakeEditor(
   seen: Seen,
-  place: {file?: string; folder?: string} = {},
+  place: {file?: string; folder?: string; authority?: string} = {},
 ): typeof vscode {
   return {
     ResolvedAuthority: FakeResolvedAuthority,
@@ -50,7 +50,7 @@ function fakeEditor(
       TemporarilyNotAvailable: (message?: string) =>
         new Error(`TemporarilyNotAvailable ${String(message)}`),
     },
-    env: {sessionId: 'session-7'},
+    env: {sessionId: 'session-7', remoteAuthority: place.authority},
     workspace: {
       workspaceFile: place.file === undefined ? undefined : uriOf(place.file),
       workspaceFolders:
@@ -444,6 +444,22 @@ describe('the editor behind the resolver host', () => {
     );
   });
 
+  it('F-0601 AC-25: the window’s authority is the editor’s remote authority, and none for a window that has none', () => {
+    const seen: Seen = {events: []};
+    deepStrictEqual(
+      [
+        resolverEditorOf(
+          fakeEditor(seen, {authority: 'attached-container+7b@ssh-remote+h'}),
+          {detailsCommand: DETAILS},
+        ).windowAuthority(),
+        resolverEditorOf(fakeEditor(seen), {
+          detailsCommand: DETAILS,
+        }).windowAuthority(),
+      ],
+      ['attached-container+7b@ssh-remote+h', undefined],
+    );
+  });
+
   it('contracts §3.2: a window with a folder only gives the folder', () => {
     const seen: Seen = {events: []};
     deepStrictEqual(
@@ -486,7 +502,13 @@ describe('the editor behind the resolver host: getCanonicalURI (card containers-
     const seen: Seen = {events: []};
     const editor = Object.assign(fakeEditor(seen), {
       // eslint-disable-next-line id-length -- the editor's class is named Uri
-      Uri: {file: (path: string) => ({scheme: 'file', path})},
+      Uri: {
+        file: (path: string) => ({scheme: 'file', path}),
+        from: (parts: {scheme: string; authority: string; path: string}) => ({
+          ...parts,
+          from: true,
+        }),
+      },
     });
     resolverEditorOf(editor, {
       detailsCommand: DETAILS,
@@ -508,6 +530,25 @@ describe('the editor behind the resolver host: getCanonicalURI (card containers-
     deepStrictEqual(
       await registered?.getCanonicalURI?.(remoteUri('vscode-remote', '/w/p')),
       {scheme: 'file', path: '/home/u/p'},
+    );
+  });
+
+  it("contracts §3.2: an answer of the family's own scheme is given as that URI, not as a file", async () => {
+    const registered = canonicalThrough(() =>
+      Promise.resolve({
+        scheme: 'dev-container-trust',
+        authority: 'c0ffee',
+        path: '/tmp',
+      }),
+    );
+    deepStrictEqual(
+      await registered?.getCanonicalURI?.(remoteUri('vscode-remote', '/tmp')),
+      {
+        scheme: 'dev-container-trust',
+        authority: 'c0ffee',
+        path: '/tmp',
+        from: true,
+      },
     );
   });
 

@@ -12,6 +12,7 @@ import {commentsPlugin} from './tools/eslint-plugins/comments.ts';
 import {layoutPlugin} from './tools/eslint-plugins/layout.ts';
 import {namesPlugin} from './tools/eslint-plugins/names.ts';
 import {testsPlugin} from './tools/eslint-plugins/tests.ts';
+import {windowsFormsPlugin} from './tools/eslint-plugins/windows-forms.ts';
 
 const PLATFORM_MESSAGE =
   'Read the platform and the home folder in a composition root and pass them in (ADR-0013).';
@@ -66,6 +67,18 @@ const IMPOSED_PROPERTY_KEYS = [
   // GitHub Actions workflow syntax: a workflow's `on` and a job's `if` (check-workflow-tokens reads them).
   'on',
   'if',
+  // JWT (RFC 7515, RFC 7519): a header's `alg` and `typ` and the `exp`, `iat` and `iss` claims (the last two in the
+  // JWT a GitHub App signs, #3971); the dev tunnels access tokens' `scp`, `tid` and `cid` claims, and the relay's `gen`
+  // claim beside `own`, which the tunnel relay issues and reads back.
+  'alg',
+  'typ',
+  'exp',
+  'iat',
+  'iss',
+  'scp',
+  'tid',
+  'cid',
+  'gen',
   // ESLint: the `loc` of a report descriptor, the `end` of a source location, the `min` of id-length.
   'loc',
   'end',
@@ -100,6 +113,10 @@ const IMPOSED_PROPERTY_KEYS = [
   // The volume payload of a dev-container authority: the `ref` of its clone request, a member name kept verbatim so an
   // earlier session's Open Recent entry still reads.
   'ref',
+  // Remote - Tunnels: the `run` of the command row its activation registers, and the `log` of the editor's
+  // output-channel options (the package's channel is a log channel).
+  'run',
+  'log',
 ];
 
 // Phrases that address a reader of a conversation rather than of the code (ADR-0003, comments). An entry with an
@@ -187,6 +204,7 @@ export default defineConfig(
   tseslint.configs.stylisticTypeChecked,
   jsdoc.configs['flat/recommended-typescript-error'],
   {
+    linterOptions: {reportUnusedDisableDirectives: 'error'},
     languageOptions: {
       globals: globals.node,
       parserOptions: {
@@ -302,10 +320,23 @@ export default defineConfig(
     },
   },
   {
+    // The rows that run on a Windows or a macOS host, where the forms these rules name differ from a Linux host's.
+    files: ['tests/acceptance/**/*.ts'],
+    plugins: {'windows-forms': windowsFormsPlugin},
+    rules: {
+      'windows-forms/client-path': 'error',
+      'windows-forms/command-script': 'error',
+      'windows-forms/button-order': 'error',
+      'windows-forms/host-path': 'error',
+      'windows-forms/exception-reason': 'error',
+    },
+  },
+  {
     files: ['**/*.test.ts'],
     plugins: {tests: testsPlugin},
     rules: {
       'tests/one-assertion': 'error',
+      'tests/no-exclusive': 'error',
       '@typescript-eslint/ban-ts-comment': [
         'error',
         {'ts-expect-error': 'allow-with-description'},
@@ -376,6 +407,8 @@ export default defineConfig(
       'packages/*/src/extension.ts',
       'packages/*/src/web-extension.ts',
       'packages/*/src/programs/*.ts',
+      'packages/tunnel-agent/src/main.ts',
+      'packages/tunnel-proxy/src/main.ts',
     ],
     rules: {
       'no-restricted-properties': 'off',

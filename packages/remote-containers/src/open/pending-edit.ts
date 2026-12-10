@@ -1,16 +1,16 @@
 /**
  * @fileoverview The configuration file that Edit Locally wants open in the window it switches to: kept in
- * `globalState` under the local folder, with the time, and taken once when the extension activates there.
+ * one file of the extension's own storage for the local folder, taken once when the extension activates there.
  */
 
 import type {Logger} from 'lib-log';
 import {
-  type IntentMemento,
-  storeTimedEntry,
-  takeTimedEntry,
-} from '../state/timed-store.ts';
+  type HandoffKind,
+  leaveHandoff,
+  takeHandoff,
+} from '../state/handoffs.ts';
 
-/** The extension's own key in `globalState`; it is not synced. */
+/** The key under which an earlier version kept the pending edits in the global state. */
 export const PENDING_EDITS_KEY = 'remote-oss.remote-containers.pendingEdits';
 
 /** The files to open: the configuration's path on this machine, and the failed attempt's log when one was written. */
@@ -19,7 +19,8 @@ export interface PendingEdit {
   logFile?: string;
 }
 
-function isPendingEdit(value: unknown): value is PendingEdit {
+/** Whether `value` is what a pending edit holds. */
+export function isPendingEdit(value: unknown): value is PendingEdit {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -30,48 +31,49 @@ function isPendingEdit(value: unknown): value is PendingEdit {
   );
 }
 
+/** The handoff key of the folder `folderPath` on the SSH host the window reached through the outer authority `authority`. */
+export function sshEditKey(authority: string, folderPath: string): string {
+  return `vscode-remote://${authority}${folderPath}`;
+}
+
+/** The handoffs of pending edits. */
+export type PendingEditHandoffs = HandoffKind<PendingEdit>;
+
 /** Keeps `configFile`, and the attempt's `logFile` when there is one, to be opened in the window that opens `folder` next. */
 export function storePendingEdit(
-  memento: IntentMemento,
+  handoffs: PendingEditHandoffs,
   folder: string,
   configFile: string,
-  now: number,
   logFile?: string,
 ): Promise<void> {
-  return storeTimedEntry(
-    memento,
-    PENDING_EDITS_KEY,
+  return leaveHandoff(
+    handoffs,
     folder,
     logFile === undefined ? {configFile} : {configFile, logFile},
-    now,
   );
 }
 
 /** The file to open for `folder`, once; undefined when none was kept or it expired. */
-export async function takePendingEdit(
-  memento: IntentMemento,
+export function takePendingEdit(
+  handoffs: PendingEditHandoffs,
   folder: string,
-  now: number,
-): Promise<PendingEdit | undefined> {
-  const taken = await takeTimedEntry(
-    memento,
-    PENDING_EDITS_KEY,
-    folder,
-    now,
-    isPendingEdit,
-  );
-  return taken?.value;
+): PendingEdit | undefined {
+  return takeHandoff(handoffs, folder)?.value;
 }
 
 /** What the activation reads of the window and opens. */
 export interface PendingEditPorts {
-  memento: IntentMemento;
+  handoffs: PendingEditHandoffs;
   /** The name of the remote the window is on; none for a local window. */
   remoteName(): string | undefined;
-  folders(): ReadonlyArray<{scheme: string; fsPath: string}>;
-  now(): number;
-  /** Opens a file of this machine in the window. */
-  open(file: string): PromiseLike<unknown>;
+  folders(): ReadonlyArray<{
+    scheme: string;
+    fsPath: string;
+    authority: string;
+    path: string;
+  }>;
+  /** Opens a file in the window: one of this machine, or of the host of the window's `authority` when one is given. */
+  open(file: string, authority?: string): PromiseLike<unknown>;
   /** Opens the failed attempt's log in a second, unfocused group beside the configuration. */
   openLog(file: string): PromiseLike<unknown>;
   /** Whether a file of this machine exists. */
@@ -79,20 +81,54 @@ export interface PendingEditPorts {
   logger: Logger;
 }
 
-/** Opens the file that Edit Locally kept for this window's folder, once: a local window with one `file` folder only. */
-export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
+/** The key and the authority of the one folder an SSH window has open; none for any other window. */
+function sshFolderOf(
+  ports: PendingEditPorts,
+): {key: string; authority: string} | undefined {
   const folders = ports.folders();
   const [only] = folders;
   if (
-    ports.remoteName() !== undefined ||
+    ports.remoteName() !== 'ssh-remote' ||
     folders.length !== 1 ||
-    only?.scheme !== 'file'
+    only?.scheme !== 'vscode-remote'
   ) {
+    return undefined;
+  }
+  return {
+    key: sshEditKey(only.authority, only.path),
+    authority: only.authority,
+  };
+}
+
+/** The key and the authority (none for a local folder) of the folder `ports`' window has open and may have an edit for. */
+function editKeyOf(
+  ports: PendingEditPorts,
+): {key: string; authority?: string} | undefined {
+  const sshFolder = sshFolderOf(ports);
+  if (sshFolder !== undefined) {
+    return sshFolder;
+  }
+  const folders = ports.folders();
+  const [only] = folders;
+  return ports.remoteName() === undefined &&
+    folders.length === 1 &&
+    only?.scheme === 'file'
+    ? {key: only.fsPath}
+    : undefined;
+}
+
+/**
+ * Opens the file that Edit Locally, or Edit in SSH, kept for this window's folder, once: a local window with one `file`
+ * folder, or an SSH window with one `vscode-remote` folder.
+ */
+export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
+  const target = editKeyOf(ports);
+  if (target === undefined) {
     return;
   }
   let edit: PendingEdit | undefined;
   try {
-    edit = await takePendingEdit(ports.memento, only.fsPath, ports.now());
+    edit = takePendingEdit(ports.handoffs, target.key);
   } catch (caught) {
     ports.logger.warn(
       `the pending edit could not be read: ${caught instanceof Error ? caught.message : String(caught)}`,
@@ -103,7 +139,7 @@ export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
   }
   // The log opens even when the configuration is gone, and the configuration opens first so the log leaves its focus.
   await attempt(ports, 'the configuration file', edit.configFile, file =>
-    ports.open(file),
+    ports.open(file, target.authority),
   );
   const {logFile} = edit;
   if (logFile !== undefined && (await ports.exists(logFile))) {

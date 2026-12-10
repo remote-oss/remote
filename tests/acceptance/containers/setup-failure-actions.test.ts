@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, existsSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   activeEditorOf,
@@ -23,10 +23,13 @@ import {
   chooseQuickPickRow,
   editorGroupLabels,
   editorTabs,
+  pressEscape,
   quickPickFacts,
+  quickPickOf,
   quickPickRows,
   waitForDialog,
   waitForQuickPick,
+  type ShownQuickPick,
 } from '../windows/renderer.ts';
 import {
   activations,
@@ -35,17 +38,16 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
+import {recentPlaceholder} from '../windows/platform-forms.ts';
+import {makeUnreadable} from '../windows/unreadable.ts';
 import {noDaemonDocker} from './resolve-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
 const FAILED_SETUP = 'An error occurred setting up the container.';
 
 /** The title of the quick pick that More Actions... opens. */
 const PICK_PLACEHOLDER = 'Pick an action to help resolve the problem.';
-
-/** The placeholder of core's Open Recent picker. */
-const RECENT_PLACEHOLDER =
-  'Select to open (hold Ctrl-key to force new window or Alt-key for same window)';
 
 /** A folder whose image build fails, so that no container is created. */
 function failingBuildFolder(label: string): string {
@@ -81,10 +83,11 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
       'devcontainer.json',
     );
     const name = await openFolderWindow(folder);
+    let restoreUnreadable: (() => void) | undefined;
     try {
       await reopenInContainer(name);
       // The connected window reloads; its connect's read of the configuration now fails while the file is there.
-      chmodSync(configuration, 0o000);
+      restoreUnreadable = makeUnreadable(configuration);
       await reloadWindow(name);
       const dialog = await waitForDialog(name, 180_000);
       deepStrictEqual(
@@ -96,11 +99,13 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         [
           true,
           true,
-          ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+          // On Windows the primary is first (hestia's Windows proof on PR #3523): the platform form, not the
+          // Linux order.
+          recoveryButtons(),
         ],
       );
     } finally {
-      chmodSync(configuration, 0o644);
+      restoreUnreadable?.();
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder);
     }
@@ -145,7 +150,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0502 AC-28 (c43-more-actions): R-31, More Actions... after a failed image build lists its four actions with Reload Window focused, and Open Documentation opens our troubleshooting page, not the reference’s aka.ms one', async () => {
+  it('F-0401 AC-17, F-0502 AC-28, F-0105 AC-8, AC-9 (c43-more-actions): R-31, More Actions... after a failed image build lists its four actions with Reload Window focused and Open Documentation last, and Open Documentation opens our troubleshooting page, not the reference’s aka.ms one, leaving the pick open with the same rows', async () => {
     installBrowser();
     const folder = failingBuildFolder('c43-build-fails');
     const name = await failedSetup(folder);
@@ -164,12 +169,39 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         () => openedUrls().length > 0,
         30_000,
       );
+      // The pick reappears instead of closing, with the same rows: Open Documentation last of them.
+      let again: ShownQuickPick | undefined;
+      await waitFor(
+        'the pick to reappear',
+        async () => {
+          const shown = await quickPickOf(name);
+          if (shown?.items.length === rows.length) {
+            again = shown;
+          }
+          return again !== undefined;
+        },
+        30_000,
+      );
+      if (again === undefined) {
+        throw new Error('the pick did not reappear with its four rows');
+      }
+      const rowsAgain = (await quickPickRows(name)).map(entry => [
+        entry.label,
+        entry.focused,
+      ]);
+      await pressEscape(name);
+      await waitFor(
+        'the pick to close',
+        async () => (await quickPickOf(name)) === undefined,
+        15_000,
+      );
       deepStrictEqual(
         {
           placeholder: pick.placeholder,
           rows,
           asked: confirmation.message.endsWith('to open the external website?'),
           opened: openedUrls(),
+          reappeared: [again.placeholder, rowsAgain],
           containers: await devContainersOf(folder),
         },
         {
@@ -184,6 +216,15 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           opened: [
             'https://github.com/remote-oss/remote/blob/main/docs/remote-containers/README.md#when-the-dev-container-cant-be-set-up',
           ],
+          reappeared: [
+            PICK_PLACEHOLDER,
+            [
+              ['Reload Window', true],
+              ['Edit devcontainer.json Locally', false],
+              ['Open Recent...', false],
+              ['Open Documentation', false],
+            ],
+          ],
           containers: [],
         },
       );
@@ -193,7 +234,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0401 AC-17 (c74-reload-window): More Actions... Reload Window reloads the window and tries the connection again, and a further failure shows the same dialog again', async () => {
+  it('F-0401 AC-17, F-0410 AC-7 (c74-reload-window): More Actions... Reload Window reloads the window and tries the connection again, and a further failure shows the same dialog again', async () => {
     const folder = failingBuildFolder('c74-reload-window');
     const name = await failedSetup(folder);
     try {
@@ -217,11 +258,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
         {
           message: '',
           details: FAILED_SETUP,
-          buttons: [
-            'Edit devcontainer.json Locally',
-            'More Actions...',
-            'Retry',
-          ],
+          buttons: recoveryButtons(),
           containers: [],
         },
       );
@@ -231,7 +268,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0502 AC-30 (c43-rebuild-item): after a setup that fails with a container, More Actions... Rebuild Container removes the old container and makes a new one before the resolution runs again, and Open Recent... opens the Open Recent picker', async () => {
+  it('F-0401 AC-17, F-0502 AC-30 (c43-rebuild-item): after a setup that fails with a container, More Actions... Rebuild Container removes the old container and makes a new one before the resolution runs again, and Open Recent... opens the Open Recent picker', async () => {
     const folder = devContainerFolder('c43-has-container', {
       name: 'Has Container',
       containerUser: 'doesnotexist123',
@@ -267,7 +304,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
       const recent = await quickPickFacts(name);
       deepStrictEqual(
         {oldGone, recent: recent?.placeholder},
-        {oldGone: true, recent: RECENT_PLACEHOLDER},
+        {oldGone: true, recent: recentPlaceholder()},
       );
     } finally {
       await closeWindow(name);
@@ -312,7 +349,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
     }
   });
 
-  it('F-0502 AC-29 (c43-edit-locally): Edit devcontainer.json Locally after a failed setup reloads the same window as the local folder with devcontainer.json open and focused, and the failed attempt’s log in a second editor group as a preview tab', async () => {
+  it('F-0401 AC-17, F-0502 AC-29 (c43-edit-locally): Edit devcontainer.json Locally after a failed setup reloads the same window as the local folder with devcontainer.json open and focused, and the failed attempt’s log in a second editor group as a preview tab', async () => {
     const folder = failingBuildFolder('c43-edit-locally');
     const name = await failedSetup(folder);
     try {
@@ -397,6 +434,15 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           ),
         60_000,
       );
+      // The log opens after the configuration, so the row waits for it before reading the groups.
+      await waitFor(
+        'the attempt’s log to open in a second editor group',
+        async () =>
+          (await editorGroupLabels(name).catch(() => []))[1]?.some(label =>
+            label.startsWith('dev-containers-attempt-'),
+          ) === true,
+        30_000,
+      );
       const groups = await editorGroupLabels(name);
       const text = await pageText(name);
       deepStrictEqual(
@@ -413,10 +459,7 @@ describe('F-0502 the failures of the resolution (card containers-43)', function 
           dialogAfter: await dialogOf(name),
         },
         {
-          dialog: [
-            FAILED_SETUP,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          dialog: [FAILED_SETUP, [...recoveryButtons()].sort()],
           remoteName: null,
           activeTab: 'devcontainer',
           placeholder: true,

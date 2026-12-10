@@ -93,10 +93,12 @@ export const CONTAINERS_RELEASE_ONE_FEATURES: readonly string[] = [
   'F-1406',
 ];
 
-/** The features of Remote - Containers release 2, the 54 reviewed families no release had taken yet. */
+/** The features of Remote - Containers release 2, the 60 families no release had taken yet: 54 reviewed and 6 draft. */
 export const CONTAINERS_RELEASE_TWO_FEATURES: readonly string[] = [
   'F-0102',
   'F-0103',
+  'F-0104',
+  'F-0105',
   'F-0107',
   'F-0108',
   'F-0109',
@@ -145,21 +147,25 @@ export const CONTAINERS_RELEASE_TWO_FEATURES: readonly string[] = [
   'F-1005',
   'F-1006',
   'F-1007',
+  'F-1008',
   'F-1103',
   'F-1201',
+  'F-1202',
   'F-1301',
   'F-1302',
   'F-1404',
   'F-1405',
 ];
 
-/** A coverage file: its name, where it lies under the repository root, the features it holds, and the repository of their issues. */
+/** A coverage file: its name, where it lies under the repository root, the features it holds, the repository of their issues, and the proving table naming the row that proves each criterion when the set has one. */
 export interface CoverageScope {
   /** The file's set name, the argument of `seed-coverage`'s command line. */
   name: string;
   file: string;
   features: readonly string[];
   repository: string;
+  /** The proving table under the repository root that names the row proving each criterion of the set; none for a set without one. */
+  cards?: string;
 }
 
 /** The folder the coverage files lie in. */
@@ -241,6 +247,38 @@ export const EXTENSIONPACK_RELEASE_TWO_SCOPE: CoverageScope = {
   repository: 'remote-extensionpack',
 };
 
+/** The features of Remote - Server release 1, with its two decisions. */
+export const SERVER_RELEASE_ONE_FEATURES: readonly string[] = [
+  'F-8001',
+  'F-8002',
+  'F-8101',
+  'F-8102',
+  'F-8103',
+  'F-8104',
+  'F-8201',
+  'F-8202',
+  'F-8203',
+  'F-8301',
+  'F-8302',
+  'F-8901',
+  'F-8902',
+];
+
+/** The coverage file of Remote - Server release 1. */
+export const SERVER_RELEASE_ONE_SCOPE: CoverageScope = {
+  name: 'server-r1',
+  file: path.join(CATALOGUE_FOLDER, 'coverage-server-r1.tsv'),
+  features: SERVER_RELEASE_ONE_FEATURES,
+  repository: 'remote-server',
+  cards: path.join(
+    'docs',
+    'architecture',
+    'l3',
+    'tunnels',
+    'criteria-cards.tsv',
+  ),
+};
+
 /** The features of Remote - SSH release 2. */
 export const SSH_RELEASE_TWO_FEATURES: readonly string[] = [
   'F-2002',
@@ -282,6 +320,70 @@ export const SSH_RELEASE_TWO_SCOPE: CoverageScope = {
   repository: 'remote-ssh',
 };
 
+/** The features and decisions of Remote - SSH Edit release 1, in numeric order; the two decisions, the last two, have no criteria. */
+export const SSH_EDIT_RELEASE_ONE_FEATURES: readonly string[] = [
+  'F-4001',
+  'F-4002',
+  'F-4003',
+  'F-4101',
+  'F-4102',
+  'F-4201',
+  'F-4202',
+  'F-4203',
+  'F-4204',
+  'F-4901',
+  'F-4902',
+];
+
+/** The coverage file of Remote - SSH Edit release 1. */
+export const SSH_EDIT_RELEASE_ONE_SCOPE: CoverageScope = {
+  name: 'ssh-edit-r1',
+  file: path.join(CATALOGUE_FOLDER, 'coverage-ssh-edit-r1.tsv'),
+  features: SSH_EDIT_RELEASE_ONE_FEATURES,
+  repository: 'remote-ssh-edit',
+};
+
+/** The features of Remote - WSL release 1: the 29 with published criteria, the one decision among them. */
+export const WSL_RELEASE_ONE_FEATURES: readonly string[] = [
+  'F-6001',
+  'F-6002',
+  'F-6003',
+  'F-6004',
+  'F-6005',
+  'F-6101',
+  'F-6102',
+  'F-6103',
+  'F-6201',
+  'F-6202',
+  'F-6203',
+  'F-6204',
+  'F-6205',
+  'F-6206',
+  'F-6207',
+  'F-6208',
+  'F-6301',
+  'F-6302',
+  'F-6303',
+  'F-6304',
+  'F-6401',
+  'F-6402',
+  'F-6501',
+  'F-6502',
+  'F-6503',
+  'F-6601',
+  'F-6602',
+  'F-6701',
+  'F-7902',
+];
+
+/** The coverage file of Remote - WSL release 1. */
+export const WSL_RELEASE_ONE_SCOPE: CoverageScope = {
+  name: 'wsl-r1',
+  file: path.join(CATALOGUE_FOLDER, 'coverage-wsl-r1.tsv'),
+  features: WSL_RELEASE_ONE_FEATURES,
+  repository: 'remote-wsl',
+};
+
 /** Every coverage file the check reads. */
 export const COVERAGE_SCOPES: readonly CoverageScope[] = [
   SLICE_ONE_SCOPE,
@@ -291,7 +393,10 @@ export const COVERAGE_SCOPES: readonly CoverageScope[] = [
   CONTAINERS_RELEASE_TWO_SCOPE,
   EXPLORER_RELEASE_TWO_SCOPE,
   EXTENSIONPACK_RELEASE_TWO_SCOPE,
+  SERVER_RELEASE_ONE_SCOPE,
+  WSL_RELEASE_ONE_SCOPE,
   SSH_RELEASE_TWO_SCOPE,
+  SSH_EDIT_RELEASE_ONE_SCOPE,
 ];
 
 /**

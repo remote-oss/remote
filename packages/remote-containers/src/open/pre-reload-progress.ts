@@ -3,6 +3,7 @@
  * until the checks end or something else shows. It has a Cancel button, which ends the checks.
  */
 
+import type {Logger} from 'lib-log';
 import {delayedNotice} from '../engine/starting-docker.ts';
 import {readTitleOf} from '../connect/progress-titles.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
@@ -22,6 +23,12 @@ export interface PreReloadProgressPorts {
   translate: Translate;
 }
 
+/** What the progress needs to say how long the checks took: the clock and the log. */
+export interface PreReloadTiming {
+  clock(): number;
+  logger: Pick<Logger, 'info'>;
+}
+
 /** A started progress. */
 export interface PreReloadProgress {
   /** Closes the progress, or prevents it from opening; idempotent. */
@@ -30,12 +37,16 @@ export interface PreReloadProgress {
 
 /**
  * Starts the timer; at 500 ms, unless closed, it shows S283 until `close`. Cancel closes it and calls `onCancel`. It
- * never shows again once closed.
+ * never shows again once closed. The first close logs `the checks before the reload took <n> ms`, counted from the
+ * start: the time the notice is up is that minus its 500 ms.
  */
 export function startPreReloadProgress(
   ports: PreReloadProgressPorts,
   onCancel: () => void,
+  timing: PreReloadTiming,
 ): PreReloadProgress {
+  const began = timing.clock();
+  let logged = false;
   const notice = delayedNotice(
     {
       setTimer: (callback, milliseconds) =>
@@ -44,10 +55,21 @@ export function startPreReloadProgress(
     PRE_RELOAD_PROGRESS_MILLISECONDS,
     ended => {
       ports.showProgress(readTitleOf(ports.translate), ended, () => {
-        notice.close();
+        progress.close();
         onCancel();
       });
     },
   );
-  return notice;
+  const progress: PreReloadProgress = {
+    close: () => {
+      if (!logged) {
+        logged = true;
+        timing.logger.info(
+          `the checks before the reload took ${String(timing.clock() - began)} ms`,
+        );
+      }
+      notice.close();
+    },
+  };
+  return progress;
 }

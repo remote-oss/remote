@@ -1,12 +1,16 @@
 import {deepStrictEqual} from 'node:assert';
 import {createWslRunner} from 'lib-wsl';
 import {type FakeRun, fakeWsl, utf8Output} from 'lib-wsl/testing/fake-wsl';
+import type {RegisteredDistro} from '../../src/engine/wsl-distro-check.ts';
 import {wslEngineHost} from '../../src/engine/wsl-engine-host.ts';
+
+/** The distro `Ubuntu` as the list holds it: a test says so, where the code gets it from `checkedDistroOf`. */
+const UBUNTU = 'Ubuntu' as RegisteredDistro;
 
 /** The engine host of the distro `Ubuntu` over a fake `wsl.exe` that gives every process `behaviour`. */
 function hostOver(behaviour: FakeRun, session = {}) {
   const fake = fakeWsl(() => behaviour, session);
-  return {fake, host: wslEngineHost(createWslRunner(fake), 'Ubuntu')};
+  return {fake, host: wslEngineHost(createWslRunner(fake), UBUNTU)};
 }
 
 const NEVER = new AbortController().signal;
@@ -88,7 +92,7 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
     );
     deepStrictEqual(await missing.host.spawn(['info'], {cancellation: NEVER}), {
       kind: 'failed',
-      detail: 'wslMissing: wsl.exe is neither in System32 nor on the PATH',
+      detail: 'wslMissing: SystemRoot is not set',
     });
   });
 
@@ -156,7 +160,7 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
               },
             }),
         },
-        'Ubuntu',
+        UBUNTU,
       );
       const spawned = await host.spawn(['x'], {cancellation: NEVER});
       if (spawned.kind !== 'spawned') {
@@ -172,5 +176,64 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
       );
     }
     deepStrictEqual(messages, ['pipe closed', 'plain text']);
+  });
+
+  it('F-0207 7.E9: a program WSL cannot find in the distro is a program that did not start, so the first check reads it as not found', async () => {
+    const seen = hostOver({
+      kind: 'exits',
+      stderr: utf8Output(
+        '<3>WSL (39) ERROR: CreateProcessCommon:640: execvpe(docker) failed: No such file or directory\n',
+      ),
+      status: 1,
+    });
+    deepStrictEqual(
+      await seen.host.run(['version'], {kind: 'none'}, {cancellation: NEVER}),
+      {
+        kind: 'failed',
+        detail:
+          'spawn docker ENOENT in Ubuntu: <3>WSL (39) ERROR: CreateProcessCommon:640: execvpe(docker) failed: No such file or directory',
+      },
+    );
+  });
+
+  it('F-0207 7.E9: the same words about another program, or from a run that succeeded, are the program’s own output', async () => {
+    const other = hostOver({
+      kind: 'exits',
+      stderr: utf8Output('execvpe(git) failed: No such file or directory\n'),
+      status: 1,
+    });
+    const succeeded = hostOver({
+      kind: 'exits',
+      stdout: utf8Output('execvpe(docker) failed: No such file or directory\n'),
+      status: 0,
+    });
+    deepStrictEqual(
+      [
+        await other.host.run(
+          ['version'],
+          {kind: 'none'},
+          {cancellation: NEVER},
+        ),
+        await succeeded.host.run(
+          ['version'],
+          {kind: 'none'},
+          {cancellation: NEVER},
+        ),
+      ],
+      [
+        {
+          kind: 'ran',
+          status: 1,
+          stdout: '',
+          stderr: 'execvpe(git) failed: No such file or directory\n',
+        },
+        {
+          kind: 'ran',
+          status: 0,
+          stdout: 'execvpe(docker) failed: No such file or directory\n',
+          stderr: '',
+        },
+      ],
+    );
   });
 });

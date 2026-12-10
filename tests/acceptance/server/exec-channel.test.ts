@@ -9,6 +9,8 @@ import {
   channelContractCases,
   type ChannelHarness,
   type ContractScenario,
+  LARGE_COPY_LENGTH,
+  ruleScriptOf,
 } from 'lib-host/testing/channel-contract';
 import type {EngineHost} from '../../../packages/remote-containers/src/engine/engine-host.ts';
 import {nodeEngineHost} from '../../../packages/remote-containers/src/engine/node-engine-host.ts';
@@ -49,7 +51,6 @@ describe('the exec channel over a real container (card containers-02)', function
   function firstSpawnFails(inner: EngineHost): EngineHost {
     let first = true;
     return {
-      // eslint-disable-next-line id-length -- the port's method is named run
       run: (argv, input, options) => inner.run(argv, input, options),
       spawn: (argv, options) => {
         if (!first) {
@@ -96,7 +97,7 @@ describe('the exec channel over a real container (card containers-02)', function
       case 'digestsInput':
         return DIGEST_SCRIPT;
       default:
-        return 'exit 0';
+        return ruleScriptOf(scenario) ?? 'exit 0';
     }
   }
 
@@ -116,14 +117,61 @@ describe('the exec channel over a real container (card containers-02)', function
       : engine;
   }
 
+  /** The container path a scenario's copy goes to: a folder that exists, or one that does not. */
+  function remotePathOf(scenario: ContractScenario): string {
+    if (scenario.kind === 'copiesIntoMissingFolder') {
+      return '/tmp/exec-copy/absent/a.bin';
+    }
+    return scenario.kind === 'copyFails' && scenario.failure === 'copyFailed'
+      ? '/tmp/exec-copy/missing-directory/a.bin'
+      : '/tmp/exec-copy/contract.bin';
+  }
+
   const harness: ChannelHarness = {
+    processes: {
+      alive: processId => {
+        // /proc says it, whatever `ps` the host has: a process that ended and waits to be reaped counts as gone.
+        const state = host
+          .onHost(
+            'sh',
+            '-c',
+            `sed -n 's/^State:[[:space:]]*\\(.\\).*/\\1/p' /proc/${String(processId)}/status 2>/dev/null; true`,
+          )
+          .trim();
+        return Promise.resolve(state !== '' && state !== 'Z');
+      },
+      end: processId => {
+        host.onHost('kill', '-KILL', String(processId));
+        return Promise.resolve();
+      },
+    },
+    boundedCopy: {
+      kind: 'notApplicable',
+      reason:
+        'the writes go to the standard input of a real docker client, whose pipe this suite cannot observe; the channel writes 64 KiB pieces and waits for drain, which the unit rows over the fake engine measure',
+    },
     scriptFailures: ['channelClosed', 'spawnFailed'] as ChannelFailureKind[],
     copyFailures: ['copyFailed', 'channelClosed'] as ChannelFailureKind[],
     reachesClientFiles: false,
+    missingFolder: {
+      kind: 'checked',
+      folderMade: () =>
+        Promise.resolve(
+          host
+            .onHost(
+              'sh',
+              '-c',
+              'test -d /tmp/exec-copy/absent && echo made || echo none',
+            )
+            .trim() === 'made',
+        ),
+    },
     stage: scenario => {
-      const file = localFile(new Uint8Array(1024));
-      const missingDirectory =
-        scenario.kind === 'copyFails' && scenario.failure === 'copyFailed';
+      const file = localFile(
+        new Uint8Array(
+          scenario.kind === 'copiesLarge' ? LARGE_COPY_LENGTH : 1024,
+        ),
+      );
       return Promise.resolve({
         channel: execChannelOf(engineFor(scenario), host.container, 'harness'),
         script: {
@@ -134,16 +182,17 @@ describe('the exec channel over a real container (card containers-02)', function
         },
         copy: {
           localFile: file,
-          remotePath: missingDirectory
-            ? '/tmp/exec-copy/missing-directory/a.bin'
-            : '/tmp/exec-copy/contract.bin',
+          remotePath: remotePathOf(scenario),
         },
       });
     },
   };
 
   for (const contractCase of channelContractCases(harness)) {
-    it(`contracts §1: ${contractCase.name}`, contractCase.check);
+    it(
+      `contracts §1: ${contractCase.name}`,
+      contractCase.pending === true ? undefined : contractCase.check,
+    );
   }
 
   it('contracts §1: a copy of 5 MB arrives intact and owned by the user', async () => {
