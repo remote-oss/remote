@@ -21,8 +21,8 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {shownLabel} from '../windows/platform-forms.ts';
 import {
   closeWindow,
+  launchSetting,
   openWindowNames,
-  readUserSettings,
   runLabelArguments,
   runScopedName,
   startInWindow,
@@ -52,14 +52,6 @@ const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 const HOST = 'engine-host';
 /** The title form the launch gives the windows, which the row sets for itself and puts back. */
 const TITLE_SETTING = 'window.title';
-
-/** What the launch's user settings hold under `key`, or nothing when it holds none. */
-function launchSetting(key: string): unknown {
-  const text = readUserSettings();
-  return text === undefined
-    ? undefined
-    : (JSON.parse(text) as Record<string, unknown>)[key];
-}
 
 describe('Attach to Running Container... in a window on an SSH host that is also an engine (card #5040)', function () {
   this.timeout(900_000);
