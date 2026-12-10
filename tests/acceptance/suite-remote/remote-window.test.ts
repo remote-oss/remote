@@ -88,6 +88,19 @@ describe('the remote window of the VSCodium run', () => {
     strictEqual(await isRunning(server.processId), true);
   });
 
+  /**
+   * The lines of the connection log that carry a prerequisites message of the product (S144, S145). Not the word: on a
+   * Windows client the connect runs in terminal mode, where the log holds the install script's own source line by line,
+   * and that source names `server.prerequisites` facts whatever the host answered (#5324).
+   */
+  function prerequisiteMessages(): string[] {
+    return connectionLog().filter(
+      line =>
+        line.includes('does not meet the prerequisites for running') ||
+        line.includes("may not meet VS Code Server's prerequisites"),
+    );
+  }
+
   it('F-2401 AC-2: the Alpine host with libstdc++ and libgcc connected with no prerequisite message', async function () {
     if (!hostBaseIs('alpine')) {
       this.skip();
@@ -99,9 +112,9 @@ describe('the remote window of the VSCodium run', () => {
         ['libstdc++', 'libgcc'].map(name => packages.includes(name)),
         vscode.env.remoteName,
         recordLines().some(line => line.question.includes('prerequisites')),
-        connectionLog().some(line => line.includes('prerequisites')),
+        prerequisiteMessages(),
       ],
-      [true, [true, true], 'ssh-remote', false, false],
+      [true, [true, true], 'ssh-remote', false, []],
     );
   });
 
@@ -141,9 +154,9 @@ describe('the remote window of the VSCodium run', () => {
           .includes('Status: install ok installed'),
         vscode.env.remoteName,
         recordLines().some(line => line.question.includes('prerequisites')),
-        connectionLog().some(line => line.includes('prerequisites')),
+        prerequisiteMessages(),
       ],
-      [true, true, true, 'ssh-remote', false, false],
+      [true, true, true, 'ssh-remote', false, []],
     );
   });
 
