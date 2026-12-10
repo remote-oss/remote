@@ -291,4 +291,31 @@ ls -t "$DATA_DIR/bin" 2>/dev/null | while IFS= read -r NAME; do
       ;;
   esac
 done
+if [ -d "$DATA_DIR/cli-bin" ]; then
+  ls -t "$DATA_DIR/cli-bin" 2>/dev/null | while IFS= read -r NAME; do
+    case $NAME in
+      *.*.*) ;;
+      *) continue ;;
+    esac
+    REST=${NAME#*.}
+    REST=${REST#*.}
+    RUN_PID=${REST%%.*}
+    case $REST in
+      *.*) SUFFIX=${REST#*.} ;;
+      *) SUFFIX= ;;
+    esac
+    case $SUFFIX in
+      ""|stage.*|archive.*) ;;
+      *) continue ;;
+    esac
+    case $RUN_PID in
+      ""|*[!0-9]*) continue ;;
+    esac
+    kill -0 "$RUN_PID" 2>/dev/null && continue
+    [ -n "$(ps -o pid= -p "$RUN_PID" 2>/dev/null)" ] && continue
+    [ -n "$(find "$DATA_DIR/cli-bin/$NAME" -maxdepth 0 -mmin +10 -print -quit)" ] || continue
+    rm -rf "$DATA_DIR/cli-bin/$NAME"
+  done
+  rmdir "$DATA_DIR/cli-bin" 2>/dev/null
+fi
 finish Ok
