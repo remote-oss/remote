@@ -4,6 +4,7 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
+  activeEditorOf,
   closeWindow,
   containersLog,
   containersLogSince,
@@ -15,10 +16,12 @@ import {
   startInWindow,
   variable,
   waitFor,
+  windowState,
 } from '../windows/harness.ts';
 import {folderHashOf} from '../windows/editor-folder.ts';
 import {
   acceptQuickPick,
+  answerDialog,
   dialogOf,
   editorTabs,
   notifications,
@@ -28,7 +31,6 @@ import {
   statusItem,
   statusItemText,
   typeInQuickPick,
-  waitForDialog,
   waitForDialogReading,
   windowTitle,
   withoutAdministratorMark,
@@ -731,7 +733,7 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
     }
   });
 
-  it('F-0412 AC-10 (i10): an image that cannot start shows the generic dialog with F-0410’s buttons, and nothing but a container is made', async () => {
+  it('F-0412 AC-10 (i10): an image that cannot start shows the generic dialog with F-0410’s buttons, Retry primary and the error icon, and Edit devcontainer.json Locally returns to the local folder with devcontainer.json open', async () => {
     const folder = devContainerFolder('c52-cannot-start', {
       name: 'Cannot Start',
       image: undefined,
@@ -742,14 +744,31 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
       const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
+      await answerDialog(name, 'Edit devcontainer.json Locally');
+      const configuration = path.join(
+        folder,
+        '.devcontainer',
+        'devcontainer.json',
+      );
+      await waitFor(
+        'the configuration to be open',
+        async () =>
+          (await activeEditorOf(name).catch(() => null)) === configuration,
+        60_000,
+      );
+      const state = await windowState(name);
+      const opened = await activeEditorOf(name);
       await closeWindow(name);
-      deepStrictEqual(shown, recoveryDialog(S034));
+      deepStrictEqual(
+        {shown, remoteName: state.remoteName, opened},
+        {shown: recoveryDialog(S034), remoteName: null, opened: configuration},
+      );
     } finally {
       await cleanUp(folder);
     }
   });
 
-  it('F-0412 AC-11 (build-error-logged): a build step that fails shows the generic dialog, and the Dev Containers log holds BuildKit’s error for that step and a line saying the build failed to solve', async () => {
+  it('F-0412 AC-11 (build-error-logged): a build step that fails shows the generic dialog of AC-10, and the Dev Containers log holds BuildKit’s error for that step and a line saying the build failed to solve', async () => {
     const folder = devContainerFolder('c62-build-error', {
       name: 'Build Error',
       image: undefined,
@@ -763,18 +782,20 @@ describe('F-0412 the image and Dockerfile paths (card containers-52)', function 
       const mark = containersLog().length;
       const name = await openFolderWindow(folder);
       await reopenStarted(name);
-      const shown = await waitForDialog(name, DIALOG_MILLISECONDS);
+      const shown = await waitForDialogReading(name, DIALOG_MILLISECONDS);
       const lines = containersLogSince(mark);
       await closeWindow(name);
       deepStrictEqual(
         [
-          shown.details,
+          shown,
           lines.some(line =>
-            line.includes('RUN echo c62-step-output && false'),
+            /^#\d+ ERROR: process "\/bin\/sh -c echo c62-step-output && false" did not complete successfully: exit code: 1$/.test(
+              line,
+            ),
           ),
           lines.some(line => line.includes('failed to solve')),
         ],
-        [S034, true, true],
+        [recoveryDialog(S034), true, true],
       );
     } finally {
       await cleanUp(folder);

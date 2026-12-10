@@ -147,7 +147,8 @@
       "user-env.test.ts": 3.5,
       "users.test.ts": 3,
       "workspace-mount.test.ts": 1.4,
-      "workspace-window.test.ts": 0.2
+      "workspace-window.test.ts": 0.2,
+      "wsl-settings-linux.test.ts": 1
     },
     "containers-config": {
       "failures.test.ts": 0.8,
@@ -231,7 +232,11 @@
       "clone-missing.test.ts": 0.3,
       "windows-missing.test.ts": 0.1
     },
-    "containers-user-cli": {"cli-bin.test.ts": 1, "install-linux.test.ts": 3},
+    "containers-user-cli": {
+      "cli-bin.test.ts": 1,
+      "install-linux.test.ts": 3,
+      "install-path.test.ts": 1
+    },
     "containers-user-engine": {"install-container.test.ts": 3},
     "containers-user-uninst": {"lifecycle.test.ts": 0.4},
     "containers-user-shell": {"install-shell.test.ts": 2},
@@ -294,6 +299,7 @@
     "containers-view": {
       "clean-up.test.ts": 0.9,
       "install-docker.test.ts": 0.7,
+      "palette-install-items.test.ts": 0.1,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 2.7,
       "targets-events.test.ts": 0.9,

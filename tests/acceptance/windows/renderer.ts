@@ -39,6 +39,7 @@ import {
   windowNames,
   windowState,
 } from './harness.ts';
+import {staleFailure} from './stale-windows.ts';
 import {
   activateWindowWithin,
   activeWindowName,
@@ -4485,6 +4486,10 @@ export async function waitForDialog(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
 ): Promise<ShownDialog> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   try {
     return await settled(
       () => `a dialog in window ${name}`,
