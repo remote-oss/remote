@@ -17,7 +17,7 @@ import path from 'node:path';
 import {
   appendScript,
   closeWindow,
-  connectedWithin,
+  connectedEmpty,
   hostAliases,
   inWindow,
   nextEmptyWindow,
@@ -27,7 +27,7 @@ import {
   windowEvents,
   windowState,
 } from './harness.ts';
-import {stateKeys} from './explorer-commands.ts';
+import {stateEntries} from './explorer-commands.ts';
 
 /** How long a wait for the fresh window lasts, in milliseconds. */
 const WAIT_MILLISECONDS = 60_000;
@@ -79,10 +79,13 @@ async function agentActivated(name: string): Promise<void> {
 /** The extension's identifier, under which its global state is kept. */
 const EXTENSION_ID = 'remote-oss.remote-ssh';
 
+/** How long after a window closes its state has reached the profile's database: the editor writes it as the window shuts down. */
+const FLUSH_MILLISECONDS = 5_000;
+
 /** The question of the host picker. */
 const HOST_QUESTION = 'Select configured SSH host or enter user@host';
 
-/** What the extension may not change in a fresh profile: the run's SSH configuration and `settings.json` bytes, the extension's global-storage folder, the account's own `~/.ssh/config` and the state keys of the extension. */
+/** What the extension may not change in a fresh profile: the run's SSH configuration and `settings.json` bytes, the extension's global-storage folder, the account's own `~/.ssh/config` and the extension's entry of the global state, key and value. */
 async function profileFacts() {
   return {
     sshConfig: readFileSync(variable('HARNESS_SSH_CONFIG')),
@@ -98,8 +101,17 @@ async function profileFacts() {
       ),
     ),
     account: accountConfig(),
-    stateKeys: await stateKeys(EXTENSION_ID),
+    state: await stateEntries(EXTENSION_ID),
   };
+}
+
+/** Opens a window on a new folder of the run named `name` from the local window, and waits for its agent. */
+async function openFreshWindow(name: string): Promise<string> {
+  const folder = path.join(variable('HARNESS_RUN_FOLDER'), name);
+  mkdirSync(folder, {recursive: true});
+  await inWindow('local', 'acceptance.agent.openWindow', `file://${folder}`);
+  await agentActivated(name);
+  return folder;
 }
 
 /** The items of the host picker of window `name`, opened and dismissed, or opened and answered with the host `label`. */
@@ -123,13 +135,9 @@ describe('a remote-internal command in a fresh window (F-2202)', function () {
   this.timeout(180000);
 
   it("F-2202 AC-24: a keybinding's remote-internal.getConfiguredHostnames activates the extension in a fresh window and changes nothing", async () => {
-    const runFolder = variable('HARNESS_RUN_FOLDER');
     const facts = await profileFacts();
 
-    const folder = path.join(runFolder, 'fr1');
-    mkdirSync(folder, {recursive: true});
-    await inWindow('local', 'acceptance.agent.openWindow', `file://${folder}`);
-    await agentActivated('fr1');
+    const folder = await openFreshWindow('fr1');
 
     const before = await windowState('fr1');
     const activeBefore = await remoteSshActive('fr1');
@@ -152,20 +160,22 @@ describe('a remote-internal command in a fresh window (F-2202)', function () {
   });
 
   it('F-2202 AC-23 (c2202-fresh-profile): in a fresh profile the view and the picker write no file, setting, storage folder or state entry of the extension, and a connect leaves the picker’s order unchanged', async () => {
-    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'fr2');
-    mkdirSync(folder, {recursive: true});
-    await inWindow('local', 'acceptance.agent.openWindow', `file://${folder}`);
-    await agentActivated('fr2');
     const before = await profileFacts();
+    await openFreshWindow('fr2');
     await inWindow('fr2', 'workbench.view.remote');
     const firstItems = await pickedItems('fr2');
-    const after = await profileFacts();
-    const [alias] = hostAliases();
-    const name = await nextEmptyWindow(() => void pickedItems('fr2', alias));
-    await connectedWithin(name, 120_000);
-    await closeWindow(name);
-    const thirdItems = await pickedItems('fr2');
     await closeWindow('fr2');
+    await new Promise(resolve => setTimeout(resolve, FLUSH_MILLISECONDS));
+    const after = await profileFacts();
+    await openFreshWindow('fr3');
+    const [alias = 'harness'] = hostAliases();
+    const name = await nextEmptyWindow(async () => {
+      await pickedItems('fr3', alias);
+    });
+    await connectedEmpty(name, alias, 120_000);
+    await closeWindow(name);
+    const thirdItems = await pickedItems('fr3');
+    await closeWindow('fr3');
     deepStrictEqual(
       {facts: after, order: thirdItems},
       {facts: before, order: firstItems},

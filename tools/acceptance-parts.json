@@ -684,7 +684,7 @@
       "controlmaster.test.ts": 1.8,
       "folder-windows.test.ts": 0,
       "forward-port.test.ts": 0.1,
-      "fresh-window.test.ts": 0.1,
+      "fresh-window.test.ts": 0.8,
       "harness.test.ts": 0,
       "helper-linger.test.ts": 4.3,
       "kill-current.test.ts": 1,
