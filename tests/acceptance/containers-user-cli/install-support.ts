@@ -1,11 +1,11 @@
 /**
  * @fileoverview What the rows of Install devcontainer CLI share (card #3828, F-1201): the dialog as the editor draws it,
- * read whole, and the command run without waiting for its dialog.
+ * read whole, the command run without waiting for its dialog, and the launcher a link points at.
  */
 
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {inWindow, waitFor} from '../windows/harness.ts';
+import {inWindow, variable, waitFor} from '../windows/harness.ts';
 import {
   centreFacts,
   dialogDetailLines,
@@ -101,4 +101,21 @@ export async function extensionNoticesOf(
   return (await centreFacts(windowName))
     .filter(each => each.source.includes(EXTENSION_SOURCE))
     .map(each => each.message);
+}
+
+/** The folder the extension's activation writes. */
+export const CLI_BIN = path.join(
+  variable('HARNESS_USER_DATA'),
+  'User',
+  'globalStorage',
+  'remote-oss.remote-containers',
+  'cli-bin',
+);
+
+/** The name of the launcher: the editor's quality decides it. */
+export function launcherName(): string {
+  return readFileSync(path.join(CLI_BIN, 'vscode-quality'), 'utf8') ===
+    'insider'
+    ? 'devcontainer-insiders'
+    : 'devcontainer';
 }

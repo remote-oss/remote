@@ -230,7 +230,11 @@
       "clone-missing.test.ts": 0.3,
       "windows-missing.test.ts": 0.1
     },
-    "containers-user-cli": {"cli-bin.test.ts": 1, "install-linux.test.ts": 3},
+    "containers-user-cli": {
+      "cli-bin.test.ts": 1,
+      "install-linux.test.ts": 3,
+      "install-path.test.ts": 1
+    },
     "containers-user-engine": {"install-container.test.ts": 3},
     "containers-user-shell": {"install-shell.test.ts": 2},
     "containers-podman": {"podman.test.ts": 30.5},
