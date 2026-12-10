@@ -1131,6 +1131,7 @@ function wslReadsOf() {
     runner,
     inventory: createDistroInventory({runner, windowsBuild}),
     windowsBuild,
+    environment: process.env,
     translate,
   };
 }

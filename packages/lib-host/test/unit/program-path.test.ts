@@ -5,6 +5,7 @@ import {
   type ProgramLookup,
   programOnPath,
   systemProgramPath,
+  systemRootOf,
 } from '../../src/program-path.ts';
 
 /** Whether `text` is a drive path or a UNC path, as the module reads one. */
@@ -27,6 +28,25 @@ function lookupOver(files: string[], windows = true) {
 }
 
 describe('Windows programs by absolute path (card #5277, ADR-0018)', () => {
+  it('SystemRoot is read by its name in any case, and is unset, relative or an absolute path', () => {
+    deepStrictEqual(
+      [
+        {},
+        {SystemRoot: undefined},
+        {SystemRoot: 'Win'},
+        {SYSTEMROOT: 'D:\\W'},
+        {Systemroot: '\\\\server\\share\\W'},
+      ].map(environment => systemRootOf(environment)),
+      [
+        {kind: 'unset'},
+        {kind: 'unset'},
+        {kind: 'relative'},
+        {kind: 'absolute', root: 'D:\\W'},
+        {kind: 'absolute', root: '\\\\server\\share\\W'},
+      ],
+    );
+  });
+
   it('a system program is under the System32 folder of SystemRoot', () => {
     deepStrictEqual(
       systemProgramPath('taskkill.exe', {SystemRoot: 'D:\\Win'}),
