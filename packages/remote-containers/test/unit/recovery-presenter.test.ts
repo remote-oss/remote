@@ -77,6 +77,8 @@ function presenting(script: Script = {}) {
   /** How many calls had been made when each attempt log was written. */
   const written: number[] = [];
   const order: string[] = [];
+  /** The reveals of the log terminal and the modals, in the order they were asked. */
+  const sequence: string[] = [];
   const queued: Array<() => void> = [];
   const errors = [...(script.errors ?? [])];
   const picks = [...(script.picks ?? [])];
@@ -84,6 +86,7 @@ function presenting(script: Script = {}) {
   const presenter = recoveryPresenterOf(
     {
       showError: (message, detail, buttons) => {
+        sequence.push('modal');
         calls.push(
           `showError ${message}|${detail}|${buttons
             .map(button =>
@@ -103,6 +106,9 @@ function presenting(script: Script = {}) {
         script.fileExists === undefined
           ? Promise.resolve(true)
           : script.fileExists(file),
+      revealLogUnfocused: () => {
+        sequence.push('revealLogUnfocused');
+      },
       writeAttemptLog: () => {
         written.push(calls.length);
         if (script.logRefusal !== undefined) {
@@ -193,7 +199,7 @@ function presenting(script: Script = {}) {
       await new Promise(resolve => setImmediate(resolve));
     }
   }
-  return {presenter, calls, written, order, flush, sink};
+  return {presenter, calls, written, order, sequence, flush, sink};
 }
 
 async function present(failed: Failed, script: Script = {}) {
@@ -222,6 +228,40 @@ describe('the failure presenter C8 (card containers-11)', () => {
         ['Retry', 'retry'],
       ],
     );
+  });
+
+  it('F-0401 AC-12, F-0403 AC-21: a failed setup reveals the log terminal once, without the focus, before the modal opens', async () => {
+    const {sequence} = await present(containerSetupFailed(), {
+      errors: ['Retry'],
+    });
+    deepStrictEqual(sequence, ['revealLogUnfocused', 'modal']);
+  });
+
+  it('F-0401 AC-12: Retry then a second failure reveals the log terminal once for each failure presented, two in all', async () => {
+    const scene = presenting({errors: ['Retry', 'Retry']});
+    await scene.presenter.present(containerSetupFailed());
+    await scene.presenter.present(containerSetupFailed());
+    deepStrictEqual(scene.sequence, [
+      'revealLogUnfocused',
+      'modal',
+      'revealLogUnfocused',
+      'modal',
+    ]);
+  });
+
+  it('F-0401 AC-12: a window with no server source keeps its own dialog and reveals no log terminal', async () => {
+    const {sequence} = await present(noServerSource('VSCodium'), {
+      errors: [undefined],
+    });
+    deepStrictEqual(sequence, ['modal']);
+  });
+
+  it('F-0401 AC-12: an attempt log that cannot be written still reveals the log terminal, before the modal', async () => {
+    const {sequence} = await present(containerSetupFailed(), {
+      errors: ['Retry'],
+      logFails: true,
+    });
+    deepStrictEqual(sequence, ['revealLogUnfocused', 'modal']);
   });
 
   it('F-0409 AC-22, ruling 12: Retry on a paused container leaves the retry for its full id before it reloads', async () => {
