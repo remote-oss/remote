@@ -77,6 +77,7 @@ describe('the commands of the view out of their context (card coverage-102, part
     usable: boolean;
     detects: boolean;
     urls: string[];
+    dialogs: unknown[];
   }> {
     const window = await viewWindow(label);
     const restore = await bindKeys([
@@ -96,9 +97,13 @@ describe('the commands of the view out of their context (card coverage-102, part
       const before = JSON.stringify(await snapshotOf(window));
       const changed: string[] = [];
       const notices: unknown[] = [];
+      const dialogs: unknown[] = [];
       const urlsBefore = openedUrls().length;
       for (const [key, command] of COMMANDS) {
-        await press(window, key);
+        const dialog = await press(window, key);
+        if (dialog !== undefined) {
+          dialogs.push(dialog);
+        }
         notices.push(await notifications(window));
         if (JSON.stringify(await snapshotOf(window)) !== before) {
           changed.push(command);
@@ -111,7 +116,14 @@ describe('the commands of the view out of their context (card coverage-102, part
       await reloadWindow(window);
       await inWindow(window, 'workbench.view.remote');
       await foldersSettled(window, HOST, FOLDERS, `${HOME}/c5002-`);
-      return {changed, notices, usable: await usable(window), detects, urls};
+      return {
+        changed,
+        notices,
+        usable: await usable(window),
+        detects,
+        urls,
+        dialogs,
+      };
     } finally {
       restore();
       await closeIfOpen(window);
@@ -122,13 +134,20 @@ describe('the commands of the view out of their context (card coverage-102, part
     const keysBefore = await stateKeys();
     const seen = await pressedOne('keys-plain', undefined);
     deepStrictEqual(
-      [seen.changed, seen.usable, seen.detects, seen.urls, await stateKeys()],
-      [[], true, true, [], keysBefore],
+      [
+        seen.changed,
+        seen.usable,
+        seen.detects,
+        seen.urls,
+        seen.dialogs,
+        await stateKeys(),
+      ],
+      [[], true, true, [], [], keysBefore],
       JSON.stringify(seen.notices),
     );
   });
 
-  it('F-5002 AC-7, AC-16 (keys-bogus): the same keys with the argument "bogus-f5002" and with {} change nothing, open no address and install no extension', async () => {
+  it('F-5002 AC-7, AC-16 (keys-bogus): the same keys with the argument "bogus-f5002" and with {} change nothing, open no address, show no dialog and install no extension', async () => {
     const keysBefore = await stateKeys();
     const installedBefore = installedExtensions();
     const bogus = await pressedOne('keys-bogus', 'bogus-f5002');
@@ -141,10 +160,12 @@ describe('the commands of the view out of their context (card coverage-102, part
         empty.usable,
         bogus.urls,
         empty.urls,
+        bogus.dialogs,
+        empty.dialogs,
         await stateKeys(),
         installedExtensions(),
       ],
-      [[], [], true, true, [], [], keysBefore, installedBefore],
+      [[], [], true, true, [], [], [], [], keysBefore, installedBefore],
     );
   });
 
