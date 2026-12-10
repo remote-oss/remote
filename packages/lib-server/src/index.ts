@@ -114,6 +114,18 @@ export {
   type LicenceTerms,
   type ModalAnswer,
 } from './gate/licence-gate.ts';
+export {answeredOrAborted, filled, type Translate} from './gate/dialog-text.ts';
+export {
+  type LicenceDialogPort,
+  type LicenceNames,
+  licenceModalOf,
+} from './gate/licence-modal.ts';
+export {
+  openSettingLabel,
+  SERVER_SOURCE_TEMPLATES,
+  type ServerSourceNames,
+  serverSourceText,
+} from './gate/server-source-dialogs.ts';
 export {
   type AcceptanceState,
   acceptanceStoreOf,
