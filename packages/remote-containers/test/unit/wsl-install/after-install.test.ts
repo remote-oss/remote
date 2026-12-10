@@ -75,7 +75,7 @@ function portsOver(
       }
       return {kind: 'exits', status: 0};
     },
-    options.without === 'systemRoot' ? {systemRoot: undefined} : {},
+    options.without === 'systemRoot' ? {environment: {}} : {},
   );
   if (options.without === 'wsl.exe') {
     fake.local.delete('C:\\Windows\\System32\\wsl.exe');

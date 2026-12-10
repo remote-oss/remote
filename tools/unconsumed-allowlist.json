@@ -243,6 +243,14 @@
     {
       "package": "remote-wsl",
       "kind": "module",
+      "key": "src/server/development-build-check.ts",
+      "card": "#5226",
+      "slice": "remote-wsl",
+      "decision": "con-7's first check of a connect, refusing an absent or empty commit with S041 (#5227); the connect of con-6 (#5226) runs it first and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
       "key": "src/proxy/relay.ts",
       "card": "#5225",
       "slice": "remote-wsl",

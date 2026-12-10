@@ -9,15 +9,13 @@ import {
   type GroupSystem,
   NODE_GROUP_SYSTEM,
   reapProcessGroup,
+  STDIO_DRAIN_MILLISECONDS,
 } from 'lib-host';
 import type {
   ProcessHandle,
   ProcessSpawner,
   ProcessSpecification,
 } from './ports.ts';
-
-/** How long a process's standard streams may stay open after its exit before another process is taken to hold them. */
-const STDIO_DRAIN_MILLISECONDS = 500;
 
 /**
  * The spawner over `system`, which ends the groups and trees of the clients it starts. A start rejects with the

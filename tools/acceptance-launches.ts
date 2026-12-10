@@ -523,6 +523,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-machine-settings.test.ts',
   'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
@@ -580,6 +581,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'log-files.test.ts',
   'log-terminal.test.ts',
   'machine-settings.test.ts',
   'mount-settings.test.ts',
@@ -2211,6 +2213,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
+        'clone-named-volume.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',
         'clone.test.ts',
