@@ -1,7 +1,9 @@
 /**
  * @fileoverview F-0205's explicit commands on an engine reached over SSH when its question fails (card #3605): Attach to
  * Running Container and Reopen in Container end in the dialog of S056 and S225 where the passive view shows a welcome.
- * Each row of a password account has an engine of its own, since the window remembers an answer per endpoint.
+ * Each row of a password account has an engine of its own, since the window remembers an answer per endpoint. The
+ * first Attach accepts F-0106's confirmation for good, so this file's name sorts after `connect.test.ts`, whose row reads
+ * that confirmation.
  */
 
 import {deepStrictEqual} from 'node:assert';

@@ -140,7 +140,7 @@ F-0205.AC-5	acceptance
 F-0205.AC-6	todo	
 F-0205.AC-6a	todo	
 F-0205.AC-6b	todo	
-F-0205.AC-7	todo	
+F-0205.AC-7	acceptance	
 F-0205.AC-7a	todo	
 F-0205.AC-7b	todo	
 F-0205.AC-7c	todo	
@@ -148,7 +148,7 @@ F-0205.AC-7d	todo
 F-0205.AC-8	todo	
 F-0205.AC-9	todo	
 F-0205.AC-10	todo	
-F-0205.AC-11	todo	
+F-0205.AC-11	acceptance	
 F-0205.AC-12	todo	
 F-0205.AC-12a	todo	
 F-0205.AC-13	todo	
@@ -162,7 +162,7 @@ F-0205.AC-15a	acceptance
 F-0205.AC-16	acceptance	
 F-0205.AC-17	core	core: the Docker CLI keeps a context under the HOME it was made in (BR-2); the extension passes no HOME of its own
 F-0205.AC-18	acceptance	
-F-0205.AC-19	todo	
+F-0205.AC-19	acceptance	
 F-0205.AC-20	acceptance	
 F-0205.AC-21	todo	
 F-0205.AC-22	todo	

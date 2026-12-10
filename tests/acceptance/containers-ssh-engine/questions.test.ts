@@ -90,15 +90,18 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
   /** The engine the answered questions are asked of, and the one whose question is declined: the window remembers an answer per engine. */
   let engine: SshEngine;
   let declining: SshEngine;
+  let emptied: SshEngine;
   const context = runScopedName('c205-pw');
   const passphraseContext = runScopedName('c205-enc');
   const keyContext = runScopedName('c205-key');
   const wrongContext = runScopedName('c205-pw2');
   const decliningContext = runScopedName('c205-pw-declined');
+  const emptyContext = runScopedName('c205-pw-empty');
 
   before(async () => {
     engine = await sshEngine({password: PASSWORD});
     declining = await sshEngine({password: PASSWORD});
+    emptied = await sshEngine({password: PASSWORD});
     await dockerWith(
       sshClientEnvironment(),
       'context',
@@ -135,6 +138,14 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
       sshClientEnvironment(),
       'context',
       'create',
+      emptyContext,
+      '--docker',
+      `host=${emptied.address('engine-pw')}`,
+    );
+    await dockerWith(
+      sshClientEnvironment(),
+      'context',
+      'create',
       keyContext,
       '--docker',
       `host=${engine.address('engine')}`,
@@ -156,7 +167,9 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
       keyContext,
       wrongContext,
       decliningContext,
+      emptyContext,
     ).catch(() => undefined);
+    await emptied.stop();
     await declining.stop();
     await engine.stop();
   });
@@ -234,6 +247,21 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
     const refreshed = refresh('local');
     await boxOpened();
     await answerInputBox('local', 'not-the-password');
+    await refreshed;
+    await boxGone();
+    await welcomeHolds(GENERIC_WELCOME);
+    deepStrictEqual(await surface(), {
+      inputBox: false,
+      dialog: false,
+      toasts: 0,
+    });
+  });
+
+  it('F-0205 AC-11 (c205-empty-part): an empty password answered in the box opens no second box, and the view shows the welcome content of a listing that failed, with no dialog or notification', async () => {
+    await dockerWith({}, 'context', 'use', emptyContext);
+    const refreshed = refresh('local');
+    await boxOpened();
+    await answerInputBox('local', '');
     await refreshed;
     await boxGone();
     await welcomeHolds(GENERIC_WELCOME);
