@@ -46,8 +46,15 @@ describe('the problems of the Feature ids (card containers-95)', () => {
     ['homebrew', S220],
   ];
   for (const [key, message] of FLAGGED) {
-    it(`F-0414 AC-10 BR-18: ${JSON.stringify(key)} earns "${message.slice(0, 30)}"`, () => {
-      deepStrictEqual(messageOf(key), message);
+    it(`F-0414 AC-10 BR-18: ${JSON.stringify(key)} earns "${message.slice(0, 30)}" with its code`, () => {
+      const [problem] = featureProblems(textOf(key));
+      deepStrictEqual(
+        {message: problem?.message, code: problem?.code},
+        {
+          message,
+          code: message === S220 ? 'legacy-feature' : 'referencing-a-feature',
+        },
+      );
     });
   }
 
