@@ -4,7 +4,7 @@
  * The channel ends the script's process tree on the cancel the watchdog raises, which kills `wsl.exe`.
  */
 
-import type {HostChannel, ScriptOutcome} from 'lib-host';
+import {type HostChannel, operationsOf, type ScriptOutcome} from 'lib-host';
 
 /** How long a step in the distro may write no line before the watchdog ends it. */
 export const SILENCE_MILLISECONDS = 90_000;
@@ -29,7 +29,7 @@ export function silenceWatched(
   setTimer: SetTimer,
 ): HostChannel {
   return {
-    ...channel,
+    ...operationsOf(channel),
     runScript: async (request, onLine): Promise<ScriptOutcome> => {
       const ended = new AbortController();
       const state = {silent: false, disarm: nothingArmed};

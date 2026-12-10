@@ -214,4 +214,29 @@ describe('the silence watchdog of the steps in a distribution', () => {
       ['Ubuntu', 'linux', '/mnt/c/file'],
     );
   });
+
+  it('F-6208 BR-9: a channel that is a class instance keeps its name and platform from its prototype', () => {
+    class PrototypeChannel implements HostChannel {
+      runScript(): Promise<ScriptOutcome> {
+        return Promise.resolve({kind: 'exited', status: 0});
+      }
+      copyToHost(): Promise<CopyOutcome> {
+        return Promise.resolve({kind: 'copied'});
+      }
+      identity(): string {
+        return 'Debian';
+      }
+      platformHint(): 'linux' {
+        return 'linux';
+      }
+    }
+    const watched = silenceWatched(
+      new PrototypeChannel(),
+      fakeTimer().setTimer,
+    );
+    deepStrictEqual(
+      [watched.identity(), watched.platformHint()],
+      ['Debian', 'linux'],
+    );
+  });
 });

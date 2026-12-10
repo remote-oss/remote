@@ -28,6 +28,7 @@ export {
   hostPathOf,
   type Interpreter,
   type OperationFailed,
+  operationsOf,
   type PlatformHint,
   type ScriptInput,
   type ScriptOutcome,
