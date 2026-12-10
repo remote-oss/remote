@@ -88,11 +88,11 @@ export function dialogBoxCount(name: string): Promise<number> {
   );
 }
 
-/** Whether the page of window `name` shows a progress bar, in a notification or anywhere else. */
+/** Whether the page of window `name` shows a progress bar or a spinner (a visible modifier-spin or loading codicon), in a notification or anywhere else. */
 export function progressShown(name: string): Promise<boolean> {
   return inPage<boolean>(
     name,
-    `[...document.querySelectorAll('.monaco-progress-container')].some(bar => bar.classList.contains('active') && !bar.classList.contains('done') && bar.getClientRects().length > 0)`,
+    `[...document.querySelectorAll('.monaco-progress-container')].some(bar => bar.classList.contains('active') && !bar.classList.contains('done') && bar.getClientRects().length > 0) || [...document.querySelectorAll('.codicon-modifier-spin, .codicon-loading')].some(icon => icon.getClientRects().length > 0)`,
   );
 }
 

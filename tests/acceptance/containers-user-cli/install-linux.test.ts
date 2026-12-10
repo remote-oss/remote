@@ -42,6 +42,7 @@ import {
 } from '../windows/renderer.ts';
 import {
   dialogBoxCount,
+  extensionNoticesOf,
   dialogShown,
   inPage,
   progressShown,
@@ -102,22 +103,19 @@ interface Compared {
   before: unknown;
 }
 
-/** The state of Docker as three listings, or the words that it gave none. */
+/** The state of Docker as four listings; a listing that gets no answer throws, so a row cannot pass on silence. */
 function dockerState(): string[] {
   return [
     ['ps', '-aq'],
     ['volume', 'ls', '-q'],
     ['images', '-q'],
-  ].map(listing => {
-    try {
-      return execFileSync('docker', listing, {encoding: 'utf8'})
-        .split('\n')
-        .sort()
-        .join('\n');
-    } catch (caught) {
-      return `no answer: ${String(caught).slice(0, 60)}`;
-    }
-  });
+    ['network', 'ls', '-q'],
+  ].map(listing =>
+    execFileSync('docker', listing, {encoding: 'utf8'})
+      .split('\n')
+      .sort()
+      .join('\n'),
+  );
 }
 describe('Install devcontainer CLI in a window with a home of its own (card #3828, F-1201)', function () {
   this.timeout(600_000);
@@ -131,6 +129,17 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
   function ranToShow(text: string, window = name): Promise<Shown> {
     void runCommand(window);
     return dialogShown(window, text);
+  }
+
+  /** The success dialog of a link made in `linked`, read whole. */
+  function successOf(linked: string): Shown {
+    return {
+      message: symlinkedIn(linked),
+      details: secondLine(command),
+      buttons: ['OK'],
+      primary: 'OK',
+      kind: 'info',
+    };
   }
 
   before(async () => {
@@ -348,8 +357,8 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
     const success = await dialogShown(name, symlinkedIn(HOME_BIN));
     await answerDialog(name, 'OK');
     deepStrictEqual(
-      [offer, success.message, readlinkSync(entry)],
-      [offerOf(HOME_BIN), symlinkedIn(HOME_BIN), launcher],
+      [offer, success, readlinkSync(entry)],
+      [offerOf(HOME_BIN), successOf(HOME_BIN), launcher],
     );
   });
 
@@ -398,23 +407,65 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
     );
   });
 
-  it('F-1201 AC-23 (c3828-one-dialog): a run while the offer is open adds no dialog, one Create makes one link and one success, and the next run says it is there', async () => {
-    mkdirSync(HOME_BIN, {recursive: true});
-    await ranToShow(OFFER);
-    await runCommand(name);
-    await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
-    const open = await dialogBoxCount(name);
-    await answerDialog(name, 'Create');
-    await dialogShown(name, symlinkedIn(HOME_BIN));
-    await answerDialog(name, 'OK');
-    await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
-    const after = [await dialogOf(name), readdirSync(HOME_BIN)];
-    const next = await ranToShow(alreadyIn(HOME_BIN));
-    await answerDialog(name, 'OK');
-    deepStrictEqual(
-      [open, after, next.message],
-      [1, [undefined, [command]], alreadyIn(HOME_BIN)],
-    );
+  it('F-1201 AC-23 (c3828-one-dialog): a run while the offer is open adds no dialog; one dismissal (Create, Cancel, Copy CLI Path or Escape) leaves one result and nothing open, and the next run is answered right', async () => {
+    const results: unknown[] = [];
+    for (const choice of ['Create', 'Cancel', 'Copy CLI Path', 'Escape']) {
+      rmSync(HOME_BIN, {recursive: true, force: true});
+      mkdirSync(HOME_BIN, {recursive: true});
+      await ranToShow(OFFER);
+      await runCommand(name);
+      await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
+      const open = await dialogBoxCount(name);
+      if (choice === 'Escape') {
+        await pressEscape(name);
+      } else {
+        await answerDialog(name, choice);
+      }
+      const result =
+        choice === 'Create' || choice === 'Copy CLI Path'
+          ? (await waitForDialog(name)).message
+          : undefined;
+      if (result !== undefined) {
+        await answerDialog(name, 'OK');
+      }
+      await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
+      const after = [await dialogOf(name), readdirSync(HOME_BIN)];
+      const next = await ranToShow(
+        choice === 'Create' ? alreadyIn(HOME_BIN) : OFFER,
+      );
+      await answerDialog(name, choice === 'Create' ? 'OK' : 'Cancel');
+      results.push({choice, open, result, after, next: next.message});
+    }
+    deepStrictEqual(results, [
+      {
+        choice: 'Create',
+        open: 1,
+        result: symlinkedIn(HOME_BIN),
+        after: [undefined, [command]],
+        next: alreadyIn(HOME_BIN),
+      },
+      {
+        choice: 'Cancel',
+        open: 1,
+        result: undefined,
+        after: [undefined, []],
+        next: OFFER,
+      },
+      {
+        choice: 'Copy CLI Path',
+        open: 1,
+        result: 'The devcontainer CLI path has been copied to the clipboard',
+        after: [undefined, []],
+        next: OFFER,
+      },
+      {
+        choice: 'Escape',
+        open: 1,
+        result: undefined,
+        after: [undefined, []],
+        next: OFFER,
+      },
+    ]);
   });
 
   it('F-1201 AC-61 (c3828-two-windows): two windows each show the offer, the first Create links and the second finds it there, one entry holds, and a file written under an open offer is left as it is', async () => {
@@ -431,16 +482,17 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       const reached = await waitForDialog(other);
       await answerDialog(other, 'OK');
       const entries = readdirSync(HOME_BIN);
+      const linked = readlinkSync(path.join(HOME_BIN, command));
       const third = await ranToShow(alreadyIn(HOME_BIN));
       await answerDialog(name, 'OK');
       rmSync(path.join(HOME_BIN, command));
-      await ranToShow(OFFER);
+      await ranToShow(OFFER, other);
       const entry = path.join(HOME_BIN, command);
       writeFileSync(entry, 'written under the offer\n');
       const before = entryOf(entry);
-      await answerDialog(name, 'Create');
-      await waitForDialog(name);
-      await answerDialog(name, 'OK');
+      await answerDialog(other, 'Create');
+      await waitForDialog(other);
+      await answerDialog(other, 'OK');
       process.stdout.write(`second window reached: ${reached.message}\n`);
       deepStrictEqual(
         [
@@ -448,10 +500,11 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
             reached.message,
           ),
           entries,
+          linked,
           third.message,
           entryOf(entry),
         ],
-        [true, [command], alreadyIn(HOME_BIN), before],
+        [true, [command], launcher, alreadyIn(HOME_BIN), before],
       );
     } finally {
       await closeWindow(other).catch(() => undefined);
@@ -532,7 +585,7 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
     );
   });
 
-  it('F-1201 AC-21 (c3828-no-waiting): from the run to its dialog no progress bar shows', async () => {
+  it('F-1201 AC-21 (c3828-no-waiting): from the run to its dialog no progress bar or spinner shows', async () => {
     mkdirSync(HOME_BIN, {recursive: true});
     const polls = [await progressShown(name)];
     void runCommand(name);
@@ -619,8 +672,11 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       mkdirSync(HOME_BIN, {recursive: true});
       await runFromPalette(window, title);
       const first = await dialogShown(window, OFFER);
+      const dockerNotices = (await extensionNoticesOf(window)).filter(text =>
+        /docker/iu.test(text),
+      );
       await answerDialog(window, 'Cancel');
-      return {first, trusted: await isTrusted(window)};
+      return {first, dockerNotices, trusted: await isTrusted(window)};
     }
     try {
       const untrustedFolder = mkdtempSync(path.join(os.tmpdir(), 'c3828u-'));
@@ -645,9 +701,18 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       }
     }
     deepStrictEqual(shown, [
-      ['untrusted folder', {first: offerOf(HOME_BIN), trusted: false}],
-      ['trusted folder', {first: offerOf(HOME_BIN), trusted: true}],
-      ['virtual window', {first: offerOf(HOME_BIN), trusted: true}],
+      [
+        'untrusted folder',
+        {first: offerOf(HOME_BIN), dockerNotices: [], trusted: false},
+      ],
+      [
+        'trusted folder',
+        {first: offerOf(HOME_BIN), dockerNotices: [], trusted: true},
+      ],
+      [
+        'virtual window',
+        {first: offerOf(HOME_BIN), dockerNotices: [], trusted: true},
+      ],
     ]);
   });
 });
