@@ -27,7 +27,6 @@ import {
   withSetting,
   writeScript,
 } from './support.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The extension of a script the client can run: a Windows client runs only a .ps1 file (F-2108 AC-28). */
 const SCRIPT_EXTENSION = process.platform === 'win32' ? 'ps1' : 'sh';
@@ -46,7 +45,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     const script = platformScript(
       'exit-one',
       'echo out-line\necho err-line >&2\nexit 1',
-      "Write-Output 'out-line'\n[Console]::Error.WriteLine('err-line')\nexit 1",
+      '[Console]::Out.Write("out-line`n")\n[Console]::Error.Write("err-line`n")\nexit 1',
     );
     appendScript([answerEntry('pf19', 'Allow'), ...dismissals('pf19')]);
     const mark = connectionLog().length;
@@ -64,7 +63,8 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       ],
       [
         failedWith('non-zero exit code 1'),
-        coreButtons(['Close Remote', 'Retry', 'More Actions...']),
+        // windows-form: the failure dialog's own order, the same on Linux and on Windows (hosted run 48465567185)
+        ['Close Remote', 'Retry', 'More Actions...'],
         [
           '[preconnect] out-line',
           '[preconnect (stderr)] err-line',
@@ -356,14 +356,20 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     appendScript([answerEntry('pf7a', 'Allow')]);
     const mark = connectionLog().length;
     await withSetting(script, () => openConnected('pf7a'));
+    const lines = logSince(mark);
+    const named = lines.filter(line =>
+      line.startsWith('running the pre-connection script'),
+    );
     deepStrictEqual(
       [
         markerOf(script),
-        logSince(mark).some(line =>
-          line.includes(`running the pre-connection script ${script}`),
-        ),
+        named,
+        // What the log holds of the script when no line names it, so that a red row shows it.
+        named.length === 0
+          ? lines.filter(line => /pre-?connect/i.test(line))
+          : [],
       ],
-      ['ran\n', true],
+      ['ran\n', [`running the pre-connection script ${script}`], []],
     );
   });
 
@@ -382,6 +388,15 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       'Set-ExecutionPolicy AllSigned -Scope CurrentUser -Force',
     ]);
     try {
+      const effective = runCommand('powershell.exe', [
+        ...policyArguments,
+        'Get-ExecutionPolicy -List | Out-String',
+      ]).stdout;
+      if (!/CurrentUser\s+AllSigned/.test(effective)) {
+        throw new Error(
+          `the AllSigned policy is not set for the current user: ${effective}`,
+        );
+      }
       const script = writeScript(
         'ps1-all-signed.ps1',
         "Set-Content -LiteralPath $MARKER -Value 'ran'",

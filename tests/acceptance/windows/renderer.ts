@@ -39,6 +39,7 @@ import {
   windowNames,
   windowState,
 } from './harness.ts';
+import {staleFailure} from './stale-windows.ts';
 import {
   activateWindowWithin,
   activeWindowName,
@@ -4470,6 +4471,16 @@ export async function dialogIconOf(name: string): Promise<string | undefined> {
   );
 }
 
+/** The text of each link in the message of the dialog open in window `name` (its buttons are not links), in order; empty when there is none or no dialog. */
+export async function dialogLinks(name: string): Promise<string[]> {
+  return (
+    (await evaluate<string[] | null>(
+      name,
+      `[...document.querySelectorAll('${DIALOG_BOX} .dialog-message-container a')].map(link => link.textContent)`,
+    )) ?? []
+  );
+}
+
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
 export async function dialogText(name: string): Promise<string | undefined> {
   return (
@@ -4485,6 +4496,10 @@ export async function waitForDialog(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
 ): Promise<ShownDialog> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   try {
     return await settled(
       () => `a dialog in window ${name}`,

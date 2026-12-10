@@ -22,6 +22,7 @@ import {
   exhaustedFailure,
   type HostLockLoop,
   type RetriesExhausted,
+  prerequisiteDetail,
   scriptFailure,
   type WriteFailure,
 } from '../lifecycle/runtime.ts';
@@ -168,6 +169,8 @@ export type TransferFailure =
       status?: number;
     }
   | {kind: 'downloadTimeout'; reason: 'deadline' | 'stalled'}
+  /** The host lacks a library the server needs: the host's own text names it and the command that installs it. */
+  | {kind: 'hostLibraryMissing'; detail: string}
   | {kind: 'verification'; mismatch: 'checksum' | 'length'}
   | {
       kind: 'unpack';
@@ -290,6 +293,11 @@ function outcomeOf(
         ...(unpackError === undefined ? {} : {error: unpackError}),
       });
     }
+    case 'LinuxPrereqs':
+      return failed({
+        kind: 'hostLibraryMissing',
+        detail: prerequisiteDetail(block.serverFacts),
+      });
     case 'CommandMissing': {
       // The program `tar` or `gzip` the unpack needs, which the script found missing before it unpacked.
       const {missing} = block.installFacts;

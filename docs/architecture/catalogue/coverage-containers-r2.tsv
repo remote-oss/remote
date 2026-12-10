@@ -375,18 +375,18 @@ F-0207.AC-1	todo
 F-0207.AC-2	todo	
 F-0207.AC-3	todo	
 F-0207.AC-4	todo	
-F-0207.AC-5	todo	
+F-0207.AC-5	acceptance	
 F-0207.AC-6	todo	
-F-0207.AC-7	todo	
-F-0207.AC-8	todo	
+F-0207.AC-7	open	(c5297-palette), (c5297-palette-count)
+F-0207.AC-8	open	(c5297-palette), (c5297-palette-count)
 F-0207.AC-9	todo	
-F-0207.AC-10	todo	
-F-0207.AC-11	todo	
-F-0207.AC-12	todo	
+F-0207.AC-10	open	(c2157-no-docker-windows)
+F-0207.AC-11	open	(c2157-no-docker-windows)
+F-0207.AC-12	acceptance	
 F-0207.AC-13	todo	
 F-0207.AC-14	todo	
 F-0207.AC-15	todo	
-F-0207.AC-16	todo	
+F-0207.AC-16	open	(gate-row-11), (gate-row-11b)
 F-0207.AC-17	todo	
 F-0207.AC-18	open	(c3080-dotless), (c3080-dotfile), (c3080-main), (c3080-subfolder)
 F-0207.AC-19	todo	
@@ -407,7 +407,7 @@ F-0207.AC-33	todo
 F-0207.AC-34	todo	
 F-0207.AC-35	todo	
 F-0207.AC-36	todo	
-F-0207.AC-37	todo	
+F-0207.AC-37	acceptance	
 F-0207.AC-38	todo	
 F-0207.AC-39	todo	
 F-0207.AC-40	todo	
@@ -978,7 +978,7 @@ F-0602.AC-41	acceptance
 F-0602.AC-42	acceptance	
 F-0602.AC-43	todo	
 F-0602.AC-44	acceptance	
-F-0602.AC-45	todo	
+F-0602.AC-45	acceptance	
 F-0602.AC-46	acceptance	
 F-0602.AC-47	acceptance	
 F-0602.AC-48	acceptance	
@@ -2033,22 +2033,22 @@ F-1201.AC-1	open	(c3828-windows), (c5186-container)
 F-1201.AC-2	acceptance	
 F-1201.AC-3	acceptance	
 F-1201.AC-4	acceptance	
-F-1201.AC-5	todo	
+F-1201.AC-5	acceptance	
 F-1201.AC-6	acceptance	
-F-1201.AC-7	todo	
+F-1201.AC-7	acceptance	
 F-1201.AC-8	acceptance	
 F-1201.AC-9	acceptance	
 F-1201.AC-12	todo	
 F-1201.AC-13	acceptance	
 F-1201.AC-14	open	(c211-plain-help)
-F-1201.AC-15	todo	
+F-1201.AC-15	acceptance	
 F-1201.AC-16	open	(c5186-container), (c5186-ssh)
-F-1201.AC-17	todo	
+F-1201.AC-17	acceptance	
 F-1201.AC-18	acceptance	
 F-1201.AC-19	acceptance	
-F-1201.AC-20	todo	
-F-1201.AC-21	todo	
-F-1201.AC-23	todo	
+F-1201.AC-20	acceptance	
+F-1201.AC-21	acceptance	
+F-1201.AC-23	acceptance	
 F-1201.AC-25	todo	
 F-1201.AC-26	todo	
 F-1201.AC-27	acceptance	
@@ -2075,8 +2075,8 @@ F-1201.AC-47	open	(c211-folder-quote)
 F-1201.AC-48	todo	
 F-1201.AC-49	acceptance	
 F-1201.AC-50	todo	
-F-1201.AC-51	todo	
-F-1201.AC-52	todo	
+F-1201.AC-51	acceptance	
+F-1201.AC-52	acceptance	
 F-1201.AC-53	open	(c3828-file-at-bin), (c3828-file-at-bin-off-path)
 F-1201.AC-54	acceptance	
 F-1201.AC-55	acceptance	
@@ -2085,7 +2085,7 @@ F-1201.AC-57	acceptance
 F-1201.AC-58	acceptance	
 F-1201.AC-59	acceptance	
 F-1201.AC-60	acceptance	
-F-1201.AC-61	todo	
+F-1201.AC-61	acceptance	
 F-1201.AC-62	todo	
 F-1201.AC-63	todo	
 F-1201.AC-64	todo	

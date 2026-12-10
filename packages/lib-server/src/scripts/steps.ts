@@ -122,6 +122,8 @@ export interface ScriptParameters {
    * the archive; a tree-only install with none unpacks nothing.
    */
   archiveSha256?: string;
+  /** Whether an install on a musl host first checks that `libstdc++` is there, and fails with the install command when it is not. */
+  alpineProbe?: boolean;
   proxy: ProxyVariables;
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */
@@ -232,10 +234,12 @@ export const STEP_OUTCOMES: Readonly<
   install: {
     statuses: [
       ...INSTALL_OUTCOMES.statuses,
+      {key: 'LinuxPrereqs', only: POSIX_ONLY},
       {key: 'ServerFailedToStart', only: POWERSHELL_ONLY},
     ],
     facts: [
       ...INSTALL_OUTCOMES.facts,
+      {key: 'server.prerequisites.<line>', only: POSIX_ONLY},
       'server.installDir',
       {key: 'server.treeInstalled', only: POSIX_ONLY},
       {key: 'server.installLink', only: POSIX_ONLY},
@@ -254,8 +258,14 @@ export const STEP_OUTCOMES: Readonly<
     facts: ['server.stagingDir'],
   },
   unpack: {
-    statuses: ['Ok', 'UnpackFailed', {key: 'CommandMissing', only: POSIX_ONLY}],
+    statuses: [
+      'Ok',
+      'UnpackFailed',
+      {key: 'CommandMissing', only: POSIX_ONLY},
+      {key: 'LinuxPrereqs', only: POSIX_ONLY},
+    ],
     facts: [
+      {key: 'server.prerequisites.<line>', only: POSIX_ONLY},
       {key: 'install.missing', only: POSIX_ONLY},
       ...UNPACK_FACTS,
       {key: 'server.identityFrom', only: POSIX_ONLY},
@@ -351,6 +361,7 @@ export type FunctionRole =
   | 'leave'
   | 'process'
   | 'secretToken'
+  | 'alpine'
   | 'serverTree'
   | 'stop'
   | 'cliStart'
@@ -370,11 +381,12 @@ const STEP_ROLES: Readonly<
     'fetch',
     'unpack',
     'identity',
+    'alpine',
     'leave',
   ],
   discard: ['common'],
   prepare: ['common'],
-  unpack: ['common', 'unpack', 'identity'],
+  unpack: ['common', 'unpack', 'identity', 'alpine'],
   activate: ['common', 'unpack'],
   start: ['common', 'environment', 'lock', 'process', 'secretToken', 'leave'],
   installExtensions: ['common', 'environment'],
@@ -436,6 +448,7 @@ export function parameterValuesOf(
       yesNo(parameters.downloader.useConfigurationFiles),
     ],
     ['WGET_ONLY', yesNo(parameters.downloader.wgetOnly === true)],
+    ['ALPINE_PROBE', yesNo(parameters.alpineProbe === true)],
     ['DOWNLOAD_SECONDS', parameters.downloader.timeoutSeconds],
     ['LOCK_METHOD', parameters.lock.method],
     ['LOCK_IN_TEMPORARY', yesNo(parameters.lock.inTemporaryFolder)],

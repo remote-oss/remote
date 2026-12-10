@@ -11,8 +11,8 @@ import {
   dialogLines,
   markerOf,
   openConnected,
+  platformScript,
   withSetting,
-  writeScript,
 } from './support.ts';
 
 /** The progress texts of window `window`, in the order shown. */
@@ -37,7 +37,11 @@ describe('the pre-connection script of a connect (card connect-87)', function ()
   });
 
   it('F-2108 AC-3, AC-4 (dialog): the script stage shows before the dialog, which names the path and offers three buttons', async () => {
-    const script = writeScript('dialog.sh', 'echo ran > "$MARKER"');
+    const script = platformScript(
+      'dialog',
+      'echo ran > "$MARKER"',
+      "Set-Content -LiteralPath $MARKER -Value 'ran'",
+    );
     appendScript([answerEntry('pc3', 'Allow')]);
     await withSetting(script, () => openConnected('pc3'));
     const shown = dialogLines('pc3').filter(line => line.held !== true);
@@ -74,8 +78,8 @@ describe('the pre-connection script of a connect (card connect-87)', function ()
   });
 
   it('F-2108 AC-6, AC-7 (allow): Allow runs the script with no arguments, no terminal, the editor environment and its output in the log before the probe', async () => {
-    const script = writeScript(
-      'allow.sh',
+    const script = platformScript(
+      'allow',
       [
         'echo "$#" > "$MARKER"',
         'pwd >> "$MARKER"',
@@ -83,6 +87,14 @@ describe('the pre-connection script of a connect (card connect-87)', function ()
         'echo "$REMOTE_OSS_F2108_VARIABLE" >> "$MARKER"',
         'echo from-stdout',
         'echo from-stderr >&2',
+      ].join('\n'),
+      [
+        'Set-Content -LiteralPath $MARKER -Value $args.Count',
+        'Add-Content -LiteralPath $MARKER -Value (Get-Location).Path',
+        "Add-Content -LiteralPath $MARKER -Value $(if ([Console]::IsInputRedirected) { 'notty' } else { 'tty' })",
+        'Add-Content -LiteralPath $MARKER -Value $env:REMOTE_OSS_F2108_VARIABLE',
+        '[Console]::Out.Write("from-stdout`n")',
+        '[Console]::Error.Write("from-stderr`n")',
       ].join('\n'),
     );
     appendScript([answerEntry('pc6', 'Allow')]);
@@ -112,7 +124,11 @@ describe('the pre-connection script of a connect (card connect-87)', function ()
   });
 
   it('F-2108 AC-10 (skip): Skip, and a dismissed dialog, run nothing, log the skip, connect and show no notice', async () => {
-    const script = writeScript('skip.sh', 'echo ran > "$MARKER"');
+    const script = platformScript(
+      'skip',
+      'echo ran > "$MARKER"',
+      "Set-Content -LiteralPath $MARKER -Value 'ran'",
+    );
     appendScript([
       answerEntry('pc10a', 'Skip'),
       answerEntry('pc10b', 'dismiss'),
@@ -135,7 +151,11 @@ describe('the pre-connection script of a connect (card connect-87)', function ()
   });
 
   it("F-2108 AC-11, AC-12 (remember): Don't Ask Again runs it, and another window to another alias runs it with no dialog, the settings file unchanged", async () => {
-    const script = writeScript('remember.sh', 'echo ran >> "$MARKER"');
+    const script = platformScript(
+      'remember',
+      'echo ran >> "$MARKER"',
+      "Add-Content -LiteralPath $MARKER -Value 'ran'",
+    );
     appendScript([answerEntry('pc11', "Allow and Don't Ask Again")]);
     let written = '';
     let after = '';
