@@ -6,7 +6,7 @@
 import {type FakeRun, utf16Output} from 'lib-wsl/testing/fake-wsl';
 
 /** A signal that is never aborted. */
-export const NEVER = new AbortController().signal;
+export const NEVER: AbortSignal = new AbortController().signal;
 /** A folder on the Windows side. */
 export const FOLDER = 'c:\\work\\app';
 /** A folder in the Debian distro, as Windows reaches it. */
