@@ -55,15 +55,17 @@ describe('policy rows (card server-01 table)', () => {
     );
   });
 
-  it('F-2401 (ruling-253-helper): the SSH policy checks the requirements with the bundled helper, a mode of it too, and the WSL policy adds the Alpine probe', () => {
+  it('F-2401 (ruling-253-helper), F-6304 BR-10 (con3-requirements-by-mode): the SSH policy checks the requirements with the bundled helper, a mode of it too; the WSL policy does so in singleScript and not at all in stepwise', () => {
     deepStrictEqual(
       [
         SSH_POLICY.requirementsCheck,
         sshPolicyFor('off').requirementsCheck,
         wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
           .requirementsCheck,
+        wslPolicy({scriptLessStartup: true, environmentSetupPath: undefined})
+          .requirementsCheck,
       ],
-      ['bundledHelper', 'bundledHelper', 'bundledHelperPlusAlpineProbe'],
+      ['bundledHelper', 'bundledHelper', 'bundledHelper', 'none'],
     );
   });
 
@@ -111,7 +113,7 @@ describe('the SSH policy of a download mode (card connect-38)', () => {
     );
   });
 
-  it('F-6303 BR-14, F-7902 rule 11, F-6304 BR-12 (con3-wsl-start-options): the WSL policy allows the file watcher polling, the host proxy and the telemetry switch, and the SSH policy none of them', () => {
+  it('F-6303 BR-14, F-7902 rule 11, F-6304 BR-12 (con3-wsl-start-options): the WSL policy allows the file watcher polling, the host proxy, the telemetry switch and the debug trace, and the SSH policy none of them (con3-debug-policy)', () => {
     deepStrictEqual(
       [
         wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
@@ -121,8 +123,8 @@ describe('the SSH policy of a download mode (card connect-38)', () => {
         SSH_POLICY.allowedExtraStartOptions,
       ],
       [
-        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
-        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry', 'debug'],
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry', 'debug'],
         [],
       ],
     );
