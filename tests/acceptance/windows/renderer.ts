@@ -2437,7 +2437,8 @@ export async function activeEditorTab(
 
 /**
  * The terminals the Terminal panel of window `name` lists, in order, whether as its one tab or as the tab list: a panel
- * with a single terminal hides the list and names the terminal in the panel's title; none while the panel is not shown.
+ * with a single terminal hides the list and names the terminal in the panel's title; none while the panel is not shown. A
+ * label repeats once for each terminal that bears it.
  */
 export async function panelTerminalsOf(name: string): Promise<string[]> {
   return evaluate<string[]>(
@@ -2450,7 +2451,7 @@ export async function panelTerminalsOf(name: string): Promise<string[]> {
       const labels = [...panel.querySelectorAll('.single-terminal-tab, .terminal-tabs-entry')]
         .map(each => (each.textContent ?? '').trim())
         .filter(label => label !== '');
-      return [...new Set(labels)];
+      return labels;
     })()`,
   );
 }
