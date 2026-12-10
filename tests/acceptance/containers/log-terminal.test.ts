@@ -13,7 +13,9 @@ import {
   devContainerFolder,
   inWindow,
   isTrusted,
+  readUserSettings,
   reopenInContainer,
+  restoreUserSettings,
   terminalNames,
   variable,
   waitFor,
@@ -34,7 +36,6 @@ import {
   panelTerminalsOf,
   paletteRows,
   pressEscape,
-  primaryButtonOf,
   quickPickFacts,
   quickPickRows,
   statusItem,
@@ -43,7 +44,7 @@ import {
   terminalFocused,
   terminalTabsOf,
   toastDetails,
-  waitForDialog,
+  waitForDialogReading,
   waitForQuickPick,
   windowTitle,
   terminalText,
@@ -128,6 +129,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
   });
 
   it('F-0104 AC-27 (c186-editor): with terminal.integrated.defaultLocation at editor the terminal Dev Containers opens as a focused editor tab and the panel has none, a second run leaves one, a closed one is made again, and moved into the panel it shows the log from its first line', async () => {
+    const before = readUserSettings();
     const window = await openFolderWindow(devContainerFolder('c186-editor'));
     try {
       await setUserSetting('terminal.integrated.defaultLocation', 'editor');
@@ -195,8 +197,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
         },
       );
     } finally {
-      await setUserSetting('terminal.integrated.defaultLocation', undefined);
-      await setUserSetting('window.title', undefined);
+      restoreUserSettings(before);
       await closeWindow(window).catch(() => undefined);
     }
   });
@@ -211,17 +212,20 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
       path.join(folder, '.devcontainer', 'Dockerfile'),
       `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN false\n`,
     );
-    await setUserSetting('window.title', '[${rootName}]');
     const name = await openFolderWindow(folder);
     try {
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
-      const dialog = await waitForDialog(name, 300_000);
+      const dialog = await waitForDialogReading(name, 300_000);
       const seen = {
         message: dialog.message,
         details: dialog.details,
-        buttons: [...dialog.buttons].sort(),
-        primary: await primaryButtonOf(name),
+        buttons: dialog.buttons,
+        primary: dialog.primary,
+        kind: dialog.kind,
+        notified: (await toastDetails(name)).some(
+          toast => toast.message === PROGRESS,
+        ),
       };
       const terminals = await panelTerminalsOf(name);
       await answerDialog(name, 'More Actions...');
@@ -252,7 +256,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           seen,
           pick,
           terminals,
-          logged: log.includes('Resolving Remote'),
+          logged: log.includes('devContainersSpecCLI.js'),
           palette,
           menu: [
             menu.length > 0,
@@ -263,8 +267,10 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           seen: {
             message: '',
             details: 'An error occurred setting up the container.',
-            buttons: [...recoveryButtons()].sort(),
+            buttons: recoveryButtons(),
             primary: 'Retry',
+            kind: 'error',
+            notified: false,
           },
           pick: {
             placeholder: 'Pick an action to help resolve the problem.',
@@ -289,13 +295,12 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
         },
       );
     } finally {
-      await setUserSetting('window.title', undefined);
       await closeWindow(name).catch(() => undefined);
       await removeContainers(folder).catch(() => undefined);
     }
   });
 
-  it('F-0104 AC-2, F-0408 AC-17 (c2093-show-log-live): the link of the progress notification of a start in progress opens the terminal Dev Containers focused in the panel with the start’s live output while the indicator reads Opening Remote... and the notification stays, and a second click reuses the terminal', async () => {
+  it('F-0104 AC-2, F-0408 AC-17 (c2093-show-log-live): the one link of the progress notification, for the whole start whether it is building or connecting, opens the terminal Dev Containers focused in the panel with the start’s live output while the indicator reads Opening Remote... and the notification stays, and a second click reuses the terminal', async () => {
     const folder = devContainerFolder('c2093-held', {
       name: 'Held',
       image: undefined,
@@ -303,11 +308,12 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
     });
     writeFileSync(
       path.join(folder, '.devcontainer', 'Dockerfile'),
-      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN i=0; while [ $i -lt 120 ]; do i=$((i+1)); echo c2093-held-$i; sleep 1; done\n`,
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN i=0; while [ $i -lt 60 ]; do i=$((i+1)); echo c2093-held-$i; sleep 1; done\n`,
     );
     const window = await openFolderWindow(folder);
+    let reopening: Promise<unknown> = Promise.resolve();
     try {
-      const reopening = reopenInContainer(window);
+      reopening = reopenInContainer(window);
       reopening.catch(() => undefined);
       await waitFor(
         'the progress notification and Opening Remote...',
@@ -362,7 +368,11 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
         },
       );
     } finally {
-      await closeWindow(window).catch(() => undefined);
+      await reopening.then(
+        () => undefined,
+        () => undefined,
+      );
+      await closeWindow(window);
       await removeContainers(folder).catch(() => undefined);
     }
   });

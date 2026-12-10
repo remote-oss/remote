@@ -15,11 +15,10 @@ import {
   answerFolderDialog,
   chooseQuickPickRow,
   panelTerminalsOf,
-  primaryButtonOf,
   quickPickFacts,
   quickPickRows,
   statusItem,
-  waitForDialog,
+  waitForDialogReading,
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
@@ -41,13 +40,14 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
       await answerFolderDialog(starter, folder);
       const name = 'c71-pull-fails';
       const sampler = sampling(name);
-      const dialog = await waitForDialog(name, 240_000);
+      const dialog = await waitForDialogReading(name, 240_000);
       const samples = await sampler.stop();
       const seen = {
         message: dialog.message,
         details: dialog.details,
-        buttons: [...dialog.buttons].sort(),
-        primary: await primaryButtonOf(name),
+        buttons: dialog.buttons,
+        primary: dialog.primary,
+        kind: dialog.kind,
         notified: samples.some(sample =>
           sample.toasts.some(
             toast => toast.message === 'Connecting to Dev Container (show log)',
@@ -88,8 +88,9 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
           seen: {
             message: '',
             details: 'An error occurred setting up the container.',
-            buttons: [...recoveryButtons()].sort(),
+            buttons: recoveryButtons(),
             primary: 'Retry',
+            kind: 'error',
             notified: true,
             terminals: ['Dev Containers'],
           },
