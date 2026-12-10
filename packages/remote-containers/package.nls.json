@@ -29,6 +29,8 @@
   "commands.inspectDockerResource.title": "Inspect",
   "commands.showContainerLog.title": "Show Container Log",
   "commands.revealLogTerminal.title": "Show Container Log",
+  "commands.openLogFile.title": "Show All Logs...",
+  "commands.openLastLogFile.title": "Show Previous Log",
   "commands.Rebuildandreopenincontainer.title": "Rebuild and Reopen in Container",
   "commands.Rebuildwithoutcacheandreopenincontainer.title": "Rebuild Without Cache and Reopen in Container",
   "commands.Settings.title": "Settings",
