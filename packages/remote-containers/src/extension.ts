@@ -216,9 +216,11 @@ import {
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf} from './engine/executable.ts';
 import {
+  type FirstCheckHost,
   firstCheckHostOf,
   hostCheckDependencies,
 } from './engine/first-check-host.ts';
+import {distroReadingBridge} from './open/distro-read.ts';
 import {windowsReportOf} from './engine/windows-report.ts';
 import {heldCheckDependencies} from './engine/held-check.ts';
 import type {EngineHost} from './engine/engine-host.ts';
@@ -2671,6 +2673,31 @@ export async function activate(
       function reopenPortsOver(
         over: ReopenOver,
       ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute' | 'distroRefusal'> {
+        /** The first check's host of each folder in the run that checks it; the read of that run asks the same one. */
+        const decidedHosts = new Map<string, Promise<FirstCheckHost>>();
+        /**
+         * Where the checks of `base` run, decided once for the run: the check starts a run's decision and the read
+         * after it awaits that one. A read with no check before it decides for itself.
+         */
+        function decidedHostOf(
+          base: string | undefined,
+          signal: AbortSignal,
+          starting: boolean,
+        ): Promise<FirstCheckHost> {
+          const key = base ?? '';
+          const earlier = starting ? undefined : decidedHosts.get(key);
+          if (earlier !== undefined) {
+            return earlier;
+          }
+          const decided = firstCheckHostOf(
+            vscode.env.remoteName === undefined ? base : undefined,
+            wslHosts,
+            process.platform,
+            signal,
+          );
+          decidedHosts.set(key, decided);
+          return decided;
+        }
         const ports: Omit<
           ReopenPorts,
           'hostRoute' | 'distroRoute' | 'distroRefusal'
@@ -2791,12 +2818,7 @@ export async function activate(
           engine: {
             firstCheck: async (base, dialogs, cancellation) => {
               const signal = cancellation ?? new AbortController().signal;
-              const host = await firstCheckHostOf(
-                vscode.env.remoteName === undefined ? base : undefined,
-                wslHosts,
-                process.platform,
-                signal,
-              );
+              const host = await decidedHostOf(base, signal, true);
               if (host.kind === 'refused') {
                 over.preflight.logger.error(
                   `the WSL distro for ${String(base)} could not be had for the Docker check`,
@@ -2831,6 +2853,25 @@ export async function activate(
             translate,
           },
           bridge: over.bridge,
+          readBridge: async (folder, cancellation) => {
+            const host = await decidedHostOf(folder, cancellation, false);
+            if (host.kind === 'refused') {
+              return {
+                readConfiguration: () =>
+                  Promise.resolve({
+                    kind: 'spawnFailed',
+                    message: `the WSL distro for ${folder} could not be had for the configuration read`,
+                  }),
+              };
+            }
+            return host.kind === 'distro' && wslHosts !== undefined
+              ? distroReadingBridge(
+                  host,
+                  wslHosts.mapper,
+                  wslHosts.cliFor(host.distro, wslHosts.engineSettings()),
+                )
+              : over.bridge;
+          },
           clock: Date.now,
           problematic: {
             manifest: {
