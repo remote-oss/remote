@@ -81,7 +81,6 @@ function verbsOf(fake: ReturnType<typeof inventoryOver>['fake']): string[] {
 describe('D2: the presence of WSL', () => {
   it('F-6101 (D2): a WSL that is not found is absent', async () => {
     const {inventory} = inventoryOver({}, null, {
-      systemRoot: undefined,
       environment: {},
     });
     deepStrictEqual(await inventory.presence(NEVER), {kind: 'absent'});
@@ -501,7 +500,6 @@ describe('D2: the default distro', () => {
 
   it('F-6103 (D2): a failure of the runner is passed on', async () => {
     const {inventory} = inventoryOver({}, 18_362, {
-      systemRoot: undefined,
       environment: {},
     });
     const result = await inventory.setDefault('Debian', NEVER);

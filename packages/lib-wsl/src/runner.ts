@@ -4,6 +4,11 @@
  * retried; and the values of the added environment never reach a command line or a log.
  */
 
+import {
+  type ProgramEnvironment,
+  systemProgramPath,
+  systemRootOf,
+} from 'lib-host';
 import {decodeManagementOutput} from './decode.ts';
 import {LineDecoder} from './line-decoder.ts';
 import type {
@@ -240,22 +245,22 @@ function isAborted(signal: AbortSignal): boolean {
 }
 
 /**
- * Where the system program `name` is: `<SystemRoot>\Sysnative` for a 32-bit process on 64-bit Windows (which Windows
- * marks with `PROCESSOR_ARCHITEW6432`), `<SystemRoot>\System32` otherwise; none without a `SystemRoot`. Whether the file
- * is there is not asked.
+ * Where the system program `name` is, or why WSL counts as not installed: only under a `SystemRoot` that is set and
+ * an absolute path, and under `Sysnative` for a 32-bit process on 64-bit Windows. Whether the file is there is not
+ * asked.
  */
-export function systemProgramPath(
-  session: WslSession,
+export function wslSystemProgram(
+  environment: ProgramEnvironment,
   name: string,
-): string | undefined {
-  if (session.systemRoot === undefined) {
-    return undefined;
+): {kind: 'path'; path: string} | {kind: 'missing'; detail: string} {
+  const root = systemRootOf(environment);
+  if (root.kind === 'unset') {
+    return {kind: 'missing', detail: 'SystemRoot is not set'};
   }
-  const folder =
-    session.environment.PROCESSOR_ARCHITEW6432 === undefined
-      ? 'System32'
-      : 'Sysnative';
-  return `${session.systemRoot}\\${folder}\\${name}`;
+  if (root.kind === 'relative') {
+    return {kind: 'missing', detail: 'SystemRoot is not absolute'};
+  }
+  return {kind: 'path', path: systemProgramPath(name, environment)};
 }
 
 /** Runs `wsl.exe` through `ports`. */
@@ -269,10 +274,11 @@ export function createWslRunner(ports: WslRunnerPorts): WslRunner {
   async function systemProgram(
     name: string,
   ): Promise<{kind: 'located'; path: string} | RunFailed> {
-    const path = systemProgramPath(session, name);
-    if (path === undefined) {
-      return failed('wslMissing', 'SystemRoot is not set');
+    const program = wslSystemProgram(session.environment, name);
+    if (program.kind === 'missing') {
+      return failed('wslMissing', program.detail);
     }
+    const {path} = program;
     return (await files.exists(path))
       ? {kind: 'located', path}
       : failed('wslMissing', `${path} does not exist`);
