@@ -386,7 +386,7 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
     );
   });
 
-  it('F-1201 AC-53 (c3828-file-at-bin-part): with ~/bin a regular file the dialog offers Copy CLI Path alone, and with the file gone the offer is for ~/.local/bin', async () => {
+  it('F-1201 AC-53 (c3828-file-at-bin): with ~/bin a regular file the dialog offers Copy CLI Path alone, and with the file gone the offer is for ~/.local/bin', async () => {
     mkdirSync(path.dirname(LOCAL_BIN), {recursive: true});
     mkdirSync(LOCAL_BIN);
     writeFileSync(HOME_BIN, 'not a folder');
