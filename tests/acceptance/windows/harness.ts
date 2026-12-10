@@ -2730,6 +2730,14 @@ export function readUserSettings(): string | undefined {
   return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 }
 
+/** What the launch's user settings hold under `key`, or nothing when they hold none, for a row that changes the setting to put it back. */
+export function launchSetting(key: string): unknown {
+  const text = readUserSettings();
+  return text === undefined
+    ? undefined
+    : (JSON.parse(text) as Record<string, unknown>)[key];
+}
+
 /** The user settings keys a row has written or restored over, which a settle waits on the window to read as the file holds them now. */
 const touchedKeys = new Set<string>();
 
