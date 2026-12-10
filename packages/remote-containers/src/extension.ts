@@ -2864,13 +2864,7 @@ export async function activate(
                   }),
               };
             }
-            return host.kind === 'distro' && wslHosts !== undefined
-              ? distroReadingBridge(
-                  host,
-                  wslHosts.mapper,
-                  wslHosts.cliFor(host.distro, wslHosts.engineSettings()),
-                )
-              : over.bridge;
+            return over.bridge;
           },
           clock: Date.now,
           problematic: {
