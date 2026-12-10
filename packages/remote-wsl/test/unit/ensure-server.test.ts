@@ -268,7 +268,7 @@ describe('D7 ensureServer: the licence comes before the cache, the download and 
     profile: {...PROFILE, serverLicense: ['the terms']},
   };
 
-  it('F-6304 AC-25 (con7-licence-asked): a user-set source under a licensed client is asked about first; accepting goes on with the licence switch', async () => {
+  it('F-7902 rule 9, F-6304 BR-15 (con7-licence-asked): a user-set source under a licensed client is asked about first; accepting goes on with the licence switch', async () => {
     const {outcome, asked, transfers} = await run({input: LICENSED});
     deepStrictEqual(
       [
@@ -280,7 +280,7 @@ describe('D7 ensureServer: the licence comes before the cache, the download and 
     );
   });
 
-  it('F-6301 AC-21 (con7-licence-declined): declining stops before any transfer', async () => {
+  it('F-7902 rule 9, F-6304 BR-15 (con7-licence-declined): declining stops before any transfer', async () => {
     const {outcome, transfers} = await run({
       input: LICENSED,
       answer: 'cancel',
@@ -291,12 +291,12 @@ describe('D7 ensureServer: the licence comes before the cache, the download and 
     );
   });
 
-  it('F-6301 AC-33 (con7-licence-remembered): a remembered acceptance asks nothing', async () => {
+  it('F-7902 rule 9, F-6304 BR-15 (con7-licence-remembered): a remembered acceptance asks nothing', async () => {
     const {asked, transfers} = await run({input: LICENSED, accepted: true});
     deepStrictEqual([asked.length, transfers.length], [0, 1]);
   });
 
-  it('F-6301 AC-28 (con7-licence-on-reuse): reusing an installed server of a licensed client asks too, and declining stops the start', async () => {
+  it('F-7902 rule 9, F-6304 BR-15 (con7-licence-on-reuse): reusing an installed server of a licensed client asks too, and declining stops the start', async () => {
     const {outcome, asked} = await run({
       input: {...LICENSED, host: {...HOST, installed: true}},
       answer: 'cancel',
