@@ -2079,12 +2079,30 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-user-cli',
       suite: 'containers-user-cli',
-      files: ['cli-bin.test.ts', 'install-linux.test.ts'],
+      files: [
+        'cli-bin.test.ts',
+        'install-linux.test.ts',
+        'install-path.test.ts',
+      ],
       workspaceTrust: true,
       // Install devcontainer CLI offers `~/bin` and `~/.local/bin` only when the window's PATH names them by their exact
       // text, so the window has a home of the run's own, the two folders first on its PATH (each row makes or omits them),
       // and VSCODE_CLI, so that the editor keeps that PATH and does not put the login shell's back. No row needs Docker:
       // its variable is emptied, as in the ssh launch, so that a runner's engine variable does not leak in.
+      environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    // The same home and PATH as `containers-user-cli`, and a launch of its own: its one file uninstalls the extension the
+    // other files of the launch need, and installs it again.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-uninst',
+      suite: 'containers-user-cli',
+      files: ['lifecycle.test.ts'],
+      workspaceTrust: true,
       environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
       settings: {
         ...CONTAINERS_LAUNCH.settings,

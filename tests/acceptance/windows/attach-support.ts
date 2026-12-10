@@ -12,6 +12,7 @@ import {setUserSetting} from './folder-windows.ts';
 import {activationLines, newlyOpenWindows} from './new-windows.ts';
 import {chosenUntilClosed, pageOpenedSince} from './pick-retry.ts';
 import {
+  activeEditorOf,
   containersLog,
   containersLogSince,
   containersLogStampedSince,
@@ -470,6 +471,21 @@ export async function noticesOf(
     30_000,
   );
   return {dialog: (await dialogOf(name))?.message, notices};
+}
+
+/**
+ * Opens the remote machine settings of window `window` and waits until the window reports them as its active editor: a
+ * title that names the folder says nothing of it, and a key sent before the editor is there goes to whatever editor
+ * is active, or to none. The settings editor shows no tab of its own in the page.
+ */
+export async function openedRemoteSettings(window: string): Promise<void> {
+  await inWindow(window, 'workbench.action.openRemoteSettingsFile');
+  await waitFor(
+    'the remote machine settings to open',
+    async () =>
+      (await activeEditorOf(window))?.endsWith('settings.json') ?? false,
+    60_000,
+  );
 }
 
 /** The folder of the files of `kind` (`imageConfigs` or `nameConfigs`) in the extension's global storage. */

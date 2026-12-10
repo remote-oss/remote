@@ -29,17 +29,24 @@ SERVER_PORT='0'
 REQUIREMENTS_HELPER='no'
 READY_SECONDS='3'
 SOCKET_MODE='no'
+DEBUG_TRACE='no'
 CLI_NAME=''
 CLI_DATA=''
 CLI_STOP_PID=''
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"

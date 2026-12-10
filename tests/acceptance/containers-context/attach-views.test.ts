@@ -36,6 +36,7 @@ import {
   containersLogSince,
   hexOf,
   inWindow,
+  launchSetting,
   nextEmptyWindow,
   openWindowNames,
   reloadWindow,
@@ -842,6 +843,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
 
   it('F-0902 AC-8 (c165-again): a container in which /tmp was opened after attaching is attached to again from its row, in a New Window and in an empty window’s Current Window, and each opens /tmp directly with no dialog', async () => {
     const name = 'c165-again';
+    const launchTitle = launchSetting('window.title');
     try {
       await setUserSetting('window.title', '[${rootName}]${remoteName}');
       await listed(name, 'again');
@@ -941,7 +943,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         [[undefined, undefined, true], undefined, true],
       );
     } finally {
-      await setUserSetting('window.title', undefined);
+      await setUserSetting('window.title', launchTitle);
       await removeGroup('again');
     }
   });

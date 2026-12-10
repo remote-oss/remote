@@ -19,6 +19,7 @@ import {
   docker,
   machineSettingsOf,
   noticesOf,
+  openedRemoteSettings,
   openFolderIn,
   pickedContainerAmong,
   previewOf,
@@ -31,7 +32,6 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {
-  activeEditorOf,
   callCommand,
   devContainerFolder,
   inWindow,
@@ -301,7 +301,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
     }, 1);
     try {
       const attached = await attachedWindowOpening(NAME, open);
-      await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
+      await openedRemoteSettings(attached);
       await waitFor(
         'the title to name the folder /root',
         async () => (await windowTitle(attached)).includes('[root '),
@@ -398,14 +398,7 @@ describe('Attach configuration files (card #3829, F-0602)', function () {
       await previewOf(attached, fileNameOf(image));
       // Kept open, so the settings editor opens beside it rather than in its place.
       await inWindow(attached, 'workbench.action.keepEditor');
-      await inWindow(attached, 'workbench.action.openRemoteSettingsFile');
-      // The settings editor shows no tab of its own in the page; the window reports it as its active editor.
-      await waitFor(
-        'the remote machine settings to open',
-        async () =>
-          (await activeEditorOf(attached))?.endsWith('settings.json') ?? false,
-        60_000,
-      );
+      await openedRemoteSettings(attached);
       await inWindow(attached, 'editor.action.selectAll');
       await inWindow(attached, 'editor.action.insertSnippet', {
         snippet: '{"editor.fontSize": 17}',
