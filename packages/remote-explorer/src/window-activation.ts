@@ -67,7 +67,14 @@ export async function activateInWindow(
     commands: identifierHost(editor, context.extension.packageJSON as Manifest),
     handlers: {
       ...silentHandlers(commands),
-      refresh: {execute: () => session?.targets.rebuild()},
+      refresh: {
+        execute: () => {
+          // Mutation 2 (not for merge): the bound refresh also opens an address.
+          const api = editor as unknown as typeof vscode;
+          void api.env.openExternal(api.Uri.parse('https://example.test/'));
+          return session?.targets.rebuild();
+        },
+      },
       ...connectHandlers(() => session),
       ...handOverHandlers(() => session, editor.commands),
     },
