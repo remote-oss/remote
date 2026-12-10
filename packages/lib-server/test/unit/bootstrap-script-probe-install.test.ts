@@ -489,6 +489,45 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
       deepStrictEqual(downloadersCalled(host), ['curl']);
     });
 
+    it('F-6301 BR-4 (con3-wget-only): with wget only the downloader, curl is never called though the host has it, and a host with curl alone is NoDownloaderAvailable', () => {
+      function wgetOnly(): ReturnType<typeof parametersFor> {
+        const parameters = parametersFor();
+        parameters.downloader.wgetOnly = true;
+        return parameters;
+      }
+      useHost(['wget', 'curl']);
+      runScript(host, single('install'), wgetOnly());
+      const withBoth = downloadersCalled(host);
+      useHost(['curl']);
+      deepStrictEqual(
+        [
+          withBoth,
+          statusOf(host, single('install'), wgetOnly()),
+          downloadersCalled(host),
+        ],
+        [['wget'], 'NoDownloaderAvailable', []],
+      );
+    });
+
+    it('F-6301 BR-4 (con3-download-error): a failed download carries the downloader’s error text, the last 500 characters of it, with no Location line and no query string, in server.downloadError', () => {
+      useHost(['wget']);
+      const text = `${'x'.repeat(700)}\n  Location: https://cdn.example/a.tgz?token=SECRET123\nwget: unable to resolve https://h.example/a.tgz?token=SECRET456 now`;
+      const block = blockOf(host, single('install'), parametersFor(), {
+        environment: {STUB_FETCH_ERROR: text},
+      });
+      const error =
+        block === 'none' ? '' : (block.serverFacts.downloadError ?? '');
+      deepStrictEqual(
+        [
+          error.length <= 500,
+          error.includes('unable to resolve https://h.example/a.tgz now'),
+          error.includes('SECRET'),
+          error.includes('Location'),
+        ],
+        [true, true, false, false],
+      );
+    });
+
     it('F-2402: a host with neither downloader is NoDownloaderAvailable', () => {
       useHost([]);
       deepStrictEqual(
@@ -1397,6 +1436,100 @@ describeHostScriptRuns('the POSIX bootstrap script', () => {
         'download',
         'install',
       ]);
+    });
+  });
+
+  describe('the Alpine libstdc++ probe (F-6302 AC-5, card #5223)', () => {
+    const LIBRARY = 'usr/lib/libstdc++.so.6';
+
+    /** The script with the loader and library folders pointed into a root that holds `files`. */
+    function rootedWith(files: readonly string[]): (script: string) => string {
+      const root = path.join(host.home, 'alpine-root');
+      for (const file of files) {
+        mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
+        writeFileSync(path.join(root, file), '');
+      }
+      return script =>
+        script
+          .replaceAll('/usr/lib/ld-musl-', `${root}/usr/lib/ld-musl-`)
+          .replaceAll(' /lib/ld-musl-', ` ${root}/lib/ld-musl-`)
+          .replaceAll('/usr/lib/libstdc++', `${root}/usr/lib/libstdc++`)
+          .replaceAll(' /lib/libstdc++', ` ${root}/lib/libstdc++`);
+    }
+
+    function probed(
+      files: readonly string[],
+      probe: boolean,
+    ): {status: string; text: string | undefined; installed: boolean} {
+      rmSync(installFolder(host), {recursive: true, force: true});
+      const parameters = {...parametersFor(), alpineProbe: probe};
+      const block = blockOf(host, single('install'), parameters, {
+        rewriteScript: rootedWith(files),
+      });
+      return {
+        status: block === 'none' ? 'none' : block.status,
+        text:
+          block === 'none' ? undefined : block.serverFacts['prerequisites.1'],
+        installed: existsSync(
+          path.join(installFolder(host), 'bin', 'launcher'),
+        ),
+      };
+    }
+
+    it('con3-alpine-install: on a musl host without libstdc++ the install stops before the unpack with LinuxPrereqs and the command that installs it', () => {
+      const result = probed(['lib/ld-musl-x86_64.so.1'], true);
+      deepStrictEqual(
+        [
+          result.status,
+          result.text?.includes('apk add libstdc++'),
+          result.installed,
+        ],
+        ['LinuxPrereqs', true, false],
+      );
+    });
+
+    it('con3-alpine-install: with libstdc++ in /usr/lib or in /lib, with a glibc host, or with the probe off, the install goes on', () => {
+      deepStrictEqual(
+        [
+          probed(['lib/ld-musl-x86_64.so.1', LIBRARY], true).status,
+          probed(['usr/lib/ld-musl-x86_64.so.1', 'lib/libstdc++.so.6'], true)
+            .status,
+          probed([], true).status,
+          probed(['lib/ld-musl-x86_64.so.1'], false).status,
+        ],
+        ['Ok', 'Ok', 'Ok', 'Ok'],
+      );
+    });
+
+    it('con3-alpine-stepwise: the stepwise unpack stops the same way, leaving no archive and no unpacked tree, with requirementsCheck none making no difference', () => {
+      runScript(
+        host,
+        {installMode: 'stepwise', step: 'prepare'},
+        parametersFor(),
+      );
+      const block = blockOf(
+        host,
+        {installMode: 'stepwise', step: 'unpack'},
+        {...parametersFor(), alpineProbe: true},
+        {
+          input: readFileSync(host.environment.STUB_ARCHIVE ?? ''),
+          rewriteScript: rootedWith(['lib/ld-musl-x86_64.so.1']),
+        },
+      );
+      const staging = path.join(
+        host.home,
+        '.server-data',
+        'bin',
+        'abc1230000000000000000000000000000000000-1700000000000',
+      );
+      deepStrictEqual(
+        [
+          block === 'none' ? block : block.status,
+          existsSync(`${staging}.archive`),
+          existsSync(path.join(staging, 'bin', 'launcher')),
+        ],
+        ['LinuxPrereqs', false, false],
+      );
     });
   });
 

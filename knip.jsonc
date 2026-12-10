@@ -76,6 +76,7 @@
         "ssh-containers-engine/*.test.ts",
         "ssh-containers-exec/*.test.ts",
         "terminal-pick/*.test.ts",
+        "fresh-profile/*.test.ts",
         "preconnect/*.test.ts",
         "explorer/*.test.ts",
         "explorer-alone/*.test.ts",

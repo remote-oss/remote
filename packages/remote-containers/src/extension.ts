@@ -40,6 +40,7 @@ import {
   nodeTimer,
   runtimeFolder,
 } from 'lib-helper';
+import {programOnPath} from 'lib-host';
 import {
   type CommandHandler,
   identifierHost,
@@ -214,6 +215,11 @@ import {
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf} from './engine/executable.ts';
+import {
+  firstCheckHostOf,
+  hostCheckDependencies,
+} from './engine/first-check-host.ts';
+import {windowsReportOf} from './engine/windows-report.ts';
 import {heldCheckDependencies} from './engine/held-check.ts';
 import type {EngineHost} from './engine/engine-host.ts';
 import {wslEngineHost} from './engine/wsl-engine-host.ts';
@@ -411,6 +417,7 @@ import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
 import {storePausedRetry} from './state/paused-retry.ts';
 import {
+  type NotificationRoot,
   type NotificationVariant,
   offerReopen,
   resetReopenNotification,
@@ -438,6 +445,8 @@ import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {holdsRequireLocalPort} from './ports/port-attributes.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
+import {distroRefusalOf, offeredKind} from './open/distro-refusal.ts';
+import {withFailureShown} from './surfaces/failure-shown.ts';
 import {distroRouteOf} from './open/distro-route.ts';
 import type {
   DistroRouteOutcome,
@@ -1350,12 +1359,18 @@ export async function activate(
   /** The configurations the remotes of `folder` map to under the roots of the setting; none while it is untrusted. */
   function mirroredFor(
     logger: Logger,
-    remotesOf: (directory: string) => Promise<string | undefined> = directory =>
-      gitRemotesOf(
-        nodeEngineHost('git'),
-        directory,
-        AbortSignal.timeout(GIT_READ_MILLISECONDS),
-      ),
+    remotesOf: (
+      directory: string,
+    ) => Promise<string | undefined> = directory => {
+      const gitProgram = programOnPath('git', process.env);
+      return gitProgram === undefined
+        ? Promise.resolve(undefined)
+        : gitRemotesOf(
+            nodeEngineHost(gitProgram),
+            directory,
+            AbortSignal.timeout(GIT_READ_MILLISECONDS),
+          );
+    },
   ): (folder: string) => Promise<Candidate[]> {
     return folder =>
       mirroredCandidatesOf(
@@ -1615,11 +1630,60 @@ export async function activate(
       }
     };
   }
+  /** The failure of a command on the local window's Windows folder `folder` whose WSL distro can't be had; none in a remote window. */
+  async function distroRefusalFor(folder: string): Promise<string | undefined> {
+    if (vscode.env.remoteName !== undefined) {
+      return undefined;
+    }
+    return distroRefusalOf(
+      folder,
+      wslHosts,
+      process.platform,
+      translate,
+      new AbortController().signal,
+    );
+  }
   /** Offers to reopen the window's folder in its container, over what the window holds now. */
   function offerReopenFor(
     logger: Logger,
     variant: NotificationVariant = 'folder',
   ): Promise<void> {
+    /** Where the configuration of the root `root` is, with external sources when `external`. */
+    async function configurationKindOf(
+      root: NotificationRoot,
+      external: boolean,
+    ): Promise<'none' | 'folder' | 'external'> {
+      // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
+      // external sources are this machine's, whichever root they are asked about.
+      const onHost = root.scheme === 'vscode-remote';
+      const folder = onHost ? root.path : root.fsPath;
+      if (
+        external &&
+        (await slotOf(storedLookup.root, folder, userDataStore)) !== undefined
+      ) {
+        return 'external';
+      }
+      if (
+        external &&
+        (
+          await mirroredFor(
+            logger,
+            onHost ? hostRemotesOf(root.authority) : undefined,
+          )(folder)
+        ).length > 0
+      ) {
+        return 'external';
+      }
+      return (
+        await discoverConfigurations(
+          folder,
+          onHost ? editorListing(hostFileSystem(root.authority)) : configFiles,
+          collate,
+        )
+      ).length > 0
+        ? 'folder'
+        : 'none';
+    }
     return offerReopen(
       {
         window: {
@@ -1634,45 +1698,22 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        configurationKind: async (root, external) => {
-          // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
-          // external sources are this machine's, whichever root they are asked about.
-          const onHost = root.scheme === 'vscode-remote';
-          const folder = onHost ? root.path : root.fsPath;
-          if (
-            external &&
-            (await slotOf(storedLookup.root, folder, userDataStore)) !==
-              undefined
-          ) {
-            return 'external';
-          }
-          if (
-            external &&
-            (
-              await mirroredFor(
-                logger,
-                onHost ? hostRemotesOf(root.authority) : undefined,
-              )(folder)
-            ).length > 0
-          ) {
-            return 'external';
-          }
-          return (
-            await discoverConfigurations(
-              folder,
-              onHost
-                ? editorListing(hostFileSystem(root.authority))
-                : configFiles,
-              collate,
-            )
-          ).length > 0
-            ? 'folder'
-            : 'none';
-        },
+        configurationKind: async (root, external) =>
+          offeredKind(
+            await configurationKindOf(root, external),
+            () =>
+              distroRefusalFor(
+                root.scheme === 'vscode-remote' ? root.path : root.fsPath,
+              ),
+            logger,
+          ),
         show: (message, buttons) =>
           vscode.window.showInformationMessage(message, ...buttons),
         reopen: () =>
-          vscode.commands.executeCommand(commands.reopenInContainer.id),
+          withFailureShown(
+            () => vscode.commands.executeCommand(commands.reopenInContainer.id),
+            vscode.window.showErrorMessage,
+          ),
         now: Date.now,
         translate,
         logger,
@@ -1778,6 +1819,12 @@ export async function activate(
     preflight: (logger, mode) => {
       const dependencies: PreflightDependencies = {
         platform: process.platform,
+        ...(process.platform === 'win32'
+          ? {
+              windowsReport: (cancellation: AbortSignal) =>
+                windowsReportOf(wslReadsOf(), cancellation),
+            }
+          : {}),
         engineFor: file =>
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
@@ -2623,8 +2670,11 @@ export async function activate(
       }
       function reopenPortsOver(
         over: ReopenOver,
-      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> {
-        const ports: Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> = {
+      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute' | 'distroRefusal'> {
+        const ports: Omit<
+          ReopenPorts,
+          'hostRoute' | 'distroRoute' | 'distroRefusal'
+        > = {
           platform: process.platform,
           requirements: {
             daemonFigures: (base, cancellation) =>
@@ -2739,12 +2789,26 @@ export async function activate(
             lockfile: () => effectiveSetting(settings.lockfile),
           },
           engine: {
-            firstCheck: (base, dialogs, cancellation) =>
-              firstCheck(
-                {...over.preflight, dialogs},
+            firstCheck: async (base, dialogs, cancellation) => {
+              const signal = cancellation ?? new AbortController().signal;
+              const host = await firstCheckHostOf(
+                vscode.env.remoteName === undefined ? base : undefined,
+                wslHosts,
+                process.platform,
+                signal,
+              );
+              if (host.kind === 'refused') {
+                over.preflight.logger.error(
+                  `the WSL distro for ${String(base)} could not be had for the Docker check`,
+                );
+                return 'stopped';
+              }
+              return firstCheck(
+                hostCheckDependencies({...over.preflight, dialogs}, host),
                 base,
-                cancellation ?? new AbortController().signal,
-              ),
+                signal,
+              );
+            },
             pinnedEngine: windowPinnedEngine,
           },
           dialogs: over.preflight.dialogs,
@@ -2981,12 +3045,14 @@ export async function activate(
           }),
           hostRoute: () => Promise.resolve(routedOnce),
           distroRoute: () => Promise.resolve(routedOnce),
+          distroRefusal: () => Promise.resolve(undefined),
         };
       }
       const reopenPorts: ReopenPorts = {
         ...localReopen,
         hostRoute,
         distroRoute,
+        distroRefusal: distroRefusalFor,
       };
       const reopenHandler = reopenHandlersOf(reopenPorts);
       const rowOpen = rowOpenOf({
@@ -3672,6 +3738,10 @@ export async function activate(
           translate,
         }),
         reopenInContainer: {execute: reopenHandler()},
+        reopenInContainerFromRemoteIndicator: {
+          execute: () =>
+            withFailureShown(reopenHandler(), vscode.window.showErrorMessage),
+        },
         reopenLocally: {execute: reopenOrigin.reopenLocally},
         reopenInSSH: {execute: reopenOrigin.reopenInSSH},
         reopenInWSL: {execute: reopenOrigin.reopenInWSL},
@@ -4609,6 +4679,9 @@ export async function activate(
       knownNames: context.globalState,
       recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
+        revealLogUnfocused: () => {
+          logTerminal.reveal(true);
+        },
         writeAttemptLog: async () =>
           writeAttemptLog(attemptLog, context.logUri.fsPath, Date.now()),
         fileExists: file =>

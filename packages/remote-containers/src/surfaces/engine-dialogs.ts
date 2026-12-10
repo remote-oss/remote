@@ -88,8 +88,11 @@ export const BUTTON_LINKS: Readonly<
 /** Where the window the check runs for is, which decides the dialog of a Docker program that isn't there. */
 export type MissingCliPlace = 'local' | 'windows' | 'wsl' | 'remote';
 
-/** Where a first check runs its Docker program: this machine, an SSH or Tunnels host, or a WSL distro. */
-export type CheckHost = 'local' | 'remote' | 'distro';
+/**
+ * Where a first check runs its Docker program: this machine, an SSH or Tunnels host, a WSL window's distro, or the
+ * distro `executeInWSL` chooses for a local Windows window, whose missing program is still this Windows' to install.
+ */
+export type CheckHost = 'local' | 'remote' | 'distro' | 'settingsDistro';
 
 /**
  * The check host of a plain window whose remote is `remoteName`: `wsl` a distro, `ssh-remote` and `tunnel` remote, any
@@ -107,8 +110,8 @@ export function checkHostOf(remoteName: string | undefined): CheckHost {
 }
 
 /**
- * The place of a check run on `host`: a distro is `wsl`, a remote host `remote`, this machine `windows` on win32 and
- * `local` elsewhere.
+ * The place of a check run on `host`: a WSL window's distro is `wsl`, a remote host `remote`, this machine and the
+ * distro of `executeInWSL` `windows` on win32, and this machine `local` elsewhere.
  */
 export function missingCliPlaceOf(
   host: CheckHost,
@@ -120,7 +123,9 @@ export function missingCliPlaceOf(
   if (host === 'remote') {
     return 'remote';
   }
-  return platform === 'win32' ? 'windows' : 'local';
+  return platform === 'win32' || host === 'settingsDistro'
+    ? 'windows'
+    : 'local';
 }
 
 /**

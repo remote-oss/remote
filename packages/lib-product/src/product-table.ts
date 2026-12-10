@@ -25,6 +25,9 @@ export const BUILT_IN_SOURCES: readonly BuiltInSource[] = [
   },
 ];
 
+/** The host of the reference update service, whose resolved URLs name the reference server archives. */
+export const REFERENCE_UPDATE_HOST = 'update.code.visualstudio.com';
+
 /** Download hosts whose servers come under the server licence terms, on any editor. */
 export const LICENCE_HOSTS: readonly string[] = [
   'update.code.visualstudio.com',
@@ -108,4 +111,15 @@ export function clientArchiveFileName(
 ): string {
   const suffix = quality === 'stable' ? '' : `-${quality}`;
   return `vscode-server-${updateServicePlatform(operatingSystem, architecture)}${suffix}.tar.gz`;
+}
+
+/**
+ * The name of the reference server archive of `quality` for `platform` that a client of any product keeps in a cache
+ * it shares with the reference: `vscode-server-<quality>-<platform>.tar.gz`, with `unknown` for no quality.
+ */
+export function referenceServerArchiveName(
+  quality: string | undefined,
+  platform: string,
+): string {
+  return `vscode-server-${quality ?? 'unknown'}-${platform}.tar.gz`;
 }

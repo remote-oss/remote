@@ -69,8 +69,6 @@ export const CONTAINERS_POLICY: ServerPolicyRecord = frozen({
   transferStallMilliseconds: undefined,
 });
 
-const WSL_PREFETCH_SETTING_KEY = 'remote.WSL.downloadInBackground';
-
 /**
  * The WSL policy: a silent download in the distro after the client, the distro's environment
  * setup, and the background download for the next product update. The install mode, and the
@@ -86,21 +84,20 @@ export function wslPolicy(input: {
     cache: 'kept',
     verification: ['headerHash', 'lengthOnly'],
     environmentSetup: input.environmentSetupPath,
-    requirementsCheck: 'bundledHelperPlusAlpineProbe',
-    allowedExtraStartOptions: ['fileWatcherPolling'],
+    requirementsCheck: scriptLess ? 'none' : 'bundledHelper',
+    allowedExtraStartOptions: [
+      'fileWatcherPolling',
+      'useHostProxy',
+      'disableTelemetry',
+      'debug',
+    ],
     extensionEntries: 'identifiersOnly',
     installUmask: 'inherit',
     cleanup: scriptLess
       ? {kind: 'onlyCurrentRemoveLeftovers'}
       : {kind: 'onlyCurrentKeepLeftovers'},
     installMode: scriptLess ? 'stepwise' : 'singleScript',
-    prefetch: {
-      kind: 'onProductUpdate',
-      settingKey: WSL_PREFETCH_SETTING_KEY,
-      feedCheckIntervalMilliseconds: 3600000,
-      platformWindowDays: 14,
-      licence: 'skipUnaccepted',
-    },
+    prefetch: {kind: 'none'},
     downloadStallMilliseconds: 60 * 1000,
     transferStallMilliseconds: undefined,
   };

@@ -17,6 +17,7 @@ import {
   type ResolverEditor,
   type ResolverHandle,
   type ResolverOptions,
+  WSL_RESOLVER_OPTIONS,
 } from '../../src/index.ts';
 
 const AUTHORITY = 'ssh-remote+my-alias';
@@ -1719,6 +1720,75 @@ describe('the resolver host: exec servers', () => {
   });
 });
 
+describe('the resolver host settings of the WSL family (card #5224, con-4)', () => {
+  /** A WSL family set up with the options the family turns on, its progress taking the connector's title. */
+  function wslSetup(): Promise<Setup> {
+    return setup({
+      family: 'wsl',
+      ...WSL_RESOLVER_OPTIONS,
+      startTitle: () => {
+        throw new Error('the title is the connector’s');
+      },
+    });
+  }
+
+  it('(con4-options) the family turns the six options on', () => {
+    deepStrictEqual(WSL_RESOLVER_OPTIONS, {
+      malformedHandled: true,
+      emptyStageClearsText: true,
+      barFromConnector: true,
+      titleFromConnector: true,
+      presentInsideProgress: true,
+      progressDelayMilliseconds: 1500,
+    });
+  });
+
+  it('(con4-silent) a malformed authority of the family ends as the handled error with no connect and no progress', async () => {
+    const context = await wslSetup();
+    let error = 'resolved';
+    try {
+      await resolve(context, 'wsl+Ubuntu@nope+x');
+    } catch (caught) {
+      error = caught instanceof EditorError ? caught.origin : 'other';
+    }
+    deepStrictEqual(
+      [
+        error,
+        context.connector.inputs.length,
+        context.editor.progressRuns.length,
+      ],
+      ['notAvailable(handled=true)', 0, 0],
+    );
+  });
+
+  it('(con4-no-phase-before-title) a stage before one that carries the title opens no progress', async () => {
+    const context = await wslSetup();
+    context.connector.phases = [{name: 'startingSubsystem'}];
+    await resolve(context, 'wsl+Ubuntu');
+    deepStrictEqual(context.editor.progressRuns.length, 0);
+  });
+
+  it('(con4-delay) the progress of a connect whose stage carried the title opens only after 1500 ms', async () => {
+    const context = await wslSetup();
+    const gate = releaseGate();
+    context.connector.hold = gate.promise;
+    context.connector.phases = [
+      {name: 'startingSubsystem', progressTitle: 'Starting VS Code in WSL (x)'},
+    ];
+    const running = resolve(context, 'wsl+Ubuntu');
+    await Promise.resolve();
+    const before = context.editor.progressRuns.length;
+    const delays = context.editor.timers.map(timer => timer.milliseconds);
+    context.editor.fireTimers();
+    gate.release();
+    await running;
+    deepStrictEqual(
+      [before, delays.includes(1500), context.editor.progressRuns.length],
+      [0, true, 1],
+    );
+  });
+});
+
 describe('the resolver host options of the WSL family (card wsl-18)', () => {
   const MALFORMED_WSL = 'wsl+Ubuntu@nope+x';
   const MALFORMED_SSH = 'ssh-remote+7b7d';
@@ -2004,6 +2074,13 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
       [progressEndedWhilePresenting, context.editor.progressEnded],
       [0, 1],
     );
+  });
+
+  it('(con4-presenter-inside) with the family’s presentInsideProgress, the progress is still open while the presenter has not answered', async () => {
+    const {progressEndedWhilePresenting} = await presented({
+      presentInsideProgress: WSL_RESOLVER_OPTIONS.presentInsideProgress,
+    });
+    deepStrictEqual(progressEndedWhilePresenting, 0);
   });
 
   it('wsl-18: without presentInsideProgress, the progress has ended before the presenter answers', async () => {

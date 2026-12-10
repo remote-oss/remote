@@ -83,7 +83,7 @@ export const PROCESS_STARTERS: readonly string[] = [
 export const SHELL_PROGRAMS: readonly string[] = ['sh', '/bin/sh', 'bash'];
 
 /**
- * The product's host scripts that a container runs with Node.js: a call of a process starter with `process.execPath`
+ * The product's host scripts that a container or a WSL distro runs with Node.js: a call of a process starter with `process.execPath`
  * is a runner in a file that imports one of them.
  */
 export const NODE_HOST_SCRIPTS: ReadonlyArray<Required<ShellRunner>> = [
@@ -94,6 +94,10 @@ export const NODE_HOST_SCRIPTS: ReadonlyArray<Required<ShellRunner>> = [
   {
     module: 'packages/remote-containers/src/relays/relay-ipc-script.ts',
     name: 'RELAY_IPC_SCRIPT',
+  },
+  {
+    module: 'packages/remote-wsl/src/proxy/relay.ts',
+    name: 'RELAY_TEXT',
   },
 ];
 

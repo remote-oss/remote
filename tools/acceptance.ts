@@ -30,6 +30,7 @@ import {
   MINIROOTFS,
   prepareRunDistros,
   type RunWslDistros,
+  UBUNTU_ROOTFS,
 } from './acceptance-wsl.ts';
 import {pinnedSshClient} from './acceptance-ssh-client.ts';
 import {staleRefusal} from './acceptance-stale.ts';
@@ -2389,7 +2390,7 @@ export function acceptanceConfiguration(
   files: string;
   launchArgs: string[];
   env: Record<string, string | undefined>;
-  mocha: {ui: 'bdd'; timeout: number};
+  mocha: {ui: 'bdd'; timeout: number; forbidOnly: true};
 } {
   const runFolder = environment.HARNESS_RUN_FOLDER ?? '';
   return {
@@ -2408,7 +2409,7 @@ export function acceptanceConfiguration(
       ),
       HARNESS_USER_DATA: userDataFolderOf(runFolder),
     },
-    mocha: {ui: 'bdd', timeout: 60_000},
+    mocha: {ui: 'bdd', timeout: 60_000, forbidOnly: true},
   };
 }
 
@@ -2484,7 +2485,7 @@ export function vscodiumConfiguration(
       ...editorArguments(runFolder, launch.proposedApi !== false),
     ],
     env,
-    mocha: {ui: 'bdd' as const, timeout: 120_000},
+    mocha: {ui: 'bdd' as const, timeout: 120_000, forbidOnly: true},
   };
 }
 
@@ -3383,7 +3384,7 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             runFolder,
             runId,
-            MINIROOTFS,
+            {alpine: MINIROOTFS, ubuntu: UBUNTU_ROOTFS},
             url => downloadWithRetry(url),
             console.error.bind(console),
           ),

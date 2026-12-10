@@ -10,12 +10,14 @@ import path from 'node:path';
 import {
   attachedAfter,
   attachedWindow,
+  attachedWindowOpening,
   attachFileNameOf,
   attachFileOf,
   attachStorage,
   docker,
   listingOnly,
   openFolderIn,
+  pickedContainerReporting,
   removeGroup,
   reopenedWindow,
   started,
@@ -34,20 +36,24 @@ import {
   containersLogSince,
   hexOf,
   inWindow,
+  launchSetting,
   nextEmptyWindow,
   openWindowNames,
   reloadWindow,
   variable,
   waitFor,
+  windowState,
 } from '../windows/harness.ts';
 import {
   dialogOf,
   collapsedRow,
   expandedRow,
+  pageAddresses,
   pageOf,
+  pageText,
   pressEscape,
-  rememberPageAt,
   rememberPage,
+  rememberPageAt,
   rowInlineActions,
   remoteExplorerSections,
   rowMenuAction,
@@ -77,6 +83,64 @@ function imageLabel(): string {
 function openingFolder(name: string, folder: string): void {
   mkdirSync(path.dirname(attachFileOf(name)), {recursive: true});
   writeFileSync(attachFileOf(name), JSON.stringify({workspaceFolder: folder}));
+}
+
+/** The rows of the folders `/var` and `/tmp` among `shown`, each as its label and icon, in the order the view lists them. */
+function folderRowsOf(shown: readonly RowDetails[]): string[][] {
+  return shown
+    .filter(each => ['var', 'tmp'].includes(each.label))
+    .map(each => [each.label, each.icon]);
+}
+
+/**
+ * Makes the container `name` of group `group` list alone, opens `/tmp` and then `/var` in a window attached to it with the
+ * folder dialog, reads the folder rows its view lists, and closes the window: the history of the name holds both, `/var`
+ * last, and none is active. No attach file of the profile is there before, so the window's own writes make the image
+ * file, as a user's opening does. Gives the rows read, each as its label and icon.
+ */
+async function foldersOpenedInTurn(
+  name: string,
+  group: string,
+  listed: (name: string, group: string) => Promise<void>,
+): Promise<string[][]> {
+  rmSync(attachStorage('imageConfigs'), {recursive: true, force: true});
+  rmSync(attachStorage('nameConfigs'), {recursive: true, force: true});
+  await listed(name, group);
+  const image = await docker('inspect', '--format', '{{.Config.Image}}', name);
+  const imageFile = path.join(
+    attachStorage('imageConfigs'),
+    attachFileNameOf(image),
+  );
+  const open = openWindowNames();
+  const pagesBefore = await pageAddresses();
+  let window = await attachedWindowOpening(name, open);
+  // A window that opens a folder reloads into the same page but takes the folder's name, which an earlier row's window
+  // of that name may have claimed already, so the page is remembered for each name the window takes.
+  const [page, ...others] = (await pageAddresses()).filter(
+    address => !pagesBefore.includes(address),
+  );
+  if (page === undefined || others.length > 0) {
+    throw new Error(`the attach opened ${String(others.length + 1)} pages`);
+  }
+  for (const folder of ['/tmp', '/var']) {
+    await openFolderIn(window, folder);
+    await waitFor(
+      `the image file to hold ${folder}`,
+      () =>
+        Promise.resolve(
+          existsSync(imageFile) &&
+            readFileSync(imageFile, 'utf8').includes(`"${folder}"`),
+        ),
+      120_000,
+    );
+    window = await reopenedWindow(window, open);
+    await rememberPageAt(window, page);
+  }
+  const shown = await rowsOfOpenedView(window, rows =>
+    ['var', 'tmp'].every(label => rows.some(each => each.label === label)),
+  );
+  await closeWindow(window);
+  return folderRowsOf(shown);
 }
 
 describe('The views of attached containers (card containers-165, #2032)', function () {
@@ -448,7 +512,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
-  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more, a new and a stopped container, a fold of the header, and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (AC-58’s Reload Window step, which the harness cannot do to the local window, and the last-active clause of AC-20 are not asserted)', async () => {
+  it('F-0901 AC-20, AC-58 (c165-closed-part): when both windows are closed the two folders stay in their order with none active, and the parent row stays expanded through a Refresh and collapsed through two more, a new and a stopped container, a fold of the header, and a window that attaches again lists them in the same order and removing the container takes the row and its folders away (AC-58’s Reload Window step, which the harness cannot do to the local window, is not asserted; AC-20’s last-active clause is c165-closed-last-active’s)', async () => {
     const name = 'c165-closed';
     try {
       await listed(name, 'closed');
@@ -602,6 +666,107 @@ describe('The views of attached containers (card containers-165, #2032)', functi
     }
   });
 
+  it('F-0901 AC-20 (c165-closed-last-active): after two folders were opened in turn and their window closed, a window that attaches to the container again lists the same folders in the same order and opens directly into the last one, and removing the container takes its row and both folders away', async () => {
+    const name = 'c5108-last';
+    try {
+      const before = await foldersOpenedInTurn(name, 'last', listed);
+      const reattached = await attachedWindowOpening(name, openWindowNames());
+      windows.push(reattached);
+      const rows = await rowsOfOpenedView(reattached, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const reattachedFolders = (await windowState(reattached)).folders.map(
+        folder => new URL(folder).pathname,
+      );
+      await closeWindow(windows.pop() ?? reattached);
+      await docker('rm', '-f', name);
+      const removed = await rowsOfOpenedView(
+        'local',
+        shown => shown.every(each => each.description !== name),
+        120_000,
+        true,
+      );
+      deepStrictEqual(
+        [
+          before,
+          reattachedFolders,
+          folderRowsOf(rows),
+          removed.some(each => ['var', 'tmp'].includes(each.label)),
+        ],
+        [
+          [
+            ['var', 'folder-active.svg'],
+            ['tmp', 'folder.svg'],
+          ],
+          ['/var'],
+          before,
+          false,
+        ],
+      );
+    } finally {
+      await removeGroup('last');
+    }
+  });
+
+  it('F-0902 AC-21 (c165-stored-other-image): a container that takes the name of one attached before with another image and has no file of the name lists the earlier folders as child rows, and attaching to it shows no dialog and lands on no folder', async () => {
+    const name = 'c5108-image';
+    const other = 'c5108-other-image:latest';
+    await docker('tag', variable('HARNESS_DEVCONTAINER_IMAGE'), other);
+    try {
+      await foldersOpenedInTurn(name, 'image', listed);
+      await removeGroup('image');
+      await started(name, 'image', other);
+      await setUserSetting(
+        'dev.containers.dockerPath',
+        listingOnly(name, 'image'),
+      );
+      await rowsOfOpenedView('local', shown =>
+        shown.some(each => each.label === other && each.expanded !== undefined),
+      );
+      await expandedRow('local', VIEW, other);
+      const listing = await rowsOfOpenedView('local', shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      const warnings: Array<string | undefined> = [];
+      const attached = await attachedAfter(async () => {
+        warnings.push(await pickedContainerReporting(`/${name}`));
+      }, openWindowNames());
+      windows.push(attached);
+      const text = await pageText(attached);
+      const own = await rowsOfOpenedView(attached, shown =>
+        ['var', 'tmp'].every(label => shown.some(each => each.label === label)),
+      );
+      deepStrictEqual(
+        [
+          listing
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => each.label),
+          warnings,
+          await dialogOf('local'),
+          (await windowState(attached)).folders,
+          text.includes('Connected to remote.'),
+          own
+            .filter(each => ['var', 'tmp'].includes(each.label))
+            .map(each => [each.label, each.icon]),
+        ],
+        [
+          ['var', 'tmp'],
+          [undefined],
+          undefined,
+          [],
+          true,
+          [
+            ['var', 'folder.svg'],
+            ['tmp', 'folder.svg'],
+          ],
+        ],
+      );
+    } finally {
+      await removeGroup('image');
+      await docker('rmi', other).catch(() => undefined);
+    }
+  });
+
   it('F-0901 AC-58 (c3848-reload): after Reload Window in an attached window the parent row that was collapsed is expanded with both child rows', async () => {
     const name = 'c3848-reload';
     try {
@@ -678,6 +843,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
 
   it('F-0902 AC-8 (c165-again): a container in which /tmp was opened after attaching is attached to again from its row, in a New Window and in an empty window’s Current Window, and each opens /tmp directly with no dialog', async () => {
     const name = 'c165-again';
+    const launchTitle = launchSetting('window.title');
     try {
       await setUserSetting('window.title', '[${rootName}]${remoteName}');
       await listed(name, 'again');
@@ -777,7 +943,7 @@ describe('The views of attached containers (card containers-165, #2032)', functi
         [[undefined, undefined, true], undefined, true],
       );
     } finally {
-      await setUserSetting('window.title', undefined);
+      await setUserSetting('window.title', launchTitle);
       await removeGroup('again');
     }
   });
