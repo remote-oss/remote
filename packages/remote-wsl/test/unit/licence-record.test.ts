@@ -86,6 +86,23 @@ describe('the licence record of a server in the distro (card #5228, F-6304 BR-15
     deepStrictEqual(results, Array(5).fill('unreadable'));
   });
 
+  it('F-6304 BR-15 (con8-licence-no-folder): with no install folder a read says absent and a write logs one line, and neither runs anything on the channel', async () => {
+    const channel = channelOf(['present'], {kind: 'exit', status: 0});
+    const logged: string[] = [];
+    const read = await readLicenceRecord(channel, '', NEVER);
+    await writeLicenceRecord(channel, '', line => logged.push(line), NEVER);
+    deepStrictEqual(
+      [read, logged, channel.calls.length],
+      [
+        'absent',
+        [
+          'the licence record was not written: the server reported no install folder',
+        ],
+        0,
+      ],
+    );
+  });
+
   it('F-6304 BR-15 (con8-licence-write): the write makes the file at the path and logs nothing when it works', async () => {
     const channel = channelOf([], {kind: 'exit', status: 0});
     const logged: string[] = [];

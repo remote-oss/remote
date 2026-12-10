@@ -29,15 +29,22 @@ const READ_SCRIPT = [
 /** The script that makes `$RECORD`, and its folder when the server's is there. */
 const WRITE_SCRIPT = ': > "$RECORD"';
 
+/** What a write says when the server's install folder is not known: the record would land at the distro's root. */
+const NO_FOLDER_LINE =
+  'the licence record was not written: the server reported no install folder';
+
 /** What the channel needs of the distro. */
 type RecordChannel = Pick<HostChannel, 'runScript'>;
 
-/** Whether the record in `installDir` is `present`, `absent`, or neither: a failed run or an unreadable file is `unreadable`. */
+/** Whether the record in `installDir` is `present`; with no install folder (`''`) there is none, and nothing runs, `absent`, or neither: a failed run or an unreadable file is `unreadable`. */
 export async function readLicenceRecord(
   channel: RecordChannel,
   installDir: string,
   cancellation: AbortSignal,
 ): Promise<LicenceRecord> {
+  if (installDir === '') {
+    return 'absent';
+  }
   const lines: string[] = [];
   const outcome = await channel.runScript(
     {
@@ -65,6 +72,10 @@ export async function writeLicenceRecord(
   logLine: (line: string) => void,
   cancellation: AbortSignal,
 ): Promise<void> {
+  if (installDir === '') {
+    logLine(NO_FOLDER_LINE);
+    return;
+  }
   const outcome = await channel.runScript(
     {
       script: WRITE_SCRIPT,
