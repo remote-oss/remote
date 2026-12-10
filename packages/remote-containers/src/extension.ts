@@ -3882,7 +3882,7 @@ export async function activate(
   if (result.kind === 'serving') {
     const {served} = result;
     const logger = served.logger;
-    void openPendingEdit({
+    const editTaken = openPendingEdit({
       handoffs: pendingEditHandoffs,
       remoteName: () => vscode.env.remoteName,
       folders: windowFolders,
@@ -4601,11 +4601,14 @@ export async function activate(
       windowOrigin?.kind === 'local',
     );
     if (served.missing.length === 0) {
-      offerReopenFor(logger).catch((caught: unknown) => {
-        logger.error(
-          `the reopen notification failed: ${caught instanceof Error ? caught.message : String(caught)}`,
-        );
-      });
+      // The window that Edit devcontainer.json in SSH opened shows no notification.
+      editTaken
+        .then(taken => (taken === 'ssh' ? undefined : offerReopenFor(logger)))
+        .catch((caught: unknown) => {
+          logger.error(
+            `the reopen notification failed: ${caught instanceof Error ? caught.message : String(caught)}`,
+          );
+        });
     }
     const recoveryWindow: RecoveryWindowPorts = {
       global: context.globalState,
