@@ -232,6 +232,7 @@
     },
     "containers-user-cli": {"cli-bin.test.ts": 1, "install-linux.test.ts": 3},
     "containers-user-engine": {"install-container.test.ts": 3},
+    "containers-user-lifecycle": {"lifecycle.test.ts": 0.4},
     "containers-user-shell": {"install-shell.test.ts": 2},
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
