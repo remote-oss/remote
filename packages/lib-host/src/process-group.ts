@@ -3,9 +3,10 @@
  * two seconds later, SIGKILL; on Windows the client's process tree is ended with `taskkill /T /F`.
  */
 
-import {spawn} from 'node:child_process';
+import {spawn, type SpawnOptions} from 'node:child_process';
 import type {EventEmitter} from 'node:events';
 import {sep} from 'node:path';
+import {systemProgramPath} from './program-path.ts';
 
 /** How long a process group has to end on SIGTERM before it gets SIGKILL. */
 export const GROUP_GRACE_MILLISECONDS = 2000;
@@ -22,12 +23,26 @@ export interface GroupSystem {
   later(action: () => void, milliseconds: number): void;
 }
 
-/** Starts `taskkill` for the process tree of `leader`. */
-function startTaskkill(leader: number): EventEmitter {
-  return spawn('taskkill', ['/pid', String(leader), '/T', '/F'], {
-    stdio: 'ignore',
-    windowsHide: true,
-  });
+/** What starts a program with its arguments and options, as `spawn` does. */
+export type StartProgram = (
+  program: string,
+  argumentList: readonly string[],
+  options: SpawnOptions,
+) => EventEmitter;
+
+/** Starts `taskkill`, by its absolute path under the system folder, for the process tree of `leader`, through `start`. */
+export function startTaskkill(
+  leader: number,
+  start: StartProgram = spawn,
+): EventEmitter {
+  return start(
+    systemProgramPath('taskkill.exe', process.env),
+    ['/pid', String(leader), '/T', '/F'],
+    {
+      stdio: 'ignore',
+      windowsHide: true,
+    },
+  );
 }
 
 /** Ends the client `leader` alone, which a tree kill that could not start falls back to; a client that is gone is no failure. */

@@ -669,6 +669,7 @@ const LAUNCH_ORDER = [
     'containers-trust',
     'containers-nodocker',
     'containers-user-cli',
+    'containers-user-engine',
     'containers-user-shell',
     'containers-agent',
     'containers-agent-none',
@@ -1937,6 +1938,7 @@ describe('acceptance', () => {
             'containers-trust',
             'containers-nodocker',
             'containers-user-cli',
+            'containers-user-engine',
             'containers-user-shell',
             'containers-agent',
             'containers-agent-none',
@@ -4139,6 +4141,21 @@ describe('acceptance', () => {
         EXECUTABLE,
       );
     }
+
+    it('#5233: both configurations make mocha refuse a test left exclusive with .only', () => {
+      deepStrictEqual(
+        [
+          acceptanceConfiguration('/repo', {}).mocha.forbidOnly,
+          vscodiumConfiguration(
+            workspace.root,
+            CONFIGURATION_ENVIRONMENT,
+            EXECUTABLE,
+            LAUNCH,
+          ).mocha.forbidOnly,
+        ],
+        [true, true],
+      );
+    });
 
     it('#253 Q14: with no editor the VSCodium executable is not asked for, and the VS Code CLI installs the VSIX files', async () => {
       workspace.write('dist/remote-ssh-0.0.0.vsix', '');

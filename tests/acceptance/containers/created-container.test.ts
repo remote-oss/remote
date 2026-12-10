@@ -22,6 +22,7 @@ async function imageWithUser(label: string): Promise<string> {
       // The remote user is on the host's UID, as the reference's is, so the UID update changes nothing; the run's own `node` user may hold that UID.
       `RUN (deluser node || true) && adduser -D -u ${String(HOST_UID)} vscode`,
       'LABEL c71.base="present"',
+      'LABEL version="c71-base"',
       `LABEL devcontainer.metadata='[{"remoteUser":"vscode"}]'`,
       '',
     ].join('\n'),
@@ -56,7 +57,7 @@ async function userIdOf(containerId: string, option: string): Promise<string> {
 describe('F-0403 the container Open Folder in Container creates (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-11 (c71-inspect-part): the created container has a random name, the folder labels and the metadata with the remote user, the base image’s labels, the folder bind and the vscode volume; the derived -uid image adds only empty layers; the remote user has the host’s UID and GID and the server runs as it, while the container runs as root', async () => {
+  it('F-0403 AC-11 (c71-inspect): the created container has a random name, the folder labels and the metadata with the remote user, the base image’s labels, the folder bind and the vscode volume; the derived -uid image adds only empty layers; the remote user has the host’s UID and GID and the server runs as it, while the container runs as root', async () => {
     const image = await imageWithUser('c71-uid');
     const {name, containerId, folder} = await connectedWindow('c71-inspect', {
       image,
@@ -116,6 +117,7 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
             ) as Array<{remoteUser?: string}>
           ).some(entry => entry.remoteUser === 'vscode'),
           inherited: container?.Config.Labels['c71.base'],
+          baseVersion: container?.Config.Labels.version,
           bind: container?.Mounts.filter(
             mount =>
               mount.Destination === `/workspaces/${path.basename(folder)}`,
@@ -145,6 +147,7 @@ describe('F-0403 the container Open Folder in Container creates (card coverage-7
           ),
           remoteUserInMetadata: true,
           inherited: 'present',
+          baseVersion: 'c71-base',
           bind: [['bind', engineMountSourceOf(folder), true]],
           volume: [['volume', 'vscode']],
           derivedName: userIdSyncs(),

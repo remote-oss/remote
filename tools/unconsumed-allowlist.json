@@ -242,6 +242,22 @@
     },
     {
       "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/proxy/relay.ts",
+      "card": "#5225",
+      "slice": "remote-wsl",
+      "decision": "D5r's fixed relay text, its wsl.exe arguments and its readiness marker; the dial and the helper of con-5 (#5225) consume them and remove this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/proxy/server-stop.ts",
+      "card": "#5225",
+      "slice": "remote-wsl",
+      "decision": "D5h's fixed server stop script, its request and the meaning of its exit status; the helper of con-5 (#5225) runs it and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "noWSLPath",
       "card": "#2387",
@@ -389,6 +405,36 @@
       "key": "src/server/background-download.ts",
       "card": "#5227",
       "slice": "wsl connect (D7b)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/server/cache-entry.ts",
+      "card": "#5240",
+      "slice": "remote-wsl",
+      "decision": "D7a of the connect brief builds the pure cache entry name and cache folder (F-7902 rule 4); con-7 (#5227) calls them and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/server/file-watcher-polling.ts",
+      "card": "#5241",
+      "slice": "remote-wsl",
+      "decision": "F-6601 BR-1 to BR-4: the pure value of the server's file-watcher polling option; con-8 (#5228) passes it to the start and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/failure/start-failure-text.ts",
+      "card": "#5229",
+      "slice": "wsl connect (F-6208 7.E1 to 7.E4)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/connect/silence-watchdog.ts",
+      "card": "#5229",
+      "slice": "wsl connect (F-6208 BR-9)"
     }
   ]
 }

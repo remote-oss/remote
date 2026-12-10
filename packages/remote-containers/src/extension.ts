@@ -40,6 +40,7 @@ import {
   nodeTimer,
   runtimeFolder,
 } from 'lib-helper';
+import {programOnPath} from 'lib-host';
 import {
   type CommandHandler,
   identifierHost,
@@ -1350,12 +1351,18 @@ export async function activate(
   /** The configurations the remotes of `folder` map to under the roots of the setting; none while it is untrusted. */
   function mirroredFor(
     logger: Logger,
-    remotesOf: (directory: string) => Promise<string | undefined> = directory =>
-      gitRemotesOf(
-        nodeEngineHost('git'),
-        directory,
-        AbortSignal.timeout(GIT_READ_MILLISECONDS),
-      ),
+    remotesOf: (
+      directory: string,
+    ) => Promise<string | undefined> = directory => {
+      const gitProgram = programOnPath('git', process.env);
+      return gitProgram === undefined
+        ? Promise.resolve(undefined)
+        : gitRemotesOf(
+            nodeEngineHost(gitProgram),
+            directory,
+            AbortSignal.timeout(GIT_READ_MILLISECONDS),
+          );
+    },
   ): (folder: string) => Promise<Candidate[]> {
     return folder =>
       mirroredCandidatesOf(
