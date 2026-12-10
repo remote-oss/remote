@@ -55,15 +55,17 @@ describe('policy rows (card server-01 table)', () => {
     );
   });
 
-  it('F-2401 (ruling-253-helper): the SSH policy checks the requirements with the bundled helper, a mode of it too, and the WSL policy adds the Alpine probe', () => {
+  it('F-2401 (ruling-253-helper), F-6304 BR-10 (con3-requirements-by-mode): the SSH policy checks the requirements with the bundled helper, a mode of it too; the WSL policy does so in singleScript and not at all in stepwise', () => {
     deepStrictEqual(
       [
         SSH_POLICY.requirementsCheck,
         sshPolicyFor('off').requirementsCheck,
         wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
           .requirementsCheck,
+        wslPolicy({scriptLessStartup: true, environmentSetupPath: undefined})
+          .requirementsCheck,
       ],
-      ['bundledHelper', 'bundledHelper', 'bundledHelperPlusAlpineProbe'],
+      ['bundledHelper', 'bundledHelper', 'bundledHelper', 'none'],
     );
   });
 
