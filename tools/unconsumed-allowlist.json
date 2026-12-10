@@ -250,6 +250,14 @@
     },
     {
       "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/proxy/server-stop.ts",
+      "card": "#5225",
+      "slice": "remote-wsl",
+      "decision": "D5h's fixed server stop script, its request and the meaning of its exit status; the helper of con-5 (#5225) runs it and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "noWSLPath",
       "card": "#2387",
@@ -374,7 +382,7 @@
       "key": "src/sinks/acceptance-terminal.ts",
       "card": "#2361",
       "slice": "wsl release 2",
-      "decision": "the harness's terminal mirror (brief-remote-wsl \u00a74 item 1): test-only until pkg-3 (#2367) wires remote-wsl's composition root"
+      "decision": "the harness's terminal mirror (brief-remote-wsl §4 item 1): test-only until pkg-3 (#2367) wires remote-wsl's composition root"
     },
     {
       "package": "remote-wsl",
@@ -397,6 +405,14 @@
       "key": "src/server/background-download.ts",
       "card": "#5227",
       "slice": "wsl connect (D7b)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/server/cache-entry.ts",
+      "card": "#5240",
+      "slice": "remote-wsl",
+      "decision": "D7a of the connect brief builds the pure cache entry name and cache folder (F-7902 rule 4); con-7 (#5227) calls them and removes this entry"
     },
     {
       "package": "remote-wsl",

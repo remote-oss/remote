@@ -441,6 +441,12 @@ importers:
       lib-log:
         specifier: workspace:*
         version: link:../lib-log
+      lib-product:
+        specifier: workspace:*
+        version: link:../lib-product
+      lib-server:
+        specifier: workspace:*
+        version: link:../lib-server
       lib-standdown:
         specifier: workspace:*
         version: link:../lib-standdown
