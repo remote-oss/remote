@@ -9,7 +9,8 @@
       "install-install-present-stopped"
     ],
     ["install-install-repaired-prime", "install-install-repaired"],
-    ["ports-reuse-prime", "ports-reuse"]
+    ["ports-reuse-prime", "ports-reuse"],
+    ["login-shells", "login-shells-ubuntu"]
   ],
   "minutes": {
     "add-host": {"add-host.test.ts": 0.4},
@@ -683,6 +684,7 @@
     "trust-terminal-drawn": {"drawn-order.test.ts": 0.6},
     "web-ui": {"web-ui.test.ts": 3.2},
     "web-ui-trust": {"web-ui-trust.test.ts": 0.2},
+    "fresh-profile": {"fresh-window.test.ts": 0.8},
     "windows": {
       "active-host.test.ts": 2.6,
       "authority.test.ts": 3.6,
@@ -692,7 +694,6 @@
       "controlmaster.test.ts": 1.8,
       "folder-windows.test.ts": 0,
       "forward-port.test.ts": 0.1,
-      "fresh-window.test.ts": 0.8,
       "harness.test.ts": 0,
       "helper-linger.test.ts": 4.3,
       "kill-current.test.ts": 1,

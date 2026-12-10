@@ -502,6 +502,7 @@ describe('the launches of the VSCodium run', () => {
         ...clientCases(REPOSITORY_ROOT).map(each => each.label),
         'terminal-pick',
         'windows',
+        'fresh-profile',
         'terminal-login',
         'passphrase-input',
         'terminal-odd',
@@ -3135,6 +3136,20 @@ describe('the launch with no runner', () => {
           label: 'windows',
           kind: 'plain',
           suite: 'windows',
+          environment: {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'},
+        },
+      ],
+    );
+  });
+
+  it('#5272: the fresh-profile launch is plain, has the suite folder of fresh-window.test.ts alone and the environment of the windows launch, and is not named only', () => {
+    deepStrictEqual(
+      launches.filter(launch => launch.label === 'fresh-profile'),
+      [
+        {
+          label: 'fresh-profile',
+          kind: 'plain',
+          suite: 'fresh-profile',
           environment: {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'},
         },
       ],

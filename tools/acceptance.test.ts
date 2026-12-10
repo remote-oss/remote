@@ -615,6 +615,7 @@ const LAUNCH_ORDER = [
   'client-unset',
   'terminal-pick',
   'windows',
+  'fresh-profile',
   'terminal-login',
   'passphrase-input',
   'terminal-odd',

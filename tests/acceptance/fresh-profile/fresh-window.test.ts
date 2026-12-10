@@ -25,8 +25,8 @@ import {
   variable,
   windowEvents,
   windowState,
-} from './harness.ts';
-import {stateEntries} from './explorer-commands.ts';
+} from '../windows/harness.ts';
+import {stateEntries} from '../windows/explorer-commands.ts';
 
 /** How long a wait for the fresh window lasts, in milliseconds. */
 const WAIT_MILLISECONDS = 60_000;

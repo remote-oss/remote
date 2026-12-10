@@ -290,6 +290,9 @@ const RENDERER_LAUNCH = {
   settings: {'window.title': '[${rootName}]', 'window.dialogStyle': 'custom'},
 } as const;
 
+/** The environment of the launches that run the files of `tests/acceptance/windows`, and of the fresh-profile launch that splits one of them off. */
+const WINDOWS_ENVIRONMENT = {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'};
+
 /** What the explorer's launches share: the explorer and its proposed API, read by the renderer helpers. */
 const EXPLORER_LAUNCH = {
   ...RENDERER_LAUNCH,
@@ -1309,7 +1312,15 @@ export function launchesOf(root: string): Launch[] {
       label: 'windows',
       kind: 'plain',
       suite: 'windows',
-      environment: {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'},
+      environment: WINDOWS_ENVIRONMENT,
+    },
+    // The same environment, and a launch of its own for the file whose rows start from a fresh profile: each plain launch
+    // has a user-data folder of its own, which no file of the `windows` launch has written to before it.
+    {
+      label: 'fresh-profile',
+      kind: 'plain',
+      suite: 'fresh-profile',
+      environment: WINDOWS_ENVIRONMENT,
     },
     // Terminal mode with the login terminal shown and the extension's own prompts (no script), read through the renderer.
     {
