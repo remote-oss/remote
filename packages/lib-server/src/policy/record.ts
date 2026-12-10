@@ -10,10 +10,9 @@ export type Verification = 'headerHash' | 'lengthOnly' | 'none';
 /**
  * Whether the host's requirements are checked, and by whom. `bundledHelper`: lib-server runs the server's
  * `bin/helpers/check-requirements.sh` before each launch; exit 99 aborts the start with the helper's output.
- * `bundledHelperPlusAlpineProbe`: the same helper, then the Alpine libstdc++ probe.
+ * `none`: no check runs. The Alpine libstdc++ probe is an install parameter, apart from this choice.
  */
-export type RequirementsCheck =
-  'none' | 'bundledHelper' | 'bundledHelperPlusAlpineProbe';
+export type RequirementsCheck = 'none' | 'bundledHelper';
 
 /** Whether a default extension entry reaches the server as written, or only when it is a `publisher.name` identifier. */
 export type ExtensionEntries = 'identifiersOnly' | 'asWritten';

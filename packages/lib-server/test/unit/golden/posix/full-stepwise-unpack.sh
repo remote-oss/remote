@@ -16,6 +16,7 @@ PROXY_HTTP='http://proxy:3128'
 PROXY_HTTPS='http://it'\''s:3129'
 USE_CONFIGURATION_FILES='yes'
 WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='45'
 LOCK_METHOD='flock'
 LOCK_IN_TEMPORARY='yes'
@@ -54,6 +55,18 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+alpine_missing_library() {
+  [ "$ALPINE_PROBE" = yes ] || return 1
+  ALPINE_MUSL=no
+  for LOADER in /lib/ld-musl-* /usr/lib/ld-musl-*; do
+    [ ! -e "$LOADER" ] || ALPINE_MUSL=yes
+  done
+  [ "$ALPINE_MUSL" = yes ] || return 1
+  for LIBRARY in /usr/lib/libstdc++.so.6 /lib/libstdc++.so.6; do
+    [ ! -e "$LIBRARY" ] || return 1
+  done
+  fact server.prerequisites.1 "libstdc++ is missing, and the server needs it on Alpine. Install it with: apk add libstdc++"
 }
 have_downloader() {
   have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
@@ -242,6 +255,10 @@ rewrite_identity() {
 STAGING=$DATA_DIR/bin/$COMMIT-$STAGING_SUFFIX
 UNPACK_FOLDER=${STAGING%/*}
 cat >"$STAGING.archive" || { unpack_step stage; finish_unpack_failed; }
+if alpine_missing_library; then
+  rm -f "$STAGING.archive"
+  finish LinuxPrereqs
+fi
 unpack_into "$STAGING.archive" "$STAGING" || UNPACK_FAILED=yes
 rm -f "$STAGING.archive"
 [ -z "${UNPACK_FAILED:-}" ] || finish_unpack_failed

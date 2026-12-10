@@ -1126,18 +1126,16 @@ describeHostScriptRuns('startOrReuse (V7) over a real shell', () => {
     deepStrictEqual(scriptOf(channel).includes('--use-host-proxy'), false);
   });
 
-  it('contracts 5.0: the requirements helper runs before a launch under the two helper policies, and under none it does not', async () => {
+  it('contracts 5.0: the requirements helper runs before a launch under the helper policy, and under none it does not', async () => {
     const bundled = recording(STARTED);
-    const withProbe = recording(STARTED);
     const own = recording(STARTED);
     await start(bundled, {}, [], undefined, 'bundledHelper');
-    await start(withProbe, {}, [], undefined, 'bundledHelperPlusAlpineProbe');
     await start(own);
     deepStrictEqual(
-      [bundled, withProbe, own].map(channel =>
+      [bundled, own].map(channel =>
         scriptOf(channel).includes("REQUIREMENTS_HELPER='yes'"),
       ),
-      [true, true, false],
+      [true, false],
     );
   });
 
