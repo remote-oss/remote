@@ -85,9 +85,6 @@ function sshOutcomeOf(stderr: string): SshOutcome {
   const marked = stderr.indexOf(SSH_OUTPUT_MARKER);
   const part =
     marked < 0 ? stderr : stderr.slice(marked + SSH_OUTPUT_MARKER.length);
-  if (part.includes('Permission denied')) {
-    return 'sshDenied';
-  }
   if (part.includes('Too many authentication failures')) {
     return 'sshTooMany';
   }
