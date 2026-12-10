@@ -61,6 +61,7 @@ import {k8sPickKeyOf} from '../attach/k8s-pick-record.ts';
 import {inspectedPod} from '../attach/k8s-state.ts';
 import {
   type DevContainerVolume,
+  holdsTemplate,
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
@@ -3291,6 +3292,7 @@ export function containerConnectorOf(
     attemptIdentity = undefined;
     if (
       !target.inspectVolume &&
+      !holdsTemplate(target) &&
       !(await volumes.consent(target.repositoryPath))
     ) {
       logger.info("the clone's trust confirmation was refused");

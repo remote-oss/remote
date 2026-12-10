@@ -3,7 +3,7 @@ import type {Failed} from 'lib-authority';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import type {BootstrapCli} from '../../src/cli/bootstrap-cli.ts';
-import {containerSetupFailed} from '../../src/connect/failures.ts';
+import {containerSetupFailed, volumeLeft} from '../../src/connect/failures.ts';
 import type {ContainerOutcome} from '../../src/lifecycle/container-lifecycle.ts';
 import {
   resolveVolume,
@@ -54,7 +54,7 @@ function shortOf(argv: readonly string[]): string {
     [argv.includes('cat'), 'cat'],
     [
       argv.includes('test'),
-      `test ${String(argv.at(-1)).slice('/workspaces/r/'.length)}`,
+      `test ${String(argv.at(-1)).replace(/^\/workspaces\/[^/]+\//, '')}`,
     ],
   ];
   return steps.find(([matches]) => matches)?.[1] ?? argv.join(' ');
@@ -976,5 +976,125 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
         ],
       );
     });
+  });
+});
+
+describe('the resolve of a volume that holds an applied template (F-0806, card #1979)', () => {
+  const template: DevContainerVolume = {
+    kind: 'volume',
+    repositoryPath: '',
+    volumeName: 'alpine',
+    folder: 'alpine',
+    inspectVolume: false,
+  };
+  const holding: EngineScript = short =>
+    short === 'holds' ? exited(0) : undefined;
+
+  it('F-0806 BR-10: the folder is opened as it is, with no clone, no relay and no clone record, and `up` runs on its configuration', async () => {
+    const scene = await sceneOf({target: template, script: holding});
+    const request = scene.requests[0];
+    deepStrictEqual(
+      {
+        calls: scene.calls,
+        record: scene.record,
+        request,
+        resolution: {...scene.resolution, request: undefined},
+      },
+      {
+        calls: [
+          'volume inspect',
+          'volume create',
+          'build --tag',
+          'run --detach',
+          'tool docker',
+          'tool git',
+          'tool node',
+          'tool ssh',
+          'tool git-lfs',
+          'holds',
+          'test .devcontainer/devcontainer.json',
+          'cat',
+        ],
+        record: ['prepare in boot1 on node with {"image": "alpine"}'],
+        request: {
+          volumeName: 'alpine',
+          folder: '/workspaces/alpine',
+          configFile: '/workspaces/alpine/.devcontainer/devcontainer.json',
+          idLabels: [
+            'vsch.local.repository=',
+            'vsch.local.repository.volume=alpine',
+            'vsch.local.repository.folder=alpine',
+            'devcontainer.config_file=uri:/workspaces/alpine/.devcontainer/devcontainer.json',
+          ],
+          formerIdLabels: [
+            'vsch.local.repository=',
+            'vsch.local.repository.volume=alpine',
+            'vsch.local.repository.folder=alpine',
+            'devcontainer.config_file=/workspaces/alpine/.devcontainer/devcontainer.json',
+          ],
+          workspace: {
+            workspaceMount: 'type=volume,source=alpine,target=/workspaces',
+            workspaceFolder: '/workspaces/alpine',
+          },
+        },
+        resolution: {
+          kind: 'prepared',
+          outcome: READY,
+          bootstrap: 'boot1',
+          volumeName: 'alpine',
+          request: undefined,
+          configText: '{"image": "alpine"}',
+          shallow: false,
+        },
+      },
+    );
+  });
+
+  it('F-0806 BR-10: a folder that is missing or empty is a setup failure, the bootstrap is removed and nothing is cloned', async () => {
+    const scene = await sceneOf({target: template});
+    deepStrictEqual(
+      [
+        scene.resolution.kind === 'failed' ? scene.resolution.failure : '',
+        scene.calls.at(-1),
+        scene.calls.includes('clone'),
+        scene.calls.includes('mkdir'),
+        scene.logLines.at(-1),
+      ],
+      [
+        containerSetupFailed(),
+        'rm --force',
+        false,
+        false,
+        "the template's folder /workspaces/alpine is missing or empty",
+      ],
+    );
+  });
+
+  it('F-0806 BR-10: a folder that is not one plain name fails before the engine is called', async () => {
+    const scenes = await Promise.all(
+      ['', '..', 'a/b'].map(folder =>
+        sceneOf({target: {...template, folder}, script: holding}),
+      ),
+    );
+    deepStrictEqual(
+      scenes.map(scene => [reasonOf(scene.resolution), scene.calls]),
+      [
+        [containerSetupFailed().reason, []],
+        [containerSetupFailed().reason, []],
+        [containerSetupFailed().reason, []],
+      ],
+    );
+  });
+
+  it('F-0806 AC-1: a folder without a configuration has the user add one, as a clone does, and leaving there ends the resolve', async () => {
+    const scene = await sceneOf({
+      target: template,
+      added: 'left',
+      script: short => (short === 'holds' ? exited(0) : noConfiguration(short)),
+    });
+    deepStrictEqual(
+      [scene.record, reasonOf(scene.resolution), scene.calls.at(-1)],
+      [['add in boot1 /workspaces/alpine'], volumeLeft().reason, 'rm --force'],
+    );
   });
 });
