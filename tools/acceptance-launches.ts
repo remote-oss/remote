@@ -1413,6 +1413,11 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'preconnect',
       suite: 'preconnect',
+      // Names the platform of the host, so that a Windows client's connect asks no pick before the script runs.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {harness: 'linux'},
+      },
       // A variable of the editor's environment, which the script of a row reports it received.
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
     },
