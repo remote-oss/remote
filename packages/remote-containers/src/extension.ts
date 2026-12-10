@@ -73,6 +73,12 @@ import {
 import {standDownHost} from 'lib-standdown';
 import {containersAcceptanceSink} from './acceptance-log.ts';
 import {createActivationLog} from './logging/activation-log.ts';
+import {
+  openLastLogFile,
+  openLogFile,
+  type LogCommandPorts,
+} from './logging/log-commands.ts';
+import {discoverLogFiles} from './logging/log-files.ts';
 import {createLogTerminal} from './logging/log-terminal.ts';
 import {activateContainers} from './activation.ts';
 import {
@@ -1263,6 +1269,38 @@ export async function activate(
     {createTerminal: options => vscode.window.createTerminal(options)},
     activationLog,
   );
+  const logCommandPorts: LogCommandPorts = {
+    currentFile: activationLog.file,
+    files: () => discoverLogFiles(context.logUri.fsPath),
+    pick: async (placeholder, rows) => {
+      const picked = await vscode.window.showQuickPick(
+        rows.map(entry => ({
+          label: entry.label,
+          description: entry.description,
+          source: entry,
+        })),
+        {placeHolder: placeholder},
+      );
+      return picked?.source;
+    },
+    open: async file => {
+      const document = await vscode.workspace.openTextDocument(
+        vscode.Uri.file(file),
+      );
+      await vscode.languages.setTextDocumentLanguage(document, 'log');
+      await vscode.window.showTextDocument(document, {preview: true});
+    },
+    showInformation: async (detail, button) => {
+      await vscode.window.showInformationMessage(
+        ...modalArguments('', detail),
+        {
+          title: button,
+          isCloseAffordance: true,
+        },
+      );
+    },
+    translate,
+  };
   const configFiles = configFilesOf(
     {
       readDirectory: folder =>
@@ -3851,6 +3889,8 @@ export async function activate(
             logTerminal.reveal();
           },
         },
+        openLogFile: {execute: () => openLogFile(logCommandPorts)},
+        openLastLogFile: {execute: () => openLastLogFile(logCommandPorts)},
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);

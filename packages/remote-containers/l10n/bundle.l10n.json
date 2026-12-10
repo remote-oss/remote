@@ -374,5 +374,8 @@
   "Dev Containers could not find the folder {0} in the WSL distro \"{1}\": {2}": "Dev Containers could not find the folder {0} in the WSL distro \"{1}\": {2}",
   "Dev Containers could not find the folder {0} in WSL: {1}": "Dev Containers could not find the folder {0} in WSL: {1}",
   "WSL has no distro of that name.": "WSL has no distro of that name.",
-  "WSL has no default distro.": "WSL has no default distro."
+  "WSL has no default distro.": "WSL has no default distro.",
+  "Choose a log file": "Choose a log file",
+  "No log files found.": "No log files found.",
+  "No previous log file found.": "No previous log file found."
 }
