@@ -11,6 +11,7 @@ import {
   devContainerFolder,
   inWindow,
   isTrusted,
+  launchSetting,
   terminalNames,
   waitFor,
 } from '../windows/harness.ts';
@@ -93,6 +94,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
 
   it('F-0104 AC-27 (c186-editor): with terminal.integrated.defaultLocation at editor the terminal Dev Containers opens as a focused editor tab and the panel has none, a second run leaves one, a closed one is made again, and moved into the panel it shows the log from its first line', async () => {
     const window = await openFolderWindow(devContainerFolder('c186-editor'));
+    const launchTitle = launchSetting('window.title');
     try {
       await setUserSetting('terminal.integrated.defaultLocation', 'editor');
       // The harness title names the folder only; the active editor's name follows it, so the row reads the tab's name there.
@@ -160,7 +162,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
       );
     } finally {
       await setUserSetting('terminal.integrated.defaultLocation', undefined);
-      await setUserSetting('window.title', undefined);
+      await setUserSetting('window.title', launchTitle);
       await closeWindow(window).catch(() => undefined);
     }
   });
