@@ -38,14 +38,16 @@ interface Inspected {
 
 /**
  * Opens a folder of its own named `label`, reopens it in a container, and reads what the connect showed: the progress
- * notification while it ran, the title, the indicator, the remote name, any dialog or distro notification, and the
- * labels and mounts of the container, with the folder and the label left out of the values.
+ * notification and each notification that names WSL or a distro, sampled in the window before the reload and after it,
+ * then the title, the indicator, the remote name, any dialog, and the labels and mounts of the container, with the
+ * folder and the label left out of the values.
  */
 async function reopened(label: string) {
   const folder = devContainerFolder(label, {name: 'WSL settings'});
   const name = await openFolderWindow(folder);
   const mark = containersLog().length;
   const connecting = new Set<string>();
+  const distroNotes = new Set<string>();
   const watch = {done: false};
   const sampling = (async () => {
     while (!watch.done) {
@@ -53,6 +55,11 @@ async function reopened(label: string) {
         name,
         'Connecting to Dev Container',
       ).catch(() => undefined);
+      for (const text of await notifications(name).catch(() => [])) {
+        if (/wsl|distro/i.test(text)) {
+          distroNotes.add(text);
+        }
+      }
       if (toast !== undefined) {
         // The notification's title gains the stage the connect has reached, which varies with timing.
         connecting.add(toast.message.split(': ')[0] ?? '');
@@ -81,9 +88,10 @@ async function reopened(label: string) {
       indicator: (await statusItem(name, 'status.host')).text,
       remoteName: (await windowState(name)).remoteName,
       dialog: await dialogOf(name),
-      distroNotes: (await notifications(name)).filter(text =>
-        /wsl|distro/i.test(text),
-      ),
+      distroNotes: [
+        ...distroNotes,
+        ...(await notifications(name)).filter(text => /wsl|distro/i.test(text)),
+      ],
       bogusLogged: containersLogSince(mark).some(line => line.includes(BOGUS)),
       labels: Object.entries(inspected.Config.Labels)
         .map(([key, value]) => [key, withoutNames(value)])
