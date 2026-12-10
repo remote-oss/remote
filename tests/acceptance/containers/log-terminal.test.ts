@@ -5,6 +5,8 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
+import {writeFileSync} from 'node:fs';
+import path from 'node:path';
 import {
   closeWindow,
   containersLog,
@@ -12,18 +14,35 @@ import {
   inWindow,
   isTrusted,
   terminalNames,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
-import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {
+  openFolderWindow,
+  removeContainers,
+  setUserSetting,
+} from '../windows/folder-windows.ts';
 import {
   activeEditorTab,
+  answerDialog,
   editorTabNames,
   notifications,
+  panelTerminalsOf,
+  paletteRows,
+  pressEscape,
+  primaryButtonOf,
+  quickPickFacts,
+  quickPickRows,
+  statusItem,
+  statusItemIcons,
   terminalFocused,
   terminalTabsOf,
+  waitForDialog,
+  waitForQuickPick,
   windowTitle,
   terminalText,
 } from '../windows/renderer.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The label of the editor tab of the terminal. */
 const EDITOR_TAB = 'Dev Containers';
@@ -162,6 +181,87 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
       await setUserSetting('terminal.integrated.defaultLocation', undefined);
       await setUserSetting('window.title', undefined);
       await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0401 AC-12 (c2093-build-fails): a Dockerfile that fails to build shows the setup error dialog with Retry as the primary button, the pick of four actions with Reload Window focused, the disconnected title and indicator with the alert icon, the Dev Containers terminal with the build’s log, and no Reopen in Container in the palette', async () => {
+    const folder = devContainerFolder('c2093-build-fails', {
+      name: 'Build Fails',
+      image: undefined,
+      build: {dockerfile: 'Dockerfile'},
+    });
+    writeFileSync(
+      path.join(folder, '.devcontainer', 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN false\n`,
+    );
+    await setUserSetting('window.title', '[${rootName}]');
+    const name = await openFolderWindow(folder);
+    try {
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      const dialog = await waitForDialog(name, 300_000);
+      const seen = {
+        message: dialog.message,
+        details: dialog.details,
+        buttons: [...dialog.buttons].sort(),
+        primary: await primaryButtonOf(name),
+      };
+      const terminals = await panelTerminalsOf(name);
+      await answerDialog(name, 'More Actions...');
+      await waitForQuickPick(name, 30_000);
+      const pick = {
+        placeholder: (await quickPickFacts(name))?.placeholder,
+        rows: (await quickPickRows(name)).map(entry => [
+          entry.label,
+          entry.focused,
+        ]),
+        title: await windowTitle(name),
+        indicator: (await statusItem(name, 'status.host')).text,
+        icons: await statusItemIcons(name, 'status.host'),
+      };
+      await pressEscape(name);
+      const log = await terminalText(name);
+      const palette = await paletteRows(name, 'Reopen in Container');
+      deepStrictEqual(
+        {
+          seen,
+          pick,
+          terminals,
+          logged: log.includes('Resolving Remote'),
+          palette,
+        },
+        {
+          seen: {
+            message: '',
+            details: 'An error occurred setting up the container.',
+            buttons: [...recoveryButtons()].sort(),
+            primary: 'Retry',
+          },
+          pick: {
+            placeholder: 'Pick an action to help resolve the problem.',
+            rows: [
+              ['Reload Window', true],
+              ['Edit devcontainer.json Locally', false],
+              ['Open Recent...', false],
+              ['Open Documentation', false],
+            ],
+            title: '[c2093-build-fails [Dev Container]]',
+            indicator: 'Disconnected from Dev Container',
+            icons: ['alert'],
+          },
+          terminals: ['Dev Containers'],
+          logged: true,
+          palette: [
+            'Dev Containers: Reopen Folder Locally',
+            "Dev Containers: Reset Don't Show Reopen Notification",
+            'View: Reopen Closed Editor',
+          ],
+        },
+      );
+    } finally {
+      await setUserSetting('window.title', undefined);
+      await closeWindow(name).catch(() => undefined);
+      await removeContainers(folder).catch(() => undefined);
     }
   });
 });
