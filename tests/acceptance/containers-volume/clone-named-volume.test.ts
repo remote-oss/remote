@@ -1075,9 +1075,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
     }
   });
 
-  // Skipped: a folder that holds files already is opened as it is (AC-16), and `../../etc` resolves to such a folder,
-  // so the clone does not fail with S193 as AC-17 reads; the window shows the configuration pick of an unconfigured folder.
-  it.skip('F-0702 AC-17 (c152-traversal): no value the folder-name box holds is validated inline, and a traversal folder that resolves to a pre-existing, non-empty path ends the attempt, after the reload, with the shared Git clone failed. dialog, the volume left behind with its fixed labels and no container of it (todo: the dialog\u2019s Recovery Container button ships with plan #1807 group 7)', async () => {
+  it('F-0702 AC-17 (c152-traversal): no value the folder-name box holds is validated inline, and a traversal folder that resolves to a pre-existing, non-empty path ends the attempt, after the reload, with the shared Git clone failed. dialog, the volume left behind with its fixed labels and no container of it (todo: the dialog\u2019s Recovery Container button ships with plan #1807 group 7)', async () => {
     const window = await openMemoryWindow();
     const seen: unknown[] = [];
     try {
