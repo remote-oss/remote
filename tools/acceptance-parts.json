@@ -45,6 +45,7 @@
     "connect-pickers": {"connect-pick.test.ts": 0.5},
     "containers-a": {
       "attach-command.test.ts": 1.7,
+      "attach-machine-settings.test.ts": 3,
       "attach-rows.test.ts": 0.2,
       "attach-container-apple.test.ts": 0.2,
       "attach-rows.test.ts": 0.2,
@@ -732,6 +733,7 @@
       "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
     },
     "containers-a": {
+      "attach-machine-settings.test.ts": "not measured: three rows of F-0506 AC-10, AC-11 and AC-17, each attaching in a window to a container that the row starts (card #4018), with no hosted measurement yet",
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet",
       "log-terminal.test.ts": "not measured: an estimate for the rows of F-0104 that open the Dev Containers log terminal of a local window (card #2093), with no hosted measurement yet"
     },
