@@ -4679,6 +4679,9 @@ export async function activate(
       knownNames: context.globalState,
       recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
+        revealLogUnfocused: () => {
+          logTerminal.reveal(true);
+        },
         writeAttemptLog: async () =>
           writeAttemptLog(attemptLog, context.logUri.fsPath, Date.now()),
         fileExists: file =>
