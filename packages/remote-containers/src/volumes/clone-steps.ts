@@ -4,6 +4,7 @@
  * the whole history is fetched last. Each step is its own engine call, read by its exit status.
  */
 
+import {posix} from 'node:path';
 import type {Logger} from 'lib-log';
 import type {EngineHost} from '../engine/engine-host.ts';
 import type {CloneOrigin} from './clone-source.ts';
@@ -53,6 +54,11 @@ export type CloneOutcome =
     }
   | {kind: 'cloneFailed'; detail: string}
   | {kind: 'checkoutFailed'};
+
+/** Whether `folder`, its `..` segments resolved, is still a folder under the volume root and not the root or beyond it. */
+function insideVolumeRoot(folder: string): boolean {
+  return posix.normalize(folder).startsWith(`${VOLUME_ROOT}/`);
+}
 
 /** The arguments of a check that the folder holds a file or folder of any kind. */
 function folderHoldsArguments(container: string, folder: string): string[] {
@@ -361,7 +367,11 @@ async function headCheckedOut(
   return true;
 }
 
-/** Clones `request` into `/workspaces/<name>` of the bootstrap container, unless that folder holds files already. */
+/**
+ * Clones `request` into `/workspaces/<name>` of the bootstrap container, unless that folder holds files already; a
+ * name that leaves `/workspaces` by `..` is cloned into as typed, and git refuses a destination that holds files
+ * (F-0702 BR-10).
+ */
 export async function cloneIntoVolume(
   ports: CloneStepPorts,
   container: string,
@@ -372,6 +382,7 @@ export async function cloneIntoVolume(
 ): Promise<CloneOutcome> {
   const folder = `${VOLUME_ROOT}/${name}`;
   if (
+    insideVolumeRoot(folder) &&
     (await stepOf(ports, folderHoldsArguments(container, folder))).succeeded
   ) {
     ports.logger.info(
