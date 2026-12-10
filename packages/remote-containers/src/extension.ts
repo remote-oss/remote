@@ -215,6 +215,11 @@ import {
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf} from './engine/executable.ts';
+import {
+  firstCheckHostOf,
+  hostCheckDependencies,
+} from './engine/first-check-host.ts';
+import {windowsReportOf} from './engine/windows-report.ts';
 import {heldCheckDependencies} from './engine/held-check.ts';
 import type {EngineHost} from './engine/engine-host.ts';
 import {wslEngineHost} from './engine/wsl-engine-host.ts';
@@ -1814,6 +1819,12 @@ export async function activate(
     preflight: (logger, mode) => {
       const dependencies: PreflightDependencies = {
         platform: process.platform,
+        ...(process.platform === 'win32'
+          ? {
+              windowsReport: (cancellation: AbortSignal) =>
+                windowsReportOf(wslReadsOf(), cancellation),
+            }
+          : {}),
         engineFor: file =>
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
@@ -2778,12 +2789,26 @@ export async function activate(
             lockfile: () => effectiveSetting(settings.lockfile),
           },
           engine: {
-            firstCheck: (base, dialogs, cancellation) =>
-              firstCheck(
-                {...over.preflight, dialogs},
+            firstCheck: async (base, dialogs, cancellation) => {
+              const signal = cancellation ?? new AbortController().signal;
+              const host = await firstCheckHostOf(
+                vscode.env.remoteName === undefined ? base : undefined,
+                wslHosts,
+                process.platform,
+                signal,
+              );
+              if (host.kind === 'refused') {
+                over.preflight.logger.error(
+                  `the WSL distro for ${String(base)} could not be had for the Docker check`,
+                );
+                return 'stopped';
+              }
+              return firstCheck(
+                hostCheckDependencies({...over.preflight, dialogs}, host),
                 base,
-                cancellation ?? new AbortController().signal,
-              ),
+                signal,
+              );
+            },
             pinnedEngine: windowPinnedEngine,
           },
           dialogs: over.preflight.dialogs,

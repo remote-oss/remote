@@ -623,6 +623,7 @@ const LAUNCH_ORDER = [
   'login-shells-ubuntu',
   'preconnect',
   'ssh-config',
+  'fresh-profile',
   'config-files',
   'secrets',
   'agent-notmp',

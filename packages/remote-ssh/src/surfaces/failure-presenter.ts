@@ -6,12 +6,8 @@
  */
 
 import type {Failed, FailurePresenter} from 'lib-authority';
-import {
-  reasonText,
-  SERVER_SOURCE_TEMPLATES,
-  textOfId,
-  textOfTemplate,
-} from './failure-strings.ts';
+import {openSettingLabel, serverSourceText} from 'lib-server';
+import {reasonText, textOfId} from './failure-strings.ts';
 import type {Translate} from './strings.ts';
 
 /** The setting that holds the template of the server download URL. */
@@ -75,20 +71,22 @@ export function failurePresenterOf(
       failed.reason === undefined
         ? undefined
         : reasonText(failed.reason, translate);
-    const template =
-      failed.kind === 'noServerSource'
-        ? SERVER_SOURCE_TEMPLATES.noServerSource
-        : SERVER_SOURCE_TEMPLATES.invalidServerTemplate;
     return {
-      text: textOfTemplate(template, translate, [
-        names.applicationName,
-        DOWNLOAD_TEMPLATE_SETTING,
-        names.displayName,
+      text: serverSourceText(
+        failed.kind === 'noServerSource'
+          ? 'noServerSource'
+          : 'invalidServerTemplate',
+        translate,
+        {
+          applicationName: names.applicationName,
+          displayName: names.displayName,
+          settingKey: DOWNLOAD_TEMPLATE_SETTING,
+        },
         reason ?? '',
-      ]),
+      ),
       buttons: [
         [
-          textOfTemplate(SERVER_SOURCE_TEMPLATES.openSetting, translate, []),
+          openSettingLabel(translate),
           () => actions.openSetting(DOWNLOAD_TEMPLATE_SETTING),
         ],
         [textOfId('S015', translate), nothing],
