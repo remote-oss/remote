@@ -87,11 +87,12 @@ export function wslPolicy(input: {
     cache: 'kept',
     verification: ['headerHash', 'lengthOnly'],
     environmentSetup: input.environmentSetupPath,
-    requirementsCheck: scriptLess ? 'none' : 'bundledHelperPlusAlpineProbe',
+    requirementsCheck: scriptLess ? 'none' : 'bundledHelper',
     allowedExtraStartOptions: [
       'fileWatcherPolling',
       'useHostProxy',
       'disableTelemetry',
+      'debug',
     ],
     extensionEntries: 'identifiersOnly',
     installUmask: 'inherit',

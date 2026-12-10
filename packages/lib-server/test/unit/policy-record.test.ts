@@ -193,11 +193,13 @@ describe('policy record (card server-01 table)', () => {
     );
   });
 
-  it('requirementsCheck: bundledHelperPlusAlpineProbe -> {record}', () => {
-    const candidate = recordWith({
-      requirementsCheck: 'bundledHelperPlusAlpineProbe',
-    });
-    deepStrictEqual(validatePolicyRecord(candidate), {record: candidate});
+  it('requirementsCheck: bundledHelperPlusAlpineProbe -> problem path requirementsCheck (the probe is an install parameter now)', () => {
+    deepStrictEqual(
+      validatePolicyRecord(
+        recordWith({requirementsCheck: 'bundledHelperPlusAlpineProbe'}),
+      ),
+      {problems: [{path: 'requirementsCheck', problem: 'invalid value'}]},
+    );
   });
 
   it('installUmask: "077" -> problem path installUmask', () => {
@@ -340,6 +342,7 @@ describe('policy record (card server-01 table)', () => {
     [['fileWatcherPolling', 'useHostProxy'], []],
     [['forceDisableUserEnv'], []],
     [['disableTelemetry'], []],
+    [['debug'], []],
     [
       ['other'],
       [{path: 'allowedExtraStartOptions[0]', problem: 'invalid value'}],

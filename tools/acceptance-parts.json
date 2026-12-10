@@ -297,6 +297,7 @@
     "containers-view": {
       "clean-up.test.ts": 0.9,
       "install-docker.test.ts": 0.7,
+      "palette-install-items.test.ts": 0.1,
       "surfaces.test.ts": 0.2,
       "targets-details-show.test.ts": 2.7,
       "targets-events.test.ts": 0.9,

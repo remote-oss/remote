@@ -664,6 +664,19 @@ describe('the fallback from the host to the client (F-2405.BR-2, BR-4)', () => {
     );
   });
 
+  it('F-6302 AC-5 (con3-alpine-failure): a host whose install found libstdc++ missing fails as a missing library with the host’s text, and no client download follows even under the fallback', async () => {
+    const {outcome, downloads} = await runTransfer({
+      plan: FALLBACK,
+      installs: [
+        block('LinuxPrereqs', 'server.prerequisites.1=libstdc++ is missing'),
+      ],
+    });
+    deepStrictEqual(
+      [failureOf(outcome), downloads],
+      [{kind: 'hostLibraryMissing', detail: 'libstdc++ is missing'}, []],
+    );
+  });
+
   it('F-2402 7.E3: a CommandMissing block that names no program is an unpack failure that names none', async () => {
     const {outcome} = await runTransfer({
       installs: [block('CommandMissing')],
