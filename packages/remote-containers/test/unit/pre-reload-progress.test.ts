@@ -6,7 +6,7 @@ import {
 import {settled} from './pending.ts';
 
 const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 
 /** The timer and the notification a row steers, and what they recorded. */
 interface Recording {

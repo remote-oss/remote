@@ -26,6 +26,8 @@ export {
   REFERENCE_LAYOUT_APPLICATION_NAMES,
   keepsReferenceLayout,
   MANUAL_BOOTSTRAP_ARCHIVE,
+  REFERENCE_UPDATE_HOST,
+  referenceServerArchiveName,
   volumeServerFolder,
 } from './product-table.ts';
 export {

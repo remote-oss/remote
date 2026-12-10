@@ -1,5 +1,5 @@
 /**
- * @fileoverview The activation of Dev Containers: the stand-down guard first, then the log channel, then the
+ * @fileoverview The activation of Dev Containers: the stand-down guard first, then the log, then the
  * proposed-API setup, and only then the commands the package registers. Nothing is opened or registered when the
  * package stands down.
  */
@@ -13,13 +13,7 @@ import {
   type CommandHost,
   registerCommands,
 } from 'lib-identifiers';
-import {
-  createChannelSink,
-  createLogger,
-  type EditorLogPort,
-  type Logger,
-  type Sink,
-} from 'lib-log';
+import {createLogger, type Logger, type Sink} from 'lib-log';
 import {standDownIfPresent, type StandDownHost} from 'lib-standdown';
 import type {PreflightDependencies} from './engine/preflight.ts';
 import type {QuestionMode} from './engine/ssh-questions.ts';
@@ -77,8 +71,9 @@ export interface ContainersActivationInputs<
   standDownTexts: {warning: string; button: string};
   standDown: StandDownHost;
   commands: CommandHost;
-  channels: Pick<EditorLogPort, 'createOutputChannel'>;
-  /** A second sink for the log's lines, which get it after they are masked, as the channel's do. */
+  /** The sinks that keep the log's lines, after they are masked: the activation's file, and the harness's copy when its switch is on. */
+  sinks: readonly Sink[];
+  /** A further sink for the log's lines, which get it after they are masked, as the others do. */
   alsoLogTo: Sink;
   clock: () => number;
   /** The value of `dev.containers.logLevel` now, read for every line. */
@@ -108,13 +103,10 @@ export type ContainersActivation =
       dispose(): void;
     };
 
-/** The name of the log channel. */
-const CHANNEL_NAME = 'Dev Containers';
-
 /**
- * Runs the activation. On `standing` nothing has been opened or registered. On `serving` the log channel is open and
- * the commands are registered whatever the setup found; `dispose` undoes both. A failing setup or registration
- * closes the channel and fails the activation.
+ * Runs the activation. On `standing` nothing has been opened or registered. On `serving` the log is written and the
+ * commands are registered whatever the setup found; `dispose` undoes the registrations. A failing setup or
+ * registration fails the activation.
  */
 export async function activateContainers<
   Commands extends Readonly<Record<string, CommandEntry>>,
@@ -131,11 +123,12 @@ export async function activateContainers<
   if (outcome === 'standing') {
     return {kind: 'standing'};
   }
-  const sink = createChannelSink(inputs.channels, CHANNEL_NAME);
   const logger = createLogger(
     {
       write: line => {
-        sink.write(line);
+        for (const sink of inputs.sinks) {
+          sink.write(line);
+        }
         inputs.alsoLogTo.write(line);
       },
     },
@@ -149,65 +142,54 @@ export async function activateContainers<
   );
   logger.info('Initializing configuration support...');
   logger.info('Internal initialization of dev container support package...');
-  try {
-    const ports = inputs.gate(message => {
-      logger.error(message);
-    });
-    const setup = await runSetup(ports, true);
-    const missing = setup.decision.missing;
-    if (missing.length > 0) {
-      logger.info(`Missing proposed APIs: ${missing.join(', ')}`);
-    }
-    const preflights = new Map<QuestionMode, PreflightDependencies>();
-    function preflightIn(mode: QuestionMode): PreflightDependencies {
-      const known = preflights.get(mode);
-      if (known !== undefined) {
-        return known;
-      }
-      const made = inputs.preflight(logger, mode);
-      preflights.set(mode, made);
-      return made;
-    }
-    // The log is open, so the surroundings of background work are made now; those of the other modes when asked for.
-    const timing = preflightIn('automatic');
-    const served: ServedWindow = {
-      logger,
-      preflightIn,
-      setTimer: (milliseconds, callback) =>
-        timing.setTimer(milliseconds, callback),
-      missing,
-      trust: inputs.trust,
-      setupAgain: () => runSetup(ports, false),
-    };
-    const handlers = inputs.handlers(served);
-    const registrations = [
-      registerCommands(inputs.commands, outcome, table.commands, handlers),
-    ];
-    return {
-      kind: 'serving',
-      served,
-      setup: setup.interaction,
-      registerDeferred: () => {
-        if (registrations.length === 1) {
-          registrations.push(
-            registerCommands(
-              inputs.commands,
-              outcome,
-              inputs.deferred,
-              handlers,
-            ),
-          );
-        }
-      },
-      dispose: () => {
-        registrations.forEach(registration => {
-          registration.dispose();
-        });
-        sink.dispose();
-      },
-    };
-  } catch (caught) {
-    sink.dispose();
-    throw caught;
+  const ports = inputs.gate(message => {
+    logger.error(message);
+  });
+  const setup = await runSetup(ports, true);
+  const missing = setup.decision.missing;
+  if (missing.length > 0) {
+    logger.info(`Missing proposed APIs: ${missing.join(', ')}`);
   }
+  const preflights = new Map<QuestionMode, PreflightDependencies>();
+  function preflightIn(mode: QuestionMode): PreflightDependencies {
+    const known = preflights.get(mode);
+    if (known !== undefined) {
+      return known;
+    }
+    const made = inputs.preflight(logger, mode);
+    preflights.set(mode, made);
+    return made;
+  }
+  // The log is open, so the surroundings of background work are made now; those of the other modes when asked for.
+  const timing = preflightIn('automatic');
+  const served: ServedWindow = {
+    logger,
+    preflightIn,
+    setTimer: (milliseconds, callback) =>
+      timing.setTimer(milliseconds, callback),
+    missing,
+    trust: inputs.trust,
+    setupAgain: () => runSetup(ports, false),
+  };
+  const handlers = inputs.handlers(served);
+  const registrations = [
+    registerCommands(inputs.commands, outcome, table.commands, handlers),
+  ];
+  return {
+    kind: 'serving',
+    served,
+    setup: setup.interaction,
+    registerDeferred: () => {
+      if (registrations.length === 1) {
+        registrations.push(
+          registerCommands(inputs.commands, outcome, inputs.deferred, handlers),
+        );
+      }
+    },
+    dispose: () => {
+      registrations.forEach(registration => {
+        registration.dispose();
+      });
+    },
+  };
 }

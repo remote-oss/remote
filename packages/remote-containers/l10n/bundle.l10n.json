@@ -24,7 +24,7 @@
   "Show Log": "Show Log",
   "Make sure the Docker daemon is running.": "Make sure the Docker daemon is running.",
   "Current user does not have permission to run 'docker'.": "Current user does not have permission to run 'docker'.",
-  "[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal)": "[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal)",
+  "[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal \"Show details in terminal\")": "[Connecting to Dev Container (show log)](command:remote-containers.revealLogTerminal \"Show details in terminal\")",
   "Installing server": "Installing server",
   "Starting server": "Starting server",
   "Dev Container: {0}{1}": "Dev Container: {0}{1}",
@@ -188,8 +188,8 @@
   "Select options for '{0}'": "Select options for '{0}'",
   "Include the following optional files/directories": "Include the following optional files/directories",
   "Optional Files/Directories": "Optional Files/Directories",
-  "[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)": "[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)",
-  "[Starting Docker (show log)](command:remote-containers.revealLogTerminal)": "[Starting Docker (show log)](command:remote-containers.revealLogTerminal)",
+  "[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal \"Show details in terminal\")": "[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal \"Show details in terminal\")",
+  "[Starting Docker (show log)](command:remote-containers.revealLogTerminal \"Show details in terminal\")": "[Starting Docker (show log)](command:remote-containers.revealLogTerminal \"Show details in terminal\")",
   "'Reopen Locally' not possible in current context.": "'Reopen Locally' not possible in current context.",
   "'Reopen in SSH' not possible in current context.": "'Reopen in SSH' not possible in current context.",
   "'Reopen in Tunnel' not possible in current context.": "'Reopen in Tunnel' not possible in current context.",
@@ -370,5 +370,9 @@
   "The devcontainer CLI path has been copied to the clipboard": "The devcontainer CLI path has been copied to the clipboard",
   "Try running '{0} --help'\nNote: you may need to restart your shell for PATH changes to take effect": "Try running '{0} --help'\nNote: you may need to restart your shell for PATH changes to take effect",
   "Add": "Add",
-  "Create": "Create"
+  "Create": "Create",
+  "Dev Containers could not find the folder {0} in the WSL distro \"{1}\": {2}": "Dev Containers could not find the folder {0} in the WSL distro \"{1}\": {2}",
+  "Dev Containers could not find the folder {0} in WSL: {1}": "Dev Containers could not find the folder {0} in WSL: {1}",
+  "WSL has no distro of that name.": "WSL has no distro of that name.",
+  "WSL has no default distro.": "WSL has no default distro."
 }

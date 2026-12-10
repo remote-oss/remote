@@ -401,6 +401,8 @@ export async function startOrReuse(
       forceDisableUserEnv: startPolicy.allowedExtraStartOptions.includes(
         'forceDisableUserEnv',
       ),
+      disableTelemetry:
+        startPolicy.allowedExtraStartOptions.includes('disableTelemetry'),
       requirementsHelper: startPolicy.requirementsCheck !== 'none',
       readySeconds: options.readySeconds,
       socketMode: options.socketMode,

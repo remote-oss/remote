@@ -40,13 +40,14 @@ import {
   nodeTimer,
   runtimeFolder,
 } from 'lib-helper';
+import {programOnPath} from 'lib-host';
 import {
   type CommandHandler,
   identifierHost,
   readSetting,
   type SettingEntry,
 } from 'lib-identifiers';
-import type {Logger, RevealableChannel} from 'lib-log';
+import type {Logger} from 'lib-log';
 import {
   type OverrideValue,
   profileOf,
@@ -70,7 +71,9 @@ import {
   nodeCredentialsPort,
 } from 'lib-server';
 import {standDownHost} from 'lib-standdown';
-import {containersChannelPortFor} from './acceptance-log.ts';
+import {containersAcceptanceSink} from './acceptance-log.ts';
+import {createActivationLog} from './logging/activation-log.ts';
+import {createLogTerminal} from './logging/log-terminal.ts';
 import {activateContainers} from './activation.ts';
 import {
   cliBinFolderOf,
@@ -409,6 +412,7 @@ import {handoffKindOf} from './state/handoffs.ts';
 import {rebuildContainer} from './open/rebuild.ts';
 import {storePausedRetry} from './state/paused-retry.ts';
 import {
+  type NotificationRoot,
   type NotificationVariant,
   offerReopen,
   resetReopenNotification,
@@ -436,6 +440,8 @@ import {forwarderOf, type TunnelHost} from './ports/forwarder.ts';
 import {holdsRequireLocalPort} from './ports/port-attributes.ts';
 import {admitsWindow, type WindowManifest} from './open/command-window.ts';
 import {HOST_TEMPLATES, reopenHandlersOf} from './open/reopen.ts';
+import {distroRefusalOf, offeredKind} from './open/distro-refusal.ts';
+import {withFailureShown} from './surfaces/failure-shown.ts';
 import {distroRouteOf} from './open/distro-route.ts';
 import type {
   DistroRouteOutcome,
@@ -1215,11 +1221,13 @@ function k8sPickerOf<Value>(placeholder: string): K8sPicker<Value> {
 export async function activate(
   context: vscode.ExtensionContext,
 ): Promise<void> {
+  /** The time source of the activation's log: its start, and the time of each of its lines. */
+  const clock = Date.now;
+  const activationStart = clock();
   const manifest = context.extension.packageJSON as Manifest;
   const profile = profileOf(
     await readFile(path.join(vscode.env.appRoot, 'product.json'), 'utf8'),
   );
-  let logChannel: RevealableChannel | undefined;
   /** The lines of the connect attempt that is running or has failed, which a failure dialog writes to a file. */
   const attemptLog = createAttemptLog();
   /** What the window's connection says of its target, for the commands that edit its configuration; the connector gives it once it exists. */
@@ -1247,12 +1255,13 @@ export async function activate(
     handOver: () => Promise.resolve(),
     releaseHandOver: () => Promise.resolve(),
   };
-  const channelPort = containersChannelPortFor(
-    process.env,
-    vscode.window,
-    (file, text) => {
-      appendFileSync(file, text);
-    },
+  const activationLog = createActivationLog(
+    context.logUri.fsPath,
+    activationStart,
+  );
+  const logTerminal = createLogTerminal(
+    {createTerminal: options => vscode.window.createTerminal(options)},
+    activationLog,
   );
   const configFiles = configFilesOf(
     {
@@ -1345,12 +1354,18 @@ export async function activate(
   /** The configurations the remotes of `folder` map to under the roots of the setting; none while it is untrusted. */
   function mirroredFor(
     logger: Logger,
-    remotesOf: (directory: string) => Promise<string | undefined> = directory =>
-      gitRemotesOf(
-        nodeEngineHost('git'),
-        directory,
-        AbortSignal.timeout(GIT_READ_MILLISECONDS),
-      ),
+    remotesOf: (
+      directory: string,
+    ) => Promise<string | undefined> = directory => {
+      const gitProgram = programOnPath('git', process.env);
+      return gitProgram === undefined
+        ? Promise.resolve(undefined)
+        : gitRemotesOf(
+            nodeEngineHost(gitProgram),
+            directory,
+            AbortSignal.timeout(GIT_READ_MILLISECONDS),
+          );
+    },
   ): (folder: string) => Promise<Candidate[]> {
     return folder =>
       mirroredCandidatesOf(
@@ -1521,7 +1536,7 @@ export async function activate(
             dialogs: {
               show: modalShown,
               revealLog: () => {
-                logChannel?.show(true);
+                logTerminal.reveal();
               },
             },
             hasUnsavedChanges: file =>
@@ -1610,11 +1625,60 @@ export async function activate(
       }
     };
   }
+  /** The failure of a command on the local window's Windows folder `folder` whose WSL distro can't be had; none in a remote window. */
+  async function distroRefusalFor(folder: string): Promise<string | undefined> {
+    if (vscode.env.remoteName !== undefined) {
+      return undefined;
+    }
+    return distroRefusalOf(
+      folder,
+      wslHosts,
+      process.platform,
+      translate,
+      new AbortController().signal,
+    );
+  }
   /** Offers to reopen the window's folder in its container, over what the window holds now. */
   function offerReopenFor(
     logger: Logger,
     variant: NotificationVariant = 'folder',
   ): Promise<void> {
+    /** Where the configuration of the root `root` is, with external sources when `external`. */
+    async function configurationKindOf(
+      root: NotificationRoot,
+      external: boolean,
+    ): Promise<'none' | 'folder' | 'external'> {
+      // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
+      // external sources are this machine's, whichever root they are asked about.
+      const onHost = root.scheme === 'vscode-remote';
+      const folder = onHost ? root.path : root.fsPath;
+      if (
+        external &&
+        (await slotOf(storedLookup.root, folder, userDataStore)) !== undefined
+      ) {
+        return 'external';
+      }
+      if (
+        external &&
+        (
+          await mirroredFor(
+            logger,
+            onHost ? hostRemotesOf(root.authority) : undefined,
+          )(folder)
+        ).length > 0
+      ) {
+        return 'external';
+      }
+      return (
+        await discoverConfigurations(
+          folder,
+          onHost ? editorListing(hostFileSystem(root.authority)) : configFiles,
+          collate,
+        )
+      ).length > 0
+        ? 'folder'
+        : 'none';
+    }
     return offerReopen(
       {
         window: {
@@ -1629,45 +1693,22 @@ export async function activate(
         },
         global: context.globalState,
         workspace: context.workspaceState,
-        configurationKind: async (root, external) => {
-          // A root on a plain remote window's host is read through the editor's file system, by its URI path; the
-          // external sources are this machine's, whichever root they are asked about.
-          const onHost = root.scheme === 'vscode-remote';
-          const folder = onHost ? root.path : root.fsPath;
-          if (
-            external &&
-            (await slotOf(storedLookup.root, folder, userDataStore)) !==
-              undefined
-          ) {
-            return 'external';
-          }
-          if (
-            external &&
-            (
-              await mirroredFor(
-                logger,
-                onHost ? hostRemotesOf(root.authority) : undefined,
-              )(folder)
-            ).length > 0
-          ) {
-            return 'external';
-          }
-          return (
-            await discoverConfigurations(
-              folder,
-              onHost
-                ? editorListing(hostFileSystem(root.authority))
-                : configFiles,
-              collate,
-            )
-          ).length > 0
-            ? 'folder'
-            : 'none';
-        },
+        configurationKind: async (root, external) =>
+          offeredKind(
+            await configurationKindOf(root, external),
+            () =>
+              distroRefusalFor(
+                root.scheme === 'vscode-remote' ? root.path : root.fsPath,
+              ),
+            logger,
+          ),
         show: (message, buttons) =>
           vscode.window.showInformationMessage(message, ...buttons),
         reopen: () =>
-          vscode.commands.executeCommand(commands.reopenInContainer.id),
+          withFailureShown(
+            () => vscode.commands.executeCommand(commands.reopenInContainer.id),
+            vscode.window.showErrorMessage,
+          ),
         now: Date.now,
         translate,
         logger,
@@ -1738,14 +1779,14 @@ export async function activate(
     standDown: standDownHost(vscode),
     logLevelSetting: () => effectiveSetting(settings.logLevel),
     commands: identifierHost(vscode, manifest),
-    channels: {
-      createOutputChannel: name => {
-        logChannel = channelPort.createOutputChannel(name);
-        return logChannel;
-      },
-    },
+    sinks: [
+      activationLog,
+      ...containersAcceptanceSink(process.env, (file, text) => {
+        appendFileSync(file, text);
+      }),
+    ],
     alsoLogTo: attemptLog,
-    clock: Date.now,
+    clock,
     banner: {
       displayName: manifest.displayName,
       extensionVersion: manifest.version,
@@ -1802,7 +1843,7 @@ export async function activate(
             );
           },
           revealLog: () => {
-            logChannel?.show(true);
+            logTerminal.reveal();
           },
         },
         translate,
@@ -2602,7 +2643,7 @@ export async function activate(
               ),
             ),
           revealLog: () => {
-            logChannel?.show(true);
+            logTerminal.reveal();
           },
         },
         served.logger,
@@ -2618,8 +2659,11 @@ export async function activate(
       }
       function reopenPortsOver(
         over: ReopenOver,
-      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> {
-        const ports: Omit<ReopenPorts, 'hostRoute' | 'distroRoute'> = {
+      ): Omit<ReopenPorts, 'hostRoute' | 'distroRoute' | 'distroRefusal'> {
+        const ports: Omit<
+          ReopenPorts,
+          'hostRoute' | 'distroRoute' | 'distroRefusal'
+        > = {
           platform: process.platform,
           requirements: {
             daemonFigures: (base, cancellation) =>
@@ -2976,12 +3020,14 @@ export async function activate(
           }),
           hostRoute: () => Promise.resolve(routedOnce),
           distroRoute: () => Promise.resolve(routedOnce),
+          distroRefusal: () => Promise.resolve(undefined),
         };
       }
       const reopenPorts: ReopenPorts = {
         ...localReopen,
         hostRoute,
         distroRoute,
+        distroRefusal: distroRefusalFor,
       };
       const reopenHandler = reopenHandlersOf(reopenPorts);
       const rowOpen = rowOpenOf({
@@ -3437,7 +3483,7 @@ export async function activate(
         showInformation: (detail, buttons) =>
           modalShown('info', '', detail, buttons),
         revealLog: () => {
-          logChannel?.show(true);
+          logTerminal.reveal();
         },
         attach: k8sWindowOpenerOf({
           ...newWindowPorts(context, recordPickForNewWindow),
@@ -3477,7 +3523,7 @@ export async function activate(
             )
           )?.title,
         revealLog: () => {
-          logChannel?.show(true);
+          logTerminal.reveal();
         },
         attach: appleWindowOpenerOf({
           ...newWindowPorts(context, recordPickForNewWindow),
@@ -3667,6 +3713,10 @@ export async function activate(
           translate,
         }),
         reopenInContainer: {execute: reopenHandler()},
+        reopenInContainerFromRemoteIndicator: {
+          execute: () =>
+            withFailureShown(reopenHandler(), vscode.window.showErrorMessage),
+        },
         reopenLocally: {execute: reopenOrigin.reopenLocally},
         reopenInSSH: {execute: reopenOrigin.reopenInSSH},
         reopenInWSL: {execute: reopenOrigin.reopenInWSL},
@@ -3796,6 +3846,11 @@ export async function activate(
         },
         inspectDockerResource: {execute: argument => inspectRow?.(argument)},
         showContainerLog: {execute: argument => showContainerLog?.(argument)},
+        revealLogTerminal: {
+          execute: () => {
+            logTerminal.reveal();
+          },
+        },
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
@@ -4270,7 +4325,7 @@ export async function activate(
               showLog,
             );
             if (chosen === showLog) {
-              logChannel?.show(true);
+              logTerminal.reveal();
             }
           })();
         },
@@ -4525,7 +4580,7 @@ export async function activate(
       clock: Date.now,
       logger,
       revealLog: () => {
-        logChannel?.show(true);
+        logTerminal.reveal();
       },
     });
     windowShutdown.leave = () => connector.leaveShutdown();
@@ -4599,6 +4654,9 @@ export async function activate(
       knownNames: context.globalState,
       recovery: recoveryWindow,
       presenter: recoveryPortsOf(vscode, {
+        revealLogUnfocused: () => {
+          logTerminal.reveal(true);
+        },
         writeAttemptLog: async () =>
           writeAttemptLog(attemptLog, context.logUri.fsPath, Date.now()),
         fileExists: file =>
@@ -4661,9 +4719,6 @@ export async function activate(
     };
     const registrationServed = {
       resolversGranted: !served.missing.includes('resolvers'),
-      revealLog: () => {
-        logChannel?.show(true);
-      },
       logger,
     };
     const registered = await registerContainerResolver(

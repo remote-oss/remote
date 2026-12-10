@@ -342,6 +342,7 @@ function parametersOf(
       fileWatcherPollingMilliseconds: 0,
       useHostProxy: false,
       forceDisableUserEnv: false,
+      disableTelemetry: false,
       requirementsHelper: false,
       readySeconds: READY_SECONDS,
       socketMode: false,
