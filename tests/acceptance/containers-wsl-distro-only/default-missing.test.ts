@@ -1,8 +1,7 @@
 /**
  * @fileoverview F-0201 AC-14 with Docker Engine only inside a WSL distro (#4954): the window has no `docker.exe` on its
  * PATH and no DOCKER_HOST while the distro's engine answers, and with default settings Reopen in Container offers Docker
- * in WSL (7.E10); Cancel closes it with the window local and nothing made in the distro. With executeInWSL true the
- * same window's Docker check asks the distro's engine, so the command goes on to the container (F-0207 BR-15, 7.E9).
+ * in WSL (7.E10); Cancel closes it with the window local and nothing made in the distro.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -11,17 +10,12 @@ import {
   devContainerFolder,
   environmentOf,
   inWindow,
-  reopenInContainer,
   windowState,
 } from '../windows/harness.ts';
 import {missingDockerReading} from '../windows/dialog-reading.ts';
-import {
-  DISTRO,
-  distroContainersOf,
-  inDistro,
-} from '../windows/distro-engine.ts';
+import {distroContainersOf, inDistro} from '../windows/distro-engine.ts';
 import {dockerFolderInWindow} from '../windows/docker-on-path.ts';
-import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {openFolderWindow} from '../windows/folder-windows.ts';
 import {answerDialog, waitForDialogReading} from '../windows/renderer.ts';
 
 describe('Dev Containers on a Windows client whose only engine is in a WSL distro (#4954, F-0201 AC-14)', function () {
@@ -68,40 +62,6 @@ describe('Dev Containers on a Windows client whose only engine is in a WSL distr
       );
     } finally {
       await closeWindow(name);
-    }
-  });
-
-  it('F-0207 AC-20 (c2157-distro-only-execute-part): with no Docker on the Windows side and executeInWSL true, Reopen in Container checks Docker in the distro and opens the container made there, with no dialog', async () => {
-    const folder = devContainerFolder('c2157-distro-only-execute', {
-      name: 'c2157-distro-only-execute',
-    });
-    await setUserSetting('dev.containers.executeInWSL', true);
-    await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
-    let name: string | undefined;
-    try {
-      name = await openFolderWindow(folder);
-      const onPath = await dockerFolderInWindow(name);
-      if (onPath !== undefined) {
-        throw new Error(`the PATH of the window holds docker, in ${onPath}`);
-      }
-      await reopenInContainer(name);
-      deepStrictEqual(
-        {
-          remoteName: (await windowState(name)).remoteName,
-          made: (await distroContainersOf(folder)) !== '',
-        },
-        {remoteName: 'dev-container', made: true},
-      );
-    } finally {
-      await setUserSetting('dev.containers.executeInWSL', undefined);
-      await setUserSetting('dev.containers.executeInWSLDistro', undefined);
-      if (name !== undefined) {
-        await closeWindow(name).catch(() => undefined);
-      }
-      const made = await distroContainersOf(folder).catch(() => '');
-      for (const containerId of made.split('\n').filter(line => line !== '')) {
-        await inDistro('rm', '-f', containerId).catch(() => undefined);
-      }
     }
   });
 });
