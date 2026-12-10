@@ -54,7 +54,8 @@ async function reopened(label: string) {
         'Connecting to Dev Container',
       ).catch(() => undefined);
       if (toast !== undefined) {
-        connecting.add(toast.message);
+        // The notification's title gains the stage the connect has reached, which varies with timing.
+        connecting.add(toast.message.split(': ')[0] ?? '');
       }
       await new Promise(resolve => setTimeout(resolve, 80));
     }
