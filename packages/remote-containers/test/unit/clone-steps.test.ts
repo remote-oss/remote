@@ -87,6 +87,7 @@ async function sceneOf(
   cloneBase = 'https://github.com',
   remoteUrls: string[] = [],
   ownerNumbers: string[] = [],
+  name = 'r',
 ): Promise<SceneRecord> {
   const sink = new MemorySink();
   const scripted = scriptedEngine(
@@ -112,7 +113,7 @@ async function sceneOf(
     'c1',
     request,
     'typed',
-    'r',
+    name,
     relay,
   );
   return {
@@ -387,6 +388,41 @@ describe('the clone in the bootstrap container (card containers-151)', () => {
           shallow: false,
         },
       },
+    );
+  });
+
+  it('F-0702 AC-16, AC-17, BR-9, BR-10: a name that stays under /workspaces is reused when it holds files, and one that leaves it is cloned into as typed, with no check of it', async () => {
+    function holding(short: string): ReturnType<EngineScript> {
+      return short === 'holds' ? exited(0) : undefined;
+    }
+    const names = ['x/../y', 'a/b', '../../etc', '../w', '..', 'x/../../w'];
+    const scenes = await Promise.all(
+      names.map(name =>
+        sceneOf(
+          holding,
+          {urlToClone: REPOSITORY_URL},
+          undefined,
+          [],
+          'https://github.com',
+          [],
+          [],
+          name,
+        ),
+      ),
+    );
+    deepStrictEqual(
+      scenes.map(scene => [
+        scene.calls[0],
+        scene.outcome.kind === 'ready' && scene.outcome.cloned,
+      ]),
+      [
+        ['holds', false],
+        ['holds', false],
+        ['mkdir', true],
+        ['mkdir', true],
+        ['mkdir', true],
+        ['mkdir', true],
+      ],
     );
   });
 

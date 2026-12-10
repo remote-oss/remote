@@ -49,3 +49,7 @@ export const PROXY_FAILED =
 
 /** The detail under the message of every start-failure dialog. */
 export const CHECK_WSL_TERMINAL = 'Check WSL terminal for more details.';
+
+/** STR:S041, the refusal of a connect from an editor build that has no commit. */
+export const RUNNING_FROM_DEV_UNSUPPORTED =
+  'Running from dev not supported yet.';

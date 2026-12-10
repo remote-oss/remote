@@ -73,6 +73,25 @@ describe('where the first check of a local window runs (card #2157 part B, F-020
     ]);
   });
 
+  it('F-0207 AC-20 (c5343-distro): the distro host carries its distro and choice, which the read before the reload uses: the default distro when executeInWSLDistro is empty, the named one when it is named', async () => {
+    const empty = await hostFor(FOLDER, WSL_ON);
+    const named = await hostFor(FOLDER, {
+      executeInWSL: true,
+      executeInWSLDistro: 'Debian',
+    });
+    const share = await hostFor(SHARE, WSL_OFF);
+    function distroOf(host: FirstCheckHost): string[] | string {
+      return host.kind === 'distro'
+        ? [host.distro, host.choice.chosenBy]
+        : host.kind;
+    }
+    deepStrictEqual([empty.host, named.host, share.host].map(distroOf), [
+      ['Ubuntu-24.04', 'settings'],
+      ['Debian', 'settings'],
+      ['Debian', 'share'],
+    ]);
+  });
+
   it('F-0207 BR-17: a distro the list does not hold is refused, and nothing but the list ran', async () => {
     const seen = await hostFor(FOLDER, {
       executeInWSL: true,

@@ -47,6 +47,7 @@
       "attach-command.test.ts": 1.7,
       "attach-rows.test.ts": 0.2,
       "attach-container-apple.test.ts": 0.2,
+      "attach-machine-settings.test.ts": 3,
       "attach-rows.test.ts": 0.2,
       "authoring-compose.test.ts": 0.7,
       "authoring-container.test.ts": 1.1,
@@ -100,6 +101,7 @@
       "lifecycle-markers.test.ts": 0.7,
       "lifecycle-more.test.ts": 1.7,
       "lifecycle-order.test.ts": 2.6,
+      "log-files.test.ts": 1,
       "log-terminal.test.ts": 0.5,
       "machine-settings.test.ts": 6,
       "mount-settings.test.ts": 1.5,
@@ -282,6 +284,7 @@
       "configuration.test.ts": 0.5,
       "configure-features.test.ts": 0.1,
       "diagnostics.test.ts": 0.1,
+      "dotless-trust.test.ts": 0.8,
       "engine-folder-settings.test.ts": 5.5,
       "gate.test.ts": 3,
       "install-docker.test.ts": 0.2,
@@ -310,6 +313,7 @@
     "containers-volume": {
       "bootstrap-clone.test.ts": 8,
       "bootstrap.test.ts": 8,
+      "clone-named-volume.test.ts": 9.2,
       "clone-pull-request.test.ts": 15,
       "clone-pull-request-head.test.ts": 3.2,
       "clone.test.ts": 7.1,
@@ -738,7 +742,9 @@
       "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
     },
     "containers-a": {
+      "attach-machine-settings.test.ts": "not measured: three rows of F-0506 AC-10, AC-11 and AC-17, each attaching in a window to a container that the row starts (card #4018), with no hosted measurement yet",
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet",
+      "log-files.test.ts": "not measured: an estimate for the rows of F-0104 that list and open the log files of the profile from a local window (card #2093, part B), with no hosted measurement yet",
       "log-terminal.test.ts": "not measured: an estimate for the rows of F-0104 that open the Dev Containers log terminal of a local window (card #2093), with no hosted measurement yet"
     },
     "containers-context": {
