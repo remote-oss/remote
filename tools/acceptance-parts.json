@@ -172,6 +172,7 @@
       "engine-checks.test.ts": 0.5,
       "engine-settings.test.ts": 1.1,
       "engine-windows.test.ts": 6.2,
+      "multi-root-row.test.ts": 1,
       "open-config-details.test.ts": 0.2,
       "open-config-file.test.ts": 0.1,
       "open-config-sources.test.ts": 1.5,
@@ -230,6 +231,7 @@
       "windows-missing.test.ts": 0.1
     },
     "containers-user-cli": {"cli-bin.test.ts": 1, "install-linux.test.ts": 3},
+    "containers-user-engine": {"install-container.test.ts": 3},
     "containers-user-shell": {"install-shell.test.ts": 2},
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -542,7 +544,10 @@
       "open-config-file.test.ts": 0.2,
       "reopen-notification.test.ts": 0.5
     },
-    "ssh-containers-engine": {"engine-host.test.ts": 3},
+    "ssh-containers-engine": {
+      "engine-host.test.ts": 3,
+      "install-remote.test.ts": 3
+    },
     "ssh-containers-exec": {
       "attach.test.ts": 6,
       "clean-up.test.ts": 1,
@@ -717,12 +722,19 @@
     "x11-noxauth": 0.3
   },
   "bounds": {
+    "ssh-containers-engine": {
+      "install-remote.test.ts": "the SSH row of card #5186, with no measurement yet"
+    },
+    "containers-user-engine": {
+      "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
+    },
     "containers-a": {
       "help.test.ts": "the ten help-command rows of F-0105 (card containers-218), with no hosted measurement yet",
       "log-terminal.test.ts": "not measured: an estimate for the rows of F-0104 that open the Dev Containers log terminal of a local window (card #2093), with no hosted measurement yet"
     },
     "containers-context": {
       "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",
+      "multi-root-row.test.ts": "one row of F-0901 AC-18 that opens a workspace window and connects it to a dev container, measured locally at 27 seconds, with no hosted measurement yet",
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
     },
     "containers-explorer": {

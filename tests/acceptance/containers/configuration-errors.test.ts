@@ -17,6 +17,7 @@ import {
   dialogOf,
   editorGroups,
   editorTabs,
+  panelTerminalsOf,
   chooseQuickPickItem,
   pressEscape,
   quickPickOf,
@@ -92,7 +93,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
   /** The configuration of a folder whose `image` is a number, which the connect rejects before the CLI runs. */
   const NUMBER_IMAGE = {name: 'Bad', image: 42};
 
-  it('F-0301 AC-9 (e1): an empty configuration file shows the read-failure dialog with the file open behind it, and Show Log closes the dialog and leaves the file open and the window local', async () => {
+  it('F-0301 AC-9, AC-53 (e1): an empty configuration file shows the read-failure dialog with the file open behind it, and Show Log closes the dialog, shows the Dev Containers log in a terminal of the panel, and leaves the file open and the window local', async () => {
     const folder = configFolder('c50-empty', {
       '.devcontainer/devcontainer.json': '',
     });
@@ -107,6 +108,12 @@ describe('F-0301 configuration errors (card containers-50)', function () {
     const messageLine = await dialogHasMessageLine(shown.window);
     await answerDialog(shown.window, 'Show Log');
     await shown.running.catch(() => undefined);
+    await waitFor(
+      'the Dev Containers terminal in the panel',
+      async () =>
+        (await panelTerminalsOf(shown.window)).includes('Dev Containers'),
+      30_000,
+    );
     deepStrictEqual(
       {
         dialog: {
@@ -124,12 +131,21 @@ describe('F-0301 configuration errors (card containers-50)', function () {
           ]),
           (await windowState(shown.window)).remoteName,
           await devContainersOf(folder),
+          (await panelTerminalsOf(shown.window)).filter(
+            each => each === 'Dev Containers',
+          ),
         ],
       },
       {
         dialog: {...sayingOf(shown.dialog), messageLine: false},
         behind: [['devcontainer', true, true]],
-        after: [undefined, [['devcontainer', true]], null, []],
+        after: [
+          undefined,
+          [['devcontainer', true]],
+          null,
+          [],
+          ['Dev Containers'],
+        ],
       },
     );
   });

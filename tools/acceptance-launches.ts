@@ -684,6 +684,18 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The environment of the Install devcontainer CLI launches: a home of the run's own, the two folders first on the PATH, and the editor keeping that PATH. */
+const USER_CLI_ENVIRONMENT = {
+  HOME: `${RUN_FOLDER_TOKEN}/home`,
+  PATH: `${RUN_FOLDER_TOKEN}/home/bin:${RUN_FOLDER_TOKEN}/home/.local/bin:${RUN_PATH_TOKEN}`,
+  HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+  XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
+  XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
+  XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
+  XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
+  VSCODE_CLI: '1',
+} as const;
+
 /**
  * The token for what a `PATH` adds on Windows so that the login terminal's `powershell.exe` is found there: the
  * separator and the folder of Windows PowerShell; nothing elsewhere. It holds no `docker`.
@@ -2067,22 +2079,27 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-user-cli',
       suite: 'containers-user-cli',
+      files: ['cli-bin.test.ts', 'install-linux.test.ts'],
       workspaceTrust: true,
       // Install devcontainer CLI offers `~/bin` and `~/.local/bin` only when the window's PATH names them by their exact
       // text, so the window has a home of the run's own, the two folders first on its PATH (each row makes or omits them),
       // and VSCODE_CLI, so that the editor keeps that PATH and does not put the login shell's back. No row needs Docker:
       // its variable is emptied, as in the ssh launch, so that a runner's engine variable does not leak in.
-      environment: {
-        HOME: `${RUN_FOLDER_TOKEN}/home`,
-        PATH: `${RUN_FOLDER_TOKEN}/home/bin:${RUN_FOLDER_TOKEN}/home/.local/bin:${RUN_PATH_TOKEN}`,
-        HARNESS_RUN_PATH: RUN_PATH_TOKEN,
-        XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
-        XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
-        XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
-        XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
-        DOCKER_HOST: '',
-        VSCODE_CLI: '1',
+      environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
       },
+    },
+    // The same home and PATH as `containers-user-cli`, with the run's engine left on: a window connected to a dev container
+    // runs the command, which is still the editor's.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-engine',
+      suite: 'containers-user-cli',
+      files: ['install-container.test.ts'],
+      workspaceTrust: true,
+      environment: USER_CLI_ENVIRONMENT,
       settings: {
         ...CONTAINERS_LAUNCH.settings,
         'security.workspace.trust.startupPrompt': 'never',

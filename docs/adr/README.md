@@ -23,6 +23,7 @@ and does not re-decide it.
 | [0015](0015-relay-language.md) | The tunnel relay is written in TypeScript on dev-tunnels-ssh, with Rust as the fallback | accepted (T.6, 2026-11-23) |
 | [0016](0016-host-agent-build.md) | The tunnel host agent is our own TypeScript program on the dev tunnels SDK and lib-server | accepted (2026-11-24) |
 | [0017](0017-publication-channels-and-versions.md) | Releases take even minors and are the user's to publish; pre-releases take odd minors and publish themselves from a green main | accepted (2026-12-08; the user, on #3368 §1) |
+| [0018](0018-windows-programs-by-absolute-path.md) | A Windows-side program starts by an absolute path, never one found in the current folder | accepted on merge (athena and proteus, 2026-12-09, #5275) |
 
 Planned, in this order (titles may change):
 

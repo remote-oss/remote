@@ -3,9 +3,12 @@
  * read whole, and the command run without waiting for its dialog.
  */
 
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {startInWindow, waitFor} from '../windows/harness.ts';
 import {evaluateAt} from '../windows/page-protocol.ts';
 import {
+  centreFacts,
   dialogDetailLines,
   dialogKindOf,
   dialogOf,
@@ -91,4 +94,38 @@ export function progressShown(name: string): Promise<boolean> {
     name,
     `[...document.querySelectorAll('.monaco-progress-container')].some(bar => bar.classList.contains('active') && !bar.classList.contains('done') && bar.getClientRects().length > 0)`,
   );
+}
+
+/**
+ * The source a notification of the extension carries: VS Code prints the display name of the extension that raised it,
+ * which core's own notices (the shell environment's among them) and the other extensions' do not.
+ */
+const EXTENSION_SOURCE = (
+  JSON.parse(
+    readFileSync(
+      path.join(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        'packages',
+        'remote-containers',
+        'package.json',
+      ),
+      'utf8',
+    ),
+  ) as {displayName: string}
+).displayName;
+
+/**
+ * The notifications the extension raised in window `name` so far, by their source, read from the notification centre,
+ * which keeps a notification after its toast went (the containers extension keeps no record of what it shows, unlike
+ * Remote - SSH's). Core's own notices, the shell environment's among them, carry no extension's source.
+ */
+export async function extensionNoticesOf(
+  windowName: string,
+): Promise<string[]> {
+  return (await centreFacts(windowName))
+    .filter(each => each.source.includes(EXTENSION_SOURCE))
+    .map(each => each.message);
 }

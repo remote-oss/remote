@@ -609,7 +609,7 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       results.map(({label, before}) => ({label, after: before})),
     );
   });
-  it('F-1201 AC-1 (c3828-windows-part): from the Command Palette a trusted folder, an untrusted folder and a virtual window each show the command’s dialog first, with no trust prompt or Docker notice before it', async () => {
+  it('F-1201 AC-1 (c3828-windows): from the Command Palette a trusted folder, an untrusted folder and a virtual window each show the command’s dialog first, with no trust prompt or Docker notice before it', async () => {
     const title = 'Dev Containers: Install devcontainer CLI';
     const saved = readUserSettings();
     const opened: string[] = [];
