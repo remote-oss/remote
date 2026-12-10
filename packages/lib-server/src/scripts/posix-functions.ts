@@ -28,11 +28,14 @@ export function shellQuote(value: string): string {
 const COMMON_FUNCTIONS: readonly string[] = [
   "RESULT_FACTS=''",
   'fact() {',
+  '  { set +x; } 2>/dev/null',
   "  FACT_VALUE=$(printf '%s' \"$2\" | tr '\\n\\r' '  ')",
   '  RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}',
   '"',
+  '  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi',
   '}',
   'report() {',
+  '  { set +x; } 2>/dev/null',
   `  printf '\\n%s\\n' ${shellQuote(RESULT_BEGIN)}`,
   '  printf \'status=%s\\n\' "$1"',
   '  printf \'%s\' "$RESULT_FACTS"',
@@ -47,6 +50,9 @@ const COMMON_FUNCTIONS: readonly string[] = [
   '}',
   'have() {',
   '  command -v "$1" >/dev/null 2>&1',
+  '}',
+  'have_downloader() {',
+  '  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }',
   '}',
   'now_seconds() {',
   '  date +%s',
@@ -284,7 +290,7 @@ const FETCH_FUNCTIONS: readonly string[] = [
   '    else',
   '      wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &',
   '    fi',
-  '  elif have curl; then',
+  '  elif [ "$WGET_ONLY" != yes ] && have curl; then',
   '    if [ "$USE_CONFIGURATION_FILES" = yes ]; then',
   '      curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &',
   '    else',
@@ -319,6 +325,7 @@ const FETCH_FUNCTIONS: readonly string[] = [
   '    progress download 100',
   '  fi',
   '  [ "$FETCH_STATUS" = 0 ] && return 0',
+  "  fact server.downloadError \"$(printf '%s\\n' \"$FETCH_ERROR\" | grep -vi 'location:' | sed 's/?[^[:space:]]*//g' | tail -c 500)\"",
   "  LAST_RESPONSE=$(printf '%s\\n' \"$FETCH_ERROR\" | grep -o 'HTTP/1\\.[01] [0-9][0-9][0-9]' | tail -n 1)",
   '  case $LAST_RESPONSE in',
   "    'HTTP/1.0 404' | 'HTTP/1.1 404') fact server.downloadStatus 404 ;;",
@@ -732,6 +739,23 @@ const LEAVE_FUNCTIONS: readonly string[] = [
   '}',
 ];
 
+/** The check that a musl host has `libstdc++`, for the steps that unpack the server (the WSL Alpine probe). */
+const ALPINE_FUNCTIONS: readonly string[] = [
+  'alpine_missing_library() {',
+  '  [ "$ALPINE_PROBE" = yes ] || return 1',
+  '  ALPINE_MUSL=no',
+  '  for LOADER in /lib/ld-musl-* /usr/lib/ld-musl-*; do',
+  '    [ ! -e "$LOADER" ] || ALPINE_MUSL=yes',
+  '  done',
+  '  [ "$ALPINE_MUSL" = yes ] || return 1',
+  '  for LIBRARY in /usr/lib/libstdc++.so.6 /lib/libstdc++.so.6; do',
+  '    [ ! -e "$LIBRARY" ] || return 1',
+  '  done',
+  '  REQUIREMENTS_LINE=1',
+  '  fact "server.prerequisites.$REQUIREMENTS_LINE" "libstdc++ is missing, and the server needs it on Alpine. Install it with: apk add libstdc++"',
+  '}',
+];
+
 /** The text of each function role in the POSIX script. */
 export const POSIX_FUNCTIONS: Readonly<
   Record<FunctionRole, readonly string[]>
@@ -746,6 +770,7 @@ export const POSIX_FUNCTIONS: Readonly<
   leave: LEAVE_FUNCTIONS,
   process: PROCESS_FUNCTIONS,
   secretToken: [],
+  alpine: ALPINE_FUNCTIONS,
   serverTree: SERVER_TREE_FUNCTIONS,
   stop: STOP_FUNCTIONS,
   cliStart: CLI_FUNCTIONS,

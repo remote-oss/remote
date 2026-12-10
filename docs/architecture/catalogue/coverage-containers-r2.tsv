@@ -43,11 +43,11 @@ F-0103.AC-7	todo
 F-0103.AC-8	todo	
 F-0103.AC-9	unit	
 F-0103.AC-10	todo	
-F-0104.AC-1	todo	
-F-0104.AC-1b	todo	
-F-0104.AC-1c	todo	
-F-0104.AC-2	todo	
-F-0104.AC-3	todo	
+F-0104.AC-1	acceptance	
+F-0104.AC-1b	acceptance	
+F-0104.AC-1c	acceptance	
+F-0104.AC-2	acceptance	
+F-0104.AC-3	acceptance	
 F-0104.AC-4	todo	
 F-0104.AC-5	todo	
 F-0104.AC-6	todo	
@@ -65,7 +65,7 @@ F-0104.AC-16	todo
 F-0104.AC-16b	todo	
 F-0104.AC-16c	todo	
 F-0104.AC-16d	todo	
-F-0104.AC-17	todo	
+F-0104.AC-17	unit	
 F-0104.AC-18	unit	
 F-0104.AC-19	todo	
 F-0104.AC-20	todo	
@@ -75,7 +75,7 @@ F-0104.AC-23	todo
 F-0104.AC-24	todo	
 F-0104.AC-25	unit	
 F-0104.AC-26	todo	
-F-0104.AC-27	todo	
+F-0104.AC-27	acceptance	
 F-0105.AC-1	acceptance	
 F-0105.AC-2	acceptance	
 F-0105.AC-3	acceptance	
@@ -375,20 +375,20 @@ F-0207.AC-1	todo
 F-0207.AC-2	todo	
 F-0207.AC-3	todo	
 F-0207.AC-4	todo	
-F-0207.AC-5	todo	
+F-0207.AC-5	acceptance	
 F-0207.AC-6	todo	
-F-0207.AC-7	todo	
-F-0207.AC-8	todo	
+F-0207.AC-7	open	(c5297-palette), (c5297-palette-count)
+F-0207.AC-8	open	(c5297-palette), (c5297-palette-count)
 F-0207.AC-9	todo	
-F-0207.AC-10	todo	
-F-0207.AC-11	todo	
-F-0207.AC-12	todo	
+F-0207.AC-10	open	(c2157-no-docker-windows)
+F-0207.AC-11	open	(c2157-no-docker-windows)
+F-0207.AC-12	acceptance	
 F-0207.AC-13	todo	
 F-0207.AC-14	todo	
 F-0207.AC-15	todo	
-F-0207.AC-16	todo	
-F-0207.AC-17	todo	
-F-0207.AC-18	todo	
+F-0207.AC-16	open	(gate-row-11), (gate-row-11b)
+F-0207.AC-17	open	(c5331-dotless-trust), (c5331-dotfile-trust)
+F-0207.AC-18	open	(c3080-dotless), (c3080-dotfile), (c3080-main), (c3080-subfolder)
 F-0207.AC-19	todo	
 F-0207.AC-20	todo	
 F-0207.AC-21	todo	
@@ -407,7 +407,7 @@ F-0207.AC-33	todo
 F-0207.AC-34	todo	
 F-0207.AC-35	todo	
 F-0207.AC-36	todo	
-F-0207.AC-37	todo	
+F-0207.AC-37	acceptance	
 F-0207.AC-38	todo	
 F-0207.AC-39	todo	
 F-0207.AC-40	todo	
@@ -615,7 +615,7 @@ F-0404.AC-10	todo
 F-0404.AC-11	todo	
 F-0404.AC-12	todo	
 F-0404.AC-13	todo	
-F-0404.AC-14	todo	
+F-0404.AC-14	open	(c3256-untitled-browse), (c3256-untitled-local)
 F-0404.AC-15	acceptance	
 F-0404.AC-16	todo	
 F-0404.AC-17	todo	
@@ -627,15 +627,15 @@ F-0404.AC-22	todo
 F-0404.AC-23	acceptance	
 F-0404.AC-24	todo	
 F-0404.AC-25	todo	
-F-0404.AC-26	todo	
+F-0404.AC-26	acceptance	
 F-0404.AC-27	todo	
 F-0404.AC-28	todo	
 F-0404.AC-29	acceptance	
 F-0404.AC-30	todo	
 F-0404.AC-31	todo	
-F-0404.AC-32	todo	
+F-0404.AC-32	open	(c3256-volume-clone), (c3256-volume-recovery)
 F-0404.AC-33	todo	
-F-0404.AC-34	todo	
+F-0404.AC-34	open	(c3256-untitled-local), (c3256-untitled-virtual), (c3256-untitled-no-prompt), (c5160-untitled-untrusted)
 F-0406.AC-1	acceptance	
 F-0406.AC-2	acceptance	
 F-0406.AC-3	acceptance	
@@ -818,14 +818,14 @@ F-0506.AC-6	acceptance
 F-0506.AC-7	acceptance	
 F-0506.AC-8	acceptance	
 F-0506.AC-9	acceptance	
-F-0506.AC-10	todo	
-F-0506.AC-11	todo	
+F-0506.AC-10	acceptance	
+F-0506.AC-11	acceptance	
 F-0506.AC-12	acceptance	
 F-0506.AC-13	acceptance	
 F-0506.AC-14	acceptance	
 F-0506.AC-15	acceptance	
 F-0506.AC-16	acceptance	
-F-0506.AC-17	todo	
+F-0506.AC-17	acceptance	
 F-0507.AC-1	core	core: the editor opens the Extension Development Host window on the initiating window's remote authority; our resolver only answers for that authority, as it does for any window
 F-0507.AC-2	todo	
 F-0507.AC-3	core	core: our resolver offers no tunnel factory, so the editor's own port forwarding serves the debug port
@@ -978,7 +978,7 @@ F-0602.AC-41	acceptance
 F-0602.AC-42	acceptance	
 F-0602.AC-43	todo	
 F-0602.AC-44	acceptance	
-F-0602.AC-45	todo	
+F-0602.AC-45	acceptance	
 F-0602.AC-46	acceptance	
 F-0602.AC-47	acceptance	
 F-0602.AC-48	acceptance	
@@ -2029,63 +2029,63 @@ F-1103.AC-22	todo
 F-1103.AC-23	todo	
 F-1103.AC-24	todo	
 F-1103.AC-25	todo	
-F-1201.AC-1	todo	
+F-1201.AC-1	open	(c3828-windows), (c5186-container)
 F-1201.AC-2	acceptance	
 F-1201.AC-3	acceptance	
 F-1201.AC-4	acceptance	
-F-1201.AC-5	todo	
+F-1201.AC-5	acceptance	
 F-1201.AC-6	acceptance	
-F-1201.AC-7	todo	
+F-1201.AC-7	acceptance	
 F-1201.AC-8	acceptance	
 F-1201.AC-9	acceptance	
 F-1201.AC-12	todo	
-F-1201.AC-13	todo	
-F-1201.AC-14	todo	
-F-1201.AC-15	todo	
-F-1201.AC-16	todo	
-F-1201.AC-17	todo	
-F-1201.AC-18	todo	
-F-1201.AC-19	todo	
-F-1201.AC-20	todo	
-F-1201.AC-21	todo	
-F-1201.AC-23	todo	
+F-1201.AC-13	acceptance	
+F-1201.AC-14	open	(c211-plain-help)
+F-1201.AC-15	acceptance	
+F-1201.AC-16	open	(c5186-container), (c5186-ssh)
+F-1201.AC-17	acceptance	
+F-1201.AC-18	acceptance	
+F-1201.AC-19	acceptance	
+F-1201.AC-20	acceptance	
+F-1201.AC-21	acceptance	
+F-1201.AC-23	acceptance	
 F-1201.AC-25	todo	
 F-1201.AC-26	todo	
-F-1201.AC-27	todo	
-F-1201.AC-28	todo	
+F-1201.AC-27	acceptance	
+F-1201.AC-28	acceptance	
 F-1201.AC-29	todo	
-F-1201.AC-30	todo	
+F-1201.AC-30	acceptance	
 F-1201.AC-31	unit	
-F-1201.AC-32	todo	
-F-1201.AC-33	todo	
-F-1201.AC-34	todo	
-F-1201.AC-35	todo	
+F-1201.AC-32	open	(c211-open), (c211-open-inside), (c211-open-returns)
+F-1201.AC-33	open	(c211-workspace-folder), (c211-config-substituted), (c211-config-none), (c211-config-compose)
+F-1201.AC-34	open	(c211-config)
+F-1201.AC-35	open	(c211-refused), (c211-refused-no-cli)
 F-1201.AC-36	todo	
 F-1201.AC-37	todo	
-F-1201.AC-38	todo	
+F-1201.AC-38	open	(c211-build), (c211-build-bare), (c211-build-folder), (c211-build-verbose), (c211-build-help)
 F-1201.AC-39	acceptance	
 F-1201.AC-40	todo	
 F-1201.AC-41	todo	
-F-1201.AC-42	todo	
+F-1201.AC-42	open	(c211-open), (c211-compose-config)
 F-1201.AC-43	acceptance	
-F-1201.AC-44	todo	
+F-1201.AC-44	open	(c211-refused), (c211-refused-no-cli)
 F-1201.AC-45	acceptance	
-F-1201.AC-46	todo	
-F-1201.AC-47	todo	
+F-1201.AC-46	open	(c211-folder-space), (c211-workspace-space)
+F-1201.AC-47	open	(c211-folder-quote)
 F-1201.AC-48	todo	
 F-1201.AC-49	acceptance	
 F-1201.AC-50	todo	
-F-1201.AC-51	todo	
-F-1201.AC-52	todo	
-F-1201.AC-53	todo	
-F-1201.AC-54	todo	
-F-1201.AC-55	todo	
+F-1201.AC-51	acceptance	
+F-1201.AC-52	acceptance	
+F-1201.AC-53	open	(c3828-file-at-bin), (c3828-file-at-bin-off-path)
+F-1201.AC-54	acceptance	
+F-1201.AC-55	acceptance	
 F-1201.AC-56	todo	
-F-1201.AC-57	todo	
-F-1201.AC-58	todo	
+F-1201.AC-57	acceptance	
+F-1201.AC-58	acceptance	
 F-1201.AC-59	acceptance	
-F-1201.AC-60	todo	
-F-1201.AC-61	todo	
+F-1201.AC-60	acceptance	
+F-1201.AC-61	acceptance	
 F-1201.AC-62	todo	
 F-1201.AC-63	todo	
 F-1201.AC-64	todo	

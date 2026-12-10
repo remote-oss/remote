@@ -576,6 +576,7 @@ export const POWERSHELL_FUNCTIONS: Readonly<
   leave: LEAVE_FUNCTIONS,
   process: PROCESS_FUNCTIONS,
   secretToken: SECRET_TOKEN_FUNCTIONS,
+  alpine: [],
   serverTree: [],
   stop: STOP_FUNCTIONS,
   cliStart: CLI_START_FUNCTIONS,

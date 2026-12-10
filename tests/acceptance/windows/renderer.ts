@@ -39,6 +39,7 @@ import {
   windowNames,
   windowState,
 } from './harness.ts';
+import {staleFailure} from './stale-windows.ts';
 import {
   activateWindowWithin,
   activeWindowName,
@@ -2424,6 +2425,38 @@ export async function clickTerminalTab(
   );
 }
 
+/** The label of the selected tab of window `name`'s editor, the one shown; none when no tab is selected. With one group it is the active tab. */
+export async function activeEditorTab(
+  name: string,
+): Promise<string | undefined> {
+  const title = await evaluate<string | null>(
+    name,
+    `document.querySelector('.editor-group-container .tabs-container .tab[aria-selected="true"]')?.getAttribute('aria-label') ?? null`,
+  );
+  return title ?? undefined;
+}
+
+/**
+ * The terminals the Terminal panel of window `name` lists, in order, whether as its one tab or as the tab list: a panel
+ * with a single terminal hides the list and names the terminal in the panel's title; none while the panel is not shown. A
+ * label repeats once for each terminal that bears it.
+ */
+export async function panelTerminalsOf(name: string): Promise<string[]> {
+  return evaluate<string[]>(
+    name,
+    `(() => {
+      const panel = document.querySelector('.part.panel');
+      if (panel === null) {
+        return [];
+      }
+      const labels = [...panel.querySelectorAll('.single-terminal-tab, .terminal-tabs-entry')]
+        .map(each => (each.textContent ?? '').trim())
+        .filter(label => label !== '');
+      return labels;
+    })()`,
+  );
+}
+
 /** Whether the keyboard focus of window `name` is inside a terminal, as the page's active element tells it. */
 export async function terminalFocused(name: string): Promise<boolean> {
   return evaluate<boolean>(
@@ -4438,6 +4471,16 @@ export async function dialogIconOf(name: string): Promise<string | undefined> {
   );
 }
 
+/** The text of each link in the message of the dialog open in window `name` (its buttons are not links), in order; empty when there is none or no dialog. */
+export async function dialogLinks(name: string): Promise<string[]> {
+  return (
+    (await evaluate<string[] | null>(
+      name,
+      `[...document.querySelectorAll('${DIALOG_BOX} .dialog-message-container a')].map(link => link.textContent)`,
+    )) ?? []
+  );
+}
+
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
 export async function dialogText(name: string): Promise<string | undefined> {
   return (
@@ -4453,6 +4496,10 @@ export async function waitForDialog(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
 ): Promise<ShownDialog> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   try {
     return await settled(
       () => `a dialog in window ${name}`,

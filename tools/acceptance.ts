@@ -30,6 +30,7 @@ import {
   MINIROOTFS,
   prepareRunDistros,
   type RunWslDistros,
+  UBUNTU_ROOTFS,
 } from './acceptance-wsl.ts';
 import {pinnedSshClient} from './acceptance-ssh-client.ts';
 import {staleRefusal} from './acceptance-stale.ts';
@@ -199,7 +200,7 @@ export type {CommandResult} from './command-runner.ts';
  * grace out instead of reaching into the run's helpers. A row in acceptance.test.ts keeps this equal to the
  * extension's constant.
  */
-export const FRESH_RESOLVE_WAIT_MILLISECONDS = 3000;
+export const FRESH_RESOLVE_WAIT_MILLISECONDS = 5000;
 
 /**
  * The script every ports launch answers from: dismiss the connect's dialog and its pick of actions. A connected
@@ -2109,9 +2110,10 @@ export function markDownloadRequests(
 
 /**
  * How long the run waits before a client-search launch, in milliseconds: the connection helper of the launch before it
- * ends when its grace after the last window has passed (3 s), and a live helper would be reused without a check.
+ * ends when its grace after the last window has passed (5 s, with 2 s to spare), and a live helper would be reused
+ * without a check.
  */
-const HELPER_GONE_MILLISECONDS = 5000;
+const HELPER_GONE_MILLISECONDS = 7000;
 
 /**
  * Runs the acceptance tests and returns the exit code for the process: the first failing run's test-cli code, or 1
@@ -2388,7 +2390,7 @@ export function acceptanceConfiguration(
   files: string;
   launchArgs: string[];
   env: Record<string, string | undefined>;
-  mocha: {ui: 'bdd'; timeout: number};
+  mocha: {ui: 'bdd'; timeout: number; forbidOnly: true};
 } {
   const runFolder = environment.HARNESS_RUN_FOLDER ?? '';
   return {
@@ -2407,7 +2409,7 @@ export function acceptanceConfiguration(
       ),
       HARNESS_USER_DATA: userDataFolderOf(runFolder),
     },
-    mocha: {ui: 'bdd', timeout: 60_000},
+    mocha: {ui: 'bdd', timeout: 60_000, forbidOnly: true},
   };
 }
 
@@ -2483,7 +2485,7 @@ export function vscodiumConfiguration(
       ...editorArguments(runFolder, launch.proposedApi !== false),
     ],
     env,
-    mocha: {ui: 'bdd' as const, timeout: 120_000},
+    mocha: {ui: 'bdd' as const, timeout: 120_000, forbidOnly: true},
   };
 }
 
@@ -3382,7 +3384,7 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             runFolder,
             runId,
-            MINIROOTFS,
+            {alpine: MINIROOTFS, ubuntu: UBUNTU_ROOTFS},
             url => downloadWithRetry(url),
             console.error.bind(console),
           ),

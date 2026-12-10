@@ -6,6 +6,8 @@ import {promisify} from 'node:util';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   devContainersOf,
   inWindow,
@@ -262,12 +264,14 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
       image: undefined,
       build: {dockerfile: 'Missing'},
     });
+    const mark = containersLog().length;
     const name = await openFolderWindow(folder);
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     const shown = await waitForDialog(name);
     const primary = await primaryButtonOf(name);
     await answerDialog(name, 'Open devcontainer.json');
     await running;
+    const lines = containersLogSince(mark);
     let imageMade = true;
     try {
       await docker('image', 'inspect', builtTag(folder));
@@ -286,6 +290,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
         ),
         containers: await devContainersOf(folder),
         imageMade,
+        buildStarted: lines.some(line => /^#\d+ /.test(line)),
       },
       {
         detail: `"${path.join(editorFolderOf(folder), '.devcontainer', 'Missing')}" does not exist.`,
@@ -295,6 +300,7 @@ describe('Dev Containers: the Dockerfile path and the lifecycle (card containers
         opened: true,
         containers: [],
         imageMade: false,
+        buildStarted: false,
       },
     );
     await closeWindow(name);

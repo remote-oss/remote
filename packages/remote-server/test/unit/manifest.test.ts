@@ -139,6 +139,37 @@ describe('the Remote - Tunnels manifest (tunnels.package)', () => {
     ]);
   });
 
+  it('F-5902 AC-33: the nine companion ids are activation events, and none is a contributed command or in any menu', () => {
+    const nine = [
+      'remote-tunnels.isConnectedToRemote',
+      'remote-tunnels.connectNewWindowToTunnel',
+      'remote-tunnels.internal.isAuthenticated',
+      'remote-tunnels.internal.getTunnelsList',
+      'remote-tunnels.internal.getActiveRemote',
+      'remote-tunnels.internal.getFoldersHistory',
+      'remote-tunnels.internal.connectToRemote',
+      'remote-tunnels.internal.deleteFolderFromHistory',
+      'remote-tunnels.internal.unregisterTunnel',
+    ];
+    const menuCommands = Object.values(MANIFEST.contributes.menus)
+      .flat()
+      .map(entry => entry.command);
+    deepStrictEqual(
+      {
+        events: nine.map(companion =>
+          MANIFEST.activationEvents.includes(`onCommand:${companion}`),
+        ),
+        commands: nine.filter(companion =>
+          MANIFEST.contributes.commands.some(
+            entry => entry.command === companion,
+          ),
+        ),
+        menus: nine.filter(companion => menuCommands.includes(companion)),
+      },
+      {events: nine.map(() => true), commands: [], menus: []},
+    );
+  });
+
   it("enables exactly the resolvers proposal, packs the family's Remote Explorer and names no other extension", () => {
     deepStrictEqual(
       {
