@@ -30,6 +30,7 @@ import {
   quoted,
   rowSources,
 } from './nightly-judge.ts';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {ended, failedRow, freshFolder} from './night-fixtures.ts';
 import type {Red} from './night-outcomes.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -628,53 +629,6 @@ describe('nightly-judge: the program (#4706)', () => {
     }
   });
 
-  it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
-    const folder = freshFolder('nightly-judge-test-');
-    try {
-      const programs = path.join(folder, 'programs');
-      const outcomes = path.join(folder, 'outcomes');
-      mkdirSync(programs);
-      mkdirSync(outcomes);
-      writeFileSync(
-        path.join(programs, 'gh'),
-        "#!/usr/bin/env node\nif (process.argv.includes('.head_sha')) console.log('HEAD');\n",
-        {mode: 0o755},
-      );
-      writeFileSync(
-        path.join(outcomes, 'ssh.json'),
-        JSON.stringify({label: 'ssh', exitCode: 1}),
-      );
-      // without GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself
-      const environment = Object.fromEntries(
-        Object.entries({
-          ...process.env,
-          PATH: `${programs}${path.delimiter}${String(process.env.PATH)}`,
-        }).filter(([name]) => name !== 'GITHUB_REPOSITORY'),
-      );
-      const result = spawnSync(
-        'node',
-        ['tools/nightly-judge.ts', '--run', '100', '--outcomes', outcomes],
-        {
-          cwd: REPOSITORY_ROOT,
-          encoding: 'utf8',
-          env: environment,
-        },
-      );
-      deepStrictEqual(
-        [result.status, result.stdout.trim().split('\n')],
-        [
-          0,
-          [
-            'nightly-judge: 1 launch records, 1 actions (dry run)',
-            `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
-          ],
-        ],
-      );
-    } finally {
-      rmSync(folder, {recursive: true, force: true});
-    }
-  });
-
   it('#4706: a wrong argument list prints the usage and exits 2', () => {
     const result = spawnSync('node', ['tools/nightly-judge.ts', '--run'], {
       cwd: REPOSITORY_ROOT,
@@ -683,3 +637,57 @@ describe('nightly-judge: the program (#4706)', () => {
     deepStrictEqual([result.status, result.stderr.trim()], [2, JUDGE_USAGE]);
   });
 });
+
+// The program starts gh by its name, and Node.js on Windows starts only an executable by a name, never the stand-in
+// script below; the program runs on the nightly's Linux job alone (#5357).
+describePosixClientPaths(
+  'nightly-judge: the program on the job’s runner (#4706)',
+  () => {
+    it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
+      const folder = freshFolder('nightly-judge-test-');
+      try {
+        const programs = path.join(folder, 'programs');
+        const outcomes = path.join(folder, 'outcomes');
+        mkdirSync(programs);
+        mkdirSync(outcomes);
+        writeFileSync(
+          path.join(programs, 'gh'),
+          "#!/usr/bin/env node\nif (process.argv.includes('.head_sha')) console.log('HEAD');\n",
+          {mode: 0o755},
+        );
+        writeFileSync(
+          path.join(outcomes, 'ssh.json'),
+          JSON.stringify({label: 'ssh', exitCode: 1}),
+        );
+        // without GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself
+        const environment = Object.fromEntries(
+          Object.entries({
+            ...process.env,
+            PATH: `${programs}${path.delimiter}${String(process.env.PATH)}`,
+          }).filter(([name]) => name !== 'GITHUB_REPOSITORY'),
+        );
+        const result = spawnSync(
+          'node',
+          ['tools/nightly-judge.ts', '--run', '100', '--outcomes', outcomes],
+          {
+            cwd: REPOSITORY_ROOT,
+            encoding: 'utf8',
+            env: environment,
+          },
+        );
+        deepStrictEqual(
+          [result.status, result.stdout.trim().split('\n')],
+          [
+            0,
+            [
+              'nightly-judge: 1 launch records, 1 actions (dry run)',
+              `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
+            ],
+          ],
+        );
+      } finally {
+        rmSync(folder, {recursive: true, force: true});
+      }
+    });
+  },
+);
