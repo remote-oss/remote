@@ -16,7 +16,7 @@ export function developmentBuildCheck(
   appCommit: string | undefined,
 ): DevelopmentBuildCheck {
   const commit = appCommit?.trim();
-  return refusesDevelopmentBuild(commit)
-    ? {kind: 'refused', stringId: 'S041', text: RUNNING_FROM_DEV_UNSUPPORTED}
-    : {kind: 'commit', commit: commit ?? ''};
+  return commit !== undefined && !refusesDevelopmentBuild(commit)
+    ? {kind: 'commit', commit}
+    : {kind: 'refused', stringId: 'S041', text: RUNNING_FROM_DEV_UNSUPPORTED};
 }
