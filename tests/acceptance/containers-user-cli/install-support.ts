@@ -1,6 +1,6 @@
 /**
  * @fileoverview What the rows of Install devcontainer CLI share (card #3828, F-1201): the dialog as the editor draws it,
- * read whole, and the command run without waiting for its dialog.
+ * read whole, the command run without waiting for its dialog, and the launcher a link points at.
  */
 
 import {existsSync, readFileSync} from 'node:fs';
@@ -11,14 +11,17 @@ import {
   closeWindow,
   inWindow,
   relaunchEditor,
+  startInWindow,
   variable,
   waitFor,
 } from '../windows/harness.ts';
+import {evaluateAt} from '../windows/page-protocol.ts';
 import {
   centreFacts,
   dialogDetailLines,
   dialogKindOf,
   dialogOf,
+  pageOf,
   primaryButtonOf,
   waitForDialog,
 } from '../windows/renderer.ts';
@@ -70,11 +73,36 @@ export async function dialogShown(name: string, text: string): Promise<Shown> {
   };
 }
 
-/** Runs the command in `name` without waiting: its dialog holds the call open. */
+/**
+ * Runs the command in `name` without waiting for its dialog: the window takes it at once, so that a second run can be
+ * taken while the dialog of the first is open, as two quick invocations by the user are.
+ */
 export function runCommand(name: string): Promise<void> {
-  const running = inWindow(name, 'remote-containers.installUserCLI');
-  running.catch(() => undefined);
-  return running.then(() => undefined);
+  return startInWindow(name, 'remote-containers.installUserCLI');
+}
+
+/** What `expression` gives in the page of window `name`. */
+export async function inPage<Value>(
+  name: string,
+  expression: string,
+): Promise<Value> {
+  return evaluateAt<Value>(await pageOf(name), name, expression);
+}
+
+/** How many dialog boxes the page of window `name` holds. */
+export function dialogBoxCount(name: string): Promise<number> {
+  return inPage<number>(
+    name,
+    "document.querySelectorAll('.monaco-dialog-box').length",
+  );
+}
+
+/** Whether the page of window `name` shows a progress bar or a spinner (a visible modifier-spin or loading codicon), in a notification or anywhere else. */
+export function progressShown(name: string): Promise<boolean> {
+  return inPage<boolean>(
+    name,
+    `[...document.querySelectorAll('.monaco-progress-container')].some(bar => bar.classList.contains('active') && !bar.classList.contains('done') && bar.getClientRects().length > 0) || [...document.querySelectorAll('.codicon-modifier-spin, .codicon-loading')].some(icon => icon.getClientRects().length > 0)`,
+  );
 }
 
 /**
@@ -111,6 +139,22 @@ export async function extensionNoticesOf(
     .map(each => each.message);
 }
 
+/** The folder the extension's activation writes. */
+export const CLI_BIN = path.join(
+  variable('HARNESS_USER_DATA'),
+  'User',
+  'globalStorage',
+  'remote-oss.remote-containers',
+  'cli-bin',
+);
+
+/** The name of the launcher: the editor's quality decides it. */
+export function launcherName(): string {
+  return readFileSync(path.join(CLI_BIN, 'vscode-quality'), 'utf8') ===
+    'insider'
+    ? 'devcontainer-insiders'
+    : 'devcontainer';
+}
 /** How many times the editor is started again for the extension's global-storage folder to go. */
 const FINALIZING_RESTARTS = 3;
 

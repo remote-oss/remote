@@ -323,6 +323,7 @@ const START_CLI_BODY: readonly string[] = [
   '  rm -f "$TOKEN_TEMPORARY"',
   'fi',
   '[ -e "$TOKEN_FILE" ] || [ -L "$TOKEN_FILE" ] || finish ServerFailedToStart',
+  '{ set +x; } 2>/dev/null',
   'connection_token_usable "$TOKEN_FILE" || { fact cli.tokenInvalid yes; finish ServerFailedToStart; }',
   'fact cli.connectionToken "$(cat "$TOKEN_FILE")"',
   'LOG_FILE=$DATA_DIR/.cli.$COMMIT.log',
@@ -456,6 +457,7 @@ function startBody(start: StartParameters, installTree: string): string[] {
     '    *) start_failed ;;',
     '  esac',
     '  fact server.pid "$2"',
+    '  { set +x; } 2>/dev/null',
     '  fact server.token "$(cat "$TOKEN_FILE" 2>/dev/null)"',
     '  fact server.log "$LOG_FILE"',
     '  if [ "$LAUNCHED" = yes ]; then',
@@ -727,6 +729,9 @@ export function posixScript(
   const body = stepBody(request, parameters);
   return [
     ...preambleOf(parameters),
+    'if [ "$DEBUG_TRACE" = yes ]; then',
+    '  set -x',
+    'fi',
     ...rolesOf(request, parameters).flatMap(role => POSIX_FUNCTIONS[role]),
     ...body,
     '',
