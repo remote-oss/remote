@@ -67,7 +67,11 @@ describe('Install devcontainer CLI across an uninstall and a reinstall (card #51
   let linkKept = false;
   let linkName = '';
 
-  before(async () => {
+  before(async function () {
+    // The rows are a Linux profile's: the link is a symlink in ~/.local/bin.
+    if (process.platform === 'win32') {
+      this.skip();
+    }
     folder = mkdtempSync(path.join(os.tmpdir(), 'c3828-lifecycle-'));
     mkdirSync(LOCAL_BIN, {recursive: true});
     name = await openFolderWindow(folder);
