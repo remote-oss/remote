@@ -525,10 +525,10 @@ if [ "$ARCHIVE_INTO_INSTALL" = yes ] && [ -n "$ARCHIVE_PATH" ]; then
   ARCHIVE_REMOVE=no
   [ -f "$BOOTSTRAP_ARCHIVE.done" ] || { unpack_step stage; leave_unpack_failed; }
 fi
-prepare_environment
 if [ -n "$ARCHIVE_PATH" ]; then
   ARCHIVE=$ARCHIVE_PATH
 else
+  prepare_environment
   have_downloader || leave NoDownloaderAvailable
   ARCHIVE=$INSTALL_DIR/.archive.$$
   fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || leave ServerDownloadFailed
