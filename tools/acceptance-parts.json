@@ -106,7 +106,7 @@
       "multi-root.test.ts": 12.2,
       "open-folder-dialog.test.ts": 0.1,
       "open-folder-failure.test.ts": 1.2,
-      "open-folder-virtual.test.ts": 1.5,
+      "open-folder-virtual.test.ts": 1.9,
       "open-folder.test.ts": 2.6,
       "progress-bar.test.ts": 2.8,
       "rebuild-close.test.ts": 2.7,
@@ -177,6 +177,7 @@
       "open-config-file.test.ts": 0.1,
       "open-config-sources.test.ts": 1.5,
       "open-config-workspaces.test.ts": 9.3,
+      "open-folder-attached.test.ts": 0.4,
       "subfolders.test.ts": 3
     },
     "containers-env-ctx": {"engine-env.test.ts": 0.1},
