@@ -47,7 +47,7 @@ describe('the contract rows of the CLI bridge (card containers-04)', () => {
           node: '/n',
           entry: '/e.js',
           preload: '/p.js',
-          editorModules: '/app/node_modules.asar',
+          editorModules: ['/app/node_modules.asar'],
         },
         environment,
         ports,

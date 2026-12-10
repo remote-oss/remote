@@ -321,7 +321,7 @@ describe('the dev container CLI placed on the SSH host (card #3244)', () => {
             node: `${SERVER}/node`,
             entry: `${CLI_FOLDER}/2.0.0/devcontainer.js`,
             preload: `${CLI_FOLDER}/2.0.0/cli-preload.js`,
-            editorModules: `${SERVER}/node_modules`,
+            editorModules: [`${SERVER}/node_modules`],
           },
         },
         [

@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import type {StdinPresentation} from '../../src/cli/cli-host.ts';
+import type {StdinPresentation, TerminalSize} from '../../src/cli/cli-host.ts';
 import type {CliEvent} from '../../src/cli/cli-lines.ts';
 import {
   lifecyclePresenterOf,
@@ -51,8 +51,9 @@ function sceneOf(translate = (template: string) => template) {
     attach: (
       write: (data: string) => void,
       presentation: StdinPresentation,
+      resize?: (size: TerminalSize) => void,
     ) => {
-      presenter.attachStdin(write, presentation);
+      presenter.attachStdin(write, presentation, resize);
     },
   };
 }
@@ -303,7 +304,7 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
       ],
     );
   });
-  it('F-0415 7.E6: a key with no run stdin is echoed and goes nowhere', () => {
+  it('ADR-0011 amendment 2: a key typed before the run stdin is known is neither echoed nor lost', () => {
     const scene = sceneOf();
     scene.presenter.output(eventOf('raw', 'a\n'), 0);
     scene.typed('a');
@@ -311,8 +312,41 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
     deepStrictEqual(scene.record, [
       'open Configuring...',
       `write ${JSON.stringify('a\r\n')}`,
-      `write ${JSON.stringify('a')}`,
     ]);
+  });
+
+  it('ADR-0011 amendment 2: keys typed before an echoed run attaches reach its stdin raw, in order, with no echo of the terminal', () => {
+    const scene = sceneOf();
+    const delivered: string[] = [];
+    scene.presenter.output(eventOf('raw', 'a\n'), 0);
+    scene.typed('y');
+    scene.typed('\r');
+    scene.attach(data => delivered.push(data), 'echoed');
+    deepStrictEqual(
+      [scene.record.slice(1), delivered],
+      [[`write ${JSON.stringify('a\r\n')}`], ['y', '\r']],
+    );
+  });
+
+  it('ADR-0011 amendment 2: keys typed before a plain run attaches are echoed and edited as its line once it attaches', () => {
+    const scene = sceneOf();
+    const delivered: string[] = [];
+    scene.presenter.output(eventOf('raw', 'a\n'), 0);
+    scene.typed('n');
+    scene.typed('o');
+    scene.typed('\r');
+    scene.attach(data => delivered.push(data), 'plain');
+    deepStrictEqual(
+      [scene.record.slice(2), delivered],
+      [
+        [
+          `write ${JSON.stringify('n')}`,
+          `write ${JSON.stringify('o')}`,
+          `write ${JSON.stringify('\r\n')}`,
+        ],
+        ['no\r'],
+      ],
+    );
   });
 
   it('F-0415 7.E6: an echoed run forwards each key, a line and a control key, raw to its stdin', () => {
@@ -448,8 +482,6 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
           'show Configuring Dev Container (show log)',
           'open Configuring...',
           `write ${JSON.stringify('two\r\n')}`,
-          // A key of the unfinished run is echoed (F-0415 7.E6).
-          `write ${JSON.stringify('x')}`,
         ],
         ['close'],
       ],
@@ -515,6 +547,22 @@ describe('the "Configuring..." terminal (card containers-20)', () => {
         {rows: 24, columns: 120},
       ],
     );
+  });
+
+  it('ADR-0011 amendment 4: each size the run terminal reports reaches the run pty, and a run with no resize takes none', () => {
+    const scene = sceneOf();
+    const sizes: TerminalSize[] = [];
+    scene.presenter.output(eventOf('raw', 'a\n'), 0);
+    scene.resized({rows: 24, columns: 80});
+    scene.attach(
+      () => undefined,
+      'echoed',
+      size => sizes.push(size),
+    );
+    scene.resized({rows: 30, columns: 100});
+    scene.attach(() => undefined, 'plain');
+    scene.resized({rows: 40, columns: 120});
+    deepStrictEqual(sizes, [{rows: 30, columns: 100}]);
   });
 
   it('contracts: the names and titles are translated', () => {

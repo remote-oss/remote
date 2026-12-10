@@ -5,6 +5,8 @@
  * untouched, ADR-0011: its terminals are the editor's `node-pty`), unless our own code ended the terminal.
  */
 
+import {onEachSpawn} from './pty-spawn.ts';
+
 /** What the wrapper reports when it reads a hangup as success: the command as the CLI started it. */
 export type HangupReport = (command: string) => void;
 
@@ -76,14 +78,9 @@ export function readHangupAsSuccess(
   ptyModule: {spawn: (...spawnArguments: never[]) => unknown},
   report: HangupReport,
 ): void {
-  const original = ptyModule.spawn.bind(ptyModule) as (
-    ...spawnArguments: unknown[]
-  ) => unknown;
-  ptyModule.spawn = (...spawnArguments: unknown[]): unknown => {
-    const terminal = original(...spawnArguments);
+  onEachSpawn(ptyModule, (terminal, spawnArguments) => {
     if (typeof terminal === 'object' && terminal !== null) {
       wrapTerminal(terminal as Terminal, commandOf(spawnArguments), report);
     }
-    return terminal;
-  };
+  });
 }

@@ -54,3 +54,23 @@ export function scrubbed(text: string, secrets: readonly Secret[]): string {
     text,
   );
 }
+
+/** The length of the longest end of `text` that begins a secret's value without being all of it. */
+export function secretPrefixLength(
+  text: string,
+  secrets: readonly Secret[],
+): number {
+  let longest = 0;
+  for (const {value} of secrets) {
+    for (
+      let length = Math.min(value.length - 1, text.length);
+      length > longest;
+      length -= 1
+    ) {
+      if (text.endsWith(value.slice(0, length))) {
+        longest = length;
+      }
+    }
+  }
+  return longest;
+}

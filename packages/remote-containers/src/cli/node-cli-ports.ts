@@ -4,8 +4,13 @@
  */
 
 import {spawn} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {renameSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import type {Writable} from 'node:stream';
 import {type GroupSystem, NODE_GROUP_SYSTEM} from 'lib-host';
+import type {TerminalSize} from './cli-host.ts';
 
 /** A process that started, with its streams and its end. */
 export interface SpawnedCli {
@@ -22,6 +27,13 @@ export interface SpawnedCli {
 type CliSpawn =
   {kind: 'spawned'; process: SpawnedCli} | {kind: 'failed'; message: string};
 
+/** Where a run's terminal size goes: the variable that names its file, a resize of the process, and the file's removal. */
+export interface TerminalSizeChannel {
+  environment: Readonly<Record<string, string>>;
+  resize(processId: number, size: TerminalSize): boolean;
+  close(): void;
+}
+
 /** What the host asks of the system. */
 export interface NodeCliPorts {
   spawn(
@@ -36,6 +48,34 @@ export interface NodeCliPorts {
   ): Promise<CliSpawn>;
   /** Signals the process group led by `pid`; it throws when the group is gone. */
   killGroup(processId: number, signal: 'SIGTERM' | 'SIGKILL'): void;
+  terminalSize?(): TerminalSizeChannel;
+}
+
+/** The size channel over `file`: each size is written whole, then the process is sent SIGWINCH. */
+export function terminalSizeChannelAt(file: string): TerminalSizeChannel {
+  const next = `${file}.next`;
+  let closed = false;
+  return {
+    environment: {REMOTE_OSS_TERMINAL_SIZE: file},
+    resize: (processId, size) => {
+      if (closed) {
+        return false;
+      }
+      try {
+        writeFileSync(next, JSON.stringify(size));
+        renameSync(next, file);
+        process.kill(processId, 'SIGWINCH');
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    close: () => {
+      closed = true;
+      rmSync(file, {force: true});
+      rmSync(next, {force: true});
+    },
+  };
 }
 
 /**
@@ -81,4 +121,8 @@ export const systemCliPorts: NodeCliPorts = {
       });
     }),
   killGroup: killGroupOn(NODE_GROUP_SYSTEM),
+  terminalSize: () =>
+    terminalSizeChannelAt(
+      path.join(tmpdir(), `remote-oss-terminal-size-${randomUUID()}.json`),
+    ),
 };

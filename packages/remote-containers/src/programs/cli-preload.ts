@@ -24,12 +24,15 @@
  */
 
 import childProcess from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import module from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {NODE_GROUP_SYSTEM} from 'lib-host';
+import {editorModuleFolders} from '../cli/editor-modules.ts';
 import {parentEnded, processRuns} from '../cli/parent-watch.ts';
 import {readHangupAsSuccess} from '../cli/pty-hangup.ts';
+import {followResizes, terminalSizeOf} from '../cli/pty-resize.ts';
 import {movedCwdLine, movedSpawn} from '../cli/spawn-cwd.ts';
 
 /** The marker line's name (ADR-0010 rule 1: a new family starts with `remote-oss-`). */
@@ -54,6 +57,8 @@ delete process.env.REMOTE_OSS_COMPILE_CACHE;
 /** The program whose spawns are answered here, handed by the host and removed so no child of the CLI sees it. */
 const noEngine = process.env.REMOTE_OSS_NO_ENGINE;
 delete process.env.REMOTE_OSS_NO_ENGINE;
+const terminalSizeFile = process.env.REMOTE_OSS_TERMINAL_SIZE;
+delete process.env.REMOTE_OSS_TERMINAL_SIZE;
 
 if (
   compileCache !== undefined &&
@@ -117,8 +122,12 @@ if (noEngine !== undefined && noEngine !== '') {
 }
 
 /** The marker: whether `node-pty` loads in this process, and which copy did. */
-function marker(loaded: boolean, from: 'default' | 'editor' | 'none'): string {
-  return `${JSON.stringify({marker: MARKER, nodePty: {loaded, from}})}\n`;
+function marker(
+  loaded: boolean,
+  from: 'default' | 'editor' | 'none',
+  failures?: readonly string[],
+): string {
+  return `${JSON.stringify({marker: MARKER, nodePty: {loaded, from, ...(failures === undefined ? {} : {failures})}})}\n`;
 }
 
 /** The marker of a hangup read as success: the command as the CLI started it. */
@@ -126,12 +135,38 @@ function hangupMarker(command: string): string {
   return `${JSON.stringify({marker: MARKER, ptyHangup: {command}})}\n`;
 }
 
-if (
-  editorModules !== undefined &&
-  PTY_PLATFORMS.has(process.platform) &&
-  typeof module.registerHooks === 'function'
-) {
-  let from: 'default' | 'editor' = 'default';
+interface PtyModule {
+  spawn: (...spawnArguments: never[]) => unknown;
+}
+
+const preloadRequire = module.createRequire(__filename);
+
+function requiredPty(file: string): PtyModule {
+  return preloadRequire(file) as PtyModule;
+}
+
+function failureText(caught: unknown): string {
+  return (
+    (caught instanceof Error ? caught.message : String(caught)).split(
+      '\n',
+    )[0] ?? ''
+  );
+}
+
+function sizeFromFile(file: string): ReturnType<typeof terminalSizeOf> {
+  try {
+    return terminalSizeOf(readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+function loadedPty(
+  folders: readonly string[],
+):
+  | {loaded: PtyModule; from: 'default' | 'editor'}
+  | {failures: readonly string[]} {
+  let editorCopy: string | undefined;
   module.registerHooks({
     resolve: (specifier, context, nextResolve) => {
       if (specifier !== 'node-pty') {
@@ -139,26 +174,66 @@ if (
       }
       try {
         return nextResolve(specifier, context);
-      } catch {
-        from = 'editor';
-        return nextResolve(path.join(editorModules, 'node-pty'), context);
+      } catch (caught) {
+        if (editorCopy === undefined) {
+          throw caught;
+        }
+        return nextResolve(editorCopy, context);
       }
     },
   });
+  let defaultCopy: string | undefined;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the CLI's own loader is `require`
-    const loaded = require('node-pty') as {
-      spawn: (...spawnArguments: never[]) => unknown;
-    };
-    readHangupAsSuccess(loaded, command => {
+    defaultCopy = preloadRequire.resolve('node-pty');
+  } catch {
+    defaultCopy = undefined;
+  }
+  if (defaultCopy !== undefined) {
+    try {
+      return {loaded: requiredPty(defaultCopy), from: 'default'};
+    } catch (caught) {
+      return {failures: [`${defaultCopy}: ${failureText(caught)}`]};
+    }
+  }
+  const failures: string[] = [];
+  for (const folder of folders) {
+    const candidate = path.join(folder, 'node-pty');
+    try {
+      const loaded = requiredPty(candidate);
+      editorCopy = candidate;
+      return {loaded, from: 'editor'};
+    } catch (caught) {
+      failures.push(`${candidate}: ${failureText(caught)}`);
+    }
+  }
+  return {failures};
+}
+
+if (editorModules === undefined || !PTY_PLATFORMS.has(process.platform)) {
+  process.stderr.write(marker(false, 'none'));
+} else if (typeof module.registerHooks !== 'function') {
+  process.stderr.write(
+    marker(false, 'none', ['module.registerHooks is not available']),
+  );
+} else {
+  const outcome = loadedPty(editorModuleFolders(editorModules));
+  if ('failures' in outcome) {
+    process.stderr.write(marker(false, 'none', outcome.failures));
+  } else {
+    readHangupAsSuccess(outcome.loaded, command => {
       process.stderr.write(hangupMarker(command));
     });
-    process.stderr.write(marker(true, from));
-  } catch {
-    process.stderr.write(marker(false, 'none'));
+    if (terminalSizeFile !== undefined && terminalSizeFile !== '') {
+      followResizes(
+        outcome.loaded,
+        () => sizeFromFile(terminalSizeFile),
+        listener => {
+          process.on('SIGWINCH', listener);
+        },
+      );
+    }
+    process.stderr.write(marker(true, outcome.from));
   }
-} else {
-  process.stderr.write(marker(false, 'none'));
 }
 
 /** Signals the CLI's whole process group, or the CLI alone when it leads none; a group that is gone is not an error. */
