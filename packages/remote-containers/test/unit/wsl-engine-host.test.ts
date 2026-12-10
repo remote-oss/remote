@@ -86,10 +86,7 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
   });
 
   it('F-0207 BR-15: a wsl.exe that is missing or a distro that does not start is a spawn that failed, with the kind in the detail', async () => {
-    const missing = hostOver(
-      {kind: 'exits', status: 0},
-      {systemRoot: undefined, environment: {}},
-    );
+    const missing = hostOver({kind: 'exits', status: 0}, {environment: {}});
     deepStrictEqual(await missing.host.spawn(['info'], {cancellation: NEVER}), {
       kind: 'failed',
       detail: 'wslMissing: SystemRoot is not set',
@@ -176,5 +173,64 @@ describe('the engine host through WSL (card containers-203, F-0207 BR-15)', () =
       );
     }
     deepStrictEqual(messages, ['pipe closed', 'plain text']);
+  });
+
+  it('F-0207 7.E9: a program WSL cannot find in the distro is a program that did not start, so the first check reads it as not found', async () => {
+    const seen = hostOver({
+      kind: 'exits',
+      stderr: utf8Output(
+        '<3>WSL (39) ERROR: CreateProcessCommon:640: execvpe(docker) failed: No such file or directory\n',
+      ),
+      status: 1,
+    });
+    deepStrictEqual(
+      await seen.host.run(['version'], {kind: 'none'}, {cancellation: NEVER}),
+      {
+        kind: 'failed',
+        detail:
+          'spawn docker ENOENT in Ubuntu: <3>WSL (39) ERROR: CreateProcessCommon:640: execvpe(docker) failed: No such file or directory',
+      },
+    );
+  });
+
+  it('F-0207 7.E9: the same words about another program, or from a run that succeeded, are the program’s own output', async () => {
+    const other = hostOver({
+      kind: 'exits',
+      stderr: utf8Output('execvpe(git) failed: No such file or directory\n'),
+      status: 1,
+    });
+    const succeeded = hostOver({
+      kind: 'exits',
+      stdout: utf8Output('execvpe(docker) failed: No such file or directory\n'),
+      status: 0,
+    });
+    deepStrictEqual(
+      [
+        await other.host.run(
+          ['version'],
+          {kind: 'none'},
+          {cancellation: NEVER},
+        ),
+        await succeeded.host.run(
+          ['version'],
+          {kind: 'none'},
+          {cancellation: NEVER},
+        ),
+      ],
+      [
+        {
+          kind: 'ran',
+          status: 1,
+          stdout: '',
+          stderr: 'execvpe(git) failed: No such file or directory\n',
+        },
+        {
+          kind: 'ran',
+          status: 0,
+          stdout: 'execvpe(docker) failed: No such file or directory\n',
+          stderr: '',
+        },
+      ],
+    );
   });
 });

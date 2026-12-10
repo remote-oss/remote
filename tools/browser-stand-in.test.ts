@@ -57,6 +57,60 @@ describe('the recording browser every launch has on its PATH (card #3545)', () =
     );
   });
 
+  it('#5355: a PATH that names the browser folder holds it once when the run folder is not written as it resolves: relative, or on Windows without its drive', () => {
+    const search = '/usr/bin';
+    const relative = browserFolderOf('run');
+    deepStrictEqual(
+      [
+        withBrowserStandIn(
+          {PATH: [relative, search].join(path.delimiter)},
+          'run',
+          search,
+        ).PATH,
+        withBrowserStandIn(
+          {PATH: ['/a', relative, search].join(path.delimiter)},
+          'run',
+          search,
+        ).PATH,
+      ],
+      [
+        [relative, search].join(path.delimiter),
+        ['/a', relative, search].join(path.delimiter),
+      ],
+    );
+  });
+
+  it('#5197: on Windows a PATH that names the browser folder with a `/` holds it once, where the launch put it, written with backslashes; one that does not name it gets it as on Linux', () => {
+    const run = 'C:\\run';
+    const search = 'C:\\tools;C:\\Windows';
+    function pathOf(own: string | undefined): string | undefined {
+      return withBrowserStandIn(
+        own === undefined ? {} : {PATH: own},
+        run,
+        search,
+        path.win32,
+      ).PATH;
+    }
+    deepStrictEqual(
+      [
+        browserFolderOf(run, path.win32),
+        pathOf(`C:\\run/browser-bin;${search}`),
+        pathOf(`C:\\own;C:\\run/browser-bin;${search}`),
+        pathOf(`C:\\run/browser-bin;C:\\run\\browser-bin;${search}`),
+        pathOf(`C:\\own;${search}`),
+        pathOf(undefined),
+      ],
+      [
+        'C:\\run\\browser-bin',
+        `C:\\run\\browser-bin;${search}`,
+        `C:\\own;C:\\run\\browser-bin;${search}`,
+        `C:\\run\\browser-bin;${search}`,
+        `C:\\own;C:\\run\\browser-bin;${search}`,
+        `C:\\run\\browser-bin;${search}`,
+      ],
+    );
+  });
+
   it('#3545: the browser folder holds the xdg-open, the open and the Windows recording browser, and the xdg-open starts with its shebang', () => {
     const runFolder = mkdtempSync(path.join(os.tmpdir(), 'browser-stand-in-'));
     writeBrowserStandIn(runFolder);

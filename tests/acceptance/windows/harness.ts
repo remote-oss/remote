@@ -98,6 +98,7 @@ import {
   windowsOf,
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
+import {staleFailure} from './stale-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1424,6 +1425,10 @@ export async function connectedToContainer(
   name: string,
   milliseconds = 300_000,
 ): Promise<void> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   const mark = containersLog().length;
   try {
     await waitFor(
@@ -2728,6 +2733,14 @@ export function userSettingsFile(): string {
 export function readUserSettings(): string | undefined {
   const file = userSettingsFile();
   return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+}
+
+/** What the launch's user settings hold under `key`, or nothing when they hold none, for a row that changes the setting to put it back. */
+export function launchSetting(key: string): unknown {
+  const text = readUserSettings();
+  return text === undefined
+    ? undefined
+    : (JSON.parse(text) as Record<string, unknown>)[key];
 }
 
 /** The user settings keys a row has written or restored over, which a settle waits on the window to read as the file holds them now. */

@@ -35,6 +35,7 @@ const KNOWN_EXTRA_START_OPTIONS = new Set<string>([
   'useHostProxy',
   'forceDisableUserEnv',
   'disableTelemetry',
+  'debug',
 ]);
 
 const KNOWN_EXTENSION_ENTRIES = new Set<string>([
@@ -42,11 +43,7 @@ const KNOWN_EXTENSION_ENTRIES = new Set<string>([
   'asWritten',
 ]);
 
-const KNOWN_REQUIREMENTS_CHECKS = new Set<string>([
-  'none',
-  'bundledHelper',
-  'bundledHelperPlusAlpineProbe',
-]);
+const KNOWN_REQUIREMENTS_CHECKS = new Set<string>(['none', 'bundledHelper']);
 
 const KNOWN_INSTALL_UMASKS = new Set<string>(['inherit', '022']);
 

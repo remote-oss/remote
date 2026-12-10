@@ -36,7 +36,11 @@ export {
   type ScriptRequest,
   type SessionLock,
 } from './host-channel.ts';
-export {localChannel, type LocalChannelOptions} from './local-channel.ts';
+export {
+  localChannel,
+  STDIO_DRAIN_MILLISECONDS,
+  type LocalChannelOptions,
+} from './local-channel.ts';
 export {hasTrimmedSegment, spawnDirectoryOf} from './spawn-directory.ts';
 export {
   type ConfiguredProgram,
@@ -46,6 +50,8 @@ export {
   type ProgramEnvironment,
   type ProgramLookup,
   systemProgramPath,
+  type SystemRoot,
+  systemRootOf,
 } from './program-path.ts';
 export {
   endProcessGroup,

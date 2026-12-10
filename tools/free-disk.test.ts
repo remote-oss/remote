@@ -7,6 +7,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {describeHostScriptRuns} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   buildMachine,
@@ -89,7 +90,7 @@ function outcomeOf(scriptRun: ScriptRun): {
   };
 }
 
-describe('free-disk (#3880)', () => {
+describeHostScriptRuns('free-disk (#3880)', () => {
   it('a containers part with less free space than it needs removes the unused toolchains, and prints the space before and after', () => {
     deepStrictEqual(
       outcomeOf(freeDiskRun(['ssh,containers-a:one.test.ts'], NEEDED - 1, 61)),

@@ -29,18 +29,31 @@ describe('policy rows (card server-01 table)', () => {
     );
   });
 
-  it('wslPolicy(...) prefetch -> onProductUpdate with the WSL background-download values', () => {
-    const record = wslPolicy({
-      scriptLessStartup: false,
-      environmentSetupPath: undefined,
-    });
-    deepStrictEqual(record.prefetch, {
-      kind: 'onProductUpdate',
-      settingKey: 'remote.WSL.downloadInBackground',
-      feedCheckIntervalMilliseconds: 3600000,
-      platformWindowDays: 14,
-      licence: 'skipUnaccepted',
-    });
+  it('(con2-requirements) wslPolicy({scriptLessStartup: true}) runs no compatibility check: requirementsCheck none', () => {
+    deepStrictEqual(
+      wslPolicy({scriptLessStartup: true, environmentSetupPath: undefined})
+        .requirementsCheck,
+      'none',
+    );
+  });
+
+  it('(con2-requirements) wslPolicy({scriptLessStartup: false}) keeps the bundled helper: requirementsCheck bundledHelper (the Alpine probe is an install parameter, apart from this choice)', () => {
+    deepStrictEqual(
+      wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
+        .requirementsCheck,
+      'bundledHelper',
+    );
+  });
+
+  it('F-7902 rule 10, AC-29 (con7-no-prefetch): the WSL policy prefetches nothing in either mode, since no extension API reports an editor update (D7b, ruling-2348-no-update-signal)', () => {
+    deepStrictEqual(
+      [false, true].map(
+        scriptLessStartup =>
+          wslPolicy({scriptLessStartup, environmentSetupPath: undefined})
+            .prefetch,
+      ),
+      [{kind: 'none'}, {kind: 'none'}],
+    );
   });
 
   it('transport contracts 5.0: the SSH and WSL policies take identifiers only, and the SSH policy of a mode too', () => {
@@ -55,15 +68,17 @@ describe('policy rows (card server-01 table)', () => {
     );
   });
 
-  it('F-2401 (ruling-253-helper): the SSH policy checks the requirements with the bundled helper, a mode of it too, and the WSL policy adds the Alpine probe', () => {
+  it('F-2401 (ruling-253-helper), F-6304 BR-10 (con3-requirements-by-mode): the SSH policy checks the requirements with the bundled helper, a mode of it too; the WSL policy does so in singleScript and not at all in stepwise', () => {
     deepStrictEqual(
       [
         SSH_POLICY.requirementsCheck,
         sshPolicyFor('off').requirementsCheck,
         wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
           .requirementsCheck,
+        wslPolicy({scriptLessStartup: true, environmentSetupPath: undefined})
+          .requirementsCheck,
       ],
-      ['bundledHelper', 'bundledHelper', 'bundledHelperPlusAlpineProbe'],
+      ['bundledHelper', 'bundledHelper', 'bundledHelper', 'none'],
     );
   });
 
@@ -111,7 +126,7 @@ describe('the SSH policy of a download mode (card connect-38)', () => {
     );
   });
 
-  it('F-6303 BR-14, F-7902 rule 11, F-6304 BR-12 (con3-wsl-start-options): the WSL policy allows the file watcher polling, the host proxy and the telemetry switch, and the SSH policy none of them', () => {
+  it('F-6303 BR-14, F-7902 rule 11, F-6304 BR-12 (con3-wsl-start-options): the WSL policy allows the file watcher polling, the host proxy, the telemetry switch and the debug trace, and the SSH policy none of them (con3-debug-policy)', () => {
     deepStrictEqual(
       [
         wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
@@ -121,8 +136,8 @@ describe('the SSH policy of a download mode (card connect-38)', () => {
         SSH_POLICY.allowedExtraStartOptions,
       ],
       [
-        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
-        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry'],
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry', 'debug'],
+        ['fileWatcherPolling', 'useHostProxy', 'disableTelemetry', 'debug'],
         [],
       ],
     );
