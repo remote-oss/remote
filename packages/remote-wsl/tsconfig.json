@@ -12,6 +12,12 @@
       "path": "../lib-log"
     },
     {
+      "path": "../lib-product"
+    },
+    {
+      "path": "../lib-server"
+    },
+    {
       "path": "../lib-standdown"
     },
     {

@@ -4,6 +4,8 @@ import {
   clientArchiveFileName,
   REFERENCE_LAYOUT_APPLICATION_NAMES,
   keepsReferenceLayout,
+  REFERENCE_UPDATE_HOST,
+  referenceServerArchiveName,
   volumeServerFolder,
 } from '../../src/index.ts';
 import {updateServicePlatform} from '../../src/product-table.ts';
@@ -95,6 +97,27 @@ describe('the client’s archive file name (F-0503 BR-5, #4730)', () => {
         'vscode-server-linux-alpine.tar.gz',
         'vscode-server-alpine-arm64-insider.tar.gz',
         'vscode-server-linux-x64-insider.tar.gz',
+      ],
+    );
+  });
+});
+
+describe('the reference update host and its server archive name (F-7902 rule 4)', () => {
+  it('F-7902 rule 4: the reference update host is update.code.visualstudio.com', () => {
+    deepStrictEqual(REFERENCE_UPDATE_HOST, 'update.code.visualstudio.com');
+  });
+
+  it('F-7902 rule 4: the archive name is vscode-server, the quality and the platform, with unknown for no quality', () => {
+    deepStrictEqual(
+      [
+        referenceServerArchiveName('stable', 'linux-x64'),
+        referenceServerArchiveName('insider', 'linux-arm64'),
+        referenceServerArchiveName(undefined, 'linux-alpine'),
+      ],
+      [
+        'vscode-server-stable-linux-x64.tar.gz',
+        'vscode-server-insider-linux-arm64.tar.gz',
+        'vscode-server-unknown-linux-alpine.tar.gz',
       ],
     );
   });
