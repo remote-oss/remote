@@ -21,10 +21,16 @@ import path from 'node:path';
 import {
   closeWindow,
   containersLog,
+  isTrusted,
   openWindowNames,
+  readUserSettings,
+  restoreUserSettings,
+  trustSettled,
+  userSettings,
   variable,
 } from '../windows/harness.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
+import {openFolderWindow, openMemoryWindow} from '../windows/folder-windows.ts';
+import {runFromPalette} from '../windows/palette.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
@@ -602,5 +608,46 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       results.map(({label, after}) => ({label, after})),
       results.map(({label, before}) => ({label, after: before})),
     );
+  });
+  it('F-1201 AC-1 (c3828-windows-part): from the Command Palette a trusted folder, an untrusted folder and a virtual window each show the command’s dialog first, with no trust prompt or Docker notice before it', async () => {
+    const title = 'Dev Containers: Install devcontainer CLI';
+    const saved = readUserSettings();
+    const opened: string[] = [];
+    const shown: unknown[] = [];
+    /** The window's first dialog after the command is run from the palette, and the trust the window reported. */
+    async function paletteRun(window: string): Promise<unknown> {
+      mkdirSync(HOME_BIN, {recursive: true});
+      await runFromPalette(window, title);
+      const first = await dialogShown(window, OFFER);
+      await answerDialog(window, 'Cancel');
+      return {first, trusted: await isTrusted(window)};
+    }
+    try {
+      const untrustedFolder = mkdtempSync(path.join(os.tmpdir(), 'c3828u-'));
+      const untrusted = await openFolderWindow(untrustedFolder);
+      opened.push(untrusted);
+      await trustSettled(untrusted, false);
+      shown.push(['untrusted folder', await paletteRun(untrusted)]);
+      await userSettings({'security.workspace.trust.enabled': false});
+      const trustedFolder = mkdtempSync(path.join(os.tmpdir(), 'c3828t-'));
+      const trusted = await openFolderWindow(trustedFolder);
+      opened.push(trusted);
+      await trustSettled(trusted, true);
+      shown.push(['trusted folder', await paletteRun(trusted)]);
+      const virtual = await openMemoryWindow();
+      opened.push(virtual);
+      shown.push(['virtual window', await paletteRun(virtual)]);
+    } finally {
+      restoreUserSettings(saved);
+      await userSettings({}).catch(() => undefined);
+      for (const window of opened) {
+        await closeWindow(window).catch(() => undefined);
+      }
+    }
+    deepStrictEqual(shown, [
+      ['untrusted folder', {first: offerOf(HOME_BIN), trusted: false}],
+      ['trusted folder', {first: offerOf(HOME_BIN), trusted: true}],
+      ['virtual window', {first: offerOf(HOME_BIN), trusted: true}],
+    ]);
   });
 });
