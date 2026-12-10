@@ -203,7 +203,7 @@ describe('the dev container CLI through the bridge, on local Docker (card contai
     );
   });
 
-  it('F-0505 AC-25, AC-29 (c3664-cli-merge): the CLI merges the top-level extensions after the customization’s, so the top-level entry decides and a later pin moves to the end', async () => {
+  it('F-0505 AC-25, AC-29 (c3664-cli-merge-part): the CLI merges the top-level extensions after the customization’s, so the top-level entry decides and a later pin moves to the end', async () => {
     const configurations: Array<[string, Record<string, unknown>]> = [
       [
         'merge-remove',
