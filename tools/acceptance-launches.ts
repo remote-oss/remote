@@ -2095,7 +2095,7 @@ export function launchesOf(root: string): Launch[] {
     // runs the command, which is still the editor's.
     {
       ...CONTAINERS_LAUNCH,
-      label: 'containers-user-cli-engine',
+      label: 'containers-user-engine',
       suite: 'containers-user-cli',
       files: ['install-container.test.ts'],
       workspaceTrust: true,

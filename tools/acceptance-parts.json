@@ -230,7 +230,7 @@
       "windows-missing.test.ts": 0.1
     },
     "containers-user-cli": {"cli-bin.test.ts": 1, "install-linux.test.ts": 3},
-    "containers-user-cli-engine": {"install-container.test.ts": 3},
+    "containers-user-engine": {"install-container.test.ts": 3},
     "containers-user-shell": {"install-shell.test.ts": 2},
     "containers-podman": {"podman.test.ts": 30.5},
     "containers-ports-ctx": {"context-ports.test.ts": 1},
@@ -724,7 +724,7 @@
     "ssh-containers-engine": {
       "install-remote.test.ts": "the SSH row of card #5186, with no measurement yet"
     },
-    "containers-user-cli-engine": {
+    "containers-user-engine": {
       "install-container.test.ts": "the dev container row of card #5186, with no measurement yet"
     },
     "containers-a": {

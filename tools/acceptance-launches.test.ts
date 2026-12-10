@@ -215,7 +215,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-trust',
   'containers-nodocker',
   'containers-user-cli',
-  'containers-user-cli-engine',
+  'containers-user-engine',
   'containers-user-shell',
   'containers-agent',
   'containers-agent-none',
@@ -789,7 +789,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
-          'containers-user-cli-engine',
+          'containers-user-engine',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1077,7 +1077,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
-          'containers-user-cli-engine',
+          'containers-user-engine',
           'containers-user-cli',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
@@ -1500,7 +1500,7 @@ describe('the launches of the VSCodium run', () => {
           },
         ],
         [
-          'containers-user-cli-engine',
+          'containers-user-engine',
           true,
           {
             'window.title': '[${rootName}]',
@@ -3393,7 +3393,7 @@ describe('the platform cases (card coverage-12)', () => {
           },
         ],
         [
-          'containers-user-cli-engine',
+          'containers-user-engine',
           {
             HOME: '<run>/home',
             PATH: '<run>/home/bin:<run>/home/.local/bin:<path>',
