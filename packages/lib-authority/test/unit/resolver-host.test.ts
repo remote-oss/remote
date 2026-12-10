@@ -250,9 +250,14 @@ class FakeEditor implements ResolverEditor {
     return Promise.resolve(undefined);
   }
 
+  /** Whether the command that closes the remote rejects. */
+  closeFails = false;
+
   closeRemote(): PromiseLike<unknown> {
     this.actions.push('closeRemote');
-    return Promise.resolve(undefined);
+    return this.closeFails
+      ? Promise.reject(new Error('the close was refused'))
+      : Promise.resolve(undefined);
   }
 }
 
@@ -334,6 +339,18 @@ async function resolve(
   return resolverOf(context.editor).resolve(authority, {
     resolveAttempt: attempt,
   });
+}
+
+/** 'pending' when `settling` has not settled by the time the timers of a tick have run, else 'settled'. */
+async function settledWithin(settling: Promise<unknown>): Promise<string> {
+  return Promise.race([
+    settling.then(() => 'settled'),
+    new Promise<string>(resolveTimer =>
+      setTimeout(() => {
+        resolveTimer('pending');
+      }, 20),
+    ),
+  ]);
 }
 
 async function failureOf(context: Setup, attempt = 1): Promise<string> {
@@ -1049,12 +1066,50 @@ describe('the resolver host: a failure (contracts section 3.2)', () => {
     deepStrictEqual(context.editor.actions, ['reload']);
   });
 
-  it('F-6208.BR-4: a presenter that says closeRemote leaves the remote', async () => {
+  it('F-0701 AC-33: a presenter that says closeRemote closes the remote once and leaves the resolve pending, so no Disconnected state shows', async () => {
     const context = await setup();
     context.connector.answer = FAILURE;
     context.presenter.outcome = 'closeRemote';
-    await failureOf(context);
-    deepStrictEqual(context.editor.actions, ['closeRemote']);
+    deepStrictEqual(
+      [await settledWithin(failureOf(context)), context.editor.actions],
+      ['pending', ['closeRemote']],
+    );
+  });
+
+  it('F-0701 AC-33: a close that is refused falls back to the editor’s handled not-available error, so the window is not stuck on Opening Remote', async () => {
+    const context = await setup();
+    context.editor.closeFails = true;
+    context.connector.answer = FAILURE;
+    context.presenter.outcome = 'closeRemote';
+    deepStrictEqual(
+      await failureOf(context),
+      'notAvailable(handled=true): Could not reach the host.',
+    );
+  });
+
+  it('F-0701 AC-33: a leaving failure skips the presenter and every failure surface, closes the remote and stays pending, with one info line in the log', async () => {
+    const lines: string[] = [];
+    const context = await setup({log: {info: line => lines.push(line)}});
+    context.connector.answer = {...FAILURE, leaving: true};
+    deepStrictEqual(
+      [
+        await settledWithin(failureOf(context)),
+        context.presenter.seen.length,
+        context.editor.actions,
+        lines.length,
+      ],
+      ['pending', 0, ['closeRemote'], 1],
+    );
+  });
+
+  it('F-0701 AC-33: a leaving failure whose close is refused gives the handled not-available error', async () => {
+    const context = await setup();
+    context.editor.closeFails = true;
+    context.connector.answer = {...FAILURE, leaving: true};
+    deepStrictEqual(
+      await failureOf(context),
+      'notAvailable(handled=true): Could not reach the host.',
+    );
   });
 
   it('F-2601: a handled outcome changes nothing about the window', async () => {
@@ -1992,7 +2047,8 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     const progressEndedWhilePresenting = context.editor.progressEnded;
     gate.release();
-    await running;
+    // A closeRemote answer leaves the resolve pending, so it is waited for only as long as the other answers need.
+    await settledWithin(running);
     return {context, progressEndedWhilePresenting};
   }
 

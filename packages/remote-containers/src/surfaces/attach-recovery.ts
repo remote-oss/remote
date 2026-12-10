@@ -30,7 +30,6 @@ export interface AttachRecoveryPorts {
   startContainer(): PromiseLike<boolean>;
   /** Reopens the picker of running containers in this window. */
   chooseContainer(): PromiseLike<unknown>;
-  closeRemote(): PromiseLike<unknown>;
   reloadWindow(): PromiseLike<unknown>;
   openRecent(): PromiseLike<unknown>;
   openExternal(address: string): PromiseLike<unknown>;
@@ -89,7 +88,8 @@ export function attachRecoveryPresenterOf(
         return 'reload';
       }
       if (button?.action === 'closeRemote') {
-        await ports.closeRemote();
+        // The host closes the remote and leaves the resolve pending, so that no "Disconnected" state shows.
+        return 'closeRemote';
       } else if (button?.action === 'chooseContainer') {
         await ports.chooseContainer();
       } else if (button?.action === 'learnMore') {

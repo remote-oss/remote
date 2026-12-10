@@ -50,6 +50,12 @@ export interface Failed {
   hints: readonly FailureHint[];
   /** Lines for the extension's log, without secrets. */
   diagnostics: readonly string[];
+  /**
+   * Whether the window is leaving for a local one: the extension has asked the editor to close the remote, or does as
+   * the host runs this. The host then shows nothing of a failure (no dialog, no log, no "not available" error) and
+   * lets the resolve stay pending until the window is replaced, so core's indicator never shows "Disconnected".
+   */
+  leaving?: true;
 }
 
 /**
