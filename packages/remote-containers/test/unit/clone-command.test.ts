@@ -1,121 +1,37 @@
 import {deepStrictEqual} from 'node:assert';
-import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
-  type CloneCommandPorts,
-  type CloneTrustAnswer,
-  type CloneTrustPorts,
   cloneFromLink,
   cloneInUniqueVolume,
   cloneSample,
+  type CloneTrustAnswer,
+  type CloneTrustPorts,
   resolveConsented,
   cloneTrustAnswerOf,
 } from '../../src/volumes/clone-command.ts';
-import type {PrecheckOutcome} from '../../src/volumes/precheck.ts';
-import type {PickedRepository} from '../../src/volumes/source-pick.ts';
 import {cloneSourceOf} from '../../src/volumes/clone-source.ts';
 import {uniqueVolumeName} from '../../src/volumes/volume-name.ts';
-import {volumeTargetOf} from '../../src/volumes/volume-payload.ts';
-import {trustPortsOf} from './clone-trust.fixture.ts';
-
-/** How a scene's ports answer. */
-interface Answers {
-  accepted: boolean;
-  trust: CloneTrustAnswer;
-  engineReady: boolean;
-  /** The text typed, the GitHub row with what its picker gives, or a dismissed pick. */
-  typed: string | {github: PickedRepository | undefined} | undefined;
-  precheck: PrecheckOutcome;
-  currentRepository: string | undefined;
-  /** The file of the host a clone of any URL would build from, when no configuration of its own. */
-  external: string | undefined;
-  /** The outer hop of the window the clone opens, when the window is nested in a host. */
-  outerHop?: string;
-}
+import {
+  type CloneAnswers,
+  cloneCommandPortsOf,
+  DEFAULT_CLONE_ANSWERS,
+} from './clone-ports.fixture.ts';
 
 /** Runs the command over ports that answer as `changes` says, and gives what it did, in order. */
 async function runWith(
-  changes: Partial<Answers> = {},
+  changes: Partial<CloneAnswers> = {},
   link?: string,
   entry: 'command' | 'linkHandler' | 'sample' = 'command',
   repeated = false,
   logged: string[] = [],
 ): Promise<string[]> {
-  const answers: Answers = {
-    accepted: true,
-    trust: 'gotIt',
-    engineReady: true,
-    typed: 'https://github.com/o/r/tree/main',
-    precheck: 'reachable',
-    currentRepository: undefined,
-    external: undefined,
-    ...changes,
-  };
   const calls: string[] = [];
   const sink = new MemorySink();
-  const ports: CloneCommandPorts = {
-    trust: trustPortsOf(answers, calls),
-    engineReady: () => {
-      calls.push('engine');
-      return Promise.resolve(answers.engineReady);
-    },
-    pickSource: () => {
-      calls.push('pick');
-      const {typed} = answers;
-      return Promise.resolve(
-        typeof typed === 'object'
-          ? {kind: 'github' as const}
-          : typed === undefined
-            ? undefined
-            : {kind: 'typed' as const, text: typed},
-      );
-    },
-    pickGithub: () => {
-      calls.push('github');
-      const {typed} = answers;
-      return Promise.resolve(
-        typeof typed === 'object' ? typed.github : undefined,
-      );
-    },
-    precheck: (source, origin) => {
-      calls.push(`precheck ${source.urlToClone} ${origin}`);
-      return Promise.resolve(answers.precheck);
-    },
-    cannotAccess: repository => {
-      calls.push(`cannotAccess ${repository}`);
-      return Promise.resolve();
-    },
-    currentRepository: () => answers.currentRepository,
-    engine: () => ({context: 'ctx1'}),
-    externalConfiguration: () => Promise.resolve(answers.external),
-    clearRecoveryNotice: volumeName => {
-      calls.push(`clear ${volumeName}`);
-      return Promise.resolve();
-    },
-    outerHop: () => answers.outerHop,
-    recordTyped: payload => {
-      calls.push(`typed ${JSON.stringify(volumeTargetOf(payload))}`);
-      return Promise.resolve();
-    },
-    recordSample: url => {
-      calls.push(`sample ${url}`);
-      return Promise.resolve();
-    },
-    reload: uri => {
-      if (answers.outerHop !== undefined) {
-        calls.push(`reload ${uri}`);
-        return Promise.resolve();
-      }
-      const [authority, folder] = uri
-        .slice('vscode-remote://dev-container+'.length)
-        .split('/workspaces/');
-      calls.push(
-        `reload ${String(folder)} ${JSON.stringify(volumeTargetOf(authority ?? ''))}`,
-      );
-      return Promise.resolve();
-    },
-    logger: createLogger(sink, {minimumLevel: () => 'info'}),
-  };
+  const ports = cloneCommandPortsOf(
+    {...DEFAULT_CLONE_ANSWERS, ...changes},
+    calls,
+    sink,
+  );
   const cancellation = new AbortController().signal;
   if (entry === 'linkHandler') {
     await cloneFromLink(ports, String(link), repeated, cancellation);
@@ -422,7 +338,7 @@ describe('an "Open in Dev Containers" link, up to the reload (card containers-15
   /** The link handler over a profile that never gave the warning, with `changes`. */
   function linked(
     link: string,
-    changes: Partial<Answers> = {},
+    changes: Partial<CloneAnswers> = {},
     repeated = false,
     logged: string[] = [],
   ): Promise<string[]> {

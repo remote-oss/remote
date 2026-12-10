@@ -46,7 +46,7 @@ export const localFiles: WslFiles = {
   read: file => createReadStream(file),
 };
 
-/** This process's session: its `SystemRoot` and environment. */
+/** This process's session: its environment without the variables that are unset. */
 export function localSession(
   environment: Readonly<Record<string, string | undefined>>,
 ): WslSession {
@@ -55,5 +55,5 @@ export function localSession(
       (entry): entry is [string, string] => entry[1] !== undefined,
     ),
   );
-  return {systemRoot: defined.SystemRoot, environment: defined};
+  return {environment: defined};
 }

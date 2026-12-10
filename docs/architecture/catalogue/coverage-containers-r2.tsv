@@ -48,17 +48,17 @@ F-0104.AC-1b	acceptance
 F-0104.AC-1c	acceptance	
 F-0104.AC-2	acceptance	
 F-0104.AC-3	acceptance	
-F-0104.AC-4	todo	
-F-0104.AC-5	todo	
+F-0104.AC-4	acceptance	
+F-0104.AC-5	acceptance	
 F-0104.AC-6	todo	
-F-0104.AC-7	todo	
+F-0104.AC-7	acceptance	
 F-0104.AC-8	todo	
 F-0104.AC-9	todo	
 F-0104.AC-9b	todo	
 F-0104.AC-10	todo	
 F-0104.AC-11	todo	
 F-0104.AC-12	todo	
-F-0104.AC-13	todo	
+F-0104.AC-13	acceptance	
 F-0104.AC-14	todo	
 F-0104.AC-15	todo	
 F-0104.AC-16	todo	
@@ -67,10 +67,10 @@ F-0104.AC-16c	todo
 F-0104.AC-16d	todo	
 F-0104.AC-17	unit	
 F-0104.AC-18	unit	
-F-0104.AC-19	todo	
-F-0104.AC-20	todo	
-F-0104.AC-21	todo	
-F-0104.AC-22	todo	
+F-0104.AC-19	acceptance	
+F-0104.AC-20	acceptance	
+F-0104.AC-21	acceptance	
+F-0104.AC-22	acceptance	
 F-0104.AC-23	todo	
 F-0104.AC-24	todo	
 F-0104.AC-25	unit	
@@ -387,10 +387,10 @@ F-0207.AC-13	todo
 F-0207.AC-14	todo	
 F-0207.AC-15	todo	
 F-0207.AC-16	open	(gate-row-11), (gate-row-11b)
-F-0207.AC-17	todo	
+F-0207.AC-17	open	(c5331-dotless-trust), (c5331-dotfile-trust)
 F-0207.AC-18	open	(c3080-dotless), (c3080-dotfile), (c3080-main), (c3080-subfolder)
 F-0207.AC-19	todo	
-F-0207.AC-20	todo	
+F-0207.AC-20	acceptance	
 F-0207.AC-21	todo	
 F-0207.AC-22	todo	
 F-0207.AC-23	todo	
@@ -1153,42 +1153,42 @@ F-0701.AC-79	todo
 F-0701.AC-80	todo	
 F-0701.AC-81	acceptance	
 F-0702.AC-1	todo	
-F-0702.AC-2	todo	
-F-0702.AC-3	todo	
-F-0702.AC-4	todo	
-F-0702.AC-5	todo	
-F-0702.AC-6	todo	
-F-0702.AC-7	todo	
-F-0702.AC-8	todo	
-F-0702.AC-9	todo	
-F-0702.AC-10	todo	
-F-0702.AC-11	todo	
-F-0702.AC-12	todo	
-F-0702.AC-13	todo	
-F-0702.AC-14	todo	
-F-0702.AC-15	todo	
-F-0702.AC-16	todo	
-F-0702.AC-17	todo	
+F-0702.AC-2	acceptance	
+F-0702.AC-3	open	(c152-picker), (c152-name-box)
+F-0702.AC-4	acceptance	
+F-0702.AC-5	acceptance	
+F-0702.AC-6	acceptance	
+F-0702.AC-7	acceptance	
+F-0702.AC-8	open	(c152-name-box), (c152-collide-other)
+F-0702.AC-9	acceptance	
+F-0702.AC-10	open	(c152-cancel-empty), (c152-second-repo)
+F-0702.AC-11	open	(c152-clone-noop)
+F-0702.AC-12	acceptance	
+F-0702.AC-13	acceptance	
+F-0702.AC-14	open	(c152-clone-noop), (c152-second-repo)
+F-0702.AC-15	acceptance	
+F-0702.AC-16	acceptance	
+F-0702.AC-17	acceptance	
 F-0702.AC-18	todo	
-F-0702.AC-19	todo	
-F-0702.AC-20	todo	
-F-0702.AC-21	todo	
-F-0702.AC-22	todo	
-F-0702.AC-23	todo	
+F-0702.AC-19	acceptance	
+F-0702.AC-20	acceptance	
+F-0702.AC-21	acceptance	
+F-0702.AC-22	acceptance	
+F-0702.AC-23	acceptance	
 F-0702.AC-24	todo	
 F-0702.AC-25	todo	
 F-0702.AC-26	todo	
 F-0702.AC-27	todo	
 F-0702.AC-28	todo	
 F-0702.AC-29	todo	
-F-0702.AC-30	todo	
+F-0702.AC-30	acceptance	
 F-0702.AC-31	todo	
-F-0702.AC-32	todo	
-F-0702.AC-33	todo	
-F-0702.AC-34	todo	
-F-0702.AC-35	todo	
-F-0702.AC-36	todo	
-F-0702.AC-37	todo	
+F-0702.AC-32	unit	
+F-0702.AC-33	acceptance	
+F-0702.AC-34	acceptance	
+F-0702.AC-35	acceptance	
+F-0702.AC-36	open	(c152-untitled)
+F-0702.AC-37	acceptance	
 F-0703.AC-1	todo	
 F-0703.AC-2	acceptance	
 F-0703.AC-3	acceptance	

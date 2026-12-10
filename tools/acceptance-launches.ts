@@ -581,6 +581,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'log-files.test.ts',
   'log-terminal.test.ts',
   'machine-settings.test.ts',
   'mount-settings.test.ts',
@@ -1171,6 +1172,14 @@ export function withoutVariablesOf(
 }
 
 /**
+ * What the launches of the remote suite give the editor: the host's platform. A Windows client asks for it in a pick that
+ * nothing answers, and the connect is cancelled before ssh starts (#5324); the other launches that connect name it too.
+ */
+const REMOTE_SUITE_SETTINGS = {
+  'remote.SSH.remotePlatform': {harness: 'linux'},
+} as const;
+
+/**
  * The launches of the VSCodium run: `local` runs suite-local in a plain window; `remote` runs suite-remote in a
  * window on `ssh-remote+harness`, where the runner is an extension of the workspace kind; `reconnect` runs
  * suite-reconnect in a second launch on the same folder, which finds the first launch's server (ruling 2); `agent`,
@@ -1208,6 +1217,7 @@ export function launchesOf(root: string): Launch[] {
       runner: 'runner-remote',
       suite: 'suite-remote',
       folderUri: REMOTE_FOLDER_URI,
+      settings: REMOTE_SUITE_SETTINGS,
     },
     {
       label: 'reconnect',
@@ -1287,6 +1297,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'suite-remote',
       folderUri: REMOTE_FOLDER_URI,
       hostBase: 'ubuntu-26.04',
+      settings: REMOTE_SUITE_SETTINGS,
     },
     ...clientCases(root).map((each): Launch => ({
       label: each.label,
@@ -2206,6 +2217,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
+        'clone-named-volume.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',
         'clone.test.ts',
@@ -2624,13 +2636,23 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
  * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
  * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Nor does
  * it check for updates of itself (#3961): on macOS its updater downloads a newer editor during a launch and replaces the
- * run's pinned editor with it once the launch quits, so a later launch of the job would run another version. Not
- * `extensions.autoUpdate`: the editor rewrites `false` to `off` in the file the first time it reads it, which every row
- * that compares the settings file before and after would see as a change.
+ * run's pinned editor with it once the launch quits, so a later launch of the job would run another version.
  */
 export const NO_UPDATE_CHECKS = {
   'extensions.autoCheckUpdates': false,
   'update.mode': 'none',
+} as const;
+
+/**
+ * What every launch has for its extensions (#5325): the editor neither updates them nor checks the gallery for newer
+ * ones. With its default (`on`) `extensions.autoUpdate` replaces an extension under test with the one published to the
+ * gallery during the run, which a runner launch has as much as a window launch. It is written as `off`, the value the
+ * editor rewrites `false` to the first time it reads the file, which every row that compares the settings file before
+ * and after would otherwise see as a change.
+ */
+export const NO_EXTENSION_AUTO_UPDATE = {
+  'extensions.autoUpdate': 'off',
+  'extensions.autoCheckUpdates': false,
 } as const;
 
 /**
@@ -2672,6 +2694,7 @@ export function settingsOfLaunch(
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),
+    ...NO_EXTENSION_AUTO_UPDATE,
     ...launch.settings,
   };
   const ranged =

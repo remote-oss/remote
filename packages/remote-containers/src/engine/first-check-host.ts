@@ -8,7 +8,12 @@ import type {WslRunner} from 'lib-wsl';
 import {type EngineEnvironment, withEnvironment} from './effective-engine.ts';
 import type {EngineHost} from './engine-host.ts';
 import type {PreflightDependencies} from './preflight.ts';
-import {engineHostOf, type EngineWslSettings} from './engine-host-of.ts';
+import {
+  type DistroChoice,
+  engineHostOf,
+  type EngineWslSettings,
+} from './engine-host-of.ts';
+import type {RegisteredDistro} from './wsl-distro-check.ts';
 import {wslEngineHost} from './wsl-engine-host.ts';
 import {resolvedHostOf} from './wsl-host-resolve.ts';
 
@@ -19,10 +24,18 @@ export interface FirstCheckHosts {
   engineSettings(): EngineEnvironment;
 }
 
-/** The host of the check: this machine, a distro's program for each file, or none when the distro can't be had. */
+/**
+ * The host of the check: this machine, a distro's program for each file, or none when the distro can't be had. The
+ * configuration read before the reload runs in the same distro, with the folder and file the choice maps.
+ */
 export type FirstCheckHost =
   | {kind: 'local'}
-  | {kind: 'distro'; engineFor: (file: string) => EngineHost}
+  | {
+      kind: 'distro';
+      engineFor: (file: string) => EngineHost;
+      distro: RegisteredDistro;
+      choice: DistroChoice;
+    }
   | {kind: 'refused'};
 
 /** The host for the local window's Windows folder `folder`; a window with no folder or no WSL checks on this machine. */
@@ -50,6 +63,8 @@ export async function firstCheckHostOf(
   }
   return {
     kind: 'distro',
+    distro: resolved.distro,
+    choice,
     engineFor: file =>
       withEnvironment(wslEngineHost(hosts.runner, resolved.distro, file), () =>
         hosts.engineSettings(),

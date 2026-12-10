@@ -36,13 +36,16 @@ export function writeBrowserStandIn(runFolder: string): void {
   }
 }
 
-/** Whether the `PATH` entry `entry` names `folder`, however its separators are written. */
+/**
+ * Whether the `PATH` entry `entry` names `folder`, however its separators are written, and with both resolved alike:
+ * on Windows a folder written without its drive resolves to one with it (#5355).
+ */
 function namesFolder(
   entry: string,
   folder: string,
   paths: path.PlatformPath,
 ): boolean {
-  return entry !== '' && paths.resolve(entry) === folder;
+  return entry !== '' && paths.resolve(entry) === paths.resolve(folder);
 }
 
 /**

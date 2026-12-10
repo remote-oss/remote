@@ -49,6 +49,13 @@ function messages(scene: Scene): string[] {
   return scene.sink.lines.map(line => line.message);
 }
 
+/** The messages the connect logged as warnings or errors. */
+function problemLines(scene: Scene): string[] {
+  return scene.sink.lines
+    .filter(line => line.level === 'warn' || line.level === 'error')
+    .map(line => line.message);
+}
+
 /** Holds the preparation of the next connect until the returned function releases it. */
 function heldPreparation(scene: Scene): () => void {
   let release: (() => void) | undefined;
@@ -1377,6 +1384,77 @@ describe('the container connector: the connect (card containers-08)', () => {
       [
         [['a.b', 'c.d']],
         ['extensions to install in the new container: a.b, c.d'],
+      ],
+    );
+  });
+
+  it('F-0505 AC-7: an @prerelease entry of the setting reaches the server as it is, and a -id of the setting removes the id the image and the configuration list', async () => {
+    const scene = sceneOf();
+    scene.defaultExtensions = ['y.y@prerelease', '-x.x'];
+    scene.configuration = configurationOf({
+      customizations: {
+        vscode: [{extensions: ['x.x']}, {extensions: ['x.x', 'z.z']}],
+      },
+    });
+    await connected(scene);
+    deepStrictEqual(
+      scene.serverRequests.map(request => request.defaultExtensions),
+      [['z.z', 'y.y@prerelease']],
+    );
+  });
+
+  it('F-0505 AC-10: the same id twice with different suffixes gives the last one to the server, with no warning', async () => {
+    const baseline = sceneOf();
+    baseline.configuration = withMerged(['a.b']);
+    await connected(baseline);
+    const scene = sceneOf();
+    scene.configuration = withMerged(['x.y@1', 'x.y@2']);
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.serverRequests.map(request => request.defaultExtensions),
+        problemLines(scene),
+      ],
+      [[['x.y@2']], problemLines(baseline)],
+    );
+  });
+
+  it('F-0505 AC-18: a -id of the setting that no source lists gives nothing to the server for it, with no warning or error', async () => {
+    const baseline = sceneOf();
+    baseline.configuration = withMerged(['a.b']);
+    await connected(baseline);
+    const scene = sceneOf();
+    scene.defaultExtensions = ['-q.r'];
+    scene.configuration = withMerged(['a.b']);
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.serverRequests.map(request => request.defaultExtensions),
+        problemLines(scene),
+      ],
+      [[['a.b']], problemLines(baseline)],
+    );
+  });
+
+  it('F-0505 AC-29: a pin of a later source wins, and the log reads the list with the other id first', async () => {
+    const scene = sceneOf();
+    scene.configuration = configurationOf({
+      customizations: {
+        vscode: [
+          {extensions: ['x.x@4.9.3', 'y.y']},
+          {extensions: ['x.x@3.0.1']},
+        ],
+      },
+    });
+    await connected(scene);
+    deepStrictEqual(
+      [
+        scene.serverRequests.map(request => request.defaultExtensions),
+        messages(scene).filter(line => line.includes('extensions to install')),
+      ],
+      [
+        [['y.y', 'x.x@3.0.1']],
+        ['extensions to install in the new container: y.y, x.x@3.0.1'],
       ],
     );
   });

@@ -58,7 +58,6 @@ export {
   type ManageVerb,
   type RunFailed,
   type StartRequest,
-  systemProgramPath,
   type WslFailure,
   type WslFailureKind,
   type WslRunner,
