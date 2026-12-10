@@ -35,6 +35,7 @@ import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   dialogOf,
+  notificationCentre,
   pressEscape,
   statusItem,
   waitForDialog,
@@ -42,7 +43,6 @@ import {
 } from '../windows/renderer.ts';
 import {
   dialogBoxCount,
-  extensionNoticesOf,
   dialogShown,
   inPage,
   progressShown,
@@ -684,7 +684,7 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       const first = await dialogShown(window, OFFER);
       await answerDialog(window, 'Cancel');
       await new Promise(resolve => setTimeout(resolve, 1500));
-      const dockerNotices = (await extensionNoticesOf(window)).filter(text =>
+      const dockerNotices = (await notificationCentre(window)).filter(text =>
         /docker/iu.test(text),
       );
       return {first, dockerNotices, trusted: await isTrusted(window)};
