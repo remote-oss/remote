@@ -428,6 +428,13 @@
       "key": "src/failure/start-failure-text.ts",
       "card": "#5229",
       "slice": "wsl connect (F-6208 7.E1 to 7.E4)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/connect/silence-watchdog.ts",
+      "card": "#5229",
+      "slice": "wsl connect (F-6208 BR-9)"
     }
   ]
 }
