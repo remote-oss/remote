@@ -3121,6 +3121,7 @@ describe('acceptance', () => {
               : {}),
           };
     const BASE = {
+      'extensions.autoUpdate': 'off',
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
       'terminal.integrated.gpuAcceleration': 'off',
@@ -4671,7 +4672,15 @@ describe('acceptance', () => {
             'linux',
           ),
         ],
-        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
+        [
+          true,
+          [],
+          true,
+          {
+            'extensions.autoUpdate': 'off',
+            'terminal.integrated.gpuAcceleration': 'off',
+          },
+        ],
       );
     });
 
