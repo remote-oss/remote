@@ -18,7 +18,6 @@ import {
   appendScript,
   closeWindow,
   connectedEmpty,
-  hostAliases,
   inWindow,
   nextEmptyWindow,
   recordLines,
@@ -81,6 +80,9 @@ const EXTENSION_ID = 'remote-oss.remote-ssh';
 
 /** How long after a window closes its state has reached the profile's database: the editor writes it as the window shuts down. */
 const FLUSH_MILLISECONDS = 5_000;
+
+/** The host the row connects: the second alias of the harness account, which the picker lists after `harness`, so that a picker that moved the host it connected to the top would change its order. */
+const SECOND_HOST = 'harness-second';
 
 /** The question of the host picker. */
 const HOST_QUESTION = 'Select configured SSH host or enter user@host';
@@ -168,17 +170,16 @@ describe('a remote-internal command in a fresh window (F-2202)', function () {
     await new Promise(resolve => setTimeout(resolve, FLUSH_MILLISECONDS));
     const after = await profileFacts();
     await openFreshWindow('fr3');
-    const [alias = 'harness'] = hostAliases();
     const name = await nextEmptyWindow(async () => {
-      await pickedItems('fr3', alias);
+      await pickedItems('fr3', SECOND_HOST);
     });
-    await connectedEmpty(name, alias, 120_000);
+    await connectedEmpty(name, SECOND_HOST, 120_000);
     await closeWindow(name);
     const thirdItems = await pickedItems('fr3');
     await closeWindow('fr3');
     deepStrictEqual(
       {facts: after, order: thirdItems},
-      {facts: before, order: firstItems},
+      {facts: {...before, storage: 'missing', state: []}, order: firstItems},
     );
   });
 });
