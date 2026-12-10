@@ -11,7 +11,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -25,10 +24,11 @@ import {
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
-import {answerDialog, centreFacts, dialogOf} from '../windows/renderer.ts';
+import {answerDialog, dialogOf} from '../windows/renderer.ts';
 import {keepingSettings} from '../windows/tunnel-support.ts';
 import {
   dialogShown,
+  extensionNoticesOf,
   runCommand,
   secondLine,
 } from '../containers-user-cli/install-support.ts';
@@ -49,38 +49,6 @@ const RESOLUTION_TIMEOUT = 'application.shellEnvironmentResolutionTimeout';
 
 /** The text of the dialog when no folder qualifies. */
 const NO_CANDIDATE = 'The devcontainer CLI needs to be included your PATH';
-
-/**
- * The source a notification of the extension carries: VS Code prints the display name of the extension that raised it,
- * which core's own notices (the shell environment's among them) and the other extensions' do not.
- */
-const EXTENSION_SOURCE = (
-  JSON.parse(
-    readFileSync(
-      path.join(
-        import.meta.dirname,
-        '..',
-        '..',
-        '..',
-        'packages',
-        'remote-containers',
-        'package.json',
-      ),
-      'utf8',
-    ),
-  ) as {displayName: string}
-).displayName;
-
-/**
- * The notifications the extension raised in window `name` so far, by their source, read from the notification centre,
- * which keeps a notification after its toast went (the containers extension keeps no record of what it shows, unlike
- * Remote - SSH's). Core's own notices, the shell environment's among them, carry no extension's source.
- */
-async function extensionNoticesOf(windowName: string): Promise<string[]> {
-  return (await centreFacts(windowName))
-    .filter(each => each.source.includes(EXTENSION_SOURCE))
-    .map(each => each.message);
-}
 
 describe('Install devcontainer CLI after core has resolved a login shell (card #5184, F-1201)', function () {
   this.timeout(600_000);

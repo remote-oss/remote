@@ -12,6 +12,7 @@ import {setUserSetting} from './folder-windows.ts';
 import {activationLines, newlyOpenWindows} from './new-windows.ts';
 import {chosenUntilClosed, pageOpenedSince} from './pick-retry.ts';
 import {
+  activeEditorOf,
   containersLog,
   containersLogSince,
   containersLogStampedSince,
@@ -137,6 +138,17 @@ async function chosenRow(label: string): Promise<void> {
   );
 }
 
+/** Waits until the open picker of the window `local` lists a row named `label` (the picker lists every running container). */
+async function listedInPicker(label: string): Promise<void> {
+  await waitForQuickPick('local', 60_000);
+  await waitFor(
+    `the picker to list ${label}`,
+    async () =>
+      (await quickPickRows('local')).some(entry => entry.label === label),
+    60_000,
+  );
+}
+
 /**
  * Opens the picker of Attach to Running Container... in the window `local`, accepts the warning when it comes, and waits
  * until a row named `label` is listed (the picker lists every running container, so it is not the one row).
@@ -147,19 +159,38 @@ export async function openedPickerListing(label: string): Promise<void> {
     () => answerDialog('local', 'Got It'),
     () => undefined,
   );
-  await waitForQuickPick('local', 60_000);
-  await waitFor(
-    `the picker to list ${label}`,
-    async () =>
-      (await quickPickRows('local')).some(entry => entry.label === label),
-    60_000,
-  );
+  await listedInPicker(label);
 }
 
 /** Opens the picker as above and picks the row `label`. */
 export async function pickedContainerAmong(label: string): Promise<void> {
   await openedPickerListing(label);
   await chosenRow(label);
+}
+
+/**
+ * Picks the row `label` of the picker as `pickedContainerAmong` does, and gives the text of the dialog that came before the
+ * picker, which it answers with Got It: the warning of the first attach of a profile, or none when no dialog came. A pick
+ * that finds the picker open at once waits for no dialog.
+ */
+export async function pickedContainerReporting(
+  label: string,
+): Promise<string | undefined> {
+  await startInWindow('local', ATTACH_COMMAND);
+  await waitFor(
+    'the warning or the picker',
+    async () =>
+      (await dialogOf('local')) !== undefined ||
+      (await quickPickOf('local')) !== undefined,
+    60_000,
+  );
+  const warning = (await dialogOf('local'))?.message;
+  if (warning !== undefined) {
+    await answerDialog('local', 'Got It');
+  }
+  await listedInPicker(label);
+  await chosenRow(label);
+  return warning;
 }
 
 /** The attach configuration file of the container `name`, in the extension's global storage of the run. */
@@ -440,6 +471,21 @@ export async function noticesOf(
     30_000,
   );
   return {dialog: (await dialogOf(name))?.message, notices};
+}
+
+/**
+ * Opens the remote machine settings of window `window` and waits until the window reports them as its active editor: a
+ * title that names the folder says nothing of it, and a key sent before the editor is there goes to whatever editor
+ * is active, or to none. The settings editor shows no tab of its own in the page.
+ */
+export async function openedRemoteSettings(window: string): Promise<void> {
+  await inWindow(window, 'workbench.action.openRemoteSettingsFile');
+  await waitFor(
+    'the remote machine settings to open',
+    async () =>
+      (await activeEditorOf(window))?.endsWith('settings.json') ?? false,
+    60_000,
+  );
 }
 
 /** The folder of the files of `kind` (`imageConfigs` or `nameConfigs`) in the extension's global storage. */

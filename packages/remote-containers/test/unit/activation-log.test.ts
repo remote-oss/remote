@@ -17,7 +17,12 @@ async function inFolder(body: (folder: string) => void | Promise<void>) {
   try {
     await body(folder);
   } finally {
-    rmSync(folder, {recursive: true, force: true});
+    rmSync(folder, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 20,
+    });
   }
 }
 

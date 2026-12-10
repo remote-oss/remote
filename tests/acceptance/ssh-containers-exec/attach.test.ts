@@ -21,6 +21,7 @@ import {setUserSetting} from '../windows/folder-windows.ts';
 import {shownLabel} from '../windows/platform-forms.ts';
 import {
   closeWindow,
+  launchSetting,
   openWindowNames,
   runLabelArguments,
   runScopedName,
@@ -49,12 +50,19 @@ const STOPPED = 'c0601-ssh-stopped-part';
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 /** The `Host` name the harness gives the SSH engine host. */
 const HOST = 'engine-host';
+/** The title form the launch gives the windows, which the row sets for itself and puts back. */
+const TITLE_SETTING = 'window.title';
 
 describe('Attach to Running Container... in a window on an SSH host that is also an engine (card #5040)', function () {
   this.timeout(900_000);
   let host: SshEngineHost | undefined;
+  /** The values the launch gave the two settings the file sets, which its `after` puts back for the files that follow. */
+  let launchTemplate: unknown;
+  let launchTitle: unknown;
 
   before(async () => {
+    launchTemplate = launchSetting(SERVER_TEMPLATE);
+    launchTitle = launchSetting(TITLE_SETTING);
     putRunEnvironmentBack();
     writeSshOnlyFolder();
     host = await sshEngineHost();
@@ -64,12 +72,12 @@ describe('Attach to Running Container... in a window on an SSH host that is also
       `${variable('HARNESS_DOWNLOADS_HTTP')}/ok/` + '${os}-${arch}/${commit}',
     );
     // The title form of the explorer launches: the remote name, which core makes the label, follows the root name.
-    await setUserSetting('window.title', '[${rootName}]${remoteName}');
+    await setUserSetting(TITLE_SETTING, '[${rootName}]${remoteName}');
   });
 
   after(async () => {
-    await setUserSetting(SERVER_TEMPLATE, undefined);
-    await setUserSetting('window.title', undefined);
+    await setUserSetting(SERVER_TEMPLATE, launchTemplate);
+    await setUserSetting(TITLE_SETTING, launchTitle);
     await host?.stop();
   });
 

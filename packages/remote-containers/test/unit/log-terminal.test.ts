@@ -21,6 +21,8 @@ interface Scene {
     stopListening(): void;
   }>;
   shown: number;
+  /** The argument of each `show`. */
+  shows: Array<boolean | undefined>;
   options: unknown[];
 }
 
@@ -29,7 +31,7 @@ async function inWindow(
   body: (window: {
     scene: Scene;
     write: (message: string) => void;
-    reveal: () => void;
+    reveal: (preserveFocus?: boolean) => void;
     log: ReturnType<typeof createActivationLog>;
   }) => void | Promise<void>,
 ): Promise<void> {
@@ -41,7 +43,7 @@ async function inWindow(
       minimumLevel: () => 'info',
       clock: () => now,
     });
-    const scene: Scene = {made: [], shown: 0, options: []};
+    const scene: Scene = {made: [], shown: 0, shows: [], options: []};
     const terminal = createLogTerminal(
       {
         createTerminal: options => {
@@ -59,8 +61,9 @@ async function inWindow(
             },
           });
           return {
-            show: () => {
+            show: preserveFocus => {
               scene.shown += 1;
+              scene.shows.push(preserveFocus);
             },
           };
         },
@@ -77,7 +80,12 @@ async function inWindow(
       log,
     });
   } finally {
-    rmSync(folder, {recursive: true, force: true});
+    rmSync(folder, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 20,
+    });
   }
 }
 
@@ -105,6 +113,21 @@ describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () 
     });
   });
 
+  it('a reveal that keeps the focus makes the one terminal and shows it with preserveFocus true', async () => {
+    await inWindow(({scene, reveal}) => {
+      reveal(true);
+      deepStrictEqual([scene.made.length, scene.shows], [1, [true]]);
+    });
+  });
+
+  it('a reveal with no argument shows with preserveFocus false, and the next one that keeps the focus reuses that terminal and shows with it true', async () => {
+    await inWindow(({scene, reveal}) => {
+      reveal();
+      reveal(true);
+      deepStrictEqual([scene.made.length, scene.shows], [1, [false, true]]);
+    });
+  });
+
   it('F-0104 BR-1, AC-19, AC-27: opened, the terminal shows the activation’s lines from the first, each ending in a carriage return and a line feed, then each line as it is written', async () => {
     await inWindow(async ({scene, write, reveal}) => {
       write('one');
@@ -113,6 +136,7 @@ describe('the log terminal (card containers-186, F-0104 BR-1, BR-1a, AC-3)', () 
       scene.made[0]?.pseudoterminal.open();
       await waitForTexts(scene.made[0]?.written ?? [], 2);
       write('three');
+      await waitForTexts(scene.made[0]?.written ?? [], 3);
       deepStrictEqual(scene.made[0]?.written, [
         '[10 ms] [info] one\r\n',
         '[20 ms] [info] two\r\n',
