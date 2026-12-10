@@ -1314,14 +1314,6 @@ export function launchesOf(root: string): Launch[] {
       suite: 'windows',
       environment: WINDOWS_ENVIRONMENT,
     },
-    // The same environment, and a launch of its own for the file whose rows start from a fresh profile: each plain launch
-    // has a user-data folder of its own, which no file of the `windows` launch has written to before it.
-    {
-      label: 'fresh-profile',
-      kind: 'plain',
-      suite: 'fresh-profile',
-      environment: WINDOWS_ENVIRONMENT,
-    },
     // Terminal mode with the login terminal shown and the extension's own prompts (no script), read through the renderer.
     {
       ...RENDERER_LAUNCH,
@@ -1435,6 +1427,14 @@ export function launchesOf(root: string): Launch[] {
       suite: 'suite-ssh-config',
       ownScript: true,
       environment: {HOME: '<run>/home'},
+    },
+    // The environment of the `windows` launch, and a launch of its own for the file whose rows start from a fresh profile:
+    // each plain launch has a user-data folder of its own, which no other file has written to before it.
+    {
+      label: 'fresh-profile',
+      kind: 'plain',
+      suite: 'fresh-profile',
+      environment: WINDOWS_ENVIRONMENT,
     },
     {
       label: 'config-files',

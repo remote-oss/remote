@@ -9,8 +9,7 @@
       "install-install-present-stopped"
     ],
     ["install-install-repaired-prime", "install-install-repaired"],
-    ["ports-reuse-prime", "ports-reuse"],
-    ["login-shells", "login-shells-ubuntu"]
+    ["ports-reuse-prime", "ports-reuse"]
   ],
   "minutes": {
     "add-host": {"add-host.test.ts": 0.4},
