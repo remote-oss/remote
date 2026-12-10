@@ -7,6 +7,8 @@
  * does not apply to, and uses only cmdlets and members that Constrained Language mode allows (no .NET static call, no `New-Object`).
  */
 
+import {type ProgramEnvironment, systemProgramPath} from 'lib-host';
+
 /** The script's lines, with `{ARGV}` and `{STATUS}` for the two paths as single-quoted literals. */
 const SCRIPT = `$ErrorActionPreference = 'Stop'
 $argvFile = {ARGV}
@@ -71,13 +73,21 @@ export function windowsWrapperScript(
   );
 }
 
-/** The process a login terminal runs: Windows PowerShell on the encoded script, the files named as it needs them. */
+/**
+ * The process a login terminal runs: Windows PowerShell, by its full path under the SystemRoot of `environment` since
+ * a bare name is looked for in the current folder first (ADR-0018), on the encoded script, the files named as it needs
+ * them.
+ */
 export function windowsWrapperCommand(
   argvFile: string,
   statusFile: string,
+  environment: ProgramEnvironment = process.env,
 ): {shellPath: string; shellArgs: string[]} {
   return {
-    shellPath: 'powershell.exe',
+    shellPath: systemProgramPath(
+      'WindowsPowerShell\\v1.0\\powershell.exe',
+      environment,
+    ),
     shellArgs: [
       '-NoProfile',
       '-NonInteractive',

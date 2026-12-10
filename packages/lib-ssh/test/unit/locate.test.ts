@@ -4,6 +4,7 @@ import {
   candidates,
   judge,
   scpProgram,
+  settingOutcome,
   VERSION_ARGUMENTS,
   windowsBundled,
 } from '../../src/index.ts';
@@ -21,6 +22,11 @@ function makeEnv(
 /** A candidate the row names. */
 function makeCandidate(program: string, origin: ClientCandidate['origin']) {
   return {program, origin};
+}
+
+/** A file check that holds exactly `files`, as the disk of a Windows row. */
+function onDisk(...files: string[]): (file: string) => boolean {
+  return file => files.includes(file);
 }
 
 /** The text the worker's own ssh -V printed. */
@@ -63,9 +69,10 @@ describe('candidates (the programs to try, in order)', () => {
         '',
         makeEnv('C:\\Windows\\System32', 'C:\\Program Files'),
         'windows',
+        onDisk('C:\\Windows\\System32\\ssh.exe'),
       ),
       [
-        {program: 'ssh.exe', origin: 'path'},
+        {program: 'C:\\Windows\\System32\\ssh.exe', origin: 'path'},
         {
           program: 'C:\\Program Files\\Git\\usr\\bin\\ssh.exe',
           origin: 'gitForWindows',
@@ -79,10 +86,11 @@ describe('candidates (the programs to try, in order)', () => {
       'C:\\x\\ssh.exe',
       makeEnv('C:\\Windows\\System32', 'C:\\Program Files'),
       'windows',
+      onDisk('C:\\Windows\\System32\\ssh.exe'),
     );
     deepStrictEqual(list, [
       {program: 'C:\\x\\ssh.exe', origin: 'setting'},
-      {program: 'ssh.exe', origin: 'path'},
+      {program: 'C:\\Windows\\System32\\ssh.exe', origin: 'path'},
       {
         program: 'C:\\Program Files\\Git\\usr\\bin\\ssh.exe',
         origin: 'gitForWindows',
@@ -115,9 +123,79 @@ describe('candidates (the programs to try, in order)', () => {
   });
 
   it('F-2101.BR-1 (lead 2026-10-07): a windows search path alone gives the name', () => {
-    deepStrictEqual(candidates('', makeEnv('C:\\Windows', ''), 'windows'), [
-      {program: 'ssh.exe', origin: 'path'},
-    ]);
+    deepStrictEqual(
+      candidates(
+        '',
+        makeEnv('C:\\Windows', ''),
+        'windows',
+        onDisk('C:\\Windows\\ssh.exe'),
+      ),
+      [{program: 'C:\\Windows\\ssh.exe', origin: 'path'}],
+    );
+  });
+});
+
+describe('the ssh programs of a Windows client are absolute paths (card #5278, ADR-0018)', () => {
+  const PATH_ENV = makeEnv('C:\\a', '');
+
+  it('c5278-setting: remote.SSH.path set to an absolute path is the first candidate, as written', () => {
+    deepStrictEqual(
+      candidates('C:\\Tools\\ssh.exe', PATH_ENV, 'windows', onDisk())[0],
+      {program: 'C:\\Tools\\ssh.exe', origin: 'setting'},
+    );
+  });
+
+  it('c5278-setting-name: a bare name in the setting is the file PATH holds', () => {
+    deepStrictEqual(
+      candidates('ssh', PATH_ENV, 'windows', onDisk('C:\\a\\ssh.exe'))[0],
+      {program: 'C:\\a\\ssh.exe', origin: 'setting'},
+    );
+  });
+
+  it('c5278-setting-relative: a relative setting gives no candidate and is named as refused, while PATH and Git for Windows still follow', () => {
+    const environment = makeEnv('C:\\a', 'C:\\Program Files');
+    const files = onDisk('C:\\a\\ssh.exe');
+    deepStrictEqual(
+      [
+        candidates('.\\ssh.exe', environment, 'windows', files).map(
+          each => each.origin,
+        ),
+        settingOutcome('.\\ssh.exe', environment, 'windows', files),
+        settingOutcome('', environment, 'windows', files),
+      ],
+      [['path', 'gitForWindows'], {kind: 'relative'}, undefined],
+    );
+  });
+
+  it('c5278-no-path-candidate: a PATH without ssh gives no path candidate, and Git for Windows still follows', () => {
+    deepStrictEqual(
+      candidates('', makeEnv('C:\\a', 'D:\\Apps'), 'windows', onDisk()),
+      [
+        {
+          program: 'D:\\Apps\\Git\\usr\\bin\\ssh.exe',
+          origin: 'gitForWindows',
+        },
+      ],
+    );
+  });
+
+  it('c5278-current-folder: the current folder is never a candidate, though PATH names it', () => {
+    deepStrictEqual(
+      candidates(
+        '',
+        makeEnv('.;C:\\b', ''),
+        'windows',
+        onDisk('.\\ssh.exe', 'C:\\b\\ssh.exe'),
+      ),
+      [{program: 'C:\\b\\ssh.exe', origin: 'path'}],
+    );
+  });
+
+  it('c5278-scp: scp is beside the ssh found on PATH', () => {
+    strictEqual(
+      scpProgram(makeCandidate('C:\\b\\ssh.exe', 'path'), 'windows'),
+      'C:\\b\\scp.exe',
+    );
   });
 });
 
@@ -199,7 +277,7 @@ describe('scpProgram (the scp beside an accepted ssh)', () => {
 
   const WINDOWS: Array<[string, ClientCandidate['origin'], string]> = [
     ['C:\\Tools\\OpenSSH\\ssh.exe', 'setting', 'C:\\Tools\\OpenSSH\\scp.exe'],
-    ['ssh', 'path', 'scp.exe'],
+    ['C:\\b\\ssh.exe', 'path', 'C:\\b\\scp.exe'],
     [
       'C:\\Program Files\\Git\\usr\\bin\\ssh.exe',
       'gitForWindows',
@@ -214,13 +292,6 @@ describe('scpProgram (the scp beside an accepted ssh)', () => {
       );
     });
   }
-
-  it('F-2405.BR-6: a bare ssh.exe on windows looks up scp.exe', () => {
-    strictEqual(
-      scpProgram(makeCandidate('ssh.exe', 'path'), 'windows'),
-      'scp.exe',
-    );
-  });
 });
 
 describe('the Windows-bundled client (card #4300)', () => {
