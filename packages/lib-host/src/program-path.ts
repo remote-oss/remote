@@ -63,6 +63,21 @@ function isAbsoluteWindowsPath(text: string): boolean {
   return ABSOLUTE_WINDOWS_PATH.test(text);
 }
 
+/** What `SystemRoot` is in an environment: not there, there but no absolute path, or the absolute path. */
+export type SystemRoot =
+  {kind: 'unset'} | {kind: 'relative'} | {kind: 'absolute'; root: string};
+
+/** The `SystemRoot` of `environment`, its name read without regard to case. */
+export function systemRootOf(environment: ProgramEnvironment): SystemRoot {
+  const root = environmentValue(environment, 'SystemRoot');
+  if (root === undefined) {
+    return {kind: 'unset'};
+  }
+  return isAbsoluteWindowsPath(root)
+    ? {kind: 'absolute', root}
+    : {kind: 'relative'};
+}
+
 /**
  * Where the system program `name` is: under `<SystemRoot>\Sysnative` for a 32-bit process on 64-bit Windows (which
  * Windows marks with `PROCESSOR_ARCHITEW6432`), under `<SystemRoot>\System32` otherwise. A `SystemRoot` that is missing
@@ -72,11 +87,9 @@ export function systemProgramPath(
   name: string,
   environment: ProgramEnvironment,
 ): string {
-  const configuredRoot = environmentValue(environment, 'SystemRoot');
+  const systemRoot = systemRootOf(environment);
   const root =
-    configuredRoot !== undefined && isAbsoluteWindowsPath(configuredRoot)
-      ? configuredRoot
-      : DEFAULT_SYSTEM_ROOT;
+    systemRoot.kind === 'absolute' ? systemRoot.root : DEFAULT_SYSTEM_ROOT;
   const folder =
     environmentValue(environment, 'PROCESSOR_ARCHITEW6432') === undefined
       ? 'System32'

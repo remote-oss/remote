@@ -30,6 +30,7 @@ function sceneOf(options: {
         );
       },
     } as unknown as PlatformInstallPorts['inventory'],
+    environment: {SystemRoot: 'D:\\W'},
     installElevated: () => {
       events.push('elevated install');
       return Promise.resolve(
@@ -63,7 +64,7 @@ describe('the install of the WSL platform', () => {
         {kind: 'rebootAsked'},
         [
           'progress: Installing WSL.',
-          'terminal: wsl.exe --status',
+          'terminal: D:\\W\\System32\\wsl.exe --status',
           'elevated install',
           'presence',
           'reboot remembered',
