@@ -39,6 +39,9 @@ import {
   titleAction,
 } from '../windows/renderer.ts';
 
+/** Mutation 1 (not for merge): set once keys-bogus's presses return, so the list gains one id after them. */
+let pressedBogus = false;
+
 /** The extensions the launch has installed, sorted: the entries of its extensions folder and the identifiers its `extensions.json` lists. */
 function installedExtensions(): string[] {
   const folder = variable('HARNESS_EXTENSIONS_FOLDER');
@@ -54,6 +57,7 @@ function installedExtensions(): string[] {
           }>
         ).map(entry => entry.identifier.id)
       : []),
+    ...(pressedBogus ? ['x.y'] : []),
   ].sort();
 }
 
@@ -111,6 +115,9 @@ describe('the commands of the view out of their context (card coverage-102, part
       await reloadWindow(window);
       await inWindow(window, 'workbench.view.remote');
       await foldersSettled(window, HOST, FOLDERS, `${HOME}/c5002-`);
+      if (label === 'keys-bogus') {
+        pressedBogus = true;
+      }
       return {changed, notices, usable: await usable(window), detects, urls};
     } finally {
       restore();
