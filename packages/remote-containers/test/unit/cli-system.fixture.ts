@@ -1,4 +1,5 @@
 import {PassThrough} from 'node:stream';
+import type {TerminalSize} from '../../src/cli/cli-host.ts';
 import type {NodeCliPorts} from '../../src/cli/node-cli-ports.ts';
 
 /** The preload's marker line, saying whether it loaded `node-pty`. */
@@ -20,6 +21,8 @@ export interface Fake {
   stdout: PassThrough;
   stderr: PassThrough;
   stdinWrote: string[];
+  resizes: Array<[number, TerminalSize]>;
+  sizeChannelsClosed: number;
   /** Ends the process with `status`. */
   exit(status: number | null): void;
 }
@@ -29,6 +32,8 @@ export function fakeSystem(
   options: {
     failure?: string;
     gone?: boolean;
+    sizeChannel?: boolean;
+    processId?: number | undefined;
   } = {},
 ): Fake {
   const stdin = new PassThrough();
@@ -42,9 +47,12 @@ export function fakeSystem(
   });
   const spawns: Fake['spawns'] = [];
   const signals: Fake['signals'] = [];
-  return {
+  const resizes: Fake['resizes'] = [];
+  const fake: Fake = {
     spawns,
     signals,
+    resizes,
+    sizeChannelsClosed: 0,
     stdin,
     stdout,
     stderr,
@@ -61,7 +69,13 @@ export function fakeSystem(
           options.failure === undefined
             ? {
                 kind: 'spawned',
-                process: {processId: 4242, stdin, stdout, stderr, exited},
+                process: {
+                  processId: 'processId' in options ? options.processId : 4242,
+                  stdin,
+                  stdout,
+                  stderr,
+                  exited,
+                },
               }
             : {kind: 'failed', message: options.failure},
         );
@@ -72,6 +86,21 @@ export function fakeSystem(
           throw new Error('ESRCH');
         }
       },
+      ...(options.sizeChannel === true
+        ? {
+            terminalSize: () => ({
+              environment: {REMOTE_OSS_TERMINAL_SIZE: '/tmp/size.json'},
+              resize: (processId, size) => {
+                resizes.push([processId, size]);
+                return true;
+              },
+              close: () => {
+                fake.sizeChannelsClosed += 1;
+              },
+            }),
+          }
+        : {}),
     },
   };
+  return fake;
 }

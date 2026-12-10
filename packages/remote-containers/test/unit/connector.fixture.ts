@@ -696,7 +696,7 @@ export function sceneOf(
         node: '/root/.server/node',
         entry: '/root/cli/devcontainer.js',
         preload: '/root/cli/cli-preload.js',
-        editorModules: '/root/.server/node_modules',
+        editorModules: ['/root/.server/node_modules'],
       },
     },
     backgroundStages: [],

@@ -404,7 +404,7 @@ export async function placeCli(
           node: `${server.nodeFolder}/node`,
           entry: `${versionFolder}/devcontainer.js`,
           preload: `${versionFolder}/${path.basename(request.client.preload)}`,
-          editorModules: `${server.nodeFolder}/node_modules`,
+          editorModules: [`${server.nodeFolder}/node_modules`],
         },
       }
     : {kind: 'failed', failure};

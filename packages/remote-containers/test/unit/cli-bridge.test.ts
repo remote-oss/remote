@@ -362,10 +362,21 @@ describe('the CLI bridge (card containers-04)', () => {
     return JSON.stringify({type: 'raw', level: 3, text, channel});
   }
 
-  it('R-26: raw events that split a value reach the caller as one raw event with the reference', async () => {
+  function buildLine(text: string): string {
+    return JSON.stringify({type: 'raw', level: 3, text});
+  }
+
+  it('R-26, ADR-0011 amendment 3: raw events of a lifecycle command that split a value show what goes before it at once, and the value only as its reference', async () => {
     deepStrictEqual(
       await eventsOfStderr([rawLine('echo s3cr3t-'), rawLine('token\n')]),
-      ['postCreate: echo ${localEnv:GITHUB_TOKEN}\n'],
+      ['postCreate: echo ', 'postCreate: ${localEnv:GITHUB_TOKEN}\n'],
+    );
+  });
+
+  it('R-26: raw events of the build that split a value reach the caller as one raw event with the reference', async () => {
+    deepStrictEqual(
+      await eventsOfStderr([buildLine('echo s3cr3t-'), buildLine('token\n')]),
+      ['-: echo ${localEnv:GITHUB_TOKEN}\n'],
     );
   });
 
@@ -400,9 +411,10 @@ describe('the CLI bridge (card containers-04)', () => {
       status: 'succeeded',
       channel: 'postStart',
     });
-    deepStrictEqual(await eventsOfStderr([rawLine('abc'), other]), [
+    deepStrictEqual(await eventsOfStderr([rawLine('abc s3cr3t'), other]), [
+      'postCreate: abc ',
       'progress: succeeded',
-      'postCreate: abc',
+      'postCreate: s3cr3t',
     ]);
   });
 
@@ -472,21 +484,38 @@ describe('the CLI bridge (card containers-04)', () => {
     );
   });
 
-  it('remote-oss/remote-containers#126: an unfinished line still waits while its command is printing', async () => {
+  it('ADR-0011 amendment 3: what a lifecycle command prints reaches the caller at once, an unfinished line included', async () => {
     deepStrictEqual(
-      await idleRun([rawLine('Open the URL? ')], 49, [rawLine('[Y/n] > ')]),
-      {whileWaiting: [], atEnd: ['Open the URL? [Y/n] > ']},
+      await idleRun([rawLine('Open the URL? ')], 0, [rawLine('[Y/n] > ')]),
+      {
+        whileWaiting: ['Open the URL? '],
+        atEnd: ['Open the URL? ', '[Y/n] > '],
+      },
     );
   });
 
-  it('R-26: a value split across two chunks of one burst is joined and scrubbed before the idle release', async () => {
+  it("remote-oss/remote-containers#126: an unfinished line of the build's own output still waits while it is printing", async () => {
     deepStrictEqual(
-      await idleRun([rawLine('echo s3cr3t-'), rawLine('token')], 50, []),
+      await idleRun([buildLine('#4 [2/3] ')], 49, [buildLine('RUN ls\n')]),
+      {whileWaiting: [], atEnd: ['#4 [2/3] RUN ls\n']},
+    );
+  });
+
+  it('R-26: a value split across two chunks of one burst is joined and scrubbed at once', async () => {
+    deepStrictEqual(
+      await idleRun([rawLine('echo s3cr3t-'), rawLine('token')], 0, []),
       {
-        whileWaiting: ['echo ${localEnv:GITHUB_TOKEN}'],
-        atEnd: ['echo ${localEnv:GITHUB_TOKEN}'],
+        whileWaiting: ['echo ', '${localEnv:GITHUB_TOKEN}'],
+        atEnd: ['echo ', '${localEnv:GITHUB_TOKEN}'],
       },
     );
+  });
+
+  it('R-26: the start of a value that ends a lifecycle chunk waits for the idle release', async () => {
+    deepStrictEqual(await idleRun([rawLine('say s3cr')], 49, []), {
+      whileWaiting: ['say '],
+      atEnd: ['say ', 's3cr'],
+    });
   });
 
   it('ADR-0010: stderr noise that looks like a result is a log event and never the result', async () => {

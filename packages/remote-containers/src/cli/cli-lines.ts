@@ -136,6 +136,9 @@ export type CliEvent =
       startTimestamp: number | undefined;
     };
 
+/** The channel of the CLI's events about the lifecycle commands. */
+export const LIFECYCLE_CHANNEL = 'postCreate';
+
 /** The control sequences of a terminal line: its colours and its cursor moves. */
 const CONTROL_SEQUENCES = new RegExp(
   `${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`,

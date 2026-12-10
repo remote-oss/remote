@@ -12,6 +12,7 @@ import type {
   StdinPresentation,
 } from './cli-host.ts';
 import type {CliPaths} from './cli-paths.ts';
+import {editorModulesVariable} from './editor-modules.ts';
 import type {NodeCliPorts, SpawnedCli} from './node-cli-ports.ts';
 
 /** How long the CLI has to end after SIGTERM before it is killed. */
@@ -38,21 +39,27 @@ function markerFields(line: string): Record<string, unknown> | undefined {
 
 /**
  * The run's presentation that a stderr line says, when the whole line is the preload's `nodePty` marker: `echoed` when
- * the preload loaded `node-pty`, so the run's reader is a pty, `plain` when it didn't; undefined for any other line,
- * a marker of another kind included.
+ * the preload loaded `node-pty`, so the run's reader is a pty, `plain` when it didn't, with the marker's `nodePty`;
+ * undefined for any other line, a marker of another kind included.
  */
-function presentationOfMarker(line: string): StdinPresentation | undefined {
+function presentationOfMarker(
+  line: string,
+): {presentation: StdinPresentation; nodePty: unknown} | undefined {
   const fields = markerFields(line);
   if (fields === undefined || !('nodePty' in fields)) {
     return undefined;
   }
   const {nodePty} = fields;
-  return typeof nodePty === 'object' &&
-    nodePty !== null &&
-    'loaded' in nodePty &&
-    nodePty.loaded === true
-    ? 'echoed'
-    : 'plain';
+  return {
+    presentation:
+      typeof nodePty === 'object' &&
+      nodePty !== null &&
+      'loaded' in nodePty &&
+      nodePty.loaded === true
+        ? 'echoed'
+        : 'plain',
+    nodePty,
+  };
 }
 
 /** The CLI's level for a warning line. */
@@ -78,6 +85,23 @@ function warningOfHangup(line: string): string | undefined {
     type: 'text',
     level: WARNING_LEVEL,
     text: `the terminal reported a hangup (SIGHUP) for ${hangup.command} after it ran; it is read as success`,
+  });
+}
+
+function warningOfPtyFailures(nodePty: unknown): string | undefined {
+  if (
+    typeof nodePty !== 'object' ||
+    nodePty === null ||
+    !('failures' in nodePty) ||
+    !Array.isArray(nodePty.failures) ||
+    nodePty.failures.length === 0
+  ) {
+    return undefined;
+  }
+  return JSON.stringify({
+    type: 'text',
+    level: WARNING_LEVEL,
+    text: `node-pty could not be loaded, so lifecycle commands read a pipe and not a terminal: ${nodePty.failures.map(String).join('; ')}`,
   });
 }
 
@@ -116,6 +140,7 @@ export function nodeCliHost(
       onStdin?: StdinOf,
       environment?: Readonly<Record<string, string>>,
     ): Promise<CliRun> => {
+      const sizeChannel = ports.terminalSize?.();
       const spawned = await ports.spawn(
         paths.node,
         ['--require', paths.preload, paths.entry, ...cliArguments],
@@ -128,14 +153,18 @@ export function nodeCliHost(
             ...editorEnvironment,
             ...environment,
             ELECTRON_RUN_AS_NODE: '1',
-            REMOTE_OSS_EDITOR_MODULES: paths.editorModules,
+            REMOTE_OSS_EDITOR_MODULES: editorModulesVariable(
+              paths.editorModules,
+            ),
             ...(paths.compileCache === undefined
               ? {}
               : {REMOTE_OSS_COMPILE_CACHE: paths.compileCache}),
+            ...sizeChannel?.environment,
           },
         },
       );
       if (spawned.kind === 'failed') {
+        sizeChannel?.close();
         return {kind: 'spawnFailed', message: spawned.message};
       }
       const {process} = spawned;
@@ -163,7 +192,18 @@ export function nodeCliHost(
             // The CLI ended between the check and the write: nothing to deliver.
           }
         }
-        onStdin(deliver, presentation);
+        const {processId} = process;
+        if (
+          presentation === 'plain' ||
+          sizeChannel === undefined ||
+          processId === undefined
+        ) {
+          onStdin(deliver, presentation);
+          return;
+        }
+        onStdin(deliver, presentation, size => {
+          sizeChannel.resize(processId, size);
+        });
       }
       let result: string | undefined;
       function lineOf(
@@ -171,9 +211,13 @@ export function nodeCliHost(
       ): ReturnType<typeof lineSplitter> {
         return lineSplitter(line => {
           if (stream === 'stderr') {
-            const presentation = presentationOfMarker(line);
-            if (presentation !== undefined) {
-              offerStdin(presentation);
+            const marker = presentationOfMarker(line);
+            if (marker !== undefined) {
+              const warning = warningOfPtyFailures(marker.nodePty);
+              if (warning !== undefined) {
+                onLine({stream, line: warning});
+              }
+              offerStdin(marker.presentation);
               return;
             }
             const warning = warningOfHangup(line);
@@ -204,6 +248,7 @@ export function nodeCliHost(
       }
       cancellation.addEventListener('abort', end, {once: true});
       const status = await process.exited;
+      sizeChannel?.close();
       cancellation.removeEventListener('abort', end);
       printed.flush();
       errors.flush();

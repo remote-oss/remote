@@ -1,5 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
-import {referencedSecrets, scrubbed} from '../../src/cli/cli-secrets.ts';
+import {
+  referencedSecrets,
+  scrubbed,
+  secretPrefixLength,
+} from '../../src/cli/cli-secrets.ts';
 
 const CONFIG = '{"containerEnv": {"T": "${localEnv:GITHUB_TOKEN}"}}';
 const ENVIRONMENT = {
@@ -126,6 +130,24 @@ describe('the secrets the CLI echoes (card containers-04)', () => {
         }),
       ),
       'label={"k":"${localEnv:ODD_VALUE}"}',
+    );
+  });
+
+  it('ADR-0011 amendment 3: the held length is the longest end of the text that begins a secret, and never a whole secret', () => {
+    const secrets = [
+      {value: 'abcdefgh', reference: '${localEnv:A}'},
+      {value: 'xyzabcde', reference: '${localEnv:B}'},
+    ];
+    deepStrictEqual(
+      [
+        secretPrefixLength('say xyzabc', secrets),
+        secretPrefixLength('say ab', secrets),
+        secretPrefixLength('say abcdefgh', secrets),
+        secretPrefixLength('say hi', secrets),
+        secretPrefixLength('x', secrets),
+        secretPrefixLength('anything', []),
+      ],
+      [6, 2, 0, 0, 1, 0],
     );
   });
 });
