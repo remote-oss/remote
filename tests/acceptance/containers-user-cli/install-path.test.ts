@@ -58,21 +58,34 @@ describe('Install devcontainer CLI in a window with a PATH of its own (card #518
     try {
       name = await windowWithPath(
         `${localBin}:${homeBin}:${RUN_PATH}`,
-        'the row PATH',
+        'the row PATH with the local folder first',
       );
       void runCommand(name);
-      const offer = await dialogShown(
+      const first = await dialogShown(
         name,
         'The devcontainer CLI needs to be in your PATH',
       );
       await answerDialog(name, 'Cancel');
-      deepStrictEqual(offer, {
+      await closeWindow(name).catch(() => undefined);
+
+      name = await windowWithPath(
+        `${homeBin}:${localBin}:${RUN_PATH}`,
+        'the row PATH with the bin folder first',
+      );
+      void runCommand(name);
+      const second = await dialogShown(
+        name,
+        'The devcontainer CLI needs to be in your PATH',
+      );
+      await answerDialog(name, 'Cancel');
+      const offer = {
         message: 'The devcontainer CLI needs to be in your PATH',
         details: [`Create a symlink in ${homeBin}?`],
         buttons: coreButtons(['Copy CLI Path', 'Cancel', 'Create']),
         primary: 'Create',
         kind: 'info',
-      });
+      };
+      deepStrictEqual([first, second], [offer, offer]);
     } finally {
       await closeWindow(name).catch(() => undefined);
       rmSync(homeBin, {recursive: true, force: true});
@@ -252,10 +265,6 @@ describe('Install devcontainer CLI in a window with a PATH of its own (card #518
     const foreign = path.join(HOME, 'foreign');
     const homeBin = path.join(HOME, 'bin');
     const localBin = path.join(HOME, '.local', 'bin');
-    mkdirSync(foreign, {recursive: true});
-    const foreignDevcontainer = path.join(foreign, 'devcontainer');
-    writeFileSync(foreignDevcontainer, '#!/bin/sh\necho foreign\n');
-    chmodSync(foreignDevcontainer, 0o755);
     let name = '';
     try {
       await waitFor(
@@ -269,6 +278,13 @@ describe('Install devcontainer CLI in a window with a PATH of its own (card #518
         () => existsSync(path.join(CLI_BIN, launcher)),
         120_000,
       );
+      // The foreign executables carry the CLI's name and this build's launcher's name.
+      mkdirSync(foreign, {recursive: true});
+      for (const executable of ['devcontainer', launcher]) {
+        const foreignExecutable = path.join(foreign, executable);
+        writeFileSync(foreignExecutable, '#!/bin/sh\necho foreign\n');
+        chmodSync(foreignExecutable, 0o755);
+      }
       mkdirSync(homeBin, {recursive: true});
       symlinkSync(path.join(CLI_BIN, launcher), path.join(homeBin, launcher));
       name = await windowWithPath(
