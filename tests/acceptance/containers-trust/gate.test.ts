@@ -43,6 +43,7 @@ import {
   answerFolderDialog,
   dialogOf,
   clickButton,
+  dialogIconOf,
   dialogText,
   dialogTextAt,
   hasStatusItem,
@@ -89,6 +90,10 @@ const DISCOVERY = 'Folder contains a Dev Container configuration file.';
 /** The body the extension gives core's dialog, STR:S265. */
 const S265 =
   'Opening a folder in a Dev Container may execute arbitrary code both inside and outside the container.';
+
+/** VS Code core's line under the extension's message in its trust dialog, with the "our docs" link. */
+const TRUST_RECOMMENDATION =
+  "If you don't trust the authors of these files, we do not recommend continuing as the files may be malicious. See our docs to learn more.";
 
 /** The text of the connect progress toast. */
 const CONNECTING = 'Connecting to Dev Container (show log)';
@@ -245,7 +250,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     await closeLeftoverWindows();
   });
 
-  it('F-0106 AC-3, AC-4, AC-7, F-0401 AC-21, F-0201 AC-55 (gate-row-11): Reopen in Container in an untrusted folder asks core’s dialog with S265 before anything runs (BR-2); Cancel leaves everything as it was, twice (6.4); Trust Folder & Continue goes on to the container', async () => {
+  it('F-0207 AC-16, F-0106 AC-3, AC-4, AC-7, F-0401 AC-21, F-0201 AC-55 (gate-row-11): Reopen in Container in an untrusted folder asks core’s dialog with S265 before anything runs (BR-2); Cancel leaves everything as it was, twice (6.4); Trust Folder & Continue goes on to the container', async () => {
     await setUserSetting('dev.containers.dockerPath', dockerRecorder());
     try {
       const folder = devContainerFolder('gate-trust', {
@@ -261,6 +266,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
         const running = inWindow(name, 'remote-containers.reopenInContainer');
         const shown = await waitForDialog(name);
         const text = await dialogText(name);
+        const icon = await dialogIconOf(name);
         const whileOpen = {
           host: await ranOnHost(folder, logMark),
           title: withoutAdministratorMark(await windowTitle(name)),
@@ -274,7 +280,13 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
           text => !text.startsWith(DISCOVERY),
         );
         declined.push({
-          shown: [shown.message, text?.includes(S265), shown.buttons],
+          shown: [
+            shown.message,
+            text?.includes(S265),
+            shown.buttons,
+            icon?.split(' ').includes('codicon-shield'),
+            (text ?? '').split(TRUST_RECOMMENDATION).length - 1,
+          ],
           whileOpen,
           after: {
             dialog: await dialogOf(name),
@@ -305,6 +317,8 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
           TRUST_QUESTION,
           true,
           coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
+          true,
+          1,
         ],
         whileOpen: {host: NOTHING_RAN, title: `[${name}]`},
         after: {
@@ -336,7 +350,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
     }
   });
 
-  it('F-0106 AC-27 (gate-row-11b): trust comes before the engine check (BR-8); after the accept a bogus dockerPath shows the pre-flight dialog, and the trust stays', async () => {
+  it('F-0207 AC-16, F-0106 AC-27 (gate-row-11b): trust comes before the engine check (BR-8); after the accept a bogus dockerPath shows the pre-flight dialog, and the trust stays', async () => {
     const bogus = inRun('no-such-docker');
     await setUserSetting('dev.containers.dockerPath', bogus);
     try {
