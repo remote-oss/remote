@@ -523,6 +523,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-machine-settings.test.ts',
   'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
