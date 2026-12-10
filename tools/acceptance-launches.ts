@@ -2095,6 +2095,20 @@ export function launchesOf(root: string): Launch[] {
         'security.workspace.trust.startupPrompt': 'never',
       },
     },
+    // The same home and PATH as `containers-user-cli`, and a launch of its own: its one file uninstalls the extension the
+    // other files of the launch need, and installs it again.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-uninst',
+      suite: 'containers-user-cli',
+      files: ['lifecycle.test.ts'],
+      workspaceTrust: true,
+      environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
     // The same home and PATH as `containers-user-cli`, with the run's engine left on: a window connected to a dev container
     // runs the command, which is still the editor's.
     {
