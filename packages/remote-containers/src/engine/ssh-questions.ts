@@ -114,7 +114,6 @@ export function createQuestionRouter(ports: QuestionPorts): QuestionRouter {
         text === undefined ? {kind: 'declined'} : {kind: 'answer', text},
       )
       .then(remembered => {
-        memory.set(key, remembered);
         boxes.delete(key);
         closed.resolve(undefined);
         changed();
