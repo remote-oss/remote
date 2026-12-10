@@ -227,6 +227,9 @@
       "path": "tests/acceptance/terminal-pick"
     },
     {
+      "path": "tests/acceptance/fresh-profile"
+    },
+    {
       "path": "tests/acceptance/preconnect"
     },
     {

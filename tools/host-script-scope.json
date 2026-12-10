@@ -1,10 +1,11 @@
 {
   "rows": {
     "packages/lib-host/test/unit/channel-rules.test.ts": 8,
+    "packages/lib-host/test/unit/local-channel.test.ts": 3,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
     "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 62,
     "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 25,
-    "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 100,
+    "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 104,
     "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 67,
     "packages/lib-server/test/unit/cli-script.test.ts": 44,
     "packages/lib-server/test/unit/exec-host-channel.test.ts": 20,

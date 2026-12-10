@@ -156,7 +156,10 @@ export interface Sampled {
   dialogs: string[];
 }
 
-/** Samples window `name` every 80 ms until the returned function is called, which gives what it saw, each kind sorted. */
+/**
+ * Samples window `name` every 80 ms until the returned function is called, which reads the title and the status bar
+ * label of the window once more and gives what it saw, each kind sorted.
+ */
 export function sampledWindow(name: string): () => Promise<Sampled> {
   const titles = new Set<string>();
   const hosts = new Set<string>();
@@ -197,6 +200,9 @@ export function sampledWindow(name: string): () => Promise<Sampled> {
   return async () => {
     watch.done = true;
     await sampling;
+    // A loop that was past its reads when the connect ended has not seen the final title and label: once more, now.
+    titles.add(await windowTitle(name).catch(() => ''));
+    hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
     titles.delete('');
     hosts.delete('');
     return {

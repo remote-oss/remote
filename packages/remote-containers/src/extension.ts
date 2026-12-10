@@ -73,6 +73,12 @@ import {
 import {standDownHost} from 'lib-standdown';
 import {containersAcceptanceSink} from './acceptance-log.ts';
 import {createActivationLog} from './logging/activation-log.ts';
+import {
+  openLastLogFile,
+  openLogFile,
+  type LogCommandPorts,
+} from './logging/log-commands.ts';
+import {discoverLogFiles} from './logging/log-files.ts';
 import {createLogTerminal} from './logging/log-terminal.ts';
 import {activateContainers} from './activation.ts';
 import {
@@ -215,6 +221,11 @@ import {
 } from './engine/effective-engine.ts';
 import {configWatchOf} from './config-watch/config-watch.ts';
 import {engineBaseOf, executableOf} from './engine/executable.ts';
+import {
+  firstCheckHostOf,
+  hostCheckDependencies,
+} from './engine/first-check-host.ts';
+import {windowsReportOf} from './engine/windows-report.ts';
 import {heldCheckDependencies} from './engine/held-check.ts';
 import type {EngineHost} from './engine/engine-host.ts';
 import {wslEngineHost} from './engine/wsl-engine-host.ts';
@@ -251,6 +262,20 @@ import {
   cloneTrustAnswerOf,
   type CloneTrustPorts,
 } from './volumes/clone-command.ts';
+import {cloneInNamedVolume} from './volumes/clone-named-volume.ts';
+import {
+  type NamedVolumeFact,
+  namedVolumeInspectArguments,
+  namedVolumeListArguments,
+  namedVolumesOf,
+  volumeInspectArguments,
+} from './volumes/clone-volume.ts';
+import {stepOf} from './volumes/engine-step.ts';
+import {namedVolumeRowsOf} from './volumes/named-volume-pick.ts';
+import {
+  VOLUME_NAME_DEFAULT,
+  volumeNameMessageOf,
+} from './volumes/volume-name-rules.ts';
 import {
   clearTypedSource,
   storeTypedSource,
@@ -1263,6 +1288,36 @@ export async function activate(
     {createTerminal: options => vscode.window.createTerminal(options)},
     activationLog,
   );
+  const logCommandPorts: LogCommandPorts = {
+    currentFile: activationLog.file,
+    files: () => discoverLogFiles(context.logUri.fsPath),
+    pick: async (placeholder, rows) => {
+      const picked = await vscode.window.showQuickPick(
+        rows.map(entry => ({
+          label: entry.label,
+          description: entry.description,
+          source: entry,
+        })),
+        {placeHolder: placeholder},
+      );
+      return picked?.source;
+    },
+    open: async file => {
+      await vscode.window.showTextDocument(vscode.Uri.file(file), {
+        preview: true,
+      });
+    },
+    showInformation: async (detail, button) => {
+      await vscode.window.showInformationMessage(
+        ...modalArguments('', detail),
+        {
+          title: button,
+          isCloseAffordance: true,
+        },
+      );
+    },
+    translate,
+  };
   const configFiles = configFilesOf(
     {
       readDirectory: folder =>
@@ -1814,6 +1869,12 @@ export async function activate(
     preflight: (logger, mode) => {
       const dependencies: PreflightDependencies = {
         platform: process.platform,
+        ...(process.platform === 'win32'
+          ? {
+              windowsReport: (cancellation: AbortSignal) =>
+                windowsReportOf(wslReadsOf(), cancellation),
+            }
+          : {}),
         engineFor: file =>
           withEnvironment(nodeEngineHost(file), () =>
             engineEnvironment(engineSources()),
@@ -2398,6 +2459,132 @@ export async function activate(
             ),
         };
       }
+      /** Clone Repository in Named Container Volume's command, over the editor and this machine. */
+      function namedCloneCommand(): CommandHandler {
+        let engine: PinnedEngine = {};
+        return {
+          execute: async () => {
+            engine = await windowPinnedEngine();
+            const configured = vscode.workspace
+              .getConfiguration()
+              .get(settings.dockerPath.id);
+            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const host = withEnvironment(nodeEngineHost(dockerPath), () =>
+              engineEnvironment(engineSources()),
+            );
+            async function engineStep(argv: readonly string[]) {
+              return stepOf(
+                {
+                  engine: host,
+                  options: {cancellation: new AbortController().signal},
+                },
+                argv,
+              );
+            }
+            await cloneInNamedVolume(
+              {
+                ...clonePortsOf(() => engine),
+                namedVolumes: async () => {
+                  const listed = await engineStep(namedVolumeListArguments());
+                  if (!listed.succeeded) {
+                    return [];
+                  }
+                  const names = listed.stdout
+                    .split('\n')
+                    .filter(name => name !== '');
+                  if (names.length === 0) {
+                    return [];
+                  }
+                  const dated = await engineStep(
+                    namedVolumeInspectArguments(names),
+                  );
+                  return dated.succeeded ? namedVolumesOf(dated.stdout) : [];
+                },
+                pickVolume: volumes => pickNamedVolume(volumes),
+                volumeName: async () =>
+                  vscode.window.showInputBox({
+                    value: VOLUME_NAME_DEFAULT,
+                    prompt: cloneText('S167', translate),
+                    validateInput: name => volumeNameMessageOf(name, translate),
+                  }),
+                volumeExists: async name =>
+                  (await engineStep(volumeInspectArguments(name))).succeeded,
+                volumeAlreadyExists: async () => {
+                  await vscode.window.showErrorMessage(
+                    '',
+                    {
+                      modal: true,
+                      detail: cloneText('S395', translate),
+                    },
+                    'OK',
+                  );
+                },
+                folderName: async defaultFolder =>
+                  vscode.window.showInputBox({
+                    value: defaultFolder,
+                    prompt: cloneText('S166', translate),
+                  }),
+                currentClone: () => {
+                  const authority = vscode.env.remoteAuthority ?? '';
+                  if (!authority.startsWith('dev-container+')) {
+                    return undefined;
+                  }
+                  const target = volumeTargetOf(
+                    authority.slice('dev-container+'.length),
+                  );
+                  return target === undefined
+                    ? undefined
+                    : {
+                        repositoryPath: target.repositoryPath,
+                        volumeName: target.volumeName,
+                        folder: target.folder,
+                      };
+                },
+              },
+              new AbortController().signal,
+            );
+          },
+        };
+      }
+      /** The volume pick: the create row first, then the named volumes; the picked name, `null` for a new volume, or nothing when the pick closes. */
+      function pickNamedVolume(
+        volumes: readonly NamedVolumeFact[],
+      ): Promise<string | null | undefined> {
+        const picker = vscode.window.createQuickPick();
+        picker.placeholder = cloneText('S318', translate);
+        const rows = namedVolumeRowsOf(
+          volumes.map(volume => ({
+            name: volume.name,
+            created:
+              volume.created === undefined ||
+              Number.isNaN(Date.parse(volume.created))
+                ? undefined
+                : new Date(volume.created),
+          })),
+          translate,
+        );
+        picker.items = rows.map(entry => ({
+          label: entry.label,
+          description: entry.description,
+        }));
+        return new Promise(resolve => {
+          picker.onDidAccept(() => {
+            const item = picker.selectedItems[0] ?? picker.items[0];
+            const index =
+              item === undefined
+                ? -1
+                : picker.items.findIndex(other => other === item);
+            const entry = index === -1 ? undefined : rows[index];
+            resolve(entry?.volume ?? null);
+            picker.dispose();
+          });
+          picker.onDidHide(() => {
+            resolve(undefined);
+            picker.dispose();
+          });
+          picker.show();
+        });
+      }
       /** Try a Dev Container Sample: the picker of the table's repositories, and the clone of the one picked. */
       async function trySampleCommand(): Promise<void> {
         const engine = await windowPinnedEngine();
@@ -2778,12 +2965,26 @@ export async function activate(
             lockfile: () => effectiveSetting(settings.lockfile),
           },
           engine: {
-            firstCheck: (base, dialogs, cancellation) =>
-              firstCheck(
-                {...over.preflight, dialogs},
+            firstCheck: async (base, dialogs, cancellation) => {
+              const signal = cancellation ?? new AbortController().signal;
+              const host = await firstCheckHostOf(
+                vscode.env.remoteName === undefined ? base : undefined,
+                wslHosts,
+                process.platform,
+                signal,
+              );
+              if (host.kind === 'refused') {
+                over.preflight.logger.error(
+                  `the WSL distro for ${String(base)} could not be had for the Docker check`,
+                );
+                return 'stopped';
+              }
+              return firstCheck(
+                hostCheckDependencies({...over.preflight, dialogs}, host),
                 base,
-                cancellation ?? new AbortController().signal,
-              ),
+                signal,
+              );
+            },
             pinnedEngine: windowPinnedEngine,
           },
           dialogs: over.preflight.dialogs,
@@ -3851,6 +4052,8 @@ export async function activate(
             logTerminal.reveal();
           },
         },
+        openLogFile: {execute: () => openLogFile(logCommandPorts)},
+        openLastLogFile: {execute: () => openLastLogFile(logCommandPorts)},
         openFolderInContainerInCurrentWindow: {
           execute: argument => {
             const recorded = recordedFolderOf(argument);
@@ -3869,6 +4072,7 @@ export async function activate(
         },
         openRepositoryInUniqueVolume: cloneCommand(),
         openPullRequestInVolume: pullRequestCommand(),
+        openRepositoryInVolume: namedCloneCommand(),
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
@@ -3882,7 +4086,7 @@ export async function activate(
   if (result.kind === 'serving') {
     const {served} = result;
     const logger = served.logger;
-    void openPendingEdit({
+    const editTaken = openPendingEdit({
       handoffs: pendingEditHandoffs,
       remoteName: () => vscode.env.remoteName,
       folders: windowFolders,
@@ -4601,11 +4805,14 @@ export async function activate(
       windowOrigin?.kind === 'local',
     );
     if (served.missing.length === 0) {
-      offerReopenFor(logger).catch((caught: unknown) => {
-        logger.error(
-          `the reopen notification failed: ${caught instanceof Error ? caught.message : String(caught)}`,
-        );
-      });
+      // The window that Edit devcontainer.json in SSH opened shows no notification.
+      editTaken
+        .then(taken => (taken === 'ssh' ? undefined : offerReopenFor(logger)))
+        .catch((caught: unknown) => {
+          logger.error(
+            `the reopen notification failed: ${caught instanceof Error ? caught.message : String(caught)}`,
+          );
+        });
     }
     const recoveryWindow: RecoveryWindowPorts = {
       global: context.globalState,

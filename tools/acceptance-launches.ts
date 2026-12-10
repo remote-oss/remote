@@ -290,6 +290,9 @@ const RENDERER_LAUNCH = {
   settings: {'window.title': '[${rootName}]', 'window.dialogStyle': 'custom'},
 } as const;
 
+/** The environment of the launches that run the files of `tests/acceptance/windows`, and of the fresh-profile launch that splits one of them off. */
+const WINDOWS_ENVIRONMENT = {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'};
+
 /** What the explorer's launches share: the explorer and its proposed API, read by the renderer helpers. */
 const EXPLORER_LAUNCH = {
   ...RENDERER_LAUNCH,
@@ -520,6 +523,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-machine-settings.test.ts',
   'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
@@ -577,6 +581,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'log-files.test.ts',
   'log-terminal.test.ts',
   'machine-settings.test.ts',
   'mount-settings.test.ts',
@@ -621,6 +626,7 @@ const CONTAINERS_B_FILES: readonly string[] = [
   'users.test.ts',
   'workspace-mount.test.ts',
   'workspace-window.test.ts',
+  'wsl-settings-linux.test.ts',
 ];
 
 /** The form of a launch's label and of a failing connect's alias: lower-case letters, digits and hyphens, starting with a letter. */
@@ -1309,7 +1315,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'windows',
       kind: 'plain',
       suite: 'windows',
-      environment: {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'},
+      environment: WINDOWS_ENVIRONMENT,
     },
     // Terminal mode with the login terminal shown and the extension's own prompts (no script), read through the renderer.
     {
@@ -1424,6 +1430,14 @@ export function launchesOf(root: string): Launch[] {
       suite: 'suite-ssh-config',
       ownScript: true,
       environment: {HOME: '<run>/home'},
+    },
+    // The environment of the `windows` launch, and a launch of its own for the file whose rows start from a fresh profile:
+    // each plain launch has a user-data folder of its own, which no other file has written to before it.
+    {
+      label: 'fresh-profile',
+      kind: 'plain',
+      suite: 'fresh-profile',
+      environment: WINDOWS_ENVIRONMENT,
     },
     {
       label: 'config-files',
@@ -2193,6 +2207,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
+        'clone-named-volume.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',
         'clone.test.ts',

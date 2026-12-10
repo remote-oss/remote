@@ -3,24 +3,11 @@ import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {createWslRunner} from 'lib-wsl';
 import {type FakeRun, fakeWsl, utf16Output} from 'lib-wsl/testing/fake-wsl';
+import {FOLDER, LISTS, NEVER, SHARE} from './distro-list.fixture.ts';
 import type {EngineWslSettings} from '../../src/engine/engine-host-of.ts';
 import {distroRefusalOf, offeredKind} from '../../src/open/distro-refusal.ts';
 import {linesOf} from './reopen.fixture.ts';
 
-const NEVER = new AbortController().signal;
-const FOLDER = 'c:\\work\\app';
-const SHARE = '\\\\wsl$\\Debian\\home\\u\\app';
-const LISTS: FakeRun = {
-  kind: 'exits',
-  stdout: utf16Output(
-    [
-      '  NAME            STATE           VERSION',
-      '* Ubuntu-24.04    Running         2',
-      '  Debian          Stopped         2',
-    ].join('\r\n'),
-  ),
-  status: 0,
-};
 const NO_DEFAULT: FakeRun = {
   kind: 'exits',
   stdout: utf16Output(
