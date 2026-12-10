@@ -241,7 +241,13 @@ describe('the dev container CLI through the bridge, on local Docker (card contai
         JSON.stringify({image: 'alpine:3.22', ...configuration}),
       );
       const read = await bridge().readConfiguration(
-        {...target(), workspaceFolder, configFile, idLabels: [RUN_LABEL]},
+        {
+          ...target(),
+          workspaceFolder,
+          configFile,
+          // A label no container carries, so that the read merges nothing from the container that an earlier row made.
+          idLabels: [`${RUN_LABEL}-${subfolder}`],
+        },
         undefined,
         () => undefined,
         never,
