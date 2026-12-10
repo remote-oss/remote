@@ -376,6 +376,37 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
+  it('#5197: on Windows every launch’s PATH, made by the run’s tokens and the recording browser, names the browser folder once, written with backslashes, so that cmd starts the recording browser by a path that holds no `/`', () => {
+    const run = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\acceptance-r';
+    const search = 'C:\\tools;C:\\Windows\\system32';
+    const folder = browserFolderOf(run, path.win32);
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const wrong = launches.flatMap(launch => {
+      const named = (
+        withBrowserStandIn(
+          withRunTokens(launch.environment, run, search, 'win32', NO_DOCKER),
+          run,
+          search,
+          path.win32,
+        ).PATH ?? ''
+      )
+        .split(';')
+        .filter(entry => entry !== '' && path.win32.resolve(entry) === folder);
+      return named.length === 1 && named[0] === folder
+        ? []
+        : [`${launch.label}: ${named.join(' | ')}`];
+    });
+    deepStrictEqual(
+      [
+        launches.filter(launch =>
+          (launch.environment?.PATH ?? '').startsWith('<run>/browser-bin'),
+        ).length >= 6,
+        wrong,
+      ],
+      [true, []],
+    );
+  });
+
   it('tooling-53: every launch has one group from the table, and every group has a launch', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     function groupOf(label: string): string {
