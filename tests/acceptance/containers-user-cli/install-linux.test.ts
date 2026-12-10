@@ -54,6 +54,9 @@ import {
 /** How long a closed dialog is watched for something to follow it. */
 const SETTLE_MILLISECONDS = 3000;
 
+/** How long after its dialog shows the page is still watched for a progress bar or spinner that the command started. */
+const PROGRESS_WATCH_MILLISECONDS = 2000;
+
 const HOME = path.join(variable('HARNESS_RUN_FOLDER'), 'home');
 
 /** The two folders the launch puts first on the window's PATH. */
@@ -585,14 +588,21 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
     );
   });
 
-  it('F-1201 AC-21 (c3828-no-waiting): from the run to its dialog no progress bar or spinner shows', async () => {
+  it('F-1201 AC-21 (c3828-no-waiting): from the run to its dialog, and for two seconds after it, no progress bar or spinner shows', async () => {
     mkdirSync(HOME_BIN, {recursive: true});
     const polls = [await progressShown(name)];
     void runCommand(name);
+    let shownAt = 0;
     do {
       polls.push(await progressShown(name));
       await new Promise(resolve => setTimeout(resolve, 50));
-    } while ((await dialogOf(name)) === undefined);
+      if (shownAt === 0 && (await dialogOf(name)) !== undefined) {
+        shownAt = Date.now();
+      }
+    } while (
+      shownAt === 0 ||
+      Date.now() - shownAt < PROGRESS_WATCH_MILLISECONDS
+    );
     await answerDialog(name, 'Cancel');
     deepStrictEqual(
       [polls.length >= 2, polls.every(shown => !shown)],
@@ -672,10 +682,11 @@ describe('Install devcontainer CLI in a window with a home of its own (card #382
       mkdirSync(HOME_BIN, {recursive: true});
       await runFromPalette(window, title);
       const first = await dialogShown(window, OFFER);
+      await answerDialog(window, 'Cancel');
+      await new Promise(resolve => setTimeout(resolve, 1500));
       const dockerNotices = (await extensionNoticesOf(window)).filter(text =>
         /docker/iu.test(text),
       );
-      await answerDialog(window, 'Cancel');
       return {first, dockerNotices, trusted: await isTrusted(window)};
     }
     try {
