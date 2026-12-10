@@ -370,7 +370,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
           Date.now(),
           await statusBarText(FOLDER, 'status.host').catch(() => ''),
         ]);
-        await new Promise(resolve => setTimeout(resolve, 250));
+        await new Promise(resolve => setTimeout(resolve, 50));
       }
     })();
     const clicked = Date.now();
