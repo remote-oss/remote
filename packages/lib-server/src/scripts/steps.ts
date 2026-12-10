@@ -59,6 +59,8 @@ export interface StartParameters {
   useHostProxy: boolean;
   /** Whether the server leaves the user's login-shell environment to the extension, when the policy allows it. */
   forceDisableUserEnv: boolean;
+  /** Whether the server starts with its own `--disable-telemetry`, when the policy allows it. */
+  disableTelemetry: boolean;
   /** Whether the server's own requirements helper runs before a launch (policy `bundledHelper`). */
   requirementsHelper: boolean;
   /** How many seconds the start waits for the ready line before it fails. */
@@ -122,6 +124,8 @@ export interface ScriptParameters {
   downloader: {
     /** Whether `curl` and `wget` read their configuration files. */
     useConfigurationFiles: boolean;
+    /** Whether only `wget` downloads on the host, a `curl` that is there going unused (WSL's in-distro fallback). */
+    wgetOnly?: boolean;
     timeoutSeconds: number;
   };
   lock: {
@@ -189,6 +193,7 @@ const INSTALL_OUTCOMES: StepOutcomes = {
     {key: 'install.missing', only: POSIX_ONLY},
     ...UNPACK_FACTS,
     'server.downloadStatus',
+    'server.downloadError',
     'timing.download',
     'timing.install',
   ],
@@ -428,6 +433,7 @@ export function parameterValuesOf(
       'USE_CONFIGURATION_FILES',
       yesNo(parameters.downloader.useConfigurationFiles),
     ],
+    ['WGET_ONLY', yesNo(parameters.downloader.wgetOnly === true)],
     ['DOWNLOAD_SECONDS', parameters.downloader.timeoutSeconds],
     ['LOCK_METHOD', parameters.lock.method],
     ['LOCK_IN_TEMPORARY', yesNo(parameters.lock.inTemporaryFolder)],
@@ -479,6 +485,7 @@ export function startWordsOf(start: StartParameters): readonly StartWord[] {
       : []),
     ...(start.useHostProxy ? ['--use-host-proxy'] : []),
     ...(start.forceDisableUserEnv ? ['--force-disable-user-env'] : []),
+    ...(start.disableTelemetry ? ['--disable-telemetry'] : []),
   ];
   return [
     {text: '--start-server'},

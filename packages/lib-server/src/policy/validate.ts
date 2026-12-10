@@ -34,6 +34,7 @@ const KNOWN_EXTRA_START_OPTIONS = new Set<string>([
   'fileWatcherPolling',
   'useHostProxy',
   'forceDisableUserEnv',
+  'disableTelemetry',
 ]);
 
 const KNOWN_EXTENSION_ENTRIES = new Set<string>([

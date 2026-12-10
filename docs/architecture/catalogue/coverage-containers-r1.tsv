@@ -256,7 +256,7 @@ F-0301.AC-60	acceptance
 F-0301.AC-61	todo	
 F-0301.AC-62	acceptance	
 F-0301.AC-63	acceptance	
-F-0301.AC-64	todo	
+F-0301.AC-64	acceptance	
 F-0301.AC-65	acceptance	
 F-0301.AC-66	acceptance	
 F-0301.AC-67	todo	
@@ -553,7 +553,7 @@ F-0411.AC-19	acceptance
 F-0411.AC-20	todo	
 F-0411.AC-21	todo	
 F-0411.AC-22	acceptance	
-F-0411.AC-23	todo	
+F-0411.AC-23	open	(c3020-local-drive), (c3022-execute-in-wsl)
 F-0411.AC-24	acceptance	
 F-0411.AC-25	acceptance	
 F-0411.AC-26	todo	
