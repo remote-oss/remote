@@ -9,6 +9,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {drive} from './display.ts';
+import {rememberPage} from './renderer.ts';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -408,6 +409,9 @@ export async function openUntitledWorkspace(
       ? await openMemoryWindow()
       : await openFolderWindow(first);
   track(window);
+  // Making the workspace untitled restarts the window's extension host, so its agent is gone for a while and the page
+  // can only be found by the id remembered now.
+  await rememberPage(window);
   let count = 1;
   for (const other of others) {
     if (other.includes(':')) {
