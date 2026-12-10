@@ -684,10 +684,13 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
+const PATH_SEPARATOR_TOKEN = '<pathsep>';
+
 /** The environment of the Install devcontainer CLI launches: a home of the run's own, the two folders first on the PATH, and the editor keeping that PATH. */
 const USER_CLI_ENVIRONMENT = {
   HOME: `${RUN_FOLDER_TOKEN}/home`,
-  PATH: `${RUN_FOLDER_TOKEN}/home/bin:${RUN_FOLDER_TOKEN}/home/.local/bin:${RUN_PATH_TOKEN}`,
+  PATH: `${RUN_FOLDER_TOKEN}/home/bin${PATH_SEPARATOR_TOKEN}${RUN_FOLDER_TOKEN}/home/.local/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
   HARNESS_RUN_PATH: RUN_PATH_TOKEN,
   XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
   XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
@@ -724,9 +727,6 @@ const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
     VSCODE_CLI: '1',
   },
 };
-
-/** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
-const PATH_SEPARATOR_TOKEN = '<pathsep>';
 
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
@@ -1294,7 +1294,7 @@ export function launchesOf(root: string): Launch[] {
         ...each.settings,
       },
       environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/clients/path:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/clients/path${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
         HARNESS_CLIENT_CASE: each.label,
         ...each.environment,
       },
@@ -1431,7 +1431,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'config-files',
       environment: {
         HOME: '<run>/home',
-        PATH: '<run>/ssh-bin:<path>',
+        PATH: '<run>/ssh-bin<pathsep><path>',
         SSH_AUTH_SOCK: '',
         XDG_CACHE_HOME: '<run>/xdg/cache',
         XDG_CONFIG_HOME: '<run>/xdg/config',
@@ -1483,7 +1483,9 @@ export function launchesOf(root: string): Launch[] {
       // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
       // web-ui launch, so that a URL the product of a row opens is recorded there and never handed to a real browser
       // on the runner (athena's ruling on #4603).
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     // The same with the pinned OpenSSH client as the user's `remote.SSH.path`, for the criteria about keywords newer than
     // the runners' client; the rows run plain `ssh` through the same path.
@@ -1851,7 +1853,7 @@ export function launchesOf(root: string): Launch[] {
       windowsClient: true,
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
-        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin;<path>',
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
       },
     },
     {
@@ -1959,7 +1961,9 @@ export function launchesOf(root: string): Launch[] {
       // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
       // ssh-core launch, so that a URL the product of a row opens is recorded there and never handed to a real
       // browser on the runner (athena's ruling on #4603).
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     {
       ...TRUST_LAUNCH,
@@ -1991,7 +1995,9 @@ export function launchesOf(root: string): Launch[] {
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open that the suite writes into the run's folder comes first on the editor's PATH, so that
       // opening the web UI opens nothing on the machine.
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     {
       ...TRUST_LAUNCH,
@@ -2006,7 +2012,9 @@ export function launchesOf(root: string): Launch[] {
         ...PALETTE_HISTORY_OFF,
         'security.workspace.trust.startupPrompt': 'never',
       },
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     // The containers suite runs in two parts of about an hour each, on two runners: the files from the start of the
     // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01).
@@ -2020,7 +2028,9 @@ export function launchesOf(root: string): Launch[] {
       templates: true,
       settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open first on the editor's PATH, so that a row can tell whether a link was opened.
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
       // The other Dev Containers, installed and disabled: the package works beside it and warns of nothing.
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -2293,7 +2303,7 @@ export function launchesOf(root: string): Launch[] {
       // The CLI there fetches a Feature's tarball over HTTPS from the run's download host, whose certificate it trusts
       // by this variable and by nothing else.
       environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
         NODE_EXTRA_CA_CERTS: '${HARNESS_DOWNLOADS_CERTIFICATE}',
       },
       // The other Dev Containers, installed and disabled, as in `containers`.
@@ -2451,7 +2461,7 @@ export function launchesOf(root: string): Launch[] {
       kubernetes: true,
       environment: {
         KUBECONFIG: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/kubeconfig`,
-        PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.
