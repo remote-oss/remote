@@ -281,7 +281,6 @@ describe('the launches of the VSCodium run', () => {
     const named: Launch = {
       kind: 'plain',
       label: 'broken',
-      runner: 'runner',
       suite: 'suite-local',
       settings: {'extensions.autoUpdate': 'on'},
     };
