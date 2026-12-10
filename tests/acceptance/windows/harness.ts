@@ -129,6 +129,7 @@ export interface AgentEvent {
     | 'environment'
     | 'called'
     | 'editorText'
+    | 'clipboardText'
     | 'remoteHelp'
     | 'linkOpened'
     | 'terminalOpened'
@@ -2729,6 +2730,14 @@ export function readUserSettings(): string | undefined {
   return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 }
 
+/** What the launch's user settings hold under `key`, or nothing when they hold none, for a row that changes the setting to put it back. */
+export function launchSetting(key: string): unknown {
+  const text = readUserSettings();
+  return text === undefined
+    ? undefined
+    : (JSON.parse(text) as Record<string, unknown>)[key];
+}
+
 /** The user settings keys a row has written or restored over, which a settle waits on the window to read as the file holds them now. */
 const touchedKeys = new Set<string>();
 
@@ -3611,6 +3620,19 @@ export async function masterExit(alias: string): Promise<void> {
 /** Whether a login to `alias` with no question succeeds, which it does only through a master that runs. */
 export async function batchLogin(alias: string): Promise<boolean> {
   return (await sshStatus(['-o', 'BatchMode=yes', alias, 'true'])) === 0;
+}
+
+/** The text on the clipboard of the machine, as the agent of window `name` reads it. */
+export async function clipboardTextOf(name: string): Promise<string> {
+  return (
+    (
+      await readOnlyReport(
+        name,
+        'clipboardText',
+        'acceptance.agent.clipboardText',
+      )
+    )?.message ?? ''
+  );
 }
 
 /** The text of the active text editor of window `name`, or null when it has none. */

@@ -140,6 +140,22 @@ export interface HostChannel {
   clientPathOnHost?(localFile: string): Promise<string | undefined>;
 }
 
+/**
+ * The operations of `channel` other than `runScript`, each calling `channel`'s own: a decorator of `runScript` spreads
+ * them into its result, which a spread of `channel` itself cannot do for a channel that is a class instance, whose
+ * methods are on its prototype.
+ */
+export function operationsOf(
+  channel: HostChannel,
+): Omit<HostChannel, 'runScript'> {
+  return {
+    copyToHost: request => channel.copyToHost(request),
+    identity: () => channel.identity(),
+    platformHint: () => channel.platformHint(),
+    clientPathOnHost: localFile => hostPathOf(channel, localFile),
+  };
+}
+
 /** A failed outcome of `kind` whose detail is the message of the value an implementation caught. */
 export function failFrom(
   kind: ChannelFailureKind,

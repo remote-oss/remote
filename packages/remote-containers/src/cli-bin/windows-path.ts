@@ -4,6 +4,8 @@
  * never in its text, so a `'`, `$` or backtick in a path cannot change the command.
  */
 
+import {type ProgramEnvironment, systemProgramPath} from 'lib-host';
+
 /** What a program run on the machine ended with, or none when it did not run. */
 export type PathProgram = (
   program: string,
@@ -67,8 +69,11 @@ function resultOf(
   return outcome.stdout.trim() as 'present' | 'absent' | 'added';
 }
 
-/** The user's `Path` over `run`: whether `folder` is on it, and putting it on. */
-export function userPathOf(run: PathProgram): {
+/** The user's `Path` over `run`, which starts the PowerShell of the system folder named by `environment`: whether `folder` is on it, and putting it on. */
+export function userPathOf(
+  run: PathProgram,
+  environment: ProgramEnvironment = process.env,
+): {
   contains(folder: string): Promise<boolean>;
   append(folder: string): Promise<void>;
 } {
@@ -76,7 +81,10 @@ export function userPathOf(run: PathProgram): {
     return resultOf(
       operation,
       await run(
-        'powershell',
+        systemProgramPath(
+          'WindowsPowerShell\\v1.0\\powershell.exe',
+          environment,
+        ),
         ['-NoProfile', '-NonInteractive', '-Command', PATH_SCRIPT],
         {REMOTE_OSS_CLI_BIN: folder, REMOTE_OSS_PATH_OPERATION: operation},
       ),
