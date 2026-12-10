@@ -846,7 +846,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-0702 AC-10, AC-17, BR-5, BR-10: a named volume’s folder passes through as typed, traversal included; only an empty one is refused before any step', async () => {
+  it('F-0702 AC-10, AC-17, BR-5, BR-10: a named volume’s folder passes through as typed, traversal included, and a folder that leaves /workspaces skips the holds-files call (16 engine calls, not 17); only an empty one is refused before any step', async () => {
     const scenes = await Promise.all(
       ['', '../../etc', 'a/b'].map(folder =>
         sceneOf({target: {...TARGET, volumeName: 'data', folder}}),
@@ -856,7 +856,7 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
       scenes.map(scene => [scene.calls.length, scene.resolution.kind]),
       [
         [0, 'failed'],
-        [17, 'prepared'],
+        [16, 'prepared'],
         [17, 'prepared'],
       ],
     );

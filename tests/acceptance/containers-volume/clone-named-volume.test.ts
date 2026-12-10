@@ -811,6 +811,10 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           '/workspaces/vscode-remote-try-node',
         ),
         toasts: await notifications('vscode-remote-try-node'),
+        dialog: await waitForDialog('vscode-remote-try-node', 2_000).then(
+          () => 'shown',
+          () => 'none',
+        ),
         containers: await containersWith(
           'vsch.local.repository.volume=c152-clone',
         ),
@@ -852,6 +856,7 @@ describe('Clone Repository in Named Container Volume (card containers-152)', fun
           host: 'Dev Container: Node.js',
           workingCopy: copyBefore,
           toasts: [],
+          dialog: 'none',
           containers: [devContainerId],
           startedAt,
           volumes: ['c152-clone'],
