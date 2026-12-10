@@ -106,7 +106,7 @@
       "multi-root.test.ts": 12.2,
       "open-folder-dialog.test.ts": 0.1,
       "open-folder-failure.test.ts": 1.2,
-      "open-folder-virtual.test.ts": 1.9,
+      "open-folder-virtual.test.ts": 3.0,
       "open-folder.test.ts": 2.6,
       "progress-bar.test.ts": 2.8,
       "rebuild-close.test.ts": 2.7,

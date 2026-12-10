@@ -26,6 +26,7 @@ import {
 import {dockerObjects} from './resolve-support.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
 import {
+  closedAfterOutcome,
   folderPickIn,
   LOCAL_HOME_START,
   WHERE_TO_PICK,
@@ -35,20 +36,35 @@ import {
 describe('F-0403 Open Folder in Container in virtual workspaces (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-4, AC-18 (c71-virtual-window): in a window of the virtual folder memfs:/ the indicator menu has no Open Folder in Container, the command opens the ordinary folder dialog at the local home directory, and a folder with no configuration gives the where-to pick with its two rows and no Back button', async () => {
+  it('F-0403 AC-4 (c71-virtual-window): in a window of the virtual folder memfs:/ the indicator menu has no Open Folder in Container, the command opens the ordinary folder dialog at the local home directory, a folder with no configuration gives the where-to pick with its two rows and no Back button, and the user data folder leaves the folder unchanged, writes the configuration and its marker and reloads into a container labelled with the stored file', async () => {
     const name = await openMemoryWindow();
     try {
-      const {menu, ...seen} = await whereToPickIn(name, 'c71-bare');
+      const {menu, outcome, expected, ...seen} = await whereToPickIn(
+        name,
+        'c71-bare-virtual',
+        true,
+      );
       deepStrictEqual(
-        {menu: menu.includes('Open Folder in Container...'), ...seen},
-        {menu: false, start: LOCAL_HOME_START, ...WHERE_TO_PICK},
+        {
+          menu: menu.includes('Open Folder in Container...'),
+          start: seen.start,
+          facts: seen.facts,
+          rows: seen.rows,
+          outcome,
+        },
+        {
+          menu: false,
+          start: LOCAL_HOME_START,
+          ...WHERE_TO_PICK,
+          outcome: expected,
+        },
       );
     } finally {
-      await closeWindow(name);
+      await closedAfterOutcome(name, 'c71-bare-virtual');
     }
   });
 
-  it('F-0403 AC-4 (c71-empty-window): in a window with no folder a folder with no configuration gives the where-to pick with its two rows and no Back button', async () => {
+  it('F-0403 AC-4 (c71-empty-window-part): in a window with no folder a folder with no configuration gives the where-to pick with its two rows and no Back button', async () => {
     const {start, facts, rows} = await whereToPickIn('local', 'c71-bare-empty');
     deepStrictEqual(
       {start, facts, rows},

@@ -1,7 +1,12 @@
 import {mkdirSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {inWindow, variable, waitFor} from './harness.ts';
+import {
+  expectedUserDataOutcome,
+  removeContainersAt,
+  userDataOutcomeOf,
+} from './authoring-support.ts';
+import {closeWindow, inWindow, variable, waitFor} from './harness.ts';
 import {
   answerFolderDialog,
   detailedQuickPickRows,
@@ -47,10 +52,23 @@ export async function folderPickIn(name: string): Promise<void> {
 
 /** The value of the folder dialog of window `name` once two reads a second apart agree: the dialog first shows a parent of its start for a moment. */
 async function settledStart(name: string): Promise<string> {
-  let value = (await folderDialogFacts(name)).value;
+  async function read(): Promise<string> {
+    let value = '';
+    await waitFor(
+      'the folder dialog to show its value',
+      async () => {
+        value =
+          (await folderDialogFacts(name).catch(() => undefined))?.value ?? '';
+        return value !== '';
+      },
+      15_000,
+    );
+    return value;
+  }
+  let value = await read();
   for (let attempt = 0; attempt < 10; attempt += 1) {
     await new Promise(resolve => setTimeout(resolve, 1000));
-    const next = (await folderDialogFacts(name)).value;
+    const next = await read();
     if (next === value) {
       return value;
     }
@@ -77,15 +95,20 @@ async function indicatorMenuOf(name: string): Promise<string[]> {
 /**
  * Runs Open Folder in Container in window `name` on a new folder with no configuration, and gives what the window
  * shows on the way: its indicator menu, where the folder dialog started, and the where-to pick that answering it gives.
+ * The pick is dismissed; with `userData` it is answered with the user data folder instead and the picks finished, and
+ * `outcome` is what that left on disk and in the engine, with `expected` what it should be.
  */
 export async function whereToPickIn(
   name: string,
   folderName: string,
+  userData = false,
 ): Promise<{
   menu: string[];
   start: string;
   facts: unknown;
   rows: Array<[string, string | undefined, boolean]>;
+  outcome?: unknown;
+  expected?: unknown;
 }> {
   const target = path.join(variable('HARNESS_RUN_FOLDER'), folderName);
   mkdirSync(target, {recursive: true});
@@ -107,8 +130,29 @@ export async function whereToPickIn(
         boolean,
       ],
   );
-  await pressEscape(name);
-  return {menu, start, facts, rows};
+  if (!userData) {
+    await pressEscape(name);
+    return {menu, start, facts, rows};
+  }
+  return {
+    menu,
+    start,
+    facts,
+    rows,
+    outcome: await userDataOutcomeOf(name, target),
+    expected: expectedUserDataOutcome(target),
+  };
+}
+
+/** Closes the window `name`, which the user data outcome reloaded into the container of the folder `folderName` of the run under that folder's name, and removes the containers made for the folder. */
+export async function closedAfterOutcome(
+  name: string,
+  folderName: string,
+): Promise<void> {
+  const target = path.join(variable('HARNESS_RUN_FOLDER'), folderName);
+  await closeWindow(name).catch(() => undefined);
+  await closeWindow(path.basename(target)).catch(() => undefined);
+  await removeContainersAt(target);
 }
 
 /** The folder dialog of Open Folder in Container starts at the local home directory, which the dialog writes with a closing slash. */
