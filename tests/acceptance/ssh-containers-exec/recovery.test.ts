@@ -42,6 +42,9 @@ const FOLDER = 'c5025-ssh-edit';
 const CONFIGURATION = `/home/engine/${FOLDER}/.devcontainer/devcontainer.json`;
 const SERVER_TEMPLATE = 'remote.SSH.serverDownloadUrlTemplate';
 
+/** The start of the reopen offer, which a plain remote window shows for a folder holding a configuration (the notification's own schemes include `vscode-remote`): it is not a notice of the failed build. */
+const REOPEN_OFFER = 'Folder contains a Dev Container configuration file.';
+
 /** How long the window on the host may take to read its folder: the server's download and install come first. */
 const WINDOW_READS_FOLDER_MILLISECONDS = 240_000;
 /** How long the failed build may take to show its dialog. */
@@ -132,7 +135,9 @@ describe('A failed build from a window on an SSH host, with no Docker on this ma
             entry.label.startsWith('dev-containers-attempt-'),
           ),
           dialog: await dialogOf(FOLDER),
-          shown: await notifications(FOLDER),
+          shown: (await notifications(FOLDER)).filter(
+            text => !text.startsWith(REOPEN_OFFER),
+          ),
         },
         {
           authority: opened,
