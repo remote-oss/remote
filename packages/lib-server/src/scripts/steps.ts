@@ -61,6 +61,8 @@ export interface StartParameters {
   forceDisableUserEnv: boolean;
   /** Whether the server starts with its own `--disable-telemetry`, when the policy allows it. */
   disableTelemetry: boolean;
+  /** Whether the install and start scripts trace their commands to standard error and the server logs at trace level, when the policy allows it; the token is kept out of the trace. */
+  debug?: boolean;
   /** Whether the server's own requirements helper runs before a launch (policy `bundledHelper`). */
   requirementsHelper: boolean;
   /** How many seconds the start waits for the ready line before it fails. */
@@ -447,6 +449,7 @@ export function parameterValuesOf(
     ['REQUIREMENTS_HELPER', yesNo(start.requirementsHelper)],
     ['READY_SECONDS', start.readySeconds],
     ['SOCKET_MODE', yesNo(start.socketMode)],
+    ['DEBUG_TRACE', yesNo(start.debug === true)],
     ['CLI_NAME', parameters.cli?.name ?? ''],
     ['CLI_DATA', parameters.cli?.dataFolder ?? ''],
     ['CLI_STOP_PID', parameters.cli?.stopProcessId ?? ''],
@@ -486,6 +489,7 @@ export function startWordsOf(start: StartParameters): readonly StartWord[] {
     ...(start.useHostProxy ? ['--use-host-proxy'] : []),
     ...(start.forceDisableUserEnv ? ['--force-disable-user-env'] : []),
     ...(start.disableTelemetry ? ['--disable-telemetry'] : []),
+    ...(start.debug === true ? ['--log', 'trace'] : []),
   ];
   return [
     {text: '--start-server'},

@@ -91,6 +91,7 @@ export function wslPolicy(input: {
       'fileWatcherPolling',
       'useHostProxy',
       'disableTelemetry',
+      'debug',
     ],
     extensionEntries: 'identifiersOnly',
     installUmask: 'inherit',

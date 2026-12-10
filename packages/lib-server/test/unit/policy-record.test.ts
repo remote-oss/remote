@@ -340,6 +340,7 @@ describe('policy record (card server-01 table)', () => {
     [['fileWatcherPolling', 'useHostProxy'], []],
     [['forceDisableUserEnv'], []],
     [['disableTelemetry'], []],
+    [['debug'], []],
     [
       ['other'],
       [{path: 'allowedExtraStartOptions[0]', problem: 'invalid value'}],
