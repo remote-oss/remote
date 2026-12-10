@@ -20,6 +20,7 @@ import {
   type PreflightDependencies,
   secondCheck,
 } from '../../src/engine/preflight.ts';
+import type {RegisteredDistro} from '../../src/engine/wsl-distro-check.ts';
 import {
   effectiveEngineKey,
   endpointInEffect,
@@ -1856,6 +1857,13 @@ describe('the dialog of a Docker program that is not there, by where the window 
     const asked: string[] = [];
     const inDistro = hostCheckDependencies(scene.dependencies, {
       kind: 'distro',
+      distro: 'Ubuntu-24.04' as RegisteredDistro,
+      choice: {
+        kind: 'distro',
+        distro: 'Ubuntu-24.04',
+        folder: 'c:\\work\\app',
+        chosenBy: 'settings',
+      },
       engineFor: file => {
         asked.push(file);
         return scene.dependencies.engineFor(file);

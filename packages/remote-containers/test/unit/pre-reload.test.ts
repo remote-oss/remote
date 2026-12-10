@@ -11,6 +11,7 @@ import {
   beforeReload,
   type BeforeReload,
   commandBeforeReload,
+  type CommandChecksPorts,
   type PreReloadPorts,
 } from '../../src/open/pre-reload.ts';
 import {type Pending, pendingOf, settled, unhandledDuring} from './pending.ts';
@@ -610,16 +611,30 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     return template;
   }
 
+  /** What the command's reads give: a configuration that asks for `FEATURE`. */
+  const FEATURE_CONFIGURATION: ConfigurationResult = {
+    kind: 'configuration',
+    configuration: {image: 'i', features: {[FEATURE]: {}}},
+    workspaceFolder: '/workspaces/p',
+    workspaceMount: undefined,
+    mergedConfiguration: undefined,
+  };
+
   /** The command's scene: its pending refusal warning, its timers, and the checks' cancel. */
   interface CommandScene {
     warn: Pending<'learnMore' | 'cancel'>;
     timers: Array<() => void>;
     cancels: Array<() => void>;
     lines: () => string[];
+    /** The bridge each configuration read went through, by name, with the folder it was asked for. */
+    reads: string[];
   }
 
   /** The command over its scene, whose chosen configuration asks for `FEATURE`. */
-  function commandOf(handedOver?: string[]): {
+  function commandOf(
+    handedOver?: string[],
+    readBridge?: NonNullable<CommandChecksPorts['readBridge']>,
+  ): {
     scene: CommandScene;
     start: () => Promise<BeforeReload>;
   } {
@@ -632,6 +647,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
       timers,
       cancels,
       lines: () => sink.lines.map(line => `${line.level}: ${line.message}`),
+      reads: [],
     };
     function start() {
       return commandBeforeReload(
@@ -679,15 +695,12 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             translate: identity,
           },
           bridge: {
-            readConfiguration: () =>
-              Promise.resolve({
-                kind: 'configuration',
-                configuration: {image: 'i', features: {[FEATURE]: {}}},
-                workspaceFolder: '/workspaces/p',
-                workspaceMount: undefined,
-                mergedConfiguration: undefined,
-              }),
+            readConfiguration: () => {
+              scene.reads.push('local');
+              return Promise.resolve(FEATURE_CONFIGURATION);
+            },
           },
+          ...(readBridge === undefined ? {} : {readBridge}),
           progress: {
             showProgress: (title, until, cancel) => {
               cancels.push(cancel);
@@ -746,6 +759,45 @@ describe('the checks an open command runs before its reload (card coverage-117)'
       [whileWarning, outcome.choice.kind],
       [[`${FOLDER} ${FOLDER}/.devcontainer/devcontainer.json`], 'rejected'],
     );
+  });
+
+  it('F-0207 AC-20 (c5343-read-bridge): the configuration read goes through the bridge the run’s read port gives for the folder, and the chosen file stays the path the choice named', async () => {
+    const handedOver: string[] = [];
+    const asked: string[] = [];
+    const {scene, start} = commandOf(handedOver, folder => {
+      asked.push(folder);
+      return Promise.resolve({
+        readConfiguration: () => {
+          scene.reads.push('distro');
+          return Promise.resolve(FEATURE_CONFIGURATION);
+        },
+      });
+    });
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    await settled();
+    scene.warn.resolve('cancel');
+    await running;
+    deepStrictEqual(
+      [scene.reads, asked, handedOver],
+      [
+        ['distro'],
+        [FOLDER],
+        [`${FOLDER} ${FOLDER}/.devcontainer/devcontainer.json`],
+      ],
+    );
+  });
+
+  it('F-0207 AC-20 (c5343-local-read): without a read port the configuration read goes through the local bridge', async () => {
+    const {scene, start} = commandOf();
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    await settled();
+    scene.warn.resolve('cancel');
+    await running;
+    deepStrictEqual(scene.reads, ['local']);
   });
 
   it('coverage-117: a refusal warning that fails while the checks are not cancelled rethrows', async () => {
