@@ -60,6 +60,8 @@ export interface RecoveryPorts {
   ): PromiseLike<string | undefined>;
   /** Whether the file at `file` exists, asked of the editor's file system for the URI's own scheme. */
   fileExists(file: SerializedUri): PromiseLike<boolean>;
+  /** Shows the log terminal without taking the focus. */
+  revealLogUnfocused(): void;
   /** Writes the failed attempt's log to a file and gives its path; none when it could not be written. */
   writeAttemptLog(): PromiseLike<string | undefined>;
   /** Keeps the configuration file, and the attempt's log file when there is one, for the window that opens `folder` next. */
@@ -218,6 +220,7 @@ export function recoveryPresenterOf(
           `the log of the attempt could not be written: ${caught instanceof Error ? caught.message : String(caught)}`,
         );
       }
+      ports.revealLogUnfocused();
       const dialog = failureDialogOf(
         failed,
         folder,

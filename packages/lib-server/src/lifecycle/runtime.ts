@@ -37,6 +37,8 @@ export interface RuntimeOptions {
   defaultExtensions: readonly string[];
   /** The polling interval of the file watcher in milliseconds, when the caller asks for it; 0 for none. */
   fileWatcherPollingMilliseconds: number;
+  /** Whether the caller asks for the debug trace; it takes effect only when the policy allows `debug`. */
+  debug?: boolean;
   /** How many seconds the start waits for the server to report its port. */
   readySeconds: number;
   /** Whether the server listens on a socket in the host's temporary folder instead of a TCP port. */
@@ -403,6 +405,9 @@ export async function startOrReuse(
       ),
       disableTelemetry:
         startPolicy.allowedExtraStartOptions.includes('disableTelemetry'),
+      debug:
+        startPolicy.allowedExtraStartOptions.includes('debug') &&
+        options.debug === true,
       requirementsHelper: startPolicy.requirementsCheck !== 'none',
       readySeconds: options.readySeconds,
       socketMode: options.socketMode,

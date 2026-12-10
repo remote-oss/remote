@@ -193,15 +193,17 @@ describe('the dialog of a Docker program that is not there, by where the window 
     );
   });
 
-  it('F-0201 BR-11, AC-56: a check on this machine is windows on Windows and local elsewhere, on a remote host remote, and in a distro wsl', () => {
+  it("F-0201 BR-11, AC-56, F-0207 7.E9: a check on this machine is windows on Windows and local elsewhere, on a remote host remote, in a WSL window's distro wsl, and in the distro of executeInWSL windows", () => {
     deepStrictEqual(
       [
         missingCliPlaceOf('local', 'win32'),
         missingCliPlaceOf('local', 'linux'),
         missingCliPlaceOf('remote', 'win32'),
         missingCliPlaceOf('distro', 'win32'),
+        missingCliPlaceOf('settingsDistro', 'win32'),
+        missingCliPlaceOf('settingsDistro', 'linux'),
       ],
-      ['windows', 'local', 'remote', 'wsl'],
+      ['windows', 'local', 'remote', 'wsl', 'windows', 'windows'],
     );
   });
 

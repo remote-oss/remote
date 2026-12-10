@@ -54,11 +54,15 @@ export const FOLDERS = ['c5002-b', 'c5002-a'].map(name => `${HOME}/${name}`);
 const EXTENSION_ID = 'remote-oss.remote-explorer';
 
 /**
- * The state keys of the profile's global state database that equal the extension's identifier. The editor's write
- * transaction can stay open for seconds (main's run 43392313193 met one of at least 6 s, #2477), so the read carries on
- * from a busy writer until `milliseconds` have passed, each attempt short.
+ * The entries of the profile's global state database whose key equals the identifier `extensionId` of an extension: each
+ * with its stored value, the text of everything the extension keeps in its global state. The editor's write transaction
+ * can stay open for seconds (main's run 43392313193 met one of at least 6 s, #2477), so the read carries on from a busy
+ * writer until `milliseconds` have passed, each attempt short.
  */
-export async function stateKeys(milliseconds = 30_000): Promise<string[]> {
+export async function stateEntries(
+  extensionId: string,
+  milliseconds = 30_000,
+): Promise<Array<{key: string; value: string}>> {
   const file = path.join(
     variable('HARNESS_USER_DATA'),
     'User/globalStorage/state.vscdb',
@@ -66,25 +70,30 @@ export async function stateKeys(milliseconds = 30_000): Promise<string[]> {
   if (!existsSync(file)) {
     return [];
   }
-  let keys: string[] = [];
+  let entries: Array<{key: string; value: string}> = [];
   await waitFor(
     'the profile state database to be readable',
     () => {
-      keys = readStateDatabase(
+      entries = readStateDatabase(
         file,
         database =>
-          (
-            database
-              .prepare('SELECT key FROM ItemTable WHERE key = ?')
-              .all(EXTENSION_ID) as Array<{key: string}>
-          ).map(entry => entry.key),
+          database
+            .prepare('SELECT key, value FROM ItemTable WHERE key = ?')
+            .all(extensionId) as Array<{key: string; value: string}>,
         1000,
       );
       return true;
     },
     milliseconds,
   );
-  return keys;
+  return entries;
+}
+
+/** The state keys of the profile's global state database that equal Remote Explorer's identifier. */
+export async function stateKeys(milliseconds = 30_000): Promise<string[]> {
+  return (await stateEntries(EXTENSION_ID, milliseconds)).map(
+    entry => entry.key,
+  );
 }
 
 /** Everything the rows compare before and after a key: the window, its text and files, and the history rows. */

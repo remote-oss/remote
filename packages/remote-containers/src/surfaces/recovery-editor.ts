@@ -41,6 +41,7 @@ export function recoveryPortsOf<Address>(
   own: Pick<
     RecoveryPorts,
     | 'keepEdit'
+    | 'revealLogUnfocused'
     | 'writeAttemptLog'
     | 'fileExists'
     | 'storePausedRetry'

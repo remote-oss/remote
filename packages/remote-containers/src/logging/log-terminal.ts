@@ -17,7 +17,7 @@ export interface LogPseudoterminal {
 export interface LogTerminalPorts {
   /** Makes the terminal named `name` over `pty`, with no location passed: the editor's own setting decides. */
   createTerminal(options: {name: string; pty: LogPseudoterminal}): {
-    show(): void;
+    show(preserveFocus?: boolean): void;
   };
 }
 
@@ -26,8 +26,11 @@ export const LOG_TERMINAL_NAME = 'Dev Containers';
 
 /** The terminal of a window's log. */
 export interface LogTerminal {
-  /** Makes the terminal and shows it when the window has none, and shows the one it has otherwise. */
-  reveal: () => void;
+  /**
+   * Makes the terminal and shows it when the window has none, and shows the one it has otherwise; with `preserveFocus`
+   * the terminal does not take the focus from what has it.
+   */
+  reveal: (preserveFocus?: boolean) => void;
 }
 
 /** Splits the text of the log file into its lines. */
@@ -90,9 +93,9 @@ export function createLogTerminal(
   ports: LogTerminalPorts,
   log: ActivationLog,
 ): LogTerminal {
-  let shown: {show(): void} | undefined;
+  let shown: {show(preserveFocus?: boolean): void} | undefined;
   return {
-    reveal: () => {
+    reveal: preserveFocus => {
       shown ??= ports.createTerminal({
         name: LOG_TERMINAL_NAME,
         // eslint-disable-next-line id-length -- the editor's name for the member
@@ -100,7 +103,7 @@ export function createLogTerminal(
           shown = undefined;
         }),
       });
-      shown.show();
+      shown.show(preserveFocus === true);
     },
   };
 }

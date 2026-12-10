@@ -300,7 +300,7 @@ describe('prerelease-vsix (ADR-0017)', () => {
       deepStrictEqual(
         [
           checkCommand(['release', missing]).problems.map(problem =>
-            problem.split(':').slice(0, 2).join(':'),
+            problem.slice(0, `${missing}: ENOENT`.length),
           ),
           checkCommand(['release', noManifest]).problems,
           checkCommand(['pre-release', noManifest]).problems,

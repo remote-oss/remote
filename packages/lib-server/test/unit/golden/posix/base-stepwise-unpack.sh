@@ -16,6 +16,7 @@ PROXY_HTTP=''
 PROXY_HTTPS=''
 USE_CONFIGURATION_FILES='no'
 WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='30'
 LOCK_METHOD='link'
 LOCK_IN_TEMPORARY='no'
@@ -29,17 +30,24 @@ SERVER_PORT='0'
 REQUIREMENTS_HELPER='no'
 READY_SECONDS='3'
 SOCKET_MODE='no'
+DEBUG_TRACE='no'
 CLI_NAME=''
 CLI_DATA=''
 CLI_STOP_PID=''
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"
@@ -239,9 +247,26 @@ rewrite_identity() {
   rm -f "$IDENTITY_TEMP"
   return 1
 }
+alpine_missing_library() {
+  [ "$ALPINE_PROBE" = yes ] || return 1
+  ALPINE_MUSL=no
+  for LOADER in /lib/ld-musl-* /usr/lib/ld-musl-*; do
+    [ ! -e "$LOADER" ] || ALPINE_MUSL=yes
+  done
+  [ "$ALPINE_MUSL" = yes ] || return 1
+  for LIBRARY in /usr/lib/libstdc++.so.6 /lib/libstdc++.so.6; do
+    [ ! -e "$LIBRARY" ] || return 1
+  done
+  REQUIREMENTS_LINE=1
+  fact "server.prerequisites.$REQUIREMENTS_LINE" "libstdc++ is missing, and the server needs it on Alpine. Install it with: apk add libstdc++"
+}
 STAGING=$DATA_DIR/bin/$COMMIT-$STAGING_SUFFIX
 UNPACK_FOLDER=${STAGING%/*}
 cat >"$STAGING.archive" || { unpack_step stage; finish_unpack_failed; }
+if alpine_missing_library; then
+  rm -f "$STAGING.archive"
+  finish LinuxPrereqs
+fi
 unpack_into "$STAGING.archive" "$STAGING" || UNPACK_FAILED=yes
 rm -f "$STAGING.archive"
 [ -z "${UNPACK_FAILED:-}" ] || finish_unpack_failed

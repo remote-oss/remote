@@ -30,6 +30,7 @@ import {
   MINIROOTFS,
   prepareRunDistros,
   type RunWslDistros,
+  UBUNTU_ROOTFS,
 } from './acceptance-wsl.ts';
 import {pinnedSshClient} from './acceptance-ssh-client.ts';
 import {staleRefusal} from './acceptance-stale.ts';
@@ -3383,7 +3384,7 @@ if (isMainModule(import.meta.url)) {
             process.platform,
             runFolder,
             runId,
-            MINIROOTFS,
+            {alpine: MINIROOTFS, ubuntu: UBUNTU_ROOTFS},
             url => downloadWithRetry(url),
             console.error.bind(console),
           ),

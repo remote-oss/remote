@@ -123,6 +123,10 @@ export interface Setup {
   warnAnswer: 'learnMore' | 'cancel';
   /** What the editor's exec server for the window comes to: a refusal with its reason, or the host's ports. */
   route: {kind: 'refused'; reason: string} | {kind: 'routed'};
+  /** The failure of the folder's WSL distro, as the settings name it now; none when it can be had or isn't used. */
+  distroRefusal: string | undefined;
+  /** The folders whose WSL distro the command looked up, in order. */
+  distroLookups: string[];
 }
 
 /** A setup of a trusted local window on the folder, with its configuration and a passing engine. */
@@ -179,6 +183,8 @@ export function setup(): Setup {
     manifest: '{"disallowedFeatures":[]}',
     warnAnswer: 'cancel',
     route: {kind: 'routed'},
+    distroRefusal: undefined,
+    distroLookups: [],
   };
 }
 
@@ -495,6 +501,10 @@ export function portsOf(state: Setup): {ports: ReopenPorts; sink: MemorySink} {
         },
         ports: portsCheckingOn('host engine'),
       });
+    },
+    distroRefusal: folder => {
+      state.distroLookups.push(folder);
+      return Promise.resolve(state.distroRefusal);
     },
     distroRoute: () => {
       state.calls.push('distroRoute');

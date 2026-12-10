@@ -672,7 +672,7 @@ describe('the manifest', () => {
           ],
           'statusBar/remoteIndicator': [
             {
-              command: 'remote-containers.reopenInContainer',
+              command: 'remote-containers.reopenInContainerFromRemoteIndicator',
               group: 'remote_30_dev-container_2_actions@8',
               when: REOPEN_WHEN,
             },
@@ -1179,6 +1179,38 @@ describe('the manifest', () => {
         'Reopen in Container',
         undefined,
       ],
+    );
+  });
+
+  it('F-0207 AC-30: the remote indicator’s reopen row runs a twin of the command with its title and category, which is in no palette and has no keybinding, and the palette keeps the command itself', () => {
+    const contributes = MANIFEST.contributes as {
+      commands: Array<{command: string; title?: string; category?: string}>;
+      menus: Record<string, Array<{command: string; when?: string}>>;
+    };
+    /** The title and category of the contributed command `command`. */
+    function labelOf(command: string) {
+      const found = contributes.commands.find(
+        entry => entry.command === command,
+      );
+      return [found?.title, found?.category];
+    }
+    /** The `when` clauses the menu `menu` gives `command`. */
+    function clausesOf(menu: string, command: string) {
+      return (contributes.menus[menu] ?? [])
+        .filter(entry => entry.command === command)
+        .map(entry => entry.when);
+    }
+    const twin = 'remote-containers.reopenInContainerFromRemoteIndicator';
+    const reopen = 'remote-containers.reopenInContainer';
+    deepStrictEqual(
+      [
+        labelOf(twin),
+        clausesOf('commandPalette', twin),
+        clausesOf('statusBar/remoteIndicator', twin),
+        clausesOf('statusBar/remoteIndicator', reopen),
+        clausesOf('commandPalette', reopen).length,
+      ],
+      [labelOf(reopen), ['false'], [REOPEN_WHEN], [], 1],
     );
   });
 
@@ -1874,21 +1906,31 @@ describe('the manifest', () => {
     );
   });
 
-  it('F-0401 AC-5: the palette and the remote indicator list the command with the local clause of the reference, which has no workspace-trust term, so Restricted Mode lists it (PRE-7, AC-21)', () => {
-    deepStrictEqual(menusOf(['remote-containers.reopenInContainer']), {
-      commandPalette: [
-        {command: 'remote-containers.reopenInContainer', when: REOPEN_WHEN},
-      ],
-      'statusBar/remoteIndicator': [
-        {
-          command: 'remote-containers.reopenInContainer',
-          group: 'remote_30_dev-container_2_actions@8',
-          when: REOPEN_WHEN,
-        },
-      ],
-      'view/title': [],
-      'view/item/context': [],
-    });
+  it('F-0401 AC-5: the palette and the remote indicator list the command, the indicator by its twin, with the local clause of the reference, which has no workspace-trust term, so Restricted Mode lists it (PRE-7, AC-21)', () => {
+    deepStrictEqual(
+      menusOf([
+        'remote-containers.reopenInContainer',
+        'remote-containers.reopenInContainerFromRemoteIndicator',
+      ]),
+      {
+        commandPalette: [
+          {command: 'remote-containers.reopenInContainer', when: REOPEN_WHEN},
+          {
+            command: 'remote-containers.reopenInContainerFromRemoteIndicator',
+            when: 'false',
+          },
+        ],
+        'statusBar/remoteIndicator': [
+          {
+            command: 'remote-containers.reopenInContainerFromRemoteIndicator',
+            group: 'remote_30_dev-container_2_actions@8',
+            when: REOPEN_WHEN,
+          },
+        ],
+        'view/title': [],
+        'view/item/context': [],
+      },
+    );
   });
 
   it("F-0405 3.1, F-0901 3.3 #21: both in-container rebuild commands are in the palette, only the cached one is in the remote indicator and in the view's item menu", () => {
