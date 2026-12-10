@@ -2095,7 +2095,7 @@ export function launchesOf(root: string): Launch[] {
     // other files of the launch need, and installs it again.
     {
       ...CONTAINERS_LAUNCH,
-      label: 'containers-user-lifecycle',
+      label: 'containers-user-uninst',
       suite: 'containers-user-cli',
       files: ['lifecycle.test.ts'],
       workspaceTrust: true,
