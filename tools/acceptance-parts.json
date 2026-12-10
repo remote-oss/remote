@@ -281,6 +281,7 @@
       "configuration.test.ts": 0.5,
       "configure-features.test.ts": 0.1,
       "diagnostics.test.ts": 0.1,
+      "dotless-trust.test.ts": 0.8,
       "engine-folder-settings.test.ts": 5.5,
       "gate.test.ts": 3,
       "install-docker.test.ts": 0.2,
