@@ -146,7 +146,13 @@ describe('F-0104 the log files of the profile (card #2093, part B)', function ()
     try {
       const real = logFilesOnDisk().length - 3;
       await runFromPalette(name, ALL_LOGS);
-      await waitForQuickPick(name, 30_000);
+      await waitFor(
+        'the pick of log files',
+        async () =>
+          (await quickPickFacts(name))?.placeholder === 'Choose a log file',
+        30_000,
+      );
+
       const facts = await quickPickFacts(name);
       const rows = await allQuickPickRows(name);
       const rest = rows.filter(

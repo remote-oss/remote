@@ -38,7 +38,7 @@ export interface LogCommandPorts {
     placeholder: string,
     rows: readonly LogPickRow[],
   ): Promise<LogPickRow | undefined>;
-  /** Opens the file in a preview editor of the `log` language, which is not read-only. */
+  /** Opens the file in a preview editor, which is not read-only; its name makes the editor's language `log`. */
   open(file: string): Promise<void>;
   /** A modal information dialog with `detail` and one button. */
   showInformation(detail: string, button: string): Promise<void>;

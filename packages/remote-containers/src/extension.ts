@@ -1284,11 +1284,9 @@ export async function activate(
       return picked?.source;
     },
     open: async file => {
-      const document = await vscode.workspace.openTextDocument(
-        vscode.Uri.file(file),
-      );
-      await vscode.languages.setTextDocumentLanguage(document, 'log');
-      await vscode.window.showTextDocument(document, {preview: true});
+      await vscode.window.showTextDocument(vscode.Uri.file(file), {
+        preview: true,
+      });
     },
     showInformation: async (detail, button) => {
       await vscode.window.showInformationMessage(
