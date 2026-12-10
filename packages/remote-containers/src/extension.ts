@@ -1693,7 +1693,7 @@ export async function activate(
         vscode.window.showInputBox({
           prompt,
           password: masked,
-          ignoreFocusOut: false,
+          ignoreFocusOut: true,
         }),
       ),
     windowFocused: () => vscode.window.state.focused,
