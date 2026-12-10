@@ -1912,9 +1912,12 @@ export function launchesOf(root: string): Launch[] {
       label: 'explorer-folders',
       suite: 'explorer-folders',
       // The empty script makes Remote - SSH show its real pickers, which the SSH group's hand-overs in an SSH window read.
+      // A recording xdg-open comes first on the editor's PATH, as in the ssh-core launch, so that the rows of the commands
+      // see that no address is opened and never hand one to a real browser on the runner.
       environment: {
         ...EXPLORER_LAUNCH.environment,
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`,
       },
     },
     {
