@@ -344,7 +344,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       ],
     );
   });
-  it('F-2108 7.E1 (#5165 comment 7563700387, ps1-runs): on a Windows client a .ps1 confirmed with Allow runs through PowerShell, the window connects and the log names the script', async function () {
+  it('F-2108 AC-6, AC-7 (ps1-runs): on a Windows client a .ps1 confirmed with Allow runs through PowerShell, the window connects and the log names the script', async function () {
     if (process.platform !== 'win32') {
       // A Windows client's row: the script runs through powershell.exe.
       this.skip();
@@ -367,7 +367,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     );
   });
 
-  it('F-2108 7.E1 (#5165 comment 7563700387, ps1-all-signed): on a Windows client under the AllSigned policy an unsigned .ps1 fails the connect, PowerShell’s refusal is in the log and the script does not run', async function () {
+  it('F-2108 AC-19 (ps1-all-signed): on a Windows client under the AllSigned policy an unsigned .ps1 fails the connect, PowerShell’s refusal is in the log and the script does not run', async function () {
     if (process.platform !== 'win32') {
       // A Windows client's row: the script runs through powershell.exe.
       this.skip();
