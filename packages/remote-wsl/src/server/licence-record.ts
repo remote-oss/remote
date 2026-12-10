@@ -1,10 +1,9 @@
 /**
  * @fileoverview The record of a server that needed the licence dialog, kept with the installed server in
- * the distro: a file in the server's own folder, so every later start of it, on any client, passes the licence switch,
+ * the distro: a file in the server's install folder (the `server.installDir` fact), so every later start of it, on any client, passes the licence switch,
  * and a server that is removed takes its record with it.
  */
 
-import {serverDataFolderNameOrDefault, type ProductProfile} from 'lib-product';
 import type {HostChannel} from 'lib-host';
 
 /** What the distro holds of a server's record. */
@@ -13,13 +12,9 @@ export type LicenceRecord = 'present' | 'absent' | 'unreadable';
 /** The file name of the record in the server's folder. */
 const RECORD_FILE = 'licence-accepted';
 
-/** The place of the record of the server of `commit`: `<home>/<serverDataFolderName>/bin/<commit>/licence-accepted`. */
-export function licenceRecordPathOf(
-  home: string,
-  profile: Pick<ProductProfile, 'serverDataFolderName' | 'applicationName'>,
-  commit: string,
-): string {
-  return `${home}/${serverDataFolderNameOrDefault(profile)}/bin/${commit}/${RECORD_FILE}`;
+/** The place of the record of the server installed in `installDir`, the folder lib-server reports as `server.installDir`. */
+function recordPathOf(installDir: string): string {
+  return `${installDir}/${RECORD_FILE}`;
 }
 
 /** The script that tells what `$RECORD` is: one word on its output. */
@@ -37,10 +32,10 @@ const WRITE_SCRIPT = ': > "$RECORD"';
 /** What the channel needs of the distro. */
 type RecordChannel = Pick<HostChannel, 'runScript'>;
 
-/** Whether the record at `path` is `present`, `absent`, or neither: a failed run or an unreadable file is `unreadable`. */
+/** Whether the record in `installDir` is `present`, `absent`, or neither: a failed run or an unreadable file is `unreadable`. */
 export async function readLicenceRecord(
   channel: RecordChannel,
-  path: string,
+  installDir: string,
   cancellation: AbortSignal,
 ): Promise<LicenceRecord> {
   const lines: string[] = [];
@@ -48,7 +43,7 @@ export async function readLicenceRecord(
     {
       script: READ_SCRIPT,
       interpreter: 'posixShell',
-      environment: {RECORD: path},
+      environment: {RECORD: recordPathOf(installDir)},
       input: {kind: 'text', text: ''},
       cancellation,
     },
@@ -63,10 +58,10 @@ export async function readLicenceRecord(
   return word === 'present' || word === 'absent' ? word : 'unreadable';
 }
 
-/** Makes the record at `path`. A failed write is told to `logLine` and never thrown: the licence is asked again. */
+/** Makes the record in `installDir`. A failed write is told to `logLine` and never thrown: the licence is asked again. */
 export async function writeLicenceRecord(
   channel: RecordChannel,
-  path: string,
+  installDir: string,
   logLine: (line: string) => void,
   cancellation: AbortSignal,
 ): Promise<void> {
@@ -74,7 +69,7 @@ export async function writeLicenceRecord(
     {
       script: WRITE_SCRIPT,
       interpreter: 'posixShell',
-      environment: {RECORD: path},
+      environment: {RECORD: recordPathOf(installDir)},
       input: {kind: 'text', text: ''},
       cancellation,
     },
@@ -82,11 +77,11 @@ export async function writeLicenceRecord(
   );
   if (outcome.kind === 'failed') {
     logLine(
-      `the licence record ${path} was not written (${outcome.failure.kind}: ${outcome.failure.detail})`,
+      `the licence record ${recordPathOf(installDir)} was not written (${outcome.failure.kind}: ${outcome.failure.detail})`,
     );
   } else if (outcome.status !== 0) {
     logLine(
-      `the licence record ${path} was not written (the script ended with ${String(outcome.status)})`,
+      `the licence record ${recordPathOf(installDir)} was not written (the script ended with ${String(outcome.status)})`,
     );
   }
 }

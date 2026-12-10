@@ -4,14 +4,13 @@ import {
   type ScriptAnswer,
 } from 'lib-host/testing/recording-channel';
 import {
-  licenceRecordPathOf,
   readLicenceRecord,
   writeLicenceRecord,
 } from '../../src/server/licence-record.ts';
 
 const NEVER = new AbortController().signal;
-const COMMIT = 'c'.repeat(40);
-const PATH = `/home/u/.vscode-server/bin/${COMMIT}/licence-accepted`;
+const INSTALL_DIR = '/home/u/.vscode-server/bin/abc';
+const PATH = `${INSTALL_DIR}/licence-accepted`;
 
 /** A channel whose one script answers with `lines` and ends as `ending`. */
 function channelOf(
@@ -26,17 +25,22 @@ function channelOf(
 }
 
 describe('the licence record of a server in the distro (card #5228, F-6304 BR-15)', () => {
-  it('F-6304 BR-15 (con8-licence-path): the record is in the server’s own folder, <home>/<serverDataFolderName>/bin/<commit>/licence-accepted', () => {
+  it('F-6304 BR-15 (con8-licence-path): the record is <installDir>/licence-accepted for any install folder the server reports, with nothing assumed of its form', async () => {
+    const folders = [
+      '/home/u/.vscode-server/bin/abc',
+      '/srv/odd place/x-1700000000000',
+      '/home/u/.codium-server/bin/def',
+    ];
+    const seen: unknown[] = [];
+    for (const folder of folders) {
+      const channel = channelOf(['absent'], {kind: 'exit', status: 0});
+      await readLicenceRecord(channel, folder, NEVER);
+      const [call] = channel.calls;
+      seen.push(call?.operation === 'runScript' && call.request.environment);
+    }
     deepStrictEqual(
-      [
-        licenceRecordPathOf(
-          '/home/u',
-          {applicationName: 'code', serverDataFolderName: '.vscode-server'},
-          COMMIT,
-        ),
-        licenceRecordPathOf('/home/u', {applicationName: 'codium'}, COMMIT),
-      ],
-      [PATH, `/home/u/.codium-server/bin/${COMMIT}/licence-accepted`],
+      seen,
+      folders.map(folder => ({RECORD: `${folder}/licence-accepted`})),
     );
   });
 
@@ -44,8 +48,8 @@ describe('the licence record of a server in the distro (card #5228, F-6304 BR-15
     const present = channelOf(['present'], {kind: 'exit', status: 0});
     const absent = channelOf(['absent'], {kind: 'exit', status: 0});
     const results = [
-      await readLicenceRecord(present, PATH, NEVER),
-      await readLicenceRecord(absent, PATH, NEVER),
+      await readLicenceRecord(present, INSTALL_DIR, NEVER),
+      await readLicenceRecord(absent, INSTALL_DIR, NEVER),
     ];
     const [call] = present.calls;
     deepStrictEqual(
@@ -77,7 +81,7 @@ describe('the licence record of a server in the distro (card #5228, F-6304 BR-15
     ];
     const results: string[] = [];
     for (const scene of scenes) {
-      results.push(await readLicenceRecord(scene, PATH, NEVER));
+      results.push(await readLicenceRecord(scene, INSTALL_DIR, NEVER));
     }
     deepStrictEqual(results, Array(5).fill('unreadable'));
   });
@@ -85,7 +89,12 @@ describe('the licence record of a server in the distro (card #5228, F-6304 BR-15
   it('F-6304 BR-15 (con8-licence-write): the write makes the file at the path and logs nothing when it works', async () => {
     const channel = channelOf([], {kind: 'exit', status: 0});
     const logged: string[] = [];
-    await writeLicenceRecord(channel, PATH, line => logged.push(line), NEVER);
+    await writeLicenceRecord(
+      channel,
+      INSTALL_DIR,
+      line => logged.push(line),
+      NEVER,
+    );
     const [call] = channel.calls;
     deepStrictEqual(
       [
@@ -106,8 +115,18 @@ describe('the licence record of a server in the distro (card #5228, F-6304 BR-15
     });
     const refused = channelOf([], {kind: 'exit', status: 1});
     const logged: string[] = [];
-    await writeLicenceRecord(failing, PATH, line => logged.push(line), NEVER);
-    await writeLicenceRecord(refused, PATH, line => logged.push(line), NEVER);
+    await writeLicenceRecord(
+      failing,
+      INSTALL_DIR,
+      line => logged.push(line),
+      NEVER,
+    );
+    await writeLicenceRecord(
+      refused,
+      INSTALL_DIR,
+      line => logged.push(line),
+      NEVER,
+    );
     deepStrictEqual(logged, [
       `the licence record ${PATH} was not written (spawnFailed: no wsl)`,
       `the licence record ${PATH} was not written (the script ended with 1)`,
