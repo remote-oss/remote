@@ -29,26 +29,32 @@ function dialogAnswering(answer: string | undefined): {
 
 const TERMS_URL = 'https://terms.example/server';
 
-function detailFor(noun: string): string {
-  return `The server Remote - X installs or starts on this ${noun} is distributed under licence terms of its own, which Remote - X does not accept for you. Read them at ${TERMS_URL} before you continue. "Accept and Continue" accepts them for this profile; the choice is remembered for this profile.`;
+function detailFor(place: string): string {
+  return `The server Remote - X installs or starts ${place} is distributed under licence terms of its own, which Remote - X does not accept for you. Read them at ${TERMS_URL} before you continue. "Accept and Continue" accepts them for this profile; the choice is remembered for this profile.`;
 }
 
 describe('the licence modal lifted out of Remote - SSH (card #5223, con-3)', () => {
-  it('F-6304 BR-15 (con3-licence-noun): the detail names the host as the noun says, `host` giving today’s Remote - SSH text and `WSL distro` the WSL text', async () => {
+  it('F-6304 BR-15 (con3-licence-place): the detail names the place as the extension says it, `on this host` giving today’s Remote - SSH text and `in this distro` the WSL text of F-7902 rule 9', async () => {
     const texts: string[] = [];
-    for (const noun of ['host', 'WSL distro']) {
+    for (const place of ['on this host', 'in this distro'] as const) {
       const {dialog, shown} = dialogAnswering('Accept and Continue');
       await licenceModalOf(dialog, KEEP, {
         displayName: 'Remote - X',
-        hostNoun: noun,
+        hostPlace: place,
       }).askUser(TERMS_URL, new AbortController().signal);
       texts.push(shown[0]?.[1] ?? '');
     }
-    deepStrictEqual(texts, [detailFor('host'), detailFor('WSL distro')]);
+    deepStrictEqual(texts, [
+      detailFor('on this host'),
+      detailFor('in this distro'),
+    ]);
   });
 
   it('F-6304 BR-15 (con3-licence-answer): only the one button accepts; another answer, the editor’s Cancel, a refusal to show and an abort before the question all cancel', async () => {
-    const names = {displayName: 'Remote - X', hostNoun: 'host'};
+    const names = {
+      displayName: 'Remote - X',
+      hostPlace: 'on this host',
+    } as const;
     async function answerOf(answer: string | undefined): Promise<string> {
       return licenceModalOf(
         dialogAnswering(answer).dialog,
@@ -86,7 +92,7 @@ describe('the licence modal lifted out of Remote - SSH (card #5223, con-3)', () 
     };
     const asked = licenceModalOf(never, KEEP, {
       displayName: 'Remote - X',
-      hostNoun: 'host',
+      hostPlace: 'on this host',
     }).askUser(TERMS_URL, abort.signal);
     abort.abort();
     deepStrictEqual(await asked, 'cancel');

@@ -1,5 +1,5 @@
 /**
- * @fileoverview Remote - SSH's licence modal: the lifted one of lib-server, with the host named as `host`.
+ * @fileoverview Remote - SSH's licence modal: the lifted one of lib-server, with the place named as `on this host`.
  */
 
 import {
@@ -25,6 +25,6 @@ export function licenceModalOf(
 ): LicenceModal {
   return serverLicenceModalOf(dialog, translate, {
     displayName: names.displayName,
-    hostNoun: 'host',
+    hostPlace: 'on this host',
   });
 }

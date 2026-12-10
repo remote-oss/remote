@@ -21,15 +21,17 @@ export interface LicenceDialogPort {
 export interface LicenceNames {
   /** The extension's display name. */
   displayName: string;
-  /** What the server is installed on, as the text says it after "this": `host` for Remote - SSH, `WSL distro` for Remote - WSL. */
-  hostNoun: string;
+  /** Where the server is installed, as the text says it: `on this host` for Remote - SSH, `in this distro` for Remote - WSL. */
+  hostPlace: 'on this host' | 'in this distro';
 }
 
 /** The texts of the modal. */
 const LICENCE_TEMPLATES = {
   serverLicenseMessage: "Accept the server's licence terms?",
   serverLicenseDetail:
-    'The server {0} installs or starts on this {2} is distributed under licence terms of its own, which {0} does not accept for you. Read them at {1} before you continue. "Accept and Continue" accepts them for this profile; the choice is remembered for this profile.',
+    'The server {0} installs or starts on this host is distributed under licence terms of its own, which {0} does not accept for you. Read them at {1} before you continue. "Accept and Continue" accepts them for this profile; the choice is remembered for this profile.',
+  serverLicenseDetailDistro:
+    'The server {0} installs or starts in this distro is distributed under licence terms of its own, which {0} does not accept for you. Read them at {1} before you continue. "Accept and Continue" accepts them for this profile; the choice is remembered for this profile.',
   acceptAndContinue: 'Accept and Continue',
 } as const;
 
@@ -48,11 +50,13 @@ export function licenceModalOf(
       const answered = Promise.resolve(
         dialog.showModal(
           filled(translate, LICENCE_TEMPLATES.serverLicenseMessage),
-          filled(translate, LICENCE_TEMPLATES.serverLicenseDetail, [
-            names.displayName,
-            termsUrl,
-            names.hostNoun,
-          ]),
+          filled(
+            translate,
+            names.hostPlace === 'on this host'
+              ? LICENCE_TEMPLATES.serverLicenseDetail
+              : LICENCE_TEMPLATES.serverLicenseDetailDistro,
+            [names.displayName, termsUrl],
+          ),
           [accept],
         ),
       ).then(
