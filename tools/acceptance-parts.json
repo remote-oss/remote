@@ -172,6 +172,7 @@
       "engine-checks.test.ts": 0.5,
       "engine-settings.test.ts": 1.1,
       "engine-windows.test.ts": 6.2,
+      "multi-root-row.test.ts": 1,
       "open-config-details.test.ts": 0.2,
       "open-config-file.test.ts": 0.1,
       "open-config-sources.test.ts": 1.5,
@@ -733,6 +734,7 @@
     },
     "containers-context": {
       "attach-merge.test.ts": "Not measured: an estimate of 12 for the four rows of F-0602 AC-48 to AC-51, each starting a container and attaching in a window, one of them stopping and starting it again; the first run of the proof names the minutes.",
+      "multi-root-row.test.ts": "one row of F-0901 AC-18 that opens a workspace window and connects it to a dev container, measured locally at 27 seconds, with no hosted measurement yet",
       "subfolders.test.ts": "Not measured: two rows, each opening a window and attaching; the first run of the proof names the minutes."
     },
     "containers-explorer": {
