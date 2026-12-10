@@ -104,8 +104,8 @@ if [ ! -e "$TOKEN_FILE" ] && [ ! -L "$TOKEN_FILE" ]; then
   rm -f "$TOKEN_TEMPORARY"
 fi
 [ -e "$TOKEN_FILE" ] || [ -L "$TOKEN_FILE" ] || finish ServerFailedToStart
-connection_token_usable "$TOKEN_FILE" || { fact cli.tokenInvalid yes; finish ServerFailedToStart; }
 { set +x; } 2>/dev/null
+connection_token_usable "$TOKEN_FILE" || { fact cli.tokenInvalid yes; finish ServerFailedToStart; }
 fact cli.connectionToken "$(cat "$TOKEN_FILE")"
 LOG_FILE=$DATA_DIR/.cli.$COMMIT.log
 (umask 077; printf '' >"$LOG_FILE") || finish ServerFailedToStart
