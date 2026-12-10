@@ -140,7 +140,7 @@ F-0205.AC-5	acceptance
 F-0205.AC-6	todo	
 F-0205.AC-6a	todo	
 F-0205.AC-6b	todo	
-F-0205.AC-7	acceptance	
+F-0205.AC-7	open	(c205-refused-attach), (c205-refused-reopen)
 F-0205.AC-7a	todo	
 F-0205.AC-7b	todo	
 F-0205.AC-7c	todo	
@@ -148,7 +148,7 @@ F-0205.AC-7d	todo
 F-0205.AC-8	todo	
 F-0205.AC-9	todo	
 F-0205.AC-10	todo	
-F-0205.AC-11	acceptance	
+F-0205.AC-11	open	(c205-wrong-passive), (c205-empty-passive), (c205-wrong-explicit), (c205-empty-explicit)
 F-0205.AC-12	todo	
 F-0205.AC-12a	todo	
 F-0205.AC-13	todo	
@@ -162,7 +162,7 @@ F-0205.AC-15a	acceptance
 F-0205.AC-16	acceptance	
 F-0205.AC-17	core	core: the Docker CLI keeps a context under the HOME it was made in (BR-2); the extension passes no HOME of its own
 F-0205.AC-18	acceptance	
-F-0205.AC-19	acceptance	
+F-0205.AC-19	open	(c205-switch-back), (c205-passphrase-escape), (c205-escape-explicit)
 F-0205.AC-20	acceptance	
 F-0205.AC-21	todo	
 F-0205.AC-22	todo	

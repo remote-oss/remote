@@ -180,7 +180,7 @@ describe('F-0205, the explicit commands when an engine’s question fails (card 
     deepStrictEqual({shown, left}, {shown: REFUSED, left: SETTLED});
   });
 
-  it('F-0205 AC-19, AC-26 (c205-escape-explicit): Escape on the box of an explicit command closes it and ends in the dialog of S056 and S225 with no notification left, and the command run again in the window opens no box and ends in the same dialog, beside the notice the folder shows by itself', async () => {
+  it('F-0205 AC-19 (c205-escape-explicit): Escape on the box of an explicit command closes it and ends in the dialog of S056 and S225 with no notification left, and the command run again in the window opens no box and ends in the same dialog, beside the notice the folder shows by itself', async () => {
     await useContext('engine-pw', 'c205-escape-cmd');
     await startInWindow('local', ATTACH);
     await questionAsked('local');
@@ -203,7 +203,7 @@ describe('F-0205, the explicit commands when an engine’s question fails (card 
     );
   });
 
-  it('F-0205 AC-43 (c205-focus-explicit): the box of an explicit command closes when focus moves to the Notification Center, with the outcome of Escape: the dialog of S056 and S225', async () => {
+  it('F-0205 AC-43 (c205-focus-part): the box of an explicit command closes when focus moves to the Notification Center, with the outcome of Escape: the dialog of S056 and S225', async () => {
     await useContext('engine-pw', 'c205-focus-cmd');
     await startInWindow('local', ATTACH);
     await questionAsked('local');

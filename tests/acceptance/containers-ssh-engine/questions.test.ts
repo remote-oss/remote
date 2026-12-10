@@ -91,17 +91,20 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
   let engine: SshEngine;
   let declining: SshEngine;
   let emptied: SshEngine;
+  let escaped: SshEngine;
   const context = runScopedName('c205-pw');
   const passphraseContext = runScopedName('c205-enc');
   const keyContext = runScopedName('c205-key');
   const wrongContext = runScopedName('c205-pw2');
   const decliningContext = runScopedName('c205-pw-declined');
   const emptyContext = runScopedName('c205-pw-empty');
+  const escapeContext = runScopedName('c205-enc-escaped');
 
   before(async () => {
     engine = await sshEngine({password: PASSWORD});
     declining = await sshEngine({password: PASSWORD});
     emptied = await sshEngine({password: PASSWORD});
+    escaped = await sshEngine({password: PASSWORD});
     await dockerWith(
       sshClientEnvironment(),
       'context',
@@ -146,6 +149,14 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
       sshClientEnvironment(),
       'context',
       'create',
+      escapeContext,
+      '--docker',
+      `host=${escaped.address('engine-enc')}`,
+    );
+    await dockerWith(
+      sshClientEnvironment(),
+      'context',
+      'create',
       keyContext,
       '--docker',
       `host=${engine.address('engine')}`,
@@ -168,7 +179,9 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
       wrongContext,
       decliningContext,
       emptyContext,
+      escapeContext,
     ).catch(() => undefined);
+    await escaped.stop();
     await emptied.stop();
     await declining.stop();
     await engine.stop();
@@ -242,7 +255,7 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
     );
   });
 
-  it('F-0205 AC-11 (c205-wrong-part): a wrong password answered in the box opens no second box, and the view shows the welcome content of a listing that failed, with no dialog or notification', async () => {
+  it('F-0205 AC-11 (c205-wrong-passive): a wrong password answered in the box opens no second box, and the view shows the welcome content of a listing that failed, with no dialog or notification', async () => {
     await dockerWith({}, 'context', 'use', wrongContext);
     const refreshed = refresh('local');
     await boxOpened();
@@ -257,11 +270,26 @@ describe('F-0205, the questions of an engine reached over SSH (card #3605)', fun
     });
   });
 
-  it('F-0205 AC-11 (c205-empty-part): an empty password answered in the box opens no second box, and the view shows the welcome content of a listing that failed, with no dialog or notification', async () => {
+  it('F-0205 AC-11 (c205-empty-passive): an empty password answered in the box opens no second box, and the view shows the welcome content of a listing that failed, with no dialog or notification', async () => {
     await dockerWith({}, 'context', 'use', emptyContext);
     const refreshed = refresh('local');
     await boxOpened();
     await answerInputBox('local', '');
+    await refreshed;
+    await boxGone();
+    await welcomeHolds(GENERIC_WELCOME);
+    deepStrictEqual(await surface(), {
+      inputBox: false,
+      dialog: false,
+      toasts: 0,
+    });
+  });
+
+  it('F-0205 AC-19 (c205-passphrase-escape): Escape on the passphrase box shows the welcome content of a listing that failed, with no dialog or notification', async () => {
+    await dockerWith({}, 'context', 'use', escapeContext);
+    const refreshed = refresh('local');
+    await boxOpened();
+    await pressEscape('local');
     await refreshed;
     await boxGone();
     await welcomeHolds(GENERIC_WELCOME);
