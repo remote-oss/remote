@@ -359,6 +359,7 @@ export type FunctionRole =
   | 'leave'
   | 'process'
   | 'secretToken'
+  | 'alpine'
   | 'serverTree'
   | 'stop'
   | 'cliStart'
@@ -378,11 +379,12 @@ const STEP_ROLES: Readonly<
     'fetch',
     'unpack',
     'identity',
+    'alpine',
     'leave',
   ],
   discard: ['common'],
   prepare: ['common'],
-  unpack: ['common', 'unpack', 'identity'],
+  unpack: ['common', 'unpack', 'identity', 'alpine'],
   activate: ['common', 'unpack'],
   start: ['common', 'environment', 'lock', 'process', 'secretToken', 'leave'],
   installExtensions: ['common', 'environment'],
