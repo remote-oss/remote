@@ -900,9 +900,8 @@ describe('the failure presenter C8 (card containers-11)', () => {
         [
           [
             'showError |An error occurred setting up the container.|Retry,Close Remote,More Actions... (close)',
-            'closeRemote',
           ],
-          'handled',
+          'closeRemote',
         ],
       );
     });
@@ -923,7 +922,7 @@ describe('the failure presenter C8 (card containers-11)', () => {
   });
 
   describe('a clone in a volume (card containers-151)', () => {
-    it('F-0701 7.E2, AC-10, AC-33: the dialog offers Close Remote and the recovery container in Edit Locally’s place, in the order the editor shows as Close Remote, then the recovery container, and Close Remote closes the remote', async () => {
+    it('F-0701 7.E2, AC-10, AC-33: the dialog offers Close Remote and the recovery container in Edit Locally’s place, in the order the editor shows as Close Remote, then the recovery container, and Close Remote gives the host’s closeRemote outcome, which closes the remote and leaves the resolve pending', async () => {
       const scene = await present(cloneFailed('fatal: no'), {
         target: undefined,
         windowKind: 'clone',
@@ -934,9 +933,8 @@ describe('the failure presenter C8 (card containers-11)', () => {
         [
           [
             'showError |Git clone failed. fatal: no|Retry,Edit devcontainer.json in Recovery Container,Close Remote,More Actions... (close)',
-            'closeRemote',
           ],
-          'handled',
+          'closeRemote',
         ],
       );
     });

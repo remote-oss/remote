@@ -1504,12 +1504,6 @@ export async function activate(
       ...(volume === undefined ? [] : [volume.rewrite]),
     );
   }
-  /** Lets the resolve end silently first, then takes the window back to a local one. */
-  function closeRemoteAfterResolve(): void {
-    setTimeout(() => {
-      void vscode.commands.executeCommand('workbench.action.remote.close');
-    }, 0);
-  }
   /** The clone's trust confirmation over the editor: the profile's record, its modal, and our page about it. */
   function cloneTrustPorts(): CloneTrustPorts {
     return {
@@ -4503,14 +4497,7 @@ export async function activate(
           };
         },
         consent: async repositoryPath => {
-          const given = await resolveConsented(
-            cloneTrustPorts(),
-            repositoryPath,
-          );
-          if (!given) {
-            closeRemoteAfterResolve();
-          }
-          return given;
+          return resolveConsented(cloneTrustPorts(), repositoryPath);
         },
         addConfiguration: async (bootstrap, folder, engine) => {
           const files = routedFiles(
@@ -4542,9 +4529,6 @@ export async function activate(
               return answer?.title === select;
             },
           });
-          if (added === 'left') {
-            closeRemoteAfterResolve();
-          }
           return added;
         },
         recoveryPicked: volumeName =>
