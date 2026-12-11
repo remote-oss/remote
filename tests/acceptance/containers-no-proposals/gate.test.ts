@@ -17,6 +17,7 @@ import {
 } from '../windows/harness.ts';
 import {
   answerNotification,
+  dialogOf,
   notificationButtons,
   notificationCentre,
   remoteExplorerOptions,
@@ -30,17 +31,19 @@ import {
 const WINDOW = 'gate-setup';
 
 /** The titles of the sections our views would add to the Remote Explorer. */
-const OUR_SECTIONS = ['Dev Containers', 'Details', 'Dev Volumes'];
+const OUR_SECTIONS = ['Dev Containers', 'Details (Containers)', 'Dev Volumes'];
 
-/** The lines of the run editor's window logs that name the remote view container and the contribViewsRemote proposal. */
+/** Core's warning for the remote view container without the proposal, `ViewContainerRequiresProposedAPI` in [oss] `src/vs/workbench/api/browser/viewsExtensionPoint.ts`. */
+const PROPOSAL_WARNING =
+  "View container 'remote' requires 'enabledApiProposals: [\"contribViewsRemote\"]'";
+
+/** The lines of the run editor's window logs that are core's warning for the remote view container and the contribViewsRemote proposal. */
 function proposalWarnings(): string[] {
   const logs = editorLogsFolder();
   return readdirSync(logs, {recursive: true, encoding: 'utf8'})
     .filter(file => file.endsWith('renderer.log'))
     .flatMap(file => readFileSync(path.join(logs, file), 'utf8').split('\n'))
-    .filter(
-      line => line.includes('contribViewsRemote') && line.includes('remote'),
-    );
+    .filter(line => line.includes(PROPOSAL_WARNING));
 }
 
 /**
@@ -110,6 +113,10 @@ const REGISTERED = [
  * failed-resolve error and does not always show it as a toast, so the row reads the notification centre.
  */
 const SETUP_START = 'Dev Containers needs proposed VS Code APIs that ';
+
+/** Core's own error, whole, for the window of this suite, whose `dev-container` authority has no resolver to connect it. */
+const CORE_RESOLVE_ERROR =
+  'Failed to connect to the remote extension host server (Error: No remote extension installed to resolve dev-container.)';
 
 /** The start of the notice after a setup attempt that didn't enable the proposals. */
 const FAILED_ATTEMPT_START =
@@ -183,7 +190,7 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
     );
   });
 
-  it('F-0906 AC-16 (whole): the Remote Explorer has no section and no dropdown option of ours, no error notification shows, and core logs the remote view container’s proposal warning', async () => {
+  it('F-0906 AC-16 (whole): the Remote Explorer has no Dev Containers, Details (Containers) or Dev Volumes section and no dropdown option of ours, no notification or dialog shows, and core logs the warning naming the remote view container and contribViewsRemote', async () => {
     await inWindow(WINDOW, 'workbench.view.remote');
     await new Promise(resolve => setTimeout(resolve, 5_000));
     deepStrictEqual(
@@ -195,12 +202,24 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
         options: (await remoteExplorerOptions(WINDOW)).filter(
           option => option === 'Dev Containers',
         ),
-        errors: (await notificationCentre(WINDOW)).filter(text =>
-          text.includes('No view is registered'),
+        errors: (await notificationCentre(WINDOW)).filter(
+          text =>
+            text !== CORE_RESOLVE_ERROR &&
+            !text.startsWith(SETUP_START) &&
+            !text.startsWith(RESTART_START),
         ),
-        warned: proposalWarnings().length > 0 || proposalLogsDescribed(),
+        dialog: await dialogOf(WINDOW),
+        warned: proposalWarnings().length >= 1,
       },
-      {view: undefined, sections: [], options: [], errors: [], warned: true},
+      {
+        view: undefined,
+        sections: [],
+        options: [],
+        errors: [],
+        dialog: undefined,
+        warned: true,
+      },
+      JSON.stringify(proposalLogsDescribed()),
     );
   });
 
