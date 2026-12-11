@@ -465,6 +465,16 @@ describe('The recovery container (card containers-160, part A)', function () {
 
   it('F-0105 AC-17 (c218-recovery-help): in a Recovery Container window, Help and Report Issue... are listed unconditionally and Provide Feedback is listed as the sole match, while Get Started is absent; running each opens its address with no picker', async () => {
     await reachRecovery(repository.url, FIRST);
+    // The window opens the failed attempt's log at a time of its own, and an editor that takes the focus closes a palette
+    // that is open (macOS read 48385901095: the palette listed nothing), so the keys come after the log has opened.
+    await waitFor(
+      'the failed attempt’s log to open beside the configuration',
+      async () =>
+        (await editorTabNames(FIRST))
+          .flat()
+          .some(label => label.startsWith('dev-containers-attempt-')),
+      60_000,
+    );
     try {
       installBrowser();
       const listing = {
