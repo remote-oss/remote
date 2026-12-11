@@ -98,6 +98,12 @@
         "tooling-118: on Windows in CI the run empties the service's agent at its start and at its end, and starts no agent"
       ]
     },
+    "tools/folder-wrapper.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "copies the docker.exe it finds on the path as tools\\dk.exe on Windows, and records nothing"
+      ]
+    },
     "tools/install-podman.test.ts": {
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
