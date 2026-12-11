@@ -236,6 +236,7 @@
     "containers-user-cli": {
       "cli-bin.test.ts": 1,
       "install-linux.test.ts": 3,
+      "install-macos.test.ts": 0.1,
       "install-path.test.ts": 1
     },
     "containers-user-engine": {"install-container.test.ts": 3},
