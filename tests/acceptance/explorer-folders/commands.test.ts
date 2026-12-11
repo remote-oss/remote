@@ -6,7 +6,9 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {inWindow, reloadWindow} from '../windows/harness.ts';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
+import path from 'node:path';
+import {inWindow, reloadWindow, variable} from '../windows/harness.ts';
 import {VIEW} from '../windows/explorer-rows.ts';
 import {
   bindKeys,
@@ -29,6 +31,7 @@ import {
   stateKeys,
   usable,
 } from '../windows/explorer-commands.ts';
+import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
   clickRowLabel,
   notifications,
@@ -36,10 +39,29 @@ import {
   titleAction,
 } from '../windows/renderer.ts';
 
+/** The extensions the launch has installed, sorted: the entries of its extensions folder and the identifiers its `extensions.json` lists. */
+function installedExtensions(): string[] {
+  const folder = variable('HARNESS_EXTENSIONS_FOLDER');
+  const list = path.join(folder, 'extensions.json');
+  return [
+    ...readdirSync(folder).filter(
+      entry => entry !== '.obsolete' && entry !== 'extensions.json',
+    ),
+    ...(existsSync(list)
+      ? (
+          JSON.parse(readFileSync(list, 'utf8')) as Array<{
+            identifier: {id: string};
+          }>
+        ).map(entry => entry.identifier.id)
+      : []),
+  ].sort();
+}
+
 describe('the commands of the view out of their context (card coverage-102, part 3)', function () {
   this.timeout(900_000);
 
   before(async () => {
+    installBrowser();
     for (const name of ['c5002-a', 'c5002-b']) {
       await visit(HOST, name);
     }
@@ -54,6 +76,8 @@ describe('the commands of the view out of their context (card coverage-102, part
     notices: unknown[];
     usable: boolean;
     detects: boolean;
+    urls: string[];
+    dialogs: unknown[];
   }> {
     const window = await viewWindow(label);
     const restore = await bindKeys([
@@ -73,20 +97,33 @@ describe('the commands of the view out of their context (card coverage-102, part
       const before = JSON.stringify(await snapshotOf(window));
       const changed: string[] = [];
       const notices: unknown[] = [];
+      const dialogs: unknown[] = [];
+      const urlsBefore = openedUrls().length;
       for (const [key, command] of COMMANDS) {
-        await press(window, key);
+        const dialog = await press(window, key);
+        if (dialog !== undefined) {
+          dialogs.push(dialog);
+        }
         notices.push(await notifications(window));
         if (JSON.stringify(await snapshotOf(window)) !== before) {
           changed.push(command);
         }
       }
+      const urls = openedUrls().slice(urlsBefore);
       // The control: a key that does change the window (a new untitled editor changes its title) is seen as a change.
       await press(window, CONTROL_KEY);
       const detects = JSON.stringify(await snapshotOf(window)) !== before;
       await reloadWindow(window);
       await inWindow(window, 'workbench.view.remote');
       await foldersSettled(window, HOST, FOLDERS, `${HOME}/c5002-`);
-      return {changed, notices, usable: await usable(window), detects};
+      return {
+        changed,
+        notices,
+        usable: await usable(window),
+        detects,
+        urls,
+        dialogs,
+      };
     } finally {
       restore();
       await closeIfOpen(window);
@@ -97,14 +134,22 @@ describe('the commands of the view out of their context (card coverage-102, part
     const keysBefore = await stateKeys();
     const seen = await pressedOne('keys-plain', undefined);
     deepStrictEqual(
-      [seen.changed, seen.usable, seen.detects, await stateKeys()],
-      [[], true, true, keysBefore],
+      [
+        seen.changed,
+        seen.usable,
+        seen.detects,
+        seen.urls,
+        seen.dialogs,
+        await stateKeys(),
+      ],
+      [[], true, true, [], [], keysBefore],
       JSON.stringify(seen.notices),
     );
   });
 
-  it('F-5002 AC-7, AC-16 (keys-bogus): the same keys with the argument "bogus-f5002" and with {} change nothing', async () => {
+  it('F-5002 AC-7, AC-16 (keys-bogus): the same keys with the argument "bogus-f5002" and with {} change nothing, open no address, show no dialog and install no extension', async () => {
     const keysBefore = await stateKeys();
+    const installedBefore = installedExtensions();
     const bogus = await pressedOne('keys-bogus', 'bogus-f5002');
     const empty = await pressedOne('keys-empty', {});
     deepStrictEqual(
@@ -113,9 +158,14 @@ describe('the commands of the view out of their context (card coverage-102, part
         empty.changed,
         bogus.usable,
         empty.usable,
+        bogus.urls,
+        empty.urls,
+        bogus.dialogs,
+        empty.dialogs,
         await stateKeys(),
+        installedExtensions(),
       ],
-      [[], [], true, true, keysBefore],
+      [[], [], true, true, [], [], [], [], keysBefore, installedBefore],
     );
   });
 

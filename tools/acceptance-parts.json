@@ -354,7 +354,7 @@
     },
     "explorer-folders": {
       "commands-kinds.test.ts": 8.2,
-      "commands.test.ts": 19.8,
+      "commands.test.ts": 22.6,
       "failed-connect.test.ts": 0.2,
       "first-ssh-group-window.test.ts": 2.7,
       "gate.test.ts": 18.3,
