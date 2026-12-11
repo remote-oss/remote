@@ -46,6 +46,26 @@ function listsOpen(text: string): boolean {
   return text.split('\n').some(line => line.startsWith('  devcontainer open'));
 }
 
+/**
+ * The help line of `token` in `lines`: the first line whose trimmed text starts with the token, with any wrapped
+ * continuations joined and whitespace collapsed to one space; empty when no line starts with the token.
+ */
+function helpLine(lines: readonly string[], token: string): string {
+  const start = lines.findIndex(line => line.trim().startsWith(token));
+  if (start === -1) {
+    return '';
+  }
+  const parts = [lines[start]?.trim() ?? ''];
+  for (let next = start + 1; next < lines.length; next += 1) {
+    const line = (lines[next] ?? '').trim();
+    if (line === '' || line.startsWith('-') || line.endsWith(':')) {
+      break;
+    }
+    parts.push(line);
+  }
+  return parts.join(' ').replaceAll(/\s+/g, ' ');
+}
+
 describe('the devcontainer launcher from a shell (card containers-211)', function () {
   this.timeout(300_000);
   let root = '';
@@ -410,19 +430,68 @@ describe('the devcontainer launcher from a shell (card containers-211)', functio
     const overview = await devcontainer(['--help']);
     const open = await devcontainer(['open', '--help']);
     const commands = overview.stdout.split('\n');
+    const openLine = commands[commands.indexOf('Commands:') + 1]?.trim() ?? '';
+    const openLines = open.stdout.split('\n');
+    const positional = helpLine(openLines, 'path');
+    const helpOption = helpLine(openLines, '-h, --help');
+    const telemetryOption = helpLine(openLines, '--disable-telemetry');
+    const configOption = helpLine(openLines, '--config');
     deepStrictEqual(
       [
-        overview.status,
-        commands[commands.indexOf('Commands:') + 1]
-          ?.trim()
-          .startsWith('devcontainer open [path]'),
-        overview.stdout.trimEnd().endsWith(` ${PACKAGE}`),
-        open.status,
-        ['path to project folder', '--disable-telemetry', '--config'].map(
-          text => open.stdout.includes(text),
-        ),
+        ['overview status', overview.status === 0],
+        [
+          'open first',
+          openLine.startsWith('devcontainer open [path]') &&
+            openLine.endsWith('Open a dev container in VS Code'),
+        ],
+        [
+          'up follows',
+          commands
+            .slice(commands.indexOf('Commands:') + 2)
+            .some(line => line.trimStart().startsWith('devcontainer up')),
+        ],
+        [
+          'version and folder',
+          overview.stdout.trimEnd().endsWith(` ${PACKAGE}`),
+        ],
+        ['open status', open.status === 0],
+        ['title line', openLines.includes('devcontainer open [path]')],
+        [
+          'description line',
+          openLines.includes('Open a dev container in VS Code'),
+        ],
+        [
+          'positional',
+          positional.includes('path to project folder') &&
+            positional.includes('[default: "."]'),
+        ],
+        ['help option', helpOption.includes('Show help')],
+        [
+          'telemetry option',
+          telemetryOption.includes('Disable telemetry') &&
+            telemetryOption.includes('[boolean]') &&
+            telemetryOption.includes('[default: false]'),
+        ],
+        [
+          'config option',
+          configOption.includes(
+            'devcontainer.json path. The default is to use .devcontainer/devcontainer.json or, if that does not exist, .devcontainer.json in the workspace folder.',
+          ) && configOption.includes('[string]'),
+        ],
       ],
-      [0, true, true, 0, [true, true, true]],
+      [
+        ['overview status', true],
+        ['open first', true],
+        ['up follows', true],
+        ['version and folder', true],
+        ['open status', true],
+        ['title line', true],
+        ['description line', true],
+        ['positional', true],
+        ['help option', true],
+        ['telemetry option', true],
+        ['config option', true],
+      ],
     );
   });
 
