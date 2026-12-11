@@ -5,6 +5,7 @@
  * connect timeout gives the waits of the probe and the tunnel.
  */
 
+import path from 'node:path';
 import {
   buildOptionsQuery,
   configFilePath,
@@ -22,6 +23,7 @@ import {
   scpProgram,
   VERSION_ARGUMENTS,
   firstOnSearchPath,
+  settingOutcome,
   windowsBundled,
 } from 'lib-ssh';
 import type {Logger} from 'lib-log';
@@ -278,10 +280,22 @@ export function locateClientStep(
     }
     dependencies.logger.info(pathSettingLine(dependencies.settingValue()));
     dependencies.logger.info(ptySettingLine(dependencies.ptySetting()));
+    const refused = settingOutcome(
+      dependencies.settingValue(),
+      dependencies.environment,
+      dependencies.platform,
+      dependencies.fileExists,
+    );
+    if (refused?.kind === 'relative') {
+      dependencies.logger.warn(
+        `remote.SSH.path is not an absolute path: "${dependencies.settingValue()}"`,
+      );
+    }
     for (const candidate of candidates(
       dependencies.settingValue(),
       dependencies.environment,
       dependencies.platform,
+      dependencies.fileExists,
     )) {
       if (candidate.origin === 'path') {
         for (const line of searchedLines(
@@ -296,7 +310,7 @@ export function locateClientStep(
         dependencies.logger.info(usingLine(candidate.program));
         if (dependencies.platform === 'windows') {
           dependencies.logger.info(
-            `Windows client check: origin ${candidate.origin}, first ${candidate.program} on the search path ${firstOnSearchPath(candidate, dependencies.environment, dependencies.fileExists) ?? 'none'}, SystemRoot ${dependencies.environment.systemRootFolder === '' ? 'unset' : dependencies.environment.systemRootFolder}`,
+            `Windows client check: origin ${candidate.origin}, first ${path.win32.basename(candidate.program)} on the search path ${firstOnSearchPath(candidate, dependencies.environment, dependencies.fileExists) ?? 'none'}, SystemRoot ${dependencies.environment.systemRootFolder === '' ? 'unset' : dependencies.environment.systemRootFolder}`,
           );
         }
         if (

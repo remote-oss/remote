@@ -226,12 +226,29 @@ describe('the warning about the Windows-bundled client (card #4300)', () => {
     searchPath: 'C:\\Windows\\System32\\OpenSSH',
     systemRoot: 'C:\\Windows',
     files: [BUNDLED],
-    checks: {'ssh.exe': OPENSSH},
+    checks: {[BUNDLED]: OPENSSH},
   };
 
   it('F-2101.AC-22: the bundled client found on Windows is warned about once and the connect goes on', async () => {
     const {result, warnings} = await located(WINDOWS);
     deepStrictEqual([result.kind, warnings], ['done', 1]);
+  });
+
+  it('F-2101.AC-22 (c5278-first-none): a configured client with no ssh.exe on the search path is logged with the first one as none', async () => {
+    const configured = 'D:\\Tools\\ssh.exe';
+    const {searched} = await located({
+      ...WINDOWS,
+      searchPath: 'C:\\nowhere',
+      settingValue: configured,
+      files: [configured],
+      checks: {[configured]: OPENSSH},
+    });
+    deepStrictEqual(
+      searched.filter(line => line.startsWith('Windows client check')),
+      [
+        'Windows client check: origin setting, first ssh.exe on the search path none, SystemRoot C:\\Windows',
+      ],
+    );
   });
 
   it('F-2101.AC-22: the log names the origin, the first ssh.exe on the search path and SystemRoot, so a missing warning can be told from its cause', async () => {
@@ -287,7 +304,7 @@ describe('the warning about the Windows-bundled client (card #4300)', () => {
       },
       platform: 'windows',
       homeFolder: 'C:\\Users\\a',
-      spawner: spawnerOf({'ssh.exe': OPENSSH}, LOOKUP, seen),
+      spawner: spawnerOf({[BUNDLED]: OPENSSH}, LOOKUP, seen),
       processEnvironment: {},
       checkMilliseconds: 20,
       state: {},
@@ -594,10 +611,29 @@ describe('the lines of the client search (card connect-28, F-2101 §9)', () => {
     ]);
   });
 
+  it('c5278-setting-relative: a relative remote.SSH.path on Windows logs its refusal once and the search goes on to PATH', async () => {
+    const {logged, state} = await located({
+      platform: 'windows',
+      settingValue: '.\\ssh.exe',
+      searchPath: 'C:\\a',
+      files: ['C:\\a\\ssh.exe'],
+      checks: {'C:\\a\\ssh.exe': OPENSSH},
+    });
+    deepStrictEqual(
+      [logged, state.programs],
+      [
+        ['remote.SSH.path is not an absolute path: ".\\ssh.exe"'],
+        {sshProgram: 'C:\\a\\ssh.exe', scpProgram: 'C:\\a\\scp.exe'},
+      ],
+    );
+  });
+
   it('F-2101 §9: the search path of a Windows client is split at semicolons', async () => {
     const {searched} = await located({
       platform: 'windows',
       searchPath: 'C:\\Windows;C:\\Tools',
+      files: ['C:\\Tools\\ssh.exe'],
+      checks: {'C:\\Tools\\ssh.exe': OPENSSH},
     });
     deepStrictEqual(searched.slice(2, 4), [
       'Searched for ssh in: C:\\Windows',

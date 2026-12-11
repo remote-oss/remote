@@ -108,6 +108,7 @@ export {
   scpProgram,
   VERSION_ARGUMENTS,
   firstOnSearchPath,
+  settingOutcome,
   windowsBundled,
 } from './client/locate.ts';
 export {

@@ -29,8 +29,10 @@ describe('the Windows login wrapper script (card #3820)', () => {
     );
   });
 
-  it('runs windows PowerShell without a profile or a prompt on the script as UTF-16LE base64, which the execution policy does not apply to', () => {
-    const command = windowsWrapperCommand('C:\\a', 'C:\\s');
+  it('runs windows PowerShell by its full path under SystemRoot (c5278-wrapper-path) without a profile or a prompt on the script as UTF-16LE base64, which the execution policy does not apply to', () => {
+    const command = windowsWrapperCommand('C:\\a', 'C:\\s', {
+      SystemRoot: 'D:\\WinNT',
+    });
     deepStrictEqual(
       [
         command.shellPath,
@@ -39,7 +41,7 @@ describe('the Windows login wrapper script (card #3820)', () => {
         command.shellArgs.length,
       ],
       [
-        'powershell.exe',
+        'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
         ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
         windowsWrapperScript('C:\\a', 'C:\\s'),
         4,
