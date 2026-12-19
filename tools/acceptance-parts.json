@@ -567,7 +567,8 @@
       "clone.test.ts": 0.5,
       "explore-volume.test.ts": 5,
       "missing-docker.test.ts": 0.6,
-      "recovery.test.ts": 0.8
+      "recovery.test.ts": 0.8,
+      "tag-hash.test.ts": 4
     },
     "ssh-first-clone": {"first-clone.test.ts": 1.9},
     "ssh-core": {
