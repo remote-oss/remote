@@ -2011,7 +2011,14 @@ export async function activate(
       });
       const cliBinFolder = cliBinFolderOf(context.globalStorageUri.fsPath);
       const installUserCli = installUserCliCommandOf({
-        platform: process.platform,
+        get platform() {
+          return process.platform === 'win32' &&
+            vscode.workspace
+              .getConfiguration()
+              .get(settings.executeInWSL.id) === true
+            ? 'linux'
+            : process.platform;
+        },
         home: os.homedir(),
         pathText: process.env.PATH,
         delimiter: path.delimiter,
