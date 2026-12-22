@@ -220,6 +220,7 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
 
   it('F-0603 AC-19 (c3826-gone): a container removed while its row menu stays open, and Container Tools redraws without it, gives the dialog that no container is running when the stale item is clicked', async () => {
     const name = runScopedName('c3826-gone');
+    const others = await docker('ps', '--format', '{{.Names}} {{.Image}}');
     await started(name, GROUP);
     const label = await containerRowLabel(name);
     await rowMenuActionAfter(
@@ -242,7 +243,7 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
     const shown = await waitForDialog('local', 60_000).catch(
       async (caught: unknown) => {
         throw new Error(
-          `${caught instanceof Error ? caught.message : String(caught)}; toasts ${JSON.stringify(await notifications('local'))}; quick pick ${JSON.stringify(await quickPickOf('local'))}; log ${JSON.stringify(containersLog().slice(-15))}`,
+          `${caught instanceof Error ? caught.message : String(caught)}; running before the row ${JSON.stringify(others)}; toasts ${JSON.stringify(await notifications('local'))}; quick pick ${JSON.stringify(await quickPickOf('local'))}; log ${JSON.stringify(containersLog().slice(-15))}`,
           {cause: caught},
         );
       },
@@ -283,8 +284,12 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
     const picker = await waitForQuickPick('local', 60_000);
     await pressEscape('local');
     deepStrictEqual(
-      [picker.placeholder, picker.items.map(item => item.includes(stays))],
-      ['Select the container to attach VS Code', [true]],
+      [
+        picker.placeholder,
+        picker.items.some(item => item.includes(stays)),
+        picker.items.some(item => item.includes(gone)),
+      ],
+      ['Select the container to attach VS Code', true, false],
     );
   });
 
