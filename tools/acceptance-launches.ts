@@ -179,6 +179,12 @@ export interface PlainLaunch extends LaunchCommon {
    * gets an extensions folder of its own, `<run>/extensions-<label>`, so the other launches never see them.
    */
   withExtensions?: readonly string[];
+  /**
+   * Extensions of other publishers, by their ids in `PINNED_EXTENSIONS` (tools/acceptance-pinned-extensions.ts), that
+   * this launch alone installs from their pinned Open VSX files. The launch gets an extensions folder of its own, and
+   * the run fetches the files only when it makes the launch.
+   */
+  pinnedExtensions?: readonly string[];
   /** Whether the editor opens a debugging port for the run's renderer helpers. */
   debuggingPort?: boolean;
   /** Extensions, by id, that the editor starts disabled. */
@@ -586,6 +592,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
+  'open-folder-attached.test.ts',
   'open-folder-dialog.test.ts',
   'open-folder-failure.test.ts',
   'open-folder-virtual.test.ts',
@@ -1429,6 +1436,12 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'preconnect',
       suite: 'preconnect',
+      // Names the platform of the host under both its aliases, so that a Windows client's connect asks no pick before
+      // the script runs.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
+      },
       // A variable of the editor's environment, which the script of a row reports it received.
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
     },
@@ -2492,6 +2505,19 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         KUBECONFIG: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/kubeconfig`,
         PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
+    },
+    // Container Tools at its pinned release, for the rows of #3826. It gets a launch of its own because its activity-bar
+    // entry and views would change what the other containers launches observe. It carries a telemetry client, so the
+    // launch sets the editor's telemetry off whatever the editor's default is.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-tools',
+      suite: 'containers-tools',
+      pinnedExtensions: ['ms-azuretools.vscode-containers'],
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'telemetry.telemetryLevel': 'off',
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.

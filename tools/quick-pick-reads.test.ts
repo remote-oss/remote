@@ -15,6 +15,7 @@ function readRow(position: number, setSize: number): QuickPickReadRow {
     icons: [],
     buttons: [],
     focused: false,
+    checked: false,
   };
 }
 
@@ -42,6 +43,17 @@ describe('the whole quick pick out of its on-screen reads (card containers-125)'
     deepStrictEqual(
       all.map(each => each.label),
       ['row 1', 'row 2', 'row 3'],
+    );
+  });
+
+  it('keeps each row’s checkbox state from the read that drew the row', () => {
+    const late: QuickPickRead = {
+      rows: [{...readRow(3, 3), checked: true}],
+      setSize: 3,
+    };
+    deepStrictEqual(
+      combineQuickPickReads([read([1, 2], 3), late]).map(each => each.checked),
+      [false, false, true],
     );
   });
 

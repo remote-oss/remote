@@ -487,6 +487,7 @@ function volumeDependenciesOf(
     recoveryPicked: volumeName => scene.recoveryPicks.includes(volumeName),
     recoveryConfigFile: volumeName =>
       `/tmp/recovery/${volumeName}/.devcontainer.json`,
+    recoveryImageTag: () => Promise.resolve('vsc-0.0.0-recovery'),
     writeRecoveryFile: (file, text) => {
       scene.volumeCalls.push(
         `writeRecoveryFile ${file} ${String(text.length)}`,

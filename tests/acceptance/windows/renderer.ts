@@ -116,8 +116,9 @@ const wheel = delta => {
 };`;
 
 /**
- * The labels of the rows of the list's viewport, and `first`, the pair of its first and last label: the sticky
- * (pinned) rows are left out — they do not move with the list, so they tell nothing about where a wheel went — and
+ * The labels of the rows of the list's viewport, and `first`, the pair of its first and last row, each by its list
+ * index and label (a run of rows of one label, as a list of many containers of one image has, moves under a
+ * label-only pair unseen): the sticky (pinned) rows are left out — they do not move with the list, so they tell nothing about where a wheel went — and
  * a list that overflows by less than a row moves its last row in while the first stays, so the first alone does
  * not tell that the list moved.
  */
@@ -127,8 +128,8 @@ const ROW_LABELS = `const labels = () =>
     .map(row => row.querySelector('.label-name')?.textContent ?? '');
 const first = () => {
   const rows = [...pane.querySelectorAll('[role="treeitem"]:not(.monaco-tree-sticky-row)')];
-  const label = row => row?.querySelector('.label-name')?.textContent ?? '';
-  return label(rows[0]) + '\u0000' + label(rows.at(-1));
+  const mark = row => (row?.getAttribute('data-index') ?? '') + ' ' + (row?.querySelector('.label-name')?.textContent ?? '');
+  return mark(rows[0]) + '\u0000' + mark(rows.at(-1));
 };`;
 
 /**
@@ -163,6 +164,11 @@ export interface ViewRow {
   description: string;
   level: number;
   expanded: boolean | undefined;
+}
+
+/** A row of a view with the icon it draws: the codicon (`vm-running`), or the file name of its own icon (`vm-active.svg`); empty when it draws none. */
+export interface IconViewRow extends ViewRow {
+  icon: string;
 }
 
 /** A dialog of core's, as the window shows it: its message, its detail and its buttons' labels in order. */
@@ -931,10 +937,10 @@ interface ViewRowsWalk {
  * stands, is told on stderr with the rows it shows, and the list is left where it is for the next read's own
  * wheel.
  */
-export async function viewRows(
+export async function viewRowsWithIcons(
   name: string,
   viewName: string,
-): Promise<ViewRow[] | undefined> {
+): Promise<IconViewRow[] | undefined> {
   const walk = await evaluate<ViewRowsWalk | null>(
     name,
     `(async () => {
@@ -959,6 +965,12 @@ export async function viewRows(
               level: Number(row.getAttribute('aria-level')),
               // null across the protocol: a row without the attribute is not expanded.
               expanded: row.hasAttribute('aria-expanded') ? row.getAttribute('aria-expanded') === 'true' : null,
+              icon: (() => {
+                const icon = row.querySelector('.custom-view-tree-node-item-icon');
+                const image = icon?.style.backgroundImage.match(/([^/]+\\.svg)/)?.[1];
+                const codicon = [...(icon?.classList ?? [])].find(each => each.startsWith('codicon-') && each !== 'codicon-colored');
+                return image ?? codicon?.slice('codicon-'.length) ?? '';
+              })(),
               index,
             };
           });
@@ -1071,6 +1083,20 @@ export async function viewRows(
     description: each.description,
     level: each.level,
     expanded: each.expanded ?? undefined,
+    icon: each.icon,
+  }));
+}
+
+/** The rows of view `viewName` in window `name`, in the order shown, whole and without their icons: `viewRowsWithIcons`'s walk. */
+export async function viewRows(
+  name: string,
+  viewName: string,
+): Promise<ViewRow[] | undefined> {
+  return (await viewRowsWithIcons(name, viewName))?.map(each => ({
+    label: each.label,
+    description: each.description,
+    level: each.level,
+    expanded: each.expanded,
   }));
 }
 
@@ -1209,16 +1235,19 @@ export async function rowAction(
 }
 
 /**
- * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
- * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
- * mid-render, is found; it fails naming the row when it never is.
+ * The text of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read from the
+ * property `property` of the hover's content while the mouse rests on the row; the mouse is moved away again. It waits
+ * for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it fails naming the row when it
+ * never is.
  */
-export async function rowTooltip(
+async function hoverTextOf(
   name: string,
   viewName: string,
   rowLabel: string,
+  property: 'textContent' | 'innerText',
   position?: RowPosition,
 ): Promise<string> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   await hoverRow(name, viewName, rowLabel, position);
   const point = await settled(
     () =>
@@ -1239,7 +1268,7 @@ export async function rowTooltip(
   while (text === '' && Date.now() < deadline) {
     text = await evaluate<string>(
       name,
-      "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+      `document.querySelector('.monaco-hover .monaco-hover-content')?.${property} ?? ''`,
     );
     if (text === '') {
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -1248,6 +1277,41 @@ export async function rowTooltip(
   await hoverRow(name, viewName, undefined);
   // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
   return text.replaceAll('\u00a0', ' ');
+}
+
+/**
+ * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
+ * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
+ * mid-render, is found; it fails naming the row when it never is.
+ */
+export async function rowTooltip(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string> {
+  return hoverTextOf(name, viewName, rowLabel, 'textContent', position);
+}
+
+/**
+ * The lines of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`: the lines the
+ * hover draws as separate lines, each trimmed, with the empty ones dropped. It reads like {@link rowTooltip}, and the
+ * first hover often draws nothing, so the read is made again, up to three times, until the hover shows a text.
+ */
+export async function rowTooltipLines(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string[]> {
+  let text = '';
+  for (let attempt = 0; attempt < 3 && text === ''; attempt += 1) {
+    text = await hoverTextOf(name, viewName, rowLabel, 'innerText', position);
+  }
+  return text
+    .split('\n')
+    .map(each => each.trim())
+    .filter(each => each !== '');
 }
 
 /** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
@@ -1353,6 +1417,32 @@ export async function hoverRow(
       ),
   );
   await moveMouseTo(name, point);
+}
+
+/**
+ * Takes the mouse of window `name` off every row and waits until no hover widget is shown, so a hover that an earlier
+ * look left, as a title action's, is not read as the tooltip of the row hovered next. The editor keeps the widgets it
+ * drew before in the page, hidden: only a shown one counts.
+ */
+export async function hoverCleared(
+  name: string,
+  viewName: string,
+): Promise<void> {
+  await hoverRow(name, viewName, undefined);
+  await settled(
+    () => `no hover shown in window ${name}`,
+    async () =>
+      (await evaluate<boolean>(
+        name,
+        `[...document.querySelectorAll('.monaco-hover')].every(hover => {
+          const box = hover.getBoundingClientRect();
+          const style = getComputedStyle(hover);
+          return box.width === 0 || box.height === 0 || style.visibility === 'hidden' || style.display === 'none';
+        })`,
+      ))
+        ? true
+        : undefined,
+  );
 }
 
 /**
@@ -1897,8 +1987,9 @@ function rowMenuScript(
 
 /**
  * The labels of the context menu that a right click on the row `rowLabel` of view `viewName` in window `name` opens, in
- * order; none when it opens no menu. The menu is closed again. It waits for the row to be drawn, so a row that is not
- * drawn yet, or is mid-render, is found; it fails naming the row when it never is.
+ * order; none when it opens no menu. The menu is closed again. The row is wheeled into the list's viewport first, since a
+ * virtualized list keeps only the rows of its viewport in the DOM. It waits for the row to be drawn, so a row that is
+ * not drawn yet, or is mid-render, is found; it fails naming the row when it never is.
  */
 export async function rowContextMenu(
   name: string,
@@ -1906,6 +1997,7 @@ export async function rowContextMenu(
   rowLabel: string,
   position?: RowPosition,
 ): Promise<string[]> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   return settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
@@ -2002,6 +2094,7 @@ export async function rowInlineActions(
   rowLabel: string,
   position: RowPosition = {index: 0, count: 1},
 ): Promise<string[]> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   return settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
@@ -2029,8 +2122,9 @@ export async function rowInlineActions(
 
 /**
  * Clicks the item `itemLabel` of the context menu that a right click on the row `rowLabel` of view `viewName` in
- * window `name` opens. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it
- * fails naming the row, or the menu's items, when it finds no such row or item.
+ * window `name` opens. The row is wheeled into the list's viewport first, since a virtualized list keeps only the rows
+ * of its viewport in the DOM. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is
+ * found; it fails naming the row, or the menu's items, when it finds no such row or item.
  */
 export async function rowMenuAction(
   name: string,
@@ -2039,6 +2133,7 @@ export async function rowMenuAction(
   itemLabel: string,
   position?: RowPosition,
 ): Promise<void> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   const outcome = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
@@ -3629,6 +3724,36 @@ export async function watchToasts(
   );
 }
 
+/**
+ * Starts recording, in the page of window `name`, each title the page has, so that a title that is replaced before a
+ * read of the page comes round is still seen. A page that reloads loses its record, so a row that waits across a
+ * reload calls this again, and calling it again keeps the record.
+ */
+export async function watchTitles(name: string): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__titleLog === undefined) {
+        const log = new Set();
+        window.__titleLog = log;
+        const read = () => log.add(document.title);
+        new MutationObserver(read).observe(document.querySelector('title') ?? document.head, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The titles that {@link watchTitles} recorded in window `name`, in the order the page had them. */
+export async function titlesSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__titleLog ?? [])]`);
+}
+
 /** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
 export async function toastsSeen(name: string): Promise<string[]> {
   return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
@@ -4899,6 +5024,8 @@ export interface DetailedQuickPickRow extends QuickPickRow {
   detail: string;
   /** The codicon classes the row carries, such as `codicon-verified`. */
   icons: string[];
+  /** Whether the row's checkbox is checked; false for a pick with no checkboxes. */
+  checked: boolean;
 }
 
 /** The label of each row of the quick pick open in window `name` with the heading of the group the row starts, empty for a row that starts none. */
@@ -5098,6 +5225,7 @@ export async function allQuickPickRows(
         icons: [...row.querySelectorAll('.codicon')].flatMap(each => [...each.classList].filter(name => name.startsWith('codicon-'))),
         buttons: [...row.querySelectorAll('.quick-input-list-entry .action-label')].map(each => each.getAttribute('aria-label') ?? each.getAttribute('title') ?? ''),
         focused: row.classList.contains('focused'),
+        checked: row.getAttribute('aria-checked') === 'true',
       });
       const focusOf = () => {
         const focused = list.querySelector('.monaco-list-row.focused');

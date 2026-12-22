@@ -284,7 +284,7 @@ import {
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
 import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
-import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
+import {bootstrapSettingsOf, recoveryImageTag} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
@@ -337,6 +337,7 @@ import {
   type AttachWindow,
   attachToContainerRow,
   attachToRunningContainer,
+  attachToViewletContainer,
 } from './attach/attach-command.ts';
 import {
   type AttachItem,
@@ -484,6 +485,10 @@ import {
 } from './explorer/details-view.ts';
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
+import {
+  viewletContainerIdOf,
+  viewletVolumeNameOf,
+} from './attach/viewlet-argument.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
 import {installDocker, questionIn} from './engine/install-docker.ts';
 import type {Argv, TerminalOutcome} from './wsl-install/platform-install.ts';
@@ -2369,7 +2374,7 @@ export async function activate(
         cancellation: new AbortController().signal,
       });
       /** Explore a Volume in a Dev Container: the picker of the daemon's volumes, and the window of the one picked. */
-      async function exploreVolume(): Promise<void> {
+      async function exploreVolume(preselected?: string): Promise<void> {
         const remoteName = vscode.env.remoteName;
         const routed =
           remoteName === 'ssh-remote' || remoteName === 'tunnel'
@@ -2399,6 +2404,7 @@ export async function activate(
             ? volumeListing
             : volumeListingOver?.(file => preflight.engineFor(file));
         await inspectVolume({
+          ...(preselected === undefined ? {} : {preselected}),
           engineReady: async () =>
             (await firstCheck(
               preflight,
@@ -4067,6 +4073,17 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        inspectVolumeFromViewlet: {
+          execute: argument => exploreVolume(viewletVolumeNameOf(argument)),
+        },
+        attachToRunningContainerFromViewlet: {
+          execute: argument => {
+            const containerId = viewletContainerIdOf(argument);
+            return containerId === undefined
+              ? attachToRunningContainer(attachPorts())
+              : attachToViewletContainer(attachPorts(), containerId);
+          },
+        },
         installDocker: {execute: () => installDockerCommand()},
         installDockerInWSL: {execute: () => installDockerInWSLCommand()},
         trySample: {execute: () => trySampleCommand()},
@@ -4538,6 +4555,12 @@ export async function activate(
             context.globalStorageUri.fsPath,
             manifest.version,
             volumeName,
+          ),
+        recoveryImageTag: async () =>
+          recoveryImageTag(
+            manifest.version,
+            context.globalStorageUri.fsPath,
+            await readFile(contextSources().dockerfile, 'utf8'),
           ),
         writeRecoveryFile: async (file, text) => {
           await mkdir(path.dirname(file), {recursive: true});

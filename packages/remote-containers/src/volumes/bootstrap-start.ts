@@ -57,17 +57,25 @@ async function ensureVolume(
   return stepOf(ports, volumeCreateArguments(volume.name, volume.labels));
 }
 
-/** Makes the image ready: our own built from a fresh context, or a custom one, pulled when its setting asks. */
+/**
+ * Makes the image ready: our own built from a fresh context, or a custom one, pulled when its setting asks. A
+ * recovery container's build is also tagged `recoveryTag`, which is then the image.
+ */
 export async function readyImage(
   ports: BootstrapStartPorts,
   settings: BootstrapSettings,
+  recoveryTag?: string,
 ): Promise<
   {succeeded: true; image: string} | {succeeded: false; detail: string}
 > {
   const context =
     settings.image === '' ? await ports.buildContext() : undefined;
   try {
-    const {image, calls} = imageArgumentsOf(settings, context?.folder ?? '');
+    const {image, calls} = imageArgumentsOf(
+      settings,
+      context?.folder ?? '',
+      recoveryTag,
+    );
     for (const call of calls) {
       const result = await stepOf(ports, call);
       if (!result.succeeded) {

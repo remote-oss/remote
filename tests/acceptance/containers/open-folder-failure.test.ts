@@ -18,6 +18,7 @@ import {
   quickPickFacts,
   quickPickRows,
   statusItem,
+  toastDetails,
   waitForDialogReading,
   waitForQuickPick,
   windowTitle,
@@ -28,7 +29,7 @@ import {sampling} from '../windows/sampling.ts';
 describe('F-0403 Open Folder in Container with an image that cannot be pulled (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-21 (c71-pull-fails): after the folder pick and the Connecting to Dev Container (show log) notification, a configuration whose image cannot be pulled shows the setup error with the Dev Containers log terminal revealed, with with Edit devcontainer.json Locally, More Actions... and Retry as the primary button, and the four-item pick with Reload Window focused; Open Recent... opens core’s picker, no container exists and the configuration stays', async () => {
+  it('F-0403 AC-21 (c71-pull-fails): after the folder pick and the Connecting to Dev Container (show log) notification, a configuration whose image cannot be pulled shows the setup error with the Dev Containers log terminal revealed with it, not during the pull, with with Edit devcontainer.json Locally, More Actions... and Retry as the primary button, and the four-item pick with Reload Window focused; Open Recent... opens core’s picker, no container exists and the configuration stays', async () => {
     const folder = devContainerFolder('c71-pull-fails', {
       name: 'Pull Fails',
       image: 'remote-oss-acceptance-missing:none',
@@ -40,6 +41,17 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
       await answerFolderDialog(starter, folder);
       const name = 'c71-pull-fails';
       const sampler = sampling(name);
+      await waitFor(
+        'the connect’s progress notification',
+        async () =>
+          (await toastDetails(name)).some(
+            toast => toast.message === 'Connecting to Dev Container (show log)',
+          ),
+        240_000,
+      );
+      const duringPull = (await panelTerminalsOf(name)).filter(
+        each => each === 'Dev Containers',
+      );
       const dialog = await waitForDialogReading(name, 240_000);
       const samples = await sampler.stop();
       const seen = {
@@ -56,6 +68,7 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
         terminals: (await panelTerminalsOf(name)).filter(
           each => each === 'Dev Containers',
         ),
+        duringPull,
       };
       await answerDialog(name, 'More Actions...');
       await waitForQuickPick(name, 30_000);
@@ -93,6 +106,7 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
             kind: 'error',
             notified: true,
             terminals: ['Dev Containers'],
+            duringPull: [],
           },
           pick: {
             placeholder: 'Pick an action to help resolve the problem.',

@@ -125,6 +125,11 @@ export interface DeclaredIdentifiers {
   namespaces: Partial<Record<LedgerKind, string[]>>;
   contextKeys: DeclaredContextKey[];
   infoLineCommands: string[];
+  /**
+   * Commands the manifest contributes and the extension never registers: the editor answers a keybinding on one with
+   * its own "command not found". Each is hidden from the palette and in no menu.
+   */
+  unregisteredCommands: string[];
   internal: InternalCommand[];
   runtimeCommands: RuntimeCommand[];
   invented: InventedIdentifier[];
@@ -444,6 +449,7 @@ const DECLARED_FIELDS = [
   'namespaces',
   'contextKeys',
   'infoLineCommands',
+  'unregisteredCommands',
   'internal',
   'runtimeCommands',
   'invented',
@@ -483,6 +489,10 @@ export function readDeclared(file: string, where: string): DeclaredIdentifiers {
       }),
     infoLineCommands: declared
       .field('infoLineCommands')
+      .optionalItems()
+      .map(entry => entry.string()),
+    unregisteredCommands: declared
+      .field('unregisteredCommands')
       .optionalItems()
       .map(entry => entry.string()),
     internal: declared

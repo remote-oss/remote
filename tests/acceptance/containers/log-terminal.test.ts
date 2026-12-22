@@ -203,7 +203,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
     }
   });
 
-  it('F-0401 AC-12 (c2093-build-fails): a Dockerfile that fails to build shows the setup error dialog with Retry as the primary button, the pick of four actions with Reload Window focused, the disconnected title and indicator with the alert icon, the Dev Containers terminal with the build’s log, and no Reopen in Container in the palette', async () => {
+  it('F-0401 AC-12 (c2093-build-fails): a Dockerfile that fails to build shows the setup error dialog with Retry as the primary button, the pick of four actions with Reload Window focused, the disconnected title and indicator with the alert icon, the Dev Containers terminal with the build’s log, not shown while the build runs, and no Reopen in Container in the palette', async () => {
     const folder = devContainerFolder('c2093-build-fails', {
       name: 'Build Fails',
       image: undefined,
@@ -211,12 +211,21 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
     });
     writeFileSync(
       path.join(folder, '.devcontainer', 'Dockerfile'),
-      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN false\n`,
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nRUN sleep 20 && false\n`,
     );
     const name = await openFolderWindow(folder);
     try {
       const running = inWindow(name, 'remote-containers.reopenInContainer');
       running.catch(() => undefined);
+      await waitFor(
+        'the connect’s progress notification',
+        async () =>
+          (await toastDetails(name)).some(toast => toast.message === PROGRESS),
+        300_000,
+      );
+      const duringBuild = (await panelTerminalsOf(name)).filter(
+        each => each === 'Dev Containers',
+      );
       const dialog = await waitForDialogReading(name, 300_000);
       const seen = {
         message: dialog.message,
@@ -237,7 +246,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           entry.label,
           entry.focused,
         ]),
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
         icons: await statusItemIcons(name, 'status.host'),
       };
@@ -257,6 +266,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           seen,
           pick,
           terminals,
+          duringBuild,
           logged: log.includes('devContainersSpecCLI.js'),
           palette,
           menu: [
@@ -286,6 +296,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
             icons: ['alert'],
           },
           terminals: ['Dev Containers'],
+          duringBuild: [],
           logged: true,
           palette: [
             'Dev Containers: Reopen Folder Locally',

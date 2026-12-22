@@ -13,6 +13,8 @@ export interface QuickPickRowFields {
   icons: string[];
   buttons: string[];
   focused: boolean;
+  /** Whether the row's checkbox is checked, from its `aria-checked`; false for a pick with no checkboxes. */
+  checked: boolean;
 }
 
 /** A row of a quick pick in one of its on-screen reads, tagged with its place in the full set. */
@@ -64,6 +66,7 @@ export function combineQuickPickReads(
         icons: entry.icons,
         buttons: entry.buttons,
         focused: entry.focused,
+        checked: entry.checked,
       });
     }
   }
