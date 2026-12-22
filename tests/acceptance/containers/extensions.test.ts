@@ -14,8 +14,15 @@ import {
   inWindow,
   reloadingCommand,
   reopenInContainer,
+  runScopedName,
   waitFor,
 } from '../windows/harness.ts';
+import {
+  attachedToIn,
+  docker,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
 import {installedIn} from '../windows/container-extensions.ts';
 import {ownExtensionsOf} from '../windows/own-extensions.ts';
 import {
@@ -277,6 +284,38 @@ describe('the configuration’s extensions in the container (card containers-16)
     } finally {
       await setUserSetting('dev.containers.defaultExtensions', undefined);
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-22 (c5471-attach-default): an id of dev.containers.defaultExtensions is installed in a running container without devcontainer metadata the first time a window attaches to it', async () => {
+    const group = 'c5471';
+    const name = runScopedName('c5471-attach-default');
+    await setUserSetting('dev.containers.defaultExtensions', [DRACULA_ID]);
+    try {
+      const containerId = await started(name, group);
+      const metadata = await docker(
+        'inspect',
+        '-f',
+        '{{index .Config.Labels "devcontainer.metadata"}}',
+        containerId,
+      );
+      const window = await attachedToIn(group, name);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, DRACULA_PREFIX).length > 0,
+      );
+      await closeWindow(window);
+      deepStrictEqual(
+        [
+          metadata === '' || metadata === '<no value>',
+          startingWith(installed, DRACULA_PREFIX).length,
+        ],
+        [true, 1],
+      );
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      await removeGroup(group);
     }
   });
 
