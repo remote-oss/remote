@@ -34,18 +34,27 @@ describe('the rule of canReopenLocally (card #5452, F-0406, F-0901 AC-27)', () =
     deepStrictEqual(canReopenLocallyOf(FOLDER, 'linux'), true);
   });
 
-  it('F-0901 AC-27 6.11: a volume clone, a recovery window and an explored volume of this machine are offered it', () => {
+  it('F-0901 AC-27, F-0406 AC-23 (c5452-key-volume): a volume clone and an explored volume of this machine are offered it', () => {
     deepStrictEqual(
       [
         containerAuthority(volumePayload()),
-        containerAuthority(volumePayload({recovery: true})),
         containerAuthority(volumePayload({inspectVolume: true})),
       ].map(authority => canReopenLocallyOf(authority, 'linux')),
-      [true, true, true],
+      [true, true],
     );
   });
 
-  it('F-0406: a volume window reached through an SSH remote or a tunnel is not offered it', () => {
+  it('F-0406 AC-11 (c5452-key-recovery): the recovery window of a volume, left disconnected after a failed clone build, is offered it', () => {
+    deepStrictEqual(
+      canReopenLocallyOf(
+        containerAuthority(volumePayload({recovery: true})),
+        'linux',
+      ),
+      true,
+    );
+  });
+
+  it('F-0406 AC-35 (c5452-key-outer): a volume window reached through an SSH remote or a tunnel is not offered it', () => {
     deepStrictEqual(
       ['ssh-remote+devbox', 'tunnel+mytunnel'].map(outer =>
         canReopenLocallyOf(containerAuthority(volumePayload(), outer), 'linux'),

@@ -45,6 +45,7 @@ import {
   dialogOf,
   notificationButtons,
   notificationCentre,
+  notificationSources,
   notifications,
   pageFocusFacts,
   paletteRows,
@@ -931,7 +932,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
   });
 
-  it('F-0901 AC-27 (c5452-volume-row-menu): in the window of a volume clone, the context menu of its own row has the six items of an ordinary dev container window’s connected row, in the same order, with Reopen Folder Locally among them', async () => {
+  it('F-0901 AC-27, F-0406 AC-23 (c5452-volume-row-menu): in the window of a volume clone, the context menu of its own row has the six items of an ordinary dev container window’s connected row, in the same order, with Reopen Folder Locally among them', async () => {
     await startClone(REPOSITORY);
     await connectedToContainer(FOLDER, 900_000);
     try {
@@ -957,7 +958,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     }
   });
 
-  it('F-0705 AC-28 (c5452-volume-reopen-s009): in the window of a volume clone the palette lists Reopen Folder Locally, and running it shows that it is not possible in the current context and opens no window', async () => {
+  it('F-0406 AC-10, AC-23 (c5452-volume-reopen-s009): in the window of a volume clone the palette lists Reopen Folder Locally, and running it shows that it is not possible in the current context and opens no window', async () => {
     await startClone(REPOSITORY);
     await connectedToContainer(FOLDER, 900_000);
     try {
@@ -982,6 +983,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
             each.includes('not possible in current context'),
           ),
           buttons: await notificationButtons(FOLDER, text),
+          sources: await notificationSources(FOLDER, text),
           windows: openWindowNames(),
           remoteName: (await windowState(FOLDER)).remoteName,
         },
@@ -989,6 +991,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
           listed: ['Dev Containers: Reopen Folder Locally'],
           notices: [text],
           buttons: [],
+          sources: [],
           windows: before,
           remoteName: 'dev-container',
         },

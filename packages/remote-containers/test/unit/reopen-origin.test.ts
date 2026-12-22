@@ -159,7 +159,7 @@ describe('the four Reopen Folder commands over the window origin (card container
     deepStrictEqual([calls, texts], [[], []]);
   });
 
-  it('F-0705 AC-28, F-0901 AC-27 (card #5452): Reopen Locally in a window on a volume, a clone or an explored one, says S009 and opens nothing, whatever origin it has', async () => {
+  it('F-0406 AC-11, F-0705 AC-28 (c5452-s009-volume): Reopen Locally in a window on a volume, a clone or an explored one, says S009 and opens nothing, whatever origin it has', async () => {
     const windows = [
       windowOf(LOCAL, true, true),
       windowOf(undefined, true, true),

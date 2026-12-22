@@ -188,7 +188,7 @@ describe('the volume payload (card containers-151)', () => {
     });
   });
 
-  it('F-0705 AC-28, F-0901 AC-27 (cards #3988, #5452): only a dev-container authority whose payload is a volume, cloned or explored, is a window on a volume', () => {
+  it('F-0705 AC-28 (c5452-on-volume): only a dev-container authority whose payload is a volume, cloned or explored, is a window on a volume', () => {
     function authorityOf(
       family: 'dev-container' | 'attached-container',
       payload: string,
