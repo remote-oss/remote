@@ -86,14 +86,16 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
         [
           await statusBarText(WINDOW, 'status.host'),
           openWindowNames().length <= before,
-          notices.some(
-            shown =>
-              (shown.message.startsWith('Connecting to Dev Container') &&
-                shown.buttons.some(each => each.label === 'show log')) ||
-              shown.links.some(each => each.text === 'show log'),
-          ),
+          [
+            ...new Set(
+              notices.map(
+                shown =>
+                  `${shown.message} | ${shown.links.map(each => each.text).join(',')} | ${shown.buttons.map(each => each.label).join(',')}`,
+              ),
+            ),
+          ],
         ],
-        ['Inspect Volume', true, true],
+        ['Inspect Volume', true, ['Connecting to Dev Container | show log | ']],
       );
     } finally {
       const explorers = await docker(

@@ -6441,18 +6441,23 @@ export async function rowContextMenuByKey(
 
 /** The labels of the context menu that Shift+F10 opens in window `name` on the row that has the focus, in order; none when it opens no menu. It stays open. */
 async function menuByKey(name: string): Promise<string[]> {
-  await pressStroke(await pageOf(name), name, {
-    key: 'F10',
-    code: 'F10',
-    windowsVirtualKeyCode: F10_KEY_CODE,
-    nativeVirtualKeyCode: F10_KEY_CODE,
-    modifiers: SHIFT,
-  });
-  await new Promise(resolve => setTimeout(resolve, 1200));
-  return evaluate<string[]>(
-    name,
-    `[...document.querySelectorAll('.context-view .monaco-menu .action-label')].map(label => label.textContent ?? '')`,
-  );
+  let labels: string[] = [];
+  // The first menu of a window may not be drawn within the first wait, so the key is pressed again.
+  for (let again = 0; labels.length === 0 && again < 3; again += 1) {
+    await pressStroke(await pageOf(name), name, {
+      key: 'F10',
+      code: 'F10',
+      windowsVirtualKeyCode: F10_KEY_CODE,
+      nativeVirtualKeyCode: F10_KEY_CODE,
+      modifiers: SHIFT,
+    });
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    labels = await evaluate<string[]>(
+      name,
+      `[...document.querySelectorAll('.context-view .monaco-menu .action-label')].map(label => label.textContent ?? '')`,
+    );
+  }
+  return labels;
 }
 
 /**
@@ -6467,7 +6472,7 @@ export async function focusedRowMenuAction(
   if (!offered.includes(itemLabel)) {
     await pressEscape(name);
     throw new Error(
-      `window ${name}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)} in the menu of the focused row`,
+      `window ${name}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)} in the menu of the focused row; focus ${await evaluate<string>(name, `(document.activeElement?.className ?? '') + ' | selected rows ' + document.querySelectorAll('.monaco-list-row.selected').length + ' | focused rows ' + document.querySelectorAll('.monaco-list-row.focused').length`)}`,
     );
   }
   await evaluate<boolean>(

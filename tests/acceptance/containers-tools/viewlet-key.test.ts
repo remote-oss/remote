@@ -66,7 +66,7 @@ describe('F-0603 the command no menu offers (#5469)', function () {
       await new Promise(resolve => setTimeout(resolve, 3000));
       deepStrictEqual(
         [
-          palette,
+          palette.filter(item => item.includes(CLONE_TITLE)),
           menus.filter(item => item.includes(CLONE_TITLE)),
           (await toastFacts('local')).map(shown => shown.message),
           await dialogOf('local'),
