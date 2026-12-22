@@ -307,7 +307,7 @@
       "targets-events.test.ts": 0.9,
       "targets-row-actions.test.ts": 1.8,
       "targets-row-open.test.ts": 2.6,
-      "targets-row-surfaces.test.ts": 1.2,
+      "targets-row-surfaces.test.ts": 2.4,
       "targets-view.test.ts": 0.3
     },
     "containers-volume": {
