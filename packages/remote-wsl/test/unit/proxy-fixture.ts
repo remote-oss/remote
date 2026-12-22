@@ -163,6 +163,14 @@ export class FakeRelay implements LiveProcess {
   exit(status: number): void {
     this.settle({kind: 'exited', status});
   }
+
+  /** The relay's run fails, as `wsl.exe` does when it can't run the program. */
+  fail(): void {
+    this.settle({
+      kind: 'failed',
+      failure: {kind: 'spawnFailed', detail: 'the program is not there'},
+    });
+  }
 }
 
 /** The runner of the rows: the relays it starts, in order, or the failure to give. */

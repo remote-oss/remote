@@ -16,7 +16,7 @@ import {
   type ServeEnd,
 } from 'lib-helper';
 import type {HostChannel} from 'lib-host';
-import type {LiveProcess, WslRunner} from 'lib-wsl';
+import type {ExecExited, LiveProcess, RunFailed, WslRunner} from 'lib-wsl';
 import {RELAY_READY_MARKER, RELAY_TEXT} from './relay.ts';
 import {serverStopRequest, serverStopResult} from './server-stop.ts';
 
@@ -37,6 +37,9 @@ export const STOP_ACTION_BOUND_MILLISECONDS = 7000;
 
 /** The longest first line of a connection that is looked at for `GET /version`, in bytes. */
 const FIRST_LINE_LIMIT = 4096;
+
+/** The most characters of a relay's error output that its log line keeps. */
+const RELAY_ERROR_LIMIT = 200;
 
 const VERSION_REQUEST = /^GET \/version(?: |\?|$)/;
 
@@ -233,7 +236,7 @@ class Relays {
     }
     const {process} = started;
     this.processes.add(process);
-    const state = {finished: false};
+    const state = {finished: false, ready: false};
     const cancelReady = scheduler.setTimer(READY_LIMIT_MILLISECONDS, () => {
       logLine('a relay was closed: it was not ready in time');
       finish();
@@ -244,17 +247,16 @@ class Relays {
       process.kill();
       socket.destroy();
     }
-    let ready = false;
     let seen = '';
     process.onError(chunk => {
-      if (ready) {
+      if (state.ready) {
         return;
       }
       seen += TEXT_DECODER.decode(chunk);
       if (!seen.includes(RELAY_READY_MARKER)) {
         return;
       }
-      ready = true;
+      state.ready = true;
       cancelReady();
       for (const piece of stream.pending.splice(0)) {
         void process.write(piece);
@@ -264,7 +266,7 @@ class Relays {
       };
     });
     process.onOutput(chunk => {
-      if (ready) {
+      if (state.ready) {
         socket.write(chunk);
       }
     });
@@ -273,13 +275,25 @@ class Relays {
         finish();
       }
     });
-    await process.exited;
+    const outcome = await process.exited;
     this.processes.delete(process);
     cancelReady();
     if (!state.finished) {
+      if (!state.ready) {
+        logLine(
+          `a relay ended before it was ready, ${relayEnd(outcome)}: ${seen.replaceAll('\u0000', '').trim().slice(0, RELAY_ERROR_LIMIT)}`,
+        );
+      }
       socket.end();
     }
   }
+}
+
+/** How a relay's process ended, for its log line: its status, or the kind of its failure. */
+function relayEnd(outcome: ExecExited | RunFailed): string {
+  return outcome.kind === 'exited'
+    ? `status ${String(outcome.status)}`
+    : outcome.failure.kind;
 }
 
 /** The answer to one lease request: the token comes in once, and goes out with the port to every lease. */

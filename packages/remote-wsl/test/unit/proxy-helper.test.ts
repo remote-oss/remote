@@ -232,18 +232,41 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
     deepStrictEqual([socket.ended, socket.destroyed], [true, false]);
   });
 
-  it('con5-ready: a relay that ends with no marker, as one does when the server is not there, ends its connection at once and is not timed again', async () => {
+  it('con5-ready: a relay that ends with no marker, as one does when the server is not there, ends its connection at once, is logged with its status and error output, and is not timed again', async () => {
     const helper = new Helper();
     const held = await helper.lease();
     const socket = helper.connect(EDITOR_REQUEST);
     await settled();
     const relay = helper.runner.relays[0];
-    relay?.error('ECONNREFUSED');
+    relay?.error('ECONNREFUSED\u0000\n');
     relay?.exit(1);
     await helper.advance(READY_LIMIT_MILLISECONDS + 200);
     deepStrictEqual(
-      [socket.ended, socket.destroyed, helper.lines.length],
-      [true, false, 0],
+      [socket.ended, socket.destroyed, helper.lines],
+      [
+        true,
+        false,
+        ['a relay ended before it was ready, status 1: ECONNREFUSED'],
+      ],
+    );
+    held.release();
+  });
+
+  it('con5-ready: a relay whose run fails before its marker is logged with the failure and an error output cut to 200 characters', async () => {
+    const helper = new Helper();
+    const held = await helper.lease();
+    const socket = helper.connect(EDITOR_REQUEST);
+    await settled();
+    const relay = helper.runner.relays[0];
+    relay?.error('x'.repeat(250));
+    relay?.fail();
+    await settled();
+    deepStrictEqual(
+      [socket.ended, helper.lines],
+      [
+        true,
+        [`a relay ended before it was ready, spawnFailed: ${'x'.repeat(200)}`],
+      ],
     );
     held.release();
   });

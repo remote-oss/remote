@@ -45,7 +45,7 @@ async function handledEnd(
 describe('the WSL connect where WSL cannot run (card #5226)', function () {
   this.timeout(300_000);
 
-  it('F-6201 AC-19 (con6-bad-outer-part): an authority whose outer part no installed resolver handles shows no notification or dialog of ours, and the window stays unconnected; core’s own notice that no extension resolves the outer is core’s', async () => {
+  it('F-6201 AC-19 (con6-bad-outer): an authority whose outer part no installed resolver handles shows no notification or dialog of ours, and the window stays unconnected; core’s own notice that no extension resolves the outer is core’s', async () => {
     const label = 'c6-bad-outer';
     try {
       await openAddress(
@@ -94,7 +94,7 @@ describe('the WSL connect where WSL cannot run (card #5226)', function () {
     }
   });
 
-  it('F-6201 AC-19 (con6-bare-outer-part): an outer part that is a bare name reaches the WSL resolver, which refuses it as handled: no notification or dialog of anyone’s, and the window stays unconnected', async () => {
+  it('F-6201 AC-19 (con6-bare-outer): an outer part that is a bare name reaches the WSL resolver, which refuses it as handled: no notification or dialog of anyone’s, and the window stays unconnected', async () => {
     const label = 'c6-bare-outer';
     try {
       await setWorkspaceTrust(false);
@@ -111,7 +111,7 @@ describe('the WSL connect where WSL cannot run (card #5226)', function () {
     }
   });
 
-  it('F-6201 AC-19 (con6-bare-outer-restricted-part): with workspace trust on and no startup prompt, an outer part that is a bare name still reaches the WSL resolver, which refuses it as handled: no notification or dialog of anyone’s, the window stays unconnected and never enters Restricted Mode, since trust is settled only after a resolve', async () => {
+  it('F-6201 AC-19 (con6-bare-outer-restricted): with workspace trust on and no startup prompt, an outer part that is a bare name still reaches the WSL resolver, which refuses it as handled: no notification or dialog of anyone’s, the window stays unconnected and never enters Restricted Mode, since trust is settled only after a resolve', async () => {
     const label = 'c6-bare-outer-restricted';
     try {
       await setWorkspaceTrust(true);
