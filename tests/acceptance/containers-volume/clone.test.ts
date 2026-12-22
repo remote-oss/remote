@@ -452,7 +452,7 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
     await closeWindow(FOLDER);
   });
 
-  it('F-0901 AC-27 (c3659-volume-tooltip): in the window of a volume clone, the row of its container has the four-line tooltip: the label and name, owner/repo, the volume, Connected', async () => {
+  it('F-0901 AC-27 (c3659-volume-tooltip): in the window of a volume clone, the row of its container keeps its label, description and icon and has the four-line tooltip: the label and name, owner/repo, the volume, Connected', async () => {
     const volume = String((await clonedVolumes(REPOSITORY))[0]?.split(' ')[0]);
     await startClone(REPOSITORY);
     await connectedToContainer(FOLDER, 600_000);
@@ -464,15 +464,31 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
       '',
     );
     await inWindow(FOLDER, 'workbench.view.remote');
-    await rowsWhen(FOLDER, rows => rows.some(each => each.label === FOLDER));
+    const rows = await rowsWhen(FOLDER, shown =>
+      shown.some(each => each.label === FOLDER),
+    );
+    const ownRow = rows.find(each => each.label === FOLDER);
     const lines = await rowTooltipLines(FOLDER, VIEW, FOLDER);
     await closeWindow(FOLDER);
-    deepStrictEqual(lines, [
-      `${FOLDER} (${name})`,
-      'microsoft/vscode-remote-try-node',
-      volume,
-      'Connected',
-    ]);
+    deepStrictEqual(
+      {
+        label: ownRow?.label,
+        description: ownRow?.description,
+        icon: ownRow?.icon,
+        lines,
+      },
+      {
+        label: FOLDER,
+        description: name,
+        icon: 'vm-active.svg',
+        lines: [
+          `${FOLDER} (${name})`,
+          'microsoft/vscode-remote-try-node',
+          volume,
+          'Connected',
+        ],
+      },
+    );
   });
 
   it('F-0302 AC-16 (c302-former-label): a container made the 0.1.0 way, labelled with the plain path, is found and reused when the clone is opened again: it is neither duplicated nor relabelled', async () => {
