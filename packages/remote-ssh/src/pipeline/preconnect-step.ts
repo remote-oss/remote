@@ -69,13 +69,27 @@ export const POWERSHELL_WRAPPER = [
   'if ($null -eq $LASTEXITCODE) { exit 0 } else { exit $LASTEXITCODE }',
 ].join(' ');
 
-/** What Windows PowerShell is started with to run a script: no profile, no prompt, and the wrapper as the command. */
-const POWERSHELL_ARGUMENTS = [
-  '-NoProfile',
-  '-NonInteractive',
-  '-Command',
-  POWERSHELL_WRAPPER,
-] as const;
+/** What each Windows PowerShell of a run is started with: no profile and no prompt. */
+const POWERSHELL_FLAGS = ['-NoProfile', '-NonInteractive'] as const;
+
+/** A text as a PowerShell string of single quotes, which holds every character as it is. */
+function quoted(text: string): string {
+  return `'${text.replaceAll("'", "''")}'`;
+}
+
+/**
+ * What the outer Windows PowerShell runs: the inner one, by its full path and with the wrapper as its command, and then
+ * its exit code. The host's job on Windows ends what the host starts when the host ends, and not what that process
+ * starts in turn, so the inner process, the host's grandchild, outlives a window's reload, as a script does on POSIX.
+ */
+function outerCommandOf(inner: string): string {
+  return `& ${quoted(inner)} ${POWERSHELL_FLAGS.join(' ')} -Command ${quoted(POWERSHELL_WRAPPER)}; exit $LASTEXITCODE`;
+}
+
+/** What the outer Windows PowerShell is started with: no profile, no prompt, and the outer command. */
+function powershellArgumentsOf(inner: string): string[] {
+  return [...POWERSHELL_FLAGS, '-Command', outerCommandOf(inner)];
+}
 
 /**
  * Windows PowerShell by its full path in the system folder: a program named without one is looked for in the current
@@ -241,12 +255,13 @@ export function preconnectStep(
     try {
       handle = await ports.spawner({
         program: windows ? powershellPath(ports.environment) : program,
-        programArguments: windows ? [...POWERSHELL_ARGUMENTS] : [],
+        programArguments: windows
+          ? powershellArgumentsOf(powershellPath(ports.environment))
+          : [],
         environment: windows
           ? {...ports.environment, [PATH_VARIABLE]: program}
           : ports.environment,
         cwd: ports.workingDirectory,
-        outlivesHost: true,
       });
     } catch (error) {
       return failedWithText(messageOf(error));

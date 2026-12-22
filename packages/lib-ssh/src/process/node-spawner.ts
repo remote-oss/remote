@@ -1,14 +1,9 @@
 /**
  * @fileoverview The process port on Node.js: a child process with piped standard streams, started with exactly the
- * environment it is given, and on POSIX as the leader of its own process group, which ends with it. A client that is to
- * outlive the extension host is detached on every platform.
+ * environment it is given, and on POSIX as the leader of its own process group, which ends with it.
  */
 
-import {
-  spawn,
-  type SpawnOptionsWithStdioTuple,
-  type StdioPipe,
-} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {
   endProcessGroup,
   type GroupSystem,
@@ -31,23 +26,6 @@ export function createNodeProcessSpawner(system: GroupSystem): ProcessSpawner {
     spawnClient(specification, system);
 }
 
-/** The options a client is spawned with under `system`. */
-export function spawnOptionsOf(
-  specification: ProcessSpecification,
-  system: GroupSystem,
-): SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> {
-  return {
-    env: {...specification.environment},
-    ...(specification.cwd === undefined ? {} : {cwd: specification.cwd}),
-    stdio: ['pipe', 'pipe', 'pipe'],
-    windowsHide: true,
-    // On POSIX the client leads its own process group, so ending the group ends what it started. A process that is to
-    // outlive the extension host is detached on Windows too, where a child that is not is held by a job that ends it
-    // with the host.
-    detached: system.posix || specification.outlivesHost === true,
-  };
-}
-
 function spawnClient(
   specification: ProcessSpecification,
   system: GroupSystem,
@@ -56,7 +34,14 @@ function spawnClient(
     const child = spawn(
       specification.program,
       [...specification.programArguments],
-      spawnOptionsOf(specification, system),
+      {
+        env: {...specification.environment},
+        ...(specification.cwd === undefined ? {} : {cwd: specification.cwd}),
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        // On POSIX the client leads its own process group, so ending the group ends what it started.
+        detached: system.posix,
+      },
     );
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');

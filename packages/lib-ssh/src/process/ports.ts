@@ -28,11 +28,6 @@ export interface ProcessSpecification {
   environment: Readonly<Record<string, string>>;
   /** The working directory of the process; the starting process's own when absent. */
   cwd?: string;
-  /**
-   * Whether the process is to outlive the extension host that starts it: it is started detached on every platform
-   * then, so that the host's end on Windows, which ends what its job holds, does not end it.
-   */
-  outlivesHost?: boolean;
 }
 
 /** Why a process could not be started: the system's error code, when it gave one, and its message. */
