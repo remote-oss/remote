@@ -1,7 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
 import {
   closeWindow,
   connectedToContainer,
@@ -25,6 +24,8 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {dockerWrapper} from '../windows/dev-containers-view.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {
   docker,
   NOTICE_START,
@@ -63,19 +64,13 @@ async function containersOf(folder: string): Promise<string> {
     '-a',
     '-q',
     '--filter',
-    `label=devcontainer.local_folder=${folder}`,
+    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
   );
 }
 
 /** A `docker` program for `dev.containers.dockerPath` that waits `seconds` before it runs the real one; its path. */
 function slowDocker(seconds: number): string {
-  const wrapper = path.join(variable('HARNESS_RUN_FOLDER'), 'docker-slow');
-  writeFileSync(
-    wrapper,
-    `#!/bin/sh\nsleep ${String(seconds)}\nexec ${execFileSync('sh', ['-c', 'command -v docker']).toString().trim()} "$@"\n`,
-  );
-  chmodSync(wrapper, 0o755);
-  return wrapper;
+  return dockerWrapper('docker-slow', `sleep ${String(seconds)}`);
 }
 
 /** What two palette commands do in window `name` while the Docker CLI is slow: the attach warning comes and the Settings editor opens, each within 5 s. */

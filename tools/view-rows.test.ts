@@ -17,7 +17,7 @@ import {
 
 /** A row of the fake list: `label` at its own list `index`, at its `level`. */
 function sampleRow(label: string, index: number, level = 2): ViewRowRead {
-  return {label, description: '', level, expanded: null, index};
+  return {label, description: '', level, expanded: null, icon: '', index};
 }
 
 describe('the merge of the viewport reads of a virtualized list (card #2960)', () => {
@@ -48,7 +48,14 @@ describe('the merge of the viewport reads of a virtualized list (card #2960)', (
     const reads: ReadonlyArray<readonly ViewRowRead[]> = [
       [
         sampleRow('ssh', 0),
-        {label: 'tty', description: 'work', level: 2, expanded: true, index: 1},
+        {
+          label: 'tty',
+          description: 'work',
+          level: 2,
+          expanded: true,
+          icon: '',
+          index: 1,
+        },
       ],
       [
         {
@@ -56,6 +63,7 @@ describe('the merge of the viewport reads of a virtualized list (card #2960)', (
           description: 'now idle',
           level: 2,
           expanded: false,
+          icon: '',
           index: 1,
         },
         sampleRow('modem', 2),
@@ -63,7 +71,14 @@ describe('the merge of the viewport reads of a virtualized list (card #2960)', (
     ];
     deepStrictEqual(mergeReads(reads), [
       sampleRow('ssh', 0),
-      {label: 'tty', description: 'work', level: 2, expanded: true, index: 1},
+      {
+        label: 'tty',
+        description: 'work',
+        level: 2,
+        expanded: true,
+        icon: '',
+        index: 1,
+      },
       sampleRow('modem', 2),
     ]);
   });
@@ -97,6 +112,7 @@ describe('the merge of the viewport reads of a virtualized list (card #2960)', (
           description: '',
           level: 2,
           expanded: null,
+          icon: '',
           index: Number.NaN,
         },
       ],

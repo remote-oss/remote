@@ -128,6 +128,8 @@ export interface InspectVolumePorts {
   createdAt: (date: string) => string;
   /** The engine the window pins. */
   engine(): PinnedEngine;
+  /** The volume a row of another extension's view named: opened with no picker when the engine still lists it. */
+  preselected?: string;
   /** The authority of the SSH host whose volumes these are, which the explore window's authority is nested in; none for this machine's. */
   outer?: string;
   /** Opens `address` in this window. */
@@ -154,7 +156,10 @@ export async function inspectVolume(ports: InspectVolumePorts): Promise<void> {
     );
     return;
   }
-  const picked = await ports.pick(inspectRowsOf(volumes, ports.createdAt));
+  const rows = inspectRowsOf(volumes, ports.createdAt);
+  const picked =
+    rows.find(entry => entry.volumeName === ports.preselected) ??
+    (await ports.pick(rows));
   if (picked === undefined) {
     return;
   }

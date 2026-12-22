@@ -276,6 +276,7 @@ describe('identifier-sources', () => {
         namespaces: {},
         contextKeys: [],
         infoLineCommands: [],
+        unregisteredCommands: [],
         internal: [],
         runtimeCommands: [],
         invented: [],
@@ -292,6 +293,7 @@ describe('identifier-sources', () => {
         namespaces: {commands: ['remote-x.'], contextKeys: ['remote-x.']},
         contextKeys: [{id: 'remote-x.connected', setter: 'extension'}],
         infoLineCommands: ['remote-x.open'],
+        unregisteredCommands: ['remote-x.cloneFromViewlet'],
         internal: [{id: 'remote-internal.get', role: 'served', kind: 'query'}],
         runtimeCommands: [{id: 'opensshremotes.showDetails', purpose: 'p'}],
         invented: [
