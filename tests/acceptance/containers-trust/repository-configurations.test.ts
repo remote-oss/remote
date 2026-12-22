@@ -8,7 +8,9 @@ import {execFile, execFileSync} from 'node:child_process';
 import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
+import {harnessFolderOf} from '../windows/editor-folder.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -225,7 +227,7 @@ describe('configurations outside the repository in an untrusted folder (card con
         container,
       ]);
       deepStrictEqual(
-        [beforeCommand, afterCancel, stdout.trim()],
+        [beforeCommand, afterCancel, harnessFolderOf(stdout.trim())],
         [[STORED_NOTICE], [null, []], stored],
       );
       await closeWindow(name);
@@ -263,7 +265,7 @@ describe('configurations outside the repository in an untrusted folder (card con
         },
         {
           rows: [CHOOSER_FIRST_ROW, COPY_ROW],
-          buttons: ['Delete', 'Cancel', 'Keep'],
+          buttons: coreButtons(['Delete', 'Cancel', 'Keep']),
           question: true,
           primary: 'Keep',
           identical: true,

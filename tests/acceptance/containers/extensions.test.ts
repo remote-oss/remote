@@ -37,6 +37,7 @@ import {ownExtensionsOf} from '../windows/own-extensions.ts';
 import {
   dialogOf,
   extensionStatusShown,
+  extensionsViewSections,
   notificationCentre,
   openNotificationCentre,
   toastFacts,
@@ -228,6 +229,43 @@ describe('the configuration’s extensions in the container (card containers-16)
   /** The folders of `folders` that begin with `prefix`. */
   function startingWith(folders: string[], prefix: string): string[] {
     return folders.filter(entry => entry.startsWith(prefix));
+  }
+
+  /** What a container whose configuration lists `invalid` before dracula shows, read once dracula is installed and again 60 s later: the folder count, the centre, the container section's entries, whether dracula's status marker is shown, and the centre again. */
+  async function invalidBeside(
+    label: string,
+    invalid: string,
+  ): Promise<unknown[]> {
+    const folder = devContainerFolder(label, {
+      customizations: {vscode: {extensions: [invalid, DRACULA_ID]}},
+    });
+    try {
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, DRACULA_PREFIX).length > 0,
+      );
+      const centre = await settledCentre(name);
+      await new Promise(resolve => setTimeout(resolve, 60_000));
+      await inWindow(name, 'workbench.view.extensions');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const sections = await extensionsViewSections(name);
+      const container = sections.find(section =>
+        /dev container/i.test(section.title),
+      );
+      const indicator = await extensionStatusShown(name, DRACULA_NAME);
+      const later = await notificationCentre(name);
+      await closeWindow(name);
+      return [
+        startingWith(installed, DRACULA_PREFIX).length,
+        centre,
+        container?.entries,
+        indicator,
+        later,
+      ];
+    } finally {
+      await removeContainers(folder);
+    }
   }
 
   it('F-0505 AC-2 (c66-pin): an id suffixed with an exact version installs exactly that version', async () => {
@@ -592,5 +630,22 @@ describe('the configuration’s extensions in the container (card containers-16)
       await docker('rmi', '--force', image).catch(() => undefined);
       rmSync(context, {recursive: true, force: true});
     }
+  });
+
+  it('F-0505 AC-12 (c5496-not-an-id): a configuration that lists an id that is not one before dracula installs dracula, keeps the notification centre empty, and lists only dracula in the container section of the Extensions view with no indicator, also 60 seconds later', async () => {
+    deepStrictEqual(await invalidBeside('c5496-not-an-id', 'not-an-id'), [
+      1,
+      [],
+      [DRACULA_NAME],
+      false,
+      [],
+    ]);
+  });
+
+  it('F-0505 AC-12 (c5496-unpublished-beside): a configuration that lists a version that was never published before dracula installs dracula, keeps the notification centre empty, and lists only dracula in the container section of the Extensions view with no indicator, also 60 seconds later', async () => {
+    deepStrictEqual(
+      await invalidBeside('c5496-unpublished-beside', `${YAML_ID}@0.0.1`),
+      [1, [], [DRACULA_NAME], false, []],
+    );
   });
 });
