@@ -239,8 +239,8 @@ export interface NightInput {
   knownReds: readonly KnownRed[];
   /** The open issues of the label, by title. */
   openIssues: ReadonlyMap<string, number>;
-  /** The open issue whose title names a case, if any. */
-  issueOfCase: (name: string) => number | undefined;
+  /** The open issue whose title names a case, or is the title filed for its red, if any. */
+  issueOfCase: (name: string, filedTitle: string) => number | undefined;
   ownerFor: (redRow: Red) => Owner;
 }
 
@@ -276,7 +276,7 @@ export function planOf(night: NightInput): Action[] {
     const issue =
       known?.card ??
       night.openIssues.get(title) ??
-      (caseName === undefined ? undefined : night.issueOfCase(caseName));
+      (caseName === undefined ? undefined : night.issueOfCase(caseName, title));
     if (issue !== undefined) {
       actions.push({
         kind: 'sighting',
@@ -496,10 +496,11 @@ export class NightSources {
   }
 
   /**
-   * The open issue whose title holds a case's whole name, the newest if several do. The search looks for the case's
-   * label or a prefix of its name, so each hit's title is checked for the whole name.
+   * The open issue whose title holds a case's whole name, or is `filedTitle`, the title filed for its red, the newest
+   * if several do. The search looks for the case's label or a prefix of its name, so each hit's title is checked for the
+   * whole name; a long name's own issue has it cut in its title, so that one is known by the filed title.
    */
-  issueOfCase(name: string): number | undefined {
+  issueOfCase(name: string, filedTitle: string): number | undefined {
     const prefix = `repo:${this.repository} is:issue is:open in:title `;
     const hits = linesOf(
       this.command('gh', [
@@ -522,7 +523,9 @@ export class NightSources {
       const [number, ...title] = line.split('\t');
       return {number: Number(number), title: title.join('\t')};
     });
-    return hits.find(each => each.title.includes(name))?.number;
+    return hits.find(
+      each => each.title.includes(name) || each.title === filedTitle,
+    )?.number;
   }
 
   /** Takes an action. */
@@ -652,7 +655,7 @@ export function judgeNight(
     passed: passedRows(records),
     knownReds: readKnownReds(root),
     openIssues: sources.openIssues(),
-    issueOfCase: name => sources.issueOfCase(name),
+    issueOfCase: (name, filedTitle) => sources.issueOfCase(name, filedTitle),
     ownerFor: ownerFinder(
       sources,
       request.runId,

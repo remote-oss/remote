@@ -386,8 +386,8 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
         sources.commitOf('100'),
         sources.earlierRuns('100'),
         [...sources.openIssues()],
-        sources.issueOfCase('c7'),
-        sources.issueOfCase('c"8'),
+        sources.issueOfCase('c7', ''),
+        sources.issueOfCase('c"8', ''),
       ],
       [
         'c0ffee',
@@ -420,7 +420,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
         `21\tnightly red: x: y: other (ruling-1808-wait-part) case\n20\tnightly red: x: y: ${name}\n`,
       ],
     ]);
-    const found = new NightSources(command, 'owner/repo').issueOfCase(name);
+    const found = new NightSources(command, 'owner/repo').issueOfCase(name, '');
     const [search = ''] = searchesOf(calls);
     deepStrictEqual(
       [
@@ -435,7 +435,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
   it('#5377: a case of 300 characters with no label is searched by a prefix cut at a space, within the limit', () => {
     const name = 'word '.repeat(60).trim();
     const {command, calls} = fakeCommand([[/search\/issues/, '\n']]);
-    new NightSources(command, 'owner/repo').issueOfCase(name);
+    new NightSources(command, 'owner/repo').issueOfCase(name, '');
     const [search = ''] = searchesOf(calls);
     const term = /"(.*)"$/.exec(search)?.[1] ?? '';
     deepStrictEqual(
@@ -448,6 +448,32 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
     );
   });
 
+  it('#5377: a case of 300 characters with no label takes the issue whose title is the one filed for its red, cut short', () => {
+    const redRow: Red = {
+      launch: 'x',
+      file: 'y.test.ts',
+      title: 'word '.repeat(60).trim(),
+      message: 'failed',
+    };
+    const filed = issueTitleOf(redRow);
+    const {command} = fakeCommand([
+      [
+        /search\/issues/,
+        `21\tnightly red: x: y.test.ts: word word\n20\t${filed}\n`,
+      ],
+    ]);
+    deepStrictEqual(
+      [
+        filed.endsWith('…'),
+        new NightSources(command, 'owner/repo').issueOfCase(
+          String(redRow.title),
+          filed,
+        ),
+      ],
+      [true, 20],
+    );
+  });
+
   it('#5377: a search whose hits name the case only in part gives no issue, so a new one is filed', () => {
     const name = 'F-0101 AC-20 (ruling-1808-wait-part): the whole name';
     const {command} = fakeCommand([
@@ -457,7 +483,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
       ],
     ]);
     deepStrictEqual(
-      new NightSources(command, 'owner/repo').issueOfCase(name),
+      new NightSources(command, 'owner/repo').issueOfCase(name, ''),
       undefined,
     );
   });
