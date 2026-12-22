@@ -566,6 +566,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'connect-reading.test.ts',
   'containers-log.test.ts',
   'created-container.test.ts',
+  'creation-options.test.ts',
   'details.test.ts',
   'dev-port.test.ts',
   'dev-volumes.test.ts',
