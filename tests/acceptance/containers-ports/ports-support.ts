@@ -202,14 +202,33 @@ export async function clientRefusesAPortOf(
 }
 
 /**
+ * Whether the client's own bind of `port` on the loopback is refused because another listener holds it (EADDRINUSE).
+ * Any other refusal, such as EACCES on a privileged port that nothing holds, is not "held".
+ */
+async function isHeld(port: number): Promise<boolean> {
+  const probe: Server = createServer();
+  return new Promise<boolean>(resolve => {
+    probe.once('error', (error: NodeJS.ErrnoException) => {
+      resolve(error.code === 'EADDRINUSE');
+    });
+    probe.listen(port, '127.0.0.1', () => {
+      probe.close(() => {
+        resolve(false);
+      });
+    });
+  });
+}
+
+/**
  * Whether `local` is a substitute for the remote port `remote`: another port, which the forward holds, so that the
- * client's own bind of it is refused as taken.
+ * client's own bind of it is refused as in use. A privileged port that nothing holds is refused too, but as a denial,
+ * and is not a substitute.
  */
 export async function isSubstituteFor(
   remote: number,
   local: number,
 ): Promise<boolean> {
-  return local !== remote && !(await isFree(local));
+  return local !== remote && (await isHeld(local));
 }
 
 /** The local port of the one row `window` shows for remote `port`, once it is shown. */
