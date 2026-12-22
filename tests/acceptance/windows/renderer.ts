@@ -865,6 +865,22 @@ export async function paneExpanded(
   );
 }
 
+/** The drawn height in pixels of the body of the pane titled `viewName` in window `name`; none when no pane has that title. */
+export async function paneBodyHeight(
+  name: string,
+  viewName: string,
+): Promise<number | undefined> {
+  return (
+    (await evaluate<number | null>(
+      name,
+      `(() => {
+        const pane = ${paneExpression(viewName)};
+        return pane?.querySelector('.pane-body')?.clientHeight ?? null;
+      })()`,
+    )) ?? undefined
+  );
+}
+
 /** Clicks the header of the pane titled `viewName` in window `name`, which collapses or expands it as a user's click does. */
 export async function togglePane(
   name: string,

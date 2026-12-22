@@ -3,6 +3,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {
   activeEditorTextOf,
+  containersLogStampedSince,
   inWindow,
   runLabelArguments,
   runScopedName,
@@ -12,7 +13,10 @@ import {
 import {
   answerDialog,
   notificationCentre,
+  paneBodyHeight,
+  paneExpanded,
   pressEscape,
+  remoteExplorerSections,
   rowContextMenu,
   rowDetails,
   type RowDetails,
@@ -61,31 +65,101 @@ async function made(
   return volume;
 }
 
-/** The rows of the Dev Volumes view of the local window that `ready` accepts. */
+/** The lines of the Dev Containers log that tell how the volumes were listed and how the Docker events process went. */
+const LISTING_LINE = /volume|docker events/iu;
+
+/** When each row of the file started, with its name, in the form of the log's stamps. */
+const rowStarts: string[] = [];
+
+/** What a wait for the rows of the view found when it ended without them; a read that threw gives its text. */
+interface TimeoutRecord {
+  expanded: boolean | null | string;
+  height: number | null | string;
+  sections: Array<[string, string[] | null | string]> | null | string;
+  engine: string[] | null | string;
+  logLines: string[] | null | string;
+  rowStarts: string[];
+}
+
+/** What `read` gives, `null` for none, or the text of what it threw, so that a record never throws. */
+async function recorded<T>(
+  read: () => Promise<T | undefined> | T | undefined,
+): Promise<T | null | string> {
+  try {
+    return (await read()) ?? null;
+  } catch (caught) {
+    return String(caught);
+  }
+}
+
+/** The view, the other sections of the Remote Explorer, the engine's volumes and the log, read when a wait ends. */
+async function timeoutRecord(): Promise<TimeoutRecord> {
+  return {
+    expanded: await recorded(() => paneExpanded('local', VOLUMES)),
+    height: await recorded(() => paneBodyHeight('local', VOLUMES)),
+    sections: await recorded(async () => {
+      const others: Array<[string, string[] | null | string]> = [];
+      for (const title of await remoteExplorerSections('local')) {
+        if (title !== VOLUMES) {
+          others.push([
+            title,
+            await recorded(async () =>
+              (await rowDetails('local', title))?.map(each => each.label),
+            ),
+          ]);
+        }
+      }
+      return others;
+    }),
+    engine: await recorded(async () =>
+      (await docker('volume', 'ls', '--format', '{{.Name}}'))
+        .split('\n')
+        .filter(name => name !== ''),
+    ),
+    logLines: await recorded(() =>
+      containersLogStampedSince(0).filter(line => LISTING_LINE.test(line)),
+    ),
+    rowStarts,
+  };
+}
+
+/** The rows of the Dev Volumes view of the local window that `ready` accepts; a timeout carries the record of what was there. */
 async function rowsWhen(
   ready: (rows: RowDetails[]) => boolean,
   milliseconds = 60_000,
 ): Promise<RowDetails[]> {
   await inWindow('local', 'workbench.view.remote');
   let shown: RowDetails[] = [];
-  await waitFor(
-    `the rows of ${VOLUMES} in the local window`,
-    async () => {
-      try {
-        shown = (await rowDetails('local', VOLUMES)) ?? [];
-      } catch {
-        return false;
-      }
-      return ready(shown);
-    },
-    milliseconds,
-  );
+  try {
+    await waitFor(
+      `the rows of ${VOLUMES} in the local window`,
+      async () => {
+        try {
+          shown = (await rowDetails('local', VOLUMES)) ?? [];
+        } catch {
+          return false;
+        }
+        return ready(shown);
+      },
+      milliseconds,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; ${JSON.stringify(await timeoutRecord())}`,
+      {cause: caught},
+    );
+  }
   return shown;
 }
 
 /** Waits until the view lists a row labelled `label`. */
 function listing(label: string): Promise<RowDetails[]> {
   return rowsWhen(rows => rows.some(each => each.label === label));
+}
+
+/** Whether `rows` hold the view's reference row `sentinel`: a negative read needs it, since an empty view lists no row at all. */
+function drawnWith(rows: readonly RowDetails[], sentinel: string): boolean {
+  return rows.some(each => each.label === sentinel);
 }
 
 /** Whether the notification centre of the local window holds a message that starts with `start`. */
@@ -99,6 +173,22 @@ describe('the Dev Volumes view (card containers-167)', function () {
   this.timeout(600_000);
   const volumes: string[] = [];
   const containers: string[] = [];
+  let sentinel = '';
+
+  before(async () => {
+    sentinel = await made('c167-sentinel');
+  });
+
+  after(async () => {
+    await docker('volume', 'rm', '-f', sentinel).catch(() => undefined);
+  });
+
+  beforeEach(function () {
+    const title = this.currentTest?.title ?? '';
+    rowStarts.push(
+      `${new Date().toISOString()} ${/\(([\w-]+)\)/u.exec(title)?.[1] ?? title}`,
+    );
+  });
 
   async function volumeMade(
     base: string,
@@ -275,7 +365,9 @@ describe('the Dev Volumes view (card containers-167)', function () {
       60_000,
     );
     const rows = await rowsWhen(
-      shown => !shown.some(each => each.label === 'Octocat/Hello-World'),
+      shown =>
+        drawnWith(shown, sentinel) &&
+        !shown.some(each => each.label === 'Octocat/Hello-World'),
     );
     deepStrictEqual(
       [
@@ -349,7 +441,9 @@ describe('the Dev Volumes view (card containers-167)', function () {
     await docker('volume', 'rm', volume);
     await answerDialog('local', 'Remove');
     const rows = await rowsWhen(
-      shown => !shown.some(each => each.label === volume),
+      shown =>
+        drawnWith(shown, sentinel) &&
+        !shown.some(each => each.label === volume),
     );
     deepStrictEqual(
       [
@@ -393,7 +487,7 @@ describe('the Dev Volumes view (card containers-167)', function () {
   });
 
   it('F-0904 AC-26 (c167-live): a volume made or removed outside appears or disappears within three seconds, without Refresh or a reload', async () => {
-    await rowsWhen(() => true);
+    await rowsWhen(shown => drawnWith(shown, sentinel));
     const volume = await volumeMade('c167-live');
     const appeared = await rowsWhen(
       shown => shown.some(each => each.label === volume),
@@ -401,7 +495,9 @@ describe('the Dev Volumes view (card containers-167)', function () {
     );
     await docker('volume', 'rm', volume);
     const gone = await rowsWhen(
-      shown => !shown.some(each => each.label === volume),
+      shown =>
+        drawnWith(shown, sentinel) &&
+        !shown.some(each => each.label === volume),
       3_000,
     );
     deepStrictEqual(
