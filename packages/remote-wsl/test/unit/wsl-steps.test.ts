@@ -1,8 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import type {ConnectPhase, Failed} from 'lib-authority';
 import type {HostChannel, ScriptOutcome, ScriptRequest} from 'lib-host';
-import type {Logger} from 'lib-log';
-import type {ProductProfile} from 'lib-product';
 import {wslPolicy} from 'lib-server';
 import type {
   ProbedHost,
@@ -26,26 +24,7 @@ import type {
   ensureServer,
   EnsureServerOutcome,
 } from '../../src/server/ensure-server.ts';
-
-const PROFILE: ProductProfile = {
-  applicationName: 'wslfixture',
-  version: '9.8.7',
-  commit: 'abc123',
-  quality: 'stable',
-  release: '',
-  serverApplicationName: 'wslfixture-server',
-  serverDataFolderName: '.wslfixture-server',
-  dataFolderName: '.wslfixture',
-  tunnelApplicationName: 'wslfixture-tunnel',
-  urlProtocol: 'wslfixture',
-  serverDownloadRedirectHosts: [],
-  serverDownloadUrlTemplate: '',
-  cliDownloadUrlTemplate: '',
-  updateUrl: '',
-  downloadUrl: '',
-  serverLicense: [],
-  serverLicenseUrl: '',
-};
+import {loggerInto, PROFILE} from './connect-fixtures.ts';
 
 const HOST: ProbedHost = {
   operatingSystem: 'linux',
@@ -76,23 +55,7 @@ const UBUNTU: MatchedDistro = {
 
 const NEVER = new AbortController().signal;
 
-const TITLE = 'Starting VS Code in WSL (Ubuntu)';
-
-/** A logger that keeps its info lines. */
-function loggerInto(lines: string[]): Logger {
-  function none(): void {
-    return undefined;
-  }
-  return {
-    trace: none,
-    debug: none,
-    info: (line: string) => {
-      lines.push(line);
-    },
-    warn: none,
-    error: none,
-  } as unknown as Logger;
-}
+const TITLE = 'Starting VS Code in WSL ([Ubuntu](command:remote-wsl.showLog))';
 
 /** A channel whose every script prints `printed` and ends with `outcome`; each request is kept. */
 function channelAnswering(
@@ -202,7 +165,7 @@ function scene(
     },
   };
   return {
-    steps: wslStepsOf(environment, () => TITLE),
+    steps: wslStepsOf(environment),
     probed,
     started,
     ensured,

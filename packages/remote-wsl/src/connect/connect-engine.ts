@@ -128,6 +128,7 @@ export interface ConnectEnginePorts {
   takeEnvironment(
     distro: MatchedDistro,
     workspace: string | undefined,
+    cancellation: AbortSignal,
   ): Promise<Readonly<Record<string, string>> | undefined>;
   phase(phase: ConnectPhase): void;
   log(line: string): void;
@@ -156,6 +157,11 @@ export function engineFailure(
 /** Whether a step gave a failure. */
 function failed(outcome: object): outcome is Failed {
   return 'retryable' in outcome;
+}
+
+/** The title of a connect's progress: the registered name is a link that shows the WSL log. */
+export function progressTitleOf(registered: string): string {
+  return `Starting VS Code in WSL (${distroLink(registered)})`;
 }
 
 /**
@@ -248,7 +254,7 @@ export async function connectWsl(
   if (rejoined.kind === 'ready') {
     const connected = connectedOf(
       rejoined,
-      await ports.takeEnvironment(matched, input.windowWorkspace),
+      await ports.takeEnvironment(matched, input.windowWorkspace, cancellation),
     );
     ports.sessions.set(typed, {connected, port: rejoined.port});
     return connected;
@@ -257,7 +263,7 @@ export async function connectWsl(
   if (oldBuild !== undefined) {
     return oldBuild;
   }
-  const progressTitle = `Starting VS Code in WSL (${distroLink(registered)})`;
+  const progressTitle = progressTitleOf(registered);
   ports.phase(phaseOf('startingSubsystem', progressTitle, false));
   const probed = await ports.probe(matched, cancellation);
   if (failed(probed)) {
@@ -297,7 +303,7 @@ export async function connectWsl(
   }
   const connected = connectedOf(
     proxied,
-    await ports.takeEnvironment(matched, input.windowWorkspace),
+    await ports.takeEnvironment(matched, input.windowWorkspace, cancellation),
   );
   ports.sessions.set(typed, {connected, port: proxied.port});
   return connected;

@@ -35,6 +35,7 @@ import {
   engineFailure,
   type MatchedDistro,
   phaseOf,
+  progressTitleOf,
   type ServerReady,
 } from './connect-engine.ts';
 
@@ -150,7 +151,6 @@ export function transferPhaseOf(
 /** The steps of one connect, with what each step found kept for the steps after it. */
 export function wslStepsOf(
   environment: WslStepsEnvironment,
-  progressTitle: () => string,
 ): Pick<
   ConnectEnginePorts,
   'probe' | 'ensureServer' | 'start' | 'nodeExecutable'
@@ -211,7 +211,10 @@ export function wslStepsOf(
           channel,
           installParameters: wslParametersOf(environment, policy, start),
           onPhase: phase => {
-            const shown = transferPhaseOf(phase, progressTitle());
+            const shown = transferPhaseOf(
+              phase,
+              progressTitleOf(distro.registeredName),
+            );
             if (shown !== undefined) {
               environment.phase(shown);
             }
