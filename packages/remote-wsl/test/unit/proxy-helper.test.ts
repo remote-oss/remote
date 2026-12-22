@@ -19,6 +19,7 @@ import {
   COMMIT,
   DISTRO,
   FakeListenPort,
+  type FakeRelay,
   FakeRunner,
   helperParameters,
   HELPER_PORT,
@@ -232,43 +233,47 @@ describe('D5h the proxy helper (brief-wsl-connect §4)', () => {
     deepStrictEqual([socket.ended, socket.destroyed], [true, false]);
   });
 
-  it('con5-ready: a relay that ends with no marker, as one does when the server is not there, ends its connection at once, is logged with its status and error output, and is not timed again', async () => {
+  /** What a relay that writes `errorOutput` and then ends by `end`, before its marker, leaves: its connection's state and the log. */
+  async function endedBeforeMarker(
+    errorOutput: string,
+    end: (relay: FakeRelay | undefined) => void,
+  ): Promise<unknown[]> {
     const helper = new Helper();
     const held = await helper.lease();
     const socket = helper.connect(EDITOR_REQUEST);
     await settled();
     const relay = helper.runner.relays[0];
-    relay?.error('ECONNREFUSED\u0000\n');
-    relay?.exit(1);
+    relay?.error(errorOutput);
+    end(relay);
     await helper.advance(READY_LIMIT_MILLISECONDS + 200);
+    held.release();
+    return [socket.ended, socket.destroyed, helper.lines];
+  }
+
+  it('con5-ready: a relay that ends with no marker, as one does when the server is not there, ends its connection at once, is logged with its status and error output, and is not timed again', async () => {
     deepStrictEqual(
-      [socket.ended, socket.destroyed, helper.lines],
+      await endedBeforeMarker('ECONNREFUSED\u0000\n', relay => {
+        relay?.exit(1);
+      }),
       [
         true,
         false,
         ['a relay ended before it was ready, status 1: ECONNREFUSED'],
       ],
     );
-    held.release();
   });
 
   it('con5-ready: a relay whose run fails before its marker is logged with the failure and an error output cut to 200 characters', async () => {
-    const helper = new Helper();
-    const held = await helper.lease();
-    const socket = helper.connect(EDITOR_REQUEST);
-    await settled();
-    const relay = helper.runner.relays[0];
-    relay?.error('x'.repeat(250));
-    relay?.fail();
-    await settled();
     deepStrictEqual(
-      [socket.ended, helper.lines],
+      await endedBeforeMarker('x'.repeat(250), relay => {
+        relay?.fail();
+      }),
       [
         true,
+        false,
         [`a relay ended before it was ready, spawnFailed: ${'x'.repeat(200)}`],
       ],
     );
-    held.release();
   });
 
   it('con5-close: a client that goes away ends its own relay and no other', async () => {
