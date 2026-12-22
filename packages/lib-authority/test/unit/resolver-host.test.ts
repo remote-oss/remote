@@ -806,6 +806,89 @@ describe('the resolver host: the progress opens lazily (card connect-78)', () =>
     );
   });
 
+  /** A connect that holds, whose delay is 500 and whose opening beat is 300, with the timer of `milliseconds` fired on its own. */
+  async function beatSetup(): Promise<{
+    context: Setup;
+    gate: ReturnType<typeof releaseGate>;
+    running: Promise<unknown>;
+    fire: (milliseconds: number) => void;
+  }> {
+    const context = await setup({
+      progressDelayMilliseconds: 500,
+      openingBeatMilliseconds: 300,
+    });
+    const gate = releaseGate();
+    context.connector.hold = gate.promise;
+    const running = resolve(context);
+    await Promise.resolve();
+    return {
+      context,
+      gate,
+      running,
+      fire: milliseconds => {
+        context.editor.timers
+          .find(timer => timer.live && timer.milliseconds === milliseconds)
+          ?.callback();
+      },
+    };
+  }
+
+  it('#4037: a stage told before the progress opens is reported a beat after the opening, not with it', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    context.connector.emit({name: 'downloading'});
+    fire(500);
+    const opening = context.editor.progressRuns[0]?.updates.slice();
+    fire(300);
+    await Promise.resolve();
+    gate.release();
+    await running;
+    deepStrictEqual(
+      [opening, context.editor.progressRuns[0]?.updates],
+      [[], ['phase downloading']],
+    );
+  });
+
+  it('#4037: the latest stage told during the beat is the one reported after it', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    context.connector.emit({name: 'downloading'});
+    fire(500);
+    context.connector.emit({name: 'installing'});
+    fire(300);
+    await Promise.resolve();
+    gate.release();
+    await running;
+    deepStrictEqual(context.editor.progressRuns[0]?.updates, [
+      'phase installing',
+    ]);
+  });
+
+  it('#4037: a connect that ends during the beat reports its stage as it ends', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    context.connector.emit({name: 'downloading'});
+    fire(500);
+    gate.release();
+    await running;
+    deepStrictEqual(context.editor.progressRuns[0]?.updates, [
+      'phase downloading',
+    ]);
+  });
+
+  it('#4037: with no stage told before the progress opens there is no beat, and a stage after it is reported at once', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    fire(500);
+    context.connector.emit({name: 'downloading'});
+    const reported = context.editor.progressRuns[0]?.updates.slice();
+    gate.release();
+    await running;
+    deepStrictEqual(
+      [
+        reported,
+        context.editor.timers.some(timer => timer.milliseconds === 300),
+      ],
+      [['phase downloading'], false],
+    );
+  });
+
   it('containers-116: without a delay, a phase that is not quiet opens the progress at once', async () => {
     const shown = await progressOf(undefined, [{name: 'downloading'}], false);
     deepStrictEqual([shown.runs, shown.timers], [1, [1500, 2000]]);
