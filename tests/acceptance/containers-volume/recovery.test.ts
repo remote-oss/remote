@@ -36,6 +36,9 @@ import {
   pressEscape,
   quickPickOf,
   quickPickRows,
+  type RowDetails,
+  rowInlineActions,
+  rowTooltip,
   waitForDialog,
   windowTitle,
   chooseQuickPickRow,
@@ -46,6 +49,13 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
+import {
+  menuOf,
+  rowOf,
+  rowsOfOpenedView,
+  underDevContainers,
+  VIEW,
+} from '../windows/dev-containers-view.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
@@ -140,6 +150,24 @@ async function reachRecovery(source: string, folder: string): Promise<void> {
   await startClone(source);
   await waitForDialog(folder, 900_000);
   await recover(folder);
+}
+
+/** What the Dev Containers view of window `name`, whose rows are `rows`, shows for the row `label`, as the criteria read it. */
+async function recoveryRowReads(
+  name: string,
+  rows: readonly RowDetails[],
+  label: string,
+): Promise<Record<string, unknown>> {
+  return {
+    under:
+      !underDevContainers(rows, label) &&
+      rows.findIndex(each => each.label === 'Other Containers') <
+        rows.findIndex(each => each.label === label),
+    icon: rowOf(rows, label).icon,
+    tooltip: await rowTooltip(name, VIEW, label),
+    inline: await rowInlineActions(name, VIEW, label),
+    menu: await menuOf(label, name),
+  };
 }
 
 /** The recovery containers of the volume, in any state, as ids. */
@@ -338,6 +366,69 @@ describe('The recovery container (card containers-160, part A)', function () {
         tabs.map(() => false),
       ],
       `the active editors' paths of the four entry points: ${JSON.stringify(tabs.map(each => each[1]))}`,
+    );
+  });
+
+  it('F-0901 AC-46, AC-47 (c3659-recovery-rows): the recovery container is listed under Other Containers by its image, Connected with the attach actions in its own window, and Running with Stop and Remove in an unconnected window', async () => {
+    await reachRecovery(repository.url, FIRST);
+    const [container = ''] = await recoveryContainers(
+      await volumeOf(repository.url),
+    );
+    const label = await inspected(container, '{{.Config.Image}}');
+    const containerName = (await inspected(container, '{{.Name}}')).replace(
+      /^\//,
+      '',
+    );
+    function hasLabel(rows: RowDetails[]): boolean {
+      return rows.some(each => each.label === label);
+    }
+    const own = await recoveryRowReads(
+      FIRST,
+      await rowsOfOpenedView(FIRST, hasLabel),
+      label,
+    );
+    const other = await recoveryRowReads(
+      'local',
+      await rowsOfOpenedView('local', hasLabel, 120_000, true),
+      label,
+    );
+    await closeWindow(FIRST);
+    deepStrictEqual(
+      {own, other},
+      {
+        own: {
+          under: true,
+          icon: 'vm-active.svg',
+          tooltip: `${label} (${containerName}) Connected`,
+          inline: ['Attach in Current Window', 'Attach in New Window'],
+          menu: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+          ],
+        },
+        other: {
+          under: true,
+          icon: 'vm-running',
+          tooltip: `${label} (${containerName}) Running`,
+          inline: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Remove Container',
+          ],
+          menu: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
+          ],
+        },
+      },
     );
   });
 
