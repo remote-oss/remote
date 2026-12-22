@@ -6470,9 +6470,13 @@ export async function focusedRowMenuAction(
 ): Promise<void> {
   const offered = await menuByKey(name);
   if (!offered.includes(itemLabel)) {
+    const focus = await evaluate<string>(
+      name,
+      `(document.activeElement?.className ?? '') + ' | selected rows ' + document.querySelectorAll('.monaco-list-row.selected').length + ' | focused rows ' + document.querySelectorAll('.monaco-list-row.focused').length`,
+    );
     await pressEscape(name);
     throw new Error(
-      `window ${name}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)} in the menu of the focused row; focus ${await evaluate<string>(name, `(document.activeElement?.className ?? '') + ' | selected rows ' + document.querySelectorAll('.monaco-list-row.selected').length + ' | focused rows ' + document.querySelectorAll('.monaco-list-row.focused').length`)}`,
+      `window ${name}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)} in the menu of the focused row; focus ${focus}`,
     );
   }
   await evaluate<boolean>(

@@ -69,6 +69,7 @@ describe('F-0603 the selection of rows of Container Tools (#5469)', function () 
     const attached = await attachedAfter(async () => {
       await clickRowLabel('local', CONTAINERS_VIEW.title, labels[upper] ?? '');
       await pressShiftArrow('local', 'ArrowDown');
+      await new Promise(resolve => setTimeout(resolve, 500));
       await focusedRowMenuAction('local', ATTACH);
       await waitForDialog('local', 60_000);
       await answerDialog('local', 'Got It');

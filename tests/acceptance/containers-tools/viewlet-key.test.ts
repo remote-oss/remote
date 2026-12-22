@@ -84,6 +84,7 @@ describe('F-0603 the command no menu offers (#5469)', function () {
       );
     } finally {
       restore();
+      await inWindow('local', 'notifications.clearAll');
       await docker('volume', 'rm', '-f', volume);
     }
   });

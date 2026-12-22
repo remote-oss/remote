@@ -51,6 +51,7 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
         },
         120_000,
       );
+      await inWindow('local', 'notifications.clearAll');
       const before = openWindowNames().length;
       await rowMenuAction('local', VOLUMES_VIEW.title, volume, EXPLORE);
       const notices: ToastFacts[] = [];
