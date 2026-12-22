@@ -4,7 +4,7 @@
  * setting or a file.
  */
 
-import type {ProductProfile} from 'lib-product';
+import type {OverrideValue, ProductProfile} from 'lib-product';
 import {serverDataFolderNameOrDefault} from 'lib-product';
 import {
   type RuntimeOptions,
@@ -38,6 +38,7 @@ const KEYS = {
   polling: 'remote.WSL.fileWatcher.polling',
   pollingInterval: 'remote.WSL.fileWatcher.pollingInterval',
   useShellEnvironment: 'remote.WSL.useShellEnvironment',
+  serverDownloadUrlTemplate: 'remote.WSL.serverDownloadUrlTemplate',
 } as const;
 
 /**
@@ -64,6 +65,19 @@ export function wslServerSettingsOf(
     useShellEnvironment:
       inspect(KEYS.useShellEnvironment, false).globalValue ?? true,
   };
+}
+
+/**
+ * `remote.WSL.serverDownloadUrlTemplate` as the user wrote it, from the user layer alone and named as that layer; none
+ * when the user set no text or an empty one.
+ */
+export function wslOverrideOf(
+  inspect: (key: string, withFolderResource: boolean) => SettingLayers,
+): OverrideValue | undefined {
+  const {globalValue} = inspect(KEYS.serverDownloadUrlTemplate, false);
+  return typeof globalValue === 'string' && globalValue !== ''
+    ? {value: globalValue, layer: 'defaultProfileUser'}
+    : undefined;
 }
 
 /** The distro a connect goes to: its WSL version and the home of the user the server runs as. */

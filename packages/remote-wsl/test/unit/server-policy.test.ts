@@ -4,6 +4,7 @@ import {
   serverPolicyOf,
   setupFilePathOf,
   type WslServerSettings,
+  wslOverrideOf,
   wslServerSettingsOf,
 } from '../../src/server/server-policy.ts';
 
@@ -200,5 +201,24 @@ describe('D7 policy: the settings snapshot (card #5228, F-6304 BR-9, F-6303 BR-1
         ['remote.WSL.useShellEnvironment', false],
       ],
     ]);
+  });
+  it('F-7902 rule 3 (§2): the download template is the user layer’s text, named as that layer; a workspace value, an empty text or another type is none', () => {
+    deepStrictEqual(
+      [
+        {globalValue: 'https://example.invalid/${commit}', workspaceValue: 'x'},
+        {workspaceValue: 'https://example.invalid/${commit}'},
+        {globalValue: ''},
+        {globalValue: 5},
+      ].map(layers => wslOverrideOf(() => layers)),
+      [
+        {
+          value: 'https://example.invalid/${commit}',
+          layer: 'defaultProfileUser',
+        },
+        undefined,
+        undefined,
+        undefined,
+      ],
+    );
   });
 });
