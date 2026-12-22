@@ -508,6 +508,16 @@ describe('the pre-connection script step (card connect-87)', () => {
     return {scene, program};
   }
 
+  it('(c5278-system-root-case) F-2108 7.E1: on Windows a SYSTEMROOT of another letter case is read as SystemRoot (ADR-0018)', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.environment = {SYSTEMROOT: 'D:\\WinNT'};
+    await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      scene.spawned[0]?.program,
+      'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
+  });
+
   it('(c5167-argv) F-2108 7.E1: on Windows the script runs through powershell.exe -NoProfile -NonInteractive -File, from an argument list with no execution policy', async () => {
     const {scene, program} = windowsScene(WINDOWS_SCRIPT);
     await scene.execute(WINDOWS_SCRIPT);

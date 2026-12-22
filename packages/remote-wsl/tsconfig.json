@@ -6,6 +6,9 @@
       "path": "../lib-authority"
     },
     {
+      "path": "../lib-helper"
+    },
+    {
       "path": "../lib-host"
     },
     {

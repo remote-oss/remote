@@ -9,6 +9,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {drive} from './display.ts';
+import {isUriAddress} from './platform-forms.ts';
 import {rememberPage} from './renderer.ts';
 import {promisify} from 'node:util';
 import {
@@ -427,7 +428,7 @@ export async function openUntitledWorkspace(
   await rememberPage(window);
   let count = 1;
   for (const other of others) {
-    if (other.includes(':')) {
+    if (isUriAddress(other)) {
       await inWindow(
         window,
         'acceptance.agent.updateWorkspaceFolders',
