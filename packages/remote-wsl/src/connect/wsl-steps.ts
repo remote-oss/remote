@@ -279,7 +279,7 @@ export function wslStepsOf(
         wslParametersOf(environment, policy, start),
         {
           bindHost: '127.0.0.1',
-          portRange: '0',
+          portRange: '',
           licenceAccepted: start.licenceAccepted,
           graceSeconds: 0,
           defaultExtensions: [],

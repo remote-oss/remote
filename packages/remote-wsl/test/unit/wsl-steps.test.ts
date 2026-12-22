@@ -1,7 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import type {ConnectPhase, Failed} from 'lib-authority';
 import type {ScriptOutcome, ScriptRequest} from 'lib-host';
-import {wslPolicy} from 'lib-server';
+import {rangeProblem, wslPolicy} from 'lib-server';
 import type {
   probe,
   ScriptParameters,
@@ -376,7 +376,7 @@ describe('remote-wsl connect steps in the distro (card #5226)', () => {
         options?.licenceAccepted,
         options?.fileWatcherPollingMilliseconds,
         options?.bindHost,
-        options?.portRange,
+        rangeProblem(options?.portRange),
         options?.readySeconds,
         current.lines,
       ],
@@ -391,7 +391,7 @@ describe('remote-wsl connect steps in the distro (card #5226)', () => {
         true,
         5000,
         '127.0.0.1',
-        '0',
+        undefined,
         READY_SECONDS,
         ['server listening on 127.0.0.1:33000 in the distro'],
       ],
