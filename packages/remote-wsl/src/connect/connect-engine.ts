@@ -14,15 +14,12 @@ import {
   type PhaseName,
   type WslTarget,
 } from 'lib-authority';
-import {type DistrosResult, matchDistro} from 'lib-wsl';
+import {type DistrosResult, type MatchResult, matchDistro} from 'lib-wsl';
+import {developmentBuildCheck} from '../server/development-build-check.ts';
+import {UNKNOWN_DISTRO} from '../strings.ts';
 
-/** The kinds of failure the connect itself gives. */
-export type EngineFailureKind =
-  | 'distroUnknown'
-  | 'wslMissing'
-  | 'serverNodeMissing'
-  | 'proxyFailed'
-  | 'cancelled';
+/** A distro the match found: its registered spelling, its WSL version and whether it is the default. */
+export type MatchedDistro = Extract<MatchResult, {kind: 'match'}>;
 
 /** What a proxy gives a window it connects through. */
 export interface ProxyReady {
@@ -90,8 +87,8 @@ export interface ConnectEnginePorts {
   onWindows: boolean;
   /** The editor's `applicationName`: with the distro, the proxy's key. */
   product: string;
-  /** The client's commit, which a proxy's `/version` must answer. */
-  commit: string;
+  /** The editor's commit, which a proxy's `/version` must answer; a build from sources has none. */
+  commit: string | undefined;
   /** The sessions of this extension host by the distro as the authority writes it; a reload starts with none. */
   sessions: Map<string, HeldSession>;
   /** Whether the proxy on `port` answers `/version` with the client's commit within 1 s. */
@@ -102,35 +99,34 @@ export interface ConnectEnginePorts {
   proxy: ProxyPort;
   /** The check of an old Windows build: its failure, or none to go on. */
   oldBuild(
-    registered: string,
-    isDefault: boolean,
+    distro: MatchedDistro,
     cancellation: AbortSignal,
   ): Promise<Failed | undefined>;
   /** The host probe through the distro's channel, which also starts a stopped distro. */
   probe(
-    registered: string,
+    distro: MatchedDistro,
     cancellation: AbortSignal,
   ): Promise<{kind: 'probed'} | Failed>;
   /** Puts the server in the distro, and reports its own phases through `phase`. */
   ensureServer(
-    registered: string,
+    distro: MatchedDistro,
     cancellation: AbortSignal,
   ): Promise<({kind: 'ready'} & ServerReady) | Failed>;
   /** Starts the server, under the silence watchdog. */
   start(
-    registered: string,
+    distro: MatchedDistro,
     ready: ServerReady,
     cancellation: AbortSignal,
   ): Promise<({kind: 'started'} & ServerStarted) | Failed>;
   /** Whether `<installFolder>/node` is an executable in the distro. */
   nodeExecutable(
-    registered: string,
+    distro: MatchedDistro,
     installFolder: string,
     cancellation: AbortSignal,
   ): Promise<boolean>;
   /** Takes the environment the shell hand-over left for this distro and workspace, or none. */
   takeEnvironment(
-    registered: string,
+    distro: MatchedDistro,
     workspace: string | undefined,
   ): Promise<Readonly<Record<string, string>> | undefined>;
   phase(phase: ConnectPhase): void;
@@ -139,7 +135,7 @@ export interface ConnectEnginePorts {
 
 /** A failure the connect gives of its own: never retried by core, with no hints. */
 export function engineFailure(
-  kind: EngineFailureKind,
+  kind: string,
   options: {
     text?: string;
     silent?: boolean;
@@ -210,6 +206,11 @@ export async function connectWsl(
   if (!ports.onWindows && target.outer === undefined) {
     return engineFailure('wslMissing');
   }
+  const checked = developmentBuildCheck(ports.commit);
+  if (checked.kind === 'refused') {
+    return engineFailure('developmentBuild', {text: checked.text});
+  }
+  const commit = checked.commit;
   const held = ports.sessions.get(typed);
   let droppedSession = false;
   if (held !== undefined) {
@@ -229,7 +230,7 @@ export async function connectWsl(
       ? matchDistro(listed.rows, typed)
       : ({kind: 'distroUnknown', asTyped: typed} as const);
   if (matched.kind !== 'match') {
-    const text = `Unknown distro: ${typed}`;
+    const text = UNKNOWN_DISTRO.replace('{0}', typed);
     if (droppedSession) {
       // A distro removed under a held session: core's own "Cannot reconnect" shows, and its reload reaches the notice.
       return engineFailure('distroUnknown', {text});
@@ -241,43 +242,39 @@ export async function connectWsl(
   const rejoined = await ports.proxy.rejoin({
     distro: registered,
     product: ports.product,
-    commit: ports.commit,
+    commit,
     cancellation,
   });
   if (rejoined.kind === 'ready') {
     const connected = connectedOf(
       rejoined,
-      await ports.takeEnvironment(registered, input.windowWorkspace),
+      await ports.takeEnvironment(matched, input.windowWorkspace),
     );
     ports.sessions.set(typed, {connected, port: rejoined.port});
     return connected;
   }
-  const oldBuild = await ports.oldBuild(
-    registered,
-    matched.isDefault,
-    cancellation,
-  );
+  const oldBuild = await ports.oldBuild(matched, cancellation);
   if (oldBuild !== undefined) {
     return oldBuild;
   }
   const progressTitle = `Starting VS Code in WSL (${distroLink(registered)})`;
   ports.phase(phaseOf('startingSubsystem', progressTitle, false));
-  const probed = await ports.probe(registered, cancellation);
+  const probed = await ports.probe(matched, cancellation);
   if (failed(probed)) {
     return probed;
   }
-  const ready = await ports.ensureServer(registered, cancellation);
+  const ready = await ports.ensureServer(matched, cancellation);
   if (failed(ready)) {
     return ready;
   }
   ports.phase(phaseOf('startingServer', progressTitle, ready.installedBefore));
-  const started = await ports.start(registered, ready, cancellation);
+  const started = await ports.start(matched, ready, cancellation);
   if (failed(started)) {
     return started;
   }
   const serverNode = `${ready.installFolder}/node`;
   if (
-    !(await ports.nodeExecutable(registered, ready.installFolder, cancellation))
+    !(await ports.nodeExecutable(matched, ready.installFolder, cancellation))
   ) {
     return engineFailure('serverNodeMissing');
   }
@@ -288,7 +285,7 @@ export async function connectWsl(
     connectionToken: started.connectionToken,
     serverProcessId: started.processId,
     serverNode,
-    commit: ports.commit,
+    commit,
     cancellation,
   });
   if (proxied.kind === 'cancelled') {
@@ -300,7 +297,7 @@ export async function connectWsl(
   }
   const connected = connectedOf(
     proxied,
-    await ports.takeEnvironment(registered, input.windowWorkspace),
+    await ports.takeEnvironment(matched, input.windowWorkspace),
   );
   ports.sessions.set(typed, {connected, port: proxied.port});
   return connected;

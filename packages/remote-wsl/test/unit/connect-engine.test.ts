@@ -106,12 +106,12 @@ function scene(changes: Partial<ConnectEnginePorts> = {}): {
       calls.push('oldBuild');
       return Promise.resolve(undefined);
     },
-    probe: registered => {
-      calls.push(`probe ${registered}`);
+    probe: distro => {
+      calls.push(`probe ${distro.registeredName}`);
       return Promise.resolve({kind: 'probed'});
     },
-    ensureServer: registered => {
-      calls.push(`ensure ${registered}`);
+    ensureServer: distro => {
+      calls.push(`ensure ${distro.registeredName}`);
       return Promise.resolve({
         kind: 'ready',
         installFolder: '/home/user/.server/bin/c0ffee',
@@ -119,8 +119,8 @@ function scene(changes: Partial<ConnectEnginePorts> = {}): {
         installedBefore: true,
       });
     },
-    start: registered => {
-      calls.push(`start ${registered}`);
+    start: distro => {
+      calls.push(`start ${distro.registeredName}`);
       return Promise.resolve({
         kind: 'started',
         port: 33000,
@@ -128,12 +128,12 @@ function scene(changes: Partial<ConnectEnginePorts> = {}): {
         connectionToken: 'server-token',
       });
     },
-    nodeExecutable: (registered, installFolder) => {
-      calls.push(`node ${registered} ${installFolder}`);
+    nodeExecutable: (distro, installFolder) => {
+      calls.push(`node ${distro.registeredName} ${installFolder}`);
       return Promise.resolve(true);
     },
-    takeEnvironment: (registered, workspace) => {
-      calls.push(`take ${registered} ${String(workspace)}`);
+    takeEnvironment: (distro, workspace) => {
+      calls.push(`take ${distro.registeredName} ${String(workspace)}`);
       return Promise.resolve(ENVIRONMENT);
     },
     phase: phase => {
@@ -308,6 +308,24 @@ describe('remote-wsl connect engine (brief-wsl-connect §1, card #5226)', () => 
       ],
       [engineFailure('wslMissing'), [], engineFailure('wslMissing'), []],
     );
+  });
+
+  it('F-6001 Q4 (S041): an editor with no commit, or a blank one, is refused before any session, list or distro is read', async () => {
+    const outcomes: unknown[] = [];
+    for (const commit of [undefined, '  ']) {
+      const {ports, calls} = scene({commit});
+      outcomes.push([
+        await connectWsl(inputFor('Ubuntu'), ports, NEVER),
+        calls,
+      ]);
+    }
+    const refused = engineFailure('developmentBuild', {
+      text: 'Running from dev not supported yet.',
+    });
+    deepStrictEqual(outcomes, [
+      [refused, []],
+      [refused, []],
+    ]);
   });
 
   it('F-6201 §1 step 2: off Windows a target with an outer hop goes on to the match', async () => {

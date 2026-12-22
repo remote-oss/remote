@@ -53,3 +53,21 @@ export const CHECK_WSL_TERMINAL = 'Check WSL terminal for more details.';
 /** STR:S041, the refusal of a connect from an editor build that has no commit. */
 export const RUNNING_FROM_DEV_UNSUPPORTED =
   'Running from dev not supported yet.';
+
+/** STR:S053, the notification for a distro name that matches no registered distro; `{0}` is the name as written. */
+export const UNKNOWN_DISTRO = 'Unknown distro: {0}';
+
+/** STR:S045, the stage of the connect while the distro starts and the probe runs. */
+export const STARTING_SUBSYSTEM = 'Starting Linux Subsystem';
+
+/** STR:S021, the stage while the Windows side downloads the server archive. */
+export const DOWNLOADING_SERVER = 'Downloading server...';
+
+/** STR:S054, the stage while the extension itself puts the archive into the distro. */
+export const UNPACKING_SERVER = 'Unpacking server...';
+
+/** The stage while the distro unpacks the archive; `{0}` is the percentage. */
+export const UNPACKING_PERCENT = 'Unpacking: {0}%';
+
+/** The stage while the distro downloads the archive itself; `{0}` is the percentage. */
+export const DOWNLOADING_PERCENT = 'Downloading: {0}%';
