@@ -450,7 +450,7 @@ describe('connection handler (contracts §4 S9)', () => {
     const HAND_OVER = probeHandOverLine('m1', 'POSIX-PROGRAM');
     const OPENING = {
       kind: 'detect',
-      posix: {program: 'POSIX-PROGRAM', prelude: 'P\n'},
+      posix: {program: 'POSIX-PROGRAM', prelude: 'P\n', lead: ''},
       windows: {line: 'WINDOWS-LINE\n'},
     } as const;
     const RUN_REQUEST = {
@@ -564,6 +564,23 @@ describe('connection handler (contracts §4 S9)', () => {
           {type: 'sharedRecord', record: null, detectedPlatform: 'windows'},
         ],
       );
+    });
+
+    it('#3574: the lead of the opening is written in front of the hand-over line, so the login shell reads it first', async () => {
+      create({
+        opening: {...OPENING, posix: {...OPENING.posix, lead: 'LEAD\n'}},
+      });
+      handler.onLeasesChanged([1, 2]);
+      events.length = 0;
+      await send(1, {type: 'connect'});
+      spawner.started[0]?.error(AUTHENTICATED);
+      spawner.started[0]?.error(SESSION_ENTERED);
+      await settled();
+      spawner.started[0]?.output(
+        'REMOTE-OSS-PROBE-m1-START\nREMOTE-OSS-PROBE-m1-%OS%\nREMOTE-OSS-HOME-m1-/home/h\nREMOTE-OSS-PROBE-m1-DONE\n',
+      );
+      await settled();
+      deepStrictEqual(written(), `${PROBE}LEAD\n${HAND_OVER}`);
     });
 
     it('#1835: POSIX answers write the hand-over line, the prelude only once the shell has printed the hand-over, then POSIX runs', async () => {

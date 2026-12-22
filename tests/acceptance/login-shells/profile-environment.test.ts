@@ -1,7 +1,9 @@
 import {deepStrictEqual} from 'node:assert';
 import {
   closeWindow,
+  connected,
   connectedWithin,
+  connectionLog,
   inWindow,
   onHostAs,
   openWindow,
@@ -11,6 +13,8 @@ import {
 } from '../windows/harness.ts';
 import {INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
 import {
+  FAILURE_BUTTONS,
+  failedOn,
   freshServer,
   removeHomeFiles,
   takeEnvironment,
@@ -93,7 +97,7 @@ describe('the environment of an account whose login shell is bash (card connect-
     await removeHomeFiles(USER, '.profile', '.bashrc', 'f2508-injection');
   });
 
-  it("#3368 (alpine-profile): on the Alpine host, whose login bash reads no startup file on a connect with no command, the default mode's connect runs no .bash_profile and still connects, and the profile's export reaches a terminal and a task through the editor's shell environment", async () => {
+  it("F-2704 AC-34 (alpine-profile-part): the default mode's connect runs the .bash_profile of a bash that reads none once, and its export reaches a terminal and a shell task", async () => {
     const runs = `/home/${USER}/c3368-runs`;
     await freshServer(USER);
     await removeHomeFiles(
@@ -122,7 +126,7 @@ describe('the environment of an account whose login shell is bash (card connect-
           terminal: terminal.C3368_PROFILE,
           task: task.C3368_PROFILE,
         },
-        {connectRuns: 0, probed: true, terminal: 'present', task: 'present'},
+        {connectRuns: 1, probed: true, terminal: 'present', task: 'present'},
       );
     } finally {
       await closeWindow('c3368-profile').catch(() => undefined);
@@ -130,7 +134,7 @@ describe('the environment of an account whose login shell is bash (card connect-
     }
   });
 
-  it("#3368 (alpine-read): on the Alpine host, whose login bash reads no startup file on a connect with no command, a .bash_profile that reads a line doesn't run on the connect, so the window connects", async () => {
+  it('F-2704 AC-13 (alpine-read): a .bash_profile that reads a line gets the end of its input on the connect, which goes on, so the window connects', async () => {
     await freshServer(USER);
     await removeHomeFiles(USER, '.bash_login', '.profile', '.bashrc');
     await writeHomeFile(USER, '.bash_profile', 'read answer\n');
@@ -140,6 +144,52 @@ describe('the environment of an account whose login shell is bash (card connect-
       await closeWindow('c3368-read').catch(() => undefined);
       await removeHomeFiles(USER, '.bash_profile');
     }
+  });
+
+  /** What a connect shows when the `.bash_profile` the bootstrap sources ends the session before the host reports its platform. */
+  async function endedBy(
+    profile: string,
+    window: string,
+  ): Promise<Record<string, unknown>> {
+    await freshServer(USER);
+    await removeHomeFiles(USER, '.bash_login', '.profile', '.bashrc');
+    await writeHomeFile(USER, '.bash_profile', profile);
+    const mark = connectionLog().length;
+    try {
+      const failed = await failedOn(USER, window, 60_000);
+      return {
+        question: failed.dialog.question,
+        buttons: failed.dialog.buttons,
+        quick: failed.dialog.sinceConnectStarted < 5000,
+        logged: connectionLog()
+          .slice(mark)
+          .some(line =>
+            line.includes(
+              'the SSH session ended before the host reported its platform',
+            ),
+          ),
+        connected: await connected(window),
+      };
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+      await removeHomeFiles(USER, '.bash_profile');
+    }
+  }
+
+  const ENDED = {
+    question: 'Could not establish connection to "harness-bash".',
+    buttons: FAILURE_BUTTONS,
+    quick: true,
+    logged: true,
+    connected: false,
+  };
+
+  it('#3574 (alpine-exit): a .bash_profile that ends the shell ends the connect within 5 s with the dialog of AC-13, and never waits', async () => {
+    deepStrictEqual(await endedBy('exit 3\n', 'c3574-exit'), ENDED);
+  });
+
+  it('#3574 (alpine-exec): a .bash_profile that replaces the shell with zsh reads the end of its input, so the connect ends within 5 s with the dialog of AC-13 and never waits', async () => {
+    deepStrictEqual(await endedBy('exec zsh\n', 'c3574-exec'), ENDED);
   });
 
   it('F-2508 AC-7 (c125-injection): the documented VSCODE_INJECTION condition of ~/.bashrc matches while a VS Code terminal starts', async () => {

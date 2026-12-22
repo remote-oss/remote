@@ -603,7 +603,9 @@ export class ConnectionHandler implements MessageHandler {
           } else if (found === 'posix') {
             this.detected = found;
             phase = 'handing';
-            void session.write(probeHandOverLine(nonce, opening.posix.program));
+            void session.write(
+              `${opening.posix.lead}${probeHandOverLine(nonce, opening.posix.program)}`,
+            );
           } else if (found === 'swallowed') {
             this.options.logLine(
               "the host's shell did not answer the first line of the platform check: its startup files may have read the connection's input",

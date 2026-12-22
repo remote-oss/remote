@@ -5,12 +5,14 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {withNoise} from 'lib-host/testing/noise';
 import {
   bootstrapEventOf,
@@ -23,7 +25,10 @@ import {
   sessionStartFor,
 } from '../../src/index.ts';
 import {TUNNEL_COMMAND} from '../../src/arguments/invocation.ts';
-import {sessionOpeningFor} from '../../src/connection-server/session-bootstrap.ts';
+import {
+  bashLoginLead,
+  sessionOpeningFor,
+} from '../../src/connection-server/session-bootstrap.ts';
 import {powershellSessionStart} from '../../src/connection-server/powershell-session.ts';
 import {planScript} from '../../src/process/remote-program.ts';
 
@@ -58,6 +63,9 @@ describe('the session start by platform (card #1899)', () => {
   });
 });
 
+/** The product's data folder in the host's home that the rows give the session start. */
+const DATA_FOLDER = '.remote-oss-server';
+
 describe('the session opening by platform (card server-27, #1835)', () => {
   const WAIT = {
     connectTimeoutSeconds: 10,
@@ -70,8 +78,8 @@ describe('the session opening by platform (card server-27, #1835)', () => {
     const windows = powershellSessionStart();
     deepStrictEqual(
       [
-        sessionOpeningFor(WAIT, false, 'linux'),
-        sessionOpeningFor(WAIT, false, 'windows'),
+        sessionOpeningFor(WAIT, false, 'linux', DATA_FOLDER),
+        sessionOpeningFor(WAIT, false, 'windows', DATA_FOLDER),
       ],
       [
         {
@@ -91,12 +99,15 @@ describe('the session opening by platform (card server-27, #1835)', () => {
   });
 
   /** The opening of an unknown platform whose POSIX program is `posix`. */
-  function detectOf(posix: {remoteProgram: string; prelude: string}) {
+  function detectOf(
+    posix: {remoteProgram: string; prelude: string},
+    lead = '',
+  ) {
     return {
       remoteProgram: undefined,
       opening: {
         kind: 'detect',
-        posix: {program: posix.remoteProgram, prelude: posix.prelude},
+        posix: {program: posix.remoteProgram, prelude: posix.prelude, lead},
         windows: {line: `${powershellSessionStart().remoteProgram}\n`},
       },
     };
@@ -104,14 +115,14 @@ describe('the session opening by platform (card server-27, #1835)', () => {
 
   it('#1835, ruling-3368-reference-opening: an unknown platform has no remote program, and with no RemoteCommand its POSIX program is the login shell’s hand-over alone, with no second run of the startup files', () => {
     deepStrictEqual(
-      sessionOpeningFor(WAIT, false, 'unknown'),
-      detectOf(loginShellStart()),
+      sessionOpeningFor(WAIT, false, 'unknown', DATA_FOLDER),
+      detectOf(loginShellStart(), bashLoginLead(DATA_FOLDER)),
     );
   });
 
   it('#1835, ruling-3368-reference-opening: an unknown platform with the host’s RemoteCommand in effect has no remote program, and its POSIX program is the full bootstrap, whose layer 1 runs the startup files', () => {
     deepStrictEqual(
-      sessionOpeningFor(WAIT, true, 'unknown'),
+      sessionOpeningFor(WAIT, true, 'unknown', DATA_FOLDER),
       detectOf(sessionStartFor(WAIT, false, 'unknown')),
     );
   });
@@ -605,3 +616,185 @@ describe('the start of a session whose shell is the login shell already (#3368, 
     deepStrictEqual(result.stdout, '\nLAYER1-READY\nexported\n');
   });
 });
+
+describeHostScriptRuns(
+  'the start of a session whose login bash reads no startup files (card #3574, F-2704 AC-34)',
+  () => {
+    /** A home folder holding the files of `files`, with the file `count` that the profiles append a line to. */
+    function homeWith(files: Readonly<Record<string, string>>): {
+      home: string;
+      runs: () => number;
+      memo: string;
+      remove: () => void;
+    } {
+      const home = mkdtempSync(path.join(tmpdir(), 'bash-login-'));
+      for (const [name, text] of Object.entries(files)) {
+        writeFileSync(
+          path.join(home, name),
+          text.replaceAll('COUNT', path.join(home, 'count')),
+        );
+      }
+      return {
+        home,
+        runs: () =>
+          existsSync(path.join(home, 'count'))
+            ? readFileSync(path.join(home, 'count'), 'utf8')
+                .split('\n')
+                .filter(Boolean).length
+            : 0,
+        memo: path.join(home, DATA_FOLDER, 'bash-login-reads'),
+        remove: () => {
+          rmSync(home, {recursive: true, force: true});
+        },
+      };
+    }
+
+    /** The key under which this host's bash is remembered. */
+    function bashKey(): string {
+      return spawnSync(
+        'bash',
+        ['-c', 'printf "%s %s" "$BASH" "$BASH_VERSION"'],
+        {encoding: 'utf8'},
+      ).stdout;
+    }
+
+    /** What the prelude printed when the session's shell was bash, a login shell that reads no files with `bare`, after `input`. */
+    function sessionOf(
+      home: string,
+      input: string,
+      bare: boolean,
+    ): {stdout: string; status: number | null} {
+      const result = spawnSync(
+        'bash',
+        [...(bare ? ['--noprofile', '-l'] : ['-c', 'exec -a -bash bash'])],
+        {
+          encoding: 'utf8',
+          input: `${bashLoginLead(DATA_FOLDER)}${input}`,
+          env: {
+            PATH: process.env.PATH ?? '',
+            HOME: home,
+            SHELL: spawnSync('sh', ['-c', 'command -v bash'], {
+              encoding: 'utf8',
+            }).stdout.trim(),
+          },
+          timeout: 30_000,
+        },
+      );
+      return {stdout: result.stdout, status: result.status};
+    }
+
+    const PROFILE = 'echo ran >>COUNT\nexport FROM_PROFILE=exported\n';
+
+    it('F-2704 AC-34: whichever way this host’s bash is built, a login bash session runs .bash_profile once and its export reaches the commands', () => {
+      const host = homeWith({'.bash_profile': PROFILE});
+      try {
+        const session = sessionOf(host.home, 'echo "$FROM_PROFILE"\n', false);
+        deepStrictEqual([session.stdout, host.runs()], ['exported\n', 1]);
+      } finally {
+        host.remove();
+      }
+    });
+
+    it('F-2704 AC-34: a bash that read nothing (remembered as such) has /etc/profile and then the first readable of .bash_profile, .bash_login and .profile run once, and no later one', () => {
+      const host = homeWith({
+        '.bash_login': PROFILE,
+        '.profile': 'echo profile >>COUNT\n',
+      });
+      mkdirSync(path.dirname(host.memo));
+      writeFileSync(host.memo, `${bashKey()}=none\n`);
+      try {
+        const session = sessionOf(host.home, 'echo "$FROM_PROFILE"\n', true);
+        deepStrictEqual(
+          [session.stdout, readFileSync(path.join(host.home, 'count'), 'utf8')],
+          ['exported\n', 'ran\n'],
+        );
+      } finally {
+        host.remove();
+      }
+    });
+
+    it('F-2704 AC-34: a bash remembered as one that reads its files runs none of them again', () => {
+      const host = homeWith({'.bash_profile': PROFILE});
+      mkdirSync(path.dirname(host.memo));
+      writeFileSync(host.memo, `${bashKey()}=reads\n`);
+      try {
+        const session = sessionOf(host.home, 'echo "$FROM_PROFILE"\n', true);
+        deepStrictEqual([session.stdout, host.runs()], ['\n', 0]);
+      } finally {
+        host.remove();
+      }
+    });
+
+    it('F-2704 AC-34: with nothing remembered the host’s answer is written under the data folder, one line for this bash', () => {
+      const host = homeWith({'.bash_profile': PROFILE});
+      try {
+        sessionOf(host.home, 'true\n', true);
+        deepStrictEqual(
+          readFileSync(host.memo, 'utf8').replace(
+            /=(reads|none)\n$/,
+            '=ANSWER\n',
+          ),
+          `${bashKey()}=ANSWER\n`,
+        );
+      } finally {
+        host.remove();
+      }
+    });
+
+    it('F-2704 AC-34: the folder of the answer follows the data folder name it is given', () => {
+      deepStrictEqual(
+        [
+          bashLoginLead('.first-server').includes(
+            `"$HOME"/'.first-server'/bash-login-reads`,
+          ),
+          bashLoginLead('.second-server').includes(
+            `"$HOME"/'.second-server'/bash-login-reads`,
+          ),
+          bashLoginLead('.second-server').includes('.first-server'),
+        ],
+        [true, true, false],
+      );
+    });
+
+    it('F-2704 AC-13: a startup file that reads its input gets the end of it, and the commands after the lead still arrive', () => {
+      const host = homeWith({
+        '.bash_profile': 'read line\necho "got:$line" >>COUNT\n',
+      });
+      mkdirSync(path.dirname(host.memo));
+      writeFileSync(host.memo, `${bashKey()}=none\n`);
+      try {
+        const session = sessionOf(host.home, 'echo after\n', true);
+        deepStrictEqual(
+          [session.stdout, readFileSync(path.join(host.home, 'count'), 'utf8')],
+          ['after\n', 'got:\n'],
+        );
+      } finally {
+        host.remove();
+      }
+    });
+
+    it('card #3574 condition 2: a startup file that ends the shell ends the session at once, and one that replaces the shell reads the end of its input: neither hangs', () => {
+      const exits = homeWith({'.bash_profile': 'exit 3\n'});
+      const replaces = homeWith({'.bash_profile': 'exec cat\n'});
+      for (const host of [exits, replaces]) {
+        mkdirSync(path.dirname(host.memo));
+        writeFileSync(host.memo, `${bashKey()}=none\n`);
+      }
+      try {
+        deepStrictEqual(
+          [
+            sessionOf(exits.home, 'echo after\n', true),
+            sessionOf(replaces.home, 'echo after\n', true),
+          ],
+          [
+            {stdout: '', status: 3},
+            {stdout: '', status: 0},
+          ],
+        );
+      } finally {
+        exits.remove();
+        replaces.remove();
+      }
+    });
+  },
+);
