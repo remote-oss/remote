@@ -295,7 +295,7 @@ describe('the SSH side of the connector (card #3245)', () => {
           node: '/srv/node',
           entry: '/srv/cli/devcontainer.js',
           preload: '/srv/cli/preload.js',
-          editorModules: '/srv/node_modules',
+          editorModules: ['/srv/node_modules'],
         },
       },
     });
@@ -329,7 +329,7 @@ describe('the SSH side of the connector (card #3245)', () => {
             node: '/srv/node',
             entry: '/srv/cli/devcontainer.js',
             preload: '/srv/cli/preload.js',
-            editorModules: '/srv/node_modules',
+            editorModules: ['/srv/node_modules'],
           },
         },
       },
