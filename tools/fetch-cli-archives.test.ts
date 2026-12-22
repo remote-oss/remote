@@ -15,8 +15,8 @@ import {privateAssetDownload} from './acceptance.ts';
 import {cliArchivesFolderOf} from './acceptance-downloads.ts';
 import {
   type FetchDependencies,
-  cliArchivesMarked,
   fetchCliArchives,
+  partsMarked,
   serverCliArchive,
   serverCliDownload,
 } from './fetch-cli-archives.ts';
@@ -180,7 +180,7 @@ describe('fetch-cli-archives', () => {
 
   it('marks a part whose launches start the CLI-source editor, and no other, whatever the entry form', () => {
     deepStrictEqual(
-      cliArchivesMarked(REPOSITORY_ROOT, [
+      partsMarked(REPOSITORY_ROOT, [
         {name: 'cli', launches: 'cli-path', minutes: 30},
         {name: 'mixed', launches: 'local,cli-path', minutes: 30},
         {name: 'plain', launches: 'local,remote', minutes: 30},
@@ -199,10 +199,68 @@ describe('fetch-cli-archives', () => {
     );
   });
 
+  it('marks each part with what its launches need, from their definitions and never their labels, whatever the entry form', () => {
+    const rows: Array<[string, boolean, boolean, boolean, boolean]> = [
+      // launches, needsDocker, pinnedExtensions, podman, pinnedSshClient
+      ['tools-selection', true, true, false, false],
+      ['tools-removed', true, true, false, false],
+      ['tools-stopped', true, true, false, false],
+      ['tools-restricted', true, true, false, false],
+      ['ssh-first-clone', true, false, false, false],
+      ['extensionpack', true, false, false, false],
+      ['extensionpack-german', true, false, false, false],
+      ['extensionpack-lp-de', true, false, false, false],
+      ['extensionpack-lp-hu', true, false, false, false],
+      ['containers-a', true, false, false, false],
+      ['containers-k8s', true, false, false, false],
+      ['containers-tools', true, true, false, false],
+      ['containers-podman', true, false, true, false],
+      ['ssh-newclient', false, false, false, true],
+      ['ssh-newclient-pickers', false, false, false, true],
+      ['local,remote', false, false, false, false],
+      ['tools-removed:removed.test.ts', true, true, false, false],
+      ['local,containers-podman', true, false, true, false],
+      ['@containers', true, true, true, false],
+      ['@ssh', false, false, false, true],
+    ];
+    deepStrictEqual(
+      partsMarked(
+        REPOSITORY_ROOT,
+        rows.map(([launches]) => ({name: launches, launches, minutes: 30})),
+      ).map(part => [
+        part.launches,
+        part.needsDocker,
+        part.pinnedExtensions,
+        part.podman,
+        part.pinnedSshClient,
+      ]),
+      rows,
+    );
+  });
+
+  it("no condition of ci.yml's or acceptance-launches.yml's reads the text of a part's launches", () => {
+    deepStrictEqual(
+      ['ci.yml', 'acceptance-launches.yml'].flatMap(name =>
+        readFileSync(
+          path.join(REPOSITORY_ROOT, '.github', 'workflows', name),
+          'utf8',
+        )
+          .split('\n')
+          .filter(line =>
+            /contains\(matrix\.part\.launches|\.launches \| contains\(/u.test(
+              line,
+            ),
+          )
+          .map(line => `${name}: ${line.trim()}`),
+      ),
+      [],
+    );
+  });
+
   it('marking fails on a part whose launches name nothing known', () => {
     throws(
       () =>
-        cliArchivesMarked(REPOSITORY_ROOT, [
+        partsMarked(REPOSITORY_ROOT, [
           {name: 'odd', launches: 'no-such-launch', minutes: 30},
         ]),
       /no-such-launch/u,
