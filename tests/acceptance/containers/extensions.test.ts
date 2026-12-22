@@ -31,6 +31,8 @@ import {
   notificationCentre,
   openNotificationCentre,
   toastFacts,
+  toastsSeen,
+  watchToasts,
 } from '../windows/renderer.ts';
 
 /** How long the install may take after the window is connected: the window does not wait for it (F-0505 BR-8). */
@@ -119,6 +121,42 @@ describe('the configuration’s extensions in the container (card containers-16)
       ],
       [1, [], []],
     );
+  });
+
+  it('F-0505 AC-1, AC-34 (c5497-no-install-progress): with two plain ids the window is connected before both are installed, each gets one folder, and no toast but the connect’s own and core’s activation one appears while they install', async () => {
+    const folder = devContainerFolder('c5497-no-install-progress', {
+      customizations: {vscode: {extensions: [DRACULA_ID, YAML_ID]}},
+    });
+    try {
+      const {name, containerId} = await connected(folder);
+      await watchToasts(name, '');
+      const atConnect = await installedIn(containerId);
+      const installed = await installedWhen(
+        containerId,
+        folders =>
+          startingWith(folders, DRACULA_PREFIX).length > 0 &&
+          startingWith(folders, YAML_PREFIX).length > 0,
+      );
+      const seen = (await toastsSeen(name)).filter(
+        entry =>
+          !entry.startsWith('Connecting to Dev Container') &&
+          !entry.startsWith(CORE_ACTIVATION_PROGRESS),
+      );
+      await closeWindow(name);
+      deepStrictEqual(
+        [
+          startingWith(atConnect, DRACULA_PREFIX).length +
+            startingWith(atConnect, YAML_PREFIX).length <
+            2,
+          startingWith(installed, DRACULA_PREFIX).length,
+          startingWith(installed, YAML_PREFIX).length,
+          seen,
+        ],
+        [true, 1, 1, []],
+      );
+    } finally {
+      await removeContainers(folder);
+    }
   });
 
   /** The latest stable version of dracula on Open VSX, which an unpinned id installs. */
