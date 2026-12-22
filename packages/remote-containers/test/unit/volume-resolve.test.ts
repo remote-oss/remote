@@ -750,6 +750,23 @@ describe('the resolve of a clone in a volume (card containers-151)', () => {
     );
   });
 
+  it('F-0102 AC-12: a clone with none of its own builds from the setting’s file on the host, and a container that isn’t ready there is handed back as it is', async () => {
+    const file = '/roots/one/github.com/o/r/.devcontainer/devcontainer.json';
+    const outcome: ContainerOutcome = {
+      kind: 'setupFailed',
+      message: 'm',
+      description: 'd',
+      containerId: undefined,
+    };
+    const scene = await sceneOf({
+      script: noConfiguration,
+      target: {...TARGET, externalConfiguration: file},
+      derived: {file, text: 'external'},
+      outcome,
+    });
+    deepStrictEqual(scene.resolution, {kind: 'notReady', outcome});
+  });
+
   it('F-0102 AC-12: a clone with its own configuration ignores the payload’s file, and one with none builds from it only when the settings give that same file', async () => {
     const file = '/roots/one/github.com/o/r/.devcontainer/devcontainer.json';
     const derived = {file, text: 'external'};
@@ -1079,6 +1096,18 @@ describe('the resolve of a volume that holds an applied template (F-0806, card #
         false,
         "the template's folder /workspaces/alpine is missing or empty",
       ],
+    );
+  });
+
+  it('F-0806 BR-10: a missing tool is the bootstrap’s own failure, as for a clone, and the record stays', async () => {
+    const scene = await sceneOf({
+      target: template,
+      template: true,
+      script: short => (short === 'tool git' ? exited(1) : undefined),
+    });
+    deepStrictEqual(
+      [reasonOf(scene.resolution), scene.record.includes('template cleared')],
+      [{id: 'S345'}, false],
     );
   });
 

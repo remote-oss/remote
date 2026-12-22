@@ -59,6 +59,10 @@ import {
 } from './volume-docker.ts';
 import {CLONE_WARNING, cloneWarningGiven} from './volume-clones.ts';
 
+/** What the clone warning says under its message. */
+const CLONE_WARNING_DETAIL =
+  'Only clone a repository in a Dev Container if you trust its authors.';
+
 /** The command, the title of both screens, and the placeholders of the template pick and of the name step. */
 const COMMAND = 'remote-containers.createDevContainer';
 const TITLE = 'Select Dev Container Configuration';
@@ -414,7 +418,7 @@ describe('New Dev Container (card #1979, part 1)', function () {
     );
     await new Promise(resolve => setTimeout(resolve, 3000));
     const seen = {
-      message: dialog.message,
+      said: [dialog.message, dialog.details],
       containers: await containersWith(
         'vsch.local.repository.volume=c157-crafted',
       ),
@@ -422,11 +426,12 @@ describe('New Dev Container (card #1979, part 1)', function () {
         await docker('ps', '-aq', '--filter', 'volume=c157-crafted')
       ).trim(),
     };
+    await closeWindow('c157-crafted').catch(() => undefined);
     await closeStrayWindows();
     deepStrictEqual(seen, {
-      message: warned
-        ? CLONE_WARNING
-        : 'An error occurred setting up the container.',
+      said: warned
+        ? [CLONE_WARNING, CLONE_WARNING_DETAIL]
+        : ['', 'An error occurred setting up the container.'],
       containers: [],
       mounting: '',
     });
