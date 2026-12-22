@@ -373,3 +373,11 @@ export function cliReadsImageWithoutPull(
 ): boolean {
   return platform === 'linux';
 }
+
+/**
+ * Whether `address` is a URI by its scheme, which has two characters or more: a Windows drive path such as `C:\x` also
+ * holds a colon, and names a local folder (card #5332).
+ */
+export function isUriAddress(address: string): boolean {
+  return /^[A-Za-z][A-Za-z0-9+.-]+:/.test(address);
+}

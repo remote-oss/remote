@@ -294,8 +294,7 @@ function sameFolder(shown: string, folder: string): boolean {
 
 /**
  * The folder a saved workspace's entry `entry` names, as an absolute path in the harness's form: a `path` is relative
- * to the file, and an entry core writes with a `uri` names its folder by `file:` URI. An entry with neither is an error
- * that shows the entry.
+ * to the file, and an entry core writes with a `uri` names its folder by a `file:` URI. An entry with neither is an error that shows the entry.
  */
 function savedFolder(
   file: string,
@@ -305,12 +304,12 @@ function savedFolder(
     return path.resolve(path.dirname(file), entry.path);
   }
   if (entry.uri !== undefined) {
-    if (!entry.uri.startsWith('file:')) {
-      throw new Error(
-        `a folder of ${file} is named by a uri that is not a file one: ${JSON.stringify(entry)}`,
-      );
+    if (entry.uri.startsWith('file:')) {
+      return fileURLToPath(entry.uri);
     }
-    return fileURLToPath(entry.uri);
+    throw new Error(
+      `a folder of ${file} is named by a uri that is not a file one: ${JSON.stringify(entry)}`,
+    );
   }
   throw new Error(
     `a folder of ${file} has neither path nor uri: ${JSON.stringify(entry)}`,
