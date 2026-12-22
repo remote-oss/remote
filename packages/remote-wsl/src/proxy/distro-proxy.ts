@@ -41,7 +41,7 @@ export interface ProxyRequest {
 }
 
 /** What a reload asks for: the helper this product and distro already have, with no start. */
-export interface RejoinRequest {
+interface RejoinRequest {
   distro: string;
   product: string;
   commit: string;
@@ -49,7 +49,7 @@ export interface RejoinRequest {
 }
 
 /** A lease the window holds on the proxy. */
-export interface ReadyProxy {
+interface ReadyProxy {
   kind: 'ready';
   /** The Windows 127.0.0.1 port that the resolved address names. */
   port: number;

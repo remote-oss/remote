@@ -3,7 +3,6 @@
     "src/extension.ts": "loads the editor",
     "src/web-extension.ts": "loads the editor",
     "src/proxy/node-listener.ts": "listens on a real TCP port; the acceptance rows of F-6201 prove it",
-    "src/proxy/node-proxy-ports.ts": "calls a real local port and builds the node client environment; the acceptance rows prove it",
     "src/programs/proxy-helper.ts": "the helper's process entry: reads its environment and starts the real ports; the acceptance rows prove it"
   },
   "ratchet": {

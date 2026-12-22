@@ -21,7 +21,7 @@ import {RELAY_READY_MARKER, RELAY_TEXT} from './relay.ts';
 import {serverStopRequest, serverStopResult} from './server-stop.ts';
 
 /** The most relays that run at once: each one starts a process before the server checks the token. */
-export const MAXIMUM_RELAYS = 32;
+const MAXIMUM_RELAYS = 32;
 
 /** The longest a relay may take to write its readiness marker, in milliseconds. */
 export const READY_LIMIT_MILLISECONDS = 10_000;

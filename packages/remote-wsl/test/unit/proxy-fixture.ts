@@ -50,7 +50,7 @@ const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
 
 /** The bytes of `text`. */
-export function bytesOf(text: string): Uint8Array {
+function bytesOf(text: string): Uint8Array {
   return ENCODER.encode(text);
 }
 

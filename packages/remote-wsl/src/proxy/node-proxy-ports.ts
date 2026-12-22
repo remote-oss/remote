@@ -23,10 +23,11 @@ function nodeFetchVersion(
     let received = '';
     const socket = connect({host: PROXY_HOST, port});
     socket.setEncoding('utf8');
-    socket.setTimeout(limitMilliseconds, () => {
+    // A total limit, not an idle one: an answer that trickles in is still cut at the limit.
+    const deadline = setTimeout(() => {
       socket.destroy();
       resolve(undefined);
-    });
+    }, limitMilliseconds);
     socket.on('connect', () => {
       socket.write(
         `GET /version HTTP/1.1\r\nHost: ${PROXY_HOST}\r\nConnection: close\r\n\r\n`,
@@ -36,6 +37,7 @@ function nodeFetchVersion(
       received += piece;
     });
     socket.on('close', () => {
+      clearTimeout(deadline);
       const [head = '', ...body] = received.split('\r\n\r\n');
       resolve(
         head.startsWith('HTTP/1.1 200') ? body.join('\r\n\r\n') : undefined,
