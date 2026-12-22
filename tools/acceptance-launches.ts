@@ -586,6 +586,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
+  'open-folder-attached.test.ts',
   'open-folder-dialog.test.ts',
   'open-folder-failure.test.ts',
   'open-folder-virtual.test.ts',
