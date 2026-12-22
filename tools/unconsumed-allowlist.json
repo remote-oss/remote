@@ -323,14 +323,6 @@
     {
       "package": "remote-wsl",
       "kind": "settings",
-      "key": "useShellEnvironment",
-      "card": "#2377",
-      "slice": "remote-wsl",
-      "decision": "con-6 (#2377) hands the shell environment to the window from it and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "settings",
       "key": "wsl1ConnectionMethod",
       "card": "#2365",
       "slice": "remote-wsl",
