@@ -55,7 +55,7 @@ describe('the WSL connect where WSL cannot run (card #5226)', function () {
     }
   });
 
-  it('F-6201 §1 step 2, F-6101 §12 (con6-linux-no-wsl): a wsl window on Linux ends as a handled failure with no progress, notification or dialog, and stays unconnected', async () => {
+  it('brief-wsl-connect §1 step 2 (con6-linux-no-wsl): a wsl window on Linux ends as a handled failure with no progress, notification or dialog, and stays unconnected', async () => {
     const label = 'c6-linux-no-wsl';
     try {
       await openAddress(`vscode-remote://wsl+Ubuntu/home/user/${label}`, label);
