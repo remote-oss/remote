@@ -755,6 +755,12 @@ release is a change of the pin, with a run of its own.
 change what the other containers launches observe. Its settings turn the editor's telemetry off, because the extension
 carries a telemetry client.
 
+The rows of F-0603 that need the one-time attach warning not yet accepted (#5469) each run in a launch of their own, since
+the warning stays accepted for the rest of a launch's profile: `containers-tools-selection`, `containers-tools-removed`,
+`containers-tools-stopped` and `containers-tools-restricted` run one file each of `containers-tools-fresh`, and
+`containers-tools-restricted` has workspace trust on. `containers-tools-ui` runs Container Tools on the UI side
+(`remote.extensionKind`) for the row of a window attached to a container.
+
 ## Genuine VS Code launch
 
 The `genuine` launch starts VS Code at the recorded version of ADR-0007 as amended (`EDITOR_VERSION`, 1.139.1, downloaded under `.vscode-test/` on

@@ -6434,6 +6434,13 @@ export async function rowContextMenuByKey(
   rowLabel: string,
 ): Promise<string[]> {
   await clickRowLabel(name, viewName, rowLabel);
+  const labels = await menuByKey(name);
+  await pressEscape(name);
+  return labels;
+}
+
+/** The labels of the context menu that Shift+F10 opens in window `name` on the row that has the focus, in order; none when it opens no menu. It stays open. */
+async function menuByKey(name: string): Promise<string[]> {
   await pressStroke(await pageOf(name), name, {
     key: 'F10',
     code: 'F10',
@@ -6442,12 +6449,37 @@ export async function rowContextMenuByKey(
     modifiers: SHIFT,
   });
   await new Promise(resolve => setTimeout(resolve, 1200));
-  const labels = await evaluate<string[]>(
+  return evaluate<string[]>(
     name,
     `[...document.querySelectorAll('.context-view .monaco-menu .action-label')].map(label => label.textContent ?? '')`,
   );
-  await pressEscape(name);
-  return labels;
+}
+
+/**
+ * Opens the context menu on the row that has the focus in window `name` with Shift+F10, whatever rows are selected, and
+ * clicks its item `itemLabel`; it fails naming the items the menu offered when it has none such.
+ */
+export async function focusedRowMenuAction(
+  name: string,
+  itemLabel: string,
+): Promise<void> {
+  const offered = await menuByKey(name);
+  if (!offered.includes(itemLabel)) {
+    await pressEscape(name);
+    throw new Error(
+      `window ${name}: no item ${JSON.stringify(itemLabel)} among ${JSON.stringify(offered)} in the menu of the focused row`,
+    );
+  }
+  await evaluate<boolean>(
+    name,
+    `(() => {
+      const item = [...document.querySelectorAll('.context-view .monaco-menu .action-label')].find(label => label.textContent === ${JSON.stringify(itemLabel)});
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        (item?.closest('li') ?? item)?.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, button: 0}));
+      }
+      return item !== undefined;
+    })()`,
+  );
 }
 
 /** The label of the activity bar item that is checked in window `name`, the side bar in front; empty when none is. */

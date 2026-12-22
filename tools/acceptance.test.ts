@@ -728,6 +728,11 @@ const LAUNCH_ORDER = [
   'containers-ssh-noclient',
   'containers-k8s',
   'containers-tools',
+  'containers-tools-selection',
+  'containers-tools-removed',
+  'containers-tools-stopped',
+  'containers-tools-restricted',
+  'containers-tools-ui',
   'extensionpack',
   'extensionpack-german',
   'extensionpack-partial',
@@ -2080,13 +2085,20 @@ describe('acceptance', () => {
             'containers-ssh-noclient',
             'containers-k8s',
           ].map(containersOnly),
-          {
-            ...containersOnly('containers-tools'),
+          ...[
+            'containers-tools',
+            'containers-tools-selection',
+            'containers-tools-removed',
+            'containers-tools-stopped',
+            'containers-tools-restricted',
+            'containers-tools-ui',
+          ].map(label => ({
+            ...containersOnly(label),
             files: [
-              ...containersOnly('containers-tools').files,
+              ...containersOnly(label).files,
               '/downloads/container-tools.vsix',
             ],
-          },
+          })),
           ...['extensionpack', 'extensionpack-german'].map(label => ({
             folder: path.join('/run', `extensions-${label}`),
             files: [

@@ -15,19 +15,15 @@ import {
   runScopedName,
   waitFor,
 } from '../windows/harness.ts';
+import {EXPLORE, VOLUMES_VIEW} from '../windows/tools-views.ts';
 import {
   rememberPage,
   rowMenuAction,
   statusBarText,
+  toastFacts,
+  type ToastFacts,
   viewRows,
 } from '../windows/renderer.ts';
-
-/** Container Tools' Volumes view and the item this feature adds to a volume's row. */
-const VOLUMES_VIEW = {
-  id: 'vscode-containers.views.volumes',
-  title: 'Volumes',
-};
-const EXPLORE = 'Explore in a Dev Container';
 
 /** The explore window is named after the folder `/volume`. */
 const WINDOW = 'volume';
@@ -41,7 +37,7 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
     await closeWindow(WINDOW).catch(() => undefined);
   });
 
-  it('F-0603 AC-5 (c3826-explore-half): Explore in a Dev Container on a volume row turns the current window into the explore window of that volume, and opens no other window', async () => {
+  it('F-0603 AC-5 (c3826-explore): Explore in a Dev Container on a volume row turns the current window into the explore window of that volume, and opens no other window', async () => {
     const volume = runScopedName('c3826-explore');
     await docker('volume', 'create', volume);
     try {
@@ -57,12 +53,27 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
       );
       const before = openWindowNames().length;
       await rowMenuAction('local', VOLUMES_VIEW.title, volume, EXPLORE);
-      await waitFor(
-        'the explore window to open',
-        () => Promise.resolve(isOpen(WINDOW)),
-        300_000,
-      );
-      await connectedToContainer(WINDOW, 900_000);
+      const notices: ToastFacts[] = [];
+      const sampling = {active: true};
+      const sampler = (async () => {
+        while (sampling.active) {
+          for (const window of ['local', WINDOW]) {
+            notices.push(...(await toastFacts(window).catch(() => [])));
+          }
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+      })();
+      try {
+        await waitFor(
+          'the explore window to open',
+          () => Promise.resolve(isOpen(WINDOW)),
+          300_000,
+        );
+        await connectedToContainer(WINDOW, 900_000);
+      } finally {
+        sampling.active = false;
+        await sampler;
+      }
       await waitFor(
         'the remote indicator to settle',
         async () =>
@@ -75,8 +86,14 @@ describe('F-0603 Explore in a Dev Container from a volume row (#3826)', function
         [
           await statusBarText(WINDOW, 'status.host'),
           openWindowNames().length <= before,
+          notices.some(
+            shown =>
+              (shown.message.startsWith('Connecting to Dev Container') &&
+                shown.buttons.some(each => each.label === 'show log')) ||
+              shown.links.some(each => each.text === 'show log'),
+          ),
         ],
-        ['Inspect Volume', true],
+        ['Inspect Volume', true, true],
       );
     } finally {
       const explorers = await docker(

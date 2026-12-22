@@ -996,26 +996,26 @@ F-0603.AC-1	acceptance
 F-0603.AC-2	acceptance	
 F-0603.AC-3	acceptance	
 F-0603.AC-4	acceptance	
-F-0603.AC-5	open	(c3826-explore-notification): the explore row reads the window and the indicator; a row for the connecting notification follows (card of the follow-up)
+F-0603.AC-5	acceptance	
 F-0603.AC-6	todo	
 F-0603.AC-7	unit	
-F-0603.AC-8	open	(c3826-viewlet-placements): the manifest row reads that the command is contributed, in no menu and hidden from the palette, and the identifier units read that no handler is registered for it
+F-0603.AC-8	acceptance	
 F-0603.AC-9	acceptance	
 F-0603.AC-10	todo	
 F-0603.AC-11	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
 F-0603.AC-12	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
 F-0603.AC-14	open	(c3826-viewlet-container-argument): an argument that is no usable local row is the palette twin; Tool limitation #5467 for the remote extension host
 F-0603.AC-15	acceptance	
-F-0603.AC-16	todo	
-F-0603.AC-17	todo	
-F-0603.AC-18	todo	
+F-0603.AC-16	open	(c5469-ui-side): the row reads the two row menus; the New Dev Container title action waits for F-0806
+F-0603.AC-17	acceptance	
+F-0603.AC-18	acceptance	
 F-0603.AC-19	acceptance	
 F-0603.AC-20	acceptance	
-F-0603.AC-21	todo	
-F-0603.AC-22	todo	
+F-0603.AC-21	acceptance	
+F-0603.AC-22	acceptance	
 F-0603.AC-23	acceptance	
 F-0603.AC-24	acceptance	
-F-0603.AC-25	todo	
+F-0603.AC-25	acceptance	
 F-0604.AC-1	todo	
 F-0604.AC-2	todo	
 F-0604.AC-3	todo	

@@ -16,9 +16,18 @@ import {rowsOfOpenedView} from '../windows/dev-containers-view.ts';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {
+  ATTACH,
+  around,
+  CONTAINERS_VIEW,
+  containerRowLabel,
+  EXPLORE,
+  GROUP,
+  VOLUMES_VIEW,
+  volumeRowLabel,
+} from '../windows/tools-views.ts';
+import {
   closeWindow,
   containersLog,
-  inWindow,
   openWindowNames,
   runScopedName,
   startInWindow,
@@ -40,63 +49,8 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 
-/** Container Tools' views, by the ids remote-oss/remote-containers#F-0603 names (AC-7) and the titles their panes show. */
-const CONTAINERS_VIEW = {
-  id: 'vscode-containers.views.containers',
-  title: 'Containers',
-};
-const VOLUMES_VIEW = {
-  id: 'vscode-containers.views.volumes',
-  title: 'Volumes',
-};
-
-/** The items this feature adds. */
-const ATTACH = 'Attach Visual Studio Code';
-const EXPLORE = 'Explore in a Dev Container';
-
 /** The setting that names the Docker program of Dev Containers. */
 const DOCKER_PATH = 'dev.containers.dockerPath';
-
-/** The group the containers of these rows are started in. */
-const GROUP = 'c3826';
-
-/** The label of the row of `container` in Container Tools' Containers view, once the view lists it. */
-async function containerRowLabel(container: string): Promise<string> {
-  let label = '';
-  await waitFor(
-    `the Containers view to list ${container}`,
-    async () => {
-      await inWindow('local', `${CONTAINERS_VIEW.id}.focus`);
-      const rows = (await viewRows('local', CONTAINERS_VIEW.title)) ?? [];
-      label =
-        rows.find(shown =>
-          `${shown.label} ${shown.description}`.includes(container),
-        )?.label ?? '';
-      return label !== '';
-    },
-    120_000,
-  );
-  return label;
-}
-
-/** The label of the row of the volume `volume` in the Volumes view, once the view lists it. */
-async function volumeRowLabel(volume: string): Promise<string> {
-  await waitFor(
-    `the Volumes view to list ${volume}`,
-    async () => {
-      await inWindow('local', `${VOLUMES_VIEW.id}.focus`);
-      const rows = (await viewRows('local', VOLUMES_VIEW.title)) ?? [];
-      return rows.some(shown => shown.label.includes(volume));
-    },
-    120_000,
-  );
-  return volume;
-}
-
-/** The items of `menu` that are Container Tools' neighbours of ours or ours, in the order the menu shows them. */
-function around(menu: readonly string[], items: readonly string[]): string[] {
-  return menu.filter(item => items.includes(item));
-}
 
 describe('F-0603 the row menus of Container Tools (#3826)', function () {
   this.timeout(900_000);
