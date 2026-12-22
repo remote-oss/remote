@@ -210,6 +210,7 @@ import {
   workspaceDialogOptions,
 } from './open/folder-dialog.ts';
 import {openWorkspaceInContainer} from './open/open-workspace.ts';
+import {canReopenLocallyOf} from './open/reopen-locally-key.ts';
 import {reopenOriginHandlersOf} from './open/reopen-origin.ts';
 import {
   type EngineSources,
@@ -330,7 +331,7 @@ import {
 } from './volumes/recovery-log.ts';
 import {recordRecoveryPick, recoveryPicked} from './volumes/recovery-record.ts';
 import {recoveryConfigFileOf} from './volumes/recovery-container.ts';
-import {volumeTargetOf, windowExplores} from './volumes/volume-payload.ts';
+import {volumeTargetOf, windowOnVolume} from './volumes/volume-payload.ts';
 import {
   type AttachPicker,
   type AttachPorts,
@@ -3344,7 +3345,7 @@ export async function activate(
                 vscode.workspace.workspaceFile?.path,
               ),
         folderOpen: () => (vscode.workspace.workspaceFolders ?? []).length > 0,
-        explores: () => windowExplores(vscode.env.remoteAuthority),
+        onVolume: () => windowOnVolume(vscode.env.remoteAuthority),
         opener: reopenPorts.opener,
         inform: text => {
           void vscode.window.showInformationMessage(text);
@@ -4817,9 +4818,6 @@ export async function activate(
     windowShutdown.handOver = payload => connector.handOverShutdown(payload);
     windowShutdown.releaseHandOver = () => connector.releaseHandOverShutdown();
     // `env.remoteAuthority` belongs to the resolvers proposal: reading it without the grant throws.
-    const windowOrigin = served.missing.includes('resolvers')
-      ? undefined
-      : windowOriginOf(vscode.env.remoteAuthority, process.platform);
     connector.announceShutdown(
       served.missing.includes('resolvers')
         ? undefined
@@ -4828,7 +4826,9 @@ export async function activate(
     void vscode.commands.executeCommand(
       'setContext',
       contextKeys.canReopenLocally.id,
-      windowOrigin?.kind === 'local',
+      served.missing.includes('resolvers')
+        ? false
+        : canReopenLocallyOf(vscode.env.remoteAuthority, process.platform),
     );
     if (served.missing.length === 0) {
       // The window that Edit devcontainer.json in SSH opened shows no notification.
