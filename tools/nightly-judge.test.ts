@@ -39,6 +39,9 @@ import {ended, failedRow, freshFolder} from './night-fixtures.ts';
 import type {Red} from './night-outcomes.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 
+/** The time a row that starts the program in a Node.js of its own may take. */
+const SPAWN_TIMEOUT = 60_000;
+
 /** A command that fails as gh does, with `stderr` in its error. */
 function failing(stderr: string): () => string {
   return () => {
@@ -962,7 +965,9 @@ describe('nightly-judge: the program (#4706)', () => {
     }
   });
 
-  it('#4706: a wrong argument list prints the usage and exits 2', () => {
+  it('#4706: a wrong argument list prints the usage and exits 2', function () {
+    // the row starts the program in a Node.js of its own, which a loaded machine may take seconds to begin (#5453)
+    this.timeout(SPAWN_TIMEOUT);
     const result = spawnSync('node', ['tools/nightly-judge.ts', '--run'], {
       cwd: REPOSITORY_ROOT,
       encoding: 'utf8',
@@ -975,7 +980,10 @@ describe('nightly-judge: the program (#4706)', () => {
 // script below; the program runs on the nightly's Linux job alone (#5357).
 describePosixClientPaths(
   'nightly-judge: the program on the job’s runner (#4706)',
-  () => {
+  function () {
+    // each row starts the program in a Node.js of its own, which a loaded machine may take seconds to begin (#5453)
+    this.timeout(SPAWN_TIMEOUT);
+
     /**
      * The program's run of night 100 of a red launch `ssh`, its gh the stand-in `script` on the PATH, and without
      * GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself.

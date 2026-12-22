@@ -12,6 +12,7 @@ import {
   LAUNCH_GROUPS,
   launchGroupOf,
   launchesOf,
+  launchNeeds,
   needsDevContainerImage,
   HOST_CASE_SUITES,
   type HostCase,
@@ -272,6 +273,11 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-noclient',
   'containers-k8s',
   'containers-tools',
+  'tools-selection',
+  'tools-removed',
+  'tools-stopped',
+  'tools-restricted',
+  'containers-tools-ui',
 ];
 
 /** A machine with no docker anywhere, so that a token that takes docker's folder off the PATH changes nothing. */
@@ -1065,6 +1071,11 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-noclient',
           'containers-k8s',
           'containers-tools',
+          'tools-selection',
+          'tools-removed',
+          'tools-stopped',
+          'tools-restricted',
+          'containers-tools-ui',
         ].map(label => [
           label,
           ['remote-oss.remote-containers'],
@@ -1396,6 +1407,17 @@ describe('the launches of the VSCodium run', () => {
           undefined,
         ],
         [
+          'containers-tools-ui',
+          'containers-tools-ui',
+          {
+            ...shared,
+            'telemetry.telemetryLevel': 'off',
+            'remote.extensionKind': {'ms-azuretools.vscode-containers': ['ui']},
+          },
+          undefined,
+          undefined,
+        ],
+        [
           'containers-view',
           'containers-view',
           {...shared, 'workbench.commandPalette.history': 0},
@@ -1503,7 +1525,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single turn the prompt off', () => {
+  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and tools-restricted are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and tools-restricted turn the prompt off', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' && launch.workspaceTrust !== undefined
@@ -1678,6 +1700,19 @@ describe('the launches of the VSCodium run', () => {
             'files.simpleDialog.enable': true,
             'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
             'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'tools-restricted',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'telemetry.telemetryLevel': 'off',
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
@@ -2233,9 +2268,8 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('#2653: the install step of the pinned OpenSSH client matches every launch that asks for it, in both workflows, since a name such as ssh-newclient-pickers matches only as a substring', () => {
-    const condition =
-      "contains(matrix.part.launches, 'ssh-newclient') || contains(matrix.part.launches, '@ssh')";
+  it("#2653: the steps of the pinned OpenSSH client run for every launch that asks for it, in both workflows, by the part's mark and never a label", () => {
+    const condition = 'if: matrix.part.pinnedSshClient';
     const steps = ['ci.yml', 'acceptance-launches.yml'].map(
       file =>
         readFileSync(
@@ -2250,12 +2284,15 @@ describe('the launches of the VSCodium run', () => {
         steps,
         launchesOf(REPOSITORY_ROOT)
           .filter(launch => launch.sshClient === 'pinned')
-          .map(launch => launch.label.includes('ssh-newclient')),
+          .map(launch => [launch.label, launchNeeds(launch).pinnedSshClient]),
       ],
       [
         // the cache and the install, in the shared steps and in the CLI job's copy of them
         [4, 4],
-        [true, true],
+        [
+          ['ssh-newclient', true],
+          ['ssh-newclient-pickers', true],
+        ],
       ],
     );
   });
