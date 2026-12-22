@@ -349,6 +349,12 @@ export interface ResolverOptions {
    */
   progressDelayMilliseconds?: number;
   /**
+   * How long the progress shows only its start title when it opens after a stage was told: the stage is reported after
+   * this long, or when the connect ends, so that the opening is seen before the stage's text. A stage told while the
+   * progress is open is reported at once. A family that leaves it off reports the stage as the progress opens.
+   */
+  openingBeatMilliseconds?: number;
+  /**
    * The family's canonical mapping, registered as the resolver's `getCanonicalURI` (windows contracts §3.2): the local
    * path a `vscode-remote` URI of this window stands for, a URI of the family's own scheme, or nothing. `warn` logs a
    * mapping that failed.
@@ -623,6 +629,13 @@ export async function registerResolver(
             },
           },
           async update => {
+            if (
+              options.openingBeatMilliseconds !== undefined &&
+              shown !== undefined &&
+              reportable(shown.title)
+            ) {
+              await closedWithin(settled, options.openingBeatMilliseconds);
+            }
             report = update;
             // A stage with no message adds no step, unless the family clears the text with it: an empty message would
             // blank the text the progress shows.

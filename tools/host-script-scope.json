@@ -108,6 +108,12 @@
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
     },
+    "tools/launch-logs.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "#5328: a name holding a character a Windows file name refuses is a key with each such character as _, a mark and the name hash"
+      ]
+    },
     "tools/night-downloads.test.ts": {
       "rows": 3,
       "linuxRunnerJob": ".github/workflows/prerelease.yml#plan"

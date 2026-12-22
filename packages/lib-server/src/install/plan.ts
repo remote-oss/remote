@@ -1,5 +1,9 @@
 import {ABSOLUTE_HOST_PATH} from 'lib-host';
-import type {RedirectRule, TemplateProblem} from 'lib-product';
+import type {
+  ArchiveResolution,
+  RedirectRule,
+  TemplateProblem,
+} from 'lib-product';
 import {
   type CliModeInput,
   decideCliMode,
@@ -295,4 +299,22 @@ function reuseBeforeSource(
     return undefined;
   }
   return {kind: 'reuse', layout, dataFolder, launcher, lockPlace, notes};
+}
+
+/** The archive source the planner reads, from what the resolution found. */
+export function planSourceOf(
+  resolution: ArchiveResolution,
+): PlanInput['source'] {
+  switch (resolution.kind) {
+    case 'resolved':
+      return {
+        kind: 'resolved',
+        address: resolution.address,
+        redirect: resolution.redirect,
+      };
+    case 'noSource':
+      return {kind: 'noSource'};
+    default:
+      return {kind: 'invalidOverride', problem: resolution.problem};
+  }
 }
