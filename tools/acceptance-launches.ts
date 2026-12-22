@@ -1944,7 +1944,7 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         ...EXPLORER_LAUNCH.environment,
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
-        PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     {
