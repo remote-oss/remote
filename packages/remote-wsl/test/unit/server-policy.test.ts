@@ -5,8 +5,10 @@ import {
   setupFilePathOf,
   type WslServerSettings,
   wslOverrideOf,
+  wslOverridePolicy,
   wslServerSettingsOf,
 } from '../../src/server/server-policy.ts';
+import {OVERRIDE_POLICIES} from 'lib-product';
 
 const CODE = {applicationName: 'code', serverDataFolderName: '.vscode-server'};
 const CODIUM = {applicationName: 'codium'};
@@ -218,6 +220,21 @@ describe('D7 policy: the settings snapshot (card #5228, F-6304 BR-9, F-6303 BR-1
         undefined,
         undefined,
         undefined,
+      ],
+    );
+  });
+  it('F-7902 rule 3: the override policy is lib-product’s row for remote-wsl, and a table without it fails loudly', () => {
+    let refusal = '';
+    try {
+      wslOverridePolicy({});
+    } catch (caught) {
+      refusal = caught instanceof Error ? caught.message : String(caught);
+    }
+    deepStrictEqual(
+      [wslOverridePolicy(), refusal],
+      [
+        OVERRIDE_POLICIES['remote-wsl'],
+        'lib-product names no override policy for remote-wsl',
       ],
     );
   });

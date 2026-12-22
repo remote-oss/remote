@@ -4,8 +4,8 @@
  * setting or a file.
  */
 
-import type {OverrideValue, ProductProfile} from 'lib-product';
-import {serverDataFolderNameOrDefault} from 'lib-product';
+import type {OverridePolicy, OverrideValue, ProductProfile} from 'lib-product';
+import {OVERRIDE_POLICIES, serverDataFolderNameOrDefault} from 'lib-product';
 import {
   type RuntimeOptions,
   type ServerPolicyRecord,
@@ -78,6 +78,17 @@ export function wslOverrideOf(
   return typeof globalValue === 'string' && globalValue !== ''
     ? {value: globalValue, layer: 'defaultProfileUser'}
     : undefined;
+}
+
+/** lib-product's override policy of Remote - WSL, out of `policies`; a table without it is a build fault. */
+export function wslOverridePolicy(
+  policies: typeof OVERRIDE_POLICIES = OVERRIDE_POLICIES,
+): OverridePolicy {
+  const policy = policies['remote-wsl'];
+  if (policy === undefined) {
+    throw new Error('lib-product names no override policy for remote-wsl');
+  }
+  return policy;
 }
 
 /** The distro a connect goes to: its WSL version and the home of the user the server runs as. */
