@@ -252,6 +252,62 @@ describe('the pre-connection script step (card connect-87)', () => {
     ]);
   });
 
+  it('F-2108 AC-7 (c5464-crlf): a chunk of either stream that ends in a carriage return and a line feed loses both, one line end only, and a lone carriage return or one inside the text stays', async () => {
+    const scene = new Scene();
+    scene.behaviour = process => {
+      process.printLine('one\r\n');
+      process.printLine('two\r\n\r\n');
+      process.printLine('in\rside\n');
+      process.complain('trouble\r\n');
+      process.complain('more\r\n\n');
+      process.end(0);
+    };
+    await scene.execute(SCRIPT);
+    deepStrictEqual(scene.logged().slice(1), [
+      'info: [preconnect] one',
+      'info: [preconnect] two\r\n',
+      'info: [preconnect] in\rside',
+      'info: [preconnect (stderr)] trouble',
+      'info: [preconnect (stderr)] more\r\n',
+    ]);
+  });
+
+  it('F-2108 AC-7 (c5464-split): a carriage return that ends one chunk and a line feed that starts the next are one line end, in either stream, and the rest of the second chunk is its own line', async () => {
+    const scene = new Scene();
+    scene.behaviour = process => {
+      process.printLine('one\r');
+      process.printLine('\n');
+      process.printLine('two\r');
+      process.printLine('\nthree\n');
+      process.complain('trouble\r');
+      process.complain('\n');
+      process.end(0);
+    };
+    await scene.execute(SCRIPT);
+    deepStrictEqual(scene.logged().slice(1), [
+      'info: [preconnect] one',
+      'info: [preconnect] two',
+      'info: [preconnect] three',
+      'info: [preconnect (stderr)] trouble',
+    ]);
+  });
+
+  it('F-2108 AC-7 (c5464-lone): a chunk that ends in a carriage return that no line feed follows keeps it, whether another chunk or the end of the run comes next', async () => {
+    const scene = new Scene();
+    scene.behaviour = process => {
+      process.printLine('first\r');
+      process.printLine('second');
+      process.complain('last\r');
+      process.end(0);
+    };
+    await scene.execute(SCRIPT);
+    deepStrictEqual(scene.logged().slice(1), [
+      'info: [preconnect] first\r',
+      'info: [preconnect] second',
+      'info: [preconnect (stderr)] last\r',
+    ]);
+  });
+
   it('F-2108 AC-4, AC-13: the dialog is asked with the path and the plain message when nothing is stored', async () => {
     const scene = new Scene();
     await scene.execute(SCRIPT);
