@@ -129,6 +129,34 @@ function runtimeCommandProblems(sources: PackageSources): string[] {
   return problems;
 }
 
+function unregisteredCommandProblems(sources: PackageSources): string[] {
+  const {manifest, declared} = sources;
+  const contributed = new Map(
+    manifest.commands.map(command => [command.id, command]),
+  );
+  const problems: string[] = [];
+  for (const identifier of declared.unregisteredCommands) {
+    const command = contributed.get(identifier);
+    if (command === undefined) {
+      problems.push(
+        `unregistered command '${identifier}' is not contributed in contributes.commands`,
+      );
+    } else if (command.palette) {
+      problems.push(
+        `unregistered command '${identifier}' is not hidden from the palette (when: false)`,
+      );
+    }
+    for (const entry of manifest.menuEntries) {
+      if (entry.item === identifier && entry.menu !== 'commandPalette') {
+        problems.push(
+          `unregistered command '${identifier}' is placed in the ${entry.menu} menu`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 /** The checked kind of an invented ledger row, when the ledger kind names identifiers a manifest contributes. */
 function referenceKindOf(kind: LedgerKind): ReferenceKind | undefined {
   return (REFERENCE_KINDS as readonly string[]).includes(kind)
@@ -348,6 +376,7 @@ export function checkPackageRules(sources: PackageSources): RuleOutcome {
       ...ledgerProblems(sources),
       ...internalProblems(sources),
       ...runtimeCommandProblems(sources),
+      ...unregisteredCommandProblems(sources),
       ...referenceProblems(sources),
       ...settingModuleProblems(sources),
       ...(standingDownKey === undefined

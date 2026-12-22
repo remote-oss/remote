@@ -40,6 +40,7 @@ export function syntheticSources(
       namespaces: {},
       contextKeys: [],
       infoLineCommands: [],
+      unregisteredCommands: [],
       internal: [],
       runtimeCommands: [],
       invented: [],

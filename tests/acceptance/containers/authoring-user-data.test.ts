@@ -10,6 +10,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 import {coreButtons, posixPath} from '../windows/platform-forms.ts';
 import {
   closeWindow,
@@ -404,7 +405,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
         await new Promise(resolve => setTimeout(resolve, 3000));
         outcomes.push([
           said?.includes(
-            `File '${tilde(stored)}' already exists, overwrite?`,
+            `File '${editorFolderOf(tilde(stored))}' already exists, overwrite?`,
           ) === true || said,
           dialog.buttons,
           primary,
@@ -438,7 +439,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
     });
   });
 
-  it('F-0403 AC-4 (u7): Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
+  it('F-0403 AC-4 (u7): in a local window with a folder open, Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
     const target = emptyFolder('', 'u7-target');
     await withWindow('u7', {}, async window => {
       const running = startCommand(window, OPEN_FOLDER);
