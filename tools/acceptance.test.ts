@@ -3238,6 +3238,7 @@ describe('acceptance', () => {
         macHostBlock: unreachable,
         macHostLogin: unreachable,
         prepareTemplates: unreachable,
+        pinnedExtensions: unreachable,
       };
     }
 
