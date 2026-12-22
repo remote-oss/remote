@@ -160,6 +160,9 @@ async function recordOf(label: string): Promise<{
   };
 }
 
+/** The tooltip of an exited row a few seconds after it stopped. */
+const EXITED_TOOLTIP = /^.+ \(.+\) Exited \d+ seconds? ago$/u;
+
 describe('Show Details, Inspect and Show Container Log from a row (card containers-104)', function () {
   this.timeout(600_000);
 
@@ -545,7 +548,15 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
         120_000,
         true,
       );
-      const first = await rowTooltip('local', VIEW, label);
+      let first = '';
+      await waitFor(
+        'the exited row’s tooltip',
+        async () => {
+          first = await rowTooltip('local', VIEW, label);
+          return EXITED_TOOLTIP.test(first);
+        },
+        30_000,
+      );
       await new Promise(resolve => setTimeout(resolve, 65_000));
       const unchanged = await rowTooltip('local', VIEW, label);
       await inWindow('local', 'remote-containers.explorerTargetsRefresh');
@@ -557,7 +568,7 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       const refreshed = await rowTooltip('local', VIEW, label);
       deepStrictEqual(
         {
-          first: /^.+ \(.+\) Exited \d+ seconds? ago$/u.test(first),
+          first: EXITED_TOOLTIP.test(first),
           unchanged,
           refreshed,
         },
