@@ -1,11 +1,14 @@
-import {chmodSync, mkdirSync, rmSync, utimesSync} from 'node:fs';
+import {mkdirSync, rmSync, utimesSync} from 'node:fs';
 import {deepStrictEqual} from 'node:assert';
 import {closeAllButLocal} from '../windows/maintenance.ts';
 import path from 'node:path';
 import {appendScript, connectionLog} from '../windows/harness.ts';
+import {IS_LINUX_CLIENT} from '../../../tools/platform-scope.ts';
 import {tableShown} from '../windows/troubleshooting-support.ts';
 import {
+  allowRead,
   answerEntry,
+  denyRead,
   dialogLines,
   dismissals,
   failureOf,
@@ -13,9 +16,28 @@ import {
   logSince,
   markerOf,
   openConnected,
+  platformScript,
   withSetting,
   writeScript,
 } from './support.ts';
+
+/** The row's script `<base>`, which adds the line `<line>` to its marker each time it runs. */
+function addingScript(base: string, line = 'ran'): string {
+  return platformScript(
+    base,
+    `echo ${line} >> "$MARKER"`,
+    `Add-Content -LiteralPath $MARKER -Value '${line}'`,
+  );
+}
+
+/** The row's script `<base>`, which writes the line `ran` as its marker. */
+function ranOnceScript(base: string): string {
+  return platformScript(
+    base,
+    'echo ran > "$MARKER"',
+    "Set-Content -LiteralPath $MARKER -Value 'ran'",
+  );
+}
 
 /** The questions the dialog of window `window` was shown with. */
 function asked(window: string): string[] {
@@ -32,8 +54,16 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
 
   afterEach(closeAllButLocal);
 
+  /** The files a row took the read permission from, given back after it. */
+  const unreadable: string[] = [];
+  afterEach(() => {
+    for (const file of unreadable.splice(0)) {
+      allowRead(file);
+    }
+  });
+
   it("F-2108 AC-13, AC-14 (changed): changed contents ask again with the message that says so; Allow keeps asking and Don't Ask Again stops it", async () => {
-    const script = writeScript('changed.sh', 'echo one >> "$MARKER"');
+    const script = addingScript('changed', 'one');
     appendScript([
       answerEntry('pc14a', "Allow and Don't Ask Again"),
       answerEntry('pc14b', 'Allow'),
@@ -43,7 +73,7 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
     const mark = connectionLog().length;
     await withSetting(script, async () => {
       await openConnected('pc14a');
-      writeScript('changed.sh', 'echo two >> "$MARKER"');
+      addingScript('changed', 'two');
       await openConnected('pc14b');
       await openConnected('pc14c');
       await openConnected('pc14d');
@@ -65,8 +95,8 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
   });
 
   it('F-2108 AC-15 (object): an object keyed by the alias runs; a key in another case, and a pattern, ask nothing', async () => {
-    const script = writeScript('keyed.sh', 'echo ran >> "$MARKER"');
-    const other = writeScript('other-case.sh', 'echo ran >> "$MARKER"');
+    const script = addingScript('keyed');
+    const other = addingScript('other-case');
     appendScript([answerEntry('pc15a', 'Allow')]);
     await withSetting({harness: script}, () => openConnected('pc15a'));
     await withSetting({Harness: other, '*': other}, () =>
@@ -78,7 +108,11 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
     );
   });
 
-  it('F-2108 AC-29 (python): an executable file with an interpreter line of its own runs, whatever its name', async () => {
+  it('F-2108 AC-29 (python): an executable file with an interpreter line of its own runs, whatever its name', async function () {
+    // F-2108 AC-29 is given a Linux client.
+    if (!IS_LINUX_CLIENT) {
+      this.skip();
+    }
     const script = writeScript('named.py', 'echo ran > "$MARKER"');
     appendScript([answerEntry('pc29', 'Allow')]);
     await withSetting(script, () => openConnected('pc29'));
@@ -89,7 +123,9 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
     const missing = path.join(fixtureFolder(), 'gone-36.sh');
     const folder = path.join(fixtureFolder(), 'folder-36');
     mkdirSync(folder, {recursive: true});
-    const locked = writeScript('locked-36.sh', 'echo ran > "$MARKER"', 0o000);
+    const locked = ranOnceScript('locked-36');
+    unreadable.push(locked);
+    denyRead(locked);
     appendScript([
       ...['a', 'b', 'c'].flatMap(letter => [
         answerEntry(`pc36${letter}`, "Allow and Don't Ask Again"),
@@ -106,14 +142,17 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
         (await withSetting(target, () => failureOf(`pc36${letter}`))).question,
       );
     }
-    chmodSync(locked, 0o755);
     deepStrictEqual(
       [details, markerOf(locked), markerOf(missing)],
       [
         [
           `Could not establish connection to "harness": ENOENT: no such file or directory, open '${missing}'.`,
           `Could not establish connection to "harness": EISDIR: illegal operation on a directory, read.`,
-          `Could not establish connection to "harness": EACCES: permission denied, open '${locked}'.`,
+          // Windows refuses the read with ERROR_ACCESS_DENIED, which libuv gives as EPERM (src/win/error.c): the detail
+          // is the file read's error, whose form on Linux is EACCES.
+          process.platform === 'win32'
+            ? `Could not establish connection to "harness": EPERM: operation not permitted, open '${locked}'.`
+            : `Could not establish connection to "harness": EACCES: permission denied, open '${locked}'.`,
         ],
         undefined,
         undefined,
@@ -122,7 +161,7 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
   });
 
   it("F-2108 AC-35 (deleted-table): after Don't Ask Again a deleted script fails the next connect at once with the file read's detail and no dialog, the table names the failure, and the entry is still there: the same file put back runs with no dialog", async () => {
-    const script = writeScript('deleted-35.sh', 'echo ran >> "$MARKER"');
+    const script = addingScript('deleted-35');
     appendScript([
       answerEntry('pc35a', "Allow and Don't Ask Again"),
       ...dismissals('pc35b'),
@@ -132,7 +171,7 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
     const detail = (await withSetting(script, () => failureOf('pc35b')))
       .question;
     const {first} = await tableShown('pc35b');
-    writeScript('deleted-35.sh', 'echo ran >> "$MARKER"');
+    addingScript('deleted-35');
     await withSetting(script, () => openConnected('pc35c'));
     deepStrictEqual(
       [
@@ -158,7 +197,7 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
   });
 
   it('F-2108 AC-37 (space): a path with a space is shown unchanged and runs', async () => {
-    const script = writeScript('with space.sh', 'echo ran > "$MARKER"');
+    const script = ranOnceScript('with space');
     appendScript([answerEntry('pc37', 'Allow')]);
     await withSetting(script, () => openConnected('pc37'));
     deepStrictEqual(
@@ -173,9 +212,10 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
   });
 
   it('F-2108 AC-38 (stdin): a script that reads its input gets the end of it and the connect goes on', async () => {
-    const script = writeScript(
-      'reads.sh',
+    const script = platformScript(
+      'reads',
       'read line\necho "done:$line" > "$MARKER"',
+      '$line = [Console]::In.ReadLine()\nSet-Content -LiteralPath $MARKER -Value "done:$line"',
     );
     appendScript([answerEntry('pc38', 'Allow')]);
     await withSetting(script, () => openConnected('pc38'));
@@ -183,7 +223,7 @@ describe('the pre-connection scripts the user trusts (card connect-87)', functio
   });
 
   it('F-2108 AC-39 (touched): a confirmed script whose modification time changed, with the same contents, runs with no dialog', async () => {
-    const script = writeScript('touched.sh', 'echo ran >> "$MARKER"');
+    const script = addingScript('touched');
     appendScript([answerEntry('pc39a', "Allow and Don't Ask Again")]);
     await withSetting(script, async () => {
       await openConnected('pc39a');

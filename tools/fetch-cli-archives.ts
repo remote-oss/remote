@@ -1,12 +1,14 @@
 /**
  * @fileoverview fetch-cli-archives: puts the pinned CLI archives a run needs into the run's download cache, in a CI step
  * of its own, so that the acceptance step after it runs without the token that reads the CLI archives' repository; and
- * marks the parts of a VSCodium run that need them, which CI runs in jobs that never take the organisation's pool.
+ * marks each part of a VSCodium run with what its launches need, from their definitions: CI runs a part that needs the
+ * CLI archives in a job that never takes the organisation's pool, picks the job of every other part, and runs or skips
+ * the steps of each part's job, by those marks alone.
  *
  *   node tools/fetch-cli-archives.ts --launches <entries>   fetch them when one of the launches the entries choose
  *                                                           starts the CLI-source editor, else nothing
  *   node tools/fetch-cli-archives.ts --mark-parts           read the parts' JSON on stdin and print it with each part's
- *                                                           `cliArchives`
+ *                                                           `cliArchives` and the marks of LaunchNeeds
  *   node tools/fetch-cli-archives.ts --server-cli           fetch the CLI archive of the SSH host's platform and print
  *                                                           `REMOTE_OSS_CLI_ARCHIVE=<path>`, the variable the server
  *                                                           acceptance rows take their archive from
@@ -33,7 +35,12 @@ import {
   cliArchivesFolderOf,
   servedPlatforms,
 } from './acceptance-downloads.ts';
-import {launchesOf} from './acceptance-launches.ts';
+import {
+  type Launch,
+  type LaunchNeeds,
+  launchesOf,
+  launchNeeds,
+} from './acceptance-launches.ts';
 import {hostBaseOf} from './host-variants.ts';
 import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 
@@ -63,14 +70,11 @@ const REAL_DEPENDENCIES: FetchDependencies = {
   pins: CLI_ARCHIVES,
 };
 
-/**
- * Whether one of the launches the `--launches` arguments choose starts the CLI-source editor. Throws when the
- * arguments choose nothing known.
- */
-function needsCliArchives(
+/** The launches the `--launches` arguments choose. Throws when the arguments choose nothing known. */
+function launchesChosenBy(
   root: string,
   commandArguments: readonly string[],
-): boolean {
+): Launch[] {
   const parsed = runArgumentsOf(['--editor', 'vscodium', ...commandArguments]);
   if (parsed === undefined) {
     throw new Error(
@@ -81,18 +85,33 @@ function needsCliArchives(
   if (typeof chosen === 'string') {
     throw new Error(chosen);
   }
-  return chosen.some(startsPinnedCliEditor);
+  return chosen;
 }
 
-/** The parts, each with whether one of its launches starts the CLI-source editor and so needs the CLI archives. */
-export function cliArchivesMarked(
+/** A part with what its launches need: a mark is true when one of them needs it. */
+export type MarkedPart = MatrixPart &
+  LaunchNeeds & {
+    /** One of its launches starts the CLI-source editor, so it needs the CLI archives. */
+    cliArchives: boolean;
+  };
+
+/** The parts, each marked with what its launches need. Throws on a part whose launches name nothing known. */
+export function partsMarked(
   root: string,
   parts: readonly MatrixPart[],
-): Array<MatrixPart & {cliArchives: boolean}> {
-  return parts.map(part => ({
-    ...part,
-    cliArchives: needsCliArchives(root, ['--launches', part.launches]),
-  }));
+): MarkedPart[] {
+  return parts.map(part => {
+    const chosen = launchesChosenBy(root, ['--launches', part.launches]);
+    const needs = chosen.map(launchNeeds);
+    return {
+      ...part,
+      cliArchives: chosen.some(startsPinnedCliEditor),
+      needsDocker: needs.some(need => need.needsDocker),
+      pinnedExtensions: needs.some(need => need.pinnedExtensions),
+      podman: needs.some(need => need.podman),
+      pinnedSshClient: needs.some(need => need.pinnedSshClient),
+    };
+  });
 }
 
 /**
@@ -106,7 +125,7 @@ export async function fetchCliArchives(
   token: string | undefined,
   dependencies: FetchDependencies = REAL_DEPENDENCIES,
 ): Promise<string[]> {
-  if (!needsCliArchives(root, commandArguments)) {
+  if (!launchesChosenBy(root, commandArguments).some(startsPinnedCliEditor)) {
     return [
       'no chosen launch starts the CLI-source editor, so no CLI archive is fetched',
     ];
@@ -177,7 +196,7 @@ if (isMainModule(import.meta.url)) {
   try {
     if (process.argv[2] === '--mark-parts') {
       const parts = JSON.parse(readFileSync(0, 'utf8')) as MatrixPart[];
-      console.log(JSON.stringify(cliArchivesMarked(REPOSITORY_ROOT, parts)));
+      console.log(JSON.stringify(partsMarked(REPOSITORY_ROOT, parts)));
     } else if (process.argv[2] === '--server-cli') {
       console.log(
         await serverCliArchive(

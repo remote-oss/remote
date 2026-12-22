@@ -2802,6 +2802,36 @@ export function needsDevContainerImage(launch: Launch): boolean {
   );
 }
 
+/** What a launch needs of the machine that runs it. CI's jobs and steps read these, never a launch's label. */
+export interface LaunchNeeds {
+  /**
+   * It uses the run's engine for more than its SSH host: it builds the dev container image, or starts the run's
+   * Kubernetes cluster, the run's registry or an engine of its own. CI runs it on GitHub's runners.
+   */
+  needsDocker: boolean;
+  /** It installs pinned extensions, whose files CI keeps cached. */
+  pinnedExtensions: boolean;
+  /** Its engine is Podman, which CI installs (tools/install-podman). */
+  podman: boolean;
+  /** It runs the pinned OpenSSH client, which CI builds or restores (tools/install-openssh). */
+  pinnedSshClient: boolean;
+}
+
+/** What `launch` needs, from its definition alone. */
+export function launchNeeds(launch: Launch): LaunchNeeds {
+  return {
+    needsDocker:
+      needsDevContainerImage(launch) ||
+      launch.kubernetes === true ||
+      launch.registry === true ||
+      launch.engine !== undefined,
+    pinnedExtensions:
+      launch.kind === 'plain' && (launch.pinnedExtensions ?? []).length > 0,
+    podman: launch.engine === 'podman',
+    pinnedSshClient: launch.sshClient === 'pinned',
+  };
+}
+
 /** The folder a suite is bundled into: `dist` for the shared suite, `dist-<name>` for `suite-<name>`. */
 export function bundleFolderOf(suite: string): string {
   return suite === 'suite' ? 'dist' : `dist-${suite.slice('suite-'.length)}`;
