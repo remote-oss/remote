@@ -532,12 +532,12 @@ describe('the registration of the container connector (card containers-08)', () 
     );
   });
 
-  it('containers-116: the progress waits half a second: the resolver’s timer is 500 ms', async () => {
+  it('containers-116, #4037: the progress waits half a second, and a stage told before it opens waits 300 ms more: the resolver’s timers are 500 ms, 300 ms and the close wait', async () => {
     const seen = await registered();
     await seen.recording.registered()?.resolve(AUTHORITY, {resolveAttempt: 1});
     deepStrictEqual(
       seen.events.filter(event => event.startsWith('timer')),
-      ['timer 500', 'timer 2000'],
+      ['timer 500', 'timer 300', 'timer 2000'],
     );
   });
 
