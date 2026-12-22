@@ -96,6 +96,10 @@ export async function activate(
     windowsBuild: windowsBuildFromRelease(release()),
   });
   mkdirSync(context.logUri.fsPath, {recursive: true});
+  process.env.REMOTE_OSS_WSL_PROXY_LOG ??= path.join(
+    context.logUri.fsPath,
+    'proof-helper.log',
+  );
   const logger = createLogger(
     {
       write: line => {
