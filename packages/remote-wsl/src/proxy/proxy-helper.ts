@@ -216,6 +216,48 @@ class Relays {
     }
   }
 
+  private diagnosed = 0;
+
+  private async diagnose(): Promise<void> {
+    if (this.diagnosed >= 2) {
+      return;
+    }
+    this.diagnosed += 1;
+    const {serverProcessId, serverPort} = this.options;
+    const script = [
+      `echo "pid ${String(serverProcessId)}:"; ps -o pid,ppid,pgid,sid,stat,etime,args -p ${String(serverProcessId)} 2>&1`,
+      'echo "listening:"; (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null || cat /proc/net/tcp) | head -20',
+      `echo "port ${String(serverPort)} hex:"; grep -i ":$(printf %04X ${String(serverPort)}) " /proc/net/tcp /proc/net/tcp6 2>&1 | head`,
+      'echo "servers:"; ps -eo pid,ppid,stat,etime,args | grep -i "[s]erver-main\\|[c]odium\\|[n]ode" | head -10',
+      'echo "logs:"; for f in "$HOME"/.vscodium-server*/.*.log; do echo "== $f"; tail -n 25 "$f"; done 2>&1 | tail -60',
+      'echo "whoami: $(id)"; echo "netns: $(readlink /proc/self/ns/net)"; echo "server netns: $(readlink /proc/' +
+        String(serverProcessId) +
+        '/ns/net 2>&1)"',
+    ].join('; ');
+    const started = await this.environment.runner.start({
+      distro: this.options.distro,
+      program: '/bin/sh',
+      programArguments: ['-c', script],
+      environment: {},
+      cancellation: this.cancellation.signal,
+    });
+    if (started.kind === 'failed') {
+      this.environment.logLine(
+        `proof: the diagnosis could not start: ${started.failure.kind}`,
+      );
+      return;
+    }
+    let text = '';
+    started.process.onOutput(chunk => {
+      text += TEXT_DECODER.decode(chunk);
+    });
+    started.process.onError(chunk => {
+      text += TEXT_DECODER.decode(chunk);
+    });
+    await started.process.exited;
+    this.environment.logLine(`proof: diagnosis:\n${text}`);
+  }
+
   private async run(socket: ProxySocket, stream: Stream): Promise<void> {
     const {logLine, runner, scheduler} = this.environment;
     const {distro, serverNode, serverPort} = this.options;
@@ -280,6 +322,9 @@ class Relays {
       }
     });
     const outcome = await process.exited;
+    if (!ready) {
+      void this.diagnose();
+    }
     logLine(
       `proof: a relay ended: ready ${String(ready)}, outcome ${JSON.stringify(outcome)}, its stderr ${JSON.stringify(seen.slice(0, 300))}, ${String(outBytes)} bytes out, first ${JSON.stringify(firstOutput.split('\r\n')[0] ?? '')}`,
     );
