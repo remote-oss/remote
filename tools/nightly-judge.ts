@@ -50,6 +50,26 @@ export const ENVIRONMENT_OWNER = 'bot-proteus';
 /** How many earlier scheduled runs the judge reads, newest first, for a row's last green. */
 export const LOOKBACK_RUNS = 14;
 
+/** The most characters GitHub's issue search takes in its `q`. */
+export const SEARCH_LIMIT = 256;
+
+/** How many hits of a case's search the judge reads, newest first. */
+const SEARCH_HITS = 30;
+
+/**
+ * The words of `name` the search after `prefix` looks for: the case's label, its first parenthesised group, when it has
+ * one, else the name; cut at its last space that keeps the whole `q`, quotes included, within SEARCH_LIMIT.
+ */
+export function searchTermOf(name: string, prefix: string): string {
+  const term = (/\(([^()]+)\)/.exec(name)?.[1] ?? name).replaceAll('"', '');
+  const room = SEARCH_LIMIT - prefix.length - 2;
+  if (term.length <= room) {
+    return term;
+  }
+  const space = term.lastIndexOf(' ', room);
+  return term.slice(0, space > 0 ? space : room);
+}
+
 /** A pull request merged on main: its number, its author and the files its commit changed. */
 export interface MergedPull {
   number: number;
@@ -475,19 +495,34 @@ export class NightSources {
     );
   }
 
-  /** The open issue whose title names a case, the newest if several do. */
+  /**
+   * The open issue whose title holds a case's whole name, the newest if several do. The search looks for the case's
+   * label or a prefix of its name, so each hit's title is checked for the whole name.
+   */
   issueOfCase(name: string): number | undefined {
-    const found = this.command('gh', [
-      'api',
-      '-X',
-      'GET',
-      'search/issues',
-      '-f',
-      `q=repo:${this.repository} is:issue is:open in:title "${name.replaceAll('"', '')}"`,
-      '--jq',
-      '.items[0].number // empty',
-    ]).trim();
-    return found === '' ? undefined : Number(found);
+    const prefix = `repo:${this.repository} is:issue is:open in:title `;
+    const hits = linesOf(
+      this.command('gh', [
+        'api',
+        '-X',
+        'GET',
+        'search/issues',
+        '-f',
+        `q=${prefix}"${searchTermOf(name, prefix)}"`,
+        '-f',
+        'sort=created',
+        '-f',
+        'order=desc',
+        '-f',
+        `per_page=${String(SEARCH_HITS)}`,
+        '--jq',
+        '.items[] | "\\(.number)\\t\\(.title)"',
+      ]),
+    ).map(line => {
+      const [number, ...title] = line.split('\t');
+      return {number: Number(number), title: title.join('\t')};
+    });
+    return hits.find(hit => hit.title.includes(name))?.number;
   }
 
   /** Takes an action. */
