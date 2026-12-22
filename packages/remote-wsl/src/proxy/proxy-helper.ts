@@ -263,7 +263,13 @@ class Relays {
         void process.write(piece);
       };
     });
+    let outBytes = 0;
+    let firstOutput = '';
     process.onOutput(chunk => {
+      outBytes += chunk.length;
+      if (firstOutput.length < 160) {
+        firstOutput += TEXT_DECODER.decode(chunk).slice(0, 160);
+      }
       if (ready) {
         socket.write(chunk);
       }
@@ -273,7 +279,10 @@ class Relays {
         finish();
       }
     });
-    await process.exited;
+    const outcome = await process.exited;
+    logLine(
+      `proof: a relay ended: ready ${String(ready)}, outcome ${JSON.stringify(outcome)}, its stderr ${JSON.stringify(seen.slice(0, 300))}, ${String(outBytes)} bytes out, first ${JSON.stringify(firstOutput.split('\r\n')[0] ?? '')}`,
+    );
     this.processes.delete(process);
     cancelReady();
     if (!state.finished) {
