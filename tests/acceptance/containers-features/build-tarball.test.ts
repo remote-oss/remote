@@ -10,9 +10,9 @@ import {
   reloadingCommand,
   variable,
 } from '../windows/harness.ts';
-import {waitForDialog} from '../windows/renderer.ts';
+import {waitForDialogReading} from '../windows/renderer.ts';
 import {featureBuilds, lockfileOf} from './features-support.ts';
-import {recoveryButtons} from '../windows/dialog-reading.ts';
+import {recoveryDialog} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -90,25 +90,16 @@ describe('a Feature fetched as a tarball (card tooling-92)', function () {
     writeFileSync(file, JSON.stringify(lock, undefined, 2));
     const mark = containersLog().length;
     await reloadingCommand(built.window, 'remote-containers.rebuildContainer');
-    const dialog = await waitForDialog(built.window, DIALOG_MILLISECONDS);
+    const dialog = await waitForDialogReading(
+      built.window,
+      DIALOG_MILLISECONDS,
+    );
     const failing = containersLogSince(mark).filter(line =>
       line.includes('Failed to fetch tarball for c92-tarball'),
     );
     deepStrictEqual(
-      [
-        dialog.message,
-        dialog.details,
-        dialog.buttons,
-        failing.length > 0,
-        await devContainersOf(built.folder),
-      ],
-      [
-        '',
-        'An error occurred setting up the container.',
-        recoveryButtons(),
-        true,
-        [],
-      ],
+      [dialog, failing.length > 0, await devContainersOf(built.folder)],
+      [recoveryDialog('An error occurred setting up the container.'), true, []],
     );
   });
 });

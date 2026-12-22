@@ -449,4 +449,62 @@ describe('what a build with Features makes and keeps (card containers-93)', func
       await removeComposeContainers();
     }
   });
+
+  it('F-0414 AC-32 (compose-oci-local): a Compose configuration with an OCI and a local Feature beside an unrelated service puts both Features and devcontainer.metadata on the selected service’s container alone, and the lockfile has one entry, the OCI_FEATURE Feature’s', async () => {
+    const OCI_FEATURE = runFeature('lab-plain');
+    const markers = ['user.env', 'lab-plain.env'].map(
+      file => `/usr/local/share/remote-oss-run/${file}`,
+    );
+    await forgetImages('vsc-c5458-ac32');
+    const folder = composeFolder({
+      name: 'c5458-ac32',
+      place: 'devcontainer',
+      configuration: {
+        features: {[OCI_FEATURE]: {}, './user': {}},
+        remoteUser: 'worker',
+      },
+    });
+    writeUserFeature(folder);
+    try {
+      const opened = await openedCompose(folder);
+      const database = await serviceContainerOf(opened.project, 'db');
+      const label = '{{index .Config.Labels "devcontainer.metadata"}}';
+      /** Which of the two Features' markers an image holds, in the order of `markers`. */
+      async function markedIn(image: string): Promise<string> {
+        return dockerRun(
+          'run',
+          '--rm',
+          '--entrypoint',
+          'sh',
+          image,
+          '-c',
+          markers
+            .map(file => `if test -f ${file}; then echo yes; else echo no; fi`)
+            .join('; '),
+        );
+      }
+      deepStrictEqual(
+        [
+          await markedIn(
+            await inspected(opened.containerId, '{{.Config.Image}}'),
+          ),
+          (await inspected(opened.containerId, label)) !== '',
+          await inspected(database, label),
+          await inspected(database, '{{.Config.Image}}'),
+          await markedIn(await inspected(database, '{{.Config.Image}}')),
+          Object.keys(lockfileOf(folder)?.features ?? {}),
+        ],
+        [
+          'yes\nyes',
+          true,
+          '',
+          variable('HARNESS_DEVCONTAINER_IMAGE'),
+          'no\nno',
+          [OCI_FEATURE],
+        ],
+      );
+    } finally {
+      await removeComposeContainers();
+    }
+  });
 });

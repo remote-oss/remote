@@ -21,7 +21,7 @@ import {
   variable,
   withLogTail,
 } from '../windows/harness.ts';
-import {dialogOf} from '../windows/renderer.ts';
+import {dialogOf, notificationCentre} from '../windows/renderer.ts';
 import {buildFailedText} from './build-failure.ts';
 
 /** The error of a build that ended in a dialog before its window connected. */
@@ -392,4 +392,24 @@ export async function wasInstalled(
     () => true,
     () => false,
   );
+}
+
+/** How long the editor's own progress of starting the extension host may stay in the Notification Center, in milliseconds. */
+const ACTIVATION_MILLISECONDS = 30_000;
+
+/**
+ * The Notification Center of `window` once the editor's `Activating Extensions...` progress has left it, which follows
+ * the reload of a connect: it waits for exactly that text to go and never drops it, so another entry, or that one still
+ * there after the wait, is what the row reads.
+ */
+export async function centreWithoutActivation(
+  window: string,
+): Promise<string[]> {
+  const deadline = Date.now() + ACTIVATION_MILLISECONDS;
+  let centre = await notificationCentre(window);
+  while (centre.includes('Activating Extensions...') && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    centre = await notificationCentre(window);
+  }
+  return centre;
 }

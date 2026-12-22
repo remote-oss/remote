@@ -166,10 +166,16 @@ async function referToCompose(
 function outcomeOf(
   written: WriteOutcome,
   folder: string,
-  place: WizardTarget['kind'],
+  state: WizardState,
 ): WizardOutcome {
   if (written.kind === 'written') {
-    return {kind: 'written', files: written.files, target: folder, place};
+    return {
+      kind: 'written',
+      files: written.files,
+      target: folder,
+      place: state.target.kind,
+      ...(state.name === undefined ? {} : {name: state.name.text}),
+    };
   }
   return written.kind === 'cancelled'
     ? {kind: 'cancelled'}
@@ -259,7 +265,7 @@ export async function runWizard(
       await ports.files.write(file, new TextEncoder().encode(text));
     });
   }
-  return outcomeOf(written, folder, state.target.kind);
+  return outcomeOf(written, folder, state);
 }
 
 /** The English templates of the wizard's own text, by their string ids. */
