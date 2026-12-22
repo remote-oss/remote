@@ -42,8 +42,10 @@ function assertBundledFound(mark: number): void {
     `the client found is not the bundled one: ${lines.join(' | ')}`,
   );
   ok(
-    lines.some(line => line === 'Using ssh client: ssh.exe'),
-    `the lookup did not accept ssh.exe: ${lines.join(' | ')}`,
+    lines.some(line =>
+      /^Using ssh client: .*System32\\OpenSSH\\ssh\.exe$/i.test(line),
+    ),
+    `the lookup did not accept the bundled ssh.exe by its absolute path: ${lines.join(' | ')}`,
   );
 }
 
