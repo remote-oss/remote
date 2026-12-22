@@ -23,6 +23,7 @@ import {
   NEW_ISSUES_CAP,
   NightSources,
   ownerFinder,
+  isProductFile,
   ownerOf,
   passedRows,
   type RedRange,
@@ -245,6 +246,43 @@ describe('nightly-judge: the owner of a new issue (#4706)', () => {
           [ENVIRONMENT_OWNER, undefined],
         ],
         true,
+      ],
+    );
+  });
+
+  it('#5453: a product package counts only its own files: an earlier change to its source beats newer ones to its unit tests and its notes', () => {
+    const folder = 'packages/remote-ssh';
+    const owner = ownerOf(
+      {
+        green: '98',
+        firstRed: '99',
+        pulls: [
+          {
+            number: 12,
+            author: 'bot-twelve',
+            files: [`${folder}/test/unit/a.test.ts`],
+          },
+          {number: 11, author: 'bot-eleven', files: [`${folder}/CHANGELOG.md`]},
+          {number: 10, author: 'bot-ten', files: [`${folder}/src/a.ts`]},
+        ],
+      },
+      new Set(),
+      [folder],
+    );
+    deepStrictEqual(
+      [
+        [owner.login, owner.pull],
+        [
+          `${folder}/src/a.ts`,
+          `${folder}/package.json`,
+          `${folder}/test/unit/a.test.ts`,
+          `${folder}/README.md`,
+          'packages/remote-ssh-extra/src/a.ts',
+        ].map(file => isProductFile(file, folder)),
+      ],
+      [
+        ['bot-ten', 10],
+        [true, true, false, false, false],
       ],
     );
   });

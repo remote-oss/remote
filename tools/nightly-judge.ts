@@ -208,6 +208,18 @@ export function productFolders(launch: Launch | undefined): string[] {
 }
 
 /**
+ * Whether `file` is one of the product files of the package folder `folder` (#5453): under it, outside its own `test/`
+ * and not a `.md`. A change to a package's unit tests or its notes does not make an acceptance row red.
+ */
+export function isProductFile(file: string, folder: string): boolean {
+  return (
+    file.startsWith(`${folder}/`) &&
+    !file.startsWith(`${folder}/test/`) &&
+    !file.endsWith('.md')
+  );
+}
+
+/**
  * The nightlies a red is blamed between (#5453): the row's last green nightly, the first nightly after it that shows
  * the row red, and the pull requests merged between their commits, newest first. A pull request merged after the first
  * red one did not make the row red, however long it stays red.
@@ -243,7 +255,7 @@ export function ownerOf(
     each.files.some(
       file =>
         sources.has(withoutExtension(file)) ||
-        folders.some(folder => file.startsWith(`${folder}/`)),
+        folders.some(folder => isProductFile(file, folder)),
     ),
   );
   if (pull === undefined) {
