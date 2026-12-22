@@ -2240,6 +2240,7 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'history.test.ts',
+        'new-dev-container.test.ts',
         'ownership.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
