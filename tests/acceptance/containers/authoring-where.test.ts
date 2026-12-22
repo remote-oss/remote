@@ -21,6 +21,7 @@ import {
   windowNames,
   windowState,
 } from '../windows/harness.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {
   answerDialog,
@@ -248,15 +249,15 @@ async function noSourceRebuild(
       [
         [
           [
-            `CancelUse Template${MISSING_IMAGE}`,
+            `${coreButtons(['Cancel', 'Use Template']).join('')}${MISSING_IMAGE}`,
             'warning',
-            ['Cancel', 'Use Template'],
+            coreButtons(['Cancel', 'Use Template']),
             'Use Template',
           ],
           [
-            `CancelUse Template${MISSING_IMAGE}`,
+            `${coreButtons(['Cancel', 'Use Template']).join('')}${MISSING_IMAGE}`,
             'warning',
-            ['Cancel', 'Use Template'],
+            coreButtons(['Cancel', 'Use Template']),
             'Use Template',
           ],
           true,

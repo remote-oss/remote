@@ -1897,8 +1897,9 @@ function rowMenuScript(
 
 /**
  * The labels of the context menu that a right click on the row `rowLabel` of view `viewName` in window `name` opens, in
- * order; none when it opens no menu. The menu is closed again. It waits for the row to be drawn, so a row that is not
- * drawn yet, or is mid-render, is found; it fails naming the row when it never is.
+ * order; none when it opens no menu. The menu is closed again. The row is wheeled into the list's viewport first, since a
+ * virtualized list keeps only the rows of its viewport in the DOM. It waits for the row to be drawn, so a row that is
+ * not drawn yet, or is mid-render, is found; it fails naming the row when it never is.
  */
 export async function rowContextMenu(
   name: string,
@@ -1906,6 +1907,7 @@ export async function rowContextMenu(
   rowLabel: string,
   position?: RowPosition,
 ): Promise<string[]> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   return settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
@@ -2029,8 +2031,9 @@ export async function rowInlineActions(
 
 /**
  * Clicks the item `itemLabel` of the context menu that a right click on the row `rowLabel` of view `viewName` in
- * window `name` opens. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it
- * fails naming the row, or the menu's items, when it finds no such row or item.
+ * window `name` opens. The row is wheeled into the list's viewport first, since a virtualized list keeps only the rows
+ * of its viewport in the DOM. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is
+ * found; it fails naming the row, or the menu's items, when it finds no such row or item.
  */
 export async function rowMenuAction(
   name: string,
@@ -2039,6 +2042,7 @@ export async function rowMenuAction(
   itemLabel: string,
   position?: RowPosition,
 ): Promise<void> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   const outcome = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,

@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {isTrusted, waitFor} from '../windows/harness.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {setWorkspaceTrust} from '../windows/trust-setting.ts';
 import {
   detailedQuickPickRows,
   dialogOf,
@@ -93,13 +93,13 @@ describe('the optional files stage with trust turned off and in Restricted Mode 
   this.timeout(600_000);
 
   afterEach(async () => {
-    await setUserSetting('security.workspace.trust.enabled', undefined);
+    await setWorkspaceTrust(undefined);
   });
 
   it('F-0805 AC-19 (trust): with workspace trust turned off and in an untrusted folder the stage, the files written and the notification are the same', async () => {
-    await setUserSetting('security.workspace.trust.enabled', false);
+    await setWorkspaceTrust(false);
     const turnedOff = await stageRun('t82-trust-off');
-    await setUserSetting('security.workspace.trust.enabled', undefined);
+    await setWorkspaceTrust(undefined);
     const restricted = await stageRun('t82-restricted');
     function withoutTrust(result: StageRun): Omit<StageRun, 'trusted'> {
       const {trusted, ...rest} = result;
