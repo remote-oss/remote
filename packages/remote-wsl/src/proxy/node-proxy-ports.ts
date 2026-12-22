@@ -4,7 +4,7 @@
  * prove these.
  */
 
-import {request as httpRequest} from 'node:http';
+import {connect} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {nodeClientEnvironment} from 'lib-helper';
@@ -20,30 +20,30 @@ function nodeFetchVersion(
   limitMilliseconds: number,
 ): Promise<string | undefined> {
   return new Promise(resolve => {
-    const call = httpRequest(
-      {host: PROXY_HOST, port, path: '/version', timeout: limitMilliseconds},
-      response => {
-        let body = '';
-        response.setEncoding('utf8');
-        response.on('data', (piece: string) => {
-          body += piece;
-        });
-        response.on('end', () => {
-          resolve(response.statusCode === 200 ? body : undefined);
-        });
-        response.on('error', () => {
-          resolve(undefined);
-        });
-      },
-    );
-    call.on('timeout', () => {
-      call.destroy();
+    let received = '';
+    const socket = connect({host: PROXY_HOST, port});
+    socket.setEncoding('utf8');
+    socket.setTimeout(limitMilliseconds, () => {
+      socket.destroy();
       resolve(undefined);
     });
-    call.on('error', () => {
+    socket.on('connect', () => {
+      socket.write(
+        `GET /version HTTP/1.1\r\nHost: ${PROXY_HOST}\r\nConnection: close\r\n\r\n`,
+      );
+    });
+    socket.on('data', (piece: string) => {
+      received += piece;
+    });
+    socket.on('close', () => {
+      const [head = '', ...body] = received.split('\r\n\r\n');
+      resolve(
+        head.startsWith('HTTP/1.1 200') ? body.join('\r\n\r\n') : undefined,
+      );
+    });
+    socket.on('error', () => {
       resolve(undefined);
     });
-    call.end();
   });
 }
 
