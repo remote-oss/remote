@@ -20,10 +20,17 @@ export type CliRun =
  */
 export type StdinPresentation = 'echoed' | 'plain';
 
+/** A terminal's size, in whole rows and columns. */
+export interface TerminalSize {
+  rows: number;
+  columns: number;
+}
+
 /** The writer for a run's stdin, with the run's input presentation. */
 export type StdinOf = (
   write: (data: string) => void,
   presentation: StdinPresentation,
+  resize?: (size: TerminalSize) => void,
 ) => void;
 
 /** The dev container CLI as a program. */

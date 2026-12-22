@@ -251,6 +251,14 @@
     {
       "package": "remote-wsl",
       "kind": "module",
+      "key": "src/server/ensure-server.ts",
+      "card": "#5226",
+      "slice": "remote-wsl",
+      "decision": "D7's order of the server's sources, from the probe to the transfer (#5227); the connect of con-6 (#5226) calls it at D6 step 7 and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
       "key": "src/proxy/relay.ts",
       "card": "#5225",
       "slice": "remote-wsl",
@@ -303,30 +311,6 @@
       "card": "#2378",
       "slice": "remote-wsl",
       "decision": "con-7 (#2378) reads it for the server's source and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "settings",
-      "key": "polling",
-      "card": "#2379",
-      "slice": "remote-wsl",
-      "decision": "con-8 (#2379) passes file-watcher polling to the server and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "settings",
-      "key": "pollingInterval",
-      "card": "#2379",
-      "slice": "remote-wsl",
-      "decision": "con-8 (#2379) passes the polling interval to the server and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "settings",
-      "key": "scriptLessStartup",
-      "card": "#2379",
-      "slice": "remote-wsl",
-      "decision": "con-8 (#2379) chooses the script-less start from it and removes this entry"
     },
     {
       "package": "remote-wsl",
@@ -443,6 +427,22 @@
       "key": "src/connect/silence-watchdog.ts",
       "card": "#5229",
       "slice": "wsl connect (F-6208 BR-9)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/server/server-policy.ts",
+      "card": "#5228",
+      "slice": "wsl slice 1",
+      "decision": "D7 policy; con-6 (#5226) consumes it"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/server/licence-record.ts",
+      "card": "#5228",
+      "slice": "wsl slice 1",
+      "decision": "D7 policy; con-6 (#5226) consumes it"
     }
   ]
 }

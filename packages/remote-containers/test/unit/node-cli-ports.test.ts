@@ -1,6 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
+import {spawn} from 'node:child_process';
+import {existsSync, mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {HAS_PROCESS_GROUPS} from '../../../../tools/platform-scope.ts';
-import {killGroupOn, systemCliPorts} from '../../src/cli/node-cli-ports.ts';
+import {
+  killGroupOn,
+  systemCliPorts,
+  terminalSizeChannelAt,
+} from '../../src/cli/node-cli-ports.ts';
 
 const OPTIONS: Parameters<typeof systemCliPorts.spawn>[2] = {
   shell: false,
@@ -89,5 +97,81 @@ describe('the system ports of the CLI host (card containers-04)', () => {
     const afterTerm = [...ended];
     killGroup(4321, 'SIGKILL');
     deepStrictEqual([afterTerm, ended], [[4321], [4321]]);
+  });
+
+  it('ADR-0011 amendment 4: the size channel names its file, writes each size to it whole before it signals the process, and removes it on close', async function () {
+    if (!HAS_PROCESS_GROUPS) {
+      this.skip();
+    }
+    const folder = mkdtempSync(path.join(tmpdir(), 'size-channel-'));
+    const file = path.join(folder, 'size.json');
+    const listener = spawn(
+      process.execPath,
+      [
+        '-e',
+        `process.on('SIGWINCH', () => { process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(file)}, 'utf8')); process.exit(0); }); process.stdout.write('ready\\n'); setInterval(() => undefined, 1000);`,
+      ],
+      {stdio: ['ignore', 'pipe', 'inherit']},
+    );
+    try {
+      const printed: string[] = [];
+      const ready = new Promise<void>(resolve => {
+        listener.stdout.on('data', (chunk: Buffer) => {
+          printed.push(chunk.toString());
+          resolve();
+        });
+      });
+      const ended = new Promise(resolve => listener.once('exit', resolve));
+      await ready;
+      const channel = terminalSizeChannelAt(file);
+      const reached = channel.resize(listener.pid ?? 0, {
+        rows: 30,
+        columns: 100,
+      });
+      await ended;
+      channel.close();
+      deepStrictEqual(
+        [channel.environment, reached, printed.join(''), existsSync(file)],
+        [
+          {REMOTE_OSS_TERMINAL_SIZE: file},
+          true,
+          'ready\n{"rows":30,"columns":100}',
+          false,
+        ],
+      );
+    } finally {
+      listener.kill();
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('ADR-0011 amendment 4: a size the channel cannot write says so, and close leaves nothing behind', () => {
+    const missing = path.join(tmpdir(), 'no-such-folder-for-size', 'size.json');
+    const channel = terminalSizeChannelAt(missing);
+    const reached = channel.resize(1, {rows: 1, columns: 1});
+    channel.close();
+    deepStrictEqual([reached, existsSync(missing)], [false, false]);
+  });
+
+  it('ADR-0011 amendment 4: a size after close writes nothing', () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'size-channel-'));
+    try {
+      const file = path.join(folder, 'size.json');
+      const channel = terminalSizeChannelAt(file);
+      channel.close();
+      deepStrictEqual(
+        [channel.resize(1, {rows: 2, columns: 2}), existsSync(file)],
+        [false, false],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('ADR-0011 amendment 4: the system ports give a size channel whose file is in the temporary folder', () => {
+    const channel = systemCliPorts.terminalSize?.();
+    const file = channel?.environment.REMOTE_OSS_TERMINAL_SIZE ?? '';
+    channel?.close();
+    deepStrictEqual(path.dirname(file), tmpdir());
   });
 });

@@ -244,7 +244,8 @@ export function recoveryPresenterOf(
       } else if (button?.action === 'editInSsh') {
         await editInSsh(button.folder, button.authority);
       } else if (button?.action === 'closeRemote') {
-        await ports.closeRemote();
+        // The host closes the remote and leaves the resolve pending, so that no "Disconnected" state shows.
+        return 'closeRemote';
       } else if (button?.action === 'recovery') {
         await ports.openRecoveryContainer(attemptFile);
       } else if (button?.action === 'learnMore') {

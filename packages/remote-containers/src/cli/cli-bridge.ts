@@ -210,7 +210,7 @@ export function cliBridgeOf(
     const {own, release} = linkedAbort(cancellation);
     let lastError: string | undefined;
     let refusal: DaemonRefusal | undefined;
-    const rawHold = rawHoldOf();
+    const rawHold = rawHoldOf(secrets);
     function deliver(unscrubbed: CliEvent): void {
       const event = scrubbedEvent(unscrubbed, secrets);
       if (event.kind === 'log') {

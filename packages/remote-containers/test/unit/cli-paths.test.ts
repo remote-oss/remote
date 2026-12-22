@@ -7,14 +7,17 @@ describe('the paths of the dev container CLI (card containers-04)', () => {
     deepStrictEqual(cliPathsOf('/ext', '/app'), {
       entry: path.join('/ext', 'dist', 'devcontainers-cli', 'devcontainer.js'),
       preload: path.join('/ext', 'dist', 'cli-preload.js'),
-      editorModules: path.join('/app', 'node_modules.asar'),
+      editorModules: [
+        path.join('/app', 'node_modules.asar'),
+        path.join('/app', 'node_modules'),
+      ],
     });
   });
 
-  it("ADR-0011: editorModules is the editor's node_modules.asar", () => {
-    deepStrictEqual(
-      cliPathsOf('/ext', '/app').editorModules,
+  it("ADR-0011 amendment 1: editorModules is the editor's node_modules.asar, then its unpacked node_modules", () => {
+    deepStrictEqual(cliPathsOf('/ext', '/app').editorModules, [
       path.join('/app', 'node_modules.asar'),
-    );
+      path.join('/app', 'node_modules'),
+    ]);
   });
 });

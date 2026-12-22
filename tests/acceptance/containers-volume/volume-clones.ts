@@ -17,6 +17,10 @@ import {
   notificationLinks,
   notificationProgress,
   statusBarText,
+  titlesSeen,
+  toastsSeen,
+  watchTitles,
+  watchToasts,
   windowTitle,
 } from '../windows/renderer.ts';
 import {extensionStateOf} from '../windows/global-state.ts';
@@ -150,26 +154,31 @@ export async function volumeOf(repository: string): Promise<string> {
 export interface Sampled {
   titles: string[];
   hosts: string[];
+  /** The messages of the connecting toast, each kind sorted, as the page recorded them when it drew them. */
   messages: string[];
+  /** Each state of the connecting toast as the page drew it, in order, as `message | bar`. */
   bars: string[];
   links: string[];
   dialogs: string[];
 }
 
 /**
- * Samples window `name` every 80 ms until the returned function is called, which reads the title and the status bar
- * label of the window once more and gives what it saw, each kind sorted.
+ * Samples window `name` every 80 ms, with a recorder in its page for the connecting toast and the titles, until the
+ * returned function is called, which reads the title and the status bar label of the window once more and gives what it
+ * saw, each kind sorted.
  */
 export function sampledWindow(name: string): () => Promise<Sampled> {
   const titles = new Set<string>();
   const hosts = new Set<string>();
-  const messages = new Set<string>();
-  const bars = new Set<string>();
   const links = new Set<string>();
   const dialogs = new Set<string>();
   const watch = {done: false};
   const sampling = (async () => {
     while (!watch.done) {
+      await watchToasts(name, 'Connecting to Dev Container').catch(
+        () => undefined,
+      );
+      await watchTitles(name).catch(() => undefined);
       titles.add(await windowTitle(name).catch(() => ''));
       hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
       const toast = await notificationProgress(
@@ -177,8 +186,6 @@ export function sampledWindow(name: string): () => Promise<Sampled> {
         'Connecting to Dev Container',
       ).catch(() => undefined);
       if (toast !== undefined) {
-        messages.add(toast.message);
-        bars.add(`${toast.message} | ${toast.progress}`);
         if (toast.message.endsWith(': Cloning Repository')) {
           links.add(
             JSON.stringify(
@@ -200,6 +207,10 @@ export function sampledWindow(name: string): () => Promise<Sampled> {
   return async () => {
     watch.done = true;
     await sampling;
+    const bars = await toastsSeen(name).catch(() => []);
+    for (const title of await titlesSeen(name).catch(() => [])) {
+      titles.add(title);
+    }
     // A loop that was past its reads when the connect ended has not seen the final title and label: once more, now.
     titles.add(await windowTitle(name).catch(() => ''));
     hosts.add(await statusBarText(name, 'status.host').catch(() => ''));
@@ -208,8 +219,10 @@ export function sampledWindow(name: string): () => Promise<Sampled> {
     return {
       titles: [...titles].sort(),
       hosts: [...hosts].sort(),
-      messages: [...messages].sort(),
-      bars: [...bars].sort(),
+      messages: [
+        ...new Set(bars.map(state => state.split(' | ')[0] ?? '')),
+      ].sort(),
+      bars,
       links: [...links],
       dialogs: [...dialogs],
     };

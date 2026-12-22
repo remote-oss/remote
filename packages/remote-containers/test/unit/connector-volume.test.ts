@@ -732,7 +732,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
     );
   });
 
-  it('F-0106 BR-13 (reading-1973-resolve-consent): a refused confirmation ends the resolve silently before any engine call; a crafted Inspect Volume payload isn’t asked, and never creates a volume, clones or starts anything', async () => {
+  it('F-0106 BR-13 (reading-1973-resolve-consent): a refused confirmation ends the resolve silently, as a window that is leaving, before any engine call; a crafted Inspect Volume payload isn’t asked, and never creates a volume, clones or starts anything', async () => {
     const refused = volumeScene();
     refused.consentGiven = false;
     const failed = await refused.connector.connect(inputOf(VOLUME_PAYLOAD));
@@ -755,6 +755,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
         'kind' in failed && failed.kind,
         'silent' in failed && failed.silent,
         'userAlreadyNotified' in failed && failed.userAlreadyNotified,
+        'leaving' in failed && failed.leaving,
         refused.engineCalls.length,
         refused.volumeCalls,
         inspected.volumeCalls.includes('consent'),
@@ -765,7 +766,7 @@ describe('the connector of a clone in a volume (card containers-151)', () => {
             line.startsWith('run '),
         ),
       ],
-      ['cloneConsentRefused', true, true, 0, ['consent'], false, []],
+      ['cloneConsentRefused', true, true, true, 0, ['consent'], false, []],
     );
   });
 
