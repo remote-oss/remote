@@ -337,7 +337,11 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
             'Other Containers',
             ...imageLabels,
           ],
-          plainInline: ['Attach in Current Window', 'Attach in New Window'],
+          plainInline: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Remove Container',
+          ],
           plainMenu: [
             'Attach in Current Window',
             'Attach in New Window',
