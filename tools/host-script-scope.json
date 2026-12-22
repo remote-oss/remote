@@ -46,7 +46,9 @@
     "tools/acceptance-downloads.test.ts": 2,
     "tools/apt-fetch.test.ts": 8,
     "tools/browser-stand-in.test.ts": 1,
-    "tools/sample-forks/sync.test.ts": 4
+    "tools/sample-forks/sync.test.ts": 4,
+    "tools/free-disk.test.ts": 5,
+    "tools/start-display.test.ts": 17
   },
   "posixClientPaths": {
     "packages/remote-containers/test/unit/cli-launchers.test.ts": {
@@ -103,6 +105,10 @@
     "tools/night-downloads.test.ts": {
       "rows": 3,
       "linuxRunnerJob": ".github/workflows/prerelease.yml#plan"
+    },
+    "tools/nightly-judge.test.ts": {
+      "rows": 1,
+      "linuxRunnerJob": ".github/workflows/ci.yml#nightly-judge"
     },
     "tools/remote-target.test.ts": {
       "rows": 1,
