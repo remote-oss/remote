@@ -36,6 +36,7 @@ import {
   rowTooltipAfterRebuild,
 } from '../windows/renderer.ts';
 import {VIEW} from '../windows/dev-containers-view.ts';
+import {removeContainer, runContainer} from './scratch-containers.ts';
 import {
   activations,
   clearEarlierRows,
@@ -64,6 +65,97 @@ async function untitledOnceThereAre(count: number) {
 async function sectionsTitled(title: string): Promise<number> {
   return (await remoteExplorerSections('local')).filter(each => each === title)
     .length;
+}
+
+/** The two items a row of a dev container whose folder is there has, and no other has. */
+const OPEN_ITEMS = [
+  'Open in Container in Current Window',
+  'Open in Container in New Window',
+];
+
+async function cleaned(label: string): Promise<string[]> {
+  return (await rowContextMenu('local', VIEW, label)).filter(
+    item => item !== '',
+  );
+}
+function hasOpen(menu: string[]): boolean {
+  return OPEN_ITEMS.every(item => menu.includes(item));
+}
+function sameMenu(shown: string[], expected: readonly string[]): boolean {
+  return (
+    shown.length === expected.length &&
+    expected.every((item, index) => shown[index] === item)
+  );
+}
+// A rebuild lands asynchronously, so each read after the change that causes one waits it out.
+async function rebuilt(
+  label: string,
+  menu: readonly string[],
+  actions?: readonly string[],
+): Promise<void> {
+  let shownMenu: string[] = [];
+  let shownActions: string[] = [];
+  try {
+    await waitFor(
+      `the row ${label} to rebuild`,
+      async () => {
+        shownMenu = await cleaned(label);
+        shownActions = await rowActionTitles('local', VIEW, label);
+        return (
+          sameMenu(shownMenu, menu) &&
+          (actions === undefined || sameMenu(shownActions, actions))
+        );
+      },
+      30_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last menu ${JSON.stringify(shownMenu)} and inline actions ${JSON.stringify(shownActions)}`,
+      {cause: caught},
+    );
+  }
+}
+// The tooltip's elapsed clause is time itself, so the comparison ends at the state word.
+function tooltipState(value: string): string {
+  return (
+    new RegExp(
+      '^(.*) (Running|Restarting|Exited|Created|Paused|Connected)',
+    ).exec(value)?.[0] ?? value
+  );
+}
+// The view section the row labelled `label` sits under: the last section header before it.
+function groupOf(rows: readonly RowDetails[], label: string): string {
+  const rowAt = rows.findIndex(each => each.label === label);
+  return (
+    rows
+      .slice(0, rowAt)
+      .reverse()
+      .find(each => each.label === VIEW || each.label === 'Other Containers')
+      ?.label ?? ''
+  );
+}
+
+/** What a row shows of its container, whole: the group, label, description, icon, tooltip up to its state word, inline actions and menu. */
+async function recordOf(label: string): Promise<{
+  group: string;
+  label: string;
+  description: string;
+  icon: string;
+  tooltip: string;
+  inline: string[];
+  menu: string[];
+}> {
+  const rows = (await rowDetails('local', VIEW)) ?? [];
+  const found = rows.find(each => each.label === label);
+  return {
+    group: groupOf(rows, label),
+    label: found?.label ?? '',
+    description: found?.description ?? '',
+    icon: found?.icon ?? '',
+    tooltip: tooltipState(await rowTooltipAfterRebuild('local', VIEW, label)),
+    inline: await rowActionTitles('local', VIEW, label),
+    menu: await cleaned(label),
+  };
 }
 
 describe('Show Details, Inspect and Show Container Log from a row (card containers-104)', function () {
@@ -426,10 +518,6 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
     const base = 'c65-moved';
     const folder = devContainerFolder(base);
     const away = `${folder}-away`;
-    const openItems = [
-      'Open in Container in Current Window',
-      'Open in Container in New Window',
-    ];
     let window: string | undefined = await openFolderWindow(folder);
     let movedAway = false;
     try {
@@ -443,59 +531,6 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
         entry => entry.label === base,
       );
       const beforeTooltip = await rowTooltipAfterRebuild('local', VIEW, base);
-      async function cleaned(label: string): Promise<string[]> {
-        return (await rowContextMenu('local', VIEW, label)).filter(
-          item => item !== '',
-        );
-      }
-      function hasOpen(menu: string[]): boolean {
-        return openItems.every(item => menu.includes(item));
-      }
-      function sameMenu(shown: string[], expected: readonly string[]): boolean {
-        return (
-          shown.length === expected.length &&
-          expected.every((item, index) => shown[index] === item)
-        );
-      }
-      // A Refresh click lands the rebuilt list asynchronously, so each read after one waits it out.
-      async function rebuilt(
-        label: string,
-        menu: readonly string[],
-        actions?: readonly string[],
-      ): Promise<void> {
-        await waitFor(
-          `the row ${label} to rebuild`,
-          async () => {
-            if (!sameMenu(await cleaned(label), menu)) {
-              return false;
-            }
-            return actions === undefined
-              ? true
-              : sameMenu(await rowActionTitles('local', VIEW, label), actions);
-          },
-          30_000,
-        );
-      }
-      // The tooltip's elapsed clause is time itself, so the comparison ends at the state word.
-      function tooltipState(value: string): string {
-        return (
-          new RegExp(
-            '^(.*) (Running|Restarting|Exited|Created|Paused|Connected)',
-          ).exec(value)?.[0] ?? value
-        );
-      }
-      // The view section the row labelled `label` sits under: the last section header before it.
-      function groupOf(rows: readonly RowDetails[], label: string): string {
-        const rowAt = rows.findIndex(each => each.label === label);
-        return (
-          rows
-            .slice(0, rowAt)
-            .reverse()
-            .find(
-              each => each.label === VIEW || each.label === 'Other Containers',
-            )?.label ?? ''
-        );
-      }
       const beforeMenu = await cleaned(base);
       renameSync(folder, away);
       movedAway = true;
@@ -590,6 +625,98 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
       if (movedAway) {
         renameSync(away, folder);
       }
+      if (window !== undefined) {
+        await closeWindow(window).catch(() => undefined);
+      }
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0901 AC-42 (folder-moved-event): a dev container’s row loses its Open items at the next Docker event after its folder is moved away, not before, in each state, and gets them back at the event after the folder returns, with no Refresh', async () => {
+    const base = 'c65-moved-event';
+    const folder = devContainerFolder(base, {shutdownAction: 'none'});
+    const away = `${folder}-away`;
+    const scratch = runScopedName(`${base}-scratch`);
+    let window: string | undefined = await openFolderWindow(folder);
+    let movedAway = false;
+    try {
+      await reopenInContainer(window);
+      await closeWindow(window);
+      window = undefined;
+      const [container = ''] = await devContainersOf(folder);
+      await viewed(base);
+      await iconReaches('local', base, 'vm-running');
+      const before = await recordOf(base);
+      renameSync(folder, away);
+      movedAway = true;
+      await new Promise(resolve => setTimeout(resolve, 5_000));
+      const quiet = await recordOf(base);
+      await runContainer(scratch);
+      const runningMenu = [
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Stop Container',
+        'Remove Container',
+      ];
+      await rebuilt(base, runningMenu, ['Remove Container']);
+      const running = await recordOf(base);
+      await docker('stop', container);
+      const exitedMenu = [
+        'Start Container',
+        'Show Details',
+        'Inspect',
+        'Show Container Log',
+        'Remove Container',
+      ];
+      await rebuilt(base, exitedMenu);
+      const exited = await recordOf(base);
+      renameSync(away, folder);
+      movedAway = false;
+      await removeContainer(scratch);
+      await waitFor(
+        'the Open items to return',
+        async () => hasOpen(await cleaned(base)),
+        30_000,
+      );
+      const back = await recordOf(base);
+      function identity(record: Awaited<ReturnType<typeof recordOf>>) {
+        const {group, label, description} = record;
+        return {group, label, description};
+      }
+      deepStrictEqual(
+        [
+          hasOpen(before.menu),
+          hasOpen(before.inline),
+          quiet,
+          identity(running),
+          running.icon,
+          running.inline,
+          running.menu,
+          identity(exited),
+          exited.menu,
+          hasOpen(back.menu),
+          hasOpen(back.inline),
+        ],
+        [
+          true,
+          true,
+          before,
+          identity(before),
+          'vm-running',
+          ['Remove Container'],
+          runningMenu,
+          identity(before),
+          exitedMenu,
+          true,
+          true,
+        ],
+      );
+    } finally {
+      if (movedAway) {
+        renameSync(away, folder);
+      }
+      await removeContainer(scratch).catch(() => undefined);
       if (window !== undefined) {
         await closeWindow(window).catch(() => undefined);
       }
