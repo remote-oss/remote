@@ -1,0 +1,187 @@
+/**
+ * @fileoverview F-0603's row menus in Container Tools' own views (#3826): the two items Dev Containers adds to a
+ * running container's row and to a volume's row, and what the attach item does with the one-time warning. Rows are
+ * prefixed `c3826-`.
+ */
+
+import {deepStrictEqual} from 'node:assert';
+import {
+  attachedAfter,
+  docker,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
+import {rowsOfOpenedView} from '../windows/dev-containers-view.ts';
+import {
+  closeWindow,
+  inWindow,
+  openWindowNames,
+  runScopedName,
+  waitFor,
+} from '../windows/harness.ts';
+import {
+  answerDialog,
+  dialogOf,
+  pressEscape,
+  quickPickOf,
+  rememberPage,
+  rowContextMenu,
+  rowMenuAction,
+  viewRows,
+  waitForDialog,
+} from '../windows/renderer.ts';
+
+/** Container Tools' views, by the ids remote-oss/remote-containers#F-0603 names (AC-7) and the titles their panes show. */
+const CONTAINERS_VIEW = {
+  id: 'vscode-containers.views.containers',
+  title: 'Containers',
+};
+const VOLUMES_VIEW = {
+  id: 'vscode-containers.views.volumes',
+  title: 'Volumes',
+};
+
+/** The items this feature adds. */
+const ATTACH = 'Attach Visual Studio Code';
+const EXPLORE = 'Explore in a Dev Container';
+
+/** The group the containers of these rows are started in. */
+const GROUP = 'c3826';
+
+/** The label of the row of `container` in Container Tools' Containers view, once the view lists it. */
+async function containerRowLabel(container: string): Promise<string> {
+  let label = '';
+  await waitFor(
+    `the Containers view to list ${container}`,
+    async () => {
+      await inWindow('local', `${CONTAINERS_VIEW.id}.focus`);
+      const rows = (await viewRows('local', CONTAINERS_VIEW.title)) ?? [];
+      label =
+        rows.find(shown =>
+          `${shown.label} ${shown.description}`.includes(container),
+        )?.label ?? '';
+      return label !== '';
+    },
+    120_000,
+  );
+  return label;
+}
+
+/** The label of the row of the volume `volume` in the Volumes view, once the view lists it. */
+async function volumeRowLabel(volume: string): Promise<string> {
+  await waitFor(
+    `the Volumes view to list ${volume}`,
+    async () => {
+      await inWindow('local', `${VOLUMES_VIEW.id}.focus`);
+      const rows = (await viewRows('local', VOLUMES_VIEW.title)) ?? [];
+      return rows.some(shown => shown.label.includes(volume));
+    },
+    120_000,
+  );
+  return volume;
+}
+
+/** The items of `menu` that are Container Tools' neighbours of ours or ours, in the order the menu shows them. */
+function around(menu: readonly string[], items: readonly string[]): string[] {
+  return menu.filter(item => items.includes(item));
+}
+
+describe('F-0603 the row menus of Container Tools (#3826)', function () {
+  this.timeout(900_000);
+
+  const windows: string[] = [];
+
+  before(() => rememberPage('local'));
+
+  afterEach(async () => {
+    await pressEscape('local').catch(() => undefined);
+    for (const window of windows.splice(0)) {
+      await closeWindow(window).catch(() => undefined);
+    }
+    await removeGroup(GROUP);
+  });
+
+  it('F-0603 AC-1, AC-2 (c3826-container-menu): a running container’s row menu has Attach Visual Studio Code between Attach Shell and Inspect, and a stopped container’s row has none', async () => {
+    const name = runScopedName('c3826-menu');
+    await started(name, GROUP);
+    const label = await containerRowLabel(name);
+    const running = around(
+      await rowContextMenu('local', CONTAINERS_VIEW.title, label),
+      ['Attach Shell', ATTACH, 'Inspect'],
+    );
+    await docker('stop', name);
+    await waitFor(
+      'the row menu to stop offering the attach',
+      async () =>
+        !(await rowContextMenu('local', CONTAINERS_VIEW.title, label)).includes(
+          ATTACH,
+        ),
+      60_000,
+    );
+    deepStrictEqual(running, ['Attach Shell', ATTACH, 'Inspect']);
+  });
+
+  it('F-0603 AC-4 (c3826-volume-menu): a volume’s row menu has Explore in a Dev Container between Inspect and Remove...', async () => {
+    const volume = runScopedName('c3826-volume');
+    await docker('volume', 'create', volume);
+    try {
+      const label = await volumeRowLabel(volume);
+      deepStrictEqual(
+        around(await rowContextMenu('local', VOLUMES_VIEW.title, label), [
+          'Inspect',
+          EXPLORE,
+          'Remove...',
+        ]),
+        ['Inspect', EXPLORE, 'Remove...'],
+      );
+    } finally {
+      await docker('volume', 'rm', '-f', volume);
+    }
+  });
+
+  it('F-0603 AC-9, AC-3 (c3826-attach): Cancel on the warning leaves everything as it was and the same warning comes back on the next click; Got It opens one new window attached to the container, with no picker, and the first window stays', async () => {
+    const name = runScopedName('c3826-attach');
+    await started(name, GROUP);
+    const label = await containerRowLabel(name);
+    const before = openWindowNames();
+    await rowMenuAction('local', CONTAINERS_VIEW.title, label, ATTACH);
+    const first = await waitForDialog('local', 60_000);
+    await answerDialog('local', 'Cancel');
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const afterCancel = [
+      await dialogOf('local'),
+      await quickPickOf('local'),
+      openWindowNames().length === before.length,
+    ];
+    let again = '';
+    const attached = await attachedAfter(async () => {
+      await rowMenuAction('local', CONTAINERS_VIEW.title, label, ATTACH);
+      again = (await waitForDialog('local', 60_000)).message;
+      await answerDialog('local', 'Got It');
+    }, before);
+    windows.push(attached);
+    const rows = await rowsOfOpenedView(attached, shown =>
+      shown.some(each => each.icon === 'vm-active.svg'),
+    );
+    deepStrictEqual(
+      [
+        first.message,
+        again,
+        first.buttons,
+        afterCancel,
+        await quickPickOf('local'),
+        openWindowNames().length === before.length + 1,
+        rows.filter(each => each.icon === 'vm-active.svg').length,
+      ],
+      [
+        'Attaching to a container may execute arbitrary code.',
+        'Attaching to a container may execute arbitrary code.',
+        ['Learn More', 'Cancel', 'Got It'],
+        [undefined, undefined, true],
+        undefined,
+        true,
+        1,
+      ],
+    );
+  });
+});
