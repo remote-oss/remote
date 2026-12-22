@@ -108,17 +108,8 @@ describe('the local process, file and session ports (wsl.package)', () => {
 
   it('takes the session from the environment, leaving out unset variables', () => {
     deepStrictEqual(
-      [
-        localSession({SystemRoot: 'C:\\Windows', PATH: 'p', UNSET: undefined}),
-        localSession({PATH: 'p'}).systemRoot,
-      ],
-      [
-        {
-          systemRoot: 'C:\\Windows',
-          environment: {SystemRoot: 'C:\\Windows', PATH: 'p'},
-        },
-        undefined,
-      ],
+      localSession({SystemRoot: 'C:\\Windows', PATH: 'p', UNSET: undefined}),
+      {environment: {SystemRoot: 'C:\\Windows', PATH: 'p'}},
     );
   });
 });

@@ -29,7 +29,9 @@ import {
   productFolders,
   quoted,
   rowSources,
+  SEARCH_LIMIT,
 } from './nightly-judge.ts';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {ended, failedRow, freshFolder} from './night-fixtures.ts';
 import type {Red} from './night-outcomes.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -375,7 +377,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
         /issues\?labels=nightly-red/,
         '12\tnightly red: a: b: c\n14\twith\ttab\n',
       ],
-      [/search\/issues .*"c7"/, '13\n'],
+      [/search\/issues .*"c7"/, '13\tnightly red: a: b: c7\n'],
       [/search\/issues/, '\n'],
     ]);
     const sources = new NightSources(command, 'owner/repo');
@@ -384,8 +386,8 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
         sources.commitOf('100'),
         sources.earlierRuns('100'),
         [...sources.openIssues()],
-        sources.issueOfCase('c7'),
-        sources.issueOfCase('c"8'),
+        sources.issueOfCase('c7', ''),
+        sources.issueOfCase('c"8', ''),
       ],
       [
         'c0ffee',
@@ -400,6 +402,89 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
         13,
         undefined,
       ],
+    );
+  });
+
+  /** The `q` of each search the calls made, in order. */
+  function searchesOf(calls: ReadonlyArray<{line: string}>): string[] {
+    return calls
+      .map(call => /-f (q=.*?) -f sort=/.exec(call.line)?.[1])
+      .filter(search => search !== undefined);
+  }
+
+  it('#5377: a case named with a label is searched by its label, within the limit, and the hit whose title holds the whole name is taken', () => {
+    const name = `F-0101 AC-20 (ruling-1808-wait-part): ${'a Docker CLI that answers late '.repeat(8).trim()}`;
+    const {command, calls} = fakeCommand([
+      [
+        /search\/issues/,
+        `21\tnightly red: x: y: other (ruling-1808-wait-part) case\n20\tnightly red: x: y: ${name}\n`,
+      ],
+    ]);
+    const found = new NightSources(command, 'owner/repo').issueOfCase(name, '');
+    const [search = ''] = searchesOf(calls);
+    deepStrictEqual(
+      [
+        found,
+        search.includes('"ruling-1808-wait-part"'),
+        search.length - 'q='.length <= SEARCH_LIMIT,
+      ],
+      [20, true, true],
+    );
+  });
+
+  it('#5377: a case of 300 characters with no label is searched by a prefix cut at a space, within the limit', () => {
+    const name = 'word '.repeat(60).trim();
+    const {command, calls} = fakeCommand([[/search\/issues/, '\n']]);
+    new NightSources(command, 'owner/repo').issueOfCase(name, '');
+    const [search = ''] = searchesOf(calls);
+    const term = /"(.*)"$/.exec(search)?.[1] ?? '';
+    deepStrictEqual(
+      [
+        name.length,
+        search.length - 'q='.length <= SEARCH_LIMIT,
+        name.startsWith(term) && name[term.length] === ' ',
+      ],
+      [299, true, true],
+    );
+  });
+
+  it('#5377: a case of 300 characters with no label takes the issue whose title is the one filed for its red, cut short', () => {
+    const redRow: Red = {
+      launch: 'x',
+      file: 'y.test.ts',
+      title: 'word '.repeat(60).trim(),
+      message: 'failed',
+    };
+    const filed = issueTitleOf(redRow);
+    const {command} = fakeCommand([
+      [
+        /search\/issues/,
+        `21\tnightly red: x: y.test.ts: word word\n20\t${filed}\n`,
+      ],
+    ]);
+    deepStrictEqual(
+      [
+        filed.endsWith('…'),
+        new NightSources(command, 'owner/repo').issueOfCase(
+          String(redRow.title),
+          filed,
+        ),
+      ],
+      [true, 20],
+    );
+  });
+
+  it('#5377: a search whose hits name the case only in part gives no issue, so a new one is filed', () => {
+    const name = 'F-0101 AC-20 (ruling-1808-wait-part): the whole name';
+    const {command} = fakeCommand([
+      [
+        /search\/issues/,
+        '21\tnightly red: x: y: (ruling-1808-wait-part) another case\n',
+      ],
+    ]);
+    deepStrictEqual(
+      new NightSources(command, 'owner/repo').issueOfCase(name, ''),
+      undefined,
     );
   });
 
@@ -628,53 +713,6 @@ describe('nightly-judge: the program (#4706)', () => {
     }
   });
 
-  it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
-    const folder = freshFolder('nightly-judge-test-');
-    try {
-      const programs = path.join(folder, 'programs');
-      const outcomes = path.join(folder, 'outcomes');
-      mkdirSync(programs);
-      mkdirSync(outcomes);
-      writeFileSync(
-        path.join(programs, 'gh'),
-        "#!/usr/bin/env node\nif (process.argv.includes('.head_sha')) console.log('HEAD');\n",
-        {mode: 0o755},
-      );
-      writeFileSync(
-        path.join(outcomes, 'ssh.json'),
-        JSON.stringify({label: 'ssh', exitCode: 1}),
-      );
-      // without GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself
-      const environment = Object.fromEntries(
-        Object.entries({
-          ...process.env,
-          PATH: `${programs}${path.delimiter}${String(process.env.PATH)}`,
-        }).filter(([name]) => name !== 'GITHUB_REPOSITORY'),
-      );
-      const result = spawnSync(
-        'node',
-        ['tools/nightly-judge.ts', '--run', '100', '--outcomes', outcomes],
-        {
-          cwd: REPOSITORY_ROOT,
-          encoding: 'utf8',
-          env: environment,
-        },
-      );
-      deepStrictEqual(
-        [result.status, result.stdout.trim().split('\n')],
-        [
-          0,
-          [
-            'nightly-judge: 1 launch records, 1 actions (dry run)',
-            `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
-          ],
-        ],
-      );
-    } finally {
-      rmSync(folder, {recursive: true, force: true});
-    }
-  });
-
   it('#4706: a wrong argument list prints the usage and exits 2', () => {
     const result = spawnSync('node', ['tools/nightly-judge.ts', '--run'], {
       cwd: REPOSITORY_ROOT,
@@ -683,3 +721,57 @@ describe('nightly-judge: the program (#4706)', () => {
     deepStrictEqual([result.status, result.stderr.trim()], [2, JUDGE_USAGE]);
   });
 });
+
+// The program starts gh by its name, and Node.js on Windows starts only an executable by a name, never the stand-in
+// script below; the program runs on the nightly's Linux job alone (#5357).
+describePosixClientPaths(
+  'nightly-judge: the program on the job’s runner (#4706)',
+  () => {
+    it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
+      const folder = freshFolder('nightly-judge-test-');
+      try {
+        const programs = path.join(folder, 'programs');
+        const outcomes = path.join(folder, 'outcomes');
+        mkdirSync(programs);
+        mkdirSync(outcomes);
+        writeFileSync(
+          path.join(programs, 'gh'),
+          "#!/usr/bin/env node\nif (process.argv.includes('.head_sha')) console.log('HEAD');\n",
+          {mode: 0o755},
+        );
+        writeFileSync(
+          path.join(outcomes, 'ssh.json'),
+          JSON.stringify({label: 'ssh', exitCode: 1}),
+        );
+        // without GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself
+        const environment = Object.fromEntries(
+          Object.entries({
+            ...process.env,
+            PATH: `${programs}${path.delimiter}${String(process.env.PATH)}`,
+          }).filter(([name]) => name !== 'GITHUB_REPOSITORY'),
+        );
+        const result = spawnSync(
+          'node',
+          ['tools/nightly-judge.ts', '--run', '100', '--outcomes', outcomes],
+          {
+            cwd: REPOSITORY_ROOT,
+            encoding: 'utf8',
+            env: environment,
+          },
+        );
+        deepStrictEqual(
+          [result.status, result.stdout.trim().split('\n')],
+          [
+            0,
+            [
+              'nightly-judge: 1 launch records, 1 actions (dry run)',
+              `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
+            ],
+          ],
+        );
+      } finally {
+        rmSync(folder, {recursive: true, force: true});
+      }
+    });
+  },
+);

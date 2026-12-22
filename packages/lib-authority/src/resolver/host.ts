@@ -198,7 +198,11 @@ export interface Connector {
   onTransportClosed(listener: () => void): () => void;
 }
 
-/** What the user's failure dialog decided for the window. */
+/**
+ * What the user's failure dialog decided for the window. `closeRemote` closes the remote and leaves the resolve pending
+ * until the window is replaced, so that no "Disconnected" state shows in between; a close that fails falls back to
+ * the editor's "not available" error.
+ */
 export type PresenterOutcome = 'handled' | 'reload' | 'closeRemote';
 
 /** What an extension supplies to tell the user of a failure. */
@@ -296,6 +300,8 @@ export interface ResolverOptions {
   family: Family;
   connector: Connector;
   presenter: FailurePresenter;
+  /** Where the host writes the one line a window that is leaving gets; none writes nothing. */
+  log?: {info(message: string): void};
   /** Whether the progress offers Cancel. */
   cancellable: boolean;
   /** Whether a connection the connector calls trusted is passed to the editor as trusted. */
@@ -342,6 +348,12 @@ export interface ResolverOptions {
    * off opens the progress on its first stage that is not quiet, or after the fallback.
    */
   progressDelayMilliseconds?: number;
+  /**
+   * How long the progress shows only its start title when it opens after a stage was told: the stage is reported after
+   * this long, or when the connect ends, so that the opening is seen before the stage's text. A stage told while the
+   * progress is open is reported at once. A family that leaves it off reports the stage as the progress opens.
+   */
+  openingBeatMilliseconds?: number;
   /**
    * The family's canonical mapping, registered as the resolver's `getCanonicalURI` (windows contracts §3.2): the local
    * path a `vscode-remote` URI of this window stands for, a URI of the family's own scheme, or nothing. `warn` logs a
@@ -512,9 +524,23 @@ export async function registerResolver(
     if (decided === 'reload') {
       await editor.reloadWindow();
     } else if (decided === 'closeRemote') {
-      await editor.closeRemote();
+      return leavingError(message);
     }
     return editor.notAvailable(message, true);
+  }
+
+  /**
+   * Closes the remote and then stays pending, so that the window leaves with its resolve unsettled: a rejected resolve
+   * would make the editor's indicator show "Disconnected" until the window is replaced. A close that fails gives the
+   * editor's "not available" error, so that a window that did not leave is not stuck on "Opening Remote...".
+   */
+  async function leavingError(message: string | undefined): Promise<Error> {
+    try {
+      await editor.closeRemote();
+    } catch {
+      return editor.notAvailable(message, true);
+    }
+    return new Promise<Error>(() => undefined);
   }
 
   /** Resolves when `done` settles, or after `milliseconds`, whichever comes first. */
@@ -603,6 +629,13 @@ export async function registerResolver(
             },
           },
           async update => {
+            if (
+              options.openingBeatMilliseconds !== undefined &&
+              shown !== undefined &&
+              reportable(shown.title)
+            ) {
+              await closedWithin(settled, options.openingBeatMilliseconds);
+            }
             report = update;
             // A stage with no message adds no step, unless the family clears the text with it: an empty message would
             // blank the text the progress shows.
@@ -765,6 +798,13 @@ export async function registerResolver(
       attempt: context.resolveAttempt,
     });
     async function failedWith(failed: Failed): Promise<Error> {
+      // A window that is leaving shows nothing of a failure, so this comes before anything failure-shaped.
+      if (failed.leaving === true) {
+        options.log?.info(
+          'the window is leaving for a local one: its resolve stays pending',
+        );
+        return leavingError(messageOf(failed));
+      }
       applyAndAnnounce({kind: 'resolveFailed'});
       return errorFor(failed, isReconnection);
     }

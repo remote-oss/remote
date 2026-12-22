@@ -1235,14 +1235,16 @@ export async function rowAction(
 }
 
 /**
- * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
- * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
- * mid-render, is found; it fails naming the row when it never is. The row is wheeled into the list's viewport first.
+ * The text of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read from the
+ * property `property` of the hover's content while the mouse rests on the row; the mouse is moved away again. It waits
+ * for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it fails naming the row when it
+ * never is.
  */
-export async function rowTooltip(
+async function hoverTextOf(
   name: string,
   viewName: string,
   rowLabel: string,
+  property: 'textContent' | 'innerText',
   position?: RowPosition,
 ): Promise<string> {
   await ensureRowDrawn(name, viewName, rowLabel);
@@ -1266,7 +1268,7 @@ export async function rowTooltip(
   while (text === '' && Date.now() < deadline) {
     text = await evaluate<string>(
       name,
-      "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+      `document.querySelector('.monaco-hover .monaco-hover-content')?.${property} ?? ''`,
     );
     if (text === '') {
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -1275,6 +1277,41 @@ export async function rowTooltip(
   await hoverRow(name, viewName, undefined);
   // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
   return text.replaceAll('\u00a0', ' ');
+}
+
+/**
+ * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
+ * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
+ * mid-render, is found; it fails naming the row when it never is.
+ */
+export async function rowTooltip(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string> {
+  return hoverTextOf(name, viewName, rowLabel, 'textContent', position);
+}
+
+/**
+ * The lines of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`: the lines the
+ * hover draws as separate lines, each trimmed, with the empty ones dropped. It reads like {@link rowTooltip}, and the
+ * first hover often draws nothing, so the read is made again, up to three times, until the hover shows a text.
+ */
+export async function rowTooltipLines(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string[]> {
+  let text = '';
+  for (let attempt = 0; attempt < 3 && text === ''; attempt += 1) {
+    text = await hoverTextOf(name, viewName, rowLabel, 'innerText', position);
+  }
+  return text
+    .split('\n')
+    .map(each => each.trim())
+    .filter(each => each !== '');
 }
 
 /** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */
@@ -1924,8 +1961,9 @@ function rowMenuScript(
 
 /**
  * The labels of the context menu that a right click on the row `rowLabel` of view `viewName` in window `name` opens, in
- * order; none when it opens no menu. The menu is closed again. It waits for the row to be drawn, so a row that is not
- * drawn yet, or is mid-render, is found; it fails naming the row when it never is.
+ * order; none when it opens no menu. The menu is closed again. The row is wheeled into the list's viewport first, since a
+ * virtualized list keeps only the rows of its viewport in the DOM. It waits for the row to be drawn, so a row that is
+ * not drawn yet, or is mid-render, is found; it fails naming the row when it never is.
  */
 export async function rowContextMenu(
   name: string,
@@ -2058,8 +2096,9 @@ export async function rowInlineActions(
 
 /**
  * Clicks the item `itemLabel` of the context menu that a right click on the row `rowLabel` of view `viewName` in
- * window `name` opens. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it
- * fails naming the row, or the menu's items, when it finds no such row or item.
+ * window `name` opens. The row is wheeled into the list's viewport first, since a virtualized list keeps only the rows
+ * of its viewport in the DOM. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is
+ * found; it fails naming the row, or the menu's items, when it finds no such row or item.
  */
 export async function rowMenuAction(
   name: string,
@@ -2068,6 +2107,7 @@ export async function rowMenuAction(
   itemLabel: string,
   position?: RowPosition,
 ): Promise<void> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   const outcome = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
@@ -3658,6 +3698,36 @@ export async function watchToasts(
   );
 }
 
+/**
+ * Starts recording, in the page of window `name`, each title the page has, so that a title that is replaced before a
+ * read of the page comes round is still seen. A page that reloads loses its record, so a row that waits across a
+ * reload calls this again, and calling it again keeps the record.
+ */
+export async function watchTitles(name: string): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__titleLog === undefined) {
+        const log = new Set();
+        window.__titleLog = log;
+        const read = () => log.add(document.title);
+        new MutationObserver(read).observe(document.querySelector('title') ?? document.head, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The titles that {@link watchTitles} recorded in window `name`, in the order the page had them. */
+export async function titlesSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__titleLog ?? [])]`);
+}
+
 /** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
 export async function toastsSeen(name: string): Promise<string[]> {
   return evaluate<string[]>(name, `[...(window.__toastLog ?? [])]`);
@@ -4928,6 +4998,8 @@ export interface DetailedQuickPickRow extends QuickPickRow {
   detail: string;
   /** The codicon classes the row carries, such as `codicon-verified`. */
   icons: string[];
+  /** Whether the row's checkbox is checked; false for a pick with no checkboxes. */
+  checked: boolean;
 }
 
 /** The label of each row of the quick pick open in window `name` with the heading of the group the row starts, empty for a row that starts none. */
@@ -5127,6 +5199,7 @@ export async function allQuickPickRows(
         icons: [...row.querySelectorAll('.codicon')].flatMap(each => [...each.classList].filter(name => name.startsWith('codicon-'))),
         buttons: [...row.querySelectorAll('.quick-input-list-entry .action-label')].map(each => each.getAttribute('aria-label') ?? each.getAttribute('title') ?? ''),
         focused: row.classList.contains('focused'),
+        checked: row.getAttribute('aria-checked') === 'true',
       });
       const focusOf = () => {
         const focused = list.querySelector('.monaco-list-row.focused');
@@ -5273,7 +5346,11 @@ function harnessItemPickReads(): ItemPickReads {
       settled(
         () => `the item ${JSON.stringify(label)} in the pick of window ${name}`,
         async () =>
-          (await quickPickOf(name))?.items.includes(label) ? true : undefined,
+          (await quickPickOf(name))?.items.some(
+            item => item === label || item.trim() === label,
+          )
+            ? true
+            : undefined,
         FILTER_MILLISECONDS,
       ).then(
         () => true,
@@ -5288,7 +5365,8 @@ function harnessItemPickReads(): ItemPickReads {
 }
 
 /**
- * Chooses the item labelled `label` of the quick pick open in window `name`: it types the label into the pick's input,
+ * Chooses the item labelled `label` of the quick pick open in window `name`, a label an icon leaves a leading space in
+ * counting as the label: it types the label into the pick's input,
  * which leaves that item alone and active, and presses Enter. The label is looked for in the list after the filter has
  * applied, because the pick's virtualized list draws only as many rows as its window has room for, and the item can be
  * one it has not drawn. It fails naming every item of the pick when the filter leaves none labelled `label`.

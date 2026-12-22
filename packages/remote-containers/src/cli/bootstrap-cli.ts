@@ -124,7 +124,7 @@ export async function bootstrapCliOf(
             node: 'node',
             entry: `${versionFolder}/devcontainer.js`,
             preload: `${versionFolder}/${path.basename(client.preload)}`,
-            editorModules: '',
+            editorModules: [],
           },
         }
       : {kind: 'failed', failure};

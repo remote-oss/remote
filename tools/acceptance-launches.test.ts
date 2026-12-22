@@ -111,6 +111,28 @@ function publisherBreaches(
   });
 }
 
+/** The values of `extensions.autoUpdate` that leave the extensions alone: the editor rewrites `false` to `off`. */
+const AUTO_UPDATE_OFF: readonly unknown[] = ['off', false];
+
+/**
+ * The launches of `table` that leave the editor's extension auto-update or its check for newer extensions on, on
+ * `platform` (#5325): either replaces an extension under test with the one published to the gallery.
+ */
+function autoUpdateBreaches(
+  table: readonly Launch[],
+  platform: NodeJS.Platform,
+): string[] {
+  return table
+    .filter(launch => {
+      const settings = settingsOfLaunch(launch, platform);
+      return (
+        !AUTO_UPDATE_OFF.includes(settings['extensions.autoUpdate']) ||
+        settings['extensions.autoCheckUpdates'] !== false
+      );
+    })
+    .map(launch => `${launch.label} leaves extension updates on`);
+}
+
 /**
  * What is wrong with the parts of the launches run in parts in `table`, one line per file: a test file of the suite
  * folder under `root` that no part lists or that two parts list, and a listed file that the folder doesn't have.
@@ -249,12 +271,58 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-env-host',
   'containers-ssh-noclient',
   'containers-k8s',
+  'containers-tools',
 ];
 
 /** A machine with no docker anywhere, so that a token that takes docker's folder off the PATH changes nothing. */
 const NO_DOCKER = {exists: () => false, realpath: (folder: string) => folder};
 
 describe('the launches of the VSCodium run', () => {
+  it('#5325 (c5325-auto-update-off): no launch leaves extension auto-update on, on any client platform, and a launch that sets it on is named', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const named: Launch = {
+      kind: 'plain',
+      label: 'broken',
+      suite: 'suite-local',
+      settings: {'extensions.autoUpdate': 'on'},
+    };
+    const checking: Launch = {
+      kind: 'plain',
+      label: 'checking',
+      suite: 'suite-local',
+      settings: {'extensions.autoCheckUpdates': true},
+    };
+    deepStrictEqual(
+      [
+        ...(['linux', 'win32', 'darwin'] as const).map(platform =>
+          autoUpdateBreaches(launches, platform),
+        ),
+        autoUpdateBreaches([named, checking], 'linux'),
+      ],
+      [
+        [],
+        [],
+        [],
+        [
+          'broken leaves extension updates on',
+          'checking leaves extension updates on',
+        ],
+      ],
+    );
+  });
+
+  it('#5324 (c5324-remote-platform): the remote launch names the host platform, so a Windows client asks no pick that nothing answers', () => {
+    const remote = launchesOf(REPOSITORY_ROOT).find(
+      launch => launch.label === 'remote',
+    );
+    deepStrictEqual(
+      remote === undefined
+        ? undefined
+        : settingsOfLaunch(remote)['remote.SSH.remotePlatform'],
+      {harness: 'linux'},
+    );
+  });
+
   it('#2829 (reading-2829-terminal-renderer): every launch has the terminal drawn by core’s DOM renderer, unless its own settings say another, which stays', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const first = launches[0];
@@ -996,6 +1064,7 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-env-host',
           'containers-ssh-noclient',
           'containers-k8s',
+          'containers-tools',
         ].map(label => [
           label,
           ['remote-oss.remote-containers'],
@@ -1320,6 +1389,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-k8s',
         ].map(label => [label, label, shared, undefined, undefined]),
         [
+          'containers-tools',
+          'containers-tools',
+          {...shared, 'telemetry.telemetryLevel': 'off'},
+          undefined,
+          undefined,
+        ],
+        [
           'containers-view',
           'containers-view',
           {...shared, 'workbench.commandPalette.history': 0},
@@ -1624,6 +1700,17 @@ describe('the launches of the VSCodium run', () => {
         'remote.SSH.remotePlatform': {harness: 'linux'},
       },
     );
+  });
+
+  it('c5167-remote-platform: the preconnect launch keeps the renderer launch’s settings and names the platform of both aliases of the host, so that a Windows client’s connect asks no pick before the script runs', () => {
+    const settings = launches.find(
+      launch => launch.label === 'preconnect',
+    )?.settings;
+    deepStrictEqual(settings, {
+      'window.title': '[${rootName}]',
+      'window.dialogStyle': 'custom',
+      'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
+    });
   });
 
   it('F-2410 AC-2: the socket launch turns the listen-on-socket setting on and names the platform of the host', () => {
@@ -2194,12 +2281,13 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('D-85: the settings of their own are agent-off, the terminal and socket launches, the failing connects that name them, the client searches, both login-shells parts, preconnect, agent-notmp, default-ports, cli-path, the explorer, trust and containers launches and every ports case', () => {
+  it('D-85: the settings of their own are the remote launches, agent-off, the terminal and socket launches, the failing connects that name them, the client searches, both login-shells parts, preconnect, agent-notmp, default-ports, cli-path, the explorer, trust and containers launches and every ports case', () => {
     deepStrictEqual(
       launches
         .filter(launch => launch.settings !== undefined)
         .map(launch => launch.label),
       [
+        'remote',
         'agent-off',
         'failure-refused-shown',
         'failure-platform-escape',
@@ -2217,6 +2305,7 @@ describe('the launches of the VSCodium run', () => {
         'terminal',
         'socket-prime',
         'socket',
+        'remote-ubuntu',
         ...clientCases(REPOSITORY_ROOT).map(each => each.label),
         'terminal-pick',
         'terminal-login',

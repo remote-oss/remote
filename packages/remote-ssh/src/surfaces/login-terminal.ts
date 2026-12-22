@@ -73,7 +73,10 @@ const NO_STATUS_FILES: StatusFiles = {
  * Status files in private folders of the machine's temporary folder. The wrapper is a POSIX shell, and on Windows,
  * which has none that ssh's arguments could pass through unparsed, PowerShell on a script that reads them from a file.
  */
-export function nodeStatusFiles(platform: string): StatusFiles {
+export function nodeStatusFiles(
+  platform: string,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
+): StatusFiles {
   return {
     create: () =>
       join(mkdtempSync(join(tmpdir(), 'remote-oss-login-')), 'status'),
@@ -96,7 +99,10 @@ export function nodeStatusFiles(platform: string): StatusFiles {
           JSON.stringify([invocation.program, ...invocation.arguments]),
           'utf8',
         );
-        return {...windowsWrapperCommand(argvFile, file), environment: {}};
+        return {
+          ...windowsWrapperCommand(argvFile, file, environment),
+          environment: {},
+        };
       }
       return {
         shellPath: '/bin/sh',

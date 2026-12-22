@@ -348,7 +348,7 @@ describe('Try a Dev Container Sample (card containers-158)', function () {
     );
   });
 
-  it('F-0808 AC-2, AC-4, AC-12, AC-14 (c158-connect): picking a sample in a trusted window asks no question and reloads that same window, which shows Opening Remote... and the Cloning Repository stage, the only stage it names, under its link to the log, then connects under the sample’s name, its Explorer header and indicator, with the default branch checked out (the SCM view’s drawing of it is the editor’s own), in a volume named by the hash of its address and labelled with it, with one dev container', async () => {
+  it('F-0808 AC-2, AC-3, AC-4, AC-12, AC-14 (c158-connect): picking a sample in a trusted window asks no question and reloads that same window, which shows Opening Remote... and the connecting message under its link to the log, first alone with an indeterminate bar and then with the Cloning Repository stage, the only stage it names, and a determinate one, then connects under the sample’s name, its Explorer header and indicator, with the default branch checked out (the SCM view’s drawing of it is the editor’s own), in a volume named by the hash of its address and labelled with it, with one dev container', async () => {
     const {before, seen} = await pickedNode('c158-connect');
     await new Promise(resolve => setTimeout(resolve, 3000));
     const volumes = await clonedVolumes(NODE_URL);
@@ -386,9 +386,11 @@ describe('Try a Dev Container Sample (card containers-158)', function () {
           titles: [NODE_TITLE, `[${NODE_FOLDER}]`],
           hosts: [NODE_HOST, 'Opening Remote...'],
           messages: [
+            'Connecting to Dev Container (show log)',
             'Connecting to Dev Container (show log): Cloning Repository',
           ],
           bars: [
+            'Connecting to Dev Container (show log) | infinite',
             'Connecting to Dev Container (show log): Cloning Repository | discrete',
           ],
           links: [LOG_LINK],

@@ -48,6 +48,7 @@ import {
   waitForQuickPick,
   windowTitle,
   terminalText,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
 
@@ -150,7 +151,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           .filter(each => each === EDITOR_TAB),
         panel: await terminalTabsOf(window),
         active: await activeEditorTab(window),
-        title: await windowTitle(window),
+        title: withoutAdministratorMark(await windowTitle(window)),
       };
       await inWindow(window, REVEAL);
       const again = {
@@ -236,7 +237,7 @@ describe('the Dev Containers log terminal (card #2093, F-0104)', function () {
           entry.label,
           entry.focused,
         ]),
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         indicator: (await statusItem(name, 'status.host')).text,
         icons: await statusItemIcons(name, 'status.host'),
       };

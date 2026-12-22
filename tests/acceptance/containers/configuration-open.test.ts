@@ -1,4 +1,4 @@
-import {resolveStartedAt, windowLogFiles} from '../windows/sampling.ts';
+import {resolveStartedSince} from '../windows/sampling.ts';
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
   devContainersOf,
   reopenInContainer,
   inWindow,
@@ -30,9 +31,14 @@ import {
   statusItem,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {coreButtons} from '../windows/platform-forms.ts';
+import {
+  coreButtons,
+  engineMountSourceOf,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 
 describe('F-0301 workspace folders and Open Folder in Container (card containers-50)', function () {
   this.timeout(900_000);
@@ -130,7 +136,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
       '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}={{.Destination}}{{end}}{{end}}',
       containerId,
     ]);
-    const title = await windowTitle(window);
+    const title = withoutAdministratorMark(await windowTitle(window));
     await answerDialog(window, 'Cancel');
     await running.catch(() => undefined);
     deepStrictEqual(
@@ -149,8 +155,8 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
           details: 'Please select another workspace to open.',
           buttons: coreButtons(['Cancel', 'Open Workspace...']),
         },
-        mounts: `${folder}=/srv/f0301-ws`,
-        title: '[c50-mount [Dev Container: WS]]',
+        mounts: `${engineMountSourceOf(folder)}=/srv/f0301-ws`,
+        title: `[c50-mount [Dev Container: WS${engineSuffix()}]]`,
       },
     );
   });
@@ -270,9 +276,9 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
       {
         titleAtPick,
         openedFile,
-        choice: await windowTitle('c50-of-two'),
+        choice: withoutAdministratorMark(await windowTitle('c50-of-two')),
         pickerAfter: await quickPickOf('c50-of-one'),
-        only: await windowTitle('c50-of-one'),
+        only: withoutAdministratorMark(await windowTitle('c50-of-one')),
         containers: [
           (await devContainersOf(target)).length,
           (await devContainersOf(single)).length,
@@ -293,9 +299,9 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
           preview: [true],
           pages: 0,
         },
-        choice: '[c50-of-two [Dev Container: OF-B]]',
+        choice: `[c50-of-two [Dev Container: OF-B${engineSuffix()}]]`,
         pickerAfter: undefined,
-        only: '[c50-of-one [Dev Container: OF-ONE]]',
+        only: `[c50-of-one [Dev Container: OF-ONE${engineSuffix()}]]`,
         containers: [1, 1],
         noSecondWindow: [true, true],
       },
@@ -353,7 +359,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     const plain = new Set<string>();
     const indicators = new Set<string>();
     const firstPlain: {time?: number} = {};
-    const logFilesBefore = windowLogFiles();
+    const logMark = containersLog().length;
     const watch = {done: false};
     const sampling = (async () => {
       while (!watch.done) {
@@ -377,9 +383,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     await reopenInContainer(window);
     watch.done = true;
     await sampling;
-    const resolvedAt = resolveStartedAt(
-      windowLogFiles().filter(file => !logFilesBefore.includes(file)),
-    );
+    const resolvedAt = resolveStartedSince(logMark);
     deepStrictEqual(
       [
         [...plain],
