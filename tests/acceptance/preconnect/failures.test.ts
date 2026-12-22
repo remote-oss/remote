@@ -485,7 +485,8 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
         'Add-Content -LiteralPath $MARKER -Value $PSVersionTable.PSEdition',
         'Add-Content -LiteralPath $MARKER -Value $args.Count',
         'Add-Content -LiteralPath $MARKER -Value $PWD.Path',
-        'Write-Output $PSVersionTable.PSEdition',
+        // Console.Out.Write with a bare line feed: Write-Output ends a line with a carriage return and a line feed, which the log keeps.
+        '[Console]::Out.Write($PSVersionTable.PSEdition + "`n")',
       ].join('\n'),
     );
     appendScript([answerEntry('pf43', 'Allow')]);
