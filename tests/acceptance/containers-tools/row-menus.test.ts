@@ -8,10 +8,13 @@ import {deepStrictEqual} from 'node:assert';
 import {
   attachedAfter,
   docker,
+  listingOnly,
   removeGroup,
   started,
 } from '../windows/attach-support.ts';
 import {rowsOfOpenedView} from '../windows/dev-containers-view.ts';
+import {setUserSetting} from '../windows/folder-windows.ts';
+import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   containersLog,
@@ -50,6 +53,9 @@ const VOLUMES_VIEW = {
 /** The items this feature adds. */
 const ATTACH = 'Attach Visual Studio Code';
 const EXPLORE = 'Explore in a Dev Container';
+
+/** The setting that names the Docker program of Dev Containers. */
+const DOCKER_PATH = 'dev.containers.dockerPath';
 
 /** The group the containers of these rows are started in. */
 const GROUP = 'c3826';
@@ -101,6 +107,7 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
 
   afterEach(async () => {
     await pressEscape('local').catch(() => undefined);
+    await setUserSetting(DOCKER_PATH, undefined);
     for (const window of windows.splice(0)) {
       await closeWindow(window).catch(() => undefined);
     }
@@ -218,9 +225,11 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
     );
   });
 
-  it('F-0603 AC-19 (c3826-gone): a container removed while its row menu stays open, and Container Tools redraws without it, gives the dialog that no container is running when the stale item is clicked', async () => {
+  it('F-0603 AC-19 (c3826-gone): a container removed while its row menu stays open, and Container Tools redraws without it, gives the dialog that no container is running when the stale item is clicked (the Docker program of the setting lists none, since the run’s own host container runs besides)', async function () {
+    skipUntilEngineFakes(this);
     const name = runScopedName('c3826-gone');
     const others = await docker('ps', '--format', '{{.Names}} {{.Image}}');
+    await setUserSetting(DOCKER_PATH, listingOnly('c3826-none', 'nothing'));
     await started(name, GROUP);
     const label = await containerRowLabel(name);
     await rowMenuActionAfter(
