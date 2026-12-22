@@ -10,7 +10,7 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
-import {posixPath} from '../windows/platform-forms.ts';
+import {coreButtons, posixPath} from '../windows/platform-forms.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -403,7 +403,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
         );
         await new Promise(resolve => setTimeout(resolve, 3000));
         outcomes.push([
-          said?.includes(`File '${tilde(stored)}' already exists, overwrite?`),
+          said?.includes(
+            `File '${tilde(stored)}' already exists, overwrite?`,
+          ) === true || said,
           dialog.buttons,
           primary,
           readFileSync(stored, 'utf8') === 'mine' ? 'mine' : 'replaced',
@@ -411,9 +413,27 @@ describe('the location pick and the store of user data (card containers-91)', fu
         ]);
       }
       deepStrictEqual(outcomes, [
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'mine', ['u5']],
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'mine', ['u5']],
-        [true, ['Overwrite', 'Cancel', 'Skip'], 'Skip', 'replaced', ['u5']],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'mine',
+          ['u5'],
+        ],
+        [
+          true,
+          coreButtons(['Overwrite', 'Cancel', 'Skip']),
+          'Skip',
+          'replaced',
+          ['u5'],
+        ],
       ]);
     });
   });
@@ -759,7 +779,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
         deepStrictEqual(
           [first.buttons, said?.includes(OVERWRITE), primary, before, copied],
           [
-            ['Overwrite', 'Cancel', 'Skip'],
+            coreButtons(['Overwrite', 'Cancel', 'Skip']),
             true,
             'Skip',
             '{"name":"Mine","image":"x"}',

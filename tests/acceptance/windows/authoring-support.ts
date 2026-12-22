@@ -207,7 +207,7 @@ export const MARKER = '.devcontainer/.devcontainer-internal.json';
 
 /** The text of the marker of a slot that belongs to `folder`. */
 export function markerText(folder: string): string {
-  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`;
+  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: editorFolderOf(folder)})}\n`;
 }
 
 /** Picks the custom template `mini` of the run's registry in the pick open in `window`. */
