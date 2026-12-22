@@ -2135,6 +2135,7 @@ export function launchesOf(root: string): Launch[] {
         'install-linux.test.ts',
         'install-macos.test.ts',
         'install-path.test.ts',
+        'install-windows.test.ts',
       ],
       workspaceTrust: true,
       // Install devcontainer CLI offers `~/bin` and `~/.local/bin` only when the window's PATH names them by their exact
@@ -2153,7 +2154,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-user-uninst',
       suite: 'containers-user-cli',
-      files: ['lifecycle.test.ts'],
+      files: ['lifecycle.test.ts', 'uninstall-windows.test.ts'],
       workspaceTrust: true,
       environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
       settings: {
