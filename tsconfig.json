@@ -383,6 +383,9 @@
       "path": "tests/acceptance/containers-k8s"
     },
     {
+      "path": "tests/acceptance/containers-tools"
+    },
+    {
       "path": "tests/acceptance/containers-index"
     },
     {
