@@ -117,8 +117,8 @@ async function notShown(name: string): Promise<string[]> {
   );
 }
 
-/** How soon after the setting changes the view follows it, in milliseconds: the criterion's "about 3 seconds" with a second to read (F-0901 AC-44). */
-const DOCKER_PATH_MILLISECONDS = 4_000;
+/** How soon after the setting changes the view follows it, in milliseconds: the criterion's "about 3 seconds" (F-0901 AC-44). */
+const DOCKER_PATH_MILLISECONDS = 3_000;
 
 /** The run's own rows of the view of window `name`, as `name icon`, in the order of the names. */
 async function ownRowsOf(name: string): Promise<string[]> {
@@ -311,7 +311,7 @@ describe('the Dev Containers view follows Docker (card containers-31)', function
     await closeWindow(name);
   });
 
-  it('F-0901 AC-44: in a local window a dockerPath that names no program gives the Docker welcome, whole, within 3 s (4 s read), with no title actions and no notification, and the old one brings the same rows and the title actions back within the same bound, with no Refresh or reload', async () => {
+  it('F-0901 AC-44: in a local window a dockerPath that names no program gives the Docker welcome, whole, within 3 s, with no title actions and no notification, and the old one brings the same rows and the title actions back within the same bound, with no Refresh or reload', async () => {
     const name = await windowWithRows('events-two');
     const before = await shownTitleActions(name);
     const rowsBefore = await ownRowsOf(name);
