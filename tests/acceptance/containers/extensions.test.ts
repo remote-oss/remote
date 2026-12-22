@@ -226,6 +226,21 @@ describe('the configuration’s extensions in the container (card containers-16)
     return installedIn(containerId);
   }
 
+  /** Sets the setting to the YAML extension’s `@prerelease` and a -id entry that takes dracula out, connects `folder`, waits until the YAML extension is installed, closes the window and gives the installed folders. */
+  async function installedWithout(folder: string): Promise<string[]> {
+    await setUserSetting('dev.containers.defaultExtensions', [
+      `${YAML_ID}@prerelease`,
+      `-${DRACULA_ID}`,
+    ]);
+    const {name, containerId} = await connected(folder);
+    const installed = await installedWhen(
+      containerId,
+      folders => startingWith(folders, YAML_PREFIX).length > 0,
+    );
+    await closeWindow(name);
+    return installed;
+  }
+
   /** The folders of `folders` that begin with `prefix`. */
   function startingWith(folders: string[], prefix: string): string[] {
     return folders.filter(entry => entry.startsWith(prefix));
@@ -336,6 +351,84 @@ describe('the configuration’s extensions in the container (card containers-16)
       );
       await closeWindow(name);
       deepStrictEqual(startingWith(installed, DRACULA_PREFIX).length, 1);
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-7 (c5472-setting-prerelease): an @prerelease entry of dev.containers.defaultExtensions installs the extension’s latest pre-release in a container whose configuration lists nothing', async () => {
+    const folder = devContainerFolder('c5472-setting-prerelease');
+    await setUserSetting('dev.containers.defaultExtensions', [
+      `${YAML_ID}@prerelease`,
+      `-${DRACULA_ID}`,
+    ]);
+    try {
+      const before = await galleryPrerelease(YAML_ID);
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, YAML_PREFIX).length > 0,
+      );
+      await closeWindow(name);
+      const after = await galleryPrerelease(YAML_ID);
+      deepStrictEqual(
+        [
+          startingWith(installed, YAML_PREFIX).length,
+          [before, after].some(version =>
+            installed.includes(`${YAML_PREFIX}${version}${UNIVERSAL}`),
+          ),
+          after === STABLE_YAML,
+        ],
+        [1, true, false],
+      );
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-7 (c5472-minus-image): a -id entry of dev.containers.defaultExtensions keeps the id out of a container whose image’s metadata lists it', async () => {
+    const image = 'remote-oss-acceptance-c5472-minus:1';
+    const context = mkdtempSync(path.join(tmpdir(), 'c5472-'));
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nLABEL devcontainer.metadata='[{"customizations":{"vscode":{"extensions":["${DRACULA_ID}"]}}}]'\n`,
+    );
+    await docker('build', '--tag', image, context);
+    const folder = devContainerFolder('c5472-minus-image', {
+      image,
+      customizations: {vscode: {extensions: [YAML_ID]}},
+    });
+    try {
+      const installed = await installedWithout(folder);
+      deepStrictEqual(
+        [
+          startingWith(installed, YAML_PREFIX).length,
+          startingWith(installed, DRACULA_PREFIX),
+        ],
+        [1, []],
+      );
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await removeContainers(folder);
+      await docker('rmi', '-f', image);
+    }
+  });
+
+  it('F-0505 AC-7 (c5472-minus-config): a -id entry of dev.containers.defaultExtensions keeps the id out of a container whose devcontainer.json lists it', async () => {
+    const folder = devContainerFolder('c5472-minus-config', {
+      customizations: {vscode: {extensions: [DRACULA_ID, YAML_ID]}},
+    });
+    try {
+      const installed = await installedWithout(folder);
+      deepStrictEqual(
+        [
+          startingWith(installed, YAML_PREFIX).length,
+          startingWith(installed, DRACULA_PREFIX),
+        ],
+        [1, []],
+      );
     } finally {
       await setUserSetting('dev.containers.defaultExtensions', undefined);
       await removeContainers(folder);
