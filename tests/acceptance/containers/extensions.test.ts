@@ -51,6 +51,11 @@ const YAML_ID = 'redhat.vscode-yaml';
 
 const YAML_PREFIX = `${YAML_ID}-`;
 
+/** A large extension (about 138 MB on Open VSX) that no other row installs, so its install is still running when the window connects. */
+const JAVA_ID = 'redhat.java';
+
+const JAVA_PREFIX = `${JAVA_ID}-`;
+
 /** The newest stable version of the YAML extension on Open VSX when this row was written; its pre-releases are newer. */
 const STABLE_YAML = '2.0.0';
 
@@ -123,20 +128,27 @@ describe('the configuration’s extensions in the container (card containers-16)
     );
   });
 
-  it('F-0505 AC-1, AC-34 (c5497-no-install-progress): with two plain ids the window is connected before both are installed, each gets one folder, and no toast but the connect’s own and core’s activation one appears while they install', async () => {
+  it('F-0505 AC-1, AC-34 (c5497-no-install-progress): with several plain ids, one of them large and cold, the window is connected before that install ends, each id gets one folder, and no toast but the connect’s own and core’s activation one appears while they install', async () => {
     const folder = devContainerFolder('c5497-no-install-progress', {
-      customizations: {vscode: {extensions: [DRACULA_ID, YAML_ID]}},
+      customizations: {vscode: {extensions: [DRACULA_ID, YAML_ID, JAVA_ID]}},
     });
+    await setUserSetting('dev.containers.cacheVolume', false);
     try {
       const {name, containerId} = await connected(folder);
       await watchToasts(name, '');
       const atConnect = await installedIn(containerId);
-      const installed = await installedWhen(
-        containerId,
-        folders =>
-          startingWith(folders, DRACULA_PREFIX).length > 0 &&
-          startingWith(folders, YAML_PREFIX).length > 0,
+      await waitFor(
+        'the three extension folders',
+        async () => {
+          const folders = await installedIn(containerId);
+          return [DRACULA_PREFIX, YAML_PREFIX, JAVA_PREFIX].every(
+            prefix => startingWith(folders, prefix).length > 0,
+          );
+        },
+        300_000,
       );
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      const installed = await installedIn(containerId);
       const seen = (await toastsSeen(name)).filter(
         entry =>
           !entry.startsWith('Connecting to Dev Container') &&
@@ -145,19 +157,19 @@ describe('the configuration’s extensions in the container (card containers-16)
       await closeWindow(name);
       deepStrictEqual(
         [
-          startingWith(atConnect, DRACULA_PREFIX).length +
-            startingWith(atConnect, YAML_PREFIX).length <
-            2,
+          startingWith(atConnect, JAVA_PREFIX).length,
           startingWith(installed, DRACULA_PREFIX).length,
           startingWith(installed, YAML_PREFIX).length,
+          startingWith(installed, JAVA_PREFIX).length,
           seen,
         ],
-        [true, 1, 1, []],
+        [0, 1, 1, 1, []],
       );
     } finally {
+      await setUserSetting('dev.containers.cacheVolume', undefined);
       await removeContainers(folder);
     }
-  });
+  }).timeout(600_000);
 
   /** The latest stable version of dracula on Open VSX, which an unpinned id installs. */
   async function latestDracula(): Promise<string> {
