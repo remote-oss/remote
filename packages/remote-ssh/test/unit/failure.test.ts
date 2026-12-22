@@ -832,6 +832,20 @@ describe('the reading of each library failure (no library text is shown)', () =>
     );
   });
 
+  it('F-6302 AC-5 (con3-alpine-failure): a missing library found before the unpack is the same prerequisite failure, with the host’s text for the log and the reason S144', () => {
+    deepStrictEqual(
+      ofTransfer({
+        kind: 'hostLibraryMissing',
+        detail: 'libstdc++ is missing',
+      }),
+      {
+        kind: 'prerequisiteMissing',
+        reason: {id: 'S144'},
+        logDetail: 'libstdc++ is missing',
+      },
+    );
+  });
+
   it('#668 R2: a script failure with a write failure logs the path and the error, with the install reason', () => {
     const failure = {
       kind: 'scriptFailed' as const,

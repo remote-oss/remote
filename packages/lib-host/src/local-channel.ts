@@ -148,6 +148,9 @@ export function localChannel(options: LocalChannelOptions): HostChannel {
   };
 }
 
+/** How long a process's standard streams may stay open after its exit before another process is taken to hold them. */
+export const STDIO_DRAIN_MILLISECONDS = 500;
+
 /** What a run of a script is done with. */
 interface Shell {
   shell: string;
@@ -199,14 +202,11 @@ function runShell(
     });
     feed(child.stdin, request.input);
     request.cancellation.addEventListener('abort', cancel, {once: true});
-    child.once('exit', () => {
-      if (cancelled) {
-        clearTimeout(killTimer);
-        signal('SIGKILL');
-        settle(failFrom('cancelled', 'the script was cancelled'));
-      }
-    });
-    child.once('close', (code, exitSignal) => {
+    function finish(
+      code: number | null,
+      exitSignal: NodeJS.Signals | null,
+    ): void {
+      clearTimeout(closeTimer);
       request.cancellation.removeEventListener('abort', cancel);
       reader.flush();
       settle(
@@ -214,6 +214,21 @@ function runShell(
           ? failFrom('cancelled', 'the script was cancelled')
           : {kind: 'exited', status: statusOf(code, exitSignal)},
       );
+    }
+    let closeTimer: NodeJS.Timeout | undefined;
+    child.once('exit', (code, exitSignal) => {
+      if (cancelled) {
+        clearTimeout(killTimer);
+        signal('SIGKILL');
+        settle(failFrom('cancelled', 'the script was cancelled'));
+        return;
+      }
+      closeTimer = setTimeout(() => {
+        finish(code, exitSignal);
+        child.stdin.destroy();
+        child.stdout.destroy();
+      }, STDIO_DRAIN_MILLISECONDS);
     });
+    child.once('close', finish);
   });
 }

@@ -47,25 +47,38 @@ describe('D1: the elevated install of WSL', () => {
     });
   });
 
-  it('F-6101 BR-4: a 32-bit process on 64-bit Windows names the wsl.exe of Sysnative, and a quote in the system root is doubled', async () => {
+  it('F-6101 BR-4: a 32-bit process on 64-bit Windows names the cmd.exe and wsl.exe of Sysnative, and a quote in the system root is doubled', async () => {
     const {fake, ports} = installOver(
       {kind: 'exits', status: 0},
       {
-        systemRoot: "C:\\Win'dows",
-        environment: {PROCESSOR_ARCHITEW6432: 'AMD64'},
+        environment: {
+          SystemRoot: "C:\\Win'dows",
+          PROCESSOR_ARCHITEW6432: 'AMD64',
+        },
       },
     );
     await installWslElevated(ports, NEVER);
     deepStrictEqual(
       fake.started[0]?.programArguments[3],
-      `Start-Process -FilePath 'C:\\Win''dows\\System32\\cmd.exe' -ArgumentList '/c','"C:\\Win''dows\\Sysnative\\wsl.exe" --install' -Verb RunAs`,
+      `Start-Process -FilePath 'C:\\Win''dows\\Sysnative\\cmd.exe' -ArgumentList '/c','"C:\\Win''dows\\Sysnative\\wsl.exe" --install' -Verb RunAs`,
+    );
+  });
+
+  it('F-6101 BR-11: a SystemRoot that is no absolute path starts nothing and says so', async () => {
+    const {fake, ports} = installOver(
+      {kind: 'exits', status: 0},
+      {environment: {SystemRoot: 'Win'}},
+    );
+    deepStrictEqual(
+      [await installWslElevated(ports, NEVER), fake.started.length],
+      [{kind: 'failed', detail: 'SystemRoot is not absolute'}, 0],
     );
   });
 
   it('F-6101 BR-4: without a SystemRoot nothing starts', async () => {
     const {fake, ports} = installOver(
       {kind: 'exits', status: 0},
-      {systemRoot: undefined, environment: {}},
+      {environment: {}},
     );
     deepStrictEqual(
       [await installWslElevated(ports, NEVER), fake.started.length],

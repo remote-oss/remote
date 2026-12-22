@@ -139,6 +139,11 @@ export {
 } from './recent/recent-list.ts';
 export {phaseMessage} from './resolver/progress-message.ts';
 export {
+  barPositionOf,
+  distroLink,
+  WSL_RESOLVER_OPTIONS,
+} from './resolver/wsl-options.ts';
+export {
   resolverEditorOf,
   type ResolverEditorOptions,
 } from './resolver/vscode-resolver.ts';

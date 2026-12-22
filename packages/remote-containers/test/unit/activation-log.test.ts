@@ -1,5 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createLogger} from 'lib-log';
@@ -7,6 +13,7 @@ import {
   activationLogName,
   createActivationLog,
   elapsedLine,
+  fileLine,
 } from '../../src/logging/activation-log.ts';
 
 const START = Date.UTC(2026, 9, 2, 4, 43, 28, 609);
@@ -63,7 +70,30 @@ describe('the log file of an activation (card containers-186, F-0104 BR-3, BR-4)
     );
   });
 
-  it('F-0104 BR-3, AC-11: every line of the activation from the first goes to the file, one to a line, in order, the banner after the start showing an elapsed value above 0', async () => {
+  it('F-0104 BR-1, §3.3 [observed]: the file starts a line with its ISO time in UTC in brackets, where the terminal shows the elapsed milliseconds', () => {
+    deepStrictEqual(
+      [
+        fileLine({
+          level: 'info',
+          scope: [],
+          message: 'Initializing',
+          time: START,
+        }),
+        fileLine({
+          level: 'debug',
+          scope: ['engine', 'list'],
+          message: 'a\u001bb',
+          time: START + 1500,
+        }),
+      ],
+      [
+        '[2026-10-02T04:43:28.609Z] [info] Initializing',
+        '[2026-10-02T04:43:30.109Z] [debug] engine.list: a\\u{1b}b',
+      ],
+    );
+  });
+
+  it('F-0104 BR-3, AC-11: every line of the activation from the first goes to the file, one to a line, in order, with its ISO time, and to the terminal with its elapsed milliseconds, the banner after the start showing an elapsed value above 0', async () => {
     await inFolder(async folder => {
       const log = createActivationLog(folder, START);
       let now = START;
@@ -74,13 +104,13 @@ describe('the log file of an activation (card containers-186, F-0104 BR-3, BR-4)
       logger.info('first');
       now = START + 40;
       logger.child('setup').info('second');
-      const text = await log.text();
+      await log.flushed();
       deepStrictEqual(
-        [readdirSync(folder), text, readFileSync(log.file, 'utf8')],
+        [readdirSync(folder), readFileSync(log.file, 'utf8'), await log.text()],
         [
           ['remoteContainers-2026-10-02T04-43-28.609Z.log'],
+          '[2026-10-02T04:43:28.609Z] [info] first\n[2026-10-02T04:43:28.649Z] [info] setup: second\n',
           '[0 ms] [info] first\n[40 ms] [info] setup: second\n',
-          text,
         ],
       );
     });
@@ -94,7 +124,14 @@ describe('the log file of an activation (card containers-186, F-0104 BR-3, BR-4)
         clock: () => START,
         secrets: () => ['hunter2'],
       }).info('the password is hunter2');
-      deepStrictEqual((await log.text()).includes('hunter2'), false);
+      await log.flushed();
+      deepStrictEqual(
+        [
+          (await log.text()).includes('hunter2'),
+          readFileSync(log.file, 'utf8').includes('hunter2'),
+        ],
+        [false, false],
+      );
     });
   });
 
@@ -120,14 +157,18 @@ describe('the log file of an activation (card containers-186, F-0104 BR-3, BR-4)
     });
   });
 
-  it('a folder that cannot be made loses the lines to the file, and reads as empty, without a throw', async () => {
+  it('a folder that cannot be made loses the lines to the file, and the terminal keeps them, without a throw', async () => {
     await inFolder(async folder => {
       const log = createActivationLog(path.join(folder, 'a\0b'), START);
       createLogger(log, {
         minimumLevel: () => 'info',
         clock: () => START,
       }).info('lost');
-      deepStrictEqual(await log.text(), '');
+      await log.flushed();
+      deepStrictEqual(
+        [existsSync(log.file), await log.text()],
+        [false, '[0 ms] [info] lost\n'],
+      );
     });
   });
 });

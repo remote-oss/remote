@@ -12,7 +12,12 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {keepLeftoverLogs, keepRunLogs, reportRunLogs} from './launch-logs.ts';
+import {
+  keepLeftoverLogs,
+  keepRunLogs,
+  reportRunLogs,
+  uploadableName,
+} from './launch-logs.ts';
 
 /** The program's own file, run as the platform workflow runs it. */
 const PROGRAM = fileURLToPath(new URL('launch-logs.ts', import.meta.url));
@@ -97,6 +102,57 @@ describe('launch-logs (#5035)', () => {
         outcome: {copied: KEPT_RUN.map(([file]) => file), failed: []},
         files: KEPT_RUN,
       },
+    );
+  });
+
+  it('#5328: a window whose name holds a character upload-artifact refuses has its events kept with that character percent-encoded, beside the others, and named as the run wrote them', () => {
+    const runFolder = path.join(base, 'acceptance-1-1-macos-Ab12');
+    writeRun(runFolder);
+    const events = path.join(
+      'containers-context',
+      'agent',
+      '${containerEnv:M}.events.jsonl',
+    );
+    writeBelow(runFolder, events, '{"event":"activated"}\n');
+    deepStrictEqual(
+      {
+        outcome: keepRunLogs(runFolder, kept),
+        files: filesBelow(path.join(kept, 'acceptance-1-1-macos-Ab12')),
+      },
+      {
+        outcome: {
+          copied: [events, ...KEPT_RUN.map(([file]) => file)],
+          failed: [],
+        },
+        files: [
+          [
+            path.join(
+              'containers-context',
+              'agent',
+              '${containerEnv%3AM}.events.jsonl',
+            ),
+            '{"event":"activated"}\n',
+          ],
+          ...KEPT_RUN,
+        ],
+      },
+    );
+  });
+
+  it('#5328: each character upload-artifact refuses in a path is written as % and its two hex digits, and no other character is, separators included', () => {
+    deepStrictEqual(
+      [
+        uploadableName('a"b:c<d>e|f*g?h\ri\nj'),
+        uploadableName(" %{}$!#&'()+,;=@[]^`~é"),
+        uploadableName(path.join('local', 'agent', 'local.events.jsonl')),
+        uploadableName(path.join('x', 'y:z.events.jsonl')),
+      ],
+      [
+        'a%22b%3Ac%3Cd%3Ee%7Cf%2Ag%3Fh%0Di%0Aj',
+        " %{}$!#&'()+,;=@[]^`~é",
+        path.join('local', 'agent', 'local.events.jsonl'),
+        path.join('x', 'y%3Az.events.jsonl'),
+      ],
     );
   });
 

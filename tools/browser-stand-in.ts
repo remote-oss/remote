@@ -13,9 +13,12 @@ import {
   xdgOpenStandIn,
 } from '../tests/acceptance/windows/external-browser.ts';
 
-/** The folder of the run's recording browser, first on the PATH of every launch. */
-export function browserFolderOf(runFolder: string): string {
-  return path.join(runFolder, 'browser-bin');
+/** The folder of the run's recording browser, first on the PATH of every launch, as `paths` joins it. */
+export function browserFolderOf(
+  runFolder: string,
+  paths: path.PlatformPath = path,
+): string {
+  return paths.join(runFolder, 'browser-bin');
 }
 
 /** Writes the recording `xdg-open`, `open` and the Windows recording browser into the run's browser folder. */
@@ -34,51 +37,75 @@ export function writeBrowserStandIn(runFolder: string): void {
 }
 
 /**
+ * Whether the `PATH` entry `entry` names `folder`, however its separators are written, and with both resolved alike:
+ * on Windows a folder written without its drive resolves to one with it (#5355).
+ */
+function namesFolder(
+  entry: string,
+  folder: string,
+  paths: path.PlatformPath,
+): boolean {
+  return entry !== '' && paths.resolve(entry) === paths.resolve(folder);
+}
+
+/**
  * `current` with `folder` after the folders a launch put first of its own, and before the run's search path: a launch
  * with a recording browser of its own (a launch's own PATH folder) keeps it ahead of this one, and a system `xdg-open`
- * or `open` is never reached. `current` is kept when it holds `folder` already, `folder` alone stands for an empty one,
- * and a PATH that does not end in the search path (a launch that limits it) gets `folder` last.
+ * or `open` is never reached. When `current` names `folder` already it keeps its place, written as `folder` is and
+ * named once: on Windows a launch's `<run>/browser-bin` holds a `/`, which cmd reads as a switch in the path of the
+ * recording browser it starts, so that no link is recorded (#5197). `folder` alone stands for an empty `current`, and
+ * a PATH that does not end in the search path (a launch that limits it) gets `folder` last.
  */
 function pathWithBrowser(
   current: string,
   folder: string,
   searchPath: string,
+  paths: path.PlatformPath,
 ): string {
   if (current === '') {
     return folder;
   }
-  if (current.split(path.delimiter).includes(folder)) {
-    return current;
+  const entries = current.split(paths.delimiter);
+  if (entries.some(entry => namesFolder(entry, folder, paths))) {
+    const first = entries.findIndex(entry => namesFolder(entry, folder, paths));
+    return entries
+      .map((entry, index) => (index === first ? folder : entry))
+      .filter(
+        (entry, index) => index === first || !namesFolder(entry, folder, paths),
+      )
+      .join(paths.delimiter);
   }
   const endsInSearchPath =
     current === searchPath ||
-    current.endsWith(`${path.delimiter}${searchPath}`);
+    current.endsWith(`${paths.delimiter}${searchPath}`);
   const own = endsInSearchPath
     ? current.slice(0, current.length - searchPath.length)
     : current;
   return [
-    own.endsWith(path.delimiter) ? own.slice(0, -1) : own,
+    own.endsWith(paths.delimiter) ? own.slice(0, -1) : own,
     folder,
     endsInSearchPath ? searchPath : '',
   ]
     .filter(part => part !== '')
-    .join(path.delimiter);
+    .join(paths.delimiter);
 }
 
 /**
  * `environment` with the run's browser folder on its PATH after the folders the launch put first itself and before
- * the run's search path: the launch's own PATH when it names one, else `searchPath`.
+ * the run's search path: the launch's own PATH when it names one, else `searchPath`. `paths` is the client's path
+ * module, the host's unless a test names Windows'.
  */
 export function withBrowserStandIn(
   environment: Readonly<Record<string, string | undefined>> | undefined,
   runFolder: string,
   searchPath: string,
+  paths: path.PlatformPath = path,
 ): Record<string, string | undefined> {
-  const folder = browserFolderOf(runFolder);
+  const folder = browserFolderOf(runFolder, paths);
   const current = environment?.PATH ?? searchPath;
   return {
     ...environment,
-    PATH: pathWithBrowser(current, folder, searchPath),
+    PATH: pathWithBrowser(current, folder, searchPath, paths),
   };
 }
 

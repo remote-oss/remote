@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,7 +58,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
-import {editorFolderOf} from '../windows/editor-folder.ts';
+import {editorFolderOf, folderHashOf} from '../windows/editor-folder.ts';
 import {engineMountSourceOf, engineSuffix} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
@@ -73,11 +72,6 @@ async function imageOf(containerId: string): Promise<string> {
     containerId,
   ]);
   return stdout.trim();
-}
-
-/** The SHA-256 of the folder's path as the editor names it: the hash part of the CLI's tag of BR-3. */
-function digestOf(folder: string): string {
-  return createHash('sha256').update(editorFolderOf(folder)).digest('hex');
 }
 
 /** What `docker inspect` says of a container. */
@@ -647,7 +641,7 @@ describe('the remaining Dev Containers gate rows (card containers-19)', function
       );
       return {
         folder,
-        imageTag: `${each.prefix}${digestOf(folder)}`,
+        imageTag: `${each.prefix}${folderHashOf(folder)}`,
         unbuildable: windows && each.folder === 'f412end.',
       };
     });

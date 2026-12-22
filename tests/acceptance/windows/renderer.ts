@@ -39,6 +39,7 @@ import {
   windowNames,
   windowState,
 } from './harness.ts';
+import {staleFailure} from './stale-windows.ts';
 import {
   activateWindowWithin,
   activeWindowName,
@@ -4470,6 +4471,16 @@ export async function dialogIconOf(name: string): Promise<string | undefined> {
   );
 }
 
+/** The text of each link in the message of the dialog open in window `name` (its buttons are not links), in order; empty when there is none or no dialog. */
+export async function dialogLinks(name: string): Promise<string[]> {
+  return (
+    (await evaluate<string[] | null>(
+      name,
+      `[...document.querySelectorAll('${DIALOG_BOX} .dialog-message-container a')].map(link => link.textContent)`,
+    )) ?? []
+  );
+}
+
 /** The whole text of the dialog open in window `name`, the markdown details included, or `undefined` when none is. */
 export async function dialogText(name: string): Promise<string | undefined> {
   return (
@@ -4485,6 +4496,10 @@ export async function waitForDialog(
   name: string,
   milliseconds = WAIT_MILLISECONDS,
 ): Promise<ShownDialog> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   try {
     return await settled(
       () => `a dialog in window ${name}`,
@@ -5229,7 +5244,11 @@ function harnessItemPickReads(): ItemPickReads {
       settled(
         () => `the item ${JSON.stringify(label)} in the pick of window ${name}`,
         async () =>
-          (await quickPickOf(name))?.items.includes(label) ? true : undefined,
+          (await quickPickOf(name))?.items.some(
+            item => item === label || item.trim() === label,
+          )
+            ? true
+            : undefined,
         FILTER_MILLISECONDS,
       ).then(
         () => true,
@@ -5244,7 +5263,8 @@ function harnessItemPickReads(): ItemPickReads {
 }
 
 /**
- * Chooses the item labelled `label` of the quick pick open in window `name`: it types the label into the pick's input,
+ * Chooses the item labelled `label` of the quick pick open in window `name`, a label an icon leaves a leading space in
+ * counting as the label: it types the label into the pick's input,
  * which leaves that item alone and active, and presses Enter. The label is looked for in the list after the filter has
  * applied, because the pick's virtualized list draws only as many rows as its window has room for, and the item can be
  * one it has not drawn. It fails naming every item of the pick when the filter leaves none labelled `label`.

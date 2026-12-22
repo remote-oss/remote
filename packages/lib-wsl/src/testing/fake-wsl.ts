@@ -5,6 +5,7 @@
  */
 
 import {createHash} from 'node:crypto';
+import {systemProgramPath} from 'lib-host';
 import type {
   StartError,
   WslFiles,
@@ -70,11 +71,10 @@ export function fakeWsl(
   const written = new Map<string, Uint8Array>();
   const local = new Map<string, Uint8Array>();
   const base: WslSession = {
-    systemRoot: 'C:\\Windows',
-    environment: {PATH: 'C:\\Windows\\System32'},
+    environment: {PATH: 'C:\\Windows\\System32', SystemRoot: 'C:\\Windows'},
     ...session,
   };
-  local.set(`${base.systemRoot ?? ''}\\System32\\wsl.exe`, new Uint8Array(0));
+  local.set(systemProgramPath('wsl.exe', base.environment), new Uint8Array(0));
 
   /** The number of bytes of the `sh -c` prelude, from the command `preludeCommand` makes. */
   function preludeBytes(specification: WslProcessSpecification): number {
