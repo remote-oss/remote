@@ -23,14 +23,24 @@ import {
   folderDialogOpen,
   pressEscape,
   quickPickOf,
+  rowInlineActions,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
   openFolderWindow,
   clearEarlierRows,
+  removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
-import {dockerWrapper, rowsWhen, VIEW} from '../windows/dev-containers-view.ts';
+import {
+  dockerWrapper,
+  menuOf,
+  rowOf,
+  rowsOfOpenedView,
+  rowsWhen,
+  underDevContainers,
+  VIEW,
+} from '../windows/dev-containers-view.ts';
 import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
@@ -92,6 +102,72 @@ async function welcomeWords(name: string): Promise<string | undefined> {
 /** The labels of rows, in order. */
 function labelsOf(rows: readonly RowDetails[]): string[] {
   return rows.map(each => each.label);
+}
+
+/** The local tags of the run's image that give the plain rows of the groups row their own labels. */
+const PLAIN_TAG = 'c3660-plain-b:latest';
+const VOLUME_TAG = 'c3660-volume-a:latest';
+const STOPPED_TAG = 'c3660-stopped-c:latest';
+const LOCAL_VOLUME_TAG = 'c3660-volume-d:latest';
+
+/** The identifier of the container that `image` starts with `labels`, kept running for ten minutes, and stopped at once when `stopped`. */
+async function plainContainer(
+  image: string,
+  labels: readonly string[],
+  stopped: boolean,
+): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'run',
+    '-d',
+    ...runLabelArguments(),
+    ...labels.flatMap(label => ['--label', label]),
+    image,
+    'sleep',
+    '600',
+  ]);
+  const container = stdout.trim();
+  if (stopped) {
+    await execFileAsync('docker', ['stop', container]);
+  }
+  return container;
+}
+
+/** The image reference the container `container` shows as its row label. */
+async function imageLabelOf(container: string): Promise<string> {
+  const {stdout} = await execFileAsync('docker', [
+    'inspect',
+    '-f',
+    '{{.Config.Image}}',
+    container,
+  ]);
+  return stdout.trim();
+}
+
+/** Where a row sits and what it offers: whether it is outside the dev container group, its icon, inline actions and menu. */
+async function rowFactsOf(
+  rows: readonly RowDetails[],
+  label: string,
+): Promise<{
+  under: boolean;
+  icon: string | undefined;
+  inline: string[];
+  menu: string[];
+}> {
+  return {
+    under: !underDevContainers(rows, label),
+    icon: rowOf(rows, label).icon,
+    inline: await rowInlineActions('local', VIEW, label),
+    menu: await menuOf(label),
+  };
+}
+
+/** Reopens the folder `name` in a container and closes its window, so that only its container is left. */
+async function devContainerMade(name: string): Promise<string> {
+  const folder = devContainerFolder(name, {name});
+  const window = await openFolderWindow(folder);
+  await reopenInContainer(window);
+  await closeWindow(window);
+  return folder;
 }
 
 /** The target of the "try a sample" link in the welcome text of the view in window `name`; none when the text has no such link. */
@@ -188,6 +264,118 @@ describe('the Dev Containers view of the Remote Explorer (card containers-30)', 
       {order: true, icon: 'vm-active.svg', connected: true},
     );
     await closeWindow(name);
+  });
+
+  it('F-0901 AC-7, AC-32 (c3660-groups): two dev containers list under Dev Containers in label order, then Other Containers in label order; the plain running row is labelled by its image with the Attach actions and the exact running menu; a stopped volume-labelled container lists there like a plain stopped one', async () => {
+    const image = variable('HARNESS_DEVCONTAINER_IMAGE');
+    const tags = [PLAIN_TAG, VOLUME_TAG, STOPPED_TAG, LOCAL_VOLUME_TAG];
+    const folders: string[] = [];
+    const containers: string[] = [];
+    try {
+      for (const reference of tags) {
+        await execFileAsync('docker', ['tag', image, reference]);
+      }
+      folders.push(await devContainerMade('c3660-beta'));
+      folders.push(await devContainerMade('c3660-alpha'));
+      const plain = await plainContainer(PLAIN_TAG, [], false);
+      const volume = await plainContainer(
+        VOLUME_TAG,
+        ['vsc.devcontainer.volume.name=c3660-volume'],
+        true,
+      );
+      const stopped = await plainContainer(STOPPED_TAG, [], true);
+      const localVolume = await plainContainer(
+        LOCAL_VOLUME_TAG,
+        ['vsch.local.volume=c3660-volume-d'],
+        true,
+      );
+      containers.push(plain, volume, stopped, localVolume);
+      const plainLabel = await imageLabelOf(plain);
+      const volumeLabel = await imageLabelOf(volume);
+      const stoppedLabel = await imageLabelOf(stopped);
+      const localVolumeLabel = await imageLabelOf(localVolume);
+      const imageLabels = [
+        plainLabel,
+        stoppedLabel,
+        volumeLabel,
+        localVolumeLabel,
+      ];
+      const rows = await rowsOfOpenedView(
+        'local',
+        shown =>
+          [...imageLabels, 'c3660-alpha', 'c3660-beta'].every(label =>
+            shown.some(each => each.label === label),
+          ),
+        120_000,
+        true,
+      );
+      const known = [
+        VIEW,
+        'Other Containers',
+        'c3660-alpha',
+        'c3660-beta',
+        ...imageLabels,
+      ];
+      const stoppedFacts = await rowFactsOf(rows, stoppedLabel);
+      const volumeFacts = await rowFactsOf(rows, volumeLabel);
+      const localVolumeFacts = await rowFactsOf(rows, localVolumeLabel);
+      deepStrictEqual(
+        {
+          labelsInOrder: labelsOf(rows).filter(label => known.includes(label)),
+          plainInline: await rowInlineActions('local', VIEW, plainLabel),
+          plainMenu: await menuOf(plainLabel),
+          volume: volumeFacts,
+          localVolume: localVolumeFacts,
+          volumeUnder: volumeFacts.under && localVolumeFacts.under,
+          volumeInline: volumeFacts.inline,
+        },
+        {
+          labelsInOrder: [
+            VIEW,
+            'c3660-alpha',
+            'c3660-beta',
+            'Other Containers',
+            ...imageLabels,
+          ],
+          plainInline: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Remove Container',
+          ],
+          plainMenu: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
+          ],
+          volume: stoppedFacts,
+          localVolume: stoppedFacts,
+          volumeUnder: true,
+          volumeInline: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Remove Container',
+          ],
+        },
+      );
+    } finally {
+      for (const folder of folders) {
+        await removeContainers(folder);
+      }
+      for (const container of containers) {
+        await execFileAsync('docker', ['rm', '-f', container]).catch(
+          () => undefined,
+        );
+      }
+      for (const reference of tags) {
+        await execFileAsync('docker', ['rmi', reference]).catch(
+          () => undefined,
+        );
+      }
+    }
   });
 
   it('F-0901 AC-1 (gate-row-15-part): with no container and a folder open, the view shows the welcome text, and its reopen link starts Reopen in Container', async function () {

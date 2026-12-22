@@ -3990,6 +3990,9 @@ export async function activate(
               title: button,
               isCloseAffordance: true,
             }),
+          showError: text => {
+            void vscode.window.showErrorMessage(text);
+          },
           configFiles: (image, name) =>
             attachConfigFilesOf(context.globalStorageUri.fsPath, image, name),
           exists: file =>
