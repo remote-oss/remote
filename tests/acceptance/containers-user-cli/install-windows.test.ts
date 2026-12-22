@@ -5,10 +5,11 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {execFileSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {runCommand as runProgram} from '../../../tools/command-runner.ts';
+import {wslText} from '../../../tools/acceptance-wsl.ts';
 import {closeWindow, userSettings} from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
 import {coreButtons} from '../windows/platform-forms.ts';
@@ -177,12 +178,10 @@ describe('Install devcontainer CLI on a Windows client (card #5180, F-1201)', fu
   });
 
   it('F-1201 AC-26 (c3828-win-wsl): with executeInWSL on and a distro, the command still offers Add to PATH and Add changes the Windows Path alone, with nothing changed in the distro’s ~/bin and ~/.local/bin', async () => {
-    const distros = execFileSync('wsl.exe', ['-l', '-q'], {
-      encoding: 'utf8',
-      env: {...process.env, WSL_UTF8: '1'},
-    })
+    const listing = runProgram('wsl.exe', ['-l', '-q']);
+    const distros = wslText(`${listing.stdout}${listing.stderr}`)
       .split('\n')
-      .map(line => line.replaceAll('\r', '').trim())
+      .map(line => line.trim())
       .filter(line => line !== '');
     if (distros.length === 0) {
       throw new Error(
@@ -191,11 +190,12 @@ describe('Install devcontainer CLI on a Windows client (card #5180, F-1201)', fu
     }
     /** The listing of the distro's two bin folders. */
     function distroBins(): string {
-      return execFileSync(
-        'wsl.exe',
-        ['--', 'sh', '-c', 'ls -la ~/bin ~/.local/bin 2>/dev/null; true'],
-        {encoding: 'utf8', env: {...process.env, WSL_UTF8: '1'}},
-      );
+      return runProgram('wsl.exe', [
+        '--',
+        'sh',
+        '-c',
+        'ls -la ~/bin ~/.local/bin 2>/dev/null; true',
+      ]).stdout;
     }
     await keepingPath(() =>
       keepingSettings(async () => {
