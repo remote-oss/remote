@@ -43,7 +43,7 @@ export const PATH_SCRIPT = [
   "  'present'",
   '  exit 0',
   '}',
-  "$joined = if ($value -eq '' -or $value.EndsWith(';')) { $value + $folder } else { $value + ';' + $folder }",
+  "$joined = if ($value -eq '' -or $value.EndsWith(';')) { $value + $folder } else { $folder + ';' + $value }",
   "$key.SetValue('Path', $joined, $kind)",
   '$key.Close()',
   'Add-Type -Namespace RemoteOss -Name Broadcast -MemberDefinition \'[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)] public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wide, string narrow, uint flags, uint timeout, out UIntPtr result);\'',
