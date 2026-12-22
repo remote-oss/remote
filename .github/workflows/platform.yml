@@ -555,11 +555,53 @@ jobs:
       - uses: ./.github/actions/setup-pnpm
       - id: install
         run: pnpm install --frozen-lockfile
+      # The engine's programs are upstream releases, each pinned by version and sha256 and checked before it is
+      # installed (#3503). Homebrew builds no bottles for macOS on Intel, so its formulas built lima, docker, buildx and
+      # Compose from source, and the step took 13 to 25 minutes against its limit. The programs go where Homebrew put
+      # them, on the PATH in /usr/local/bin, and the plugins in the Docker CLI's own folder, which a run's DOCKER_CONFIG
+      # doesn't hide. Compose is the CLI plugin alone, as on the Linux runners: a docker-compose on the PATH is the
+      # product's fallback, and c143-dialogs reads a machine without one (#3516).
       - name: Docker for linux/x86_64 through colima
         timeout-minutes: 25
+        env:
+          COLIMA_URL: https://github.com/abiosoft/colima/releases/download/v0.10.3/colima-Darwin-x86_64
+          COLIMA_SHA256: 3082737fe8a98afda11cba7d9a20b6e56fe80c6153464beda04bec630758770b
+          LIMA_URL: https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz
+          LIMA_SHA256: 56a2c9f6a78267d333ebd48da3e254898dc5dce81eb16757e8908404de909baf
+          DOCKER_URL: https://download.docker.com/mac/static/stable/x86_64/docker-29.10.2.tgz
+          DOCKER_SHA256: 9c6e016313cca6e838e902a8506e3da2aed0ebcbe0f1d40ca483e65e5523a14d
+          BUILDX_URL: https://github.com/docker/buildx/releases/download/v0.39.1/buildx-v0.39.1.darwin-amd64
+          BUILDX_SHA256: 52f6c18ba57d1d103aaaecd9c38087af124909c83aa8aa66fd6f130fc6c0619d
+          COMPOSE_URL: https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-darwin-x86_64
+          COMPOSE_SHA256: 59ddcb7f6a077b2b11b361fca4c62a1de20fd44054ec6c98188c9bb993db4fbb
         run: |
-          brew install colima docker docker-buildx docker-compose >/dev/null
-          mkdir -p ~/.docker && printf '{"cliPluginsExtraDirs": ["%s/lib/docker/cli-plugins"]}\n' "$(brew --prefix)" > ~/.docker/config.json
+          downloads="$RUNNER_TEMP/engine"
+          plugins=/usr/local/lib/docker/cli-plugins
+          mkdir -p "$downloads"
+          # Downloads $2 as $1, and fails the step naming it when its sha256 isn't $3.
+          fetch() {
+            curl -fsSL --retry 3 -o "$downloads/$1" "$2"
+            if ! echo "$3  $downloads/$1" | shasum -a 256 -c - >/dev/null; then
+              echo "::error::$1 from $2 doesn't have its pinned sha256 (#3503)"
+              exit 1
+            fi
+          }
+          fetch colima "$COLIMA_URL" "$COLIMA_SHA256"
+          fetch lima.tar.gz "$LIMA_URL" "$LIMA_SHA256"
+          fetch docker.tgz "$DOCKER_URL" "$DOCKER_SHA256"
+          fetch docker-buildx "$BUILDX_URL" "$BUILDX_SHA256"
+          fetch docker-compose "$COMPOSE_URL" "$COMPOSE_SHA256"
+          # lima keeps its own folder, as Homebrew's keg did: limactl finds its guest agent beside it through the link.
+          sudo mkdir -p /opt/lima /usr/local/bin "$plugins"
+          sudo tar -xzf "$downloads/lima.tar.gz" -C /opt/lima
+          sudo ln -sf /opt/lima/bin/limactl /usr/local/bin/limactl
+          tar -xzf "$downloads/docker.tgz" -C "$downloads"
+          sudo install -m 0755 "$downloads/colima" "$downloads/docker/docker" /usr/local/bin
+          sudo install -m 0755 "$downloads/docker-buildx" "$downloads/docker-compose" "$plugins"
+          if command -v docker-compose; then
+            echo "::error::a docker-compose is on the PATH, and the Linux runners have none (#3516)"
+            exit 1
+          fi
           mkdir -p /tmp/colima
           # colima's VM resolves through its host gateway unless it is given resolvers, and on hosted macOS those
           # lookups time out: a pull or a build in a row then fails or takes ten minutes (#5162).
@@ -569,10 +611,11 @@ jobs:
           # job goes back to the default context, which reaches the same engine (#3119).
           sudo ln -sf "$HOME/.colima/default/docker.sock" /var/run/docker.sock
           docker context use default
-          docker version --format '{{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
+          colima version
+          limactl --version
+          docker version --format 'client {{.Client.Version}}, server {{.Server.Os}}/{{.Server.Arch}} {{.Server.Version}}'
           docker buildx version
           docker compose version
-          docker-compose version
       # A VM that still can't resolve a registry fails here, as itself, and not as the rows' pull and build timeouts
       # (#5162). The first line shows the resolvers colima gave the VM's dnsmasq; an image without one shows none. The
       # lookup is getent's, through the VM's own resolver: colima's Ubuntu minimal image has no nslookup, host or dig
