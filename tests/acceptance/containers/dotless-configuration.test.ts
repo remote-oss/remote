@@ -6,26 +6,16 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, writeFileSync} from 'node:fs';
-import path from 'node:path';
 import {
   closeWindow,
   devContainersOf,
   reopenInContainer,
-  runLabelArguments,
-  startInWindow,
-  variable,
-  waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {noticesOnceSettled, quickPickFacts} from '../windows/renderer.ts';
-import {
-  closeScreen,
-  rowsOf,
-  WORKSPACE_ROW,
-  USER_DATA_ROW,
-} from '../windows/authoring-support.ts';
+import {noticesOnceSettled} from '../windows/renderer.ts';
+import {WORKSPACE_ROW, USER_DATA_ROW} from '../windows/authoring-support.ts';
+import {folderWith, wizardPickAfter} from '../windows/dotless-support.ts';
 
 /** The start of the reopen notification's message (F-0402). */
 const NOTICE_START = 'Folder contains a Dev Container configuration file.';
@@ -36,41 +26,6 @@ const REOPEN_IN_CONTAINER = 'remote-containers.reopenInContainer';
 /** The command "Open Container Configuration File" (F-0812). */
 const OPEN_CONFIGURATION_FILE = 'remote-containers.openDevContainerFile';
 
-/** What the wizard's location pick shows once `command` has run in `window`, and the pick closed. */
-async function wizardPickAfter(
-  window: string,
-  command: string,
-): Promise<{title: string | undefined; rows: string[]}> {
-  await startInWindow(window, command);
-  await waitFor(
-    'the wizard’s location pick',
-    async () =>
-      (await quickPickFacts(window))?.placeholder ===
-      'Where would you like to create your container configuration?',
-    120_000,
-  );
-  const facts = await quickPickFacts(window);
-  const rows = (await rowsOf(window)).map(entry => entry[0]);
-  await closeScreen(window);
-  return {title: facts?.title, rows};
-}
-
-/** The folder `name` of the run, made empty, with the file `relative` holding a configuration on the run's image. */
-function folderWith(name: string, relative: string): string {
-  const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c3080', name);
-  const file = path.join(folder, relative);
-  mkdirSync(path.dirname(file), {recursive: true});
-  writeFileSync(
-    file,
-    JSON.stringify({
-      name,
-      image: variable('HARNESS_DEVCONTAINER_IMAGE'),
-      runArgs: runLabelArguments(),
-    }),
-  );
-  return folder;
-}
-
 /** Whether the notices window `window` shows hold the reopen notification. */
 async function noticeShown(window: string): Promise<boolean> {
   return (await noticesOnceSettled(window).catch(() => [])).some(text =>
@@ -80,7 +35,7 @@ async function noticeShown(window: string): Promise<boolean> {
 
 /** Opens a folder with its configuration at `relative` and checks the notification and a normal Reopen in Container. */
 async function resolvedWith(name: string, relative: string): Promise<void> {
-  const folder = folderWith(name, relative);
+  const folder = folderWith('c3080', name, relative);
   const window = await openFolderWindow(folder);
   try {
     const noticed = await noticeShown(window);
@@ -103,7 +58,7 @@ describe('a configuration file that is not at a well-known location (card #3080,
   this.timeout(900_000);
 
   it('F-0207 AC-18 (c3080-dotless): a plain dotless devcontainer.json at the folder root gets no reopen notification, and Reopen in Container and Open Container Configuration File each start the wizard with the two location rows and create no container', async () => {
-    const folder = folderWith('c3080-dotless', 'devcontainer.json');
+    const folder = folderWith('c3080', 'c3080-dotless', 'devcontainer.json');
     const window = await openFolderWindow(folder);
     try {
       const noticed = await noticeShown(window);

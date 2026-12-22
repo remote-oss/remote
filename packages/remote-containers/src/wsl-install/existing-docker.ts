@@ -4,6 +4,7 @@
  * The texts are given back for the caller to show, and nothing here shows anything.
  */
 
+import {type ProgramEnvironment, systemProgramPath} from 'lib-host';
 import type {DistroInventory, ExecRequest, RunFailed, WslRunner} from 'lib-wsl';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {filled} from '../surfaces/filled.ts';
@@ -41,6 +42,8 @@ export interface DistroStepsPorts {
   inventory: DistroInventory;
   /** Tells the user the step the command is at. */
   progress(text: string): void;
+  /** The environment of this process, which names the system folder of the `wsl.exe` the terminal runs. */
+  environment: ProgramEnvironment;
   /** Runs the program `argv` names in the editor's terminal and resolves when its process ends. */
   terminal(
     argv: readonly string[],
@@ -185,7 +188,12 @@ export async function installMissingDistro(
 ): Promise<DistroInstallOutcome> {
   ports.progress(ports.translate(EXISTING_DOCKER_TEMPLATES.S207));
   const ended = await ports.terminal(
-    ['wsl.exe', '--install', '-d', DISTRO_TO_INSTALL],
+    [
+      systemProgramPath('wsl.exe', ports.environment),
+      '--install',
+      '-d',
+      DISTRO_TO_INSTALL,
+    ],
     cancellation,
   );
   if (ended.kind === 'cancelled') {

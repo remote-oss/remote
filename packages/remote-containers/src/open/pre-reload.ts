@@ -223,6 +223,14 @@ export interface CommandChecksPorts {
   dialogs: EngineDialogPort;
   config: Omit<ConfigurationPorts, 'cli' | 'logger'>;
   bridge: Pick<CliBridge, 'readConfiguration'>;
+  /**
+   * The bridge that reads the configuration of `folder` for this run, which is the distro's where the first check ran
+   * in one; without it the read goes through `bridge`.
+   */
+  readBridge?(
+    folder: string,
+    cancellation: AbortSignal,
+  ): Promise<Pick<CliBridge, 'readConfiguration'>>;
   progress: PreReloadProgressPorts;
   clock(): number;
   /** The control manifest check of the Features, made once a configuration is chosen. */
@@ -254,8 +262,31 @@ export async function commandBeforeReload(
     {
       firstCheck,
       dialogs: ports.dialogs,
-      // eslint-disable-next-line id-length -- the choice's dependency is named cli
-      config: {...ports.config, cli: ports.bridge, logger: ports.logger},
+      config: {
+        ...ports.config,
+        // eslint-disable-next-line id-length -- the choice's dependency is named cli
+        cli: {
+          readConfiguration: async (
+            target,
+            containerId,
+            onEvent,
+            cancellation,
+            onStdin,
+            includeMerged,
+          ) =>
+            (
+              (await ports.readBridge?.(folder, cancellation)) ?? ports.bridge
+            ).readConfiguration(
+              target,
+              containerId,
+              onEvent,
+              cancellation,
+              onStdin,
+              includeMerged,
+            ),
+        },
+        logger: ports.logger,
+      },
       progress: ports.progress,
       clock: () => ports.clock(),
     },

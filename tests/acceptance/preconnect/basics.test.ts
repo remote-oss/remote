@@ -103,16 +103,19 @@ describe('the pre-connection script of a connect (card connect-87)', function ()
     const lines = connectionLog().slice(mark);
     const last = lines.findLastIndex(line => line.includes('[preconnect'));
     const probing = lines.findIndex(line => line.startsWith('Server result'));
+    // The script's working folder is the folder of the editor's process: the harness's own on a POSIX client, the
+    // editor's install folder on a Windows one, which the row cannot name, so it reads it only where it is the harness's.
+    const [count, folder, ...rest] = markerOf(script)?.split('\n') ?? [];
     deepStrictEqual(
       [
-        markerOf(script)?.split('\n'),
+        [count, process.platform === 'win32' ? undefined : folder, ...rest],
         lines.filter(line => line.includes('[preconnect')),
         last < probing,
       ],
       [
         [
           '0',
-          process.cwd(),
+          process.platform === 'win32' ? undefined : process.cwd(),
           'notty',
           variable('REMOTE_OSS_F2108_VARIABLE'),
           '',

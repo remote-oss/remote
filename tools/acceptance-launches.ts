@@ -523,6 +523,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-machine-settings.test.ts',
   'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
@@ -580,6 +581,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'log-files.test.ts',
   'log-terminal.test.ts',
   'machine-settings.test.ts',
   'mount-settings.test.ts',
@@ -1417,10 +1419,11 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'preconnect',
       suite: 'preconnect',
-      // Names the platform of the host, so that a Windows client's connect asks no pick before the script runs.
+      // Names the platform of the host under both its aliases, so that a Windows client's connect asks no pick before
+      // the script runs.
       settings: {
         ...RENDERER_LAUNCH.settings,
-        'remote.SSH.remotePlatform': {harness: 'linux'},
+        'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
       },
       // A variable of the editor's environment, which the script of a row reports it received.
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
@@ -2210,6 +2213,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
+        'clone-named-volume.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',
         'clone.test.ts',

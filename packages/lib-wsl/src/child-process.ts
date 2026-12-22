@@ -4,6 +4,7 @@
  */
 
 import type {ChildProcessWithoutNullStreams} from 'node:child_process';
+import {STDIO_DRAIN_MILLISECONDS} from 'lib-host';
 import type {WslProcess} from './process-port.ts';
 
 /** The process port of `child`, which has started. */
@@ -22,9 +23,24 @@ export function wslProcessOf(
         listener(new Uint8Array(chunk));
       }),
     onExit: listener => {
-      child.once('close', (status: number | null) => {
-        listener(status ?? undefined);
+      let timer: NodeJS.Timeout | undefined;
+      let told = false;
+      function tell(status: number | null): void {
+        clearTimeout(timer);
+        if (!told) {
+          told = true;
+          listener(status ?? undefined);
+        }
+      }
+      child.once('exit', (status: number | null) => {
+        timer = setTimeout(() => {
+          tell(status);
+          child.stdin.destroy();
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, STDIO_DRAIN_MILLISECONDS);
       });
+      child.once('close', tell);
     },
     write: data =>
       new Promise<void>((written, failed) => {

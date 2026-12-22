@@ -76,6 +76,7 @@ function portsOver(machine: Machine) {
     runner,
     inventory: createDistroInventory({runner, windowsBuild: 26_100}),
     progress: (text: string) => told.push(text),
+    environment: {SystemRoot: 'D:\\W'},
     terminal: (argv: readonly string[]) => {
       terminalRuns.push(argv);
       return Promise.resolve(machine.terminal ?? {kind: 'exited', status: 0});
@@ -102,7 +103,7 @@ describe('the distro steps of Install Docker in WSL (card #4911, F-0204)', () =>
       ],
       [
         {kind: 'found', name: 'Ubuntu'},
-        [['wsl.exe', '--install', '-d', 'Ubuntu']],
+        [['D:\\W\\System32\\wsl.exe', '--install', '-d', 'Ubuntu']],
         ['--list --verbose'],
         [
           'Installing WSL distribution.',

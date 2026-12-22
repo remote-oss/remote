@@ -11,6 +11,7 @@ import {
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import {
   localChannel,
   type HostChannel,
@@ -499,3 +500,38 @@ describe('the channel of the local machine (card #3158)', () => {
     );
   });
 });
+
+describeHostScriptRuns(
+  'a run whose main process exits while a child holds its pipe (H1)',
+  () => {
+    it('(con2-pipe-held) settles at the exit status after the grace, with the output read, not when the child ends', async () => {
+      const started = Date.now();
+      const {lines, outcome} = await ranWith(
+        localChannel(LINUX),
+        requestOf('sleep 30 &\nprintf "%s\\n" held\nexit 3'),
+      );
+      const waited = Date.now() - started;
+      deepStrictEqual(
+        [lines, outcome, waited >= 400 && waited < 5000],
+        [['held'], {kind: 'exited', status: 3}, true],
+      );
+    });
+
+    it('(con2-pipe-held) a line the child prints after the settle never arrives', async () => {
+      const {lines} = await ranWith(
+        localChannel(LINUX),
+        requestOf(
+          '(sleep 1; printf "%s\\n" late) &\nprintf "%s\\n" held\nexit 3',
+        ),
+      );
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      deepStrictEqual(lines, ['held']);
+    });
+
+    it('(con2-pipe-held) settles at once when no child holds the pipe', async () => {
+      const started = Date.now();
+      await ranWith(localChannel(LINUX), requestOf('exit 0'));
+      deepStrictEqual(Date.now() - started < 400, true);
+    });
+  },
+);

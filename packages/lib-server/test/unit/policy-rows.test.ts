@@ -29,6 +29,22 @@ describe('policy rows (card server-01 table)', () => {
     );
   });
 
+  it('(con2-requirements) wslPolicy({scriptLessStartup: true}) runs no compatibility check: requirementsCheck none', () => {
+    deepStrictEqual(
+      wslPolicy({scriptLessStartup: true, environmentSetupPath: undefined})
+        .requirementsCheck,
+      'none',
+    );
+  });
+
+  it('(con2-requirements) wslPolicy({scriptLessStartup: false}) keeps the bundled helper: requirementsCheck bundledHelper (the Alpine probe is an install parameter, apart from this choice)', () => {
+    deepStrictEqual(
+      wslPolicy({scriptLessStartup: false, environmentSetupPath: undefined})
+        .requirementsCheck,
+      'bundledHelper',
+    );
+  });
+
   it('F-7902 rule 10, AC-29 (con7-no-prefetch): the WSL policy prefetches nothing in either mode, since no extension API reports an editor update (D7b, ruling-2348-no-update-signal)', () => {
     deepStrictEqual(
       [false, true].map(
