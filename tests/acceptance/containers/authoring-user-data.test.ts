@@ -1,6 +1,4 @@
 import {deepStrictEqual} from 'node:assert';
-import {harnessFolderOf} from '../windows/editor-folder.ts';
-import {execFile} from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +9,6 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {promisify} from 'node:util';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
 import {posixPath} from '../windows/platform-forms.ts';
 import {
@@ -55,8 +52,16 @@ import {
   screenWith,
   STRING_SCREENS,
   takenThrough,
+  chooseMini,
   chooseWorkspace,
   CONFIGURATION,
+  containerMade,
+  expectedUserDataOutcome,
+  labelOfContainer,
+  MARKER,
+  markerText,
+  removeContainersAt,
+  userDataOutcomeOf,
   closeScreen,
   emptyStore,
   existing,
@@ -75,10 +80,6 @@ import {
   written,
   writtenToStore,
 } from '../windows/authoring-support.ts';
-
-const execFileAsync = promisify(execFile);
-
-const MARKER = '.devcontainer/.devcontainer-internal.json';
 
 const OPEN_FOLDER = 'remote-containers.openFolder';
 
@@ -109,11 +110,6 @@ const NOTICE_START =
 const INTRODUCTION =
   'https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md';
 
-/** The text of the marker of a slot that belongs to `folder`. */
-function markerText(folder: string): string {
-  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`;
-}
-
 /** The file with the home folder written as `~`, as the overwrite question names it. */
 function tilde(file: string): string {
   const relative = path.relative(os.homedir(), file);
@@ -129,73 +125,6 @@ async function locationRowsOf(
   await startCommand(window);
   await waitForQuickPick(window);
   return rowsOf(window);
-}
-
-/** Picks the custom template `mini` of the run's registry in the pick open in `window`. */
-async function chooseMini(window: string): Promise<void> {
-  await waitForQuickPick(window);
-  await typeInQuickPick(
-    window,
-    `${variable('HARNESS_TEMPLATE_REGISTRY')}/remote-oss-run/custom/mini`,
-  );
-  await waitFor(
-    'the custom row',
-    async () =>
-      (await detailedQuickPickRows(window)).some(each =>
-        each.label.startsWith("Use '"),
-      ),
-    10_000,
-  );
-  await acceptQuickPick(window);
-  await takeOptionScreen(window, 'Greeting:');
-  await takeFeatureScreen(window);
-}
-
-/**
- * The containers the engine made for `folder`. The template writes no run label into the configuration, so the run's
- * clean-up cannot find them, and `removeContainersOf` removes them.
- */
-async function containersOf(folder: string): Promise<string[]> {
-  const {stdout} = await execFileAsync('docker', [
-    'ps',
-    '--all',
-    '--quiet',
-    '--filter',
-    `label=devcontainer.local_folder=${folder}`,
-  ]);
-  return stdout.split('\n').filter(line => line !== '');
-}
-
-/** Waits until the engine has made a container for `folder`, which is what the reload does by itself. */
-function containerMade(folder: string): Promise<void> {
-  return waitFor(
-    `a container for ${folder}`,
-    async () => (await containersOf(folder)).length > 0,
-    240_000,
-  );
-}
-
-/** Removes the containers the engine made for `folder`. */
-async function removeContainersOf(folder: string): Promise<void> {
-  const containers = await containersOf(folder);
-  if (containers.length > 0) {
-    await execFileAsync('docker', ['rm', '--force', ...containers]);
-  }
-}
-
-/** The label `label` of the container of `folder`, read from the engine. */
-async function labelOfContainer(
-  folder: string,
-  label: string,
-): Promise<string> {
-  const [container = ''] = await containersOf(folder);
-  const {stdout} = await execFileAsync('docker', [
-    'inspect',
-    '-f',
-    `{{index .Config.Labels "${label}"}}`,
-    container,
-  ]);
-  return harnessFolderOf(stdout.trim());
 }
 
 /** A folder named `name` below `parent` in the run's folder, made empty. */
@@ -489,7 +418,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
     });
   });
 
-  it('F-0403 AC-4 (u7-part): Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
+  it('F-0403 AC-4 (u7): Open Folder in Container on an empty folder asks where, the user data folder leaves the folder unchanged, writes the configuration and a marker for it, and reloads into a container whose configuration label is the stored file', async () => {
     const target = emptyFolder('', 'u7-target');
     await withWindow('u7', {}, async window => {
       const running = startCommand(window, OPEN_FOLDER);
@@ -503,21 +432,9 @@ describe('the location pick and the store of user data (card containers-91)', fu
       );
       const facts = await quickPickFacts(window);
       const rows = await rowsOf(window);
-      await chooseQuickPickRow(window, USER_DATA_ROW);
-      await waitForPickAfterLocation(window);
-      await chooseMini(window);
-      const stored = path.join(storeRoot(), 'u7-target', CONFIGURATION);
-      await written(stored);
-      await containerMade(target);
+      const outcome = await userDataOutcomeOf(window, target);
       deepStrictEqual(
-        [
-          facts,
-          rows,
-          existing(target, '.devcontainer', '.devcontainer.json'),
-          readFileSync(path.join(storeRoot(), 'u7-target', MARKER), 'utf8'),
-          await labelOfContainer(target, 'devcontainer.config_file'),
-          await labelOfContainer(target, 'devcontainer.local_folder'),
-        ],
+        [facts, rows, outcome],
         [
           {
             title: LOCATION.title,
@@ -529,14 +446,11 @@ describe('the location pick and the store of user data (card containers-91)', fu
             [WORKSPACE_ROW, '', LOCATION.workspaceDetail, true],
             [USER_DATA_ROW, '', LOCATION.userDataDetail, false],
           ],
-          [],
-          markerText(target),
-          stored,
-          target,
+          expectedUserDataOutcome(target),
         ],
       );
       await closeWindow('u7-target');
-      await removeContainersOf(target);
+      await removeContainersAt(target);
     });
   });
 
@@ -570,7 +484,7 @@ describe('the location pick and the store of user data (card containers-91)', fu
         ]);
       } finally {
         await closeWindow(name).catch(() => undefined);
-        await removeContainersOf(folder);
+        await removeContainersAt(folder);
       }
     }
     deepStrictEqual(seen, [
@@ -875,7 +789,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
         );
       } finally {
         await closeWindow('c92-reopen').catch(() => undefined);
-        await removeContainersOf(folder);
+        await removeContainersAt(folder);
       }
     });
   });

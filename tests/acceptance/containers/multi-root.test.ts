@@ -33,7 +33,6 @@ import {
   engineMountSourceOf,
   engineSuffix,
 } from '../windows/platform-forms.ts';
-import {longPath} from '../../../tools/engine-paths.ts';
 import {editorFolderOf} from '../windows/editor-folder.ts';
 import {missingDockerReading} from '../windows/dialog-reading.ts';
 import {
@@ -282,21 +281,15 @@ async function addedTo(
 }
 
 /**
- * Whether the dialog's `shown` value names `folder`: the value is a path in the form the dialog writes it, which on
- * Windows is a URI path with forward slashes and a drive letter (`/c:/…`), a letter of either case, and the long form
- * of the folder's name, where the harness's own path may be the short one.
+ * Whether the dialog's `shown` value names `folder`: the dialog writes the folder's path with a trailing separator, and
+ * on Windows its backslashes and its drive letter's case may differ from the harness's own form of the path.
  */
 function sameFolder(shown: string, folder: string): boolean {
   function normal(value: string): string {
-    return value
-      .replace(/\\/g, '/')
-      .replace(/^\/(?=[A-Za-z]:)/, '')
-      .replace(/\/$/, '');
+    const slashed = value.replace(/\\/g, '/').replace(/\/$/, '');
+    return process.platform === 'win32' ? slashed.toLowerCase() : slashed;
   }
-  function caseless(value: string): string {
-    return process.platform === 'win32' ? value.toLowerCase() : value;
-  }
-  return caseless(normal(shown)) === caseless(normal(longPath(folder)));
+  return normal(shown) === normal(folder);
 }
 
 /**
@@ -312,6 +305,11 @@ function savedFolder(
     return path.resolve(path.dirname(file), entry.path);
   }
   if (entry.uri !== undefined) {
+    if (!entry.uri.startsWith('file:')) {
+      throw new Error(
+        `a folder of ${file} is named by a uri that is not a file one: ${JSON.stringify(entry)}`,
+      );
+    }
     return fileURLToPath(entry.uri);
   }
   throw new Error(
@@ -520,7 +518,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
       const containers = await devContainersOf(workspace.folder);
       facts = [
         (await windowState(remote)).remoteName,
-        await windowTitle(remote),
+        withoutAdministratorMark(await windowTitle(remote)),
         containers.length,
         await bindSources(containers[0] ?? ''),
       ];
@@ -533,9 +531,9 @@ describe('multi-root workspaces (card coverage-104)', function () {
       [
         [
           'dev-container',
-          '[c104-sibling (Workspace) [Dev Container: Sibling]]',
+          `[c104-sibling (Workspace) [Dev Container: Sibling${engineSuffix()}]]`,
           1,
-          [workspace.folder],
+          [engineMountSourceOf(workspace.folder)],
         ],
         [],
       ],
