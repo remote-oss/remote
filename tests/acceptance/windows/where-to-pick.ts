@@ -155,5 +155,8 @@ export async function closedAfterOutcome(
   await removeContainersAt(target);
 }
 
-/** The folder dialog of Open Folder in Container starts at the local home directory, which the dialog writes with a closing slash. */
-export const LOCAL_HOME_START = `${os.homedir()}/`;
+/**
+ * The folder dialog of Open Folder in Container starts at the local home directory, which the dialog writes with the
+ * client's separator closing it: a backslash on Windows (#5417), a slash elsewhere.
+ */
+export const LOCAL_HOME_START = `${os.homedir()}${path.sep}`;

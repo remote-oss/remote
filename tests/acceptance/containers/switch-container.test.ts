@@ -16,6 +16,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   chooseQuickPickItem,
   dialogOf,
@@ -201,7 +202,12 @@ describe('Switch Container (card containers-166, F-0407)', function () {
         JSON.stringify(await stateOf(window)),
         await dialogOf(window),
       ],
-      [NO_OTHER, ['Cancel', 'Open Folder in Container...'], before, undefined],
+      [
+        NO_OTHER,
+        coreButtons(['Cancel', 'Open Folder in Container...']),
+        before,
+        undefined,
+      ],
     );
   });
 

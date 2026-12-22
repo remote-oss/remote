@@ -27,6 +27,10 @@ import {
 } from './acceptance-registry.ts';
 import {type RunCluster, startRunCluster} from './acceptance-kubernetes.ts';
 import {
+  pinnedExtensionFilesOf,
+  pinnedExtensionsLine,
+} from './acceptance-pinned-extensions.ts';
+import {
   MINIROOTFS,
   prepareRunDistros,
   type RunWslDistros,
@@ -464,6 +468,10 @@ export interface HarnessDependencies {
     runFolder: string,
     image: string | undefined,
   ) => Promise<RunCluster>;
+  /** The VSIX file of each pinned extension of `extensionIds`, by id, from the run's download cache (tools/acceptance-pinned-extensions.ts). */
+  pinnedExtensions: (
+    extensionIds: readonly string[],
+  ) => Promise<ReadonlyMap<string, string>>;
   /** Imports the run's own WSL distros for a launch that asks for them, on a Windows client only. */
   prepareWslDistros: (
     runId: string,
@@ -1290,14 +1298,16 @@ export interface Install {
 
 /**
  * The installs of a run: the run's VSIX files into the run's extensions folder, and for each launch with extensions of
- * its own, the same files and the packaged VSIX of each of its own extensions into the launch's folder. A launch that
- * starts VS Code has its folder installed with VS Code's CLI.
+ * its own, the same files, the packaged VSIX of each of its own extensions and the file of each of its pinned ones
+ * (`pinnedFiles`, by id) into the launch's folder. A launch that starts VS Code has its folder installed with VS Code's
+ * CLI. A pinned extension without a file is refused.
  */
 export function installsOf(
   root: string,
   runFolder: string,
   vsixFiles: readonly string[],
   launches: readonly Launch[],
+  pinnedFiles: ReadonlyMap<string, string> = new Map(),
 ): Install[] {
   return [
     {
@@ -1309,7 +1319,11 @@ export function installsOf(
       if (launch.kind !== 'plain') {
         return [];
       }
-      if (launch.client === undefined && launch.withExtensions === undefined) {
+      if (
+        launch.client === undefined &&
+        launch.withExtensions === undefined &&
+        launch.pinnedExtensions === undefined
+      ) {
         return [];
       }
       return [
@@ -1326,11 +1340,40 @@ export function installsOf(
             ...(launch.languagePack === undefined
               ? []
               : [languagePackVsixOf(runFolder, launch.languagePack)]),
+            ...(launch.pinnedExtensions ?? []).map(extensionId =>
+              pinnedFileIn(pinnedFiles, extensionId, launch.label),
+            ),
           ],
           client: launch.client ?? 'vscodium',
         },
       ];
     }),
+  ];
+}
+
+/** The file of the pinned extension `extensionId` in `pinnedFiles`, which the launch `label` installs; one the run has none of is refused. */
+function pinnedFileIn(
+  pinnedFiles: ReadonlyMap<string, string>,
+  extensionId: string,
+  label: string,
+): string {
+  const file = pinnedFiles.get(extensionId);
+  if (file === undefined) {
+    throw new Error(
+      `launch ${label} installs ${extensionId}, but the run fetched no file for it`,
+    );
+  }
+  return file;
+}
+
+/** The pinned extensions the launches of `chosen` install, each id once. */
+export function pinnedExtensionsOf(chosen: readonly Launch[]): string[] {
+  return [
+    ...new Set(
+      chosen.flatMap(launch =>
+        launch.kind === 'plain' ? (launch.pinnedExtensions ?? []) : [],
+      ),
+    ),
   ];
 }
 
@@ -1569,6 +1612,14 @@ async function prepare(
         dependencies.vscodeExecutable(genuineVersion),
       )
     : undefined;
+  const pinned = pinnedExtensionsOf(chosen);
+  const pinnedFiles =
+    pinned.length === 0
+      ? new Map<string, string>()
+      : await step('the pinned extensions', () =>
+          dependencies.pinnedExtensions(pinned),
+        );
+  // A launch that starts VS Code, or installs pinned extensions, gets its install only when the run makes it.
   const installs = installsOf(
     root,
     runFolder,
@@ -1577,10 +1628,12 @@ async function prepare(
       ? launchesOf(root).filter(
           launch =>
             launch.kind !== 'plain' ||
-            launch.client === undefined ||
-            chosen.includes(launch),
+            (launch.client === undefined &&
+              launch.pinnedExtensions === undefined) ||
+            chosen.some(each => each.label === launch.label),
         )
       : [],
+    pinnedFiles,
   ).filter(install => install.files.length > 0);
   if (installs.length > 0) {
     const editorCommands = {
@@ -1924,6 +1977,9 @@ export async function runLaunches(
     if (launch !== undefined) {
       // The line a log reader splits the run's output at: tools/flake-ledger.ts reads each launch's rows after it.
       report(`acceptance: launch ${launch.label}`);
+      if (launch.kind === 'plain' && launch.pinnedExtensions !== undefined) {
+        report(pinnedExtensionsLine(launch.label, launch.pinnedExtensions));
+      }
     }
     if (launch?.hostSetup !== undefined) {
       // The helper of the previous launch ends HELPER_GRACE_MILLISECONDS after its window; a live one would be
@@ -3461,6 +3517,17 @@ if (isMainModule(import.meta.url)) {
             image,
             machine: `${process.platform}-${process.arch}`,
           }),
+        pinnedExtensions: extensionIds =>
+          pinnedExtensionFilesOf(
+            path.join(
+              REPOSITORY_ROOT,
+              '.vscode-test',
+              'downloads',
+              'extensions',
+            ),
+            extensionIds,
+            downloadWithRetry,
+          ),
         prepareTemplates: (root, runFolder, address, devContainerImage) =>
           prepareRunTemplates(
             runCommand,
