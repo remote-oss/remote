@@ -1,6 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {setUserSetting} from '../windows/folder-windows.ts';
@@ -26,6 +26,7 @@ import {
 import {
   echoes,
   editConfiguration,
+  firstUnprivilegedPort,
   folderOf,
   freePort,
   localPortOf,
@@ -446,9 +447,7 @@ describe('the declared forwardPorts (card containers-72)', function () {
   });
 
   it('F-1101 AC-9 (elevate-silent): with elevateIfNeeded on privileged ports, neither the declared batch nor the manual path prompts, and both fall back to an unprivileged local port', async function () {
-    const unprivileged = Number(
-      readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
-    );
+    const unprivileged = await firstUnprivilegedPort();
     if (unprivileged <= 82) {
       // The host binds every port here, so the condition cannot be made.
       this.skip();

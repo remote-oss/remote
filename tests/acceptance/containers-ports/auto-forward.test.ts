@@ -1,6 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {readFileSync} from 'node:fs';
 import {promisify} from 'node:util';
 import {setUserSetting} from '../windows/folder-windows.ts';
 import {
@@ -23,11 +22,12 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
+  firstUnprivilegedPort,
   folderOf,
   freePort,
   isFree,
-  listenInTerminal,
   listeningPorts,
+  listenInTerminal,
   localPortOf,
   occupy,
   portsOf,
@@ -182,9 +182,7 @@ describe('port forwarding stays core’s (card containers-75, F-1102)', function
   });
 
   it('F-1102 AC-5 (privileged-port): a listener on a privileged port the host cannot bind is forwarded on a substitute local port, with no dialog', async function () {
-    const unprivileged = Number(
-      readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
-    );
+    const unprivileged = await firstUnprivilegedPort();
     if (unprivileged <= 81) {
       // The host binds every port here, so the condition cannot be made.
       this.skip();

@@ -5,7 +5,6 @@
  */
 
 import {deepStrictEqual} from 'node:assert';
-import {readFileSync} from 'node:fs';
 import {
   attachedWithFile,
   closedWindowsBut,
@@ -24,6 +23,7 @@ import {
   waitForDialog,
 } from '../windows/renderer.ts';
 import {
+  firstUnprivilegedPort,
   freePort,
   listenInTerminal,
   localPortOf,
@@ -46,13 +46,6 @@ const OTHER_SETTING = 'remote.otherPortsAttributes';
 
 /** How long after its start a window's tunnel model may show the could-not-be-used dialog again (core's 10 s), plus a margin. */
 const MISMATCH_COOLDOWN_MILLISECONDS = 12_000;
-
-/** The first local port that a user of the host may bind, as the kernel says. */
-function firstUnprivilegedPort(): number {
-  return Number(
-    readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
-  );
-}
 
 describe('the port attributes of an attach file act as the configuration’s (card #4348, F-0602 AC-23)', function () {
   this.timeout(600_000);
@@ -216,7 +209,7 @@ describe('the port attributes of an attach file act as the configuration’s (ca
   });
 
   it('F-0602 AC-23 (c4348-elevate): with elevateIfNeeded on privileged ports, neither the declared batch nor the manual path prompts, and both fall back to an unprivileged local port', async function () {
-    const unprivileged = firstUnprivilegedPort();
+    const unprivileged = await firstUnprivilegedPort();
     if (unprivileged <= 82) {
       // The host binds every port here, so the condition cannot be made.
       this.skip();

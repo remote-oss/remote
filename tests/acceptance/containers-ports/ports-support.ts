@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import {connect, createServer, type Server} from 'node:net';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -187,6 +187,20 @@ export async function isFree(port: number): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * The first local port that a user of the client may bind: the kernel's on Linux. On any other client the privileged
+ * ports the rows use (81 and 82) are tried on the loopback: 0 when both bind, so that a row that needs a port the
+ * client refuses skips, and 1024 when one does not.
+ */
+export async function firstUnprivilegedPort(): Promise<number> {
+  if (process.platform === 'linux') {
+    return Number(
+      readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
+    );
+  }
+  return (await isFree(81)) && (await isFree(82)) ? 0 : 1024;
 }
 
 /** The local port of the one row `window` shows for remote `port`, once it is shown. */
