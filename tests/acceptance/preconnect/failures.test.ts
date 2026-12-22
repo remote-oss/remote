@@ -420,13 +420,12 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       appendScript([answerEntry('pf7b', 'Allow'), ...dismissals('pf7b')]);
       const mark = connectionLog().length;
       const dialog = await withSetting(script, () => failureOf('pf7b'));
-      const refusals = logSince(mark).filter(
-        line =>
-          line.startsWith('[preconnect (stderr)]') &&
-          line.includes('cannot be loaded'),
+      // Windows PowerShell wraps its error at the console's width, so the refusal's words are matched across lines.
+      const refused = /\[preconnect \(stderr\)\][^]*UnauthorizedAccess/.test(
+        logSince(mark).join('\n'),
       );
       deepStrictEqual(
-        [dialog.question, refusals.length > 0, markerOf(script)],
+        [dialog.question, refused, markerOf(script)],
         [failedWith('non-zero exit code 1'), true, undefined],
       );
     } finally {
