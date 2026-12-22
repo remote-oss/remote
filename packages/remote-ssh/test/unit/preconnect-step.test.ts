@@ -9,7 +9,12 @@ import type {
   ProcessSpecification,
 } from 'lib-ssh';
 import {connect} from '../../src/pipeline/connect.ts';
-import {preconnectStep} from '../../src/pipeline/preconnect-step.ts';
+import {
+  PATH_VARIABLE,
+  POWERSHELL_WRAPPER,
+  preconnectStep,
+  REFUSAL_MARKER,
+} from '../../src/pipeline/preconnect-step.ts';
 import type {ConnectInput} from '../../src/pipeline/steps.ts';
 import {contentHashOf} from '../../src/preconnect/approvals.ts';
 import {programPath} from '../../src/preconnect/script-path.ts';
@@ -222,6 +227,7 @@ describe('the pre-connection script step (card connect-87)', () => {
             program: SCRIPT,
             programArguments: [],
             environment: {PATH: '/usr/bin'},
+            cwd: WORK,
           },
         ],
         [true],
@@ -443,23 +449,23 @@ describe('the pre-connection script step (card connect-87)', () => {
     );
   });
 
-  it('F-2108 AC-28: on Windows a path that does not end in .ps1 fails with the unsupported-script-type text before the dialog, any stored confirmation and any process', async () => {
+  /** The failure of the unsupported script type, which Windows shows after the question and the existence check. */
+  const UNSUPPORTED_FAILURE = {
+    kind: 'failed',
+    failure: {kind: 'preconnectFailed', reason: {id: 'S153', values: []}},
+  };
+
+  it('(c2108-not-ps1-after-allow) F-2108 AC-28: on Windows a file that does not end in .ps1 is asked about first, and after Allow fails with the unsupported-script-type text and starts nothing', async () => {
     const scene = new Scene();
     scene.platform = 'windows';
-    scene.stored.set(WINDOWS_SHELL_SCRIPT, contentHashOf(BYTES));
     scene.files.set(WINDOWS_SHELL_SCRIPT, BYTES);
+    scene.present.add(programPath(WINDOWS_SHELL_SCRIPT, WORK));
     const result = await scene.execute(WINDOWS_SHELL_SCRIPT);
     deepStrictEqual(
       [result, scene.asked, scene.spawned, scene.hints, scene.logged()],
       [
-        {
-          kind: 'failed',
-          failure: {
-            kind: 'preconnectFailed',
-            reason: {id: 'S153', values: []},
-          },
-        },
-        [],
+        UNSUPPORTED_FAILURE,
+        [{path: WINDOWS_SHELL_SCRIPT, changed: false}],
         [],
         [
           {
@@ -471,6 +477,53 @@ describe('the pre-connection script step (card connect-87)', () => {
         ],
         failureLines(UNSUPPORTED),
       ],
+    );
+  });
+
+  it('(c2108-not-ps1-skip) F-2108 AC-28: on Windows a declined question for a file that does not end in .ps1 runs no check, shows nothing and starts nothing', async () => {
+    const scene = new Scene();
+    scene.platform = 'windows';
+    scene.answers = ['skip'];
+    scene.present.add(programPath(WINDOWS_SHELL_SCRIPT, WORK));
+    const result = await scene.execute(WINDOWS_SHELL_SCRIPT);
+    deepStrictEqual(
+      [result, scene.asked.length, scene.spawned, scene.hints],
+      [DONE, 1, [], []],
+    );
+  });
+
+  it('(c2108-not-ps1-stored) F-2108 AC-28: on Windows a stored confirmation skips the question, and the unsupported-script-type text still comes before any process', async () => {
+    const scene = new Scene();
+    scene.platform = 'windows';
+    scene.stored.set(WINDOWS_SHELL_SCRIPT, contentHashOf(BYTES));
+    scene.files.set(WINDOWS_SHELL_SCRIPT, BYTES);
+    scene.present.add(programPath(WINDOWS_SHELL_SCRIPT, WORK));
+    deepStrictEqual(
+      [await scene.execute(WINDOWS_SHELL_SCRIPT), scene.asked, scene.spawned],
+      [UNSUPPORTED_FAILURE, [], []],
+    );
+  });
+
+  it('(c2108-relative) F-2108 AC-45: on Windows a relative path that does not resolve, ending in .ps1 or not, is asked about and then fails as not found, as configured, and never as the unsupported type', async () => {
+    const results = [];
+    for (const configured of ['missing.ps1', 'missing.cmd']) {
+      const scene = new Scene();
+      scene.platform = 'windows';
+      results.push([
+        await scene.execute(configured),
+        scene.asked.map(question => question.path),
+        scene.spawned,
+        scene.logged(),
+      ]);
+    }
+    deepStrictEqual(
+      results,
+      ['missing.ps1', 'missing.cmd'].map(configured => [
+        failedWith(`script not found: ${configured}`),
+        [configured],
+        [],
+        failureLines(`script not found: ${configured}`),
+      ]),
     );
   });
 
@@ -518,17 +571,44 @@ describe('the pre-connection script step (card connect-87)', () => {
     );
   });
 
-  it('(c5167-argv) F-2108 7.E1: on Windows the script runs through powershell.exe -NoProfile -NonInteractive -File, from an argument list with no execution policy', async () => {
+  it('(c5167-argv) F-2108 7.E1: on Windows the script runs through powershell.exe -NoProfile -NonInteractive -Command with the wrapper, the path in one environment variable, the editor’s folder as working directory and no execution policy', async () => {
     const {scene, program} = windowsScene(WINDOWS_SCRIPT);
     await scene.execute(WINDOWS_SCRIPT);
     deepStrictEqual(scene.spawned, [
       {
         program:
           'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-        programArguments: ['-NoProfile', '-NonInteractive', '-File', program],
-        environment: {PATH: '/usr/bin'},
+        programArguments: [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          POWERSHELL_WRAPPER,
+        ],
+        environment: {PATH: '/usr/bin', [PATH_VARIABLE]: program},
+        cwd: WORK,
       },
     ]);
+  });
+
+  it('(c2108-wrapper) F-2108 AC-44: the wrapper reads the path from its variable first and removes the variable, holds no path and no execution-policy change, and catches the security refusal alone', () => {
+    deepStrictEqual(
+      [
+        POWERSHELL_WRAPPER.startsWith(
+          `$target = $env:${PATH_VARIABLE}; Remove-Item Env:${PATH_VARIABLE};`,
+        ),
+        /\bBypass\b|Set-ExecutionPolicy|-ExecutionPolicy/iu.test(
+          POWERSHELL_WRAPPER,
+        ),
+        POWERSHELL_WRAPPER.match(/catch \[[^\]]+\]/gu),
+        POWERSHELL_WRAPPER.includes(`'${REFUSAL_MARKER}'`),
+      ],
+      [
+        true,
+        false,
+        ['catch [System.Management.Automation.PSSecurityException]'],
+        true,
+      ],
+    );
   });
 
   it('(c5167-system-root) F-2108 7.E1: on Windows PowerShell is started by its full path under the SystemRoot of the environment', async () => {
@@ -551,16 +631,19 @@ describe('the pre-connection script step (card connect-87)', () => {
     );
   });
 
-  it('(c5167-argv) F-2108 7.E1: on Windows a path with a space and an ampersand is the fourth argument, unchanged', async () => {
+  it('(c5167-argv) F-2108 7.E1: on Windows a path with a space and an ampersand travels in the variable alone, unchanged, and no argument holds it', async () => {
     const awkward = 'C:\\my scripts\\a&b.ps1';
     const {scene, program} = windowsScene(awkward);
     await scene.execute(awkward);
-    deepStrictEqual(scene.spawned[0]?.programArguments, [
-      '-NoProfile',
-      '-NonInteractive',
-      '-File',
-      program,
-    ]);
+    deepStrictEqual(
+      [
+        scene.spawned[0]?.environment[PATH_VARIABLE],
+        scene.spawned[0]?.programArguments.some(argument =>
+          argument.includes(program),
+        ),
+      ],
+      [program, false],
+    );
   });
 
   it('(c5167-detail) F-2108 AC-19: on Windows an exit of 1 keeps the detail non-zero exit code 1, and PowerShell’s message reaches the log as the stderr line', async () => {
@@ -583,6 +666,73 @@ describe('the pre-connection script step (card connect-87)', () => {
     );
   });
 
+  it('(c2108-refused) F-2108 AC-44: on Windows an exit of 1 whose standard error holds the refusal line fails with PowerShell’s text after the marker, trimmed', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    const refusal =
+      'File C:\\s\\pre.ps1 cannot be loaded. The file C:\\s\\pre.ps1 is not digitally signed.';
+    scene.behaviour = process => {
+      process.complain(`${REFUSAL_MARKER}${refusal}  \r\n`);
+      process.end(1);
+    };
+    deepStrictEqual(await scene.execute(WINDOWS_SCRIPT), failedWith(refusal));
+  });
+
+  it('(c2108-refused) F-2108 AC-44: the refusal line is read across chunks of standard error, and only a line that starts with the marker counts', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.behaviour = process => {
+      process.complain('noise before\n');
+      process.complain(`${REFUSAL_MARKER}not signed`);
+      process.complain(' for this system\nnoise after\n');
+      process.end(1);
+    };
+    const split = await scene.execute(WINDOWS_SCRIPT);
+    const inside = windowsScene(WINDOWS_SCRIPT).scene;
+    inside.behaviour = process => {
+      process.complain(`say ${REFUSAL_MARKER}not a refusal\n`);
+      process.end(1);
+    };
+    deepStrictEqual(
+      [split, await inside.execute(WINDOWS_SCRIPT)],
+      [
+        failedWith('not signed for this system'),
+        failedWith('non-zero exit code 1'),
+      ],
+    );
+  });
+
+  it('(c2108-refused) F-2108 AC-44: a non-zero exit without the marker keeps its code, a marker with no text counts for nothing, and a script that exits 0 is not failed by one', async () => {
+    const results = [];
+    for (const [text, status] of [
+      ['an ordinary error\n', 3],
+      [`${REFUSAL_MARKER}\n`, 1],
+      [`${REFUSAL_MARKER}printed by the script\n`, 0],
+    ] as const) {
+      const {scene} = windowsScene(WINDOWS_SCRIPT);
+      scene.behaviour = process => {
+        process.complain(text);
+        process.end(status);
+      };
+      results.push(await scene.execute(WINDOWS_SCRIPT));
+    }
+    deepStrictEqual(results, [
+      failedWith('non-zero exit code 3'),
+      failedWith('non-zero exit code 1'),
+      DONE,
+    ]);
+  });
+
+  it('(c2108-refused) F-2108 AC-44: the marker is Windows only: a script on Linux that writes it keeps the exit code as the detail', async () => {
+    const scene = new Scene();
+    scene.behaviour = process => {
+      process.complain(`${REFUSAL_MARKER}forged\n`);
+      process.end(1);
+    };
+    deepStrictEqual(
+      await scene.execute(SCRIPT),
+      failedWith('non-zero exit code 1'),
+    );
+  });
+
   it('(c5167-posix) F-2108 AC-19: on Linux the script is spawned as it is, with no arguments, and an exit of 1 keeps the detail', async () => {
     const scene = new Scene();
     scene.behaviour = process => {
@@ -597,6 +747,7 @@ describe('the pre-connection script step (card connect-87)', () => {
             program: SCRIPT,
             programArguments: [],
             environment: {PATH: '/usr/bin'},
+            cwd: WORK,
           },
         ],
         failedWith('non-zero exit code 1'),
@@ -604,22 +755,17 @@ describe('the pre-connection script step (card connect-87)', () => {
     );
   });
 
-  it('F-2108 AC-28: on Windows a file named only .ps1 has no extension and is refused', async () => {
+  it('F-2108 AC-28: on Windows a file named only .ps1 has no extension, is asked about, and is refused after Allow', async () => {
     const scene = new Scene();
     scene.platform = 'windows';
+    scene.present.add(programPath(WINDOWS_BARE_EXTENSION, WORK));
     deepStrictEqual(
-      [await scene.execute(WINDOWS_BARE_EXTENSION), scene.asked, scene.spawned],
       [
-        {
-          kind: 'failed',
-          failure: {
-            kind: 'preconnectFailed',
-            reason: {id: 'S153', values: []},
-          },
-        },
-        [],
-        [],
+        await scene.execute(WINDOWS_BARE_EXTENSION),
+        scene.asked.map(question => question.path),
+        scene.spawned,
       ],
+      [UNSUPPORTED_FAILURE, [WINDOWS_BARE_EXTENSION], []],
     );
   });
 

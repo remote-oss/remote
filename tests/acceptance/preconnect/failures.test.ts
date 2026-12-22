@@ -10,6 +10,7 @@ import {
   openWindow,
   readUserSettings,
   recordLines,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
@@ -310,26 +311,29 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
     ]);
   });
 
-  it('F-2108 AC-28 (not-ps1): on a Windows client a script that is not a .ps1 file fails the connect with no dialog about it, with the unsupported script type as the detail and the PreconnectScriptFailure row, and the script does not run', async function () {
+  it('F-2108 AC-28 (c2108-not-ps1-after-allow): on a Windows client a file that is not a .ps1 is asked about first, and after Allow nothing is started and the failure dialog gives the unsupported script type with Close Remote, Retry and More Actions..., and the PreconnectScriptFailure row', async function () {
     if (process.platform !== 'win32') {
       this.skip();
     }
     const script = writeScript('not-ps1.sh', 'echo ran > "$MARKER"');
-    appendScript(dismissals('pf28'));
+    appendScript([answerEntry('pf28', 'Allow'), ...dismissals('pf28')]);
     const dialog = await withSetting(script, () => failureOf('pf28'));
     const {first} = await tableShown('pf28');
     const detail = 'Unsupported script type. Provide a .ps1 script on Windows.';
     deepStrictEqual(
       [
         dialog.question,
-        dialogLines('pf28').length,
+        dialog.buttons,
+        dialogLines('pf28').filter(line => line.held !== true).length,
         first[0],
         first[1]?.replaceAll(' ', ''),
         markerOf(script),
       ],
       [
         `Could not establish connection to "harness": ${detail}`,
-        0,
+        // windows-form: the failure dialog's own order, the same on Linux and on Windows (hosted run 48465567185)
+        ['Close Remote', 'Retry', 'More Actions...'],
+        1,
         'PreconnectScriptFailure',
         `The pre-connect script has failed (${detail})`.replaceAll(' ', ''),
         undefined,
@@ -395,7 +399,7 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
 
   it('F-2108 AC-6 (ps1-spaced): on a Windows client a .ps1 whose name holds a space and an ampersand runs through PowerShell as one path, and the window connects', async function () {
     if (process.platform !== 'win32') {
-      // A Windows client's row: the script runs through powershell.exe -File.
+      // A Windows client's row: the script runs through powershell.exe.
       this.skip();
     }
     const script = writeScript(
@@ -434,18 +438,160 @@ describe('the pre-connection script that fails the connect (card connect-87)', f
       appendScript([answerEntry('pf7b', 'Allow'), ...dismissals('pf7b')]);
       const mark = connectionLog().length;
       const dialog = await withSetting(script, () => failureOf('pf7b'));
-      // Windows PowerShell wraps its error at the console's width, so the refusal's words are matched across lines.
-      const refused = /\[preconnect \(stderr\)\][^]*UnauthorizedAccess/.test(
-        logSince(mark).join('\n'),
-      );
+      // The wrapper writes PowerShell's refusal as one marker line of standard error, which the log shows and the failure dialog carries.
+      const refused =
+        /\[preconnect \(stderr\)\] remote-oss-preconnect-refused:[^]*(cannot be loaded|digitally signed)/.test(
+          logSince(mark).join('\n'),
+        );
       deepStrictEqual(
-        [dialog.question, refused, markerOf(script)],
-        [failedWith('non-zero exit code 1'), true, undefined],
+        [
+          dialog.question.startsWith(
+            'Could not establish connection to "harness": ',
+          ),
+          /cannot be loaded|digitally signed/.test(dialog.question),
+          refused,
+          markerOf(script),
+        ],
+        [true, true, true, undefined],
       );
     } finally {
       inWindowsPowerShell(
         `Set-ExecutionPolicy ${before} -Scope CurrentUser -Force`,
       );
     }
+  });
+
+  it('F-2108 AC-43 (c2108-desktop-edition): on a Windows client with PowerShell 7 installed the script runs in Windows PowerShell 5.1, with no arguments and the editor’s installation folder as its working directory, its output is in the log after the line naming it, and the window connects', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    // The row tells 5.1 from 7 only where 7 is installed: a runner without it stops here.
+    function sevenIsInstalled(): boolean {
+      try {
+        return (
+          runCommand('pwsh', [
+            '-NoProfile',
+            '-Command',
+            '$PSVersionTable.PSEdition',
+          ]).stdout.trim() === 'Core'
+        );
+      } catch {
+        return false;
+      }
+    }
+    const script = writeScript(
+      'desktop-edition.ps1',
+      [
+        'Add-Content -LiteralPath $MARKER -Value $PSVersionTable.PSEdition',
+        'Add-Content -LiteralPath $MARKER -Value $args.Count',
+        'Add-Content -LiteralPath $MARKER -Value $PWD.Path',
+        'Write-Output $PSVersionTable.PSEdition',
+      ].join('\n'),
+    );
+    appendScript([answerEntry('pf43', 'Allow')]);
+    const mark = connectionLog().length;
+    await withSetting(script, () => openConnected('pf43'));
+    const lines = logSince(mark);
+    const named = lines.findIndex(
+      line =>
+        line.startsWith('running the pre-connection script ') &&
+        line.endsWith(`\\f2108\\${path.win32.basename(script)}`),
+    );
+    deepStrictEqual(
+      [
+        sevenIsInstalled(),
+        markerOf(script),
+        named >= 0 &&
+          lines.slice(named + 1).some(line => line === '[preconnect] Desktop'),
+      ],
+      [
+        true,
+        `Desktop\n0\n${path.win32.dirname(variable('HARNESS_EDITOR_EXECUTABLE'))}\n`,
+        true,
+      ],
+    );
+  });
+
+  it('F-2108 AC-44 (c2108-refused): on a Windows client under the RemoteSigned policy a .ps1 with a downloaded-file mark is not run, and the connection fails with the failure dialog whose detail carries PowerShell’s refusal', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    const before = inWindowsPowerShell(
+      'Get-ExecutionPolicy -Scope CurrentUser',
+    ).trim();
+    inWindowsPowerShell(
+      'Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force',
+    );
+    try {
+      const effective = inWindowsPowerShell(
+        'Get-ExecutionPolicy -Scope CurrentUser',
+      ).trim();
+      if (before === '' || effective !== 'RemoteSigned') {
+        throw new Error(
+          `the RemoteSigned policy is not set for the current user: it was "${before}", it is "${effective}"`,
+        );
+      }
+      const script = writeScript(
+        'refused.ps1',
+        "Set-Content -LiteralPath $MARKER -Value 'ran'",
+      );
+      // The mark of a file that came from the Internet: the zone identifier stream with ZoneId 3.
+      inWindowsPowerShell(
+        `Set-Content -LiteralPath '${script.replaceAll("'", "''")}' -Stream Zone.Identifier -Value ('[ZoneTransfer]' + [char]13 + [char]10 + 'ZoneId=3')`,
+      );
+      appendScript([answerEntry('pf44', 'Allow'), ...dismissals('pf44')]);
+      const dialog = await withSetting(script, () => failureOf('pf44'));
+      deepStrictEqual(
+        [
+          dialog.question.startsWith(
+            'Could not establish connection to "harness": ',
+          ),
+          /is not digitally signed|cannot be loaded/.test(dialog.question),
+          dialog.question.includes('non-zero exit code'),
+          dialog.buttons,
+          markerOf(script),
+        ],
+        [
+          true,
+          true,
+          false,
+          // windows-form: the failure dialog's own order, the same on Linux and on Windows (hosted run 48465567185)
+          ['Close Remote', 'Retry', 'More Actions...'],
+          undefined,
+        ],
+      );
+    } finally {
+      inWindowsPowerShell(
+        `Set-ExecutionPolicy ${before} -Scope CurrentUser -Force`,
+      );
+    }
+  });
+
+  it('F-2108 AC-45 (c2108-relative): on a Windows client a relative path that does not resolve, ending in .ps1 or not, fails as not found, as configured, and neither the absolute-path hint nor the unsupported script type is shown', async function () {
+    if (process.platform !== 'win32') {
+      this.skip();
+    }
+    const results: unknown[] = [];
+    for (const [window, configured] of [
+      ['pf45a', 'missing.ps1'],
+      ['pf45b', 'missing.cmd'],
+    ] as const) {
+      appendScript([answerEntry(window, 'Allow'), ...dismissals(window)]);
+      const dialog = await withSetting(configured, () => failureOf(window));
+      const shown = recordLines(undefined, window).map(line => line.question);
+      results.push([
+        dialog.question,
+        shown.filter(
+          question =>
+            question.includes('Ensure the provide path is an absolute path') ||
+            question.includes('Unsupported script type'),
+        ),
+      ]);
+      await closeAllButLocal();
+    }
+    deepStrictEqual(results, [
+      [failedWith('script not found: missing.ps1'), []],
+      [failedWith('script not found: missing.cmd'), []],
+    ]);
   });
 });
