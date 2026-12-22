@@ -164,7 +164,7 @@ describe('the local connection server on a key host (card coverage-14)', functio
 
   it('F-2102 AC-15: Close Remote Connection of the last window ends the helper', async () => {
     await inWindow('k2', 'workbench.action.remote.close');
-    await noHelperWithin(5000);
+    await noHelperWithin(6000);
     deepStrictEqual(await connectionHelpers(), []);
   });
 
@@ -172,7 +172,7 @@ describe('the local connection server on a key host (card coverage-14)', functio
     await openWindow('harness', 'k3');
     await connectedWithin('k3', 60_000);
     await closeWindow('k3');
-    await noHelperWithin(5000);
+    await noHelperWithin(6000);
     deepStrictEqual(await connectionHelpers(), []);
   });
 

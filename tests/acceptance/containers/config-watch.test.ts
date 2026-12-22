@@ -44,6 +44,7 @@ import {
   toastWhen,
 } from '../windows/config-watch-support.ts';
 import {storeRoot} from '../windows/authoring-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The text of the error dialog of a setup that fails (F-0410's). */
 const S034 = 'An error occurred setting up the container.';
@@ -627,11 +628,7 @@ describe('the rebuild prompt when the configuration changes (card coverage-106)'
           afterReload,
         ],
         [
-          [
-            '',
-            S034,
-            ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
-          ],
+          ['', S034, recoveryButtons()],
           true,
           {hashes: before, containers: []},
           [],

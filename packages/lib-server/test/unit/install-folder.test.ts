@@ -81,7 +81,7 @@ describe('the install folder setting', () => {
   });
 
   for (const entry of ['~', '~/', '~/My_Servers-1.0']) {
-    it(`F-2407 AC-7 (ruling-1277-tilde): ${JSON.stringify(entry)} is used as written, for the host to expand against its home folder`, () => {
+    it(`F-2407 AC-24 (ruling-1277-tilde): ${JSON.stringify(entry)} is used as written, for the host to expand against its home folder`, () => {
       deepStrictEqual(installFolderFor({devbox: entry}, 'devbox'), {
         kind: 'folder',
         folder: entry,

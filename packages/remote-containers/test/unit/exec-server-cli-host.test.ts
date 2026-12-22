@@ -11,6 +11,7 @@ import {localExecServer} from 'lib-server/testing/local-exec-server';
 import type {CliLine} from '../../src/cli/cli-host.ts';
 import type {PlacedCli} from '../../src/cli/cli-paths.ts';
 import {execServerCliHost} from '../../src/cli/exec-server-cli-host.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const PLACED: PlacedCli = {
   node: '/home/dev/.vscode-server/bin/abc/node',
@@ -18,7 +19,7 @@ const PLACED: PlacedCli = {
     '/home/dev/.vscode-server/remote-oss-containers-cli/1.2.3/devcontainer.js',
   preload:
     '/home/dev/.vscode-server/remote-oss-containers-cli/1.2.3/cli-preload.js',
-  editorModules: '/home/dev/.vscode-server/bin/abc/node_modules',
+  editorModules: ['/home/dev/.vscode-server/bin/abc/node_modules'],
 };
 
 const HOST_ENVIRONMENT = {
@@ -99,7 +100,7 @@ describe('the dev container CLI on the SSH host (card #3244)', () => {
                 BUILDKIT_PROGRESS: 'plain',
                 COMPOSE_PROJECT_NAME: 'project_devcontainer',
                 ELECTRON_RUN_AS_NODE: '1',
-                REMOTE_OSS_EDITOR_MODULES: PLACED.editorModules,
+                REMOTE_OSS_EDITOR_MODULES: JSON.stringify(PLACED.editorModules),
               },
             },
           },
@@ -239,7 +240,7 @@ describe('the dev container CLI on the SSH host (card #3244)', () => {
     }
   });
 
-  describe('run for real, on a shell of this machine', () => {
+  describeHostScriptRuns('run for real, on a shell of this machine', () => {
     let folder = '';
     let node = '';
 

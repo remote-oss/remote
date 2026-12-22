@@ -1,6 +1,5 @@
 /**
- * @fileoverview The entry of WSL in the web editor: the same activation with the browser's handlers and no presence
- * check, then a resolver that refuses every WSL window.
+ * @fileoverview The entry of WSL in the web editor: the same activation with the browser's handlers, then a resolver that refuses every WSL window.
  */
 
 import * as vscode from 'vscode';
@@ -9,13 +8,7 @@ import {createLogger} from 'lib-log';
 import {standDownHost} from 'lib-standdown';
 import {activateWsl} from './activation.ts';
 import {RUNTIME_COMMAND_IDS} from './commands/runtime-commands.ts';
-import {presenceBoundMilliseconds} from './defaults.ts';
-import {
-  authorities,
-  commands,
-  contextKeys,
-  standDown,
-} from './identifiers.generated.ts';
+import {authorities, commands, standDown} from './identifiers.generated.ts';
 import {
   STAND_DOWN_BUTTON,
   STAND_DOWN_WARNING,
@@ -44,7 +37,6 @@ export async function activate(
       commands,
       runtimeCommandIds: RUNTIME_COMMAND_IDS,
       standDown,
-      noDistrosKey: contextKeys.noWSLDistrosInstalled,
     },
     standDownTexts: {
       warning: translate(STAND_DOWN_WARNING),
@@ -52,12 +44,8 @@ export async function activate(
     },
     standDown: standDownHost(vscode),
     commands: host,
-    contextKeys: host,
     handlers: webHandlers(translate),
     runtimeHandler: webRuntimeHandler(translate),
-    logger,
-    presenceBoundMilliseconds,
-    startTimer: () => () => undefined,
   });
   if (result.kind !== 'serving') {
     return;

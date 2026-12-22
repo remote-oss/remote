@@ -30,6 +30,8 @@ export interface RebuildIntent {
 export interface RebuildIntentValue {
   removeExistingContainer: true;
   buildNoCache: boolean;
+  /** The host that stored it; an intent an earlier version stored has none. */
+  hostId?: string;
 }
 
 /** The shape a stored intent has. */
@@ -39,12 +41,15 @@ export function isIntentValue(value: unknown): value is RebuildIntentValue {
     typeof record === 'object' &&
     record !== null &&
     record.removeExistingContainer === true &&
-    typeof record.buildNoCache === 'boolean'
+    typeof record.buildNoCache === 'boolean' &&
+    (record.hostId === undefined || typeof record.hostId === 'string')
   );
 }
 
-/** The handoffs of rebuild intents. */
-export type RebuildHandoffs = HandoffKind<RebuildIntentValue>;
+/** The handoffs of rebuild intents, and the id of the extension host that leaves and takes them. */
+export type RebuildHandoffs = HandoffKind<RebuildIntentValue> & {
+  hostId: string;
+};
 
 /** Leaves an intent for `payload`, the authority's payload of the window that will reload. */
 export function storeRebuildIntent(
@@ -55,16 +60,27 @@ export function storeRebuildIntent(
   return leaveHandoff(handoffs, payload, {
     removeExistingContainer: true,
     buildNoCache: options.buildNoCache,
+    hostId: handoffs.hostId,
   });
 }
 
-/** Takes the intent for `payload` once; none when there was none or it expired. */
+/**
+ * Takes the intent for `payload` once; none when there was none, it expired, or this host stored it: a connect of the
+ * host that reloads must leave the intent for the host that follows the reload.
+ */
 export function takeRebuildIntent(
   handoffs: RebuildHandoffs,
   payload: string,
 ): RebuildIntent | undefined {
+  if (handoffs.store.peek(payload)?.value.hostId === handoffs.hostId) {
+    return undefined;
+  }
   const entry = takeHandoff(handoffs, payload);
   return entry === undefined
     ? undefined
-    : {storedAt: entry.storedAt, ...entry.value};
+    : {
+        storedAt: entry.storedAt,
+        removeExistingContainer: true,
+        buildNoCache: entry.value.buildNoCache,
+      };
 }

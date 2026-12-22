@@ -5,6 +5,7 @@ import {
   spawn,
   spawnSync,
 } from 'node:child_process';
+import {randomBytes} from 'node:crypto';
 import {promisify} from 'node:util';
 import {createServer, type Server} from 'node:http';
 import {
@@ -39,6 +40,18 @@ import {
   powershellScript,
 } from '../../src/scripts/powershell-script.ts';
 import {parametersFor} from './fake-host.ts';
+import {
+  agePastFloor,
+  bareStage,
+  deadStage,
+  liveStage,
+} from './cli-bin-sweep.ts';
+import {
+  downloadPercents,
+  downloadShape,
+  downloadsBeforeUnpack,
+  failureOf,
+} from './progress-rows.ts';
 
 /** A Windows host as pwsh on Linux plays it: a home, a folder of stand-in programs, and the Windows variables. */
 interface PowershellHost {
@@ -113,14 +126,14 @@ function blockOf(output: string): ResultBlock | 'none' {
   return 'block' in read ? read.block : 'none';
 }
 
-/** Runs the request's PowerShell script under pwsh on the host and reads its result block. */
-function runOn(
+/** Runs the request's PowerShell script under pwsh on the host and keeps both output streams. */
+function streamsOf(
   host: PowershellHost,
   request: BootstrapRequest,
   parameters: ScriptParameters,
   variables: Readonly<Record<string, string | undefined>> = WINDOWS_VARIABLES,
   stub = '',
-): ResultBlock | 'none' {
+): {stdout: string; stderr: string} {
   const {file, environment} = scriptRun(
     host,
     request,
@@ -137,7 +150,18 @@ function runOn(
       `pwsh did not run (${pwshRun.error.message}): install it with tools/install-pwsh`,
     );
   }
-  return blockOf(pwshRun.stdout);
+  return {stdout: pwshRun.stdout, stderr: pwshRun.stderr};
+}
+
+/** Runs the request's PowerShell script under pwsh on the host and reads its result block. */
+function runOn(
+  host: PowershellHost,
+  request: BootstrapRequest,
+  parameters: ScriptParameters,
+  variables: Readonly<Record<string, string | undefined>> = WINDOWS_VARIABLES,
+  stub = '',
+): ResultBlock | 'none' {
+  return blockOf(streamsOf(host, request, parameters, variables, stub).stdout);
 }
 
 /** Like `runOn`, but leaves the event loop free while pwsh runs, for a row that serves the download itself. */
@@ -146,6 +170,26 @@ function runOnWhileServing(
   request: BootstrapRequest,
   parameters: ScriptParameters,
 ): Promise<ResultBlock | 'none'> {
+  return runServing(host, request, parameters).then(stdout => blockOf(stdout));
+}
+
+/** Like `runOnWhileServing`, but returns every output line, for a row that reads the progress lines. */
+function outputWhileServing(
+  host: PowershellHost,
+  request: BootstrapRequest,
+  parameters: ScriptParameters,
+): Promise<string[]> {
+  return runServing(host, request, parameters).then(stdout =>
+    stdout.split('\n'),
+  );
+}
+
+/** Runs the script on the host while the server serves, and gives its whole output. */
+function runServing(
+  host: PowershellHost,
+  request: BootstrapRequest,
+  parameters: ScriptParameters,
+): Promise<string> {
   const {file, environment} = scriptRun(
     host,
     request,
@@ -155,7 +199,7 @@ function runOnWhileServing(
   return promisify(execFile)('pwsh', [...PWSH_ARGUMENTS, file], {
     encoding: 'utf8',
     env: environment,
-  }).then(({stdout}) => blockOf(stdout));
+  }).then(({stdout}) => stdout);
 }
 
 function single(step: ScriptStep): BootstrapRequest {
@@ -208,6 +252,7 @@ describe('the PowerShell bootstrap script, run under pwsh', function () {
           'host.arch',
           'host.libc',
           'host.release',
+          'host.prettyName',
           'host.tool.tar',
           'host.tool.curl',
           'host.tool.wget',
@@ -221,6 +266,7 @@ describe('the PowerShell bootstrap script, run under pwsh', function () {
           'host.arch': 'x64',
           'host.libc': 'unknown',
           'host.release': 'windows',
+          'host.prettyName': '',
           'host.tool.tar': 'yes',
           'host.tool.curl': 'yes',
           'host.tool.wget': 'no',
@@ -423,6 +469,7 @@ function serverArchive(
   host: PowershellHost,
   launcher: string,
   product: string | null = `{"commit": "${parametersFor().commit}"}\n`,
+  filler: number | null = null,
 ): string {
   const source = path.join(host.root, 'source');
   mkdirSync(path.join(source, 'server-top', path.dirname(launcher)), {
@@ -433,6 +480,12 @@ function serverArchive(
     const file = path.join(source, 'server-top', 'product.json');
     writeFileSync(file, product);
     utimesSync(file, OLD_TIME, OLD_TIME);
+  }
+  if (filler !== null) {
+    writeFileSync(
+      path.join(source, 'server-top', 'filler.bin'),
+      randomBytes(filler),
+    );
   }
   const archive = path.join(host.root, 'server.zip');
   zipOf(source, archive);
@@ -515,13 +568,99 @@ function serving(
     response.writeHead(status);
     response.end(body);
   });
+  return listenOnFreePort(server, '/server.zip');
+}
+
+/** Puts `server` on a free loopback port and gives its address under `urlPath`. */
+function listenOnFreePort(
+  server: Server,
+  urlPath: string,
+): Promise<{server: Server; address: string}> {
   return new Promise(resolve => {
     server.listen(0, '127.0.0.1', () => {
       const bound = server.address();
       const port = typeof bound === 'object' && bound !== null ? bound.port : 0;
-      resolve({server, address: `http://127.0.0.1:${String(port)}/server.zip`});
+      resolve({server, address: `http://127.0.0.1:${String(port)}${urlPath}`});
     });
   });
+}
+
+/**
+ * Serves the downloads the progress rows need, at one address: `parts.zip` answers HEAD with the archive's length and
+ * writes the archive in eight parts a second apart, `plain.zip` answers without a length and writes the archive at
+ * once, and every other address answers 404. `hold.zip` answers HEAD with the archive's length and writes the archive
+ * in four steps a second apart — a quarter, a half, three quarters, then 98 percent — holding three seconds at that
+ * percent before the rest, so the monitor's one-second sample sits inside the hold.
+ */
+function servingProgress(
+  archive: Buffer,
+): Promise<{server: Server; address: string}> {
+  const server = createServer((incoming, response) => {
+    const address = incoming.url ?? '';
+    if (address.includes('404')) {
+      response.writeHead(404);
+      response.end('missing');
+      return;
+    }
+    if (incoming.method === 'HEAD') {
+      if (address.includes('parts') || address.includes('hold')) {
+        response.writeHead(200, {'Content-Length': String(archive.length)});
+      } else {
+        response.writeHead(200);
+      }
+      response.end();
+      return;
+    }
+    if (address.includes('parts')) {
+      response.writeHead(200, {'Content-Length': String(archive.length)});
+      const partSize = Math.ceil(archive.length / 8);
+      let offset = 0;
+      function writeNext() {
+        if (offset >= archive.length) {
+          response.end();
+          return;
+        }
+        const end = Math.min(offset + partSize, archive.length);
+        response.write(archive.subarray(offset, end));
+        offset = end;
+        if (offset < archive.length) {
+          setTimeout(writeNext, 1000);
+        } else {
+          response.end();
+        }
+      }
+      writeNext();
+      return;
+    }
+    if (address.includes('hold')) {
+      response.writeHead(200, {'Content-Length': String(archive.length)});
+      const shares = [0.25, 0.5, 0.75, 0.98];
+      let written = 0;
+      let step = 0;
+      function writeShare() {
+        const end = Math.floor(archive.length * (shares[step] ?? 1));
+        if (end > written) {
+          response.write(archive.subarray(written, end));
+          written = end;
+        }
+        step += 1;
+        if (step < shares.length) {
+          setTimeout(writeShare, 1000);
+        } else {
+          setTimeout(() => {
+            response.write(archive.subarray(written));
+            response.end();
+          }, 3000);
+        }
+      }
+      writeShare();
+      return;
+    }
+    incoming.resume();
+    response.writeHead(200);
+    response.end(archive);
+  });
+  return listenOnFreePort(server, '/');
 }
 
 describe('the PowerShell install, run under pwsh', function () {
@@ -815,6 +954,97 @@ describe('the PowerShell install, run under pwsh', function () {
           ['server.downloadStatus'],
         ),
         {status: 'ServerDownloadFailed', 'server.downloadStatus': '404'},
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a CLI download reports its progress from 0 to 100', async () => {
+    const host = powershellHost();
+    const archive = readFileSync(
+      serverArchive(host, 'codium', undefined, 20000),
+    );
+    const {server, address} = await servingProgress(archive);
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}parts.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      const percents = downloadPercents(lines);
+      deepStrictEqual(
+        [...downloadShape(percents), downloadsBeforeUnpack(lines)],
+        [0, 100, true, true, true, true],
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a download that holds at 98 percent reports every step five points or more, the closing 100 included', async () => {
+    const host = powershellHost();
+    const archive = readFileSync(
+      serverArchive(host, 'codium', undefined, 500000),
+    );
+    const {server, address} = await servingProgress(archive);
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}hold.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      const percents = downloadPercents(lines);
+      deepStrictEqual(
+        downloadShape(percents),
+        [0, 100, true, true, true],
+        `percents: ${percents.join(' ')}`,
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a CLI download with no Content-Length header reports only 0 and 100', async () => {
+    const host = powershellHost();
+    const archive = readFileSync(serverArchive(host, 'codium'));
+    const {server, address} = await servingProgress(archive);
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}plain.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      deepStrictEqual(downloadPercents(lines), [0, 100]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', async () => {
+    const host = powershellHost();
+    const {server, address} = await servingProgress(Buffer.from('missing'));
+    try {
+      const parameters = cliParameters(host, {
+        archiveUrl: `${address}404.zip`,
+      });
+      const lines = await outputWhileServing(
+        host,
+        single('installCli'),
+        parameters,
+      );
+      deepStrictEqual(
+        [downloadPercents(lines), ...failureOf(lines)],
+        [[0], 'ServerDownloadFailed', '404'],
       );
     } finally {
       server.close();
@@ -1511,23 +1741,58 @@ const COMMIT_C = 'c'.repeat(40);
 describe('the PowerShell cleanup, run under pwsh', function () {
   this.timeout(60000);
 
-  it('F-2413: keepNewest keeps the newest installs and the current one', () => {
+  it('F-2413, F-2413 AC-30: keepNewest keeps the current install, which counts as one of the installs kept, and the newest old ones, whether the current one is the oldest, the newest or in between', () => {
+    const parameters = {
+      ...parametersFor(),
+      cleanup: {kind: 'keepNewest' as const, count: 3},
+    };
+    deepStrictEqual(
+      [
+        {
+          [parameters.commit]: 400,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+        {
+          [parameters.commit]: 5,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+        {
+          [parameters.commit]: 15,
+          [COMMIT_A]: 10,
+          [COMMIT_B]: 20,
+          [COMMIT_C]: 30,
+        },
+      ].map(ages => {
+        const host = powershellHost();
+        const installs = installsAged(host, parameters, ages);
+        runOn(host, single('cleanup'), parameters);
+        return readdirSync(installs).sort();
+      }),
+      [
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+        [COMMIT_A, COMMIT_B, parameters.commit].sort(),
+      ],
+    );
+  });
+
+  it('F-2413 AC-30: keepNewest of a data folder with no install of the current commit keeps the newest installs up to the count', () => {
     const host = powershellHost();
     const parameters = {
       ...parametersFor(),
       cleanup: {kind: 'keepNewest' as const, count: 2},
     };
     const installs = installsAged(host, parameters, {
-      [parameters.commit]: 400,
       [COMMIT_A]: 10,
       [COMMIT_B]: 20,
       [COMMIT_C]: 30,
     });
     runOn(host, single('cleanup'), parameters);
-    deepStrictEqual(
-      readdirSync(installs).sort(),
-      [COMMIT_A, COMMIT_B, parameters.commit].sort(),
-    );
+    deepStrictEqual(readdirSync(installs).sort(), [COMMIT_A, COMMIT_B].sort());
   });
 
   it('F-2413: keepNewest removes a leftover that was modified two hours ago, and one modified a minute ago stays, as does another folder', () => {
@@ -1606,6 +1871,122 @@ describe('the PowerShell cleanup, run under pwsh', function () {
       holder.kill();
     }
   });
+
+  describe('the cli-bin stages of killed runs (card #2886)', () => {
+    /** The host's cli-bin, with bin/ present so the cleanup reaches it. */
+    function cliBin(
+      host: PowershellHost,
+      parameters: ScriptParameters,
+    ): string {
+      const data = path.join(host.home, parameters.dataFolderName);
+      mkdirSync(path.join(data, 'bin'), {recursive: true});
+      return path.join(data, 'cli-bin');
+    }
+
+    /** A host with its cli-bin present, the cleanup's parameters, and the per-run name prefix. */
+    function sweepHost(): {
+      host: PowershellHost;
+      parameters: ScriptParameters;
+      cliBinFolder: string;
+      prefix: string;
+    } {
+      const host = powershellHost();
+      const parameters = {
+        ...parametersFor(),
+        cleanup: {kind: 'onlyCurrentKeepLeftovers' as const},
+      };
+      return {
+        host,
+        parameters,
+        cliBinFolder: cliBin(host, parameters),
+        prefix: `${parameters.commit}.1700000000000`,
+      };
+    }
+
+    it('removes a stage of a dead pid with its .stage. and .archive. entries, and keeps the stage of a live pid', () => {
+      const {host, parameters, cliBinFolder, prefix} = sweepHost();
+      deadStage(cliBinFolder, prefix);
+      const liveStageName = liveStage(cliBinFolder, prefix, false);
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(readdirSync(cliBinFolder).sort(), [liveStageName]);
+    });
+
+    it('keeps the .stage. and .archive. entries of a live pid', () => {
+      const {host, parameters, cliBinFolder, prefix} = sweepHost();
+      const liveStageName = liveStage(cliBinFolder, prefix, true);
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(
+        readdirSync(cliBinFolder).sort(),
+        [
+          liveStageName,
+          `${liveStageName}.archive.${String(process.pid)}`,
+          `${liveStageName}.stage.${String(process.pid)}`,
+        ].sort(),
+      );
+    });
+
+    it('removes an empty cli-bin', () => {
+      const {host, parameters, cliBinFolder} = sweepHost();
+      mkdirSync(cliBinFolder, {recursive: true});
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(existsSync(cliBinFolder), false);
+    });
+
+    it('leaves a name that is not the per-run form', () => {
+      const {host, parameters, cliBinFolder} = sweepHost();
+      for (const name of ['notes', 'two.fields']) {
+        mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+      }
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(readdirSync(cliBinFolder).sort(), [
+        'notes',
+        'two.fields',
+      ]);
+    });
+
+    it('keeps a per-run name whose third field is not a pid', () => {
+      const {host, parameters, cliBinFolder} = sweepHost();
+      for (const name of ['a.b.c', 'x.y.']) {
+        mkdirSync(path.join(cliBinFolder, name), {recursive: true});
+      }
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(readdirSync(cliBinFolder).sort(), ['a.b.c', 'x.y.']);
+    });
+
+    it('keeps a dead stage younger than the sweep floor of ten minutes', () => {
+      const {host, parameters, cliBinFolder, prefix} = sweepHost();
+      const deadStageName = bareStage(cliBinFolder, prefix);
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(readdirSync(cliBinFolder).sort(), [deadStageName]);
+    });
+
+    it('keeps a dead stage whose mtime is in the future', () => {
+      const {host, parameters, cliBinFolder, prefix} = sweepHost();
+      const deadStageName = bareStage(cliBinFolder, prefix);
+      const future = new Date(Date.now() + 2 * 60_000);
+      utimesSync(path.join(cliBinFolder, deadStageName), future, future);
+      runOn(host, single('cleanup'), parameters);
+      deepStrictEqual(readdirSync(cliBinFolder).sort(), [deadStageName]);
+    });
+
+    it('keeps a non-empty cli-bin without asking for confirmation', () => {
+      const {host, parameters, cliBinFolder, prefix} = sweepHost();
+      const liveStageName = liveStage(cliBinFolder, prefix, false);
+      // A file inside the stage, so cli-bin stays non-empty after the sweep.
+      writeFileSync(path.join(cliBinFolder, liveStageName, 'partial'), '');
+      // The file moves the stage's own mtime: age it again, so only the pid check can keep it.
+      agePastFloor(cliBinFolder, [liveStageName]);
+      const {stdout, stderr} = streamsOf(host, single('cleanup'), parameters);
+      deepStrictEqual(
+        [
+          factsOf(blockOf(stdout), []),
+          readdirSync(cliBinFolder).sort(),
+          stderr,
+        ],
+        [{status: 'Ok'}, [liveStageName], ''],
+      );
+    });
+  });
 });
 
 /** The key of the CLI's place in the parameters. */
@@ -1658,6 +2039,45 @@ describe('the PowerShell CLI install, run under pwsh', function () {
         {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
         'launcher',
         false,
+      ],
+    );
+  });
+
+  it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install makes no bin folder, and a data folder that cannot be made is a write failure, named', () => {
+    const host = powershellHost();
+    const parameters = cliParameters(host, {
+      archivePath: serverArchive(host, 'codium'),
+    });
+    const installed = factsOf(runOn(host, single('installCli'), parameters), [
+      'cli.path',
+    ]);
+    const dataFolder = path.join(host.home, parameters.dataFolderName);
+    const blocked = powershellHost();
+    const blockedParameters = cliParameters(blocked, {
+      archivePath: serverArchive(blocked, 'codium'),
+    });
+    writeFileSync(
+      path.join(blocked.home, blockedParameters.dataFolderName),
+      'a file',
+    );
+    deepStrictEqual(
+      [
+        installed,
+        existsSync(path.join(dataFolder, 'bin')),
+        factsOf(runOn(blocked, single('installCli'), blockedParameters), [
+          'server.writeFailedPath',
+        ]),
+      ],
+      [
+        {status: 'Ok', 'cli.path': cliFileOf(host, parameters)},
+        false,
+        {
+          status: 'CreateInstallDirFailed',
+          'server.writeFailedPath': path.join(
+            blocked.home,
+            blockedParameters.dataFolderName,
+          ),
+        },
       ],
     );
   });

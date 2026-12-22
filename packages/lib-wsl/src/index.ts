@@ -64,12 +64,18 @@ export {
   type WslRunnerPorts,
 } from './runner.ts';
 export {
+  installWslElevated,
+  type InstallWslOutcome,
+  type InstallWslPorts,
+} from './install-wsl.ts';
+export {
   createPathMapper,
   type DistroPath,
   type NotTranslatable,
   type PathMapper,
 } from './path-mapper.ts';
 export {wslProcessOf} from './child-process.ts';
+export {localFiles, localSession, localSpawner} from './local-process.ts';
 export {
   createWslHostChannel,
   type WslHostChannelPorts,

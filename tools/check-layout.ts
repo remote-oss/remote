@@ -3,11 +3,11 @@
  * code, followed by tools/check-workspace.ts. `tools/check-layout` runs it.
  */
 
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {checkWorkspace} from './check-workspace.ts';
 import {EDITOR_ENGINE} from './editor-floor.ts';
-import {checkStringTables} from './string-tables.ts';
+import {checkStringTables, type TranslatedFiles} from './string-tables.ts';
 import {
   EXTENSION_FOLDERS,
   expectedPackageName,
@@ -143,7 +143,17 @@ function checkPackageFolder(
         const shipped = existsSync(path.join(directory, 'CHANGELOG.md'))
           ? ['LICENSE', 'CHANGELOG.md']
           : ['LICENSE'];
-        for (const file of shipped.filter(name => !kept.includes(`!${name}`))) {
+        const programs = path.join(directory, 'src', 'programs');
+        const built = existsSync(programs)
+          ? readdirSync(programs)
+              .filter(
+                name => name.endsWith('.ts') && !name.endsWith('.test.ts'),
+              )
+              .map(name => `dist/${name.slice(0, -'.ts'.length)}.js`)
+          : [];
+        for (const file of [...shipped, ...built].filter(
+          name => !kept.includes(`!${name}`),
+        )) {
           problems.push(
             `${where}/.vscodeignore leaves ${file} out of the package`,
           );
@@ -190,9 +200,13 @@ function checkPackagingTool(root: string, problems: string[]): void {
   }
 }
 
-function stringTableProblems(root: string, folder: string): string[] {
+function stringTableProblems(
+  root: string,
+  folder: string,
+  parsed: TranslatedFiles,
+): string[] {
   try {
-    return checkStringTables(root, folder).map(
+    return checkStringTables(root, folder, parsed).map(
       problem => `string-tables: ${problem}`,
     );
   } catch (error) {
@@ -277,10 +291,11 @@ export function checkLayout(root: string): string[] {
   const rootLicense = existsSync(path.join(root, 'LICENSE'))
     ? readFileSync(path.join(root, 'LICENSE'), 'utf8')
     : undefined;
+  const parsed: TranslatedFiles = new Map();
   for (const folder of packageFolders(root)) {
     checkPackageFolder(root, folder, references, rootLicense, problems);
     if (existsSync(path.join(root, 'packages', folder, 'package.json'))) {
-      problems.push(...stringTableProblems(root, folder));
+      problems.push(...stringTableProblems(root, folder, parsed));
     }
   }
   checkAcceptanceExtensions(root, problems);

@@ -1,8 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
 import {
+  agentHostLogOf,
   cliServerFolderOf,
   s045EventOf,
+  s045EventOfAgentHostLine,
+  s045EventOfPhase,
 } from '../../src/cli-control/progress.ts';
+import type {TransferPhase} from '../../src/transfer/transfer.ts';
 
 describe('the install progress from the CLI serverlog lines', () => {
   it('F-2103 5.0 step 6: the download line shows the progress', () => {
@@ -126,6 +130,119 @@ describe("the CLI's server folder", () => {
         '/home/u/.vscodium-server/cli/servers/Insiders-c1',
         '/home/u/.vscodium-server/cli/servers/Insiders-c1',
       ],
+    );
+  });
+});
+
+describe('the install progress from the stages of our own transfer (card #4013)', () => {
+  it('F-2403 AC-3: the host’s download shows the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'downloading'}), {kind: 'show'});
+  });
+
+  it('F-2403 AC-25: the client’s download shows the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'downloadingLocally'}), {
+      kind: 'show',
+    });
+  });
+
+  it('F-2403 AC-3: a download percentage moves the progress', () => {
+    deepStrictEqual(
+      s045EventOfPhase({kind: 'progress', step: 'download', percent: 42}),
+      {kind: 'percent', value: 42},
+    );
+  });
+
+  it('F-2403 AC-4: the copy of the client’s archive keeps the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'copying'}), {kind: 'hold'});
+  });
+
+  it('F-2403 AC-4: the install keeps the progress', () => {
+    deepStrictEqual(s045EventOfPhase({kind: 'installing'}), {kind: 'hold'});
+  });
+
+  it('F-2403 AC-4: the unpack keeps the progress, whatever its percentage', () => {
+    deepStrictEqual(
+      s045EventOfPhase({kind: 'progress', step: 'unpack', percent: 40}),
+      {kind: 'hold'},
+    );
+  });
+
+  it('F-2403 AC-3, AC-4: the stages of a whole install of the host’s own download give show, the percentages, then hold', () => {
+    const phases: TransferPhase[] = [
+      {kind: 'downloading'},
+      {kind: 'progress', step: 'download', percent: 5},
+      {kind: 'progress', step: 'download', percent: 100},
+      {kind: 'installing'},
+      {kind: 'progress', step: 'unpack', percent: 50},
+    ];
+    deepStrictEqual(phases.map(s045EventOfPhase), [
+      {kind: 'show'},
+      {kind: 'percent', value: 5},
+      {kind: 'percent', value: 100},
+      {kind: 'hold'},
+      {kind: 'hold'},
+    ]);
+  });
+});
+
+const COMMIT = 'bed945dd42ba59f994a249b12be656908e2c0ea1';
+
+describe('the install progress from the agent host supervisor’s log (measured on the pinned CLI)', () => {
+  it('F-2403 AC-3: the line that starts the download of the connect’s commit shows the progress', () => {
+    deepStrictEqual(
+      s045EventOfAgentHostLine(
+        `[2026-12-04 12:57:17] info Downloading server ${COMMIT}`,
+        COMMIT,
+      ),
+      {kind: 'show'},
+    );
+  });
+
+  it('F-2403 AC-3: the line that starts the download of another commit changes nothing', () => {
+    deepStrictEqual(
+      s045EventOfAgentHostLine(
+        '[2026-12-04 12:57:17] info Downloading server b969547887c4497ab088897c3f77de0bde849b83',
+        COMMIT,
+      ),
+      undefined,
+    );
+  });
+
+  it('F-2403 AC-3: a line that counts bytes gives its percentage', () => {
+    deepStrictEqual(
+      s045EventOfAgentHostLine(
+        '[2026-12-04 12:57:17] trace Downloading server: 2105344/90710929 (2%)',
+        COMMIT,
+      ),
+      {kind: 'percent', value: 2},
+    );
+  });
+
+  it('F-2403 AC-3: the last line that counts bytes gives 100', () => {
+    deepStrictEqual(
+      s045EventOfAgentHostLine(
+        '[2026-12-04 12:57:18] trace Downloading server: 90710929/90710929 (100%)',
+        COMMIT,
+      ),
+      {kind: 'percent', value: 100},
+    );
+  });
+
+  it('F-2403 AC-3: a line of the supervisor of another format changes nothing', () => {
+    deepStrictEqual(
+      [
+        '[2026-12-04 12:57:17] debug Using commit bed945dd42ba59f994a249b12be656908e2c0ea1 instead of the latest release',
+        '[2026-12-04 12:57:17] trace Downloading server: 90710929/0',
+        'Downloading server: 5/10 (50%)',
+      ].map(text => s045EventOfAgentHostLine(text, COMMIT)),
+      [undefined, undefined, undefined],
+    );
+  });
+
+  it('F-2403 AC-3: the supervisor’s log is in the program’s data folder, named for the quality', () => {
+    deepStrictEqual(
+      agentHostLogOf('/home/dev/.server/cli', 'insider'),
+      '/home/dev/.server/cli/agent-host-insider.log',
     );
   });
 });

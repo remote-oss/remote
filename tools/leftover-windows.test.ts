@@ -11,7 +11,11 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import type {DisplayStep} from '../tests/acceptance/windows/display.ts';
+import {
+  type DisplayStep,
+  displayStepFor,
+  INERT_DISPLAY_STEP,
+} from '../tests/acceptance/windows/display.ts';
 
 /** The part of the windows maintenance these rows call, from a bundle the rows make: its record is the module's own, and a row wants it fresh. */
 interface Maintenance {
@@ -132,6 +136,29 @@ describe('the teardown that closes the windows a row left (card #2936)', () => {
   afterEach(() => {
     clearInterval(answering);
     endWindowsFolder({folder, previous});
+  });
+
+  it('#3856: on Windows the display step sees no window and closes none, and asks no key driver, which a Windows runner has not', async () => {
+    deepStrictEqual(
+      [
+        await INERT_DISPLAY_STEP.windows(),
+        await INERT_DISPLAY_STEP.pidOf('1'),
+        await INERT_DISPLAY_STEP.editorPid(),
+        await INERT_DISPLAY_STEP.mayClose('1'),
+        await INERT_DISPLAY_STEP.liveTitles(),
+      ],
+      [[], undefined, undefined, false, []],
+    );
+  });
+
+  it('#4512: only Linux has the X display step: Windows and macOS get the inert one, which asks no key driver, and any other platform too', () => {
+    const xserver = {...INERT_DISPLAY_STEP};
+    deepStrictEqual(
+      (['linux', 'darwin', 'win32', 'freebsd'] as const).map(
+        platform => displayStepFor(platform, () => xserver) === xserver,
+      ),
+      [true, false, false, false],
+    );
   });
 
   it('#2936: it closes each window that is open and never `local`, and sends nothing to a window that has closed', async () => {

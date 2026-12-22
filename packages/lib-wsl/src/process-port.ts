@@ -47,8 +47,6 @@ export interface WslFiles {
 
 /** What the runner knows of the Windows session it runs in. */
 export interface WslSession {
-  /** `%SystemRoot%`, when the session has it. */
-  systemRoot: string | undefined;
   /** The environment `wsl.exe` inherits, before the added variables. */
   environment: Readonly<Record<string, string>>;
 }

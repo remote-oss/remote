@@ -211,7 +211,7 @@ describe('what a failure says of the window’s restart (card #2432)', () => {
         'activated since its last deactivation: ["empty"]; its extension host log: host started',
         'activated since its last deactivation: ["empty"]; its extension host log: not found',
         'activated since its last deactivation: ["empty"]; its extension host log: not found',
-        ['/run/window3/exthost/exthost.log'],
+        [path.join('/run', 'window3', 'exthost', 'exthost.log')],
       ],
     );
   });

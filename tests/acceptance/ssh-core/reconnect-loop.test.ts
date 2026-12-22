@@ -47,6 +47,7 @@ import {
   statusBarText,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The text of core's dialog that ends a reconnection. */
 const GIVEN_UP = 'Cannot reconnect. Please reload the window.';
@@ -212,7 +213,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
         [2, 3],
         {
           details: GIVEN_UP,
-          buttons: ['Cancel', 'Reload Window'],
+          buttons: coreButtons(['Cancel', 'Reload Window']),
           indicator: 'Disconnected from SSH: harness',
         },
       ],

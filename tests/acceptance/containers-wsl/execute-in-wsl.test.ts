@@ -1,10 +1,10 @@
 import {deepStrictEqual} from 'node:assert';
-import {execFile} from 'node:child_process';
-import {realpathSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {promisify} from 'node:util';
 import {
   closeWindow,
+  containersLog,
+  containersLogSince,
   devContainerFolder,
   inWindow,
   reopenInContainer,
@@ -15,24 +15,19 @@ import {
   answerDialog,
   notificationCentre,
   waitForDialog,
+  waitForDialogReading,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
-
-const execFileAsync = promisify(execFile);
-
-/** The WSL distro that holds the engine: the one the platform workflow's Windows job runs Docker Engine in (`Ubuntu-24.04`). */
-const DISTRO = 'Ubuntu-24.04';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
+import {
+  DISTRO,
+  distroContainersOf,
+  inDistro,
+  labelOf,
+} from '../windows/distro-engine.ts';
 
 /** The words of the notification that a workspace folder's drive is not shared with the engine (S356). */
 const S356 = 'The drive of the workspace folder is not shared';
-
-/**
- * The value of `devcontainer.local_folder` for a Windows folder: its path with a lower-case drive letter and the rest as
- * it is (F-0405).
- */
-function labelOf(folder: string): string {
-  return `${folder.slice(0, 1).toLowerCase()}${folder.slice(1)}`;
-}
 
 /** The distro's path of a Windows folder: `/mnt/` and its drive letter in lower case, then the rest with forward slashes. */
 function distroPathOf(windowsPath: string): string {
@@ -40,18 +35,49 @@ function distroPathOf(windowsPath: string): string {
 }
 
 /**
- * Runs `docker` with the arguments inside the distro and gives what it printed, without its final newline. The program
- * is started directly, not through the distro's shell, which would take the backslashes of a Windows path for escapes.
+ * The lines of the Windows-side engine stand-in (the platform workflow's `engine-stand-in.log`) about a container
+ * create for `folderName`: the stand-in reports every create it relays, with its local folder label and its sources,
+ * so a create the CLI made on Windows is there whatever its sources; one made in the distro never passes it.
  */
-async function inDistro(...dockerArguments: string[]): Promise<string> {
-  const {stdout} = await execFileAsync('wsl', [
-    '-d',
-    DISTRO,
-    '--exec',
-    'docker',
-    ...dockerArguments,
-  ]);
-  return stdout.trim();
+function standInCreatesOf(folderName: string): string[] {
+  const temporary = process.env.RUNNER_TEMP;
+  if (temporary === undefined) {
+    throw new Error(
+      'RUNNER_TEMP is unset: the engine stand-in runs in the platform workflow only',
+    );
+  }
+  return readFileSync(path.join(temporary, 'engine-stand-in.log'), 'utf8')
+    .split('\n')
+    .filter(
+      line => line.includes('containers/create') && line.includes(folderName),
+    );
+}
+
+/**
+ * Runs every cleanup step, even after one fails. After a body that failed, a step's failure is only logged, so the
+ * body's own error is the one the row reports; otherwise the first step that failed fails the row.
+ */
+async function cleanedUp(
+  bodyFailed: boolean,
+  steps: ReadonlyArray<() => Promise<unknown>>,
+): Promise<void> {
+  const failures: unknown[] = [];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (caught) {
+      failures.push(caught);
+    }
+  }
+  if (bodyFailed) {
+    for (const failure of failures) {
+      console.log(
+        `the cleanup after the failure failed too: ${String(failure)}`,
+      );
+    }
+  } else if (failures.length > 0) {
+    throw failures[0];
+  }
 }
 
 describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', function () {
@@ -74,17 +100,11 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
         {
           message: dialog.message,
           details: dialog.details,
-          containers: await inDistro(
-            'ps',
-            '-a',
-            '-q',
-            '--filter',
-            `label=devcontainer.local_folder=${labelOf(folder)}`,
-          ),
+          containers: await distroContainersOf(folder),
         },
         {
-          message: 'Docker version 17.12.0 or later required.',
-          details: `Command not found: '${bogus}'. Check the license for details.`,
+          message: missingDockerReading(bogus).message,
+          details: missingDockerReading(bogus).details,
           containers: '',
         },
       );
@@ -94,13 +114,15 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
     }
   });
 
-  it.skip('F-0411 AC-25 (c3022-execute-in-wsl): with executeInWSL true, a Windows folder’s window reopens in its container, bound from /mnt/<drive>, labelled with the Windows path, and with no consistency or S356 (todo: waits for #3072: the workspace mount carries consistency=cached under executeInWSL)', async () => {
+  it('F-0411 AC-23, AC-25 (c3022-execute-in-wsl): with executeInWSL true, a Windows folder’s window reopens in its container made from the distro (no create through the Windows-side engine), bound from /mnt/<drive>, labelled with the Windows path, and with no consistency or S356', async () => {
     const folder = devContainerFolder('c3022-wsl', {name: 'c3022-wsl'});
+    writeFileSync(path.join(folder, 'probe.txt'), 'c3022 probe');
     const label = labelOf(folder);
     await setUserSetting('dev.containers.executeInWSL', true);
     await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
     let name: string | undefined;
     let containerId = '';
+    let bodyFailed = false;
     try {
       name = await openFolderWindow(folder);
       const before = (await notificationCentre(name)).some(text =>
@@ -141,6 +163,12 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
         '--format',
         '{{range .HostConfig.Mounts}}{{.Consistency}}{{end}}',
       );
+      const content = await inDistro(
+        'exec',
+        containerId,
+        'cat',
+        '/workspaces/c3022-wsl/probe.txt',
+      );
       const after = (await notificationCentre(name)).some(text =>
         text.includes(S356),
       );
@@ -155,25 +183,96 @@ describe('Dev Containers with its engine in a WSL distro (F-0411, card #3022)', 
             each.slice(-'/workspaces/c3022-wsl'.length),
           ),
           s356: [before, after],
+          content,
+          throughStandIn: standInCreatesOf('c3022-wsl'),
         },
         {
-          bind: ['bind', distroPathOf(realpathSync.native(folder))],
+          bind: ['bind', distroPathOf(label)],
           target: '/workspaces/c3022-wsl',
           consistency: '',
           labelled: label,
           openedAt: ['/workspaces/c3022-wsl'],
           s356: [false, false],
+          content: 'c3022 probe',
+          throughStandIn: [],
         },
       );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
     } finally {
-      await setUserSetting('dev.containers.executeInWSL', undefined);
-      await setUserSetting('dev.containers.executeInWSLDistro', undefined);
-      if (containerId !== '') {
-        await inDistro('rm', '-f', containerId);
-      }
-      if (name !== undefined) {
-        await closeWindow(name);
-      }
+      const window = name;
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.executeInWSL', undefined),
+        () => setUserSetting('dev.containers.executeInWSLDistro', undefined),
+        async () => {
+          if (containerId !== '') {
+            await inDistro('rm', '-f', containerId);
+          }
+        },
+        async () => {
+          if (window !== undefined) {
+            await closeWindow(window);
+          }
+        },
+      ]);
+    }
+  });
+
+  it('F-0207 AC-37 (c2157-no-docker-in-distro): with executeInWSL true and a Docker program the distro does not have, Reopen in Container checks in the distro, offers Docker in WSL, and Cancel leaves the window local with nothing made', async () => {
+    const missing = 'c2157-no-docker';
+    const folder = devContainerFolder('c2157-no-docker-in-distro', {
+      name: 'c2157-no-docker-in-distro',
+    });
+    await setUserSetting('dev.containers.executeInWSL', true);
+    await setUserSetting('dev.containers.executeInWSLDistro', DISTRO);
+    await setUserSetting('dev.containers.dockerPath', missing);
+    let name: string | undefined;
+    let bodyFailed = false;
+    try {
+      name = await openFolderWindow(folder);
+      const mark = containersLog().length;
+      const running = inWindow(name, 'remote-containers.reopenInContainer');
+      running.catch(() => undefined);
+      const dialog = await waitForDialogReading(name, 60_000);
+      await answerDialog(name, 'Cancel');
+      await running.catch(() => undefined);
+      const logged = containersLogSince(mark);
+      deepStrictEqual(
+        {
+          dialog,
+          remoteName: (await windowState(name)).remoteName,
+          containers: await distroContainersOf(folder),
+          checkedInDistro: logged.some(line =>
+            line.startsWith(`${missing} was not found; PATH: `),
+          ),
+          wslStatus: logged.some(line =>
+            line.startsWith('WSL status: installed, default distribution '),
+          ),
+        },
+        {
+          dialog: missingDockerReading(missing),
+          remoteName: null,
+          containers: '',
+          checkedInDistro: true,
+          wslStatus: true,
+        },
+      );
+    } catch (caught) {
+      bodyFailed = true;
+      throw caught;
+    } finally {
+      const window = name;
+      await cleanedUp(bodyFailed, [
+        () => setUserSetting('dev.containers.executeInWSL', undefined),
+        () => setUserSetting('dev.containers.executeInWSLDistro', undefined),
+        () => setUserSetting('dev.containers.dockerPath', undefined),
+        async () => {
+          if (window !== undefined) {
+            await closeWindow(window);
+          }
+        },
+      ]);
     }
   });
 });

@@ -1,4 +1,5 @@
 import {deepStrictEqual, throws} from 'node:assert';
+import path from 'node:path';
 import {READ_BOUND_MILLISECONDS} from '../../src/forwarding/default-forwards-timing.ts';
 import type {
   ConnectPhase,
@@ -11,6 +12,7 @@ import {FakeLocalPort} from 'lib-forwarding/testing/fake-network';
 import {FakeClock} from 'lib-helper/testing/fake-clock';
 import {FakeEndpointPort} from 'lib-helper/testing/fake-endpoint';
 import {MemoryFilePort} from 'lib-helper/testing/memory-file-port';
+import type {LockWait, StepRun} from 'lib-server';
 import {MemoryLockPort} from 'lib-server/testing/memory-lock-port';
 import {clientEnvironment} from 'lib-helper/testing/client-environment';
 import type {SettingHost, SettingInspection} from 'lib-identifiers';
@@ -55,6 +57,11 @@ import {
 import {HeldClientLocks} from '../../src/pipeline/client-lock-step.ts';
 import {INPUT, SILENT_PROMPTS, TERMS} from './pipeline.fixture.ts';
 import {PROFILE, surfacesOf} from './server-steps.fixture.ts';
+
+/** The terms settings of a Linux client, which is what these rows read. */
+function termsOnLinux(host: Parameters<typeof termsSettingsOf>[0]) {
+  return termsSettingsOf(host, 'linux');
+}
 
 /** The settings the user wrote, by id, at the user level. */
 type Written = Readonly<Record<string, unknown>>;
@@ -126,7 +133,12 @@ function assemblyInputs(
       exists: () => Promise.resolve(false),
     },
     processEnvironment: {PATH: '/usr/bin', UNSET: undefined},
-    clientSearch: {searchPath: '/usr/bin', programFilesFolder: ''},
+    clientSearch: {
+      searchPath: '/usr/bin',
+      programFilesFolder: '',
+      systemRootFolder: '',
+    },
+    fileExists: () => false,
     spawner: spawnerOf(
       {[SSH_PROGRAM]: OPENSSH},
       {kind: 'exit', output: OPTIONS_TEXT, status: 0},
@@ -222,6 +234,31 @@ function assemblyOverFiles(
   );
 }
 
+/** The assembled ports over surfaces whose warning notice records its messages. */
+function portsWarningInto(): {
+  ports: ReturnType<typeof wiringPortsOf>;
+  warned: string[];
+} {
+  const {surfaces, machine, recorded} = assemblyInputs();
+  const warned: string[] = [];
+  const ports = wiringPortsOf(
+    {
+      ...surfaces,
+      notice: {
+        showInformation: () => Promise.resolve(undefined),
+        showWarning: message => {
+          warned.push(message);
+          return Promise.resolve(undefined);
+        },
+        showError: () => Promise.resolve(undefined),
+      },
+    },
+    machine,
+    loggerOf(recorded),
+  );
+  return {ports, warned};
+}
+
 describe('the Kill Local Connection Server of the assembled connect (card connect-21)', () => {
   /** The assembly over a helper client on a file port the test can read afterwards. */
   function killing(): {
@@ -252,6 +289,22 @@ describe('the Kill Local Connection Server of the assembled connect (card connec
     deepStrictEqual(new Set(files.calls.map(call => call.path)).size, 2);
   });
 });
+
+/** A host's answer to a step that took the lock, or found it held. */
+function lockAnswer(status: 'Ok' | 'LockBusy'): StepRun {
+  return {
+    kind: 'result',
+    block: {
+      status,
+      hostFacts: {},
+      serverFacts: {},
+      cliFacts: {},
+      installFacts: {},
+      timings: {},
+    },
+    exitStatus: 0,
+  };
+}
 
 describe('the connect assembled from the editor and the machine', () => {
   it('connect-14: a connect looks the host up with the found client, then asks the helper to start', async () => {
@@ -300,6 +353,35 @@ describe('the connect assembled from the editor and the machine', () => {
   it('F-2601: a helper that cannot start fails the connect, which the window is told', async () => {
     const {result} = await connected();
     deepStrictEqual((result as Failed).kind, 'unknown');
+  });
+
+  it('F-2408 5.1 step 3: the lock loop of a connect tells its listener each attempt that found the host lock held, out of the 30 it makes, and nothing for the take', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs({});
+    const waits: LockWait[] = [];
+    const loop = wiringPortsOf(
+      surfaces,
+      machine,
+      loggerOf(recorded),
+    ).server.lockLoopFor(wait => {
+      waits.push(wait);
+    });
+    const answers: StepRun[] = [
+      lockAnswer('LockBusy'),
+      lockAnswer('LockBusy'),
+      lockAnswer('Ok'),
+    ];
+    let runs = 0;
+    await loop(() => {
+      runs += 1;
+      return Promise.resolve(answers[runs - 1] ?? lockAnswer('Ok'));
+    }, new AbortController().signal);
+    deepStrictEqual(
+      waits.filter(wait => wait.kind === 'busy'),
+      [
+        {kind: 'busy', attempt: 1, attempts: 30},
+        {kind: 'busy', attempt: 2, attempts: 30},
+      ],
+    );
   });
 
   it('F-2304: the progress starts with S129 naming the host alias', () => {
@@ -495,6 +577,7 @@ describe("the assembled ports' settings", () => {
     ports.server.onInstallFolderRefused();
     ports.server.onCommandMissing('tar');
     ports.server.onPrerequisitesMissing();
+    ports.server.onServerStartFailed();
     ports.server.onLocalDownloadFailed('Failed to fetch');
     ports.server.onLocalBootstrapFailed({cause: 'missing', path: '/x.tar.gz'});
     ports.server.onLocalBootstrapFailed({
@@ -509,6 +592,7 @@ describe("the assembled ports' settings", () => {
       'CreateInstallDirFailed',
       'CommandMissing',
       'LinuxPrereqs',
+      'ServerFailedToStart',
       'LocalDownloadFailed',
       'LocalBootstrapFailed',
       'LocalBootstrapFailed',
@@ -679,6 +763,30 @@ describe("the assembled ports' settings", () => {
       ],
       ['yes', undefined],
     );
+  });
+
+  it('F-2101 AC-22: the Windows client warning is off only where the setting is switched on', () => {
+    const written = assemblyInputs({
+      'remote.SSH.suppressWindowsSshWarning': true,
+    });
+    const unset = assemblyInputs();
+    deepStrictEqual(
+      [written, unset].map(inputs =>
+        wiringPortsOf(
+          inputs.surfaces,
+          inputs.machine,
+          loggerOf(inputs.recorded),
+        ).locate.windowsWarningSuppressed(),
+      ),
+      [true, false],
+    );
+  });
+
+  it('F-2101 AC-22: the Windows client warning is a warning notice through the surfaces', async () => {
+    const {ports, warned} = portsWarningInto();
+    ports.locate.warnWindowsBundled();
+    await new Promise(resolve => setImmediate(resolve));
+    deepStrictEqual(warned.length, 1);
   });
 
   it("connect-14: the processes get the editor's environment without its unset entries", () => {
@@ -1003,18 +1111,61 @@ describe("the assembled ports' window port", () => {
     );
   });
 
-  it('F-2104 7.E1: with no range and no free random port there is no port', async () => {
+  it('#3945: with no range the window port is the system’s own, which no probe by connecting is asked about', async () => {
+    const prober = new FakeProber({});
+    const {surfaces, machine, recorded} = assemblyInputs({}, {prober});
+    const choice = await wiringPortsOf(
+      surfaces,
+      {...machine, freeSocksPort: () => Promise.resolve(43210)},
+      loggerOf(recorded),
+    ).tunnel.chooseLocalPort();
+    deepStrictEqual([choice, prober.probed], [{port: 43210}, []]);
+  });
+
+  it('#3945: with no range, a system port that this connect already failed to listen on is never chosen again: another is asked for, and five of the same give no port', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs();
+    const given = [43210, 43211];
+    const ports = wiringPortsOf(
+      surfaces,
+      {
+        ...machine,
+        freeSocksPort: () => Promise.resolve(given.shift() ?? 43211),
+      },
+      loggerOf(recorded),
+    );
+    const another = await ports.tunnel.chooseLocalPort(new Set([43210]));
+    const none = await ports.tunnel.chooseLocalPort(new Set([43211]));
+    deepStrictEqual([another, none], [{port: 43211}, {noPort: true}]);
+  });
+
+  it('F-2104 7.E1: with no range and no port to be had from the system there is no port', async () => {
+    const {surfaces, machine, recorded} = assemblyInputs();
+    deepStrictEqual(
+      await wiringPortsOf(
+        surfaces,
+        {
+          ...machine,
+          freeSocksPort: () => Promise.reject(new Error('listen EACCES')),
+        },
+        loggerOf(recorded),
+      ).tunnel.chooseLocalPort(),
+      {noPort: true},
+    );
+  });
+
+  it('#3945: with a range a port is still found by connecting, and one of the skipped is taken as busy: the range keeps BR-7’s search', async () => {
+    const prober = new FakeProber({40000: 'refused', 40001: 'refused'});
     const {surfaces, machine, recorded} = assemblyInputs(
-      {},
-      {prober: new FakeProber({})},
+      {'remote.SSH.preferredLocalPortRange': '40000-40001'},
+      {prober},
     );
     deepStrictEqual(
       await wiringPortsOf(
         surfaces,
         machine,
         loggerOf(recorded),
-      ).tunnel.chooseLocalPort(),
-      {noPort: true},
+      ).tunnel.chooseLocalPort(new Set([40000])),
+      {port: 40001},
     );
   });
 
@@ -1038,7 +1189,7 @@ describe("the assembled ports' window port", () => {
     );
   });
 
-  it('F-2104 BR-6: no range searches any port, and logs nothing about the setting', async () => {
+  it('F-2104 BR-6: no range logs nothing about the setting', async () => {
     const prober = new FakeProber({});
     const {surfaces, machine, recorded} = assemblyInputs({}, {prober});
     await wiringPortsOf(
@@ -1302,7 +1453,7 @@ describe('application-scope settings ignore workspace values', () => {
   it('F-2206 AC-23: a workspace remotePlatform entry is ignored, so non-local mode asks', () => {
     deepStrictEqual(
       decidePlatform(
-        {...termsSettingsOf(WORKSPACE_ONLY), useLocalServer: false},
+        {...termsOnLinux(WORKSPACE_ONLY), useLocalServer: false},
         'devbox',
       ),
       {kind: 'ask'},
@@ -1327,16 +1478,13 @@ describe('the terms in socket mode (card connect-96)', () => {
   });
 
   it('F-2410 AC-5: in socket mode with useLocalServer true and no remotePlatform entry, the platform is asked', () => {
-    deepStrictEqual(
-      decidePlatform(termsSettingsOf(SOCKET_AND_LOCAL), 'devbox'),
-      {
-        kind: 'ask',
-      },
-    );
+    deepStrictEqual(decidePlatform(termsOnLinux(SOCKET_AND_LOCAL), 'devbox'), {
+      kind: 'ask',
+    });
   });
 
   it('F-2410 AC-5: socket mode gives the terms the shared connection off', () => {
-    deepStrictEqual(termsSettingsOf(SOCKET_AND_LOCAL).useLocalServer, false);
+    deepStrictEqual(termsOnLinux(SOCKET_AND_LOCAL).useLocalServer, false);
   });
 
   it('F-2107 BR-1: socket mode with useLocalServer true leaves the host’s remote command in effect, and with it false does not', () => {
@@ -1346,7 +1494,7 @@ describe('the terms in socket mode (card connect-96)', () => {
     });
     deepStrictEqual(
       [SOCKET_AND_LOCAL, socketAndOff].map(host =>
-        remoteCommandInEffect(true, termsSettingsOf(host), 'devbox'),
+        remoteCommandInEffect(true, termsOnLinux(host), 'devbox'),
       ),
       [true, false],
     );
@@ -1355,7 +1503,7 @@ describe('the terms in socket mode (card connect-96)', () => {
   it('F-2410: without socket mode, useLocalServer true still probes', () => {
     deepStrictEqual(
       decidePlatform(
-        termsSettingsOf(
+        termsOnLinux(
           userHost({
             'remote.SSH.remoteServerListenOnSocket': false,
             'remote.SSH.useLocalServer': true,
@@ -1452,23 +1600,7 @@ describe("the assembled ports' platform notice", () => {
 
 describe("the assembled ports' manual bootstrap (F-2406, ruling-2878-manual-bootstrap)", () => {
   it("BR-3, BR-4: the warning is STR:S088 through the surfaces' notice, and the archive is read from the home's bootstrap folder", async () => {
-    const {surfaces, machine, recorded} = assemblyInputs();
-    const warned: string[] = [];
-    const ports = wiringPortsOf(
-      {
-        ...surfaces,
-        notice: {
-          showInformation: () => Promise.resolve(undefined),
-          showWarning: message => {
-            warned.push(message);
-            return Promise.resolve(undefined);
-          },
-          showError: () => Promise.resolve(undefined),
-        },
-      },
-      machine,
-      loggerOf(recorded),
-    );
+    const {ports, warned} = portsWarningInto();
     ports.warnManualBootstrap();
     await new Promise(resolve => setImmediate(resolve));
     deepStrictEqual(
@@ -1477,7 +1609,11 @@ describe("the assembled ports' manual bootstrap (F-2406, ruling-2878-manual-boot
         warned: [
           "<Local download mode is configured as 'manual-bootstrap'. Exec server mode will be disabled.'>",
         ],
-        archive: '/home/alex/vscode-remote-ssh-bootstrap/vscode-server.tar.gz',
+        archive: path.join(
+          '/home/alex',
+          'vscode-remote-ssh-bootstrap',
+          'vscode-server.tar.gz',
+        ),
       },
     );
   });
@@ -1581,6 +1717,65 @@ describe('the window port search skipping the ports a connect failed to listen o
     deepStrictEqual(
       [await skipped.probe(20002), await skipped.probe(20003), prober.probed],
       ['open', 'refused', [20003]],
+    );
+  });
+});
+
+describe('the shared connection on a Windows client (card #3938)', () => {
+  /** The ports and the connector's input of a machine on `platform` whose user left remote.SSH.useLocalServer at its default, true. */
+  function onPlatform(platform: 'windows' | 'linux' | 'macOS') {
+    const {surfaces, machine, recorded} = assemblyInputs();
+    const on = {...machine, platform};
+    const made: Array<Parameters<typeof connectorOf>[0]> = [];
+    connectAssemblyOf(surfaces, on, loggerOf(recorded), input => {
+      made.push(input);
+      return connectorOf(input);
+    });
+    const [given] = made;
+    if (given === undefined) {
+      throw new Error('the assembly made no connector');
+    }
+    return {
+      ports: wiringPortsOf(surfaces, on, loggerOf(recorded)),
+      given,
+    };
+  }
+
+  /** What each site that reads the setting gives, in the order: the terms, the host search's mode, the tunnel's, the connect's terminal mode. */
+  function sitesOf(platform: 'windows' | 'linux' | 'macOS') {
+    const {ports, given} = onPlatform(platform);
+    return [
+      ports.terms.settings().useLocalServer,
+      ports.locate.mode(),
+      ports.tunnel.settings().useLocalServer,
+      given.terminalMode(),
+    ];
+  }
+
+  it('#3938: on Windows every site that reads the setting uses no shared connection, whatever the setting says', () => {
+    deepStrictEqual(sitesOf('windows'), [false, 'terminal', false, true]);
+  });
+
+  it('#3938: on Linux and macOS the same sites follow the setting', () => {
+    deepStrictEqual(
+      [sitesOf('linux'), sitesOf('macOS')],
+      [
+        [true, 'shared', true, false],
+        [true, 'shared', true, false],
+      ],
+    );
+  });
+
+  it('#3938: a Windows client whose setting is true says in the log that it is not used there, and the other platforms say nothing', () => {
+    const line =
+      'remote.SSH.useLocalServer is not used on a Windows client: each window runs its own ssh and its questions are asked in the editor';
+    deepStrictEqual(
+      ['windows', 'linux', 'macOS'].map(platform =>
+        onPlatform(platform as 'windows').given.options.settingLines.includes(
+          line,
+        ),
+      ),
+      [true, false, false],
     );
   });
 });

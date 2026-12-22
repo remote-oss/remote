@@ -39,6 +39,7 @@ import {
   statusBarText,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The account of the `password-retry` alias, which asks for its password up to three times. */
 const ACCOUNT = 'harness-pwonly';
@@ -166,7 +167,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     deepStrictEqual(result, {
       dialog: {
         details: 'Cannot reconnect. Please reload the window.',
-        buttons: ['Cancel', 'Reload Window'],
+        buttons: coreButtons(['Cancel', 'Reload Window']),
       },
       later: 'Cannot reconnect. Please reload the window.',
       indicator: 'Disconnected from SSH: password-retry',
@@ -186,7 +187,7 @@ describe('a reconnection that is refused its password (card #2663, F-2505 AC-12)
     deepStrictEqual(result, {
       dialog: {
         details: 'Cannot reconnect. Please reload the window.',
-        buttons: ['Cancel', 'Reload Window'],
+        buttons: coreButtons(['Cancel', 'Reload Window']),
       },
       later: 'Cannot reconnect. Please reload the window.',
       indicator: 'Disconnected from SSH: password-retry',

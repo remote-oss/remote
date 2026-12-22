@@ -4,9 +4,10 @@
   "issue": 21,
   "repo": "remote-wsl",
   "kind": "feature",
-  "label": "spec:pending",
+  "label": "spec:reviewed",
   "title": "Connect to WSL and the distro picker",
   "epic": "E62",
-  "acCount": 0
+  "acCount": 23,
+  "errorPaths": 5
  }
 ]

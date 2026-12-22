@@ -66,6 +66,7 @@ export {
 export {heldServer, type HeldServerOutcome} from './lifecycle/held-server.ts';
 export {
   plan,
+  planSourceOf,
   type ExistingLayout,
   type HostFacts,
   type Plan,
@@ -114,6 +115,22 @@ export {
   type LicenceTerms,
   type ModalAnswer,
 } from './gate/licence-gate.ts';
+export {answeredOrAborted, filled, type Translate} from './gate/dialog-text.ts';
+export {
+  type LicenceDialogPort,
+  type LicenceNames,
+  licenceModalOf,
+} from './gate/licence-modal.ts';
+export {
+  openSettingLabel,
+  SERVER_SOURCE_TEMPLATES,
+  type ServerSourceNames,
+  serverSourceText,
+} from './gate/server-source-dialogs.ts';
+export {
+  type AcceptanceState,
+  acceptanceStoreOf,
+} from './gate/acceptance-store.ts';
 export {
   type Clock,
   type ClientLockOptions,
@@ -133,22 +150,31 @@ export type {
   DownloadPort,
   DownloadRequest,
   DownloadResult,
+  RelayOutcome,
+  RelayRequest,
+  RelaySink,
 } from './transfer/ports.ts';
 export {
   addressForLog,
   type ArchiveCache,
+  type ArchiveRelay,
+  type KeptArchiveHashes,
   DISCARD_DEADLINE_MILLISECONDS,
   type DownloadPlan,
+  relayArchive,
+  stepwiseTransfer,
   transfer,
   type TransferDependencies,
   type TransferFailure,
   type TransferInput,
   type TransferOutcome,
   type TransferPhase,
+  unpackDetailOf,
 } from './transfer/transfer.ts';
 export {
   type CliInstallOutcome,
   type CliPlacement,
+  type CliServerSource,
   type CliStopOutcome,
   installCli,
   startCli,
@@ -183,6 +209,7 @@ export {
   type CliControlFailure,
   type CliServeParams,
   type CliSocket,
+  type DelegatedDownload,
   openCliControl,
   type ServerLogLine,
 } from './cli-control/client.ts';
@@ -226,7 +253,10 @@ export {
   spawnOnHost,
 } from './cli-control/host-process.ts';
 export {
+  agentHostLogOf,
   cliServerFolderOf,
   type S045Event,
   s045EventOf,
+  s045EventOfAgentHostLine,
+  s045EventOfPhase,
 } from './cli-control/progress.ts';

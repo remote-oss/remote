@@ -101,7 +101,6 @@ export class ConnectionHandler implements MessageHandler {
   private control!: HelperControl;
   private wait: ConnectWait | undefined;
   private runs: ShellRuns | undefined;
-  private leaseCount = 0;
   private state: ConnectionState = 'idle';
   private session: SshSession | undefined;
   private feed: SshLineFeed | undefined;
@@ -148,13 +147,6 @@ export class ConnectionHandler implements MessageHandler {
   /** Passes the live leases to the login ownership. */
   onLeasesChanged(leaseIds: readonly number[]): void {
     this.ownership.leasesChanged(leaseIds);
-    if (leaseIds.length > this.leaseCount) {
-      // A window that joined has not seen the questions that are open; windows that have seen them ignore the repeat.
-      for (const prompt of this.askpass.pending()) {
-        this.tell({type: 'prompt', ...prompt});
-      }
-    }
-    this.leaseCount = leaseIds.length;
   }
 
   /** The helper ends: `ssh` ends with it and the open questions close, whichever way the helper came to its end. */
@@ -231,6 +223,11 @@ export class ConnectionHandler implements MessageHandler {
     const request = readConnectionRequest(body);
     switch (request?.type) {
       case 'connect':
+        // The open questions go to a window when it asks: by then it listens, which it does not yet do when it joins.
+        // A window that has seen them ignores the repeat.
+        for (const prompt of this.askpass.pending()) {
+          context.notify(plainEvent({type: 'prompt', ...prompt}));
+        }
         return this.connect(context.lease);
       case 'sharedRecord':
         return {
@@ -427,7 +424,15 @@ export class ConnectionHandler implements MessageHandler {
       });
     };
     const {opening} = this.options;
-    const opened = this.opened(opening, session, startRuns);
+    let entered = false;
+    const profileLog = new LocalCommandLog();
+    const tellProfile = (line: string): void => {
+      const logged = profileLog.hear(line);
+      if (logged !== undefined) {
+        this.tell({type: 'profileLines', lines: [logged]});
+      }
+    };
+    const opened = this.opened(opening, session, startRuns, tellProfile);
     let ready = false;
     let early: Exclude<BootstrapEvent, {kind: 'ready'}> | undefined;
     const commandLog = new LocalCommandLog();
@@ -441,9 +446,15 @@ export class ConnectionHandler implements MessageHandler {
         bootstrapped = true;
       }
       if (event === undefined) {
-        const logged = bootstrapped ? undefined : commandLog.hear(line);
-        if (logged !== undefined) {
-          this.tell({type: 'localCommandLines', lines: [logged]});
+        if (entered) {
+          if (!bootstrapped) {
+            tellProfile(line);
+          }
+        } else {
+          const logged = bootstrapped ? undefined : commandLog.hear(line);
+          if (logged !== undefined) {
+            this.tell({type: 'localCommandLines', lines: [logged]});
+          }
         }
         this.runs?.hear(line);
       } else if (event.kind === 'ready') {
@@ -481,6 +492,7 @@ export class ConnectionHandler implements MessageHandler {
       opened.sshLine(line, () => {
         output.flush();
       });
+      entered ||= isSessionEntered(line);
       feed.push(line);
       if (this.state === 'connecting') {
         errorLines.push(line);
@@ -536,6 +548,7 @@ export class ConnectionHandler implements MessageHandler {
     opening: SessionOpening,
     session: SshSession,
     startRuns: (interpreter: Interpreter) => void,
+    onProfile: (line: string) => void,
   ): {
     authenticated(): void;
     sshLine(line: string, endLocal: () => void): void;
@@ -578,6 +591,9 @@ export class ConnectionHandler implements MessageHandler {
           phase = 'probing';
         }
         if (phase === 'probing') {
+          if (!probe.isAnswer(line)) {
+            onProfile(line);
+          }
           const found = probe.hear(line);
           if (found === 'windows') {
             this.detected = found;
@@ -652,7 +668,12 @@ export class ConnectionHandler implements MessageHandler {
   }
 
   private tell(event: ConnectionEvent): void {
-    // The events are plain data; the round trip gives them the type of one.
-    this.control.broadcast(JSON.parse(JSON.stringify(event)) as PlainData);
+    this.control.broadcast(plainEvent(event));
   }
+}
+
+/** An event as the plain data a message carries. */
+function plainEvent(event: ConnectionEvent): PlainData {
+  // The events are plain data; the round trip gives them the type of one.
+  return JSON.parse(JSON.stringify(event)) as PlainData;
 }

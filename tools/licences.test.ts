@@ -7,6 +7,7 @@ import {
   isAllowedExpression,
   type LicensedPackage,
   publisherLicenceProblems,
+  pnpmNeedsShell,
   runPnpm,
 } from './licences.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
@@ -97,6 +98,13 @@ describe('licences', () => {
     it('passes on the installed tree of the repository', function () {
       this.timeout(60_000);
       deepStrictEqual(checkLicences(), []);
+    });
+
+    it('is started through a shell on Windows only, where pnpm is a .cmd file', () => {
+      deepStrictEqual(
+        (['win32', 'linux', 'darwin'] as const).map(pnpmNeedsShell),
+        [true, false, false],
+      );
     });
 
     it('throws when pnpm fails', () => {

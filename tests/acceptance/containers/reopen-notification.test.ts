@@ -12,13 +12,17 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {
+  answerDialog,
   answerNotification,
   dialogOf,
   notificationButtons,
   notificationCentre,
   notificationLinks,
+  paletteRun,
   quickPickFacts,
+  settingsTabs,
   toastFacts,
+  waitForDialog,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {
@@ -72,6 +76,23 @@ function slowDocker(seconds: number): string {
   );
   chmodSync(wrapper, 0o755);
   return wrapper;
+}
+
+/** What two palette commands do in window `name` while the Docker CLI is slow: the attach warning comes and the Settings editor opens, each within 5 s. */
+async function commandsWhileSlow(name: string): Promise<{
+  settings: boolean;
+  warning: string[];
+}> {
+  await paletteRun(name, 'Dev Containers: Attach to Running Container...');
+  const warning = [...(await waitForDialog(name, 5000)).buttons].sort();
+  await answerDialog(name, 'Cancel');
+  await paletteRun(name, 'Dev Containers: Settings');
+  await waitFor(
+    'the Settings editor',
+    async () => (await settingsTabs(name)).length > 0,
+    5000,
+  );
+  return {settings: true, warning};
 }
 
 describe('the reopen notification (card containers-23, F-0402)', function () {
@@ -238,9 +259,10 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
     }
   });
 
-  it('F-0101 AC-20 (ruling-1808-no-docker-wait): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error', async () => {
+  it('F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error; with the slow CLI, the attach warning and the Settings editor each come within 5 s', async () => {
     const times: number[] = [];
     const errors: unknown[] = [];
+    let commands: unknown;
     try {
       for (const [label, dockerPath] of [
         ['slow', slowDocker(12)],
@@ -257,16 +279,23 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
         await showsNotice(name, 60_000);
         times.push(Date.now() - began);
         errors.push(await dialogOf(name));
+        if (label === 'slow') {
+          commands = await commandsWhileSlow(name);
+        }
         await closeWindow(name);
       }
     } finally {
       await setUserSetting('dev.containers.dockerPath', undefined);
     }
     deepStrictEqual(
-      [times.map(each => each < 5000), errors],
+      [times.map(each => each < 5000), errors, commands],
       [
         [true, true, true],
         [undefined, undefined, undefined],
+        {
+          settings: true,
+          warning: ['Cancel', 'Got It', 'Learn More'],
+        },
       ],
     );
   });

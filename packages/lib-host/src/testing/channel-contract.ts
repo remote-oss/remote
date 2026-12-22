@@ -47,7 +47,9 @@ export type ContractScenario =
   // The script prints `LONG_LINE_LENGTH` characters `x` with no line end, then exits 0.
   | {kind: 'printsLongLine'}
   // The copy request's local file holds `LARGE_COPY_LENGTH` bytes.
-  | {kind: 'copiesLarge'};
+  | {kind: 'copiesLarge'}
+  // The copy request's remote path is in a folder that does not exist.
+  | {kind: 'copiesIntoMissingFolder'};
 
 /** The input a harness stages for `scenario`: its own text, a local file `localFile`, or an empty text. */
 export function stagedInputOf(
@@ -87,6 +89,11 @@ export type BoundedCopy =
   | {kind: 'measured'; largestWrite: () => number}
   | {kind: 'notApplicable'; reason: string};
 
+/** How a harness shows that a copy into a missing folder makes no folder, or why its transport can't. */
+export type MissingFolderCheck =
+  | {kind: 'checked'; folderMade: () => Promise<boolean>}
+  | {kind: 'notApplicable'; reason: string};
+
 /** What a harness can see of the processes on its host. */
 export interface HostProcesses {
   /** Whether the process `processId` is still running on the host. */
@@ -107,6 +114,8 @@ export interface ChannelHarness {
   processes?: HostProcesses;
   /** For the bounded-copy case: how this harness shows it. */
   boundedCopy?: BoundedCopy;
+  /** For the missing-folder copy case: how this harness shows it. */
+  missingFolder: MissingFolderCheck;
   /** The card that brings this channel to the cancel, error stream and bounds rules; their cases are pending until it lands. */
   pendingOn?: string;
   stage(scenario: ContractScenario): Promise<StagedChannel>;
@@ -352,7 +361,7 @@ function copyCases(harness: ChannelHarness): ContractCase[] {
       cancellation: controller.signal,
     });
   }
-  return [
+  const cases: ContractCase[] = [
     {
       name: 'copies a file',
       check: async () => {
@@ -388,6 +397,29 @@ function copyCases(harness: ChannelHarness): ContractCase[] {
       },
     })),
   ];
+  const missing = harness.missingFolder;
+  if (missing.kind === 'notApplicable') {
+    cases.push({
+      name: `fails a copy into a missing folder and makes none: not applicable, ${missing.reason}`,
+      check: () => Promise.resolve(),
+      pending: true,
+    });
+  } else {
+    cases.push({
+      name: 'fails a copy into a missing folder as copyFailed and makes no folder',
+      check: async () => {
+        const outcome = await copyOutcome(
+          {kind: 'copiesIntoMissingFolder'},
+          new AbortController(),
+        );
+        deepStrictEqual(
+          [failureKindOf(outcome), await missing.folderMade()],
+          ['failed:copyFailed', false],
+        );
+      },
+    });
+  }
+  return cases;
 }
 
 /** Waits `milliseconds`. */

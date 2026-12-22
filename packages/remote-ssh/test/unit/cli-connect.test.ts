@@ -13,7 +13,7 @@ import {
   type Connection,
   type TransportEvent,
 } from '../../src/pipeline/connect.ts';
-import type {ConnectSteps} from '../../src/pipeline/steps.ts';
+import type {ConnectSteps, DelegatedArchive} from '../../src/pipeline/steps.ts';
 import {
   anyToken,
   type Bridged,
@@ -28,6 +28,7 @@ import {
   LINKED,
   requiringToken,
   setup,
+  steps,
   tunnelOf,
 } from './pipeline.fixture.ts';
 
@@ -215,6 +216,54 @@ describe("the connect's CLI path: the window resolves", () => {
     );
   });
 
+  /** The server archive the plan resolved, which the CLI may ask the window to download. */
+  const ARCHIVE: DelegatedArchive = {
+    address: 'https://update.example.invalid/server-linux-x64',
+    relay: () => Promise.resolve({kind: 'relayed'}),
+  };
+
+  it("F-2403 AC-25: the first serve may delegate the plan's archive to the window", async () => {
+    const {bridged} = await connectOverCli(undefined, () => ({
+      delegatedArchive: () => ARCHIVE,
+    }));
+    deepStrictEqual(bridged.archive, ARCHIVE);
+  });
+
+  it('F-2403 AC-25: the relay is told to stop once the first serve ended, and not before', async () => {
+    const signals: AbortSignal[] = [];
+    const before: boolean[] = [];
+    await connectOverCli(undefined, recording => ({
+      delegatedArchive: (input, cancellation) => {
+        signals.push(cancellation);
+        return ARCHIVE;
+      },
+      openBridge: (...given) => {
+        before.push(...signals.map(signal => signal.aborted));
+        return steps(recording).openBridge(...given);
+      },
+    }));
+    deepStrictEqual(
+      [before, signals.map(signal => signal.aborted)],
+      [[false], [true]],
+    );
+  });
+
+  it('F-2403 AC-25: a reconnection delegates no archive', async () => {
+    const {recording, options} = setup();
+    const bridged: Bridged = {controlEndings: 0};
+    await connect(
+      {...CLI_INPUT, attempt: 2, isReconnection: true},
+      cliSteps(recording, bridged, undefined, () => ({
+        delegatedArchive: () => ARCHIVE,
+      })),
+      options,
+    );
+    deepStrictEqual(
+      [recording.calls.includes('openBridge'), bridged.archive],
+      [true, undefined],
+    );
+  });
+
   it('contracts S10: no log line holds either token', async () => {
     const {messages, bridged} = await resolved();
     const secrets = [CONTROL_TOKEN, bridged.serveParams?.connectionToken ?? ''];
@@ -234,15 +283,61 @@ describe("the connect's CLI path: the window resolves", () => {
     );
   });
 
+  /** A connect over the CLI path that records the moment it tells the window's port to the program is open. */
+  async function toldPortOpen(script?: CliScript, changes?: Changes) {
+    const {recording, options} = setup();
+    const result = await connect(
+      CLI_INPUT,
+      cliSteps(recording, {controlEndings: 0}, script, changes),
+      {
+        ...options,
+        onWindowPortOpen: () => {
+          recording.calls.push('port told');
+        },
+      },
+    );
+    return {recording, result};
+  }
+
+  it('F-2502 BR-2: the connect tells the window’s port to the program is open once the program runs and the bridge is open, before the first serve', async () => {
+    const {recording} = await toldPortOpen();
+    deepStrictEqual(
+      recording.calls.filter(call =>
+        ['connectControl', 'openBridge', 'port told', 'firstServe'].includes(
+          call,
+        ),
+      ),
+      ['connectControl', 'openBridge', 'port told', 'firstServe'],
+    );
+  });
+
+  it('F-2502 BR-2, 7.E1: a connect whose program cannot be installed or started, whose bridge has no port or whose range is busy never tells the port is open', async () => {
+    const told = await Promise.all([
+      toldPortOpen(undefined, failing('installCli', DOWNLOAD_404)),
+      toldPortOpen(undefined, failing('startCli', NO_READY_LINE)),
+      toldPortOpen(undefined, () => ({
+        openBridge: () => Promise.resolve(undefined),
+      })),
+      toldPortOpen(undefined, () => ({
+        openBridge: () =>
+          Promise.resolve({busyRange: {first: 41060, last: 41061}}),
+      })),
+    ]);
+    deepStrictEqual(
+      told.map(({recording}) => recording.calls.includes('port told')),
+      [false, false, false, false],
+    );
+  });
+
   it('F-2103 5.0 step 5: the window is not trusted by the CLI path', async () => {
     const {connection} = await resolved();
     deepStrictEqual(connection.connected.trusted, false);
   });
 
-  it('F-2408 BR-6, BR-9 (card #2844): a connect over the CLI holds the client lock until its first serve has installed the server', async () => {
+  it('F-2408 BR-6, BR-9 (card #2844, #4031): a connect over the CLI holds the client lock from after the connection opens until its first serve has installed the server', async () => {
     const {recording} = await connectOverCli();
     deepStrictEqual(recording.clientLock, [
-      'held after locateClient',
+      'held after openConnection',
       'released after firstServe',
     ]);
   });
@@ -770,6 +865,20 @@ function firstServing(
   });
 }
 
+/** Changes whose `installCli` places the CLI by a download and an install, as a fresh host's does. */
+function placingTheCli(): ReturnType<Changes> {
+  return {
+    installCli: (input, lease, host, plan, onPhase) => {
+      onPhase({kind: 'progress', step: 'download', percent: 0});
+      onPhase({kind: 'installing'});
+      return Promise.resolve({
+        kind: 'placed',
+        path: '/home/dev/.server/cli-c1',
+      });
+    },
+  };
+}
+
 /** The stages of the server's setup the window saw, in order. */
 function setupStages(phases: ReadonlyArray<{kind: string}>): string[] {
   return phases
@@ -780,15 +889,11 @@ function setupStages(phases: ReadonlyArray<{kind: string}>): string[] {
 }
 
 describe("the connect's CLI path: a first resolve shows the server's setup while it lasts (ruling-3028-exec-download)", () => {
-  it('F-2103 AC-22: a host with no server folder for the commit shows Downloading, then Installing at the first install line, then the tunnel once the first serve answered', async () => {
-    const {recording} = await connectOverCli(
-      MISSING,
-      firstServing([
-        'server download progress: 10/20 (50%)',
-        'server inflate progress: 5/10 (50%)',
-        'Starting server...',
-      ]),
-    );
+  it('F-2103 AC-22: a fresh host shows the Downloading and the Installing of the CLI’s own placement, then the tunnel once the first serve answered', async () => {
+    const {recording} = await connectOverCli(MISSING, recording => ({
+      ...firstServing(['Starting server...'])(recording),
+      ...placingTheCli(),
+    }));
     deepStrictEqual(setupStages(recording.phases), [
       'downloading',
       'installing',
@@ -796,13 +901,68 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
     ]);
   });
 
-  it("F-2103 AC-22: the folder checked is the CLI's own for the editor's quality and commit", async () => {
-    const {recording} = await connectOverCli(MISSING);
+  it('F-2103 AC-11: a host that has the CLI already shows no Downloading of its placement, though the step reports it first', async () => {
+    const {recording} = await connectOverCli(MISSING, () => ({
+      installCli: (input, lease, host, plan, onPhase) => {
+        onPhase({kind: 'downloading'});
+        return Promise.resolve({
+          kind: 'placed',
+          path: '/home/dev/.server/cli-c1',
+        });
+      },
+    }));
+    deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
+  });
+
+  it('F-2103 AC-22: an install the step reports with no download before it shows only the Installing', async () => {
+    const {recording} = await connectOverCli(MISSING, () => ({
+      installCli: (input, lease, host, plan, onPhase) => {
+        onPhase({kind: 'installing'});
+        return Promise.resolve({
+          kind: 'placed',
+          path: '/home/dev/.server/cli-c1',
+        });
+      },
+    }));
+    deepStrictEqual(setupStages(recording.phases), [
+      'installing',
+      'settingUpTunnel',
+    ]);
+  });
+
+  it('F-2403 AC-8: the first serve’s own lines on a host with no server folder add no Downloading or Installing to the toast', async () => {
+    const {recording} = await connectOverCli(
+      MISSING,
+      firstServing([
+        'Installing and setting up VSCodium Server...',
+        'server inflate progress: 5/10 (50%)',
+        'Server setup complete',
+        'Starting server...',
+      ]),
+    );
+    deepStrictEqual(setupStages(recording.phases), ['settingUpTunnel']);
+  });
+
+  it('card #4082: a first serve whose download stalled fails the connect on the download, with the S043 reason and the stall in the log', async () => {
+    const {result, messages} = await connectOverCli(
+      MISSING,
+      firstServing([], {kind: 'downloadStalled'}),
+    );
     deepStrictEqual(
-      recording.program?.requests
-        .filter(request => request.method === 'fs_stat')
-        .map(request => request.params),
-      [{path: '/home/dev/.server/servers/Insiders-c1'}],
+      'onTransport' in result
+        ? 'connected'
+        : [
+            result.kind,
+            result.reason,
+            messages().filter(line => line.includes('made no progress')),
+          ],
+      [
+        'serverDownload',
+        {id: 'S043'},
+        [
+          "the serverDownload failure: the CLI's download of the server made no progress for 120 s",
+        ],
+      ],
     );
   });
 
@@ -821,37 +981,6 @@ describe("the connect's CLI path: a first resolve shows the server's setup while
       ],
       [['settingUpTunnel'], true, 'connected'],
     );
-  });
-
-  it('an fs_stat the CLI refuses, or answers in a shape it has no stat for, shows no Downloading and logs the folder once', async () => {
-    const seen: unknown[] = [];
-    for (const answer of [
-      (request: Request) => ({
-        id: request.id,
-        error: {code: -1, message: 'denied'},
-      }),
-      (request: Request) => ({id: request.id, result: {exists: 'yes'}}),
-    ]) {
-      const {recording, messages} = await connectOverCli(statting(answer));
-      seen.push([
-        setupStages(recording.phases),
-        messages().filter(line => line.includes('could not be checked')),
-      ]);
-    }
-    deepStrictEqual(seen, [
-      [
-        ['settingUpTunnel'],
-        [
-          "the CLI's server folder /home/dev/.server/servers/Insiders-c1 could not be checked (callFailed): no download stage",
-        ],
-      ],
-      [
-        ['settingUpTunnel'],
-        [
-          "the CLI's server folder /home/dev/.server/servers/Insiders-c1 could not be checked (malformedReply): no download stage",
-        ],
-      ],
-    ]);
   });
 
   it('a first serve that fails fails the resolve as a late failure maps it, and gives the CLI back', async () => {
@@ -920,8 +1049,9 @@ async function joining(
   changes: Changes = () => ({}),
 ) {
   return connectOverCli(script, recording => ({
-    openConnection: () =>
-      Promise.resolve({
+    openConnection: () => {
+      recording.calls.push('openConnection');
+      return Promise.resolve({
         kind: 'done',
         value: {
           ...leaseOf(recording),
@@ -934,7 +1064,8 @@ async function joining(
             sharedCli: shared,
           },
         },
-      }),
+      });
+    },
     ...changes(recording),
   }));
 }
@@ -955,6 +1086,22 @@ describe("the connect's CLI path: a later window takes up the connection's progr
         bridged.serveParams?.connectionToken,
       ],
       ['connected', false, [], 'shared-server-token'],
+    );
+  });
+
+  it('ruling-3305-shared-cli-cas (#4031): a window takes up the connection’s program inside the client lock: the lock is held after the connection opens, before the take-up reaches the program, and given back after its first serve', async () => {
+    const {recording} = await joining(SHARED_CLI);
+    /** Where `call` first comes among the connect's calls. */
+    function position(call: string): number {
+      return recording.calls.indexOf(call);
+    }
+    deepStrictEqual(
+      [
+        recording.clientLock,
+        position('openConnection') < position('connectControl') &&
+          position('connectControl') < position('firstServe'),
+      ],
+      [['held after openConnection', 'released after firstServe'], true],
     );
   });
 

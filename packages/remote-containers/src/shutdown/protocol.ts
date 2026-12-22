@@ -117,7 +117,12 @@ export type ShutdownRequest =
       containerId: string;
       action: 'stop' | 'none';
     }
-  | {type: 'leave'; connectionId: string};
+  | {type: 'leave'; connectionId: string}
+  /**
+   * The connect of the connection failed: it no longer counts for any check. One that named no container or project
+   * holds none, and its end stops nothing; one that did keeps what its end owes.
+   */
+  | {type: 'failed'; connectionId: string};
 
 /** The helper's answer to a request. */
 export type ShutdownReply =
@@ -305,6 +310,8 @@ export function readShutdownRequest(body: unknown): ReadRequest {
       return readContainer(body, connectionId);
     case 'leave':
       return {kind: 'request', request: {type: 'leave', connectionId}};
+    case 'failed':
+      return {kind: 'request', request: {type: 'failed', connectionId}};
     default:
       return {kind: 'malformed', problem: 'the message type is unknown'};
   }

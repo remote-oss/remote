@@ -1,7 +1,8 @@
-import {strictEqual} from 'node:assert';
+import {deepStrictEqual, strictEqual} from 'node:assert';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {STDIO_DRAIN_MILLISECONDS} from 'lib-host';
 import {
   type ChannelHarness,
   type ContractScenario,
@@ -15,9 +16,10 @@ import type {
   WslProcess,
   WslProcessSpawner,
 } from '../../../packages/lib-wsl/src/process-port.ts';
-import {localSpawner} from '../../../packages/remote-wsl/src/process/local-process.ts';
+import {localSpawner} from '../../../packages/lib-wsl/src/local-process.ts';
 import {
   inDistro,
+  distrosOfRun,
   installedDistro,
   readout,
   realChannel,
@@ -69,6 +71,10 @@ describe('the host channel over real WSL meets the shared contract (card #3312)'
     scriptFailures: [],
     copyFailures: [],
     reachesClientFiles: false,
+    missingFolder: {
+      kind: 'notApplicable',
+      reason: 'this suite runs the rule cases only',
+    },
     stage: (scenario: ContractScenario): Promise<StagedChannel> => {
       readout(distro, `staging ${scenario.kind}`);
       largestWriteSeen = 0;
@@ -98,5 +104,48 @@ describe('the host channel over real WSL meets the shared contract (card #3312)'
 
   for (const contractCase of cases) {
     it(`contracts §1: ${contractCase.name}`, contractCase.check);
+  }
+});
+
+/** What a script that leaves a background `sleep` holding its output, then exits 3, comes to over `wsl.exe`. */
+describe('a run whose main process exits while a distro child holds its output settles at the exit (H1, card #5222)', function () {
+  this.timeout(180_000);
+  /** Slack over the drain for the run's own bookkeeping, in milliseconds. */
+  const SLACK_MILLISECONDS = 2000;
+
+  for (const [version, distro] of [
+    ['WSL 2', distrosOfRun().wsl2],
+    ['WSL 1', distrosOfRun().wsl1],
+  ] as const) {
+    it(`(con2-wsl-pipe-held) on a ${version} distro: the output is read, the status is 3, and the run settles within the drain of the exit`, async () => {
+      const lines: string[] = [];
+      let heldAt = 0;
+      const outcome = await realChannel(distro).runScript(
+        {
+          script: 'sleep 30 &\nprintf "%s\\n" held\nexit 3',
+          interpreter: 'posixShell',
+          environment: {},
+          input: {kind: 'text', text: ''},
+          cancellation: new AbortController().signal,
+        },
+        line => {
+          lines.push(line);
+          heldAt = Date.now();
+        },
+      );
+      const settledAfter = Date.now() - heldAt;
+      readout(
+        distro,
+        `held run settled ${String(settledAfter)} ms after its output`,
+      );
+      deepStrictEqual(
+        [
+          lines,
+          outcome,
+          settledAfter <= STDIO_DRAIN_MILLISECONDS + SLACK_MILLISECONDS,
+        ],
+        [['held'], {kind: 'exited', status: 3}, true],
+      );
+    });
   }
 });

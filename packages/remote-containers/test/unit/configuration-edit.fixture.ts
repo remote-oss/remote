@@ -92,11 +92,17 @@ export function fakePortsOf(editor: FakeEditor = {}): {
     },
     workspaceFolders: () => editor.folders ?? [uriOf('/work/proj')],
     fileUri: fsPath => uriOf(fsPath),
-    sibling: (uri, name) =>
-      uriOf(
-        `${uri.fsPath.slice(0, uri.fsPath.lastIndexOf('/'))}/${name}`,
+    sibling: (uri, name) => {
+      // The file's own separator, so a path written with `\\` keeps it.
+      const separatorAt = Math.max(
+        uri.fsPath.lastIndexOf('/'),
+        uri.fsPath.lastIndexOf('\\'),
+      );
+      return uriOf(
+        `${uri.fsPath.slice(0, separatorAt)}${uri.fsPath.charAt(separatorAt)}${name}`,
         uri.scheme,
-      ),
+      );
+    },
     unique: () => 'u1',
   };
   return {ports, calls};

@@ -65,7 +65,11 @@ describe('the user’s own askpass program at a reconnection (card #2596, F-2309
   this.timeout(300_000);
   let saved: string | undefined;
 
-  before(() => {
+  before(function () {
+    // On a Windows client ssh asks no askpass and the setting has no effect for now (limitation #3943).
+    if (process.platform === 'win32') {
+      this.skip();
+    }
     saved = readUserSettings();
     writeStandIns();
   });

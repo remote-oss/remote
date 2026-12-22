@@ -38,6 +38,7 @@ const FLAGGED: ReadonlyArray<readonly [string, string]> = [
   ['localhost:5000/a', S179],
   ['a:1/b', S179],
   ['a\\b', S179],
+  // windows-form: the input the check must refuse on every host, whose drive form is the point of the row
   ['C:\\x', S179],
   ['fish', S220],
   ['homebrew', S220],
@@ -127,7 +128,7 @@ describe('the Problems panel flags malformed Feature ids (card containers-95)', 
     );
   });
 
-  it('F-0414 AC-10 (table): each key of BR-18’s table earns exactly its message, and the others none', async () => {
+  it('F-0414 AC-10 (table): each key of BR-18’s table earns exactly its message, as an Error with its code and link, and the others none', async () => {
     // The panel draws only the rows that fit its window, and CI's window is small, so a folder holds a few flagged
     // keys and all the clean ones.
     const results: unknown[] = [];
@@ -141,9 +142,23 @@ describe('the Problems panel flags malformed Feature ids (card containers-95)', 
         ]),
         chunk.length,
       );
-      results.push(problems.map(each => [each.line, each.message]));
+      results.push(
+        problems.map(each => [
+          each.line,
+          each.message,
+          each.severity,
+          each.code,
+          each.target,
+        ]),
+      );
       expected.push(
-        chunk.map(([, message], index) => [FIRST_KEY_LINE + index, message]),
+        chunk.map(([, message], index) => [
+          FIRST_KEY_LINE + index,
+          message,
+          'error',
+          message === S220 ? 'legacy-feature' : 'referencing-a-feature',
+          message === S220 ? LEGACY : REFERENCING,
+        ]),
       );
     }
     deepStrictEqual(results, expected);

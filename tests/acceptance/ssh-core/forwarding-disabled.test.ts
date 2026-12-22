@@ -28,8 +28,10 @@ import {
   statusItem,
 } from '../windows/renderer.ts';
 import {hintRecords, type HintRecords} from '../windows/hint-store.ts';
+import {tableShown} from '../windows/troubleshooting-support.ts';
 import {keepingSettings, PLATFORMS} from '../windows/tunnel-support.ts';
 import {changedKeyHostsFile} from '../../../tools/acceptance-keys.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The text of the log line that names the forwarding setting. */
 const SETTING_LINE = 'TCP port forwarding appears to be disabled';
@@ -117,10 +119,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       await dialogOf(name);
       deepStrictEqual(
         [await failureOf(name), dialogText(name)],
-        [
-          [0, 1, 'Disconnected from SSH: noforward'],
-          refusedDialog('noforward'),
-        ],
+        [[0, 1, 'Disconnected from SSH'], refusedDialog('noforward')],
       );
     });
   });
@@ -339,6 +338,41 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
     });
   });
 
+  it('F-2605 AC-5 (c3869-forwarding-table): a host whose sshd forbids TCP forwarding gives a terminal whose table has the columns Status, Message, Mitigations and Resources and the row AllowTcpForwardingDisabled with S150, the two mitigations as bullets and a bullet with an https address', async () => {
+    /** A cell without its wrapping: the table breaks a long word where its column ends. */
+    function unwrapped(text: string): string {
+      return text.replaceAll(/\s/gu, '');
+    }
+    await keepingSettings(async () => {
+      await userSettings({...PLATFORMS});
+      const name = 'c3869-forwarding-table';
+      await opened('noforward', name);
+      await dialogOf(name);
+      const {header, first} = await tableShown(name);
+      const [status = '', message = '', mitigations = '', resources = ''] =
+        first;
+      deepStrictEqual(
+        {
+          header,
+          status,
+          message: unwrapped(message),
+          mitigations: unwrapped(mitigations),
+          resources: /^•https:\/\/\S+$/u.test(unwrapped(resources)),
+        },
+        {
+          header: ['Status', 'Message', 'Mitigations', 'Resources'],
+          status: 'AllowTcpForwardingDisabled',
+          message: unwrapped(FORWARDING_ENTRY.message),
+          mitigations: unwrapped(
+            FORWARDING_ENTRY.mitigations.map(text => `• ${text}`).join(' '),
+          ),
+          resources: true,
+        },
+        `the resources cell: ${resources}`,
+      );
+    });
+  });
+
   it('F-2604 AC-10, AC-21 (c85-plain): with the second ssh and no enhanced session logs the setting line is logged, no terminal opens and the hint is stored', async () => {
     await keepingSettings(async () => {
       await userSettings({
@@ -492,7 +526,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       [
         [
           'Could not establish connection to "changedkey": Port forwarding is disabled.',
-          ['Close Remote', 'Retry', 'More Actions...'],
+          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         ],
         true,
         [['MitmPortForwardingDisabled', 'Port forwarding is disabled']],
@@ -510,7 +544,7 @@ describe('F-2604: TCP forwarding disabled on the server', function () {
       [
         [
           'Could not establish connection to "changedkey": Port forwarding is disabled.',
-          ['Close Remote', 'Retry', 'More Actions...'],
+          coreButtons(['Close Remote', 'Retry', 'More Actions...']),
         ],
         [['MitmPortForwardingDisabled', 'Port forwarding is disabled']],
       ],

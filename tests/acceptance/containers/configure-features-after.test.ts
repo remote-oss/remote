@@ -78,6 +78,40 @@ async function registryAnswer(): Promise<string> {
   }
 }
 
+/** The group that the manifest gives Configure Container Features... in the remote indicator's menu. */
+function configureGroup(): string | undefined {
+  const manifest = JSON.parse(
+    readFileSync(
+      path.join(
+        import.meta.dirname,
+        '..',
+        '..',
+        '..',
+        'packages',
+        'remote-containers',
+        'package.json',
+      ),
+      'utf8',
+    ),
+  ) as {
+    contributes: {
+      menus: Record<string, Array<{command: string; group: string}>>;
+    };
+  };
+  return manifest.contributes.menus['statusBar/remoteIndicator']?.find(
+    entry => entry.command === 'remote-containers.configureContainerFeatures',
+  )?.group;
+}
+
+/** The entries of the dev-container window's remote indicator menu that stand in this order (F-0807 section 3.3). */
+const ORDERED_ENTRIES = [
+  'Open Container Configuration File',
+  'Attach to Running Container...',
+  'Configure Container Features...',
+  'Rebuild Container',
+  'Reopen Folder Locally',
+];
+
 describe('Configure Container Features: after the write (card containers-150, part D)', function () {
   this.timeout(900_000);
 
@@ -147,7 +181,7 @@ describe('Configure Container Features: after the write (card containers-150, pa
     }
   });
 
-  it('F-0807 AC-25, AC-26 (c150-local): in a window with no container no rebuild notification shows, and the Dev Containers log records the version check of the written configuration; a Finish that changes nothing logs none', async () => {
+  it('F-0807 AC-25, AC-26 (c150-local): in a window with no container no rebuild notification shows, and the Dev Containers log records the version check of the written configuration; a Finish that changes nothing writes the file again and logs one more (5.0 step 8, #3580)', async () => {
     const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c150-local');
     mkdirSync(path.join(folder, '.devcontainer'), {recursive: true});
     writeFileSync(
@@ -174,16 +208,20 @@ describe('Configure Container Features: after the write (card containers-150, pa
       inWindow(window, COMMAND).catch(() => undefined);
       await screenWith(window, FEATURES_PLACEHOLDER);
       await pressQuickPickTitleButton(window, 'Finish');
-      await new Promise(resolve => setTimeout(resolve, 5000));
+      function checksAfter(): string[] {
+        return containersLog()
+          .slice(quiet)
+          .filter(line => line.includes('the version check of'));
+      }
+      await waitFor(
+        'the version check of the second Finish in the log',
+        () => checksAfter().length > 0,
+        120_000,
+      );
+      const second = await noticesAfter(window, 5);
       deepStrictEqual(
-        [
-          notices,
-          lines.length,
-          containersLog()
-            .slice(quiet)
-            .filter(line => line.includes('the version check of')),
-        ],
-        [[], 1, []],
+        [notices, lines.length, checksAfter().length, second],
+        [[], 1, 1, []],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);
@@ -233,7 +271,7 @@ describe('Configure Container Features: in a dev container window and with two m
     }
   });
 
-  it('F-0807 AC-2, AC-5 (reading-1971-indicator-order): in a window attached to a dev container the Command Palette offers the command and the remote indicator’s menu lists it first among the Dev Containers entries', async () => {
+  it('F-0807 AC-2, AC-5 (reading-1971-indicator-order-part): in a window attached to a dev container the Command Palette offers the command and the remote indicator’s menu places it at @4 of the Dev Containers entries, after Open Container Configuration File and Attach to Running Container... and before Rebuild Container and Reopen Folder Locally; the entry New Dev Container... (#1979) is not in the menu yet, so its place is not asserted', async () => {
     const folder = devContainerFolder('c150-menus', {name: 'C150 Menus'});
     const window = await connectedWindow(folder);
     try {
@@ -244,22 +282,18 @@ describe('Configure Container Features: in a dev container window and with two m
         async () => (await quickPickFacts(window)) !== undefined,
         30_000,
       );
-      const menu = (await allQuickPickRows(window)).map(each => each.label);
+      const shown = (await allQuickPickRows(window)).map(each => each.label);
       await pressEscape(window);
+      // New Dev Container... (#1979) goes between the first two entries once it lands, so the entries are read in their
+      // relative order and no absolute position is asserted.
+      const menu = shown.filter(label => ORDERED_ENTRIES.includes(label));
       deepStrictEqual(
         [
           palette.includes('Dev Containers: Configure Container Features...'),
-          menu.slice(0, 4),
+          configureGroup(),
+          menu,
         ],
-        [
-          true,
-          [
-            'Attach to Running Container...',
-            'Configure Container Features...',
-            'Rebuild Container',
-            'Reopen Folder Locally',
-          ],
-        ],
+        [true, 'remote_30_dev-container_2_actions@4', ORDERED_ENTRIES],
       );
     } finally {
       await closeWindow(window).catch(() => undefined);

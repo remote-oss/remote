@@ -4,7 +4,33 @@
 # to your build's values; see runner/README.md.
 reimplementation:
   extension_id: remote-oss.remote-containers
-  display_name: null
+  display_name: Dev Containers
+  # The editor's server for this build, which has no built-in download location on the recorded editor: the replay
+  # job's stand-in host (tools/conformance-server.ts) serves the recorded commit's archives there, and nothing else.
+  settings:
+    remote.serverDownloadBaseUrl: http://127.0.0.1:28473/server
+  # That server comes under the server licence terms (remote-oss/remote-containers#F-1402), so a fresh profile asks for
+  # their acceptance on its first connect. The replay job writes the entry this build's own store records on "Accept and
+  # Continue" for the editor's product.json (tools/conformance-licence.ts) to the file ENCODE_GLOBAL_STATE names, and
+  # each slot's profile gets it before the editor starts. A case that still meets the modal fails at once, as a setup
+  # error. No case is about the licence terms.
+  global_state: ENCODE_GLOBAL_STATE
+  equivalents:
+  - ours: https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md
+    reference: https://aka.ms/vscode-remote/docker
+    why: 'R-31: the help links are our own, family-wide'
+  - ours: https://docs.docker.com/engine/install/
+    reference: https://aka.ms/download-docker-linux-vscode
+    why: 'R-31; F-0201 BR-16'
+  - ours: https://www.docker.com/legal/docker-subscription-service-agreement/
+    reference: https://aka.ms/docker-subscription-service-agreement
+    why: 'R-31; F-0201 BR-16'
+  - ours: https://docs.docker.com/engine/install/linux-postinstall/
+    reference: https://go.microsoft.com/fwlink/?linkid=2079224
+    why: 'R-31; F-0201 BR-16'
+  - ours: https://docs.docker.com/compose/install/
+    reference: https://go.microsoft.com/fwlink/?linkid=2079610
+    why: 'R-31; F-0201 BR-16'
 app_names:
 - Visual Studio Code
 - VSCodium

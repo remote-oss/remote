@@ -1,15 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
-import {
-  devContainerPayloadOf,
-  devContainerTargetOf,
-} from '../../src/authority/payload.ts';
+import path from 'node:path';
 import {openFolderInContainer} from '../../src/open/open-folder.ts';
 import {pendingOf, settled} from './pending.ts';
 import {
   CONFIG,
+  containerAuthority,
   FOLDER,
   linesOf,
   portsOf,
+  reloadTargetOf,
   setup,
   type Setup,
   WRITTEN_IN_FOLDER,
@@ -22,21 +21,6 @@ interface Dialog {
   answer: {scheme: string; fsPath: string} | undefined;
   /** Holds the dialog until it is released. */
   hold: Promise<void>;
-}
-
-/** The window's own authority: a dev container window of `hostPath`. */
-function containerAuthority(hostPath: string): string {
-  return `dev-container+${devContainerPayloadOf({
-    kind: 'folder',
-    hostPath,
-    localDocker: false,
-    configFile: {
-      $mid: 1,
-      fsPath: `${hostPath}/.devcontainer/devcontainer.json`,
-      path: `${hostPath}/.devcontainer/devcontainer.json`,
-      scheme: 'file',
-    },
-  })}`;
 }
 
 /** The command over a setup, with a dialog that answers the folder of the setup unless a row changes it. */
@@ -63,12 +47,6 @@ function commandOf(state: Setup, authority?: string) {
     },
   });
   return {handler, dialog, sink};
-}
-
-/** The dev container target the first command of the setup opened. */
-function reloadTargetOf(state: Setup): ReturnType<typeof devContainerTargetOf> {
-  const {authority} = state.commands[0]?.parameters[0] as {authority: string};
-  return devContainerTargetOf(authority.slice('dev-container+'.length));
 }
 
 describe('Open Folder in Container', () => {
@@ -316,7 +294,11 @@ describe('Open Folder in Container', () => {
   });
 
   it('F-0403 AC-4: a configuration written to the store of user data is the one the window reloads on: the container’s configuration is that file, and the folder stays the opened one', async () => {
-    const stored = '/store/configs/p/.devcontainer/devcontainer.json';
+    const stored = path.join(
+      '/store/configs/p',
+      '.devcontainer',
+      'devcontainer.json',
+    );
     const state = setup();
     state.existing = [];
     state.wizard = {
@@ -417,5 +399,37 @@ describe('Open Folder in Container', () => {
         ],
       ],
     );
+  });
+});
+
+describe('Open Folder in Container when the WSL distro of a local window cannot be had (card #2157, F-0207 7.E7, BR-17)', () => {
+  const REFUSAL = `Dev Containers could not find the folder ${FOLDER} in the WSL distro "nosuch": WSL has no distro of that name.`;
+
+  it('F-0207 AC-52: the command rejects with the failure of the window’s folder before any Docker check or folder pick', async () => {
+    const state = setup();
+    state.distroRefusal = REFUSAL;
+    const {handler, dialog} = commandOf(state);
+    const outcome = await handler().then(
+      () => 'resolved',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      [outcome, state.calls, state.distroLookups, dialog.starts],
+      [REFUSAL, [], [FOLDER], []],
+    );
+  });
+
+  it('F-0207 BR-17: a window with no folder and a remote window look up no distro of the settings', async () => {
+    const empty = setup();
+    empty.folders = [];
+    empty.check = 'stopped';
+    const remote = setup();
+    remote.remoteName = 'wsl';
+    remote.folders = [{scheme: 'vscode-remote', fsPath: FOLDER, path: FOLDER}];
+    remote.check = 'stopped';
+    await commandOf(empty).handler();
+    await commandOf(remote).handler();
+    deepStrictEqual([empty.distroLookups, remote.distroLookups], [[], []]);
   });
 });

@@ -16,12 +16,14 @@ and does not re-decide it.
 | [0008](0008-public-surface-and-voice.md) | The public surface speaks as a product and carries nothing of the process | accepted (D-59, R-85) |
 | [0009](0009-dev-container-cli-bridge.md) | Drive the dev container CLI as a pinned, spawned program, and bend it without forking | accepted |
 | [0010](0010-output-read-only-through-markers.md) | What we read from a shell or a program is read only through our markers or its documented form | accepted |
-| [0011](0011-lifecycle-runs-in-a-terminal.md) | Lifecycle commands run in a real terminal, through the editor's own node-pty | accepted (the user, 2026-10-16) |
+| [0011](0011-lifecycle-runs-in-a-terminal.md) | Lifecycle commands run in a real terminal, through the editor's own node-pty | accepted (the user, 2026-10-16); amended 2026-12-10 |
 | [0012](0012-lifecycle-pty-on-macos.md) | Lifecycle commands run in a real terminal on macOS too | accepted (the user, 2026-10-16) |
 | [0013](0013-platform-split.md) | Platform differences are data behind the existing seams, built and unit-tested on Linux before a host exists | accepted (D-105) |
 | [0014](0014-dev-tunnels-protocol-source.md) | The tunnel service and its host speak the dev tunnels protocol, read from its MIT code | accepted (the user, 2026-11-22, D-107) |
 | [0015](0015-relay-language.md) | The tunnel relay is written in TypeScript on dev-tunnels-ssh, with Rust as the fallback | accepted (T.6, 2026-11-23) |
 | [0016](0016-host-agent-build.md) | The tunnel host agent is our own TypeScript program on the dev tunnels SDK and lib-server | accepted (2026-11-24) |
+| [0017](0017-publication-channels-and-versions.md) | Releases take even minors and are the user's to publish; pre-releases take odd minors and publish themselves from a green main | accepted (2026-12-08; the user, on #3368 §1) |
+| [0018](0018-windows-programs-by-absolute-path.md) | A Windows-side program starts by an absolute path, never one found in the current folder | accepted on merge (athena and proteus, 2026-12-09, #5275) |
 
 Planned, in this order (titles may change):
 

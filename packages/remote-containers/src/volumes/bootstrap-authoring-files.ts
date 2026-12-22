@@ -99,7 +99,7 @@ export function bootstrapAuthoringFiles(
           container,
           '/bin/sh',
           '-c',
-          'base64 -d > "$0"',
+          'umask 022 && base64 -d > "$0"',
           file,
         ],
         {kind: 'text', text: Buffer.from(bytes).toString('base64')},
@@ -110,7 +110,7 @@ export function bootstrapAuthoringFiles(
       }
     },
     makeFolder: async folder => {
-      await required('mkdir -p -- "$0"', folder);
+      await required('umask 022 && mkdir -p -- "$0"', folder);
     },
     removeFile: async file => {
       await required('rm -f -- "$0"', file);

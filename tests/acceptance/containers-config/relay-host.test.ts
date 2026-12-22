@@ -99,6 +99,12 @@ describe('Dev Containers: the connection’s relay host (card containers-179)', 
         '%a %U',
         socket,
       ]);
+      const folderOwner = await inContainer(containerId, 'root', [
+        'stat',
+        '-c',
+        '%a %U',
+        socket.slice(0, socket.lastIndexOf('/')),
+      ]);
       const echoed = await inContainer(containerId, 'node', [
         node,
         '-e',
@@ -107,11 +113,12 @@ describe('Dev Containers: the connection’s relay host (card containers-179)', 
       ]);
       deepStrictEqual(
         [
-          /^\/tmp\/remote-oss-echo-[0-9a-f]{16}\.sock$/.test(socket),
+          /^\/tmp\/remote-oss-[A-Za-z0-9]{6}\/echo\.sock$/.test(socket),
+          folderOwner,
           owner,
           echoed,
         ],
-        [true, '600 node', 'same'],
+        [true, '700 node', '600 node', 'same'],
       );
     } finally {
       await closeWindow(name).catch(() => undefined);

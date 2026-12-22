@@ -28,7 +28,6 @@ import {
   installedServerOnHost,
   lockWaitLine,
   runServerSteps,
-  redirectHostsOf,
   type ServerRequest,
   type ServerResult,
   type ServerStepDependencies,
@@ -57,12 +56,15 @@ function hostFacts(
   libc: string,
   treeComplete: boolean | undefined,
   installed = false,
+  prettyName = '',
+  architecture = 'x64',
 ): string[] {
   return [
     'host.os=linux',
-    'host.arch=x64',
+    `host.arch=${architecture}`,
     `host.libc=${libc}`,
     'host.release=debian',
+    `host.prettyName=${prettyName}`,
     'host.home=/home/node',
     'host.tmp=/tmp',
     'host.shell=/bin/sh',
@@ -134,6 +136,40 @@ function isDiscard(script: string): boolean {
   return script.includes("ARCHIVE_REMOVE='yes'");
 }
 
+function isSettingsRead(script: string): boolean {
+  return script.includes('echo marker:present');
+}
+
+function isToolsProbe(script: string): boolean {
+  return script.includes('for TOOL in git curl wget ssh make gcc');
+}
+
+function isSettingsMark(script: string): boolean {
+  return script.includes('.writeMachineSettingsMarker.part');
+}
+
+function isSettingsWrite(script: string): boolean {
+  return script.includes('Machine/settings.json.part');
+}
+
+function isMcpRead(script: string): boolean {
+  return script.includes('.writeMachineMCPConfigMarker');
+}
+
+function isMcpMark(script: string): boolean {
+  return script.includes('.writeMachineMCPConfigMarker.part');
+}
+
+/** The settings and the MCP configuration of a first start: no marker and no file for either, the PATH probed, the settings file written and its marker made, then the MCP read and its marker made. */
+const FIRST_START: readonly ScriptAnswer[] = [
+  answer(isSettingsRead, []),
+  answer(isToolsProbe, ['git', 'node']),
+  answer(isSettingsWrite, []),
+  answer(isSettingsMark, []),
+  answer(isMcpRead, []),
+  answer(isMcpMark, []),
+];
+
 const COPIED: CopyAnswer = {matches: () => true, ending: {kind: 'copied'}};
 
 /** The channel of a container whose probe finds `libc`, with the answers of a fresh install. */
@@ -148,6 +184,8 @@ function channelOf(
     install?: readonly string[];
     extra?: ScriptAnswer[];
     copies?: CopyAnswer[];
+    prettyName?: string;
+    architecture?: string;
   } = {},
 ): RecordingChannel {
   const libc = options.libc ?? 'glibc';
@@ -158,7 +196,16 @@ function channelOf(
     scripts: [
       answer(
         isFirstProbe,
-        blockOf('Ok', ...hostFacts(libc, volume ? false : undefined)),
+        blockOf(
+          'Ok',
+          ...hostFacts(
+            libc,
+            volume ? false : undefined,
+            false,
+            options.prettyName,
+            options.architecture,
+          ),
+        ),
       ),
       ...(volume
         ? [
@@ -179,6 +226,7 @@ function channelOf(
       answer(isStart, options.start ?? LAUNCHED, options.startStatus ?? 0),
       answer(isInstall, options.install ?? blockOf('Ok')),
       ...(options.extra ?? []),
+      ...FIRST_START,
     ],
     copies: options.copies ?? [COPIED],
   });
@@ -221,6 +269,7 @@ function dependenciesOf(
 ): ServerStepDependencies {
   const downloads = [...(options.downloads ?? [])];
   const download: DownloadPort = {
+    relay: () => Promise.reject(new Error('not relayed')),
     download: request => {
       seen.downloads.push(request);
       for (const percent of options.percents ?? []) {
@@ -262,6 +311,8 @@ function dependenciesOf(
     downloadFolder: options.downloadFolder,
     redirectHosts: options.redirectHosts,
     temporaryFolder: '/tmp',
+    defaultCacheFolder: () => '/tmp/vscode-remote-containers',
+    archiveHashes: {read: () => '00', record: () => Promise.resolve()},
     store: options.store ?? {
       isAccepted: () => false,
       accept: () => Promise.resolve(),
@@ -277,6 +328,7 @@ function dependenciesOf(
     files,
     clock: options.clock ?? new FakeClock(),
     newTemporaryToken: () => 'token',
+    ownFile: () => Promise.resolve(true),
     queryGallery: () => Promise.resolve(options.galleryAnswer),
     readText: file =>
       Promise.resolve(file.endsWith('.sha256') ? options.checksum : undefined),
@@ -333,6 +385,8 @@ async function runSteps(
     volume?: boolean;
     defaultExtensions?: readonly string[];
     machineSettings?: Record<string, unknown>;
+    lateMachineSettings?: Record<string, unknown>;
+    mcpConfiguration?: Record<string, unknown>;
     devPort?: string;
     created?: boolean;
     previewNoteAlways?: boolean;
@@ -346,9 +400,10 @@ async function runSteps(
   const request: ServerRequest = {
     channel,
     rootChannel: options.root ?? rootChannelOf(),
-    channelAs: () => rootChannelOf(),
+    ...(options.volume === true
+      ? {volumeMounted: true, channelAs: () => rootChannelOf()}
+      : {volumeMounted: false}),
     remoteUser: 'node',
-    volumeMounted: options.volume ?? false,
     defaultExtensions: options.defaultExtensions ?? [],
     devPort: options.devPort ?? '',
     created: options.created ?? false,
@@ -357,6 +412,8 @@ async function runSteps(
       ? {extensionsOncePerUser: true}
       : {}),
     machineSettings: options.machineSettings ?? {},
+    lateMachineSettings: options.lateMachineSettings ?? {},
+    mcpConfiguration: options.mcpConfiguration ?? {},
     onPhase: phase => {
       seen.phases.push(phase);
     },
@@ -732,9 +789,9 @@ describe('the server steps of a connect (card containers-08)', () => {
     deepStrictEqual(
       [withFolder, unset, empty].map(({seen}) => seen.renames[0]?.[1]),
       [
-        '/cache/fixture/stable/abc123/fixture-server-linux-x64.tar.gz',
-        '/tmp/vscode-remote-containers/fixture/stable/abc123/fixture-server-linux-x64.tar.gz',
-        '/tmp/vscode-remote-containers/fixture/stable/abc123/fixture-server-linux-x64.tar.gz',
+        '/cache/fixture/stable/abc123/vscode-server-linux-x64.tar.gz',
+        '/tmp/vscode-remote-containers/fixture/stable/abc123/vscode-server-linux-x64.tar.gz',
+        '/tmp/vscode-remote-containers/fixture/stable/abc123/vscode-server-linux-x64.tar.gz',
       ].map(expected => expected),
     );
   });
@@ -742,13 +799,35 @@ describe('the server steps of a connect (card containers-08)', () => {
   it('contracts §5.2: with the volume the first probe has no tree and the second has the tree of the first probe’s platform, and every later script has it', async () => {
     const channel = channelOf({volume: true});
     await runSteps(channel, {volume: true});
-    deepStrictEqual(treesOf(channel), ['', TREE, 'none', TREE]);
+    deepStrictEqual(treesOf(channel), [
+      '',
+      TREE,
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      TREE,
+    ]);
   });
 
   it('contracts §5.2: without the volume there is one probe and no script has a tree', async () => {
     const channel = channelOf();
     await runSteps(channel);
-    deepStrictEqual(treesOf(channel), ['', 'none', '', '']);
+    deepStrictEqual(treesOf(channel), [
+      '',
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      'none',
+      '',
+      '',
+    ]);
   });
 
   /** The log lines of a run on a container with `libc` that this connect `created` or not, that tell a preview platform. */
@@ -768,7 +847,7 @@ describe('the server steps of a connect (card containers-08)', () => {
     ]);
   });
 
-  it('F-0502 AC-17 (c163-preview-always): an attached container logs the preview line whether or not this connect created it, and still none for a glibc one on x64', async () => {
+  it('F-0502 AC-17 (c163-preview-always-part): an attached container logs the preview line whether or not this connect created it, and still none for a glibc one on x64', async () => {
     const musl = await runSteps(channelOf({libc: 'musl'}), {
       previewNoteAlways: true,
     });
@@ -816,6 +895,41 @@ describe('the server steps of a connect (card containers-08)', () => {
     deepStrictEqual(
       [await previewLines('musl', false), await previewLines('glibc', true)],
       [[], []],
+    );
+  });
+
+  it('F-0503 AC-43, BR-5, #4730: the cache file name is the reference’s own, with the update service’s platform token, for every product: Alpine on x64 is linux-alpine, Alpine on arm64 is alpine-arm64 with the quality, and a product that names its server otherwise has the same name', async () => {
+    async function archiveNames(
+      options: Parameters<typeof runSteps>[1],
+      channel: RecordingChannel,
+    ): Promise<Array<string | undefined>> {
+      return (await runSteps(channel, options)).seen.renames.map(
+        ([, destination]) => destination.split('/').at(-1),
+      );
+    }
+    deepStrictEqual(
+      [
+        await archiveNames({}, channelOf({libc: 'musl'})),
+        await archiveNames(
+          {profile: {...PROFILE, quality: 'insider'}},
+          channelOf({libc: 'musl', architecture: 'arm64'}),
+        ),
+        await archiveNames(
+          {
+            profile: {
+              ...PROFILE,
+              quality: 'insider',
+              serverApplicationName: 'codium-server-insiders',
+            },
+          },
+          channelOf(),
+        ),
+      ],
+      [
+        ['vscode-server-linux-alpine.tar.gz'],
+        ['vscode-server-alpine-arm64-insider.tar.gz'],
+        ['vscode-server-linux-x64-insider.tar.gz'],
+      ],
     );
   });
 
@@ -900,36 +1014,6 @@ describe('the server steps of a connect (card containers-08)', () => {
           'server download: remote.serverDownloadRedirectHosts also allows redirects to mirror.example.net',
         ],
       ],
-    );
-  });
-
-  it('card #3738: only the user’s own value of the setting is read, never a workspace, folder or default one', () => {
-    function inspected(inspection: object) {
-      return {
-        inspect: (key: string) =>
-          key === 'remote.serverDownloadRedirectHosts' ? inspection : undefined,
-      };
-    }
-    deepStrictEqual(
-      [
-        redirectHostsOf(
-          inspected({
-            defaultValue: ['default.example.net'],
-            globalValue: ['user.example.net'],
-            workspaceValue: ['workspace.example.net'],
-            workspaceFolderValue: ['folder.example.net'],
-          }),
-        ),
-        redirectHostsOf(
-          inspected({
-            defaultValue: ['default.example.net'],
-            workspaceValue: ['workspace.example.net'],
-            workspaceFolderValue: ['folder.example.net'],
-          }),
-        ),
-        redirectHostsOf({inspect: () => undefined}),
-      ],
-      [['user.example.net'], undefined, undefined],
     );
   });
 
@@ -1022,6 +1106,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       scripts: [
         answer(isProbe, blockOf('Ok', ...first)),
         answer(isRelay, []),
+        ...FIRST_START,
         answer(isStart, REUSED),
       ],
     });
@@ -1286,7 +1371,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       [
         failureKind(result),
         seen.removed.filter(file =>
-          file.endsWith('fixture-server-linux-x64.tar.gz'),
+          file.endsWith('vscode-server-linux-x64.tar.gz'),
         ),
         scriptsOf(channel).filter(isDrop).length,
       ],
@@ -1566,7 +1651,7 @@ describe('the server steps of a connect (card containers-08)', () => {
         'started',
         2,
         [
-          'the server download failed (https://example.invalid/server-linux-x64.tar.gz, /tmp/vscode-remote-containers/fixture/stable/abc123/fixture-server-linux-x64.tar.gz): ECONNRESET; retrying once',
+          'the server download failed (https://example.invalid/server-linux-x64.tar.gz, /tmp/vscode-remote-containers/fixture/stable/abc123/vscode-server-linux-x64.tar.gz): ECONNRESET; retrying once',
         ],
       ],
     );
@@ -1659,7 +1744,7 @@ describe('the server steps of a connect (card containers-08)', () => {
     const {seen} = await runSteps(channelOf(), {profile: insiders});
     deepStrictEqual(
       seen.renames.map(([, destination]) => destination.split('/').at(-1)),
-      ['fixture-server-linux-x64-insider.tar.gz'],
+      ['vscode-server-linux-x64-insider.tar.gz'],
     );
   });
 
@@ -1710,6 +1795,7 @@ describe('the server steps of a connect (card containers-08)', () => {
       scripts: [
         answer(isFirstProbe, blockOf('Ok', ...hostFacts('glibc', undefined))),
         answer(isRelay, []),
+        ...FIRST_START,
         answer(isStart, STARTED),
         {
           interpreter: 'posixShell',
@@ -1764,16 +1850,19 @@ describe('the server steps of a connect (card containers-08)', () => {
   });
 });
 
-describe('the server steps write the machine settings (card containers-73)', () => {
-  const READ: ScriptAnswer = answer(script => script.includes('base64 <'), []);
+describe('the server steps write the machine settings once (card containers-73, #3990)', () => {
   const WRITE: ScriptAnswer = answer(
     script => script.includes('Machine/settings.json.part'),
     [],
   );
+  const RECORD: ScriptAnswer = answer(
+    script => script.includes('.requireLocalPortPending.part'),
+    [],
+  );
   const SETTINGS = {'remote.otherPortsAttributes': {label: 'Other'}};
 
-  it('F-1101 BR-23: the file is read and written after the relay script and before the server starts', async () => {
-    const channel = channelOf({extra: [READ, WRITE]});
+  it('F-1101 BR-23, F-0506 BR-9: the file is read, written and marked after the relay script and before the server starts', async () => {
+    const channel = channelOf({extra: [WRITE]});
     const {result} = await runSteps(channel, {machineSettings: SETTINGS});
     const scripts = scriptsOf(channel);
     function positionOf(matches: (script: string) => boolean): number {
@@ -1782,34 +1871,262 @@ describe('the server steps write the machine settings (card containers-73)', () 
     deepStrictEqual(
       [
         result.kind,
-        positionOf(isRelay) < positionOf(script => script.includes('base64 <')),
+        positionOf(isRelay) < positionOf(isSettingsRead),
+        positionOf(isSettingsRead) <
+          positionOf(script => script.includes('Machine/settings.json.part')),
         positionOf(script => script.includes('Machine/settings.json.part')) <
-          positionOf(isStart),
+          positionOf(isSettingsMark),
+        positionOf(isSettingsMark) < positionOf(isStart),
       ],
-      ['started', true, true],
+      ['started', true, true, true, true],
     );
   });
 
-  it('F-1101 BR-23: a write that fails logs one line and the connect goes on', async () => {
+  /** The text of the settings file the steps wrote on `channel`. */
+  function writtenText(channel: RecordingChannel): string {
+    const request = channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('Machine/settings.json.part')
+        ? [call.request]
+        : [],
+    )[0];
+    return request?.input.kind === 'text' ? request.input.text : '';
+  }
+
+  /** The texts of every settings file the steps wrote on `channel`, in order. */
+  function settingsTexts(channel: RecordingChannel): string[] {
+    return channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('Machine/settings.json.part') &&
+      call.request.input.kind === 'text'
+        ? [call.request.input.text]
+        : [],
+    );
+  }
+
+  const LATE = {
+    'remote.portsAttributes': {'3000': {requireLocalPort: true}},
+  };
+
+  /** A reading of the pending record that ends with `status`. */
+  function recordRead(status: number): ScriptAnswer {
+    return answer(
+      script =>
+        script.includes("base64 < '") &&
+        script.includes('.requireLocalPortPending'),
+      [],
+      status,
+    );
+  }
+
+  it('F-1101 AC-7: a first start writes the pending record with the late settings after the settings file and before the marker, and the file itself has no requireLocalPort', async () => {
+    const channel = channelOf({extra: [WRITE, RECORD]});
+    const {result} = await runSteps(channel, {
+      machineSettings: SETTINGS,
+      lateMachineSettings: LATE,
+    });
+    const scripts = scriptsOf(channel);
+    const recordAt = scripts.findIndex(script =>
+      script.includes('.requireLocalPortPending.part'),
+    );
+    const record = channel.calls.flatMap(call =>
+      call.operation === 'runScript' &&
+      call.request.script.includes('.requireLocalPortPending.part') &&
+      call.request.input.kind === 'text'
+        ? [call.request.input.text]
+        : [],
+    );
+    deepStrictEqual(
+      [
+        result.kind === 'started'
+          ? result.requireLocalPort !== undefined
+          : false,
+        settingsTexts(channel).some(text => text.includes('requireLocalPort')),
+        scripts.findIndex(isSettingsWrite) < recordAt,
+        recordAt < scripts.findIndex(isSettingsMark),
+        record.map(text => JSON.parse(text) as unknown),
+      ],
+      [true, false, true, true, [LATE]],
+    );
+  });
+
+  it('F-1101 AC-7: a pending record that cannot be written fails the connect before the marker, with its detail', async () => {
     const channel = channelOf({
       extra: [
-        READ,
+        WRITE,
+        answer(
+          script => script.includes('.requireLocalPortPending.part'),
+          [],
+          1,
+        ),
+      ],
+    });
+    const {result, seen} = await runSteps(channel, {
+      machineSettings: SETTINGS,
+      lateMachineSettings: LATE,
+    });
+    deepStrictEqual(
+      [
+        failureKind(result),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the machine settings')),
+        scriptsOf(channel).some(isSettingsMark),
+      ],
+      [
+        'containerSetupFailed',
+        [
+          'the machine settings were not written: pending record not written (exit 1)',
+        ],
+        false,
+      ],
+    );
+  });
+
+  it('F-1101 AC-7: a request with no late settings gives no steps around the forwards and no pending record', async () => {
+    const channel = channelOf({extra: [WRITE]});
+    const {result} = await runSteps(channel, {machineSettings: SETTINGS});
+    deepStrictEqual(
+      [
+        result.kind === 'started' ? result.requireLocalPort : 'failed',
+        scriptsOf(channel).some(script =>
+          script.includes('.requireLocalPortPending'),
+        ),
+      ],
+      [undefined, false],
+    );
+  });
+
+  it('F-1101 AC-7: a clearing or restoring step that fails is logged and does not reject', async () => {
+    const channel = channelOf({
+      extra: [
+        answer(isSettingsRead, ['marker:present']),
+        recordRead(4),
+        recordRead(4),
+      ],
+    });
+    const {result, seen} = await runSteps(channel, {
+      lateMachineSettings: LATE,
+    });
+    const steps =
+      result.kind === 'started' ? result.requireLocalPort : undefined;
+    await steps?.clear(NEVER);
+    await steps?.restore(NEVER);
+    deepStrictEqual(
+      seen.sink.lines
+        .map(line => line.message)
+        .filter(message => message.startsWith('the port attributes')),
+      [
+        'the port attributes were not cleared: settings file not read (exit 4)',
+        'the port attributes were not completed: settings file not read (exit 4)',
+      ],
+    );
+  });
+
+  it('F-0506 BR-7, AC-9: the generated entry names the host’s pretty name and the tools its PATH holds, the release when it names none', async () => {
+    const named = channelOf({prettyName: 'Debian GNU/Linux 12 (bookworm)'});
+    const unnamed = channelOf();
+    await runSteps(named);
+    await runSteps(unnamed);
+    function entryOf(channel: RecordingChannel): unknown {
+      return (JSON.parse(writtenText(channel)) as Record<string, unknown>)[
+        'github.copilot.chat.codeGeneration.instructions'
+      ];
+    }
+    deepStrictEqual(
+      [entryOf(named), entryOf(unnamed)],
+      [
+        [
+          {
+            text: 'This workspace runs in a dev container on Debian GNU/Linux 12 (bookworm). Command-line tools on its PATH: git, node.',
+          },
+        ],
+        [
+          {
+            text: 'This workspace runs in a dev container on debian. Command-line tools on its PATH: git, node.',
+          },
+        ],
+      ],
+    );
+  });
+
+  it('F-0506 BR-13, 7.E5: a write that fails logs one line and fails the connect with the setup failure, before the server starts', async () => {
+    const channel = channelOf({
+      extra: [
         answer(script => script.includes('Machine/settings.json.part'), [], 1),
       ],
     });
     const {result, seen} = await runSteps(channel, {machineSettings: SETTINGS});
     deepStrictEqual(
       [
-        result.kind,
+        failureKind(result),
         seen.sink.lines
           .map(line => line.message)
           .filter(message => message.startsWith('the machine settings')),
+        scriptsOf(channel).some(isStart),
+        scriptsOf(channel).some(isSettingsMark),
       ],
       [
-        'started',
+        'containerSetupFailed',
         [
           'the machine settings were not written: settings file not written (exit 1)',
         ],
+        false,
+        false,
+      ],
+    );
+  });
+});
+
+describe('the server steps write the MCP configuration once (card #4019, F-0506)', () => {
+  const CONFIGURATION: Record<string, unknown> = {
+    servers: {echo: {type: 'stdio', command: 'cat'}},
+  };
+
+  it('F-0506 BR-1, BR-2, BR-9: the MCP file is read, written and marked after the settings marker and before the server starts', async () => {
+    const channel = channelOf({
+      extra: [answer(script => script.includes('User/mcp.json.part'), [])],
+    });
+    const {result} = await runSteps(channel, {mcpConfiguration: CONFIGURATION});
+    const scripts = scriptsOf(channel);
+    function positionOf(matches: (script: string) => boolean): number {
+      return scripts.findIndex(matches);
+    }
+    deepStrictEqual(
+      [
+        result.kind,
+        positionOf(isSettingsMark) < positionOf(isMcpRead),
+        positionOf(isMcpRead) <
+          positionOf(script => script.includes('User/mcp.json.part')),
+        positionOf(script => script.includes('User/mcp.json.part')) <
+          positionOf(isMcpMark),
+        positionOf(isMcpMark) < positionOf(isStart),
+      ],
+      ['started', true, true, true, true],
+    );
+  });
+
+  it('F-0506 BR-13: an MCP failure logs one line and fails the connect with the setup failure, before the server starts', async () => {
+    const channel = channelOf({
+      extra: [answer(script => script.includes('User/mcp.json.part'), [], 1)],
+    });
+    const {result, seen} = await runSteps(channel, {
+      mcpConfiguration: CONFIGURATION,
+    });
+    deepStrictEqual(
+      [
+        failureKind(result),
+        seen.sink.lines
+          .map(line => line.message)
+          .filter(message => message.startsWith('the MCP configuration')),
+        scriptsOf(channel).some(isStart),
+      ],
+      [
+        'containerSetupFailed',
+        [
+          'the MCP configuration was not written: MCP configuration not written (exit 1)',
+        ],
+        false,
       ],
     );
   });
@@ -1973,7 +2290,7 @@ describe("the server steps with the volume's root step (card containers-25)", ()
       [
         'started',
         [],
-        [false, false, false, false],
+        [false, false, false, false, false, false, false, false, false, false],
         [
           "the server is installed in node's own folder, not the volume's shared tree, since the container ran no command as root: the root step gave no result (exit 126: unable to find user root)",
         ],
@@ -2098,6 +2415,28 @@ describe("the server steps with the volume's root step (card containers-25)", ()
         'unpack',
         'noResultBlock',
         'cancelled',
+      ],
+    );
+  });
+
+  it('F-0503 7.E2 (card #4322): each unpack failure logs what the script named', () => {
+    deepStrictEqual(
+      [
+        transferredDetail({kind: 'unpack', missing: 'tar'}),
+        transferredDetail({kind: 'unpack', step: 'extract'}),
+        transferredDetail({
+          kind: 'unpack',
+          step: 'extract',
+          status: 2,
+          freeKilobytes: 18432,
+        }),
+        transferredDetail({kind: 'unpack', step: 'move', error: 'mv: denied'}),
+      ],
+      [
+        'unpack (missing tar)',
+        'unpack (extract)',
+        'unpack (extract, exit 2, 18432 KiB free)',
+        'unpack (move): mv: denied',
       ],
     );
   });

@@ -1,8 +1,6 @@
 import {deepStrictEqual} from 'node:assert';
-import {readdirSync} from 'node:fs';
-import path from 'node:path';
 import {isTrusted, waitFor} from '../windows/harness.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {setWorkspaceTrust} from '../windows/trust-setting.ts';
 import {
   detailedQuickPickRows,
   dialogOf,
@@ -17,6 +15,7 @@ import {
 import {
   BOOLEAN_SCREEN,
   FEATURES_PLACEHOLDER,
+  filesIn,
   screenWith,
   startedWith,
   STRING_SCREENS,
@@ -27,16 +26,6 @@ import {
 const OPTIONAL_PLACEHOLDER = 'Include the following optional files/directories';
 
 const NOTICE_START = 'Folder contains a Dev Container configuration file.';
-
-/** The files under `folder`, relative and sorted. */
-function filesIn(folder: string): string[] {
-  return readdirSync(folder, {recursive: true, withFileTypes: true})
-    .filter(entry => entry.isFile())
-    .map(entry =>
-      path.relative(folder, path.join(entry.parentPath, entry.name)),
-    )
-    .sort();
-}
 
 /** What a run of the stage showed and wrote. */
 interface StageRun {
@@ -104,13 +93,13 @@ describe('the optional files stage with trust turned off and in Restricted Mode 
   this.timeout(600_000);
 
   afterEach(async () => {
-    await setUserSetting('security.workspace.trust.enabled', undefined);
+    await setWorkspaceTrust(undefined);
   });
 
   it('F-0805 AC-19 (trust): with workspace trust turned off and in an untrusted folder the stage, the files written and the notification are the same', async () => {
-    await setUserSetting('security.workspace.trust.enabled', false);
+    await setWorkspaceTrust(false);
     const turnedOff = await stageRun('t82-trust-off');
-    await setUserSetting('security.workspace.trust.enabled', undefined);
+    await setWorkspaceTrust(undefined);
     const restricted = await stageRun('t82-restricted');
     function withoutTrust(result: StageRun): Omit<StageRun, 'trusted'> {
       const {trusted, ...rest} = result;

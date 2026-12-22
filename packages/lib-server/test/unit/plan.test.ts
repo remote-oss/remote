@@ -1,7 +1,8 @@
 import {deepStrictEqual, throws} from 'node:assert';
-import type {RedirectRule} from 'lib-product';
+import type {ArchiveResolution, RedirectRule} from 'lib-product';
 import {
   plan,
+  planSourceOf,
   type DownloadPlacement,
   type ExistingLayout,
   type HostFacts,
@@ -661,5 +662,36 @@ describe('install planner, the CLI mode (card cli-02 table)', () => {
       result.kind === 'download' ? result.installTree : result.kind,
       '',
     );
+  });
+});
+
+describe('the planner’s source from a resolution (#5227)', () => {
+  it('a resolved archive gives its address and its redirect rule, a missing source gives none, and an unusable template gives its problem', () => {
+    const resolved: ArchiveResolution = {
+      kind: 'resolved',
+      address: 'https://x/s.tgz',
+      cliServerTemplate: 'https://x/${os}',
+      step: 'override',
+      redirect: ANY_HOST,
+      urlHost: 'x',
+      serverLicenseEmpty: true,
+      skipped: [],
+    };
+    const absent: ArchiveResolution = {
+      kind: 'noSource',
+      applicationName: 'app',
+      settingKey: 'setting',
+      skipped: [],
+    };
+    const invalid: ArchiveResolution = {
+      kind: 'invalidOverride',
+      settingKey: 'setting',
+      problem: {kind: 'noValue', name: 'x'},
+    };
+    deepStrictEqual([resolved, absent, invalid].map(planSourceOf), [
+      {kind: 'resolved', address: 'https://x/s.tgz', redirect: ANY_HOST},
+      {kind: 'noSource'},
+      {kind: 'invalidOverride', problem: {kind: 'noValue', name: 'x'}},
+    ]);
   });
 });

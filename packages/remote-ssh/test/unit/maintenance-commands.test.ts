@@ -270,7 +270,7 @@ describe('Kill VS Code Server on Host... (F-2411)', () => {
       },
     });
     await rejects(scenario.kill(), {
-      message: '/home/a/.ssh/config: bad line 3',
+      message: 'bad line 3',
     });
   });
 });

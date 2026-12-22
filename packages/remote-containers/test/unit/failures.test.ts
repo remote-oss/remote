@@ -226,10 +226,16 @@ describe('the failures of the container connector (card containers-08)', () => {
     );
   });
 
-  it('a history that could not be fetched has a warning of our own that names the repository', () => {
+  it('F-0704 AC-34: a history that could not be fetched has a warning of our own with a Show Log button', () => {
     deepStrictEqual(
-      ownText('historyNotFetched', ['https://github.com/o/r'], english),
-      "Only the latest commits of https://github.com/o/r were cloned: fetching the repository's full history and tags failed. Run 'git fetch --unshallow --tags' in the container to try again.",
+      [
+        ownText('historyNotFetched', [], english),
+        ownText('historyShowLog', [], english),
+      ],
+      [
+        'Could not fetch the full history of the repository; the working copy is shallow.',
+        'Show Log',
+      ],
     );
   });
 });

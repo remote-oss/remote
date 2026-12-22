@@ -43,6 +43,7 @@ import {
 } from '../windows/renderer.ts';
 import {matchesOf} from '../windows/process-matches.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The start of the line that names the client install lock a connect takes, which installs nothing on the host. */
 const CLIENT_LOCK_LINE = 'Acquiring local install lock';
@@ -518,7 +519,7 @@ describe('the grace time of the server a connect starts (card #2651, F-2413)', f
         countdown: ['Reload Window', 'Dismiss', 'Reconnect Now'],
         gaveUp: [
           GAVE_UP,
-          ['Cancel', 'Reload Window'],
+          coreButtons(['Cancel', 'Reload Window']),
           'Disconnected from SSH: harness',
         ],
         withinBounds: true,

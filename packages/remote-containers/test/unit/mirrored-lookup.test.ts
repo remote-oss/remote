@@ -57,6 +57,11 @@ function sceneOf(
   };
 }
 
+/** `value` as it stands inside a JSON string, where a Windows path's backslashes are doubled. */
+function escaped(value: string): string {
+  return JSON.stringify(value).slice(1, -1);
+}
+
 const ROOT = path.resolve('/roots/one');
 const MIRRORED = path.join(ROOT, 'github.com', 'o', 'n');
 
@@ -72,7 +77,7 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     });
     deepStrictEqual(
       (await mirroredCandidatesOf(scene.ports, '/w/p')).map(each => each.file),
-      [`${MIRRORED}/.devcontainer/devcontainer.json`],
+      [path.join(MIRRORED, '.devcontainer', 'devcontainer.json')],
     );
   });
 
@@ -123,7 +128,10 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     });
     deepStrictEqual(
       (await mirroredCandidatesOf(scene.ports, '/w/p')).map(each => each.file),
-      [`${MIRRORED}/.devcontainer.json`, `${other}/.devcontainer.json`],
+      [
+        path.join(MIRRORED, '.devcontainer.json'),
+        path.join(other, '.devcontainer.json'),
+      ],
     );
   });
 
@@ -143,7 +151,7 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
         ),
         scene.sink.lines.filter(line => line.level === 'error'),
       ],
-      [[`${MIRRORED}/.devcontainer.json`], []],
+      [[path.join(MIRRORED, '.devcontainer.json')], []],
     );
   });
 
@@ -160,8 +168,8 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     deepStrictEqual(
       (await mirroredCandidatesOf(scene.ports, '/w/p')).map(each => each.file),
       [
-        `${path.join(second, 'github.com', 'o', 'n')}/.devcontainer.json`,
-        `${MIRRORED}/.devcontainer.json`,
+        path.join(second, 'github.com', 'o', 'n', '.devcontainer.json'),
+        path.join(MIRRORED, '.devcontainer.json'),
       ],
     );
   });
@@ -216,8 +224,8 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
     deepStrictEqual(
       [
         logged.includes('s3cr3t-token'),
-        logged.includes(path.join(ROOT, 'gitlab.com', 'o', 'n')),
-        logged.includes(path.join(ROOT, 'github.com', 'o', 'n')),
+        logged.includes(escaped(path.join(ROOT, 'gitlab.com', 'o', 'n'))),
+        logged.includes(escaped(path.join(ROOT, 'github.com', 'o', 'n'))),
         logged.includes('https://host/../../etc'),
       ],
       [false, true, true, true],
@@ -239,7 +247,7 @@ describe('the lookup of a repository’s configuration (card containers-161, F-0
         each => each.relative,
       ),
       [
-        `${MIRRORED}/.devcontainer.json`,
+        path.join(MIRRORED, '.devcontainer.json'),
         '~/roots/github.com/o/n/.devcontainer.json',
       ].map(each => path.normalize(each)),
     );

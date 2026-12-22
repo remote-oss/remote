@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -20,6 +21,7 @@ import {
 } from 'lib-host/testing/recording-channel';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 import type {ProductProfile} from 'lib-product';
 import {cacheFolders, parseResult, RESULT_BEGIN, RESULT_END} from 'lib-server';
 import {
@@ -88,6 +90,21 @@ function sealedTree(tree: string): void {
   writeFileSync(path.join(tree, 'product.json'), '{}', {mode: 0o644});
 }
 
+/** A sealed tree with an extension folder `demo` in its extensions folder, whose modification time is long ago. */
+function agedExtensions(volume: Volume): {
+  extensions: string;
+  demo: string;
+  longAgo: Date;
+} {
+  sealedTree(volume.tree);
+  const extensions = path.join(volume.tree, 'extensions');
+  const demo = path.join(extensions, 'demo');
+  mkdirSync(demo, {recursive: true});
+  const longAgo = new Date('2020-01-01T00:00:00Z');
+  utimesSync(extensions, longAgo, longAgo);
+  return {extensions, demo, longAgo};
+}
+
 /** Runs `script` in `/bin/sh` with `environment` and `path` and gives its result block's status and facts. */
 async function runShell(
   script: string,
@@ -145,6 +162,7 @@ interface Owners {
 function runScriptOn(
   volume: Volume,
   owners?: Owners,
+  firstInPath = '',
 ): Promise<{status: string; facts: Record<string, string>}> {
   const accounts = path.join(path.dirname(volume.volumeRoot), 'passwd');
   writeFileSync(
@@ -164,9 +182,10 @@ function runScriptOn(
       SHARED_LAUNCHER: LAUNCHER,
       ACCOUNTS_FILE: accounts,
     },
-    owners === undefined
-      ? machinePath
-      : `${statGiving(volume, owners.owner, owners.group)}:${machinePath}`,
+    firstInPath +
+      (owners === undefined
+        ? machinePath
+        : `${statGiving(volume, owners.owner, owners.group)}:${machinePath}`),
   );
 }
 
@@ -224,243 +243,282 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
     rmSync(root, {recursive: true, force: true});
   });
 
-  it('ruling-3604-server-tree: a fresh volume gets its server folders 0755 and its extensions cache 1777, each the installing user’s, and nothing else changes', async () => {
-    const volume = volumeUnder(root);
-    const result = await runScriptOn(volume);
-    deepStrictEqual(
-      [result, volume.folders.map(modeOf), modeOf(volume.volumeRoot)],
-      [
-        {
-          status: 'Ok',
-          facts: {
-            created: volume.folders.join(' '),
-            repaired: '',
-            movedAside: '',
-            asideRemoved: '',
-            asideLeft: '',
-            asideOwned: '',
-          },
-        },
-        ['755', '755', '755', '1777'],
-        '755',
-      ],
-    );
-  });
-
-  it('ruling-3604-server-tree: a 0.1.0 volume’s 0777 folders, a 0700 folder and a volume root other users may write are given their modes, the root first', async () => {
-    const volume = volumeUnder(root);
-    chmodSync(volume.volumeRoot, 0o777);
-    mkdirSync(volume.folders[2] ?? '', {recursive: true});
-    chmodSync(volume.folders[0] ?? '', 0o777);
-    chmodSync(volume.folders[1] ?? '', 0o700);
-    chmodSync(volume.folders[2] ?? '', 0o777);
-    mkdirSync(volume.folders[3] ?? '', {mode: 0o777});
-    chmodSync(volume.folders[3] ?? '', 0o777);
-    const result = await runScriptOn(volume);
-    deepStrictEqual(
-      [result, volume.folders.map(modeOf), modeOf(volume.volumeRoot)],
-      [
-        {
-          status: 'Ok',
-          facts: {
-            created: '',
-            repaired: [volume.volumeRoot, ...volume.folders].join(' '),
-            movedAside: '',
-            asideRemoved: '',
-            asideLeft: '',
-            asideOwned: '',
-          },
-        },
-        ['755', '755', '755', '1777'],
-        '755',
-      ],
-    );
-  });
-
-  it('ruling-3604-server-tree: a link or a file in a folder’s place is moved aside and the folder made, and nothing is made where the link pointed', async () => {
-    const volume = volumeUnder(root);
-    const elsewhere = path.join(root, 'elsewhere');
-    mkdirSync(elsewhere);
-    mkdirSync(volume.folders[0] ?? '');
-    symlinkSync(elsewhere, volume.folders[1] ?? '');
-    writeFileSync(volume.folders[3] ?? '', 'planted');
-    const result = await runScriptOn(volume);
-    deepStrictEqual(
-      [
-        result.facts.movedAside,
-        statSync(volume.folders[1] ?? '').isDirectory(),
-        modeOf(volume.folders[2] ?? ''),
-        readdirSync(elsewhere),
-        besides(volume.folders[1] ?? ''),
-        besides(volume.folders[3] ?? ''),
-      ],
-      [
-        [volume.folders[1], volume.folders[3]].join(' '),
-        true,
-        '755',
-        [],
-        ['bin', 'bin.replaced.<pid>'],
-        ['extensionsCache-codium', 'extensionsCache-codium.replaced.<pid>'],
-      ],
-    );
-  });
-
-  it('ruling-3604-server-tree: a sealed commit folder with its launcher is kept as it is', async () => {
-    const volume = volumeUnder(root);
-    sealedTree(volume.tree);
-    const result = await runScriptOn(volume);
-    deepStrictEqual(
-      [result.facts.movedAside, besides(volume.tree)],
-      ['', ['abc123']],
-    );
-  });
-
-  it('ruling-3604-server-tree: a commit folder with a file other users may write, a folder others may write, no launcher, or a link in its place is moved aside under a name no install takes; the tree with no launcher, which only the step’s user may write, and the link are then removed', async () => {
-    const shapes: Array<(tree: string) => void> = [
-      tree => {
-        sealedTree(tree);
-        chmodSync(path.join(tree, 'product.json'), 0o666);
-      },
-      tree => {
-        sealedTree(tree);
-        chmodSync(path.join(tree, 'bin'), 0o775);
-      },
-      tree => {
-        sealedTree(tree);
-        rmSync(path.join(tree, LAUNCHER));
-      },
-      tree => {
-        const planted = path.join(path.dirname(tree), 'planted');
-        sealedTree(planted);
-        symlinkSync(planted, tree);
-      },
-    ];
-    const outcomes = [];
-    for (const [index, shape] of shapes.entries()) {
-      const volume = volumeUnder(path.join(root, String(index)));
-      mkdirSync(volume.folders[2] ?? '', {recursive: true});
-      shape(volume.tree);
+  describeHostScriptRuns('over the host’s shell', () => {
+    it('ruling-3604-server-tree: a fresh volume gets its server folders 0755 and its extensions cache 1777, each the installing user’s, and nothing else changes', async () => {
+      const volume = volumeUnder(root);
       const result = await runScriptOn(volume);
-      outcomes.push([result.facts.movedAside, besides(volume.tree)]);
-    }
-    deepStrictEqual(
-      outcomes,
-      shapes.map((shape, index) => [
-        path.join(root, String(index), 'v', 's', 'bin', 'p', 'abc123'),
-        index < 2 ? ['abc123_replaced.<pid>'] : [],
-      ]),
-    );
-  });
-
-  it('ruling-3604-server-tree: of what was moved aside now or by an earlier connect, a tree only its owner may write is named with that owner and left whole, one a third user may write stays, a link is removed and not followed, and the reference’s partials and other names are untouched', async () => {
-    const volume = volumeUnder(root);
-    const platformFolder = volume.folders[2] ?? '';
-    mkdirSync(platformFolder, {recursive: true});
-    sealedTree(volume.tree);
-    const ownerOnly = `${volume.tree}_replaced.7`;
-    sealedTree(ownerOnly);
-    const shared = `${volume.tree}_replaced.8`;
-    mkdirSync(path.join(shared, 'open'), {recursive: true});
-    chmodSync(path.join(shared, 'open'), 0o777);
-    const planted = path.join(root, 'planted');
-    sealedTree(planted);
-    const link = `${volume.tree}_replaced.9`;
-    symlinkSync(planted, link);
-    mkdirSync(`${volume.tree}_1700000000000`);
-    mkdirSync(`${volume.tree}_replaced.x`);
-    const result = await runScriptOn(volume, {
-      owner: '4242',
-      group: '4242',
-      accounts: [],
-    });
-    deepStrictEqual(
-      [
-        result.facts.asideOwned,
-        result.facts.asideLeft,
-        result.facts.asideRemoved,
-        readdirSync(ownerOnly).sort(),
-        existsSync(path.join(planted, LAUNCHER)),
-        readdirSync(platformFolder).sort(),
-      ],
-      [
-        `4242:4242:${ownerOnly}`,
-        shared,
-        link,
-        ['bin', 'product.json'],
-        true,
+      deepStrictEqual(
+        [result, volume.folders.map(modeOf), modeOf(volume.volumeRoot)],
         [
-          'abc123',
-          'abc123_1700000000000',
-          'abc123_replaced.7',
-          'abc123_replaced.8',
-          'abc123_replaced.x',
+          {
+            status: 'Ok',
+            facts: {
+              created: volume.folders.join(' '),
+              repaired: '',
+              movedAside: '',
+              asideRemoved: '',
+              asideLeft: '',
+              asideOwned: '',
+            },
+          },
+          ['755', '755', '755', '1777'],
+          '755',
         ],
-      ],
-    );
-  });
+      );
+    });
 
-  it('ruling-3604-server-tree: a tree its owner empties is named with the primary group of the owner’s account, never the group the tree has, and with the owner’s own id when the account is missing or its group is 0', async () => {
-    const cases: Array<[string, readonly string[]]> = [
-      ['0', ['dev:x:4242:1000::/home/dev:/bin/sh']],
-      ['42', ['dev:x:4242:1000::/home/dev:/bin/sh']],
-      ['0', ['other:x:4243:1000::/home/other:/bin/sh']],
-      ['42', ['dev:x:4242:0::/home/dev:/bin/sh']],
-    ];
-    const named = [];
-    for (const [index, [group, accounts]] of cases.entries()) {
-      const volume = volumeUnder(path.join(root, String(index)));
+    it('ruling-3604-server-tree: a 0.1.0 volume’s 0777 folders, a 0700 folder and a volume root other users may write are given their modes, the root first', async () => {
+      const volume = volumeUnder(root);
+      chmodSync(volume.volumeRoot, 0o777);
       mkdirSync(volume.folders[2] ?? '', {recursive: true});
-      sealedTree(`${volume.tree}_replaced.7`);
-      const result = await runScriptOn(volume, {
-        owner: '4242',
-        group,
-        accounts,
+      chmodSync(volume.folders[0] ?? '', 0o777);
+      chmodSync(volume.folders[1] ?? '', 0o700);
+      chmodSync(volume.folders[2] ?? '', 0o777);
+      mkdirSync(volume.folders[3] ?? '', {mode: 0o777});
+      chmodSync(volume.folders[3] ?? '', 0o777);
+      const result = await runScriptOn(volume);
+      deepStrictEqual(
+        [result, volume.folders.map(modeOf), modeOf(volume.volumeRoot)],
+        [
+          {
+            status: 'Ok',
+            facts: {
+              created: '',
+              repaired: [volume.volumeRoot, ...volume.folders].join(' '),
+              movedAside: '',
+              asideRemoved: '',
+              asideLeft: '',
+              asideOwned: '',
+            },
+          },
+          ['755', '755', '755', '1777'],
+          '755',
+        ],
+      );
+    });
+
+    it('ruling-3604-server-tree: a link or a file in a folder’s place is moved aside and the folder made, and nothing is made where the link pointed', async () => {
+      const volume = volumeUnder(root);
+      const elsewhere = path.join(root, 'elsewhere');
+      mkdirSync(elsewhere);
+      mkdirSync(volume.folders[0] ?? '');
+      symlinkSync(elsewhere, volume.folders[1] ?? '');
+      writeFileSync(volume.folders[3] ?? '', 'planted');
+      const result = await runScriptOn(volume);
+      deepStrictEqual(
+        [
+          result.facts.movedAside,
+          statSync(volume.folders[1] ?? '').isDirectory(),
+          modeOf(volume.folders[2] ?? ''),
+          readdirSync(elsewhere),
+          besides(volume.folders[1] ?? ''),
+          besides(volume.folders[3] ?? ''),
+        ],
+        [
+          [volume.folders[1], volume.folders[3]].join(' '),
+          true,
+          '755',
+          [],
+          ['bin', 'bin.replaced.<pid>'],
+          ['extensionsCache-codium', 'extensionsCache-codium.replaced.<pid>'],
+        ],
+      );
+    });
+
+    it('ruling-3604-server-tree: a sealed commit folder with its launcher is kept as it is', async () => {
+      const volume = volumeUnder(root);
+      sealedTree(volume.tree);
+      const result = await runScriptOn(volume);
+      deepStrictEqual(
+        [result.facts.movedAside, besides(volume.tree)],
+        ['', ['abc123']],
+      );
+    });
+
+    it('ruling-3850-tree-readable: a sealed commit folder that an earlier version left with files only its owner can read is made readable in place, with a link and its target left alone', async () => {
+      const volume = volumeUnder(root);
+      sealedTree(volume.tree);
+      const manifest = path.join(
+        volume.tree,
+        'extensions',
+        'demo',
+        'package.json',
+      );
+      const closed = path.join(volume.tree, 'extensions', 'private');
+      const script = path.join(volume.tree, 'bin', 'helper');
+      const target = path.join(root, 'outside.json');
+      mkdirSync(path.dirname(manifest), {recursive: true});
+      mkdirSync(closed, {recursive: true});
+      writeFileSync(manifest, '{}', {mode: 0o600});
+      writeFileSync(path.join(closed, 'package.json'), '{}', {mode: 0o600});
+      chmodSync(closed, 0o700);
+      writeFileSync(script, '#!/bin/sh\n', {mode: 0o700});
+      writeFileSync(target, '{}', {mode: 0o600});
+      symlinkSync(target, path.join(volume.tree, 'link.json'));
+      const result = await runScriptOn(volume);
+      deepStrictEqual(
+        [
+          result.status,
+          result.facts.movedAside,
+          besides(volume.tree),
+          [manifest, closed, script, target].map(entry =>
+            (statSync(entry).mode & 0o777).toString(8),
+          ),
+        ],
+        ['Ok', '', ['abc123'], ['644', '755', '755', '600']],
+      );
+    });
+
+    it('ruling-3850-tree-readable: a repair that changes an entry gives the tree’s extensions folder a new modification time, which is what invalidates the server’s scan of its built-in extensions', async () => {
+      const volume = volumeUnder(root);
+      const {extensions, demo, longAgo} = agedExtensions(volume);
+      const manifest = path.join(demo, 'package.json');
+      writeFileSync(manifest, '{}', {mode: 0o600});
+      await runScriptOn(volume);
+      deepStrictEqual(
+        [
+          (statSync(manifest).mode & 0o777).toString(8),
+          statSync(extensions).mtimeMs > longAgo.getTime(),
+        ],
+        ['644', true],
+      );
+    });
+
+    it('ruling-3850-tree-readable: a tree whose only closed entry is a folder others can read but not search is repaired too, and its extensions folder is touched', async () => {
+      const volume = volumeUnder(root);
+      const {extensions, demo, longAgo} = agedExtensions(volume);
+      writeFileSync(path.join(demo, 'package.json'), '{}', {mode: 0o644});
+      chmodSync(demo, 0o744);
+      await runScriptOn(volume);
+      deepStrictEqual(
+        [
+          (statSync(demo).mode & 0o777).toString(8),
+          statSync(extensions).mtimeMs > longAgo.getTime(),
+        ],
+        ['755', true],
+      );
+    });
+
+    it('ruling-3850-tree-readable: a tree that is already readable keeps the modification time of its extensions folder, so the server’s scan stays valid', async () => {
+      const volume = volumeUnder(root);
+      const {extensions, demo, longAgo} = agedExtensions(volume);
+      writeFileSync(path.join(demo, 'package.json'), '{}', {mode: 0o644});
+      await runScriptOn(volume);
+      deepStrictEqual(statSync(extensions).mtimeMs, longAgo.getTime());
+    });
+
+    it('ruling-3850-tree-readable: the repair of a tree that has no extensions folder makes none', async () => {
+      const volume = volumeUnder(root);
+      sealedTree(volume.tree);
+      const manifest = path.join(volume.tree, 'package.json');
+      writeFileSync(manifest, '{}', {mode: 0o600});
+      await runScriptOn(volume);
+      deepStrictEqual(
+        [
+          (statSync(manifest).mode & 0o777).toString(8),
+          existsSync(path.join(volume.tree, 'extensions')),
+        ],
+        ['644', false],
+      );
+    });
+
+    it('ruling-3850-tree-readable: a volume with no commit folder yet runs nothing on it and stays Ok', async () => {
+      const volume = volumeUnder(root);
+      const result = await runScriptOn(volume);
+      deepStrictEqual([result.status, existsSync(volume.tree)], ['Ok', false]);
+    });
+
+    it('ruling-3850-tree-readable: a commit folder that cannot be made readable is reported and the step is not Ok', async () => {
+      const volume = volumeUnder(root);
+      sealedTree(volume.tree);
+      const sealed = path.join(volume.tree, 'sealed');
+      mkdirSync(sealed, {mode: 0o000});
+      try {
+        const result = await runScriptOn(volume);
+        deepStrictEqual(
+          [result.status, result.facts.writeFailedPath],
+          ['CreateInstallDirFailed', volume.tree],
+        );
+      } finally {
+        chmodSync(sealed, 0o755);
+      }
+    });
+
+    it('ruling-3850-tree-readable: a commit folder that fails its check and cannot be moved aside is not repaired in place: the step is not Ok and no entry changes its mode', async () => {
+      const volume = volumeUnder(root);
+      sealedTree(volume.tree);
+      const manifest = path.join(volume.tree, 'package.json');
+      writeFileSync(manifest, '{}', {mode: 0o600});
+      chmodSync(path.join(volume.tree, 'product.json'), 0o666);
+      const tools = path.join(root, 'tools');
+      mkdirSync(tools);
+      writeFileSync(path.join(tools, 'mv'), '#!/bin/sh\nexit 1\n', {
+        mode: 0o755,
       });
-      named.push(result.facts.asideOwned?.replace(/:\/.*$/, ''));
-    }
-    deepStrictEqual(named, [
-      '4242:1000',
-      '4242:1000',
-      '4242:4242',
-      '4242:4242',
-    ]);
-  });
+      const result = await runScriptOn(volume, undefined, `${tools}:`);
+      deepStrictEqual(
+        [
+          result.status,
+          result.facts.writeFailedPath,
+          (statSync(manifest).mode & 0o777).toString(8),
+        ],
+        ['CreateInstallDirFailed', volume.tree, '600'],
+      );
+    });
 
-  it('ruling-3604-server-tree: a tree moved aside that only the step’s own user may write is removed by the step, and one whose top folder is that user’s with a folder inside that others may write stays as it is and is reported', async () => {
-    const volume = volumeUnder(root);
-    mkdirSync(volume.folders[2] ?? '', {recursive: true});
-    const rootOnly = `${volume.tree}_replaced.7`;
-    sealedTree(rootOnly);
-    const opened = `${volume.tree}_replaced.8`;
-    sealedTree(opened);
-    mkdirSync(path.join(opened, 'open'));
-    chmodSync(path.join(opened, 'open'), 0o777);
-    const result = await runScriptOn(volume);
-    deepStrictEqual(
-      [
-        result.facts.asideRemoved,
-        result.facts.asideLeft,
-        result.facts.asideOwned,
-        existsSync(rootOnly),
-        readdirSync(opened).sort(),
-        modeOf(opened),
-      ],
-      [rootOnly, opened, '', false, ['bin', 'open', 'product.json'], '755'],
-    );
-  });
+    it('ruling-3604-server-tree: a commit folder with a file other users may write, a folder others may write, no launcher, or a link in its place is moved aside under a name no install takes; the tree with no launcher, which only the step’s user may write, and the link are then removed', async () => {
+      const shapes: Array<(tree: string) => void> = [
+        tree => {
+          sealedTree(tree);
+          chmodSync(path.join(tree, 'product.json'), 0o666);
+        },
+        tree => {
+          sealedTree(tree);
+          chmodSync(path.join(tree, 'bin'), 0o775);
+        },
+        tree => {
+          sealedTree(tree);
+          rmSync(path.join(tree, LAUNCHER));
+        },
+        tree => {
+          const planted = path.join(path.dirname(tree), 'planted');
+          sealedTree(planted);
+          symlinkSync(planted, tree);
+        },
+      ];
+      const outcomes = [];
+      for (const [index, shape] of shapes.entries()) {
+        const volume = volumeUnder(path.join(root, String(index)));
+        mkdirSync(volume.folders[2] ?? '', {recursive: true});
+        shape(volume.tree);
+        const result = await runScriptOn(volume);
+        outcomes.push([result.facts.movedAside, besides(volume.tree)]);
+      }
+      deepStrictEqual(
+        outcomes,
+        shapes.map((shape, index) => [
+          path.join(root, String(index), 'v', 's', 'bin', 'p', 'abc123'),
+          index < 2 ? ['abc123_replaced.<pid>'] : [],
+        ]),
+      );
+    });
 
-  it('ruling-3604-server-tree: a step that failed names no moved-aside tree and removes none', async () => {
-    const volume = volumeUnder(root);
-    for (const folder of volume.folders.slice(0, 3)) {
-      mkdirSync(folder, {recursive: true});
-      chmodSync(folder, 0o755);
-    }
-    const leftover = `${volume.tree}_replaced.7`;
-    sealedTree(leftover);
-    const link = `${volume.tree}_replaced.8`;
-    symlinkSync(leftover, link);
-    chmodSync(volume.volumeRoot, 0o555);
-    try {
+    it('ruling-3604-server-tree: of what was moved aside now or by an earlier connect, a tree only its owner may write is named with that owner and left whole, one a third user may write stays, a link is removed and not followed, and the reference’s partials and other names are untouched', async () => {
+      const volume = volumeUnder(root);
+      const platformFolder = volume.folders[2] ?? '';
+      mkdirSync(platformFolder, {recursive: true});
+      sealedTree(volume.tree);
+      const ownerOnly = `${volume.tree}_replaced.7`;
+      sealedTree(ownerOnly);
+      const shared = `${volume.tree}_replaced.8`;
+      mkdirSync(path.join(shared, 'open'), {recursive: true});
+      chmodSync(path.join(shared, 'open'), 0o777);
+      const planted = path.join(root, 'planted');
+      sealedTree(planted);
+      const link = `${volume.tree}_replaced.9`;
+      symlinkSync(planted, link);
+      mkdirSync(`${volume.tree}_1700000000000`);
+      mkdirSync(`${volume.tree}_replaced.x`);
       const result = await runScriptOn(volume, {
         owner: '4242',
         group: '4242',
@@ -468,67 +526,182 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
       });
       deepStrictEqual(
         [
-          result.status,
-          result.facts.writeFailedPath,
           result.facts.asideOwned,
+          result.facts.asideLeft,
           result.facts.asideRemoved,
-          readdirSync(volume.folders[2] ?? '').sort(),
+          readdirSync(ownerOnly).sort(),
+          existsSync(path.join(planted, LAUNCHER)),
+          readdirSync(platformFolder).sort(),
         ],
         [
-          'CreateInstallDirFailed',
-          volume.folders[3],
-          '',
-          '',
-          ['abc123_replaced.7', 'abc123_replaced.8'],
+          `4242:4242:${ownerOnly}`,
+          shared,
+          link,
+          ['bin', 'product.json'],
+          true,
+          [
+            'abc123',
+            'abc123_1700000000000',
+            'abc123_replaced.7',
+            'abc123_replaced.8',
+            'abc123_replaced.x',
+          ],
         ],
       );
-    } finally {
-      chmodSync(volume.volumeRoot, 0o755);
-    }
-  });
-
-  it('ruling-3604-server-tree: the owner’s emptying removes every entry of the tree, hidden ones too, and nothing a link inside it points to, and leaves the top folder', async () => {
-    const tree = path.join(root, 'abc123_replaced.7');
-    sealedTree(tree);
-    writeFileSync(path.join(tree, '.hidden'), 'x');
-    writeFileSync(path.join(tree, '..dots'), 'x');
-    const otherCommit = path.join(root, 'def456');
-    sealedTree(otherCommit);
-    const rootsFile = path.join(root, 'kept');
-    writeFileSync(rootsFile, 'x');
-    symlinkSync(otherCommit, path.join(tree, 'commit'));
-    symlinkSync(rootsFile, path.join(tree, 'bin', 'file'));
-    await execFileAsync('/bin/sh', ['-c', ASIDE_EMPTYING_SCRIPT], {
-      env: {PATH: process.env.PATH ?? '/usr/bin:/bin', ASIDE_TREE: tree},
     });
-    deepStrictEqual(
-      [
-        readdirSync(tree),
-        readdirSync(otherCommit).sort(),
-        existsSync(rootsFile),
-      ],
-      [[], ['bin', 'product.json'], true],
-    );
-  });
 
-  it('ruling-3604-server-tree: root’s removal removes each named folder that is empty and reports the others, which stay', async () => {
-    const empty = path.join(root, 'abc123_replaced.1');
-    mkdirSync(empty);
-    const full = path.join(root, 'abc123_replaced.2');
-    mkdirSync(path.join(full, 'inside'), {recursive: true});
-    const result = await runShell(ASIDE_REMOVAL_SCRIPT, {
-      ASIDE_TREES: `${empty} ${full}`,
+    it('ruling-3604-server-tree: a tree its owner empties is named with the primary group of the owner’s account, never the group the tree has, and with the owner’s own id when the account is missing or its group is 0', async () => {
+      const cases: Array<[string, readonly string[]]> = [
+        ['0', ['dev:x:4242:1000::/home/dev:/bin/sh']],
+        ['42', ['dev:x:4242:1000::/home/dev:/bin/sh']],
+        ['0', ['other:x:4243:1000::/home/other:/bin/sh']],
+        ['42', ['dev:x:4242:0::/home/dev:/bin/sh']],
+      ];
+      const named = [];
+      for (const [index, [group, accounts]] of cases.entries()) {
+        const volume = volumeUnder(path.join(root, String(index)));
+        mkdirSync(volume.folders[2] ?? '', {recursive: true});
+        sealedTree(`${volume.tree}_replaced.7`);
+        const result = await runScriptOn(volume, {
+          owner: '4242',
+          group,
+          accounts,
+        });
+        named.push(result.facts.asideOwned?.replace(/:\/.*$/, ''));
+      }
+      deepStrictEqual(named, [
+        '4242:1000',
+        '4242:1000',
+        '4242:4242',
+        '4242:4242',
+      ]);
     });
-    deepStrictEqual(
-      [
-        result.status,
-        result.facts.asideRemoved,
-        result.facts.asideLeft,
-        existsSync(empty),
-        readdirSync(full),
-      ],
-      ['Ok', empty, full, false, ['inside']],
-    );
+
+    it('ruling-3604-server-tree: a tree moved aside that only the step’s own user may write is removed by the step, and one whose top folder is that user’s with a folder inside that others may write stays as it is and is reported', async () => {
+      const volume = volumeUnder(root);
+      mkdirSync(volume.folders[2] ?? '', {recursive: true});
+      const rootOnly = `${volume.tree}_replaced.7`;
+      sealedTree(rootOnly);
+      const opened = `${volume.tree}_replaced.8`;
+      sealedTree(opened);
+      mkdirSync(path.join(opened, 'open'));
+      chmodSync(path.join(opened, 'open'), 0o777);
+      const result = await runScriptOn(volume);
+      deepStrictEqual(
+        [
+          result.facts.asideRemoved,
+          result.facts.asideLeft,
+          result.facts.asideOwned,
+          existsSync(rootOnly),
+          readdirSync(opened).sort(),
+          modeOf(opened),
+        ],
+        [rootOnly, opened, '', false, ['bin', 'open', 'product.json'], '755'],
+      );
+    });
+
+    it('ruling-3604-server-tree: a step that failed names no moved-aside tree and removes none', async () => {
+      const volume = volumeUnder(root);
+      for (const folder of volume.folders.slice(0, 3)) {
+        mkdirSync(folder, {recursive: true});
+        chmodSync(folder, 0o755);
+      }
+      const leftover = `${volume.tree}_replaced.7`;
+      sealedTree(leftover);
+      const link = `${volume.tree}_replaced.8`;
+      symlinkSync(leftover, link);
+      chmodSync(volume.volumeRoot, 0o555);
+      try {
+        const result = await runScriptOn(volume, {
+          owner: '4242',
+          group: '4242',
+          accounts: [],
+        });
+        deepStrictEqual(
+          [
+            result.status,
+            result.facts.writeFailedPath,
+            result.facts.asideOwned,
+            result.facts.asideRemoved,
+            readdirSync(volume.folders[2] ?? '').sort(),
+          ],
+          [
+            'CreateInstallDirFailed',
+            volume.folders[3],
+            '',
+            '',
+            ['abc123_replaced.7', 'abc123_replaced.8'],
+          ],
+        );
+      } finally {
+        chmodSync(volume.volumeRoot, 0o755);
+      }
+    });
+
+    it('ruling-3604-server-tree: the owner’s emptying removes every entry of the tree, hidden ones too, and nothing a link inside it points to, and leaves the top folder', async () => {
+      const tree = path.join(root, 'abc123_replaced.7');
+      sealedTree(tree);
+      writeFileSync(path.join(tree, '.hidden'), 'x');
+      writeFileSync(path.join(tree, '..dots'), 'x');
+      const otherCommit = path.join(root, 'def456');
+      sealedTree(otherCommit);
+      const rootsFile = path.join(root, 'kept');
+      writeFileSync(rootsFile, 'x');
+      symlinkSync(otherCommit, path.join(tree, 'commit'));
+      symlinkSync(rootsFile, path.join(tree, 'bin', 'file'));
+      await execFileAsync('/bin/sh', ['-c', ASIDE_EMPTYING_SCRIPT], {
+        env: {PATH: process.env.PATH ?? '/usr/bin:/bin', ASIDE_TREE: tree},
+      });
+      deepStrictEqual(
+        [
+          readdirSync(tree),
+          readdirSync(otherCommit).sort(),
+          existsSync(rootsFile),
+        ],
+        [[], ['bin', 'product.json'], true],
+      );
+    });
+
+    it('ruling-3604-server-tree: root’s removal removes each named folder that is empty and reports the others, which stay', async () => {
+      const empty = path.join(root, 'abc123_replaced.1');
+      mkdirSync(empty);
+      const full = path.join(root, 'abc123_replaced.2');
+      mkdirSync(path.join(full, 'inside'), {recursive: true});
+      const result = await runShell(ASIDE_REMOVAL_SCRIPT, {
+        ASIDE_TREES: `${empty} ${full}`,
+      });
+      deepStrictEqual(
+        [
+          result.status,
+          result.facts.asideRemoved,
+          result.facts.asideLeft,
+          existsSync(empty),
+          readdirSync(full),
+        ],
+        ['Ok', empty, full, false, ['inside']],
+      );
+    });
+
+    it('ruling-3604-server-tree: a folder that cannot be made is reported, and nothing under it or after it is touched', async () => {
+      const volume = volumeUnder(root);
+      chmodSync(volume.volumeRoot, 0o555);
+      try {
+        const result = await runScriptOn(volume);
+        deepStrictEqual(
+          [
+            result.status,
+            result.facts.created,
+            result.facts.writeFailedPath,
+            result.facts.writeFailedError?.startsWith('mkdir: '),
+            result.facts.writeFailedError?.includes('\n'),
+            readdirSync(volume.volumeRoot),
+          ],
+          ['CreateInstallDirFailed', '', volume.folders[0], true, false, []],
+        );
+      } finally {
+        chmodSync(volume.volumeRoot, 0o755);
+      }
+    });
   });
 
   it('ruling-3604-server-tree: each tree the step names with its owner is emptied over that owner’s channel, then root removes the empty folders, and the log names what was removed and what stays; a tree outside the platform folder or under another name is given to no one', async () => {
@@ -657,27 +830,6 @@ describe("C10's root step for the vscode volume (card containers-25)", () => {
       ],
       ["the volume's shared folders all exist"],
     ]);
-  });
-
-  it('ruling-3604-server-tree: a folder that cannot be made is reported, and nothing under it or after it is touched', async () => {
-    const volume = volumeUnder(root);
-    chmodSync(volume.volumeRoot, 0o555);
-    try {
-      const result = await runScriptOn(volume);
-      deepStrictEqual(
-        [
-          result.status,
-          result.facts.created,
-          result.facts.writeFailedPath,
-          result.facts.writeFailedError?.startsWith('mkdir: '),
-          result.facts.writeFailedError?.includes('\n'),
-          readdirSync(volume.volumeRoot),
-        ],
-        ['CreateInstallDirFailed', '', volume.folders[0], true, false, []],
-      );
-    } finally {
-      chmodSync(volume.volumeRoot, 0o755);
-    }
   });
 
   it('contracts §5.2: the script is the fixed text and the folders come in the environment', async () => {

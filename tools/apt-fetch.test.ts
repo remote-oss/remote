@@ -7,6 +7,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {describeHostScriptRuns} from './platform-scope.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   buildMachine,
@@ -132,7 +133,7 @@ function steps(calls: readonly string[]): string[] {
   );
 }
 
-describe('apt-fetch.sh: the attempts (#3406)', () => {
+describeHostScriptRuns('apt-fetch.sh: the attempts (#3406)', () => {
   it('#3406: two failed updates, then an update that works and the install, with the pauses between', () => {
     const outcome = fetchRun({STAND_IN_FAILED_UPDATES: '2'});
     deepStrictEqual(
@@ -192,7 +193,7 @@ describe('apt-fetch.sh: the attempts (#3406)', () => {
   });
 });
 
-describe('apt-fetch.sh: the mirror (#3406)', () => {
+describeHostScriptRuns('apt-fetch.sh: the mirror (#3406)', () => {
   it("#3406: no UBUNTU_MIRROR leaves the image's sources as they are", () => {
     const outcome = fetchRun({});
     deepStrictEqual(

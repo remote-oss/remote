@@ -375,9 +375,10 @@ describe('vsix-rules', () => {
     });
   });
 
-  it('tooling-95: the shipped ids are the release one and 0.2 set, and WSL', () => {
+  it('tooling-95: the shipped ids are the release one and 0.2 set, WSL and the tunnels client', () => {
     deepStrictEqual(SHIPPED_EXTENSION_IDS, [
       'remote-oss.remote-containers',
+      'remote-oss.remote-server',
       'remote-oss.remote-ssh',
       'remote-oss.remote-ssh-edit',
       'remote-oss.remote-explorer',

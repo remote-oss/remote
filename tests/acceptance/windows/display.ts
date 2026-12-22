@@ -279,8 +279,17 @@ export async function activateFrameWithin(
   return {windowId, confirmed, candidates};
 }
 
-/** The name of the window the display's active window is through `driver`, `none` when the display reports no active window. */
-export async function activeWindowNameOf(driver: KeyDriver): Promise<string> {
+/**
+ * The name of the window the display's active window is through `driver`, `none` when the display reports no active
+ * window, and `not read on <platform>` without calling `driver` off Linux, where no xdotool exists to ask.
+ */
+export async function activeWindowNameOf(
+  driver: KeyDriver,
+  platform: string = process.platform,
+): Promise<string> {
+  if (platform !== 'linux') {
+    return `not read on ${platform}`;
+  }
   try {
     const name = await driver('getactivewindow', 'getwindowname');
     return name === '' ? 'none' : name;
@@ -293,7 +302,7 @@ export async function activeWindowNameOf(driver: KeyDriver): Promise<string> {
   }
 }
 
-/** The name of the window the display's active window is, `none` when the display reports no active window. */
+/** The name of the window the display's active window is, `none` when the display reports no active window, `not read on <platform>` off Linux. */
 export async function activeWindowName(): Promise<string> {
   return await activeWindowNameOf(drive);
 }
@@ -568,4 +577,28 @@ export interface DisplayStep {
    * one of them is a window with a live agent, whatever its title says, and is never a leftover.
    */
   liveTitles(): Promise<string[] | undefined>;
+}
+
+/**
+ * The step of a platform with no X display for the key driver to read, as Windows is: it sees no window, so that a
+ * leftover close reaches only the windows whose agents are open and never asks a driver that is not there.
+ */
+export const INERT_DISPLAY_STEP: DisplayStep = {
+  windows: () => Promise.resolve([]),
+  pidOf: () => Promise.resolve(undefined),
+  editorPid: () => Promise.resolve(undefined),
+  mayClose: () => Promise.resolve(false),
+  close: () => Promise.resolve(),
+  liveTitles: () => Promise.resolve([]),
+};
+
+/**
+ * The display step of `platform`: `x11Step`'s on Linux, where the launch has an X display and a key driver, and the
+ * inert one everywhere else, as on Windows and macOS, which have neither.
+ */
+export function displayStepFor(
+  platform: NodeJS.Platform,
+  x11Step: () => DisplayStep,
+): DisplayStep {
+  return platform === 'linux' ? x11Step() : INERT_DISPLAY_STEP;
 }

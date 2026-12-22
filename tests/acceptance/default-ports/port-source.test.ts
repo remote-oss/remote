@@ -25,8 +25,7 @@ import {
   statusBarText,
   statusItem,
 } from '../windows/renderer.ts';
-import {answering} from '../windows/forward-support.ts';
-import {greetingOf} from './greeting.ts';
+import {answering, greetingOf} from '../windows/forward-support.ts';
 
 /** The setting whose default an SSH window takes from the resolver. */
 const SOURCE_SETTING = 'remote.autoForwardPortsSource';

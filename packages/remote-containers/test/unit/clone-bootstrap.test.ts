@@ -63,7 +63,7 @@ describe('the bootstrap container (card containers-151)', () => {
     );
   });
 
-  it('the container runs as root with the volume at /workspaces and the socket the setting names', () => {
+  it('F-0704 AC-3, AC-10, AC-17: the container runs as root with the volume at /workspaces and the socket the setting names bound with --volume, which the engine creates when it is missing', () => {
     const runArguments = bootstrapRunArguments(
       'img',
       'r-1',
@@ -85,8 +85,8 @@ describe('the bootstrap container (card containers-151)', () => {
           'root',
           '--mount',
           'type=volume,src=r-1,dst=/workspaces',
-          '--mount',
-          'type=bind,src=/run/user/docker.sock,dst=/var/run/docker.sock',
+          '--volume',
+          '/run/user/docker.sock:/var/run/docker.sock',
         ],
         ['--entrypoint', '/bin/sh', 'img'],
         '-c',
@@ -96,13 +96,24 @@ describe('the bootstrap container (card containers-151)', () => {
     );
   });
 
-  it('a mount field holding a comma or a quote is CSV-quoted, its quotes doubled, so it adds no option', () => {
-    const runArguments = bootstrapRunArguments('img', 'r-1', '/run/a,b"c.sock');
+  it('a path with a comma or a quote stays whole as a --volume source', () => {
+    deepStrictEqual(
+      bootstrapRunArguments('img', 'r-1', '/run/a,b"c.sock').slice(6, 8),
+      ['--volume', '/run/a,b"c.sock:/var/run/docker.sock'],
+    );
+  });
+
+  it('F-0704 AC-10: a path with a colon keeps --mount, CSV-quoted when it holds a comma or a quote, its quotes doubled, so it adds no option', () => {
+    const runArguments = bootstrapRunArguments(
+      'img',
+      'r-1',
+      '/run/a:b,c"d.sock',
+    );
     deepStrictEqual(runArguments.slice(4, 8), [
       '--mount',
       'type=volume,src=r-1,dst=/workspaces',
       '--mount',
-      'type=bind,"src=/run/a,b""c.sock",dst=/var/run/docker.sock',
+      'type=bind,"src=/run/a:b,c""d.sock",dst=/var/run/docker.sock',
     ]);
   });
 

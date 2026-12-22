@@ -11,9 +11,13 @@
 #
 # The publisher is the interim one the user admitted (ADR-0002 decision 8, amended for #3385): ovsx 1.4.0 from
 # `tools/publish/`, whose lockfile pins every package by its integrity hash and forces `@vscode/vsce` to 2.26.0, so
-# `@vscode/vsce-sign` stays out (decision 5). The jobs check out only that folder, at the tagged commit and without
-# credentials, and install it with npm's install scripts off. ci.yml's checks job proves on every run that it uploads a
-# prebuilt VSIX as it is (`tools/publish-proof.ts`).
+# `@vscode/vsce-sign` stays out (decision 5). The jobs check out only that folder and the release check, at the tagged
+# commit and without credentials, and install the folder with npm's install scripts off. ci.yml's checks job proves on
+# every run that it uploads a prebuilt VSIX as it is (`tools/publish-proof.ts`).
+#
+# Releases take even minors and pre-releases odd ones, which prerelease.yml publishes (ADR-0017). The release check
+# (`tools/prerelease-vsix.ts release`) is the mirror of prerelease.yml's guards: it refuses a VSIX whose manifest
+# carries the pre-release property, or whose version has an odd minor above 0.1.
 name: publish
 
 on:
@@ -56,7 +60,11 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: tools/publish
+          sparse-checkout: |
+            tools/publish
+            tools/prerelease-vsix.ts
+            tools/repository.ts
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -77,6 +85,8 @@ jobs:
             exit 1
           fi
           sha256sum "$1"
+      # no pre-release property and no odd minor above 0.1: the pre-releases are prerelease.yml's (ADR-0017)
+      - run: node tools/prerelease-vsix.ts release release/*.vsix
       - run: tools/publish/node_modules/.bin/ovsx publish release/*.vsix
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}

@@ -6,6 +6,7 @@
  */
 
 import type {CommandHandler} from 'lib-identifiers';
+import type {Logger} from 'lib-log';
 import {
   type AddHostProblem,
   lexConfiguration,
@@ -66,6 +67,8 @@ export interface AddHostPorts {
   configFile: () => string;
   /** An English template into the display language. */
   translate: Translate;
+  /** Names a file that can't be parsed, which the command's error leaves out. */
+  logger: Pick<Logger, 'warn'>;
   /** Tells Remote Explorer that the configured hosts may have changed. */
   hostsChanged: () => void;
 }
@@ -73,7 +76,7 @@ export interface AddHostPorts {
 /** What registration supplies: the ports of the command besides the notices, the translation and the new window. */
 export type AddHostSurroundings = Omit<
   AddHostPorts,
-  'windows' | 'notice' | 'translate'
+  'windows' | 'notice' | 'translate' | 'logger'
 >;
 
 /** The command: ask for the connection command, pick the file, write the block, and offer the two follow-ups. */
@@ -115,7 +118,10 @@ export function addNewSshHostHandler(ports: AddHostPorts): CommandHandler {
         fileText = await files.read(file);
         const lexed = lexConfiguration(fileText);
         if ('parseError' in lexed) {
-          throw new Error(`${file}: ${lexed.parseError}`);
+          ports.logger.warn(
+            `The SSH configuration file cannot be parsed: ${file}: ${lexed.parseError}`,
+          );
+          throw new Error(lexed.parseError);
         }
       }
       const created = await createdFile(files, file, picked.role);

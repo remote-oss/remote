@@ -38,7 +38,6 @@ function started(
 /** The engine whose programs run here. */
 export function localEngine(): EngineHost {
   return {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: (argv, input, options) =>
       new Promise<EngineRunOutcome>(settle => {
         const child = started(argv, options);

@@ -26,12 +26,12 @@ import {
 
 import {holdLocal} from './forward-support.ts';
 import {
+  greetingOf,
   listenOnHost,
   REQUEST,
   showPorts,
   tunnelFor,
 } from '../windows/forward-support.ts';
-import {greetingOf} from './greeting.ts';
 
 const execFileAsync = promisify(execFile);
 

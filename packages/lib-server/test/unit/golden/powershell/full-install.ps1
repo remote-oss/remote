@@ -14,6 +14,8 @@ $INSTALL_TREE = '/srv/tree'
 $PROXY_HTTP = 'http://proxy:3128'
 $PROXY_HTTPS = 'http://it''s:3129'
 $USE_CONFIGURATION_FILES = 'yes'
+$WGET_ONLY = 'no'
+$ALPINE_PROBE = 'no'
 $DOWNLOAD_SECONDS = '45'
 $LOCK_METHOD = 'flock'
 $LOCK_IN_TEMPORARY = 'yes'
@@ -27,6 +29,7 @@ $SERVER_PORT = '8000-9000'
 $REQUIREMENTS_HELPER = 'yes'
 $READY_SECONDS = '3'
 $SOCKET_MODE = 'yes'
+$DEBUG_TRACE = 'no'
 $CLI_NAME = 'codium-abc1230000000000000000000000000000000000'
 $CLI_DATA = '/home/u/.cli'
 $CLI_STOP_PID = '4242'
@@ -189,7 +192,7 @@ function Enter-LockOrComplete([string]$Commit) {
     Write-Failed $script:LockCandidate $script:LockError
   }
 }
-function Save-Archive([string]$Address, [string]$Archive) {
+function Save-Archive([string]$Address, [string]$Archive, [bool]$ReportProgress = $false) {
   [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
   $Request = @{Uri = $Address; OutFile = $Archive; UseBasicParsing = $true; TimeoutSec = [int]$DOWNLOAD_SECONDS; ErrorAction = 'Stop'}
   if ($Address.StartsWith('https:') -and $env:https_proxy) {
@@ -197,14 +200,72 @@ function Save-Archive([string]$Address, [string]$Archive) {
   } elseif ($Address.StartsWith('http:') -and $env:http_proxy) {
     $Request.Proxy = $env:http_proxy
   }
+  if (-not $ReportProgress) {
+    try {
+      Invoke-WebRequest @Request
+      return 0
+    } catch {
+      $Response = $_.Exception.Response
+      if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+        Add-Fact 'server.downloadStatus' '404'
+      }
+      return 1
+    }
+  }
+  Write-StepProgress 'download' 0
+  $Total = 0
   try {
-    Invoke-WebRequest @Request
-    return 0
+    $Head = @{Uri = $Address; UseBasicParsing = $true; Method = 'Head'; TimeoutSec = [int]$DOWNLOAD_SECONDS; ErrorAction = 'Stop'}
+    if ($Address.StartsWith('https:') -and $env:https_proxy) {
+      $Head.Proxy = $env:https_proxy
+    } elseif ($Address.StartsWith('http:') -and $env:http_proxy) {
+      $Head.Proxy = $env:http_proxy
+    }
+    $Length = (Invoke-WebRequest @Head).Headers['Content-Length']
+    if ($null -ne $Length) {
+      $Total = [long]@($Length)[0]
+    }
   } catch {
-    $Response = $_.Exception.Response
-    if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+    $Total = 0
+  }
+  try {
+    $Job = Start-Job -ScriptBlock {
+      param($Download)
+      $ProgressPreference = 'SilentlyContinue'
+      try {
+        Invoke-WebRequest @Download | Out-Null
+        0
+      } catch {
+        $Response = $_.Exception.Response
+        if ($null -ne $Response -and [int]$Response.StatusCode -eq 404) {
+          404
+        } else {
+          1
+        }
+      }
+    } -ArgumentList $Request
+    $Last = 0
+    while ((Get-Job -Id $Job.Id).State -eq 'Running') {
+      Start-Sleep -Seconds 1
+      $Item = Get-Item -LiteralPath $Archive -Force -ErrorAction SilentlyContinue
+      if ($Total -gt 0 -and $null -ne $Item) {
+        $Percent = [int][math]::Floor($Item.Length * 100 / $Total)
+        if ($Percent -le 95 -and ($Percent - $Last) -ge 5) {
+          Write-StepProgress 'download' $Percent
+          $Last = $Percent
+        }
+      }
+    }
+    $Status = Receive-Job -Job $Job -Wait
+    if ($Status -eq 0) {
+      Write-StepProgress 'download' 100
+      return 0
+    }
+    if ($Status -eq 404) {
       Add-Fact 'server.downloadStatus' '404'
     }
+    return 1
+  } catch {
     return 1
   }
 }

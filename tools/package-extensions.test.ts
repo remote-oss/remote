@@ -6,6 +6,7 @@ import {parse as parseYaml} from 'yaml';
 import {
   baseUrlArguments,
   packageExtensions,
+  PRERELEASE_OUTPUT,
   RELEASE_REF_VARIABLE,
   releaseReferenceOf,
 } from './package-extensions.ts';
@@ -341,5 +342,130 @@ describe('package-extensions', () => {
       () => packageExtensions(workspace.root, ['remote-a']),
       /vsce ls failed/,
     );
+  });
+
+  describe('pre-release mode (ADR-0017)', () => {
+    const PRERELEASE = {
+      version: '0.3.2026120306',
+      changelog: (text: string) =>
+        text.replace('## Next release', '## 0.3.2026120306 (pre-release)'),
+    };
+    const MANIFEST = 'packages/remote-a/package.json';
+    const CHANGELOG = 'packages/remote-a/CHANGELOG.md';
+
+    /** A vsce that records what the package folder's manifest and CHANGELOG held when it packed. */
+    function packedFiles(): Array<[string, string]> {
+      const seen: Array<[string, string]> = [];
+      packageExtensions(
+        workspace.root,
+        ['remote-a'],
+        (vsceArguments, folder) => {
+          if (vsceArguments[0] === 'package') {
+            seen.push([
+              readFileSync(path.join(folder, 'package.json'), 'utf8'),
+              existsSync(path.join(folder, 'CHANGELOG.md'))
+                ? readFileSync(path.join(folder, 'CHANGELOG.md'), 'utf8')
+                : 'none',
+            ]);
+          }
+          return recordingVsce(vsceArguments, folder);
+        },
+        'HEAD',
+        PRERELEASE,
+      );
+      return seen;
+    }
+
+    it('packs with --pre-release into dist/prerelease, named by the pre-release version', () => {
+      const outcome = packageExtensions(
+        workspace.root,
+        ['remote-a'],
+        recordingVsce,
+        'HEAD',
+        PRERELEASE,
+      );
+      deepStrictEqual(
+        [outcome, calls.at(-1)],
+        [
+          [
+            `remote-a: ${path.join(PRERELEASE_OUTPUT, 'remote-ssh-0.3.2026120306.vsix')}`,
+          ],
+          [
+            [
+              'package',
+              '--no-dependencies',
+              '--pre-release',
+              '--out',
+              path.join(
+                workspace.root,
+                PRERELEASE_OUTPUT,
+                'remote-ssh-0.3.2026120306.vsix',
+              ),
+            ],
+            path.join('packages', 'remote-a'),
+          ],
+        ],
+      );
+    });
+
+    it('stamps the version and the CHANGELOG for the packing only, and puts both files back as they were', () => {
+      workspace.write(CHANGELOG, '# Changelog\n\n## Next release\n\nA fix.\n');
+      const manifestBefore = readFileSync(
+        path.join(workspace.root, MANIFEST),
+        'utf8',
+      );
+      const [packed] = packedFiles();
+      deepStrictEqual(
+        [
+          (JSON.parse(String(packed?.[0])) as {version: string}).version,
+          packed?.[1],
+          readFileSync(path.join(workspace.root, MANIFEST), 'utf8'),
+          readFileSync(path.join(workspace.root, CHANGELOG), 'utf8'),
+        ],
+        [
+          '0.3.2026120306',
+          '# Changelog\n\n## 0.3.2026120306 (pre-release)\n\nA fix.\n',
+          manifestBefore,
+          '# Changelog\n\n## Next release\n\nA fix.\n',
+        ],
+      );
+    });
+
+    it('stamps only the manifest of a package folder without a CHANGELOG, such as the pack', () => {
+      deepStrictEqual(
+        packedFiles().map(([, changelog]) => changelog),
+        ['none'],
+      );
+    });
+
+    it('puts the files back when vsce fails, and passes its error on', () => {
+      workspace.write(CHANGELOG, '## Next release\n');
+      const manifestBefore = readFileSync(
+        path.join(workspace.root, MANIFEST),
+        'utf8',
+      );
+      const failure = thrownOf(() =>
+        packageExtensions(
+          workspace.root,
+          ['remote-a'],
+          vsceArguments => {
+            if (vsceArguments[0] === 'package') {
+              throw new Error('vsce package failed');
+            }
+            return listing;
+          },
+          'HEAD',
+          PRERELEASE,
+        ),
+      );
+      deepStrictEqual(
+        [
+          failure,
+          readFileSync(path.join(workspace.root, MANIFEST), 'utf8'),
+          readFileSync(path.join(workspace.root, CHANGELOG), 'utf8'),
+        ],
+        ['vsce package failed', manifestBefore, '## Next release\n'],
+      );
+    });
   });
 });

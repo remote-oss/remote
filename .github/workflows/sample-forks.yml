@@ -1,0 +1,48 @@
+# Keeps the eight sample forks remote-oss/vscode-remote-try-* in step with their upstream samples (#3971, athena's
+# design): once a day and by dispatch, from main, and never on a pull request, so no pull request's code reaches the
+# environment `sample-forks` and the App's credentials it holds. tools/sample-forks/sync.ts mints the App's token for
+# the eight forks itself and keeps it in its own process; each fork's README is upstream's with the rules of
+# tools/sample-forks/readme.ts applied. A failed run opens the issue "sample forks: the sync failed", or comments on it,
+# with the job's own token, and the next run that syncs every fork closes it.
+name: sample-forks
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sample-forks
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'remote-oss/remote' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: sample-forks
+    permissions:
+      contents: read # the checkout of the tools
+      issues: write # the failure issue
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: tools # cone mode: the root's files, .node-version among them, come too
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - run: node tools/sample-forks/sync.ts
+        env:
+          SAMPLE_SYNC_APP_ID: ${{ secrets.SAMPLE_SYNC_APP_ID }}
+          SAMPLE_SYNC_PRIVATE_KEY: ${{ secrets.SAMPLE_SYNC_PRIVATE_KEY }}
+          SAMPLE_SYNC_REPORT: ${{ runner.temp }}/sample-forks-report.json
+      # a cancelled run opens no issue
+      - if: success() || failure()
+        run: node tools/sample-forks/issue.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SAMPLE_SYNC_REPORT: ${{ runner.temp }}/sample-forks-report.json

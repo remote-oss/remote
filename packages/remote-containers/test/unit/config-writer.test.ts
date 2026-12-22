@@ -1,8 +1,14 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {writeAttachConfiguration} from '../../src/attach/config-writer.ts';
 import {fakePortsOf} from './configuration-edit.fixture.ts';
 
 const STORAGE = '/store';
+
+/** A file below the storage folder, as the client's path module writes it. */
+function stored(...segments: string[]): string {
+  return path.join(STORAGE, ...segments);
+}
 
 /** Editor ports whose disk holds `files`, with `tabs` open as documents, recording what is written. */
 function portsOf(
@@ -32,12 +38,14 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
         {image: 'ghcr.io/o/i:1'},
         trimmedBang,
         image.ports,
+        'diskUnlessOpen',
       ),
       await writeAttachConfiguration(
         STORAGE,
         {name: 'web'},
         trimmedBang,
         name.ports,
+        'diskUnlessOpen',
       ),
     ];
     deepStrictEqual(
@@ -48,57 +56,62 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
           {kind: 'written', durable: true},
         ],
         [
-          'write /store/imageConfigs/.u1.tmp "{}!"',
-          'rename /store/imageConfigs/.u1.tmp /store/imageConfigs/ghcr.io%2fo%2fi%3a1.json',
+          `write ${stored('imageConfigs', '.u1.tmp')} "{}!"`,
+          `rename ${stored('imageConfigs', '.u1.tmp')} ${stored('imageConfigs', 'ghcr.io%2fo%2fi%3a1.json')}`,
         ],
         [
-          'write /store/nameConfigs/.u1.tmp "{}!"',
-          'rename /store/nameConfigs/.u1.tmp /store/nameConfigs/web.json',
+          `write ${stored('nameConfigs', '.u1.tmp')} "{}!"`,
+          `rename ${stored('nameConfigs', '.u1.tmp')} ${stored('nameConfigs', 'web.json')}`,
         ],
       ],
     );
   });
 
   it('F-0809 (c206-writer-existing): a file that exists is changed from its text, and an empty one starts from {}', async () => {
-    const existing = portsOf({'/store/nameConfigs/web.json': '{"a": 1}\n'});
-    const empty = portsOf({'/store/nameConfigs/web.json': '  \n'});
+    const existing = portsOf({
+      [stored('nameConfigs', 'web.json')]: '{"a": 1}\n',
+    });
+    const empty = portsOf({[stored('nameConfigs', 'web.json')]: '  \n'});
     await writeAttachConfiguration(
       STORAGE,
       {name: 'web'},
       trimmedBang,
       existing.ports,
+      'diskUnlessOpen',
     );
     await writeAttachConfiguration(
       STORAGE,
       {name: 'web'},
       trimmedBang,
       empty.ports,
+      'diskUnlessOpen',
     );
     deepStrictEqual(
       [existing.calls[1], empty.calls[1]],
       [
-        'write /store/nameConfigs/.u1.tmp "{\\"a\\": 1}!"',
-        'write /store/nameConfigs/.u1.tmp "{}!"',
+        `write ${stored('nameConfigs', '.u1.tmp')} "{\\"a\\": 1}!"`,
+        `write ${stored('nameConfigs', '.u1.tmp')} "{}!"`,
       ],
     );
   });
 
   it('F-0809 (c206-writer-open): an attach file a editorTab holds is edited in the buffer, not written', async () => {
     const scene = portsOf(
-      {'/store/nameConfigs/web.json': '{"a": 1}'},
-      {'/store/nameConfigs/web.json': '{"a": 2}'},
+      {[stored('nameConfigs', 'web.json')]: '{"a": 1}'},
+      {[stored('nameConfigs', 'web.json')]: '{"a": 2}'},
     );
     const result = await writeAttachConfiguration(
       STORAGE,
       {name: 'web'},
       trimmedBang,
       scene.ports,
+      'diskUnlessOpen',
     );
     deepStrictEqual(
       [result, scene.calls],
       [
         {kind: 'inBuffer', durable: false},
-        ['edit /store/nameConfigs/web.json "{\\"a\\": 2}!"'],
+        [`edit ${stored('nameConfigs', 'web.json')} "{\\"a\\": 2}!"`],
       ],
     );
   });
@@ -128,6 +141,7 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
           {name},
           trimmedBang,
           scene.ports,
+          'diskUnlessOpen',
         ),
       );
       logs.push(...scene.calls);
@@ -140,6 +154,7 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
           {image},
           trimmedBang,
           imageScene.ports,
+          'diskUnlessOpen',
         ),
       );
     }
@@ -154,5 +169,31 @@ describe('the attach file writer (card containers-206, brief-attach §5)', () =>
         [],
       ],
     );
+  });
+
+  it('card #4496: the policy given is the one applied: a tab holding the file unchanged is saved under diskOrSaveUnlessDirty and left unsaved under diskUnlessOpen', async () => {
+    const file = stored('nameConfigs', 'web.json');
+    const saving = portsOf({[file]: '{}'}, {[file]: '{}'});
+    const leaving = portsOf({[file]: '{}'}, {[file]: '{}'});
+    const results = [
+      await writeAttachConfiguration(
+        STORAGE,
+        {name: 'web'},
+        trimmedBang,
+        saving.ports,
+        'diskOrSaveUnlessDirty',
+      ),
+      await writeAttachConfiguration(
+        STORAGE,
+        {name: 'web'},
+        trimmedBang,
+        leaving.ports,
+        'diskUnlessOpen',
+      ),
+    ];
+    deepStrictEqual(results, [
+      {kind: 'saved', durable: true},
+      {kind: 'inBuffer', durable: false},
+    ]);
   });
 });

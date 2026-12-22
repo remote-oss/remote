@@ -5,6 +5,7 @@
  */
 
 import {randomBytes, randomInt} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import {type AddressInfo, createServer} from 'node:net';
 import path from 'node:path';
 import {nodeLocalPort, nodePortProber} from 'lib-forwarding';
@@ -17,7 +18,12 @@ import {
   nodeCredentialsPort,
   nodeLockFiles,
 } from 'lib-server';
-import {clientPlatformOf, nodeLocalFiles, nodeProcessSpawner} from 'lib-ssh';
+import {
+  type ClientEnvironment,
+  clientPlatformOf,
+  nodeLocalFiles,
+  nodeProcessSpawner,
+} from 'lib-ssh';
 import {
   HELD_SERVER_CHECK_MILLISECONDS,
   HELPER_CLIENT_WAITS,
@@ -54,10 +60,11 @@ export interface MachineFacts {
 /** The places the client search reads from the environment. */
 export function clientSearchOf(
   environment: Readonly<Record<string, string | undefined>>,
-): {searchPath: string; programFilesFolder: string} {
+): ClientEnvironment {
   return {
     searchPath: environment.PATH ?? environment.Path ?? '',
     programFilesFolder: environment.ProgramFiles ?? '',
+    systemRootFolder: environment.SystemRoot ?? environment.SYSTEMROOT ?? '',
   };
 }
 
@@ -127,6 +134,7 @@ export function nodeMachineOf(
     preconnectFiles: nodePreconnectFiles,
     processEnvironment: facts.environment,
     clientSearch: clientSearchOf(facts.environment),
+    fileExists: existsSync,
     spawner: nodeProcessSpawner,
     helpers: nodeClientEnvironment(
       places.runtime,

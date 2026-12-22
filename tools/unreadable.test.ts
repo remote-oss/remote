@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {makeUnreadable} from '../tests/acceptance/windows/unreadable.ts';
@@ -28,6 +35,27 @@ function readableFile(): [string, () => void] {
       rmSync(folder, {recursive: true, force: true});
     },
   ];
+}
+
+/** The mode bits of `file`, as the octal text `chmod` takes. */
+function modeOf(file: string): string {
+  return (statSync(file).mode & 0o777).toString(8);
+}
+
+/**
+ * What the default runner's denial looks like in `file` on the platform the rows run on: the mode bits where the
+ * platform has them, and whether the file can be read where a deny entry in its access list is the denial.
+ */
+function denialOf(file: string): string {
+  if (process.platform !== 'win32') {
+    return modeOf(file);
+  }
+  try {
+    readFileSync(file);
+    return 'readable';
+  } catch {
+    return 'denied';
+  }
 }
 
 /** The user the run is, as the Windows environment names it, and what puts the environment back. */
@@ -69,11 +97,12 @@ describe('a configuration the CLI cannot read, though it exists (card #3439)', (
   it('#3439: on Linux the denial is the file’s mode 000, and the restore puts the mode back', () => {
     const [file, away] = readableFile();
     try {
+      const mode = modeOf(file);
       const {calls, restore} = recordingRun(file, 'linux');
       restore();
       deepStrictEqual(calls, [
         ['chmod', ['000', file]],
-        ['chmod', ['644', file]],
+        ['chmod', [mode, file]],
       ]);
     } finally {
       away();
@@ -83,24 +112,31 @@ describe('a configuration the CLI cannot read, though it exists (card #3439)', (
   it('#3439: on macOS the denial is the file’s mode 000, and the restore puts the mode back', () => {
     const [file, away] = readableFile();
     try {
+      const mode = modeOf(file);
       const {calls, restore} = recordingRun(file, 'darwin');
       restore();
       deepStrictEqual(calls, [
         ['chmod', ['000', file]],
-        ['chmod', ['644', file]],
+        ['chmod', [mode, file]],
       ]);
     } finally {
       away();
     }
   });
 
-  it('#3439: the default runner mutates the file, and the restore puts its mode back', () => {
+  it('#3439: the default runner denies the file, and the restore puts its access back', () => {
     const [file, away] = readableFile();
     try {
+      const before = denialOf(file);
       const restore = makeUnreadable(file);
-      const denied = statSync(file).mode & 0o777;
+      const denied = denialOf(file);
       restore();
-      deepStrictEqual([denied, statSync(file).mode & 0o777], [0o000, 0o644]);
+      deepStrictEqual(
+        [before, denied, denialOf(file)],
+        process.platform === 'win32'
+          ? ['readable', 'denied', 'readable']
+          : ['644', '0', '644'],
+      );
     } finally {
       away();
     }

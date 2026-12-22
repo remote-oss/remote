@@ -12,21 +12,26 @@ import {
   localFiles,
   localSession,
   localSpawner,
-} from '../../../packages/remote-wsl/src/process/local-process.ts';
+} from '../../../packages/lib-wsl/src/local-process.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import type {WslDistros} from '../../../tools/acceptance-wsl.ts';
 import {variable} from '../windows/harness.ts';
 
+/** The distros of the run. */
+export function distrosOfRun(): WslDistros {
+  return JSON.parse(variable('HARNESS_WSL_DISTROS')) as WslDistros;
+}
+
 /** The run's installed distro, the one the channel rows use. */
 export function installedDistro(): string {
-  return (JSON.parse(variable('HARNESS_WSL_DISTROS')) as WslDistros).installed;
+  return distrosOfRun().installed;
 }
 
 /** What `command` prints in `distro`, and its status. */
 export function inDistro(
   distro: string,
   ...command: string[]
-): {status: number; text: string} {
+): {status: number | null; text: string} {
   const result = runCommand('wsl.exe', ['-d', distro, '--exec', ...command]);
   return {status: result.status, text: result.stdout.trim()};
 }

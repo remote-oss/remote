@@ -8,8 +8,10 @@ import {
   probedEnvironmentOf,
   probeModeOf,
   probeScriptOf,
+  containerXdgHomeOf,
   remoteEnvironmentOf,
 } from '../../src/connect/remote-environment.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const BEGIN_MARKER = 'remote-oss-env-probe-begin';
 const END_MARKER = 'remote-oss-env-probe-end';
@@ -102,17 +104,19 @@ describe('the remote environment (card containers-45)', () => {
     );
   });
 
-  it('F-0416 BR-11: the script runs the shell getent names, else /bin/sh, and prints the exported environment between the markers', () => {
-    deepStrictEqual(
-      [
-        ranWith({id: 'c45', getent: 'c45:x:1000:1000::/home/c45:/bin/sh'}),
-        ranWith({id: 'c45'}),
-      ],
-      [
-        [0, '1'],
-        [0, '1'],
-      ],
-    );
+  describeHostScriptRuns('the probe script, run by sh', () => {
+    it('F-0416 BR-11: the script runs the shell getent names, else /bin/sh, and prints the exported environment between the markers', () => {
+      deepStrictEqual(
+        [
+          ranWith({id: 'c45', getent: 'c45:x:1000:1000::/home/c45:/bin/sh'}),
+          ranWith({id: 'c45'}),
+        ],
+        [
+          [0, '1'],
+          [0, '1'],
+        ],
+      );
+    });
   });
 
   it('F-0416 BR-11: the environment is what lies between the markers, whatever surrounds them', () => {
@@ -154,6 +158,28 @@ describe('the remote environment (card containers-45)', () => {
         {ALPHA: 'remote', BRAVO: 'relay', CHARLIE: null, DELTA: 'remote'},
         {CHARLIE: 'remote'},
       ],
+    );
+  });
+
+  it('F-1001 AC-43 (c181-copy-part): the XDG_CONFIG_HOME of the remote user is remoteEnv’s, else containerEnv’s; null, empty, not a string and none give none', () => {
+    deepStrictEqual(
+      [
+        containerXdgHomeOf({remoteEnv: {XDG_CONFIG_HOME: '/r'}}),
+        containerXdgHomeOf({
+          remoteEnv: {XDG_CONFIG_HOME: '/r'},
+          containerEnv: {XDG_CONFIG_HOME: '/c'},
+        }),
+        containerXdgHomeOf({containerEnv: {XDG_CONFIG_HOME: '/c'}}),
+        containerXdgHomeOf({
+          remoteEnv: {XDG_CONFIG_HOME: null},
+          containerEnv: {XDG_CONFIG_HOME: '/c'},
+        }),
+        containerXdgHomeOf({containerEnv: {XDG_CONFIG_HOME: ''}}),
+        containerXdgHomeOf({containerEnv: {XDG_CONFIG_HOME: 7}}),
+        containerXdgHomeOf({containerEnv: 'x'}),
+        containerXdgHomeOf(undefined),
+      ],
+      ['/r', '/r', '/c', undefined, undefined, undefined, undefined, undefined],
     );
   });
 });

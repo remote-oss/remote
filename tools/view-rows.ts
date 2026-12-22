@@ -13,6 +13,8 @@ export interface ViewRowRead {
   description: string;
   level: number;
   expanded: boolean | null;
+  /** The row's own index in the list: the virtualised list puts it on every row it renders. */
+  index: number;
 }
 
 /**
@@ -27,7 +29,15 @@ export function mergeReads(
   const order: ViewRowRead[] = [];
   for (const read of reads) {
     for (const each of read) {
-      const key = `${String(each.level)}:${each.label}`;
+      // The key is the list's own index of the row, not its level and label: two rows of one level and label are
+      // two rows of the list, and the level and label alone would merge them. A row without a whole-number index
+      // would merge away, so a read that stands one fails naming it.
+      if (!Number.isInteger(each.index)) {
+        throw new Error(
+          `a read row without its list index: ${JSON.stringify(each.label)}`,
+        );
+      }
+      const key = String(each.index);
       if (!seen.has(key)) {
         seen.set(key, each);
         order.push(each);

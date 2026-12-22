@@ -26,6 +26,7 @@ import {
 import {K8S_POD} from './acceptance-launches.ts';
 import {clusterNameOf} from './acceptance-run.ts';
 import type {CommandResult, CommandRunner} from './command-runner.ts';
+import {KEEPS_MODES} from './platform-scope.ts';
 import {messageOf} from './repository.ts';
 
 /** The bytes the rows serve for each program, and pins that match them, for both machines. */
@@ -143,7 +144,7 @@ describe("the run's Kubernetes cluster", () => {
         again,
         [amd64.kind, amd64.kubectl, arm64.kind, arm64.kubectl].map(file => [
           readFileSync(file, 'utf8'),
-          (statSync(file).mode & 0o777).toString(8),
+          KEEPS_MODES ? (statSync(file).mode & 0o777).toString(8) : undefined,
         ]),
       ],
       [
@@ -155,10 +156,10 @@ describe("the run's Kubernetes cluster", () => {
         ],
         amd64,
         [
-          [KIND_BYTES, '755'],
-          [KUBECTL_BYTES, '755'],
-          [KIND_BYTES, '755'],
-          [KUBECTL_BYTES, '755'],
+          [KIND_BYTES, KEEPS_MODES ? '755' : undefined],
+          [KUBECTL_BYTES, KEEPS_MODES ? '755' : undefined],
+          [KIND_BYTES, KEEPS_MODES ? '755' : undefined],
+          [KUBECTL_BYTES, KEEPS_MODES ? '755' : undefined],
         ],
       ],
     );
@@ -246,7 +247,7 @@ describe("the run's Kubernetes cluster", () => {
         calls.slice(0, made),
         calls.slice(made),
         readFileSync(kubectl, 'utf8'),
-        (statSync(kubectl).mode & 0o777).toString(8),
+        KEEPS_MODES ? (statSync(kubectl).mode & 0o777).toString(8) : undefined,
         JSON.parse(readFileSync(path.join(kubernetes, 'pod.json'), 'utf8')),
         existsSync(path.join(kubernetes, 'image.tar')),
       ],
@@ -323,7 +324,7 @@ describe("the run's Kubernetes cluster", () => {
           ],
         ],
         KUBECTL_BYTES,
-        '755',
+        KEEPS_MODES ? '755' : undefined,
         podManifestOf('77-2', 'devcontainer:77-2'),
         false,
       ],

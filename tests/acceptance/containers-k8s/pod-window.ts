@@ -47,7 +47,10 @@ export async function attachPod(opened: string[]): Promise<PodAttach> {
       if ((await dialogOf('local')) !== undefined) {
         await answerDialog('local', 'Got It');
       }
-      return (await quickPickRows('local')).length > 0;
+      return (
+        (await quickPickOf('local')) !== undefined &&
+        (await quickPickRows('local')).length > 0
+      );
     },
     200_000,
   );

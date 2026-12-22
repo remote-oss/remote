@@ -35,11 +35,10 @@ import {
   notifications,
   pageText,
   settingRow,
-  statusBarText,
-  windowTitle,
 } from '../windows/renderer.ts';
 import {PLATFORMS} from '../windows/tunnel-support.ts';
 import {hostBlock, writeConfig} from '../windows/config-keywords-support.ts';
+import {titleSamples} from '../windows/title-samples.ts';
 
 const SETTING = 'remote.SSH.useExecServer';
 
@@ -129,54 +128,8 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
       [SETTING]: false,
     });
     const name = 'c3027-off';
-    const mark = connectionLog().length;
-    await openWindow(alias, name);
-    const samples: Array<{
-      time: number;
-      title: string;
-      indicator: string;
-      shown: string[];
-      listening: boolean;
-    }> = [];
-    /** The polls at which the title or the indicator changed: when, the title and the indicator. */
-    function transitions(): string {
-      return JSON.stringify(
-        samples
-          .filter(
-            (sample, index) =>
-              sample.title !== samples[index - 1]?.title ||
-              sample.indicator !== samples[index - 1]?.indicator,
-          )
-          .map(sample => [
-            sample.time - (samples[0]?.time ?? 0),
-            sample.title,
-            sample.indicator,
-          ]),
-      );
-    }
     try {
-      await waitFor(
-        `${name} to show the host in its title and its indicator`,
-        async () => {
-          samples.push({
-            time: Date.now(),
-            title: await windowTitle(name).catch(() => ''),
-            indicator: await statusBarText(name, 'status.host').catch(() => ''),
-            shown: await notifications(name).catch(() => []),
-            listening: connectionLog()
-              .slice(mark)
-              .some(line => line.includes('Remote server listening on port')),
-          });
-          const last = samples.at(-1);
-          return (
-            last?.indicator === `SSH: ${alias}` &&
-            last.title.includes(`SSH: ${alias}`)
-          );
-        },
-        INSTALL_MILLISECONDS,
-      ).catch((caught: unknown) => {
-        throw new Error(`${String(caught)}\n${transitions()}`);
-      });
+      const {samples, transitions} = await titleSamples(alias, name);
       await connectedWithin(name, INSTALL_MILLISECONDS);
       const titled = samples.findIndex(sample =>
         sample.title.includes(`SSH: ${alias}`),
@@ -292,7 +245,7 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
     }
   });
 
-  it('F-2103 AC-24, AC-33 (c3027-reuse-part): a new SSH connection reuses the running legacy server with no download or install, and the server outlives the closed window', async () => {
+  it('F-2103 AC-24 (c3027-reuse): a new SSH connection in legacy mode reuses the running legacy server, same process id, with no download or install, and the server outlives the closed window', async () => {
     await freshHost();
     await userSettings({...PLATFORMS, [SETTING]: false});
     const first = 'c3027-reuse-first';
@@ -315,6 +268,7 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
       const steps = stepsOf(second);
       deepStrictEqual(
         {
+          processes: await serverMainProcesses(),
           outlived: stillRunning,
           firstDownloaded: stepsOf(first).includes(
             'Downloading VS Code Server',
@@ -324,6 +278,7 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
           reused: (await serverMainProcesses()).includes(servers[0] ?? -1),
         },
         {
+          processes: servers,
           outlived: servers,
           firstDownloaded: true,
           download: false,
@@ -336,25 +291,28 @@ describe('the setting and the legacy bootstrap on the standard editor (card #302
     }
   });
 
-  it('F-2103 AC-21 (c3027-no-mode-part): a connected window shows nowhere which bootstrap mode it took', async () => {
-    await freshHost();
-    await userSettings({...PLATFORMS, [SETTING]: undefined});
-    const name = 'c3027-no-mode';
-    await openWindow('harness', name);
-    try {
-      await connectedWithin(name, INSTALL_MILLISECONDS);
-      deepStrictEqual(
-        {
-          mentions: /exec server|legacy|bootstrap/iu.exec(
-            await pageText(name),
-          )?.[0],
-          indicator: await connectedIndicator(name),
-        },
-        {mentions: undefined, indicator: 'SSH: harness'},
-      );
-    } finally {
-      await closeWindow(name).catch(() => undefined);
+  it('F-2103 AC-21 (c3027-no-mode): a connected window shows nowhere which bootstrap mode it took, with the exec server and with the legacy install', async () => {
+    for (const mode of [true, false] as const) {
+      await freshHost();
+      await userSettings({...PLATFORMS, [SETTING]: mode});
+      const name = `c3027-no-mode-${mode ? 'on' : 'off'}`;
+      await openWindow('harness', name);
+      try {
+        await connectedWithin(name, INSTALL_MILLISECONDS);
+        deepStrictEqual(
+          {
+            mentions: /exec server|legacy|bootstrap/iu.exec(
+              await pageText(name),
+            )?.[0],
+            indicator: await connectedIndicator(name),
+          },
+          {mentions: undefined, indicator: 'SSH: harness'},
+        );
+      } finally {
+        await closeWindow(name).catch(() => undefined);
+      }
     }
+    await userSettings({...PLATFORMS, [SETTING]: undefined});
   });
 
   it('F-2103 AC-25 (c3027-ride-reload): a second window that rides another window’s connection reconnects after a reload with no new SSH login', async () => {

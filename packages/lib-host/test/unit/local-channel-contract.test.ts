@@ -57,6 +57,7 @@ function scriptOf(scenario: ContractScenario): string {
 
 /** The harness that runs the contract on the local channel with `shell` as its shell. */
 function harnessFor(shell: string): ChannelHarness {
+  let absentFolder = '';
   return {
     scriptFailures: [],
     copyFailures: ['copyFailed'],
@@ -67,9 +68,14 @@ function harnessFor(shell: string): ChannelHarness {
       reason:
         "met by Node's stream pipeline, which waits for drain and reads 64 KiB pieces; the channel makes no writes of its own to measure",
     },
+    missingFolder: {
+      kind: 'checked',
+      folderMade: () => Promise.resolve(existsSync(absentFolder)),
+    },
     stage: (scenario: ContractScenario): Promise<StagedChannel> => {
       const folder = mkdtempSync(path.join(tmpdir(), 'lib-host-local-'));
       folders.push(folder);
+      absentFolder = path.join(folder, 'absent');
       const localFile = path.join(folder, 'archive.tar.gz');
       if (
         scenario.kind !== 'missingInputFile' &&
@@ -104,7 +110,10 @@ function harnessFor(shell: string): ChannelHarness {
           localFile,
           remotePath: path.join(
             folder,
-            scenario.kind === 'copyFails' ? 'missing-folder' : 'target',
+            scenario.kind === 'copyFails' ||
+              scenario.kind === 'copiesIntoMissingFolder'
+              ? 'absent'
+              : 'target',
             'archive.tar.gz',
           ),
         },

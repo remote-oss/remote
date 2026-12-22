@@ -14,6 +14,8 @@ $INSTALL_TREE = '/srv/tree'
 $PROXY_HTTP = 'http://proxy:3128'
 $PROXY_HTTPS = 'http://it''s:3129'
 $USE_CONFIGURATION_FILES = 'yes'
+$WGET_ONLY = 'no'
+$ALPINE_PROBE = 'no'
 $DOWNLOAD_SECONDS = '45'
 $LOCK_METHOD = 'flock'
 $LOCK_IN_TEMPORARY = 'yes'
@@ -27,6 +29,7 @@ $SERVER_PORT = '8000-9000'
 $REQUIREMENTS_HELPER = 'yes'
 $READY_SECONDS = '3'
 $SOCKET_MODE = 'yes'
+$DEBUG_TRACE = 'no'
 $CLI_NAME = 'codium-abc1230000000000000000000000000000000000'
 $CLI_DATA = '/home/u/.cli'
 $CLI_STOP_PID = '4242'
@@ -205,14 +208,18 @@ if (-not (Test-Path -LiteralPath $BinFolder -PathType Container)) {
   Complete-Step 'Ok'
 }
 $Index = 0
+# The current install is always kept and is one of the installs the policy keeps, whenever it was modified.
+if (($CLEANUP_KIND -eq 'keepNewest') -and (Test-Path -LiteralPath ([System.IO.Path]::Combine($BinFolder, $COMMIT)) -PathType Container)) {
+  $Index = 1
+}
 foreach ($Folder in @(Get-ChildItem -LiteralPath $BinFolder -Force | Sort-Object -Property LastWriteTime -Descending)) {
   $Name = $Folder.Name
+  if ($Name -eq $COMMIT) {
+    continue
+  }
   $Kind = Get-FolderKind $Name
   if (($CLEANUP_KIND -eq 'keepNewest') -and ($Kind -eq 'commit')) {
     $Index++
-  }
-  if ($Name -eq $COMMIT) {
-    continue
   }
   switch ($CLEANUP_KIND) {
     'keepNewest' {
@@ -237,6 +244,23 @@ foreach ($Folder in @(Get-ChildItem -LiteralPath $BinFolder -Force | Sort-Object
         Remove-Install $Name
       }
     }
+  }
+}
+$CliBin = [System.IO.Path]::Combine($DATA_DIR, 'cli-bin')
+if (Test-Path -LiteralPath $CliBin -PathType Container) {
+  foreach ($Entry in @(Get-ChildItem -LiteralPath $CliBin -Force)) {
+    $Fields = $Entry.Name.Split('.')
+    if ($Fields.Count -lt 3) { continue }
+    if ($Fields.Count -eq 3) { $Tail = '' } else { $Tail = $Fields[3..($Fields.Count - 1)] -join '.' }
+    if (($Tail -ne '') -and ($Tail -notlike 'stage.*') -and ($Tail -notlike 'archive.*')) { continue }
+    $RunPid = 0
+    if (-not [int]::TryParse($Fields[2], [ref]$RunPid)) { continue }
+    if (Get-Process -Id $RunPid -ErrorAction SilentlyContinue) { continue }
+    if ($Entry.LastWriteTime -gt (Get-Date).AddMinutes(-10)) { continue }
+    Remove-Item -LiteralPath ([System.IO.Path]::Combine($CliBin, $Entry.Name)) -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if (@(Get-ChildItem -LiteralPath $CliBin -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+    Remove-Item -LiteralPath $CliBin -Force -ErrorAction SilentlyContinue
   }
 }
 Complete-Step 'Ok'

@@ -25,3 +25,20 @@ export async function checkedProgramOf(
     >
   ).file;
 }
+
+/**
+ * The Docker program the setting names, with no engine check: for a command that goes on to a reload, whose own second
+ * check shows what is wrong with the program once the window has reloaded. A value that names no program (a relative
+ * one with no folder to resolve against) is passed as it is written.
+ */
+export function programOf(
+  ports: Pick<ReopenPorts, 'settings' | 'platform'>,
+  base: string | undefined,
+): string {
+  const executable = executableOf(
+    ports.settings.dockerPath(),
+    base,
+    ports.platform,
+  );
+  return executable.kind === 'spawn' ? executable.file : executable.written;
+}

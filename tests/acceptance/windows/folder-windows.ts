@@ -7,7 +7,9 @@ import {execFile} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
 import {drive} from './display.ts';
+import {rememberPage} from './renderer.ts';
 import {promisify} from 'node:util';
 import {
   closeWindow,
@@ -26,6 +28,7 @@ import {
   waitFor,
   windowEvents,
   windowNames,
+  windowState,
   writeSetting,
 } from './harness.ts';
 import {
@@ -40,6 +43,19 @@ const execFileAsync = promisify(execFile);
 /** How many times window `name` has activated its agent. */
 export function activations(name: string): number {
   return windowEvents(name).filter(each => each.event === 'activated').length;
+}
+
+/**
+ * Closes every live window but `local`: a failed row may have left its window behind, and a fresh window's agent does
+ * not activate beside one it holds, so a row's suite starts each row on none of them. Only live windows are closed, and
+ * a close that does not finish fails the row, because a close left in the name's channel would close the next window.
+ */
+export async function closeStrayWindows(): Promise<void> {
+  for (const name of windowNames()) {
+    if (name !== 'local' && isOpen(name)) {
+      await closeWindow(name);
+    }
+  }
 }
 
 /** How many names a window on one folder can take: the folder's name, then with -2, -3, … up to this many. */
@@ -332,11 +348,13 @@ export async function connectedWindow(
   return {name, containerId, folder};
 }
 
-/** Removes every container of the run made for `folder`. */
+/** Removes every container of the run made for `folder`, on the run's engine (#4476). */
 export async function removeContainers(folder: string): Promise<void> {
   const containerIds = await devContainersOf(folder);
   if (containerIds.length > 0) {
-    await execFileAsync('docker', ['rm', '-f', ...containerIds]);
+    await execFileAsync('docker', ['rm', '-f', ...containerIds], {
+      env: engineEnvironment(process.env),
+    });
   }
 }
 
@@ -387,4 +405,55 @@ export async function clearEarlierRows(): Promise<void> {
     }
   }
   await removeRunContainers();
+}
+
+/**
+ * Opens an untitled workspace: a window of the local folder `first` (a memory-folder window when none), then each of
+ * `others`, a local folder by path or a virtual one by address. `track` is given the window as soon as it opens, so the
+ * caller closes it even when a later step fails. Gives the window once it holds an `untitled:` workspace.
+ */
+export async function openUntitledWorkspace(
+  first: string | undefined,
+  others: readonly string[],
+  track: (window: string) => void,
+): Promise<string> {
+  const window =
+    first === undefined
+      ? await openMemoryWindow()
+      : await openFolderWindow(first);
+  track(window);
+  // Making the workspace untitled restarts the window's extension host, so its agent is gone for a while and the page
+  // can only be found by the id remembered now.
+  await rememberPage(window);
+  let count = 1;
+  for (const other of others) {
+    if (other.includes(':')) {
+      await inWindow(
+        window,
+        'acceptance.agent.updateWorkspaceFolders',
+        count,
+        0,
+        [other],
+      );
+    } else {
+      await inWindow(window, 'acceptance.agent.addFolder', other);
+    }
+    count += 1;
+    await waitFor(
+      `window ${window} to list ${String(count)} folders`,
+      async () =>
+        (await windowState(window).catch(() => undefined))?.folders.length ===
+        count,
+      60_000,
+    );
+  }
+  await waitFor(
+    `window ${window} to become an untitled workspace`,
+    async () =>
+      (
+        await windowState(window).catch(() => undefined)
+      )?.workspaceFile?.startsWith('untitled:') === true,
+    60_000,
+  );
+  return window;
 }

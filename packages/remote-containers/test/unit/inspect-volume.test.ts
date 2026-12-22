@@ -114,6 +114,8 @@ interface Scenario {
   listing?: unknown;
   /** The volume the user picks; none for a picker that closes without a pick. */
   pick?: string;
+  /** The authority of the SSH host whose volumes these are. */
+  outer?: string;
 }
 
 /** Runs the command over ports that answer as the scenario says, and gives what it did in order. */
@@ -143,8 +145,13 @@ async function stepsOf(scenario: Scenario = {}): Promise<string[]> {
     },
     createdAt: date => `created at ${date}`,
     engine: () => ({}),
+    ...(scenario.outer === undefined ? {} : {outer: scenario.outer}),
     reload: address => {
-      steps.push(`reload ${String(address.endsWith('/volume'))}`);
+      steps.push(
+        address.includes('@')
+          ? `reload ${address.slice(address.indexOf('@'))}`
+          : `reload ${String(address.endsWith('/volume'))}`,
+      );
       return Promise.resolve();
     },
     report: line => {
@@ -184,5 +191,27 @@ describe('Explore a Volume in a Dev Container (card containers-155)', () => {
         ['check', 'list', 'log the volumes could not be listed: plain text'],
       ],
     );
+  });
+
+  it('F-0705 AC-26: in an SSH window the dev container’s authority is nested in the window’s, with no host part of its own, and the target is the one of a local window', () => {
+    const target = inspectTargetOf('data', {});
+    const address = inspectWindowUriOf(target, 'ssh-remote+devbox');
+    const payload = address.slice(
+      'vscode-remote://dev-container+'.length,
+      address.indexOf('@'),
+    );
+    deepStrictEqual(
+      [address.endsWith('@ssh-remote+devbox/volume'), volumeTargetOf(payload)],
+      [true, target],
+    );
+  });
+
+  it('F-0705 AC-26: the picked volume of an SSH window opens the nested window, and nothing else of the command changes', async () => {
+    deepStrictEqual(await stepsOf({pick: 'two', outer: 'ssh-remote+devbox'}), [
+      'check',
+      'list',
+      'pick one,two',
+      'reload @ssh-remote+devbox/volume',
+    ]);
   });
 });

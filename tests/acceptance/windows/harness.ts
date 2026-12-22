@@ -14,8 +14,14 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
+import {
+  pollingWithNudge,
+  settingsNudgeOf,
+  touchedFile,
+} from '../../../tools/acceptance-settings-nudge.ts';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {
@@ -26,9 +32,12 @@ import {
   type RouteCut,
 } from '../../../tools/acceptance-network.ts';
 import {productFileOf} from '../../../tools/acceptance-cli-editor.ts';
+import {engineEnvironment} from '../../../tools/acceptance-engine.ts';
+import {hostlessReadProblem} from '../../../tools/acceptance-hostless.ts';
 import {runCommand} from '../../../tools/command-runner.ts';
 import {oneTimeCode} from '../../../tools/one-time-code.ts';
 import {filesHolding} from '../../../tools/secret-search.ts';
+import {windowFileKey} from '../../../tools/window-file-key.ts';
 import {processIdsOf} from '../../../tools/process-ids.ts';
 import {runWithinWait} from './state-database.ts';
 import {
@@ -44,6 +53,8 @@ import {
 import {
   killCommandOf,
   processIsGone,
+  type RecordedProcessState,
+  recordedStateOf,
   processTableCommand,
 } from './process-control.ts';
 import {
@@ -87,6 +98,7 @@ import {
   windowsOf,
 } from './display.ts';
 import {readsSetting} from './user-settings.ts';
+import {staleFailure} from './stale-windows.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -118,6 +130,8 @@ export interface AgentEvent {
     | 'environment'
     | 'called'
     | 'editorText'
+    | 'clipboardText'
+    | 'remoteHelp'
     | 'linkOpened'
     | 'terminalOpened'
     | 'activeTerminalChanged';
@@ -189,6 +203,8 @@ export interface AgentEvent {
   documents?: UntitledDocument[];
   /** The window's forwarded ports, as a `tunnels` event listed them: environment tunnels are not among them. */
   tunnels?: ForwardedTunnel[];
+  /** The extensions a window's `remoteHelp` event counts as accepted contributors of the Help menu: their ids, sorted. */
+  contributors?: string[];
 }
 
 /** One untitled document of a window: its address, its language, its whole text and whether it has unsaved changes. */
@@ -258,6 +274,11 @@ export interface WindowScriptEntry {
 
 /** A harness variable of the run; throws when the tests run outside the harness. */
 export function variable(name: string): string {
+  // A host variable in a hostless run names the run's launches, never reads empty (#4465).
+  const hostless = hostlessReadProblem(name, process.env);
+  if (hostless !== undefined) {
+    throw new Error(hostless);
+  }
   const value = process.env[name];
   if (value === undefined || value === '') {
     throw new Error(
@@ -299,7 +320,7 @@ function agentFolder(): string {
 
 /** A file of a window's agent in the launch's folder: its `events` or its `commands`. */
 function agentFile(name: string, kind: 'events' | 'commands'): string {
-  return path.join(agentFolder(), `${name}.${kind}.jsonl`);
+  return path.join(agentFolder(), `${windowFileKey(name)}.${kind}.jsonl`);
 }
 
 /** The names of the windows whose agent has reported anything, in no particular order. */
@@ -307,7 +328,11 @@ export function windowNames(): string[] {
   const folder = agentFolder();
   return (existsSync(folder) ? readdirSync(folder) : [])
     .filter(file => file.endsWith('.events.jsonl'))
-    .map(file => file.slice(0, -'.events.jsonl'.length));
+    .map(file => {
+      const key = file.slice(0, -'.events.jsonl'.length);
+      const named = path.join(folder, `${key}.name`);
+      return existsSync(named) ? readFileSync(named, 'utf8') : key;
+    });
 }
 
 /** The names of the windows that are open now: those whose agent has activated more often than it has deactivated. */
@@ -445,24 +470,36 @@ export function containersLogSince(mark: number): string[] {
   return containersLog().slice(mark);
 }
 
+/** The lines of the Dev Containers log after the first `mark` of them, with their stamps: the time, the level in brackets and the message. */
+export function containersLogStampedSince(mark: number): string[] {
+  return stampedLogLinesOf('REMOTE_OSS_ACCEPTANCE_CONTAINERS_LOG').slice(mark);
+}
+
 /** The waiting lines of the record, optionally of one window: a held entry's line while it waits for its signal. */
 export function heldLines(window?: string): RecordLine[] {
   return recordLines(undefined, window).filter(line => line.held === true);
 }
 
-/** The output of a command run in the host container as `user`. */
-export async function onHostAs(
+/** The most a command run in a container may print: a listing of a host user's home after a long run passes Node's default 1 MiB. */
+const CONTAINER_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+/** The output of a command run in `container` as `user`. */
+export async function onContainerAs(
+  container: string,
   user: string,
   ...command: string[]
 ): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'exec',
-    '--user',
-    user,
-    variable('HARNESS_CONTAINER'),
-    ...command,
-  ]);
+  const {stdout} = await execFileAsync(
+    'docker',
+    ['exec', '--user', user, container, ...command],
+    {maxBuffer: CONTAINER_OUTPUT_BYTES},
+  );
   return stdout;
+}
+
+/** The output of `command` run in the SSH host's container as `user`. */
+export function onHostAs(user: string, ...command: string[]): Promise<string> {
+  return onContainerAs(variable('HARNESS_CONTAINER'), user, ...command);
 }
 
 /** The output of a command run in the host container as the user harness. */
@@ -610,6 +647,16 @@ export function hostPort(): number {
     throw new Error('the ssh_config of the run has no port for Host harness');
   }
   return Number(match[1]);
+}
+
+/** The lines of the run's `Host harness` block in its ssh_config, for a row whose own config file must reach the host. */
+export function harnessBlock(): string[] {
+  const text = readFileSync(variable('HARNESS_SSH_CONFIG'), 'utf8');
+  const match = /^Host harness\n(?:[ ]+\S[^\n]*\n)*/m.exec(text);
+  if (match === null) {
+    throw new Error('the ssh_config of the run has no Host harness block');
+  }
+  return match[0].split('\n').slice(0, -1);
 }
 
 /** The lines of the host container's log since `since` (an RFC 3339 time), from both of its streams. */
@@ -775,7 +822,7 @@ export async function startInWindow(
 }
 
 /** A command the window's agent took and then could not answer, because its extension host ended first. */
-class AgentStoppedError extends Error {}
+export class AgentStoppedError extends Error {}
 
 /** Has window `name` run a command; resolves on `done` and fails, naming the window and the command, on `failed`. */
 export async function inWindow(
@@ -918,19 +965,20 @@ export async function terminalNamed(
 }
 
 /**
- * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user) on `alias`, from
- * the local window.
+ * Opens window `folder` (a folder of the home of `user`, harness by default, made first as that user in `container`, the
+ * SSH host's by default) on `alias`, from the local window.
  */
 export async function openWindow(
   alias: string,
   folder: string,
   user = 'harness',
+  container = variable('HARNESS_CONTAINER'),
 ): Promise<void> {
   const home = `/home/${user}/${folder}`;
-  await onHostAs(user, 'mkdir', '-p', home);
+  await onContainerAs(container, user, 'mkdir', '-p', home);
   // A window may log in as another account than the folder's owner (the password aliases), and writes its probe here:
   // the folder must be writable by any account whatever umask `docker exec` runs with.
-  await onHostAs(user, 'chmod', '0777', home);
+  await onContainerAs(container, user, 'chmod', '0777', home);
   await inWindow(
     'local',
     'acceptance.agent.openWindow',
@@ -1076,19 +1124,21 @@ export async function reopenStarted(name: string): Promise<void> {
 }
 
 /**
- * Does `action` in window `name`, something that reloads the window, and resolves on the window's next `activated`.
- * The window can be read from then on, and not while it reloads.
+ * Does `action` in window `name`, something that reloads the window, and resolves on the window's next `activated`,
+ * waiting up to `milliseconds` for it. The window can be read from then on, and not while it reloads.
  */
 export async function reloadingAction(
   name: string,
   what: string,
   action: () => Promise<void>,
+  milliseconds = WAIT_MILLISECONDS,
 ): Promise<void> {
   const before = countOf(name, 'activated');
   await action();
   await waitUntil(
     `window ${name} to activate again after ${what}`,
     () => countOf(name, 'activated') > before,
+    milliseconds,
   );
 }
 
@@ -1109,14 +1159,16 @@ export async function reloadingCommand(
 
 /**
  * Asks the harness to restart the launch's editor with `environment` added to its own (a `null` removes a variable) and
- * waits for its answer: the name of the launch's own window, which the restarted editor opens first. It needs no window of
- * the old editor, so a row can ask after the editor was killed. Only a plain launch can: its harness answers, and a
- * launch of the runner fails here.
+ * waits for its answer: the name of the launch's own window, which the restarted editor opens first, and when the old
+ * editor had stopped and the new one was started (epoch milliseconds). `options.reopen` names folder URIs the restarted
+ * editor opens beside its own window, each in a window of its own. It needs no window of the old editor, so a row can
+ * ask after the editor was killed. Only a plain launch can: its harness answers, and a launch of the runner fails here.
  */
-export async function relaunchEditor(
+async function relaunchEditorWith(
   environment: Readonly<Record<string, string | null>>,
   reason: string,
-): Promise<string> {
+  options: {reopen?: readonly string[]},
+): Promise<{own: string; stoppedAt: number; startedAt: number}> {
   const folder = process.env.REMOTE_OSS_ACCEPTANCE_RELAUNCH;
   if (folder === undefined || folder === '') {
     throw new Error('relaunch is for plain launches');
@@ -1127,11 +1179,102 @@ export async function relaunchEditor(
   rmSync(answerFile, {force: true});
   writeFileSync(
     path.join(folder, 'request.json'),
-    JSON.stringify({id: requestId, environment}),
+    JSON.stringify({id: requestId, environment, reopen: options.reopen}),
+  );
+  const answered = {own: '', stoppedAt: 0, startedAt: 0};
+  await waitFor(
+    `the harness to relaunch the editor for ${reason}`,
+    () => {
+      if (!existsSync(answerFile)) {
+        return false;
+      }
+      const answer = JSON.parse(readFileSync(answerFile, 'utf8')) as {
+        id: string;
+        succeeded: boolean;
+        own: string;
+        stoppedAt: number;
+        startedAt: number;
+        message?: string;
+      };
+      if (answer.id !== requestId) {
+        return false;
+      }
+      if (!answer.succeeded) {
+        throw new Error(answer.message ?? 'the relaunch failed');
+      }
+      answered.own = answer.own;
+      answered.stoppedAt = answer.stoppedAt;
+      answered.startedAt = answer.startedAt;
+      return true;
+    },
+    300_000,
+  );
+  return answered;
+}
+
+/**
+ * Asks the harness to restart the launch's editor with `environment` added to its own (a `null` removes a variable) and
+ * waits for its answer: the name of the launch's own window, which the restarted editor opens first. It needs no window of
+ * the old editor, so a row can ask after the editor was killed. Only a plain launch can: its harness answers, and a
+ * launch of the runner fails here.
+ */
+export async function relaunchEditor(
+  environment: Readonly<Record<string, string | null>>,
+  reason: string,
+): Promise<string> {
+  return (await relaunchEditorWith(environment, reason, {})).own;
+}
+
+/**
+ * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable), writes
+ * `globalState`'s entries into the extension's entry of the profile's global state between the stop and the start, and
+ * reopens window `name` on what it showed, a folder or a workspace file, remote or not: the editor opens the launch's
+ * own window, and this opens the target from it. `history` seeds the SSH companion's folder history through the
+ * product's own store, the whole history, between the stop and the start. Resolves once window `name` has activated
+ * its agent again, with the name of the launch's own window in the restarted editor. Only a plain launch can: its
+ * harness answers, and a launch of the runner fails here.
+ */
+export async function relaunch(
+  name: string,
+  options: {
+    environment: Readonly<Record<string, string | null>>;
+    /** The entries to write into the extension's entry of the profile's global state, between the stop and the start. */
+    globalState?: {
+      extension: string;
+      entries: Readonly<Record<string, unknown>>;
+    };
+    /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first. */
+    history?: ReadonlyArray<{
+      hostKey: string;
+      entries: ReadonlyArray<{path: string; kind: 'folder' | 'workspace'}>;
+    }>;
+  },
+): Promise<string> {
+  const folder = process.env.REMOTE_OSS_ACCEPTANCE_RELAUNCH;
+  if (folder === undefined || folder === '') {
+    throw new Error('relaunch is for plain launches');
+  }
+  const state = await windowState(name);
+  const target = state.workspaceFile ?? state.folders[0];
+  const before = countOf(name, 'activated');
+  const requestId = `${String(Date.now())}-${String(process.pid)}`;
+  const answerFile = path.join(folder, 'response.json');
+  mkdirSync(folder, {recursive: true});
+  rmSync(answerFile, {force: true});
+  writeFileSync(
+    path.join(folder, 'request.json'),
+    JSON.stringify({
+      id: requestId,
+      environment: options.environment,
+      ...(options.globalState === undefined
+        ? {}
+        : {globalState: options.globalState}),
+      ...(options.history === undefined ? {} : {history: options.history}),
+    }),
   );
   let own = '';
   await waitFor(
-    `the harness to relaunch the editor for ${reason}`,
+    `the harness to relaunch the editor for window ${name}`,
     () => {
       if (!existsSync(answerFile)) {
         return false;
@@ -1153,23 +1296,6 @@ export async function relaunchEditor(
     },
     300_000,
   );
-  return own;
-}
-
-/**
- * Restarts the launch's editor with `environment` added to its own (a `null` removes a variable) and reopens window `name` on what it showed, a
- * folder or a workspace file, remote or not: the editor opens the launch's own window, and this opens the target from
- * it. Resolves once window `name` has activated its agent again. Only a plain launch can: its harness answers, and a
- * launch of the runner fails here.
- */
-export async function relaunch(
-  name: string,
-  options: {environment: Readonly<Record<string, string | null>>},
-): Promise<void> {
-  const state = await windowState(name);
-  const target = state.workspaceFile ?? state.folders[0];
-  const before = countOf(name, 'activated');
-  const own = await relaunchEditor(options.environment, `window ${name}`);
   if (own !== name && target !== undefined) {
     await inWindow(own, 'acceptance.agent.openWindow', target);
   }
@@ -1178,19 +1304,29 @@ export async function relaunch(
     () => countOf(name, 'activated') > before,
     120_000,
   );
+  return own;
 }
 
 /**
  * Runs the command in window `name`, Reopen in Container unless `command` says another, and resolves once the window
  * is connected to its container: the window reads its workspace folder through the container's file system, which it
- * can't before the connect is done.
+ * can't before the connect is done. The reload gets the same bound as the connect, since the checks before it read the
+ * configuration, and off Linux that read pulls an image that is not local.
  */
 export async function reopenInContainer(
   name: string,
   milliseconds = 300_000,
   command = 'remote-containers.reopenInContainer',
 ): Promise<void> {
-  await reloadingCommand(name, command);
+  await reloadingAction(
+    name,
+    command,
+    () => {
+      send(name, command, []);
+      return Promise.resolve();
+    },
+    milliseconds,
+  );
   await connectedToContainer(name, milliseconds);
 }
 
@@ -1229,6 +1365,36 @@ export function withLogTail(message: string, lines: readonly string[]): string {
 /** What the remote indicator reads while a window resolves its remote: core's text for the state before the connection is made. */
 export const RESOLVING_INDICATOR = 'Opening Remote...';
 
+/** How long each read of a window's connection may take once the wait has failed: a window that does not answer must not hold up the failure's message. */
+const CONNECTION_READ_MILLISECONDS = 5_000;
+
+/**
+ * What window `name` shows of its connection to its container, for the message of a wait that failed: whether its
+ * workspace folder reads through the container's file system (`read`, or the error), its remote name and its indicator
+ * (empty while not drawn), each read bounded by {@link CONNECTION_READ_MILLISECONDS}.
+ */
+async function containerConnectionOf(
+  name: string,
+): Promise<Record<'folder' | 'remoteName' | 'indicator', string>> {
+  async function bounded(read: Promise<unknown>): Promise<string> {
+    return String(await answeredWithin(read, CONNECTION_READ_MILLISECONDS));
+  }
+  return {
+    folder: await bounded(
+      inWindow(name, 'acceptance.agent.statFolder').then(() => 'read'),
+    ),
+    remoteName: await bounded(
+      windowState(name).then(state => state.remoteName),
+    ),
+    // The renderer module imports this one, so it is loaded when it is needed.
+    indicator: await bounded(
+      import('./renderer.ts').then(({statusBarText}) =>
+        statusBarText(name, 'status.host'),
+      ),
+    ),
+  };
+}
+
 /**
  * Whether window `name` holds its connection to its container now: it reads its workspace folder through the container's
  * file system, and its remote indicator has left the resolving state, which it does after the folder is readable.
@@ -1259,6 +1425,10 @@ export async function connectedToContainer(
   name: string,
   milliseconds = 300_000,
 ): Promise<void> {
+  const leftover = staleFailure(name, isOpen);
+  if (leftover !== undefined) {
+    throw new Error(leftover);
+  }
   const mark = containersLog().length;
   try {
     await waitFor(
@@ -1267,9 +1437,13 @@ export async function connectedToContainer(
       milliseconds,
     );
   } catch (caught) {
+    const reading = await containerConnectionOf(name);
+    const {dialogOf} = await import('./renderer.ts');
+    const dialog = await dialogOf(name).catch(() => undefined);
+    const message = caught instanceof Error ? caught.message : String(caught);
     throw new Error(
       withLogTail(
-        caught instanceof Error ? caught.message : String(caught),
+        `${message}; the window then reads ${JSON.stringify(reading)} and ${dialog === undefined ? 'shows no dialog' : `shows the dialog ${JSON.stringify(dialog)}`}; the windows open now: ${JSON.stringify(openWindowNames().sort())}`,
         containersLogSince(mark),
       ),
       {cause: caught},
@@ -1352,17 +1526,24 @@ export async function listenIn(
   };
 }
 
-/** The ids of the run's containers made for `folder`, by the label the dev container CLI gives them. */
+/**
+ * The ids of the run's containers made for `folder`, by the label the dev container CLI gives them, asked of the run's
+ * engine even in a launch that dropped `DOCKER_HOST` (#4476).
+ */
 export async function devContainersOf(folder: string): Promise<string[]> {
-  const {stdout} = await execFileAsync('docker', [
-    'ps',
-    '--all',
-    '--quiet',
-    '--filter',
-    `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
-    '--filter',
-    `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
-  ]);
+  const {stdout} = await execFileAsync(
+    'docker',
+    [
+      'ps',
+      '--all',
+      '--quiet',
+      '--filter',
+      `label=devcontainer.local_folder=${editorFolderOf(folder)}`,
+      '--filter',
+      `label=remote-oss.acceptance.run=${variable('HARNESS_RUN_ID')}`,
+    ],
+    {env: engineEnvironment(process.env)},
+  );
   return stdout.split('\n').filter(line => line !== '');
 }
 
@@ -1676,7 +1857,8 @@ async function closeOnce(
         `window ${name} to deactivate${extensionHost === undefined ? '' : `: its extension host ${String(extensionHost)} is still running`}`,
       () =>
         countOf(name, 'deactivated') > before ||
-        (extensionHost !== undefined && processIsGone(extensionHost)),
+        (extensionHost !== undefined && processIsGone(extensionHost)) ||
+        (extensionHost === undefined && recordedProcessState(name) === 'ended'),
       milliseconds,
     );
   } catch (caught) {
@@ -1794,9 +1976,11 @@ function closeStateOf(name: string, commandId: string): string {
         })();
         const state = /^State:\s*(.*)$/mu.exec(status)?.[1];
         const parent = /^PPid:\s*(\d+)$/mu.exec(status)?.[1];
-        return state === undefined
-          ? `${file} gone`
-          : `${file} ${state} parent ${parent ?? 'unknown'}`;
+        if (state !== undefined) {
+          return `${file} ${state} parent ${parent ?? 'unknown'}`;
+        }
+        // Without a /proc state (Windows, macOS) a process that has not ended is told as running, not as gone.
+        return processIsGone(Number(file)) ? `${file} gone` : `${file} running`;
       });
     return `the close was ${events.some(each => each.id === commandId && each.event === 'accepted') ? 'accepted' : 'not accepted'} by the window's agent; running commands: ${JSON.stringify(running)}; its last events: ${JSON.stringify(last)}; its recorded processes: ${JSON.stringify(processes)}`;
   } catch (caught) {
@@ -1836,6 +2020,11 @@ function recordedProcessesOf(
     return undefined;
   }
   return recorded.sort((first, second) => first.processId - second.processId);
+}
+
+/** The state of the processes window `name` recorded, so that a window whose recorded hosts have all ended counts as closed. */
+function recordedProcessState(name: string): RecordedProcessState {
+  return recordedStateOf(recordedProcessesOf(name));
 }
 
 /** The newest main-process log below the launch's state folder: one session folder per start of the editor. */
@@ -1886,12 +2075,16 @@ function extensionHostLogFile(name: string): string | undefined {
 function logTailSince(
   file: string | undefined,
   since: number,
+  lines?: number,
 ): string | undefined {
   if (file === undefined) {
     return undefined;
   }
   try {
-    return logTail(logLinesSince(readFileSync(file, 'utf8'), since).join('\n'));
+    return logTail(
+      logLinesSince(readFileSync(file, 'utf8'), since).join('\n'),
+      lines,
+    );
   } catch {
     return undefined;
   }
@@ -2250,6 +2443,17 @@ export async function editorVersionOf(name: string): Promise<string> {
   );
 }
 
+/**
+ * The ids the editor of window `name` accepts as contributors of the Help and feedback section: the extensions it
+ * holds that both contribute `remoteHelp` and enable the proposal that hands it to core, sorted.
+ */
+export async function remoteHelpContributors(name: string): Promise<string[]> {
+  return (
+    (await readOnlyReport(name, 'remoteHelp', 'acceptance.agent.remoteHelp'))
+      ?.contributors ?? []
+  );
+}
+
 /** What window `name` reports of the extension `extensionId`: whether its editor has it, and whether it is active. */
 function extensionReport(
   name: string,
@@ -2531,8 +2735,22 @@ export function readUserSettings(): string | undefined {
   return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 }
 
+/** What the launch's user settings hold under `key`, or nothing when they hold none, for a row that changes the setting to put it back. */
+export function launchSetting(key: string): unknown {
+  const text = readUserSettings();
+  return text === undefined
+    ? undefined
+    : (JSON.parse(text) as Record<string, unknown>)[key];
+}
+
 /** The user settings keys a row has written or restored over, which a settle waits on the window to read as the file holds them now. */
 const touchedKeys = new Set<string>();
+
+/** The last key `userSettings` wrote, which a read-back that finds its window stopped names, so a window that keeps stopping after a write shows. */
+let lastSettingWritten: string | undefined;
+
+/** When `userSettings` last wrote, in milliseconds: the logs a stopped window's read-back prints start there. */
+let lastSettingWrittenAt = 0;
 
 /** Puts the launch's user settings file back to the bytes `readUserSettings` gave, or removes it when it had none. */
 export function restoreUserSettings(bytes: string | undefined): void {
@@ -2587,6 +2805,93 @@ function canonicalJson(value: unknown): string {
   return value === undefined ? 'undefined' : JSON.stringify(value);
 }
 
+/** Resolves once window `name` is no longer open, or as soon as `over` says the wait is no longer needed; checked every 100 ms. */
+async function untilStopped(name: string, over: () => boolean): Promise<void> {
+  while (!over() && isOpen(name)) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
+/** How many lines of each log a stopped window's read-back prints. */
+const STOPPED_WINDOW_LOG_LINES = 80;
+
+/**
+ * The tails of the extension host's log and the editor's main-process log since `since`, redacted and bounded as every
+ * log tail in a failure is, for a read-back that found its window stopped: the logs say why an extension host ended.
+ * A log that is not there or cannot be read is told as such.
+ */
+export function stoppedWindowLogs(
+  extensionHostLog: string | undefined,
+  mainLog: string | undefined,
+  since: number,
+): string {
+  function tail(file: string | undefined): string {
+    return (
+      logTailSince(file, since, STOPPED_WINDOW_LOG_LINES) ?? 'not readable'
+    );
+  }
+  return `extension host log since the write: ${tail(extensionHostLog)}; main log since the write: ${tail(mainLog)}`;
+}
+
+/** What `readUnlessStopped` needs: the window asked, the setting read, the last one written, and the window's own ways. */
+interface ReadUnlessStopped {
+  window: string;
+  key: string;
+  /** The last setting a row wrote, or none. */
+  lastWritten: string | undefined;
+  /** One ask of the window for the user's value of the setting. */
+  readOnce(): Promise<unknown>;
+  /** Resolves once the window is no longer open, or as soon as `over` says the wait is no longer needed. */
+  stopped(over: () => boolean): Promise<void>;
+  /** The logs the stopped window's cause is read from, as one text, to print after the line. */
+  logs(): string;
+  /** Where the line that says a window stopped goes. */
+  report(line: string): void;
+}
+
+/**
+ * The user's value of a setting as the window answers it, or none when the window stopped before it answered: its
+ * extension host can end under the ask, which then is never taken, and the next check asks the window that is open
+ * then. Saying so keeps a deactivation that recurs from hiding behind a row that passes.
+ */
+export async function readUnlessStopped(
+  request: ReadUnlessStopped,
+): Promise<{found: unknown} | undefined> {
+  let answered = false;
+  const reading = request.readOnce().then(
+    found => ({found}),
+    (caught: unknown) => {
+      if (caught instanceof AgentStoppedError) {
+        return undefined;
+      }
+      throw caught;
+    },
+  );
+  let outcome: {found: unknown} | undefined;
+  try {
+    outcome = await Promise.race([
+      reading,
+      request.stopped(() => answered).then(() => undefined),
+    ]);
+  } finally {
+    // Whatever ended the wait, the poll of the window's state ends with it.
+    answered = true;
+  }
+  if (outcome === undefined) {
+    let logs: string;
+    try {
+      logs = request.logs();
+    } catch (failed) {
+      logs = `logs not gathered: ${String(failed)}`;
+    }
+    request.report(
+      `window ${request.window} stopped before it answered the read of ${request.key}; the last setting written before it: ${request.lastWritten ?? 'none'}; asking the window that is open next; ${logs}\n`,
+    );
+    reading.catch(() => undefined);
+  }
+  return outcome;
+}
+
 /**
  * Waits, up to 30 s, until the local window reads the user setting `key` as written. With `window` (the default) that
  * is its own value (as none for `undefined`), in canonical JSON; with `file`, for a key shown to be unreadable that way,
@@ -2599,10 +2904,25 @@ async function readBackOfSetting(
   readBack: 'window' | 'file',
 ): Promise<void> {
   let read: unknown;
+  const nudge = settingsNudgeOf(
+    {
+      platform: process.platform,
+      now: Date.now,
+      touch: () => {
+        touchedFile(userSettingsFile(), {
+          exists: existsSync,
+          setTimes: utimesSync,
+          now: () => new Date(),
+        });
+      },
+      report: line => process.stderr.write(line),
+    },
+    key,
+  );
   try {
     await waitFor(
       `the local window to read ${key} as ${canonicalJson(value)}${readBack === 'file' ? ' (in the user settings)' : ''}`,
-      async () => {
+      pollingWithNudge(async () => {
         if (value === undefined || readBack === 'file') {
           return (
             (await userScopeHolds(settingsWindow(), key)) ===
@@ -2610,9 +2930,30 @@ async function readBackOfSetting(
           );
         }
         // The user's own value, not `get`'s: for an object setting with defaults the merged value never equals what was written.
-        read = await userValueIn(settingsWindow(), key);
+        const asked = settingsWindow();
+        if (!isOpen(asked)) {
+          return false;
+        }
+        const outcome = await readUnlessStopped({
+          window: asked,
+          key,
+          lastWritten: lastSettingWritten,
+          readOnce: () => userValueOnce(asked, key),
+          logs: () =>
+            stoppedWindowLogs(
+              extensionHostLogFile(asked),
+              mainProcessLogFile(),
+              lastSettingWrittenAt,
+            ),
+          stopped: over => untilStopped(asked, over),
+          report: line => process.stderr.write(line),
+        });
+        if (outcome === undefined) {
+          return false;
+        }
+        read = outcome.found;
         return canonicalJson(read) === canonicalJson(value);
-      },
+      }, nudge),
       30_000,
     );
   } catch (caught) {
@@ -2740,6 +3081,8 @@ export async function userSettings(
   writeFileSync(file, JSON.stringify({...current, ...change}, null, 2));
   for (const key of Object.keys(change)) {
     touchedKeys.add(key);
+    lastSettingWritten = key;
+    lastSettingWrittenAt = Date.now();
   }
   await waitUntil('window local to activate its agent', () =>
     windowEvents('local').some(each => each.event === 'activated'),
@@ -2881,6 +3224,17 @@ export async function userScopeHolds(
         settingId,
       )
     )?.inUserScope === true
+  );
+}
+
+/** As `userValueIn`, for one ask: a window that stopped under it fails the ask, for the caller to ask another. */
+async function userValueOnce(
+  name: string,
+  settingId: string,
+): Promise<unknown> {
+  return (
+    (await reported(name, 'setting', 'acceptance.agent.setting', settingId))
+      ?.userValue ?? null
   );
 }
 
@@ -3271,6 +3625,19 @@ export async function masterExit(alias: string): Promise<void> {
 /** Whether a login to `alias` with no question succeeds, which it does only through a master that runs. */
 export async function batchLogin(alias: string): Promise<boolean> {
   return (await sshStatus(['-o', 'BatchMode=yes', alias, 'true'])) === 0;
+}
+
+/** The text on the clipboard of the machine, as the agent of window `name` reads it. */
+export async function clipboardTextOf(name: string): Promise<string> {
+  return (
+    (
+      await readOnlyReport(
+        name,
+        'clipboardText',
+        'acceptance.agent.clipboardText',
+      )
+    )?.message ?? ''
+  );
 }
 
 /** The text of the active text editor of window `name`, or null when it has none. */

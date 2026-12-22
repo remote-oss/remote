@@ -1,5 +1,11 @@
 import {deepStrictEqual} from 'node:assert';
-import {portAttributeSettings} from '../../src/ports/port-attributes.ts';
+import {
+  holdsRequireLocalPort,
+  portAttributeSettings,
+  requireLocalPortSettings,
+  withoutRequireLocalPort,
+  withoutRequireLocalPortIn,
+} from '../../src/ports/port-attributes.ts';
 
 /** A merged configuration with the given declared-level attributes and customizations layers. */
 function merged(
@@ -106,6 +112,18 @@ describe('the port attributes as machine settings (card containers-73)', () => {
     });
   });
 
+  it('F-0506 BR-11: an empty portsAttributes, as the CLI gives a configuration without one, and one whose every key is dashed write no ports key', () => {
+    deepStrictEqual(
+      [
+        portAttributeSettings(merged({portsAttributes: {}})),
+        portAttributeSettings(
+          merged({portsAttributes: {'-3000': {label: 'No'}}}),
+        ),
+      ],
+      [{}, {}],
+    );
+  });
+
   it('F-1101 BR-24: values that are not objects, layers that are not objects and a missing configuration give nothing', () => {
     deepStrictEqual(
       [
@@ -121,6 +139,108 @@ describe('the port attributes as machine settings (card containers-73)', () => {
         portAttributeSettings({customizations: {vscode: 'x'}}),
       ],
       [{}, {}, {}, {}, {}],
+    );
+  });
+
+  it('F-1101 AC-7: the connect’s settings have every attribute but requireLocalPort, in the named entries and in the other ports’ entry', () => {
+    deepStrictEqual(
+      withoutRequireLocalPort(
+        portAttributeSettings(
+          merged({
+            portsAttributes: {
+              '3000': {label: 'App', requireLocalPort: true},
+              '4000': {requireLocalPort: false, protocol: 'https'},
+            },
+            otherPortsAttributes: {
+              onAutoForward: 'silent',
+              requireLocalPort: true,
+            },
+          }),
+        ),
+      ),
+      {
+        'remote.portsAttributes': {
+          '3000': {label: 'App'},
+          '4000': {protocol: 'https'},
+        },
+        'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+      },
+    );
+  });
+
+  it('F-1101 AC-7: the late settings are the full entries, with requireLocalPort, when any entry names it; none otherwise', () => {
+    deepStrictEqual(
+      [
+        requireLocalPortSettings(
+          merged({
+            portsAttributes: {'3000': {label: 'App', requireLocalPort: true}},
+          }),
+        ),
+        requireLocalPortSettings(
+          merged({otherPortsAttributes: {requireLocalPort: false}}),
+        ),
+        requireLocalPortSettings(
+          merged({portsAttributes: {'3000': {label: 'App'}}}),
+        ),
+        requireLocalPortSettings(undefined),
+      ],
+      [
+        {
+          'remote.portsAttributes': {
+            '3000': {label: 'App', requireLocalPort: true},
+          },
+        },
+        {'remote.otherPortsAttributes': {requireLocalPort: false}},
+        {},
+        {},
+      ],
+    );
+  });
+
+  it('F-1101 AC-7: the removal from the file names the two keys that held requireLocalPort, each without it and with every other attribute and every other entry', () => {
+    deepStrictEqual(
+      [
+        withoutRequireLocalPortIn({
+          'editor.tabSize': 2,
+          'remote.portsAttributes': {
+            '3000': {label: 'App', requireLocalPort: true},
+            '4000': {label: 'Other'},
+          },
+          'remote.otherPortsAttributes': {requireLocalPort: false},
+        }),
+        withoutRequireLocalPortIn({
+          'remote.portsAttributes': {'3000': {label: 'App'}},
+          'remote.otherPortsAttributes': {onAutoForward: 'silent'},
+        }),
+        withoutRequireLocalPortIn({'editor.tabSize': 2}),
+        withoutRequireLocalPortIn(undefined),
+        withoutRequireLocalPortIn({'remote.portsAttributes': {'3000': 5}}),
+      ],
+      [
+        {
+          'remote.portsAttributes': {
+            '3000': {label: 'App'},
+            '4000': {label: 'Other'},
+          },
+          'remote.otherPortsAttributes': {},
+        },
+        {},
+        {},
+        {},
+        {},
+      ],
+    );
+  });
+
+  it('F-1101 AC-7: the window holds requireLocalPort when a named entry or the other ports’ entry has it', () => {
+    deepStrictEqual(
+      [
+        holdsRequireLocalPort({'3000': {requireLocalPort: true}}, undefined),
+        holdsRequireLocalPort(undefined, {requireLocalPort: false}),
+        holdsRequireLocalPort({'3000': {label: 'App'}}, {label: 'Other'}),
+        holdsRequireLocalPort(undefined, undefined),
+      ],
+      [true, true, false, false],
     );
   });
 });

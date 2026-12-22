@@ -1,0 +1,3 @@
+# Upstream's README files and licence, kept byte for byte with their own line ends: the rows of
+# tools/sample-forks/readme.test.ts compare digests of what is made from them (#3971).
+tools/sample-forks/test-data/** -text

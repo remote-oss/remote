@@ -7,7 +7,10 @@
   "label": "spec:reviewed",
   "title": "Connection failures and recovery",
   "epic": "E62",
-  "acCount": 32,
+  "acCount": 33,
+  "referenceOnly": [
+   "F-6208.AC-11"
+  ],
   "surfaces": {
    "commands": [
     "remote-wsl.showLog"

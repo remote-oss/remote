@@ -12,6 +12,10 @@
       "types": "./.tsc/src/testing/recording-channel.d.ts",
       "default": "./src/testing/recording-channel.ts"
     },
+    "./testing/planted-paths": {
+      "types": "./.tsc/src/testing/planted-paths.d.ts",
+      "default": "./src/testing/planted-paths.ts"
+    },
     "./testing/channel-contract": {
       "types": "./.tsc/src/testing/channel-contract.d.ts",
       "default": "./src/testing/channel-contract.ts"

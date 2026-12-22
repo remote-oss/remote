@@ -128,6 +128,11 @@ function setupFor(scenario: ContractScenario): RecordingSetup {
           {kind: 'exit', status: 0},
         ),
       };
+    case 'copiesIntoMissingFolder':
+      return {
+        ...BASE,
+        copies: [{matches: () => true, ending: failing('copyFailed')}],
+      };
     default:
       return {
         ...BASE,
@@ -150,6 +155,7 @@ const PLAIN_HARNESS: ChannelHarness = {
   scriptFailures: ALL_KINDS,
   copyFailures: ALL_KINDS,
   reachesClientFiles: true,
+  missingFolder: {kind: 'notApplicable', reason: 'a fake'},
   stage: (scenario: ContractScenario): Promise<StagedChannel> =>
     Promise.resolve({
       channel: new RecordingChannel(setupFor(scenario)),
@@ -195,6 +201,18 @@ describe('host channel contract on the recording channel', () => {
   }
 });
 
+/** How the case named by `start` among `cases` ends: passed, or rejected. */
+async function outcomeOf(
+  cases: ReturnType<typeof channelContractCases>,
+  start: string,
+): Promise<string> {
+  const found = cases.find(contractCase => contractCase.name.startsWith(start));
+  return (found?.check() ?? Promise.reject(new Error('no such case'))).then(
+    () => 'passed',
+    (error: unknown) => `rejected: ${String(error).split('\n')[0] ?? ''}`,
+  );
+}
+
 describe('host channel contract cases', () => {
   it('stage only the cases a transport without failures or client paths can play', () => {
     deepStrictEqual(
@@ -215,6 +233,7 @@ describe('host channel contract cases', () => {
         'ends a script reading a streamed file as cancelled when it is cancelled',
         'copies a file',
         'ends a copy cancelled before the call as cancelled',
+        'fails a copy into a missing folder and makes none: not applicable, a fake',
         'gives no host path for a client file the host cannot read directly',
         "ends a cancelled script's whole tree: a backgrounded child is gone",
         'leaves a process an ended run started with nohup running after a later run is cancelled',
@@ -229,7 +248,7 @@ describe('host channel contract cases', () => {
     const pending = channelContractCases({
       ...FAKE_HARNESS,
       pendingOn: '#9999',
-    }).filter(contractCase => contractCase.pending === true);
+    }).filter(contractCase => contractCase.name.includes('(pending '));
     await Promise.all(pending.map(contractCase => contractCase.check()));
     deepStrictEqual(
       [
@@ -246,7 +265,9 @@ describe('host channel contract cases', () => {
     const [notApplicable] = channelContractCases({
       ...FAKE_HARNESS,
       boundedCopy: {kind: 'notApplicable', reason: 'no drain signal'},
-    }).filter(contractCase => contractCase.pending === true);
+    }).filter(contractCase =>
+      contractCase.name.startsWith('writes a large copy'),
+    );
     await notApplicable?.check();
     deepStrictEqual(
       notApplicable?.name,
@@ -254,20 +275,51 @@ describe('host channel contract cases', () => {
     );
   });
 
-  it("reject a channel whose cancel leaves the script's background child running, a harness that sees no processes, and a copy written whole", async () => {
-    /** How the case named by `start` among `cases` ends: passed, or rejected. */
-    async function outcomeOf(
-      cases: ReturnType<typeof channelContractCases>,
-      start: string,
+  it('register the missing-folder case as pending with its reason for a transport with no real file system', async () => {
+    const pending = channelContractCases(FAKE_HARNESS).filter(
+      contractCase => contractCase.pending === true,
+    );
+    await Promise.all(pending.map(contractCase => contractCase.check()));
+    deepStrictEqual(
+      pending.map(contractCase => contractCase.name),
+      [
+        'fails a copy into a missing folder and makes none: not applicable, a fake',
+      ],
+    );
+  });
+
+  it('accept a copy into a missing folder that fails as copyFailed and makes no folder, and reject one that makes the folder, or copies', async () => {
+    /** How the missing-folder case ends for a harness: its folder made or not, and the staged scenario. */
+    function missingFolderOutcome(
+      folderMade: boolean,
+      copies: boolean,
     ): Promise<string> {
-      const found = cases.find(contractCase =>
-        contractCase.name.startsWith(start),
-      );
-      return (found?.check() ?? Promise.reject(new Error('no such case'))).then(
-        () => 'passed',
-        (error: unknown) => `rejected: ${String(error).split('\n')[0] ?? ''}`,
+      const harness: ChannelHarness = {
+        ...FAKE_HARNESS,
+        missingFolder: {
+          kind: 'checked',
+          folderMade: () => Promise.resolve(folderMade),
+        },
+        stage: scenario =>
+          FAKE_HARNESS.stage(copies ? {kind: 'copies'} : scenario),
+      };
+      return outcomeOf(
+        channelContractCases(harness),
+        'fails a copy into a missing folder',
       );
     }
+    const outcomes = [
+      await missingFolderOutcome(false, false),
+      await missingFolderOutcome(true, false),
+      await missingFolderOutcome(false, true),
+    ];
+    deepStrictEqual(
+      outcomes.map(outcome => outcome.split(':')[0]),
+      ['passed', 'rejected', 'rejected'],
+    );
+  });
+
+  it("reject a channel whose cancel leaves the script's background child running, a harness that sees no processes, and a copy written whole", async () => {
     running.clear();
     running.add(TREE_CHILD);
     const tree = await outcomeOf(

@@ -27,6 +27,7 @@ import {
   transfer,
   type TransferOutcome,
   type TransferPhase,
+  type KeptArchiveHashes,
 } from 'lib-server';
 import {startHost, type RunningHost} from './host-fixture.ts';
 import {lockLoop, parametersFor, portOfStarted} from './support.ts';
@@ -95,6 +96,18 @@ interface Installation {
   parameters: ScriptParameters;
   plan: Extract<Plan, {kind: 'download'}>;
 }
+
+/** The hashes of the archives this file keeps, which live as long as the run. */
+const KEPT_HASHES: KeptArchiveHashes = (() => {
+  const recorded = new Map<string, string>();
+  return {
+    read: archivePath => recorded.get(archivePath),
+    record: (archivePath, sha256) => {
+      recorded.set(archivePath, sha256);
+      return Promise.resolve();
+    },
+  };
+})();
 
 describe('F-2403 the real server on the Alpine host (VSCodium, musl)', function () {
   this.timeout(10 * MINUTE);
@@ -185,7 +198,11 @@ describe('F-2403 the real server on the Alpine host (VSCodium, musl)', function 
         plan: planned.plan,
         parameters,
         clientFolder,
-        cache: {kind: 'kept', archivePath: cachedArchive(probed.host)},
+        cache: {
+          kind: 'kept',
+          archivePath: cachedArchive(probed.host),
+          hashes: KEPT_HASHES,
+        },
         downloadBounds: {
           deadlineMilliseconds: 5 * MINUTE,
           stallMilliseconds: MINUTE,

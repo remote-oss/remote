@@ -6,7 +6,11 @@
 
 import type {TunnelOpener} from './forwarding/default-forwards.ts';
 import type {DefaultReadEvents} from './forwarding/default-forwards-timing.ts';
-import type {AcceptanceStore} from 'lib-server';
+import {
+  type AcceptanceState,
+  type AcceptanceStore,
+  acceptanceStoreOf,
+} from 'lib-server';
 import type {FilePickPort} from './config/file-choice.ts';
 import type {DownloadProgressPort} from './cli/server-download-progress.ts';
 import type {HostPickPort} from './surfaces/host-pick.ts';
@@ -19,10 +23,6 @@ import {
 import type {ConnectSurfaces} from './connect-ports.ts';
 import type {HelpHandlers} from './help-commands.ts';
 import type {RemotePlatform} from './pipeline/platform.ts';
-import {
-  acceptanceStoreOf,
-  type AcceptanceState,
-} from './surfaces/acceptance-store.ts';
 import {
   type FailureDialogPort,
   failurePresenterOf,

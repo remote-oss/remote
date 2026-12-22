@@ -31,6 +31,11 @@ export function isPendingEdit(value: unknown): value is PendingEdit {
   );
 }
 
+/** The handoff key of the folder `folderPath` on the SSH host the window reached through the outer authority `authority`. */
+export function sshEditKey(authority: string, folderPath: string): string {
+  return `vscode-remote://${authority}${folderPath}`;
+}
+
 /** The handoffs of pending edits. */
 export type PendingEditHandoffs = HandoffKind<PendingEdit>;
 
@@ -61,9 +66,14 @@ export interface PendingEditPorts {
   handoffs: PendingEditHandoffs;
   /** The name of the remote the window is on; none for a local window. */
   remoteName(): string | undefined;
-  folders(): ReadonlyArray<{scheme: string; fsPath: string}>;
-  /** Opens a file of this machine in the window. */
-  open(file: string): PromiseLike<unknown>;
+  folders(): ReadonlyArray<{
+    scheme: string;
+    fsPath: string;
+    authority: string;
+    path: string;
+  }>;
+  /** Opens a file in the window: one of this machine, or of the host of the window's `authority` when one is given. */
+  open(file: string, authority?: string): PromiseLike<unknown>;
   /** Opens the failed attempt's log in a second, unfocused group beside the configuration. */
   openLog(file: string): PromiseLike<unknown>;
   /** Whether a file of this machine exists. */
@@ -71,31 +81,71 @@ export interface PendingEditPorts {
   logger: Logger;
 }
 
-/** Opens the file that Edit Locally kept for this window's folder, once: a local window with one `file` folder only. */
-export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
+/** The key and the authority of the one folder an SSH window has open; none for any other window. */
+function sshFolderOf(
+  ports: PendingEditPorts,
+): {key: string; authority: string} | undefined {
   const folders = ports.folders();
   const [only] = folders;
   if (
-    ports.remoteName() !== undefined ||
+    ports.remoteName() !== 'ssh-remote' ||
     folders.length !== 1 ||
-    only?.scheme !== 'file'
+    only?.scheme !== 'vscode-remote'
   ) {
-    return;
+    return undefined;
+  }
+  return {
+    key: sshEditKey(only.authority, only.path),
+    authority: only.authority,
+  };
+}
+
+/** The window an edit was taken in: a local folder's, or an SSH host folder's. */
+export type EditWindow = 'local' | 'ssh';
+
+/** The key and the authority (none for a local folder) of the folder `ports`' window has open and may have an edit for. */
+function editKeyOf(
+  ports: PendingEditPorts,
+): {key: string; authority?: string; window: EditWindow} | undefined {
+  const sshFolder = sshFolderOf(ports);
+  if (sshFolder !== undefined) {
+    return {...sshFolder, window: 'ssh'};
+  }
+  const folders = ports.folders();
+  const [only] = folders;
+  return ports.remoteName() === undefined &&
+    folders.length === 1 &&
+    only?.scheme === 'file'
+    ? {key: only.fsPath, window: 'local'}
+    : undefined;
+}
+
+/**
+ * Opens the file that Edit Locally, or Edit in SSH, kept for this window's folder, once: a local window with one `file`
+ * folder, or an SSH window with one `vscode-remote` folder. Gives the window the edit was taken in, none when there was
+ * no edit to take.
+ */
+export async function openPendingEdit(
+  ports: PendingEditPorts,
+): Promise<EditWindow | undefined> {
+  const target = editKeyOf(ports);
+  if (target === undefined) {
+    return undefined;
   }
   let edit: PendingEdit | undefined;
   try {
-    edit = takePendingEdit(ports.handoffs, only.fsPath);
+    edit = takePendingEdit(ports.handoffs, target.key);
   } catch (caught) {
     ports.logger.warn(
       `the pending edit could not be read: ${caught instanceof Error ? caught.message : String(caught)}`,
     );
   }
   if (edit === undefined) {
-    return;
+    return undefined;
   }
   // The log opens even when the configuration is gone, and the configuration opens first so the log leaves its focus.
   await attempt(ports, 'the configuration file', edit.configFile, file =>
-    ports.open(file),
+    ports.open(file, target.authority),
   );
   const {logFile} = edit;
   if (logFile !== undefined && (await ports.exists(logFile))) {
@@ -103,6 +153,7 @@ export async function openPendingEdit(ports: PendingEditPorts): Promise<void> {
       ports.openLog(file),
     );
   }
+  return target.window;
 }
 
 /** Opens `file` with `open`; a failure is only logged, naming `what`. */

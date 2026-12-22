@@ -11,6 +11,10 @@ Every pull request answers these six questions in its description:
 
 CI enforces each of these; a request that fails a gate is not reviewed.
 
+## Draft pull requests
+
+A draft pull request runs the same short CI as one ready for review, and its `ci-gate` is judged the same way (#4706): the pull request is merged on the `ci-gate` of its head's run, by its run id. The VSCodium launches a pull request's short run leaves out run every night on main.
+
 ## Icons
 
 Each extension's icon is the 256 × 256 PNG at `packages/<folder>/icon.png`, shipped in its VSIX, beside its vector source `packages/<folder>/icon.svg`, which the VSIX leaves out. Regenerate a PNG from its source:

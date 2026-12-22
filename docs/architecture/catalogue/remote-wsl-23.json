@@ -7,7 +7,10 @@
   "label": "spec:reviewed",
   "title": "Reopen Folder in WSL and Reopen Folder in Windows",
   "epic": "E62",
-  "acCount": 40,
+  "acCount": 41,
+  "referenceOnly": [
+   "F-6204.AC-30"
+  ],
   "surfaces": {
    "commands": [
     "remote-wsl.reopenInWSL",

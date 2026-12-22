@@ -12,6 +12,7 @@ import {
 } from '../windows/harness.ts';
 import {waitForDialog} from '../windows/renderer.ts';
 import {featureBuilds, lockfileOf} from './features-support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -104,7 +105,7 @@ describe('a Feature fetched as a tarball (card tooling-92)', function () {
       [
         '',
         'An error occurred setting up the container.',
-        ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+        recoveryButtons(),
         true,
         [],
       ],

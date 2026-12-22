@@ -1,7 +1,7 @@
 /**
- * @fileoverview The containers-tools launch (#3826): Microsoft's Container Tools at its pinned release beside Dev
- * Containers, for F-0603's rows. The smoke row proves the launch, not F-0603: the pinned release is the one installed,
- * and its Containers view lists a running container of the run.
+ * @fileoverview The containers-tools launch (#3826): Container Tools (`ms-azuretools.vscode-containers`) at its pinned
+ * release beside Dev Containers, for F-0603's rows. The smoke row proves the launch, not F-0603: the pinned release is
+ * the one installed, and its Containers view lists a running container of the run.
  */
 
 import {deepStrictEqual} from 'node:assert';

@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
@@ -24,6 +25,11 @@ const SUBFOLDER = '/w/p/.devcontainer/a/devcontainer.json';
 const LINK =
   '[Dev Container configuration](command:remote-containers.openDevContainerFile)';
 const STORAGE = '/store';
+
+/** A file below the storage folder, as the client's path module writes it. */
+function storedFile(...segments: string[]): string {
+  return path.join(STORAGE, ...segments);
+}
 
 interface Scene {
   ports: AddExtensionPorts;
@@ -289,7 +295,7 @@ describe('Add to devcontainer.json (card containers-207, brief-authoring-edits Â
     };
     const image = sceneOf({}, {attached});
     const named = sceneOf(
-      {[`${STORAGE}/nameConfigs/web.json`]: '{"extensions": ["a.b"]}'},
+      {[storedFile('nameConfigs', 'web.json')]: '{"extensions": ["a.b"]}'},
       {attached},
     );
     deepStrictEqual(
@@ -312,8 +318,8 @@ describe('Add to devcontainer.json (card containers-207, brief-authoring-edits Â
       [
         {kind: 'added'},
         {kind: 'added'},
-        [`${STORAGE}/imageConfigs/.u1.tmp`],
-        [`${STORAGE}/nameConfigs/.u1.tmp`],
+        [storedFile('imageConfigs', '.u1.tmp')],
+        [storedFile('nameConfigs', '.u1.tmp')],
         true,
         [],
       ],
@@ -349,7 +355,7 @@ describe('Add to devcontainer.json (card containers-207, brief-authoring-edits Â
 
   it('F-0809 AC-39 (c207-badname): an attached container whose name cannot be a file name gives an error and writes nothing', async () => {
     const scene = sceneOf(
-      {[`${STORAGE}/nameConfigs/x:y.json`]: '{}'},
+      {[storedFile('nameConfigs', 'x:y.json')]: '{}'},
       {attached: {image: 'a:b', name: 'x:y', folder: undefined}},
     );
     deepStrictEqual(

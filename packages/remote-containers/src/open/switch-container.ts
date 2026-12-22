@@ -7,7 +7,7 @@
 import type {LastResolve} from 'lib-authority';
 import {devContainerTargetOf} from '../authority/payload.ts';
 import {discoverConfigurations} from '../config/discovery.ts';
-import {checkedProgramOf} from './engine-program.ts';
+import {programOf} from './engine-program.ts';
 import {filled} from '../surfaces/filled.ts';
 import {openPathAllowed} from './open-gate.ts';
 import {commandBeforeReload} from './pre-reload.ts';
@@ -48,7 +48,7 @@ export interface SwitchContainerPorts extends Pick<
     remoteName(): string | undefined;
     /** The window's `vscode-remote` authority, when it has one. */
     remoteAuthority(): string | undefined;
-    folders(): ReadonlyArray<{scheme: string; fsPath: string}>;
+    folders(): ReadonlyArray<{scheme: string; fsPath: string; path: string}>;
     /** Whether the window's workspace is trusted now. */
     isTrusted(): boolean;
     serializedFile: ReopenPorts['window']['serializedFile'];
@@ -126,10 +126,11 @@ export function switchContainer(
       return;
     }
     const base = window.isTrusted() ? folder : undefined;
-    const dockerFile = await checkedProgramOf(ports, base);
-    if (dockerFile === undefined) {
-      return;
-    }
+    // No engine check before the pick: the picker comes first, and the reloaded window's own check shows what is wrong
+    // with the program.
+    const dockerFile = programOf(ports, base);
+    // The folder as the window's URI gives it (`path`): the container's folder, with forward slashes on every client.
+    const windowFolder = window.folders()[0]?.path;
     const current =
       'configFile' in target
         ? (target.configFile.fsPath ?? target.configFile.path)
@@ -142,7 +143,11 @@ export function switchContainer(
       undefined,
       current === undefined
         ? undefined
-        : {current, reconnectCurrent: window.folders().length === 0},
+        : {
+            current,
+            reconnectCurrent: window.folders().length === 0,
+            ...(windowFolder === undefined ? {} : {windowFolder}),
+          },
     );
     let reloaded = false;
     try {

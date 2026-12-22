@@ -207,14 +207,15 @@ Parameters handed to `lib-server`: the remote-wsl row of A's policy record (`../
 
 | Parameter | WSL value | Source |
 |---|---|---|
-| download policy | `clientFirstThenHost`, the host fallback silent; host tool `wget` only | F-6301 BR-1, BR-7; F-6302 BR-4 |
+| download policy | `clientFirstThenHost` in `singleScript`, the host fallback silent, host tool `wget` only; `clientOnly` in `stepwise`: a failed client download fails the connect, with no fallback in the distro (amended 2026-12-09, #5232) | F-6301 BR-1, BR-7; F-6302 BR-4; F-6304 BR-10, Q2 (a) |
 | cache policy | `kept`; root `%USERPROFILE%\vscode-remote-wsl\`; folder from V9 `clientArchiveFolder` (the reference layout for `code` and `code-insiders`, an `<applicationName>` level for every other product, ADR-0006 decision 4); V4 renames atomically into it | F-6301 BR-4, BR-5, BR-14 |
 | client source on the host | `clientPathOnHost` in `singleScript` mode; streamed input in `stepwise` mode | F-6301 6.7; F-6304 6.2 step 3.3 |
 | `verification` | `headerHash` (`X-SHA256` of the redirect), then `lengthOnly` | F-6301 BR-6, Q3 |
 | override policy | none, or `remote.WSL.serverDownloadUrlTemplate`, user layer, template form (R-27, **provisional** on the register, dossier question 2) | F-6301 BR-12, ADR-0006 decision 2 |
 | `installMode` | `stepwise` when `scriptLessStartup` is true, else `singleScript` (read here, passed in) | F-6304 BR-1 |
 | environment setup | `<home>/<serverDataFolderName>/server-env-setup`, sourced before install and before start, never on reuse | F-6303 BR-1 to BR-5 |
-| `requirementsCheck` | `bundledHelperPlusAlpineProbe`: the server's requirements helper (exit 99 refuses the start with its output), then the Alpine `libstdc++` probe (result logged, never blocking); amended 2026-10-20, #253 | F-6302 BR-6, 7.E1, 7.E4 |
+| `requirementsCheck` | `bundledHelper` in `singleScript`: the server's requirements helper (exit 99 refuses the start with its output; amended 2026-10-20, #253); `none` in `stepwise` (amended 2026-12-09, #5232) | F-6302 BR-6, 7.E1, 7.E4; F-6304 BR-10, AC-7, AC-24 |
+| Alpine `libstdc++` probe | an install step in both modes, before unpack, outside `requirementsCheck`; it blocks with F-6208 AC-24's dialog (amended 2026-11-12, brief-wsl-connect §2, reversing "result logged, never blocking") | F-6302 AC-5 |
 | start options and `allowedExtraStartOptions` (`fileWatcherPolling`) | bind `127.0.0.1`, random port, connection token, `--telemetry-level off`; extra: `--file-watcher-polling <ms>` only for WSL 1 with polling true, interval normalised (non-number → 5000; ceil; at least 500) | F-6201 BR-7; R-83; F-6601 BR-1 to BR-4 |
 | `cleanup` | `singleScript`: `onlyCurrentKeepLeftovers`; `stepwise`: `onlyCurrentRemoveLeftovers` | F-6304 BR-7, BR-8, AC-9 |
 | licence | `sourceBased` (R-80) through V6 | R-68 |
@@ -223,7 +224,12 @@ Rules:
 - The settings are read at each resolve, folder values included before trust (F-6304 BR-9). Changes take effect only
   at a fresh server start (F-6601 BR-6).
 - A failed client download is logged with its specific reason (F-6301 Q1 (b), provisional) and never shown.
-- In `stepwise` mode a failed client download also falls back to `wget` in the distro (F-6304 Q2 (b), provisional).
+- ~~In `stepwise` mode a failed client download also falls back to `wget` in the distro (F-6304 Q2 (b), provisional).~~
+  Superseded 2026-11-12 by `reading-2348-scriptless-no-fallback` (brief-wsl-connect §3; F-6304 Q2 answered (a)): in
+  `stepwise` mode a failed client download fails the connect, with no fallback in the distro.
+- `requirementsCheck` follows the mode (amended 2026-12-09, #5222/#5223): `bundledHelper` in `singleScript`, `none` in
+  `stepwise`, so a script-less start runs no compatibility check and logs none (F-6304 BR-10, AC-7, AC-24). The Alpine
+  `libstdc++` probe is its own install step in both modes, before unpack, and blocks (F-6302 AC-5).
 
 ### D7b background-download
 

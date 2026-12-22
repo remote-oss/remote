@@ -20,6 +20,7 @@ import {explainedFailure, section} from '../windows/connect-failure.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {
   notificationCentre,
+  openNotificationCentre,
   notifications,
   pageText,
   paletteRows,
@@ -270,7 +271,7 @@ describe('the extension in the core flows of an SSH window (card connect-125)', 
 
       const after = await footprintOf(folder);
       // The toasts and the centre are read together, with the centre open, and none is the extension's.
-      await notificationCentre(folder);
+      await openNotificationCentre(folder);
       const ours = (await toastFacts(folder)).filter(each =>
         each.source.includes('Remote - SSH'),
       );

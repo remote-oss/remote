@@ -19,7 +19,7 @@ import {isMainModule, REPOSITORY_ROOT} from './repository.ts';
 const STAND_IN_TOKEN = 'stand-in-token';
 
 /** The publisher that publish.yml runs, relative to the repository, once `npm ci` has installed it. */
-const PUBLISHER = 'tools/publish/node_modules/.bin/ovsx';
+export const PUBLISHER = 'tools/publish/node_modules/.bin/ovsx';
 
 /** A request the stand-in registry received. */
 interface Received {

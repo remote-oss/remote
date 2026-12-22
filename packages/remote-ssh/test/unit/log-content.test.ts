@@ -4,6 +4,7 @@ import {
   bannerLine,
   checkingLine,
   configFileLine,
+  connectTimeoutLine,
   hostPlatformLine,
   loginShellLine,
   listeningLine,
@@ -121,6 +122,16 @@ describe('the lines of the client search and the probed platform (card connect-2
     deepStrictEqual(
       configFileLine('/home/a/cfg'),
       'SSH configuration file in use: /home/a/cfg',
+    );
+  });
+
+  it('F-2202 §9: the connect timeout has its line, in seconds', () => {
+    deepStrictEqual(
+      [connectTimeoutLine(15), connectTimeoutLine(0)],
+      [
+        'The connect timeout in use is 15 seconds',
+        'The connect timeout in use is 0 seconds',
+      ],
     );
   });
 

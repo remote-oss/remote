@@ -28,7 +28,8 @@
     "onStartupFinished",
     "onFileSystem:memfs",
     "onResolveRemoteAuthority:ssh-remote",
-    "onResolveRemoteAuthority:dev-container"
+    "onResolveRemoteAuthority:dev-container",
+    "onResolveRemoteAuthority:attached-container"
   ],
   "enabledApiProposals": [
     "tunnels",

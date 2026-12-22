@@ -11,6 +11,7 @@ import {
   beforeReload,
   type BeforeReload,
   commandBeforeReload,
+  type CommandChecksPorts,
   type PreReloadPorts,
 } from '../../src/open/pre-reload.ts';
 import {type Pending, pendingOf, settled, unhandledDuring} from './pending.ts';
@@ -26,9 +27,9 @@ const CONFIGURATION: ConfigurationResult = {
   mergedConfiguration: undefined,
 };
 const STARTING =
-  '[Starting Docker (show log)](command:remote-containers.revealLogTerminal)';
+  '[Starting Docker (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 const START =
-  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal)';
+  '[Reading Dev Container Configuration (show log)](command:remote-containers.revealLogTerminal "Show details in terminal")';
 
 /** The folders of the fake file system: what each holds. */
 const ONE_FILE: Record<string, string[]> = {
@@ -105,8 +106,13 @@ function portsOf(scene: Scene): PreReloadPorts {
       return scene.check(dialogs);
     },
     dialogs: {
+      installInWSL: () => Promise.resolve(),
       showError: message => {
         later(scene, `check dialog ${message}`);
+        return Promise.resolve(undefined);
+      },
+      showModal: (icon, message) => {
+        later(scene, `check ${icon} dialog ${message}`);
         return Promise.resolve(undefined);
       },
       openExternal: () => Promise.resolve(undefined),
@@ -362,32 +368,49 @@ describe('the checks before a reload (card containers-24, ruling (c))', () => {
     ]);
   });
 
-  it('F-0202 AC-31, AC-33: a check that takes two seconds shows S332, and a check dialog closes it before it shows; S283 never shows', async () => {
-    const scene = sceneOf();
-    scene.check = async dialogs => {
-      await dialogs.showError('Docker is missing', '', []);
-      return 'stopped';
-    };
-    const running = beforeReload(portsOf(scene), REQUEST);
-    await settled();
-    scene.timers[0]?.();
-    scene.hold.resolve(undefined);
-    const outcome = await running;
-    await settled();
-    deepStrictEqual(
-      [outcome.choice, scene.order, scene.timers.length],
-      [
-        {kind: 'stopped'},
+  for (const [kind, shown, seen] of [
+    [
+      'error',
+      async (dialogs: EngineDialogPort) => {
+        await dialogs.showError('Docker is missing', '', []);
+      },
+      'check dialog Docker is missing',
+    ],
+    [
+      'info',
+      async (dialogs: EngineDialogPort) => {
+        await dialogs.showModal('info', 'Docker is missing', '', []);
+      },
+      'check info dialog Docker is missing',
+    ],
+  ] as const) {
+    it(`F-0202 AC-31, AC-33, F-0201 AC-34: a check that takes two seconds shows S332, and a check dialog (${kind}) closes it before it shows; S283 never shows`, async () => {
+      const scene = sceneOf();
+      scene.check = async dialogs => {
+        await shown(dialogs);
+        return 'stopped';
+      };
+      const running = beforeReload(portsOf(scene), REQUEST);
+      await settled();
+      scene.timers[0]?.();
+      scene.hold.resolve(undefined);
+      const outcome = await running;
+      await settled();
+      deepStrictEqual(
+        [outcome.choice, scene.order, scene.timers.length],
         [
-          `firstCheck ${FOLDER}`,
-          `progress shown ${STARTING}`,
-          'progress closed',
-          'check dialog Docker is missing',
+          {kind: 'stopped'},
+          [
+            `firstCheck ${FOLDER}`,
+            `progress shown ${STARTING}`,
+            'progress closed',
+            seen,
+          ],
+          1,
         ],
-        1,
-      ],
-    );
-  });
+      );
+    });
+  }
 
   it('F-0202 AC-32: Cancel on S332 ends the command cancelled, aborts the check, and reads nothing, though the check had not failed', async () => {
     const scene = sceneOf();
@@ -588,16 +611,30 @@ describe('the checks an open command runs before its reload (card coverage-117)'
     return template;
   }
 
+  /** What the command's reads give: a configuration that asks for `FEATURE`. */
+  const FEATURE_CONFIGURATION: ConfigurationResult = {
+    kind: 'configuration',
+    configuration: {image: 'i', features: {[FEATURE]: {}}},
+    workspaceFolder: '/workspaces/p',
+    workspaceMount: undefined,
+    mergedConfiguration: undefined,
+  };
+
   /** The command's scene: its pending refusal warning, its timers, and the checks' cancel. */
   interface CommandScene {
     warn: Pending<'learnMore' | 'cancel'>;
     timers: Array<() => void>;
     cancels: Array<() => void>;
     lines: () => string[];
+    /** The bridge each configuration read went through, by name, with the folder it was asked for. */
+    reads: string[];
   }
 
   /** The command over its scene, whose chosen configuration asks for `FEATURE`. */
-  function commandOf(handedOver?: string[]): {
+  function commandOf(
+    handedOver?: string[],
+    readBridge?: NonNullable<CommandChecksPorts['readBridge']>,
+  ): {
     scene: CommandScene;
     start: () => Promise<BeforeReload>;
   } {
@@ -610,6 +647,7 @@ describe('the checks an open command runs before its reload (card coverage-117)'
       timers,
       cancels,
       lines: () => sink.lines.map(line => `${line.level}: ${line.message}`),
+      reads: [],
     };
     function start() {
       return commandBeforeReload(
@@ -620,7 +658,9 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             lockfile: () => undefined,
           },
           dialogs: {
+            installInWSL: () => Promise.resolve(),
             showError: noOperation,
+            showModal: noOperation,
             openExternal: noOperation,
             revealLog: () => undefined,
           },
@@ -655,15 +695,12 @@ describe('the checks an open command runs before its reload (card coverage-117)'
             translate: identity,
           },
           bridge: {
-            readConfiguration: () =>
-              Promise.resolve({
-                kind: 'configuration',
-                configuration: {image: 'i', features: {[FEATURE]: {}}},
-                workspaceFolder: '/workspaces/p',
-                workspaceMount: undefined,
-                mergedConfiguration: undefined,
-              }),
+            readConfiguration: () => {
+              scene.reads.push('local');
+              return Promise.resolve(FEATURE_CONFIGURATION);
+            },
           },
+          ...(readBridge === undefined ? {} : {readBridge}),
           progress: {
             showProgress: (title, until, cancel) => {
               cancels.push(cancel);
@@ -722,6 +759,45 @@ describe('the checks an open command runs before its reload (card coverage-117)'
       [whileWarning, outcome.choice.kind],
       [[`${FOLDER} ${FOLDER}/.devcontainer/devcontainer.json`], 'rejected'],
     );
+  });
+
+  it('F-0207 AC-20 (c5343-read-bridge): the configuration read goes through the bridge the run’s read port gives for the folder, and the chosen file stays the path the choice named', async () => {
+    const handedOver: string[] = [];
+    const asked: string[] = [];
+    const {scene, start} = commandOf(handedOver, folder => {
+      asked.push(folder);
+      return Promise.resolve({
+        readConfiguration: () => {
+          scene.reads.push('distro');
+          return Promise.resolve(FEATURE_CONFIGURATION);
+        },
+      });
+    });
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    await settled();
+    scene.warn.resolve('cancel');
+    await running;
+    deepStrictEqual(
+      [scene.reads, asked, handedOver],
+      [
+        ['distro'],
+        [FOLDER],
+        [`${FOLDER} ${FOLDER}/.devcontainer/devcontainer.json`],
+      ],
+    );
+  });
+
+  it('F-0207 AC-20 (c5343-local-read): without a read port the configuration read goes through the local bridge', async () => {
+    const {scene, start} = commandOf();
+    const running = start();
+    await settled();
+    scene.timers[1]?.();
+    await settled();
+    scene.warn.resolve('cancel');
+    await running;
+    deepStrictEqual(scene.reads, ['local']);
   });
 
   it('coverage-117: a refusal warning that fails while the checks are not cancelled rethrows', async () => {

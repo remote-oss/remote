@@ -6,6 +6,7 @@
 
 import type {AuthoringFiles, EntryKind} from './window-files.ts';
 import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 import type {TemplateRequest} from '../cli/cli-arguments.ts';
 import type {ApplyTemplateResult, CliFailure} from '../cli/cli-lines.ts';
 import {filled} from '../surfaces/filled.ts';
@@ -130,6 +131,7 @@ export async function writeTemplate(
   cancellation: AbortSignal,
 ): Promise<WriteOutcome> {
   const {files, dialogs, translate} = ports;
+  const paths = hostPathOfFolder(request.targetFolder);
   function text(template: string, values: readonly string[] = []): string {
     return filled(translate, template, values);
   }
@@ -140,7 +142,7 @@ export async function writeTemplate(
   ): Promise<string[] | 'cancelled'> {
     const chosen: string[] = [];
     for (const relative of reported.map(relativeOf)) {
-      const target = path.join(request.targetFolder, relative);
+      const target = paths.join(request.targetFolder, relative);
       if ((await files.kindOf(target)) !== 'file') {
         chosen.push(relative);
         continue;
@@ -174,7 +176,7 @@ export async function writeTemplate(
     relatives: readonly string[],
   ): Promise<string | undefined> {
     for (const relative of relatives) {
-      const folder = path.dirname(path.join(request.targetFolder, relative));
+      const folder = paths.dirname(paths.join(request.targetFolder, relative));
       const problem = await files.creationProblem(folder);
       if (problem !== undefined) {
         return problem;
@@ -202,8 +204,8 @@ export async function writeTemplate(
     const missing: string[] = [];
     for (
       let current = folder;
-      current !== request.targetFolder && current !== path.dirname(current);
-      current = path.dirname(current)
+      current !== request.targetFolder && current !== paths.dirname(current);
+      current = paths.dirname(current)
     ) {
       if ((await files.kindOf(current)) === 'missing') {
         missing.unshift(current);
@@ -223,13 +225,13 @@ export async function writeTemplate(
     const undo: Array<() => Promise<void>> = [];
     try {
       for (const relative of planned) {
-        const target = path.join(request.targetFolder, relative);
-        const [created] = await missingFolders(path.dirname(target));
+        const target = paths.join(request.targetFolder, relative);
+        const [created] = await missingFolders(paths.dirname(target));
         const replaced =
           (await files.kindOf(target)) === 'file'
             ? await files.read(target)
             : undefined;
-        await files.makeFolder(path.dirname(target));
+        await files.makeFolder(paths.dirname(target));
         if (created !== undefined) {
           undo.push(() => files.removeFolder(created));
         }

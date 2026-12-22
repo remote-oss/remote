@@ -1,0 +1,5 @@
+#!/bin/sh
+# The window's URL handler (bin/lab-code): xdg-open first on its PATH, its BROWSER and its default handler for http,
+# https and html. Nothing opens: the URL is appended to $LAB_URL_LOG, the slot's opened-urls.log that `lab urls` reads,
+# after a timestamp.
+printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "${LAB_URL_LOG:?is not set: the slot has no URL log}"

@@ -5,10 +5,13 @@ import {decodeAuthority, type DecodedTarget} from 'lib-authority';
 import {
   type AttachPicker,
   type AttachPorts,
+  attachToContainerRow,
   attachToRunningContainer,
 } from '../../src/attach/attach-command.ts';
 import type {AttachItem} from '../../src/attach/containers.ts';
-import {runningItemsOf} from '../../src/attach/containers.ts';
+import {HOST_TEMPLATES} from '../../src/open/reopen.ts';
+import type {HostRouteOutcome} from '../../src/open/reopen-ports.ts';
+import {attachSourceOf, runningItemsOf} from '../../src/attach/containers.ts';
 import {
   ATTACH_TRUST_KEY,
   ATTACH_TRUST_PAGE,
@@ -50,7 +53,6 @@ function engineOf(
 ): {engine: EngineHost; calls: string[][]} {
   const calls: string[][] = [];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       calls.push([...argv]);
       if (argv[0] === 'ps') {
@@ -165,6 +167,37 @@ describe('the running containers of the attach picker (card containers-162, brie
         {failed: 'docker ended with status 2'},
         {failed: 'docker inspect gave no containers'},
         {failed: 'killed'},
+      ],
+    );
+  });
+  it('F-0903 AC-19 (c165-source-part): a container by its id is its image, name and state as an attach needs them, and one that inspect does not find is none', async () => {
+    const found = engineOf(
+      [],
+      [inspected('web', 'nginx:1', fullId('1'), 'exited')],
+    );
+    const missing = engineOf([], [], {
+      inspection: {kind: 'ran', status: 1, stdout: '[]', stderr: 'no such'},
+    });
+    const unreachable = engineOf([], [], {
+      inspection: {kind: 'failed', detail: 'no daemon'},
+    });
+    deepStrictEqual(
+      [
+        await attachSourceOf(found.engine, fullId('1'), SIGNAL),
+        found.calls[0],
+        await attachSourceOf(missing.engine, fullId('2'), SIGNAL),
+        await attachSourceOf(unreachable.engine, fullId('3'), SIGNAL),
+      ],
+      [
+        {
+          image: 'nginx:1',
+          name: 'web',
+          containerId: fullId('1'),
+          state: 'exited',
+        },
+        ['inspect', '--type', 'container', fullId('1')],
+        undefined,
+        undefined,
       ],
     );
   });
@@ -284,15 +317,25 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     picked: AttachItem | undefined;
     filled: AttachItem[];
     warning: boolean;
-    check: 'proceed' | 'stopped';
+    check: 'passed' | 'ignored' | 'stopped';
+    /** Whether the Docker program starts, which opens the picker while the checks run. */
+    spawns: boolean;
+    /** Whether the picker that opened while the checks ran is no longer shown when they end. */
+    hidden: boolean;
     engine: EngineHost | undefined;
     files: Record<string, string>;
     unreadable: boolean;
     opened: Array<[string, string | undefined]>;
+    windows: string[];
     labels: Array<[DecodedTarget, string]>;
     modals: Array<[string, string, string]>;
     refused: boolean;
     recorded: string[];
+    /** The remote the window is on, and what the editor's exec server for it comes to. */
+    remote: string | undefined;
+    route: HostRouteOutcome | undefined;
+    /** The engine of the host a route reaches. */
+    hostEngine: EngineHost | undefined;
   }
 
   function sceneOf(containers: readonly unknown[]): Scene {
@@ -301,7 +344,9 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       picked: undefined,
       filled: [],
       warning: true,
-      check: 'proceed',
+      check: 'passed',
+      spawns: true,
+      hidden: false,
       engine: engineOf(
         containers.map(each => (each as {Id: string}).Id),
         containers,
@@ -309,32 +354,64 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       files: {},
       unreadable: false,
       opened: [],
+      windows: [],
       labels: [],
       modals: [],
       refused: false,
       recorded: [],
+      remote: undefined,
+      route: undefined,
+      hostEngine: undefined,
     };
   }
 
-  async function attach(
+  function portsOf(
     scene: Scene,
     pinned: Record<string, string> = {},
     distroRoot?: string,
-  ): Promise<void> {
+  ): AttachPorts {
     const sink = new MemorySink();
-    const ports: AttachPorts = {
+    let shown = {open: false};
+    return {
       warning: () => {
         scene.events.push('warning');
         return Promise.resolve(scene.warning);
       },
       engine: () => scene.engine,
-      checks: () => {
+      remoteName: () => scene.remote,
+      hostRoute: () => {
+        scene.events.push('hostRoute');
+        return Promise.resolve(
+          scene.route ?? {kind: 'refused', reason: 'no route'},
+        );
+      },
+      routed: () => ({
+        engine: () => {
+          scene.events.push('routed engine');
+          return scene.hostEngine;
+        },
+        checks: () => {
+          scene.events.push('routed checks');
+          return Promise.resolve('passed');
+        },
+      }),
+      checks: (cancellation, started) => {
         scene.events.push('checks');
+        if (scene.spawns) {
+          started?.();
+        }
+        if (scene.hidden) {
+          shown.open = false;
+        }
+        scene.events.push('checks end');
         return Promise.resolve(scene.check);
       },
       openPicker: (): AttachPicker => {
         scene.events.push('picker open');
+        const state = {open: true};
+        shown = state;
         return {
+          isOpen: () => state.open,
           fill: items => {
             scene.events.push('picker fill');
             scene.filled.push(...items);
@@ -369,9 +446,10 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         scene.recorded.push(key);
         return Promise.resolve();
       },
-      openWindow: (authority, folder) => {
+      openWindow: (authority, folder, target) => {
         scene.events.push('open');
         scene.opened.push([authority, folder]);
+        scene.windows.push(target);
         return Promise.resolve(
           scene.refused ? {kind: 'rejected', reason: 'no'} : {kind: 'opened'},
         );
@@ -380,16 +458,72 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
       logger: createLogger(sink, {minimumLevel: () => 'info'}),
       cancellation: SIGNAL,
     };
-    await attachToRunningContainer(ports);
   }
 
-  it('F-0601 5.0: the warning comes first, then the checks, and only then the picker opens, busy until the list fills it', async () => {
+  async function attach(
+    scene: Scene,
+    pinned: Record<string, string> = {},
+    distroRoot?: string,
+  ): Promise<void> {
+    await attachToRunningContainer(portsOf(scene, pinned, distroRoot));
+  }
+
+  it('F-0601 5.0, PRE-1, F-0101 AC-20: after the warning the picker opens, empty and busy, once the Docker program has started, before the checks end, and the list fills it', async () => {
     const scene = sceneOf([NGINX]);
     await attach(scene);
     deepStrictEqual(
       [scene.events, scene.filled.map(each => each.label)],
-      [['warning', 'checks', 'picker open', 'picker fill'], ['/web']],
+      [
+        ['warning', 'checks', 'picker open', 'checks end', 'picker fill'],
+        ['/web'],
+      ],
     );
+  });
+
+  it('F-0601 PRE-1 (c): after a dialog’s Ignore the picker the dialog left open fills', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.check = 'ignored';
+    await attach(scene);
+    deepStrictEqual(scene.events, [
+      'warning',
+      'checks',
+      'picker open',
+      'checks end',
+      'picker fill',
+    ]);
+  });
+
+  it('F-0601 PRE-1 (c): after a dialog’s Ignore a picker the editor closed under the dialog opens again and fills', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.check = 'ignored';
+    scene.hidden = true;
+    await attach(scene);
+    deepStrictEqual(
+      [scene.events, scene.filled.map(each => each.label)],
+      [
+        [
+          'warning',
+          'checks',
+          'picker open',
+          'checks end',
+          'picker open',
+          'picker fill',
+        ],
+        ['/web'],
+      ],
+    );
+  });
+
+  it('F-0601 PRE-1: a picker the user dismissed while the checks passed stays dismissed, and nothing is listed', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.hidden = true;
+    await attach(scene);
+    deepStrictEqual(scene.events, [
+      'warning',
+      'checks',
+      'picker open',
+      'checks end',
+    ]);
   });
 
   it('F-0601 PRE-2: a warning that is not accepted ends the command before anything else', async () => {
@@ -402,15 +536,23 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
   it('F-0601 PRE-1 (a), (b): no Docker program shows the check’s dialog and opens no picker', async () => {
     const scene = sceneOf([NGINX]);
     scene.engine = undefined;
+    scene.spawns = false;
+    scene.check = 'stopped';
     await attach(scene);
-    deepStrictEqual(scene.events, ['warning', 'checks']);
+    deepStrictEqual(scene.events, ['warning', 'checks', 'checks end']);
   });
 
-  it('F-0601 PRE-1 (c), (d), 7.E7: a check that stops opens no picker and lists nothing', async () => {
+  it('F-0601 PRE-1 (c), (d), 7.E7: a check that stops closes the empty picker and lists nothing', async () => {
     const scene = sceneOf([NGINX]);
     scene.check = 'stopped';
     await attach(scene);
-    deepStrictEqual(scene.events, ['warning', 'checks']);
+    deepStrictEqual(scene.events, [
+      'warning',
+      'checks',
+      'picker open',
+      'checks end',
+      'picker close',
+    ]);
   });
 
   it('F-0601 7.E1, BR-9: no running container closes the picker and shows S365 as a modal with OK', async () => {
@@ -419,7 +561,14 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     deepStrictEqual(
       [scene.events, scene.modals],
       [
-        ['warning', 'checks', 'picker open', 'picker close', 'modal'],
+        [
+          'warning',
+          'checks',
+          'picker open',
+          'checks end',
+          'picker close',
+          'modal',
+        ],
         [['', 'There are no running containers to attach to.', 'OK']],
       ],
     );
@@ -543,6 +692,100 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
     );
   });
 
+  /** A route to the host `engine-host`, as the editor's exec server for an SSH window gives it. */
+  function routedTo(): HostRouteOutcome {
+    const outer = decodeAuthority('ssh-remote+engine-host');
+    if ('malformed' in outer) {
+      throw new Error('the outer authority is malformed');
+    }
+    return {
+      kind: 'routed',
+      outer,
+      host: {alias: 'engine-host'},
+      ports: {},
+    } as unknown as HostRouteOutcome;
+  }
+
+  const PICKED_WEB = {
+    label: '/web',
+    description: '',
+    containerId: fullId('a'),
+    image: 'nginx:1',
+    name: 'web',
+  };
+
+  it('F-0601 AC-25 (c0601-ssh-attach-unit): in an SSH window the host is reached first, the picker lists the host’s containers through its engine and its checks, the authority nests the SSH one and the label ends @ host', async () => {
+    const scene = sceneOf([]);
+    scene.remote = 'ssh-remote';
+    scene.route = routedTo();
+    scene.hostEngine = engineOf([fullId('a')], [NGINX]).engine;
+    scene.picked = PICKED_WEB;
+    await attach(scene);
+    const decoded = decodeAuthority(scene.opened[0]?.[0] ?? '');
+    deepStrictEqual(
+      [
+        scene.events,
+        scene.filled.map(each => each.label),
+        scene.opened[0]?.[0].endsWith('@ssh-remote+engine-host'),
+        'malformed' in decoded ? decoded : decoded.family,
+        scene.labels.map(([, suffix]) => suffix),
+        scene.windows,
+      ],
+      [
+        [
+          'hostRoute',
+          'warning',
+          'routed engine',
+          'routed checks',
+          'picker open',
+          'picker fill',
+          'record',
+          'open',
+        ],
+        ['/web'],
+        true,
+        'attached-container',
+        ['Container nginx:1 (web) @ engine-host'],
+        ['new'],
+      ],
+    );
+  });
+
+  it('F-0601 AC-25: a refused host route shows one dialog with the reason, and nothing else runs', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.remote = 'ssh-remote';
+    scene.route = {kind: 'refused', reason: 'no exec server'};
+    await attach(scene);
+    deepStrictEqual(
+      [scene.events, scene.modals, scene.opened],
+      [
+        ['hostRoute', 'modal'],
+        [[HOST_TEMPLATES.refused, 'no exec server', 'OK']],
+        [],
+      ],
+    );
+  });
+
+  it('F-0601 AC-25: a local window and a WSL window ask no host route and nest no authority', async () => {
+    const seen: unknown[] = [];
+    for (const remote of [undefined, 'wsl']) {
+      const scene = sceneOf([NGINX]);
+      scene.remote = remote;
+      scene.picked = PICKED_WEB;
+      await attach(scene);
+      const decoded = decodeAuthority(scene.opened[0]?.[0] ?? '');
+      seen.push([
+        scene.events.includes('hostRoute'),
+        scene.opened[0]?.[0].includes('@ssh-remote'),
+        'malformed' in decoded ? decoded : 'outer' in decoded.target,
+      ]);
+    }
+    deepStrictEqual(seen, [
+      [false, false, false],
+      [false, false, false],
+    ]);
+  });
+
   it('F-0601 BR-8: a WSL window’s authority gives the distro’s UNC root, and no other window gives one', () => {
     deepStrictEqual(
       [
@@ -552,6 +795,119 @@ describe('the attach command (card containers-162, brief-attach §2)', () => {
         wslRootOf(undefined),
       ],
       ['\\\\wsl.localhost\\Ubuntu-24.04', undefined, undefined, undefined],
+    );
+  });
+
+  it('F-0902 AC-7, AC-33, AC-46 (c165-row-part): attaching from a row shows the warning and the checks first, starts a container that is not running, and opens its window in the window asked', async () => {
+    const stopped = sceneOf([NGINX]);
+    const started: string[] = [];
+    const ports = {
+      ...portsOf(stopped),
+      startContainer: (containerId: string) => {
+        stopped.events.push('start');
+        started.push(containerId);
+        return Promise.resolve(true);
+      },
+    };
+    await attachToContainerRow(
+      ports,
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'exited'},
+      'current',
+    );
+    const running = sceneOf([NGINX]);
+    await attachToContainerRow(
+      {...portsOf(running), startContainer: () => Promise.resolve(false)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+    );
+    deepStrictEqual(
+      [
+        stopped.events,
+        started,
+        stopped.windows,
+        running.events,
+        running.windows,
+      ],
+      [
+        ['warning', 'checks', 'checks end', 'start', 'record', 'open'],
+        ['id1'],
+        ['current'],
+        ['warning', 'checks', 'checks end', 'record', 'open'],
+        ['new'],
+      ],
+    );
+  });
+
+  it('F-0902 AC-7, F-0601 PRE-1 (c165-source-stops-part): a warning that is not accepted, a check that stops, and a container that cannot be started each end the attach from a source before any window opens', async () => {
+    const refused = sceneOf([NGINX]);
+    refused.warning = false;
+    const stopped = sceneOf([NGINX]);
+    stopped.check = 'stopped';
+    const noEngine = sceneOf([NGINX]);
+    noEngine.engine = undefined;
+    const failing = sceneOf([NGINX]);
+    const source = {
+      image: 'nginx',
+      name: 'web',
+      containerId: 'id1',
+      state: 'exited',
+    };
+    for (const scene of [refused, stopped, noEngine, failing]) {
+      await attachToContainerRow(
+        {...portsOf(scene), startContainer: () => Promise.resolve(false)},
+        source,
+        'new',
+      );
+    }
+    deepStrictEqual(
+      [refused, stopped, noEngine, failing].map(scene => [
+        scene.events,
+        scene.windows,
+      ]),
+      [
+        [['warning'], []],
+        [['warning', 'checks', 'checks end'], []],
+        [['warning', 'checks', 'checks end'], []],
+        [['warning', 'checks', 'checks end'], []],
+      ],
+    );
+  });
+  it('F-0902 AC-7 (c165-no-engine-part): a running container is not attached to when no engine is held, after the warning and the checks', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.engine = undefined;
+    await attachToContainerRow(
+      {...portsOf(scene), startContainer: () => Promise.resolve(true)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+    );
+    deepStrictEqual(
+      [scene.events, scene.windows],
+      [['warning', 'checks', 'checks end'], []],
+    );
+  });
+  it('F-0901 AC-13, F-0902 AC-8 (c165-folder-part): a folder of the history is opened as given, whatever folder the attach configuration names', async () => {
+    const scene = sceneOf([NGINX]);
+    scene.files['/s/names/web.json'] = '{"workspaceFolder": "/configured"}';
+    await attachToContainerRow(
+      {...portsOf(scene), startContainer: () => Promise.resolve(true)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+      '/work/b',
+    );
+    const configured = sceneOf([NGINX]);
+    configured.files['/s/names/web.json'] =
+      '{"workspaceFolder": "/configured"}';
+    await attachToContainerRow(
+      {...portsOf(configured), startContainer: () => Promise.resolve(true)},
+      {image: 'nginx', name: 'web', containerId: 'id1', state: 'running'},
+      'new',
+    );
+    deepStrictEqual(
+      [
+        scene.opened.map(each => each[1]),
+        configured.opened.map(each => each[1]),
+      ],
+      [['/work/b'], ['/configured']],
     );
   });
 });

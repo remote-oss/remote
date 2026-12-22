@@ -160,6 +160,8 @@ export type ConnectionEvent =
   | {type: 'sshLines'; lines: string[]}
   /** Lines a `LocalCommand` wrote to ssh's standard output, for the window's log alone. */
   | {type: 'localCommandLines'; lines: string[]}
+  /** Lines the host's login shell wrote to its standard output after ssh entered the session, for the window's log alone. */
+  | {type: 'profileLines'; lines: string[]}
   | {type: 'transportLost'};
 
 type Fields = Record<string, unknown>;
@@ -518,6 +520,7 @@ export function readConnectionEvent(
         : undefined;
     case 'sshLines':
     case 'localCommandLines':
+    case 'profileLines':
       return Array.isArray(body.lines) &&
         body.lines.every(line => typeof line === 'string')
         ? {type: body.type, lines: body.lines}

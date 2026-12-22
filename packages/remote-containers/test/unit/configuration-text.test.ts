@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {
   composeFileNamesOf,
   decodeConfiguration,
@@ -199,7 +200,12 @@ describe('the text of a configuration (card containers-13)', () => {
         {build: {dockerfile: '${localWorkspaceFolder}/D'}},
         {image: 'x'},
       ].map(each => dockerfileOf(each, '/w/.devcontainer/devcontainer.json')),
-      ['/w/D', '/w/.devcontainer/D', undefined, undefined],
+      [
+        path.resolve('/w/D'),
+        path.resolve('/w/.devcontainer/D'),
+        undefined,
+        undefined,
+      ],
     );
   });
 });

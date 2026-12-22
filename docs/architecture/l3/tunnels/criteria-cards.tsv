@@ -327,7 +327,6 @@ F-8902.AC-3	#3342	Accepted account lists tunnel; refused lists nothing
 F-8902.AC-4	#3339	Network only to relay or the auth provider	
 F-8902.AC-5	#3339	Writes no product configuration or argv.json	
 F-8902.AC-6	#3344	Client sends no update or server-download request	
-F-8902.AC-7	DOC	Removed stub: Windows dev tunnels policies	removed stub (remote-server#19 Q6(b))
 F-8902.AC-8	#3339	README compatibility note; host strings equal reference's	
 F-8902.AC-9	DOC	Specs name the relay; Microsoft's only reference data	spec text (D-101, D-107)
 F-8902.AC-10	#3339	README admin section; no dev tunnels policy read	

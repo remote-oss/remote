@@ -27,6 +27,7 @@ import {
   waitForRecords,
 } from '../windows/hint-store.ts';
 import {
+  connectedIndicator,
   notificationCentre,
   notifications,
   statusItem,
@@ -320,7 +321,7 @@ describe('the session record of every resolve (card connect-135)', function () {
         60_000,
       );
       const before = await extensionState();
-      const indicator = (await statusItem('c135-d1', 'status.host')).text;
+      const indicator = await connectedIndicator('c135-d1');
       const mark = recordLines().length;
       const logMark = connectionLog().length;
       await inWindow('c135-d1', CLEAR);

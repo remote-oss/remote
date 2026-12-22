@@ -239,6 +239,8 @@ export interface ExtensionCachePorts {
   ): Promise<unknown>;
   download: DownloadPort;
   files: ClientFilePort;
+  /** Whether a client file is a regular file of this user that no other user can write. */
+  ownFile(file: string): Promise<boolean>;
   /** The text of a client file, or undefined when it can't be read. */
   readText(file: string): Promise<string | undefined>;
   channel: HostChannel;
@@ -384,9 +386,43 @@ async function existingPackage(
   if (!(await ports.files.exists(clientFile))) {
     return undefined;
   }
+  if (!(await clientFileUsable(ports, request, pick, clientFile))) {
+    return undefined;
+  }
   return (await copiedToContainer(ports, request, pick, clientFile))
     ? ownFile
     : undefined;
+}
+
+/**
+ * Whether the client's own copy of `pick`'s package may be given to the container: a regular file of this user that no
+ * other user can write, and, where the gallery publishes a checksum, the file with that checksum. A copy that is none
+ * of that is logged and not used.
+ */
+async function clientFileUsable(
+  ports: ExtensionCachePorts,
+  request: ExtensionCacheRequest,
+  pick: GalleryPick,
+  clientFile: string,
+): Promise<boolean> {
+  const label = `${pick.id}@${pick.version}`;
+  if (!(await ports.ownFile(clientFile))) {
+    ports.logger.info(
+      `the client's package of ${label} is not a file of this user alone; the server installs it from the gallery`,
+    );
+    return false;
+  }
+  const expected = await publishedChecksum(ports, request, pick);
+  if (
+    expected !== undefined &&
+    (await ports.files.sha256(clientFile)) !== expected
+  ) {
+    ports.logger.info(
+      `the client's package of ${label} doesn't match its published checksum; the server installs it from the gallery`,
+    );
+    return false;
+  }
+  return true;
 }
 
 /**

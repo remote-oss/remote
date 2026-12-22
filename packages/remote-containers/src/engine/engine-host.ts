@@ -19,6 +19,8 @@ export type EngineRunOutcome =
 export interface EngineOptions {
   environment?: Readonly<Record<string, string>>;
   cancellation: AbortSignal;
+  /** Called once a run's process has started; never when it could not start. */
+  started?: () => void;
 }
 
 /** A live `docker` process with piped standard streams. */
@@ -43,4 +45,15 @@ export interface EngineHost {
     options: EngineOptions,
   ): Promise<EngineRunOutcome>;
   spawn(argv: readonly string[], options: EngineOptions): Promise<EngineSpawn>;
+}
+
+/** The entries of `environment` that have a value. */
+export function definedEntries(
+  environment: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
 }

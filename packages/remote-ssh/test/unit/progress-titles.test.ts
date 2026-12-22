@@ -28,6 +28,21 @@ describe('the titles of the connection progress', () => {
     });
   }
 
+  it('F-2408 5.1 step 3: the wait for the host lock has S026 with the attempt, 1 when the stage names none', () => {
+    deepStrictEqual(
+      [
+        phaseTitleOf({name: 'waitingForHostLock', retry: 1}),
+        phaseTitleOf({name: 'waitingForHostLock', retry: 30}),
+        phaseTitleOf({name: 'waitingForHostLock'}),
+      ],
+      [
+        {id: 'S026', values: ['1']},
+        {id: 'S026', values: ['30']},
+        {id: 'S026', values: ['1']},
+      ],
+    );
+  });
+
   it('F-2108 AC-3, AC-31: the running script stage has S118 with the show log link, whose command is the log command', () => {
     deepStrictEqual(phaseTitleOf({name: 'runningPreconnectScript'}), {
       id: 'S118',

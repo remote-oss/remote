@@ -37,8 +37,8 @@ export interface CliTarget {
   userDataFolder?: string;
   /** Variables added to the editor's environment for the CLI's process, such as `COMPOSE_PROJECT_NAME`. */
   environment?: Readonly<Record<string, string>>;
-  /** The default of the account's id update when the configuration names none; absent leaves the CLI's own. */
-  updateRemoteUserUidDefault?: 'off';
+  /** `never` holds off the account's id update whatever the configuration names; absent leaves the CLI its own. */
+  updateRemoteUserUidDefault?: 'never';
 }
 
 /** What `up` may be asked to do beyond the target. */
@@ -293,6 +293,8 @@ export interface AttachedCliTarget {
   containerId: string;
   /** The attach configuration file that applies, absolute; none when there is none. */
   configFile?: string;
+  /** A copy of that file the lifecycle runs read in its place (`--override-config`), absolute; `set-up` ignores it. */
+  overrideConfigFile?: string;
   dockerPath: string;
   logLevel: 'info' | 'debug' | 'trace';
   /** The size of the terminal the run's lifecycle commands show in, whole rows and columns of at least one. */
@@ -346,6 +348,9 @@ export function attachedUserCommandsArguments(
   return [
     'run-user-commands',
     ...attachedCommonArguments(target),
+    ...(target.overrideConfigFile === undefined
+      ? []
+      : ['--override-config', target.overrideConfigFile]),
     ...stageArguments(options),
   ];
 }

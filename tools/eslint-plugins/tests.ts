@@ -1,7 +1,8 @@
 /**
- * @fileoverview ESLint rule for the test standard of ADR-0003 that a test makes one assertion. The assertions of a
- * test are the calls of `node:assert` functions in its callback, nested callbacks included; a test that needs to
- * check several things puts them in one value and compares it once. Helpers a test calls are not followed.
+ * @fileoverview ESLint rules for the test standard of ADR-0003. `one-assertion`: a test makes one assertion. The
+ * assertions of a test are the calls of `node:assert` functions in its callback, nested callbacks included; a test that
+ * needs to check several things puts them in one value and compares it once. Helpers a test calls are not followed.
+ * `no-exclusive`: no test or suite is exclusive, since a `.only` left in a file makes every other test of the run skip.
  */
 
 import type {Rule} from 'eslint';
@@ -28,6 +29,9 @@ const ASSERTIONS = new Set([
   'throws',
 ]);
 const MAXIMUM_ASSERTIONS = 1;
+/** The functions that define one test, and those that define a suite, each of which has an exclusive `.only` form. */
+const EXCLUSIVE_TESTS = new Set(['it', 'test', 'specify']);
+const EXCLUSIVE_SUITES = new Set(['describe', 'context', 'suite']);
 
 interface CallNode {
   callee: {
@@ -111,8 +115,40 @@ const oneAssertion: Rule.RuleModule = {
   },
 };
 
-/** The `tests` plugin: `one-assertion`. */
+const noExclusive: Rule.RuleModule = {
+  meta: {
+    type: 'problem',
+    docs: {description: 'No test or suite is exclusive.'},
+    schema: [],
+    messages: {
+      exclusive:
+        '`{{name}}.only` runs only this {{kind}}; remove `.only` before pushing.',
+    },
+  },
+  create(context) {
+    return {
+      'CallExpression > MemberExpression.callee[property.name="only"]'(
+        node: Rule.Node,
+      ) {
+        const {object, property} = node as unknown as {
+          object: {name?: string};
+          property: Rule.Node;
+        };
+        const name = object.name ?? '';
+        if (EXCLUSIVE_TESTS.has(name) || EXCLUSIVE_SUITES.has(name)) {
+          context.report({
+            node: property,
+            messageId: 'exclusive',
+            data: {name, kind: EXCLUSIVE_TESTS.has(name) ? 'test' : 'suite'},
+          });
+        }
+      },
+    };
+  },
+};
+
+/** The `tests` plugin: `one-assertion` and `no-exclusive`. */
 export const testsPlugin = {
   meta: {name: 'tests'},
-  rules: {'one-assertion': oneAssertion},
+  rules: {'one-assertion': oneAssertion, 'no-exclusive': noExclusive},
 };

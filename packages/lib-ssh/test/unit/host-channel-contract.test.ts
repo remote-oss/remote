@@ -148,6 +148,10 @@ const SSH_HARNESS: ChannelHarness = {
   scriptFailures: ['channelClosed', 'spawnFailed', 'timeout'],
   copyFailures: ['copyToolMissing', 'copyFailed', 'channelClosed', 'timeout'],
   reachesClientFiles: false,
+  missingFolder: {
+    kind: 'notApplicable',
+    reason: 'a scripted transport: its host has no real file system',
+  },
   stage: (scenario: ContractScenario): Promise<StagedChannel> => {
     const spawner = new ScriptedSpawner(...scenarioScripts(scenario));
     return Promise.resolve({

@@ -9,6 +9,8 @@ import {
   isTrusted,
   nextEmptyWindow,
   recordLines,
+  readUserSettings,
+  restoreUserSettings,
   userSettings,
   variable,
   waitFor,
@@ -37,8 +39,10 @@ describe('Connect Current Window to Host in Restricted Mode', function () {
   this.timeout(300_000);
 
   let name = '';
+  let saved: string | undefined;
 
   before(async () => {
+    saved = readUserSettings();
     const folder = path.join(
       variable('HARNESS_RUN_FOLDER'),
       'c3014-restricted',
@@ -52,6 +56,12 @@ describe('Connect Current Window to Host in Restricted Mode', function () {
   });
 
   after(async () => {
+    restoreUserSettings(saved);
+    await userSettings({}).catch((caught: unknown) => {
+      console.log(
+        `acceptance: the editor did not read the restored user settings: ${caught instanceof Error ? caught.message : String(caught)}`,
+      );
+    });
     await closeWindow(name).catch(() => undefined);
   });
 

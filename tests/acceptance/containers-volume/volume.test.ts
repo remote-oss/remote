@@ -26,6 +26,7 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {dockerWrapper} from '../windows/dev-containers-view.ts';
+import {extensionlessScriptSpawns} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   statusBarText,
@@ -305,7 +306,13 @@ describe("C10's root step for the vscode volume (card containers-25)", function 
     await closeWindow(name);
   });
 
-  it('ruling-3604-server-tree (v3): a container that runs no command of ours as root has the server installed in the remote user’s own folder, never on the volume, and the log says why', async () => {
+  it('ruling-3604-server-tree (v3): a container that runs no command of ours as root has the server installed in the remote user’s own folder, never on the volume, and the log says why; it skips on Windows, where node cannot spawn the extensionless shell wrapper its dockerPath names', async function () {
+    if (!extensionlessScriptSpawns()) {
+      console.log(
+        'ruling-3604 v3: skipped on Windows, node cannot spawn the extensionless shell wrapper that dockerPath names (ENOENT); the Linux and macOS runs cover the row',
+      );
+      this.skip();
+    }
     await clearVolume();
     const program = dockerWrapper(
       'v3-no-root',

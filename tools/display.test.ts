@@ -13,9 +13,12 @@ import {
   type KeyDriver,
 } from '../tests/acceptance/windows/display.ts';
 import {
+  chooseQuickPickItem,
   chooseQuickPickRow,
   focusWindow,
+  harnessFocusReads,
   type FocusReads,
+  type ItemPickReads,
 } from '../tests/acceptance/windows/renderer.ts';
 
 /** An activation that never settles; every other call is answered by `answer`, and `before` sees each call. */
@@ -63,7 +66,9 @@ describe('the display and renderer driver rows (card #3010)', () => {
           ? activeName
           : '',
     );
-    const reads = focusReadsOf(driver, () => activeWindowNameOf(driver));
+    const reads = focusReadsOf(driver, () =>
+      activeWindowNameOf(driver, 'linux'),
+    );
     let caught: unknown;
     try {
       await focusWindow('a window', reads, 1_000);
@@ -79,6 +84,34 @@ describe('the display and renderer driver rows (card #3010)', () => {
         caught instanceof Error && caught.message.includes(activeName),
       ],
       [true, true, true, true],
+    );
+  });
+
+  it('card #5090 (c5090-active-name-platform): off Linux the active window is not read and the driver is never called; on Linux it is the driver’s name, and none for an empty name', async () => {
+    const asked: string[][] = [];
+    function driver(name: string): KeyDriver {
+      return (...words) => {
+        asked.push(words);
+        return Promise.resolve(name);
+      };
+    }
+    const notRead = [
+      await activeWindowNameOf(driver('a window'), 'win32'),
+      await activeWindowNameOf(driver('a window'), 'darwin'),
+    ];
+    const askedOff = asked.length;
+    const on = [
+      await activeWindowNameOf(driver('a window'), 'linux'),
+      await activeWindowNameOf(driver(''), 'linux'),
+    ];
+    deepStrictEqual(
+      {notRead, askedOff, on, askedOn: asked.length - askedOff},
+      {
+        notRead: ['not read on win32', 'not read on darwin'],
+        askedOff: 0,
+        on: ['a window', 'none'],
+        askedOn: 2,
+      },
     );
   });
 
@@ -262,6 +295,116 @@ describe('the display and renderer driver rows (card #3010)', () => {
           ),
       ],
       [true, true, true],
+    );
+  });
+});
+
+describe('the harness focus reads of the renderer (card #4915)', () => {
+  it("card #4915: the focus wait's activation reads the display through the key driver on Linux, and off Linux asks the window's page for the focus over the protocol", async () => {
+    const calls: string[][] = [];
+    function driver(...words: string[]): Promise<string> {
+      calls.push(words);
+      return Promise.resolve('');
+    }
+    const brought: string[] = [];
+    function bringToFront(name: string): Promise<void> {
+      brought.push(name);
+      return Promise.resolve();
+    }
+    const inert = {windowId: undefined, confirmed: false, candidates: []};
+    const seen: unknown[] = [];
+    for (const platform of ['win32', 'darwin']) {
+      seen.push([
+        await harnessFocusReads(platform, driver, bringToFront).activate(
+          'a window',
+        ),
+        calls.length,
+      ]);
+    }
+    seen.push(brought);
+    await harnessFocusReads('linux', driver, bringToFront).activate('a window');
+    seen.push([calls.map(words => words[0]), brought.length]);
+    deepStrictEqual(seen, [
+      [inert, 0],
+      [inert, 0],
+      ['a window', 'a window'],
+      [['search'], 2],
+    ]);
+  });
+
+  it('card #4915: a bring to front that fails is no answer, and the activation stays the inert one', async () => {
+    const inert = {windowId: undefined, confirmed: false, candidates: []};
+    deepStrictEqual(
+      await harnessFocusReads(
+        'win32',
+        () => {
+          throw new Error('the key driver must not be reached off Linux');
+        },
+        () => Promise.reject(new Error('the page is gone')),
+      ).activate('a window'),
+      inert,
+    );
+  });
+});
+
+/** The items of a pick of fourteen, whose list draws the first thirteen until a filter is typed. */
+const PICK_ITEMS = Array.from(
+  {length: 14},
+  (unused, index) => `host-${String(index + 1)}`,
+);
+
+/** A pick of {@link PICK_ITEMS} whose list holds the items the filter matches once it is typed. */
+function virtualPick(calls: string[]): ItemPickReads {
+  let filter = '';
+  return {
+    quickPick: () => {
+      calls.push('open');
+      return Promise.resolve({placeholder: '', items: PICK_ITEMS.slice(0, 13)});
+    },
+    type: (window, text) => {
+      calls.push(`type ${text}`);
+      filter = text;
+      return Promise.resolve();
+    },
+    lists: (window, label) =>
+      Promise.resolve(
+        PICK_ITEMS.filter(item => item.includes(filter)).includes(label),
+      ),
+    everyLabel: () => {
+      calls.push('clear');
+      return Promise.resolve(PICK_ITEMS);
+    },
+    enter: () => {
+      calls.push('enter');
+      return Promise.resolve();
+    },
+  };
+}
+
+describe('the choice of an item of a quick pick whose list draws few rows (card #3856)', () => {
+  it('card #3856: an item the list has not drawn before the filter is typed is found by the filter and chosen', async () => {
+    const calls: string[] = [];
+    await chooseQuickPickItem('a window', 'host-14', virtualPick(calls));
+    deepStrictEqual(calls, ['open', 'type host-14', 'enter']);
+  });
+
+  it('card #3856: a label no item has fails naming every item, drawn or not, and presses nothing', async () => {
+    const calls: string[] = [];
+    const failure = await chooseQuickPickItem(
+      'a window',
+      'absent',
+      virtualPick(calls),
+    ).then(
+      () => 'no failure',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      [failure, calls],
+      [
+        `window a window: no item "absent" among ${JSON.stringify(PICK_ITEMS)}`,
+        ['open', 'type absent', 'clear'],
+      ],
     );
   });
 });

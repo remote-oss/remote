@@ -3,6 +3,7 @@ import {
   killCommandOf,
   processIsGone,
   processTableCommand,
+  recordedStateOf,
 } from '../tests/acceptance/windows/process-control.ts';
 import {processTreeOfTable} from './process-tree.ts';
 
@@ -73,6 +74,17 @@ describe('the processes the killed-window rows look at (#3561)', () => {
         {processId: 100, parent: 4, group: 0},
         {processId: 200, parent: 100, group: 0},
       ],
+    );
+  });
+
+  it('the recorded processes of a window are none when it recorded no pid file, live while one runs, and ended once every one has', () => {
+    deepStrictEqual(
+      [
+        recordedStateOf(undefined),
+        recordedStateOf([{live: false}, {live: true}]),
+        recordedStateOf([{live: false}, {live: false}]),
+      ],
+      ['none', 'live', 'ended'],
     );
   });
 });

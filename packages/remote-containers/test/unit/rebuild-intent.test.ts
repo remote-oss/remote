@@ -23,10 +23,12 @@ function earlierMemento(initial: unknown): IntentMemento {
 describe('the rebuild intent', () => {
   it('contracts §3: a stored intent is taken once, flattened, and its file is gone', async () => {
     const files = new MemoryFiles();
-    const handoffs = rebuildHandoffsOn(files);
-    await storeRebuildIntent(handoffs, 'first', {buildNoCache: true});
-    const first = takeRebuildIntent(handoffs, 'first');
-    const second = takeRebuildIntent(handoffs, 'first');
+    await storeRebuildIntent(rebuildHandoffsOn(files), 'first', {
+      buildNoCache: true,
+    });
+    const taker = rebuildHandoffsOn(files);
+    const first = takeRebuildIntent(taker, 'first');
+    const second = takeRebuildIntent(taker, 'first');
     deepStrictEqual(
       [first, second, files.names(handoffFolderOf('rebuild-intent'))],
       [
@@ -76,12 +78,13 @@ describe('the rebuild intent', () => {
 
   it('contracts §3: an intent older than five minutes is dropped unread', async () => {
     const files = new MemoryFiles();
-    const handoffs = rebuildHandoffsOn(files);
-    await storeRebuildIntent(handoffs, 'first', {buildNoCache: false});
+    await storeRebuildIntent(rebuildHandoffsOn(files), 'first', {
+      buildNoCache: false,
+    });
     files.clock += 300_001;
     deepStrictEqual(
       [
-        takeRebuildIntent(handoffs, 'first'),
+        takeRebuildIntent(rebuildHandoffsOn(files), 'first'),
         files.names(handoffFolderOf('rebuild-intent')),
       ],
       [undefined, []],
@@ -138,6 +141,26 @@ describe('the rebuild intent', () => {
         window => takeRebuildIntent(window, 'first') !== undefined,
       ),
       [true, false],
+    );
+  });
+
+  it('contracts §3: the host that stored an intent leaves it, the next host takes it, and an intent of an older host is still taken', async () => {
+    const files = new MemoryFiles();
+    const storing = rebuildHandoffsOn(files, undefined, 'storing');
+    await storeRebuildIntent(storing, 'first', {buildNoCache: true});
+    const own = takeRebuildIntent(storing, 'first');
+    const next = takeRebuildIntent(
+      rebuildHandoffsOn(files, undefined, 'next'),
+      'first',
+    );
+    await storeRebuildIntent(storing, 'second', {buildNoCache: false});
+    const later = takeRebuildIntent(
+      rebuildHandoffsOn(files, undefined, 'later'),
+      'second',
+    );
+    deepStrictEqual(
+      [own, next?.buildNoCache, later?.buildNoCache],
+      [undefined, true, false],
     );
   });
 });

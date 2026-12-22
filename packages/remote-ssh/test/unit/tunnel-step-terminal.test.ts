@@ -16,7 +16,10 @@ import {
 import {RecordingTerminals} from 'lib-ssh/testing/recording-terminal';
 import {createLogger, type Level} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
-import {openTunnelStep} from '../../src/pipeline/tunnel-step.ts';
+import {
+  LISTEN_REACHABLE_SCRIPT,
+  openTunnelStep,
+} from '../../src/pipeline/tunnel-step.ts';
 import type {StartedServer} from 'lib-server';
 import type {ConnectionLease} from '../../src/pipeline/steps.ts';
 import {emptyRecording, INPUT, leaseOf, STARTED} from './pipeline.fixture.ts';
@@ -142,6 +145,7 @@ function stepWith(
   });
   const base = leaseOf(emptyRecording());
   const asked: string[] = [];
+  const scripts: string[] = [];
   const lease = {
     ...base,
     channel: {
@@ -150,6 +154,7 @@ function stepWith(
         onLine: (line: string) => void,
       ) => {
         asked.push('listening');
+        scripts.push(request.script);
         if (options.listening === 'hangs') {
           return new Promise(resolve => {
             request.cancellation.addEventListener('abort', () => {
@@ -201,6 +206,7 @@ function stepWith(
     logins,
     disposals,
     asked,
+    scripts,
     waits: () => waits,
     portsChosen: () => portsChosen,
     recorded,
@@ -733,6 +739,12 @@ describe('the step that opens the window tunnel, secondSsh and socket paths (car
         hints: [FORWARDING_PROHIBITED_HINT],
       },
     });
+  });
+
+  it('F-2104 AC-48 (ruling-1985-forwarding-fails): the second ssh asks the host about the addresses that 127.0.0.1 reaches, so a server on the bind host alone is not one that listens', async () => {
+    const {context, pending} = await refusedFirstForward({listening: 'no'}, 0);
+    await pending;
+    deepStrictEqual(context.scripts, [LISTEN_REACHABLE_SCRIPT]);
   });
 
   it('F-2104 AC-48 (ruling-1985-forwarding-fails): on the second ssh a closed proving connection with no server listening is the connection closed, with no hint', async () => {

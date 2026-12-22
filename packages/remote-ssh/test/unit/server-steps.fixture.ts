@@ -13,6 +13,7 @@ import {
   type AcceptanceStore,
   type HostLockLoop,
   type LicenceModal,
+  type LockWait,
   type ModalAnswer,
   type ProbedHost,
   RESULT_BEGIN,
@@ -126,6 +127,7 @@ export function dependencies(
     onInstallFolderRefused: () => undefined,
     onPrerequisitesMissing: () => undefined,
     onCommandMissing: () => undefined,
+    onServerStartFailed: () => undefined,
     onLocalDownloadFailed: () => undefined,
     bootstrapArchive: BOOTSTRAP_ARCHIVE,
     onLocalBootstrapFailed: () => undefined,
@@ -144,6 +146,7 @@ export function dependencies(
       layers: ['defaultProfileUser'],
       acceptsBaseUrl: false,
       placeholders: BASE_PLACEHOLDERS,
+      refusesEmptyValues: false,
     },
     rejectBindHost: () => undefined,
     parseUri: () => undefined,
@@ -237,6 +240,7 @@ export const HOST: ProbedHost = {
   architecture: 'x64',
   libc: 'glibc',
   release: 'debian',
+  prettyName: 'Debian GNU/Linux 12 (bookworm)',
   home: '/home/alex',
   temporaryFolder: '/tmp',
   loginShell: '/bin/sh',
@@ -295,4 +299,15 @@ export function surfacesOf(
     tunnels: {openTunnel: () => Promise.resolve({})},
     defaultReadEvents: QUIET_READ_EVENTS,
   };
+}
+
+/** The server ports of the wiring, over `dependencies(changes)`: the loop `lockLoopFor` makes, or `dependencies`' own. */
+export function wiringServerPorts(
+  changes: Partial<ServerStepDependencies> = {},
+  lockLoopFor?: (onWait: (wait: LockWait) => void) => HostLockLoop,
+): Omit<ServerStepDependencies, 'lockLoop'> & {
+  lockLoopFor: (onWait: (wait: LockWait) => void) => HostLockLoop;
+} {
+  const {lockLoop, ...rest} = dependencies(changes);
+  return {...rest, lockLoopFor: lockLoopFor ?? (() => lockLoop)};
 }

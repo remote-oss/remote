@@ -8,8 +8,10 @@ import {
   killClientAlone,
   NODE_GROUP_SYSTEM,
   reapProcessGroup,
+  startTaskkill,
   treeKillerOver,
 } from '../../src/process-group.ts';
+import {systemProgramPath} from '../../src/program-path.ts';
 
 /** A system that records what was done to it, and runs what was scheduled when asked. */
 function recording(posix: boolean) {
@@ -98,6 +100,20 @@ describe('ending a process group', () => {
       [before, done],
       [['taskkill 4321'], ['taskkill 4321', 'alone 4321']],
     );
+  });
+
+  it('#5277: the tree kill starts taskkill by its absolute path under the system folder, with the process id, /T and /F', () => {
+    const started: unknown[][] = [];
+    startTaskkill(4321, (program, argumentList) => {
+      started.push([program, argumentList]);
+      return new EventEmitter();
+    });
+    deepStrictEqual(started, [
+      [
+        systemProgramPath('taskkill.exe', process.env),
+        ['/pid', '4321', '/T', '/F'],
+      ],
+    ]);
   });
 
   it('#2664: ending a client alone asks the system once, and a client that is gone is no failure', () => {

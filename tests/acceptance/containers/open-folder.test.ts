@@ -24,6 +24,7 @@ import {
   withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {engineSuffix} from '../windows/platform-forms.ts';
+import {missingDockerReading} from '../windows/dialog-reading.ts';
 
 /**
  * Opens a local window on a folder of its own and gives its name. The rows start from a window with a folder because
@@ -137,7 +138,7 @@ describe('Open Folder in Container (card containers-17)', function () {
           folderDialog: await folderDialogOpen(empty),
         },
         {
-          message: 'Docker version 17.12.0 or later required.',
+          message: missingDockerReading(bogus).message,
           folderDialog: false,
         },
       );
@@ -188,8 +189,8 @@ describe('Open Folder in Container (card containers-17)', function () {
         {
           refused: {
             dialog: [
-              'Docker version 17.12.0 or later required.',
-              `Command not found: '${bogus}'. Check the license for details.`,
+              missingDockerReading(bogus).message,
+              missingDockerReading(bogus).details,
             ],
             picker: false,
             remoteName: 'dev-container',

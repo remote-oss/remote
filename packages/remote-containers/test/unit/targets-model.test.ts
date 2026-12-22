@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {historyOf, withFolderRemoved} from '../../src/attach/folder-history.ts';
 import type {ListedContainer} from '../../src/explorer/listed-containers.ts';
 import {
   type RowIcon,
@@ -6,6 +7,7 @@ import {
   targetsTreeOf,
   type TargetRow,
   type TargetsInput,
+  recordedFolderOf,
   type WelcomeKey,
 } from '../../src/explorer/targets-model.ts';
 
@@ -44,6 +46,7 @@ function inputOf(
   return {
     containers,
     window: {folderOpen: false, connection: undefined},
+    folderHistory: {},
     withConfiguration: new Set(),
     now: FIXED_NOW,
     translate: template => template,
@@ -243,16 +246,20 @@ describe('the targets model (card containers-29)', () => {
         }),
       ]),
       [
-        ['vm', 'Created', 'container other created start details inspect log'],
+        [
+          'vm',
+          'Created',
+          'container other created attach start details inspect log',
+        ],
         [
           'vmOutline',
           'Paused',
-          'container other paused stop details inspect log',
+          'container other paused attach stop remove details inspect log',
         ],
         [
           'vmOutline',
           'Restarting 8 seconds',
-          'container other restarting start details inspect log',
+          'container other restarting attach start details inspect log',
         ],
       ],
     );
@@ -271,12 +278,12 @@ describe('the targets model (card containers-29)', () => {
         [
           'vm',
           'Exited 5 hours ago',
-          'container other exited start remove details inspect log',
+          'container other exited attach start remove details inspect log',
         ],
         [
           'vm',
           'Exited',
-          'container other exited start remove details inspect log',
+          'container other exited attach start remove details inspect log',
         ],
       ],
     );
@@ -576,7 +583,12 @@ describe('the targets model (card containers-29)', () => {
         ],
         [
           'otherContainers',
-          [['v', 'container other running stop remove details inspect log']],
+          [
+            [
+              'v',
+              'container other running attach stop remove details inspect log',
+            ],
+          ],
         ],
       ],
     );
@@ -589,7 +601,7 @@ describe('the targets model (card containers-29)', () => {
         statusOf(container({state: 'removing'})),
         iconsOf([container({state: 'dead'})])[0],
       ],
-      ['container other details inspect log', 'Removing', 'vm'],
+      ['container other attach details inspect log', 'Removing', 'vm'],
     );
   });
 
@@ -690,7 +702,7 @@ describe('the targets model (card containers-29)', () => {
       [
         'vmActive',
         'Connected',
-        'container other running own details inspect log',
+        'container other running own attach details inspect log',
       ],
     );
   });
@@ -760,12 +772,12 @@ describe('the targets model (card containers-29)', () => {
     );
   });
 
-  it('F-0902 3.1: remove is on running and exited rows and no other', () => {
+  it('F-0902 3.1, F-0901 AC-41: remove is on running, paused and exited rows and no other', () => {
     deepStrictEqual(
       ['running', 'exited', 'paused', 'created', 'restarting', 'dead'].map(
         state => actionsOf(container({state})).includes('remove'),
       ),
-      [true, true, false, false, false, false],
+      [true, true, true, false, false, false],
     );
   });
 
@@ -875,5 +887,343 @@ describe('a Docker Compose dev container in the view (card containers-146)', () 
       binds: BINDS,
     });
     deepStrictEqual(rowOf(compose).children[0]?.viewItem, 'folder');
+  });
+});
+
+describe('the attached containers in the view (card containers-165)', () => {
+  it('F-0901 AC-33, AC-28, F-0902 AC-9 (c165-group-part): a plain container with a recorded folder moves to Dev Containers with its label, tooltip and one container-shaped row unchanged, and one with none stays in Other Containers', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const withNone = targetsTreeOf(inputOf([plain]));
+    const withOne = targetsTreeOf(
+      inputOf([plain], {
+        folderHistory: {webapp: {folders: ['/work/app'], active: undefined}},
+      }),
+    );
+    const before = withNone.groups[0]?.rows[0];
+    const after = withOne.groups[0]?.rows[0];
+    deepStrictEqual(
+      [
+        withNone.groups.map(group => group.id),
+        withOne.groups.map(group => group.id),
+        after?.label,
+        after?.tooltip,
+        after?.viewItem,
+        after?.children,
+        after?.viewItem === before?.viewItem,
+      ],
+      [
+        ['otherContainers'],
+        ['devContainers'],
+        'node:20',
+        before?.tooltip,
+        before?.viewItem,
+        [],
+        true,
+      ],
+    );
+  });
+
+  it('F-0901 AC-12, AC-13, F-0902 AC-10, AC-19, AC-20 (c165-children-part): two recorded folders make a parent row with a child for each, the active one first with the active icon and only the open actions, and the recent ones with the actions to open and remove them', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const input = inputOf([plain], {
+      window: {
+        folderOpen: true,
+        connection: {
+          containerId: plain.id,
+          hostPath: '',
+          remoteWorkspaceFolder: '/work/b',
+        },
+      },
+      folderHistory: {
+        webapp: {folders: ['/work/b', '/work/a'], active: '/work/b'},
+      },
+    });
+    const parent = targetsTreeOf(input).groups[0]?.rows[0];
+    deepStrictEqual(
+      [
+        parent?.viewItem.includes('attach'),
+        parent?.children.map(child => [
+          child.label,
+          child.icon,
+          child.tooltip,
+          child.viewItem,
+        ]),
+      ],
+      [
+        true,
+        [
+          ['b', 'folderActive', 'Active Folder b', 'folder own activeFolder'],
+          ['a', 'folder', 'a', 'folder openFolder removeFolder'],
+        ],
+      ],
+    );
+  });
+  it('F-0901 AC-12 (c165-other-window-part): a record whose container another window is connected to shows no active folder, and a window that is not connected to any shows none either', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const history = {
+      webapp: {folders: ['/work/b', '/work/a'], active: '/work/b'},
+    };
+    function icons(
+      connection: TargetsInput['window']['connection'],
+    ): string[] | undefined {
+      return targetsTreeOf(
+        inputOf([plain], {
+          window: {folderOpen: true, connection},
+          folderHistory: history,
+        }),
+      ).groups[0]?.rows[0]?.children.map(child => child.icon);
+    }
+    deepStrictEqual(
+      [
+        icons({
+          containerId: 'another',
+          hostPath: '',
+          remoteWorkspaceFolder: '/work/b',
+        }),
+        icons(undefined),
+      ],
+      [
+        ['folder', 'folder'],
+        ['folder', 'folder'],
+      ],
+    );
+  });
+
+  it('F-0902 AC-10 (c165-no-state-part): a row whose container has no state names no recorded folder to a command', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const [first] =
+      targetsTreeOf(
+        inputOf([plain], {
+          folderHistory: {
+            webapp: {folders: ['/work/b', '/work/a'], active: undefined},
+          },
+        }),
+      ).groups[0]?.rows[0]?.children ?? [];
+    deepStrictEqual(
+      [
+        recordedFolderOf(first)?.folder,
+        recordedFolderOf({
+          ...first,
+          container: {image: 'node:20', state: undefined},
+        }),
+      ],
+      ['/work/b', undefined],
+    );
+  });
+
+  it('F-0902 AC-10 (c165-recorded-part): a folder of the history names its container and folder to a command, and any other argument names none', () => {
+    const plain = container({name: 'webapp', image: 'node:20'});
+    const parent = targetsTreeOf(
+      inputOf([plain], {
+        folderHistory: {
+          webapp: {folders: ['/work/b', '/work/a'], active: undefined},
+        },
+      }),
+    ).groups[0]?.rows[0];
+    const [first] = parent?.children ?? [];
+    deepStrictEqual(
+      [
+        recordedFolderOf(first),
+        recordedFolderOf(parent),
+        recordedFolderOf(undefined),
+        recordedFolderOf('text'),
+        recordedFolderOf({...first, viewItem: 'container other'}),
+      ],
+      [
+        {
+          folder: '/work/b',
+          containerName: 'webapp',
+          containerId: plain.id,
+          image: 'node:20',
+          state: 'running',
+          devContainer: false,
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ],
+    );
+  });
+});
+
+describe('the sub-folders of a bind-mount dev container in the view (card #3894)', () => {
+  function bound(): ListedContainer {
+    return container({
+      id: 'bound',
+      name: 'quirky_bell',
+      labels: DEV_LABELS,
+      binds: [{source: '/home/u/proj', destination: '/workspaces/proj'}],
+    });
+  }
+  const history = {
+    quirky_bell: {
+      folders: ['/workspaces/proj/sub2', '/workspaces/proj/sub'],
+      active: undefined,
+      original: '/workspaces/proj',
+    },
+  };
+  function childrenOf(
+    changes: Partial<TargetsInput>,
+  ): Array<[string, string, string, string]> {
+    return rowOf(bound(), changes).children.map(child => [
+      child.label,
+      child.description,
+      child.icon,
+      child.viewItem,
+    ]);
+  }
+
+  it('F-0901 AC-59, BR-2 (c3894-merged-part): with no sub-folder recorded the container stays the single merged row with no child', () => {
+    deepStrictEqual(childrenOf({}), []);
+  });
+
+  it('F-0901 AC-59, BR-2 (c3894-order-part): with sub-folders recorded the container has the original folder first and then the sub-folders most recent first, the original with no Remove Recent Folder', () => {
+    deepStrictEqual(childrenOf({folderHistory: history}), [
+      ['proj', '/workspaces/proj', 'folder', 'folder devFolder openFolder'],
+      [
+        'sub2',
+        '/workspaces/proj/sub2',
+        'folder',
+        'folder devFolder openFolder removeFolder',
+      ],
+      [
+        'sub',
+        '/workspaces/proj/sub',
+        'folder',
+        'folder devFolder openFolder removeFolder',
+      ],
+    ]);
+  });
+
+  it('F-0901 AC-59 (c3894-active-part): in the window on a sub-folder that row is the active one with the active icon and no open or remove token, and in the window on the original folder the original is', () => {
+    const connection = {
+      containerId: 'bound',
+      hostPath: '/home/u/proj',
+      remoteWorkspaceFolder: '/workspaces/proj',
+    };
+    deepStrictEqual(
+      [
+        childrenOf({
+          folderHistory: {
+            quirky_bell: {
+              ...history.quirky_bell,
+              active: '/workspaces/proj/sub',
+            },
+          },
+          window: {folderOpen: true, connection},
+        }).map(child => [child[0], child[2], child[3]]),
+        childrenOf({
+          folderHistory: history,
+          window: {folderOpen: true, connection},
+        }).map(child => [child[0], child[2], child[3]]),
+      ],
+      [
+        [
+          ['proj', 'folder', 'folder devFolder openFolder'],
+          ['sub', 'folderActive', 'folder devFolder activeFolder'],
+          ['sub2', 'folder', 'folder devFolder openFolder removeFolder'],
+        ],
+        [
+          ['proj', 'folderActive', 'folder devFolder activeFolder'],
+          ['sub2', 'folder', 'folder devFolder openFolder removeFolder'],
+          ['sub', 'folder', 'folder devFolder openFolder removeFolder'],
+        ],
+      ],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-parent-open-part): the container row that has folder rows offers no Open in Container, its folder rows do, and with none recorded it keeps it', () => {
+    deepStrictEqual(
+      [
+        rowOf(bound(), {
+          folderHistory: history,
+          withConfiguration: new Set(['bound']),
+        }).viewItem.includes('openFolder'),
+        rowOf(bound(), {
+          withConfiguration: new Set(['bound']),
+        }).viewItem.includes('openFolder'),
+      ],
+      [false, true],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-parent-menu-part): the row of a connected container that has folder rows has no Close Workspace token of its own, which its active folder row holds, and with none recorded it keeps it', () => {
+    const connection = {
+      containerId: 'bound',
+      hostPath: '/home/u/proj',
+      remoteWorkspaceFolder: '/workspaces/proj',
+    };
+    deepStrictEqual(
+      [
+        rowOf(bound(), {
+          folderHistory: history,
+          window: {folderOpen: true, connection},
+        }).viewItem.includes('activeFolder'),
+        rowOf(bound(), {
+          window: {folderOpen: true, connection},
+        }).viewItem.includes('activeFolder'),
+      ],
+      [false, true],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-one-original-part): the original folder is the one the record keeps, the connect’s own, even when the mount is above it, and no row repeats another’s id', () => {
+    const above = container({
+      id: 'above',
+      name: 'quirky_bell',
+      labels: DEV_LABELS,
+      binds: [{source: '/home/u/proj', destination: '/workspaces/proj'}],
+    });
+    const children = rowOf(above, {
+      folderHistory: {
+        quirky_bell: {
+          folders: ['/workspaces/proj/sub'],
+          active: undefined,
+          original: '/workspaces/proj/src',
+        },
+      },
+    }).children;
+    deepStrictEqual(
+      [
+        children.map(child => child.description),
+        new Set(children.map(child => child.id)).size,
+      ],
+      [['/workspaces/proj/src', '/workspaces/proj/sub'], 2],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-merge-back-part): once the last sub-folder is removed the container is the single merged row again', () => {
+    deepStrictEqual(
+      childrenOf({
+        folderHistory: withFolderRemoved(
+          withFolderRemoved(
+            historyOf(history),
+            'quirky_bell',
+            '/workspaces/proj/sub2',
+          ),
+          'quirky_bell',
+          '/workspaces/proj/sub',
+        ),
+      }),
+      [],
+    );
+  });
+
+  it('F-0901 AC-59 (c3894-argument-part): the row of a sub-folder, as a command is given it, names its dev container, and the row of an attached container’s folder does not', () => {
+    const [, nested] = rowOf(bound(), {
+      folderHistory: history,
+    }).children;
+    deepStrictEqual(
+      [
+        recordedFolderOf(nested)?.devContainer,
+        recordedFolderOf(nested)?.folder,
+        recordedFolderOf({
+          ...nested,
+          viewItem: 'folder openFolder removeFolder',
+        })?.devContainer,
+      ],
+      [true, '/workspaces/proj/sub2', false],
+    );
   });
 });

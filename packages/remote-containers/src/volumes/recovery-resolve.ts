@@ -16,6 +16,7 @@ import {exploredVolumeNameValid} from './explore-definition.ts';
 import {
   recoveryConfigurationOf,
   recoveryIdLabels,
+  recoveryWorkspaceFolderOf,
 } from './recovery-container.ts';
 import {UNIQUE_VOLUME, type DevContainerVolume} from './volume-payload.ts';
 import {
@@ -56,26 +57,26 @@ export async function resolveRecovery(
     !exploredVolumeNameValid(volumeName) ||
     !plainFolder(target.folder)
   ) {
-    ports.logger.info('the recovery container has no volume or folder');
+    ports.logger.error('the recovery container has no volume or folder');
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   if (!ports.picked(volumeName)) {
-    ports.logger.info(
+    ports.logger.error(
       `the recovery of the volume ${volumeName} was never asked for`,
     );
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   const inspected = await stepOf(ports, volumeInspectArguments(volumeName));
   if (!inspected.succeeded) {
-    ports.logger.info(`the volume ${volumeName} is not there`);
+    ports.logger.error(`the volume ${volumeName} is not there`);
     return {kind: 'failed', failure: containerSetupFailed()};
   }
   const image = await readyImage(ports, ports.settings());
   if (!image.succeeded) {
-    ports.logger.info(`the recovery image is not ready: ${image.detail}`);
+    ports.logger.error(`the recovery image is not ready: ${image.detail}`);
     return {kind: 'failed', failure: containerSetupFailed()};
   }
-  const folder = `${VOLUME_ROOT}/${target.folder}`;
+  const folder = recoveryWorkspaceFolderOf(target.folder);
   const configFile = ports.configFileOf(volumeName);
   const configText = recoveryConfigurationOf(
     image.image,

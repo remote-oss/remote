@@ -7,8 +7,16 @@
 import {deepStrictEqual, throws} from 'node:assert';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
-import {openFolderWindow} from '../windows/folder-windows.ts';
+import {
+  closeWindow,
+  dockerVolumes,
+  inWindow,
+  runLabelArguments,
+  variable,
+  waitFor,
+} from '../windows/harness.ts';
+import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
+import {docker, dockerObjects} from './resolve-support.ts';
 import {backLabel} from '../windows/platform-forms.ts';
 import {
   acceptQuickPick,
@@ -16,18 +24,24 @@ import {
   detailedQuickPickRows,
   dialogOf,
   editorTabs,
+  pageText,
   pressEscape,
   pressQuickPickTitleButton,
   quickPickChecks,
   quickPickChrome,
   quickPickFacts,
+  allQuickPickRows,
   quickPickRows,
   statusItem,
   toggleQuickPickRow,
   typeInQuickPick,
 } from '../windows/renderer.ts';
 import {
+  clearThrough,
   FEATURES_PLACEHOLDER,
+  IMMEDIATE_MILLISECONDS,
+  indexRequests,
+  listedAfterShown,
   screenWith,
 } from '../windows/authoring-support.ts';
 
@@ -58,11 +72,13 @@ function configurationText(folder: string): string {
 async function opened(
   label: string,
   text: string,
+  arrival: (window: string) => Promise<unknown> = window =>
+    screenWith(window, FEATURES_PLACEHOLDER),
 ): Promise<{window: string; folder: string}> {
   const folder = folderWith(label, text);
   const window = await openFolderWindow(folder);
   inWindow(window, COMMAND).catch(() => undefined);
-  await screenWith(window, FEATURES_PLACEHOLDER);
+  await arrival(window);
   return {window, folder};
 }
 
@@ -71,8 +87,9 @@ async function withPick(
   label: string,
   text: string,
   body: (window: string, folder: string) => Promise<void>,
+  arrival?: (window: string) => Promise<unknown>,
 ): Promise<void> {
-  const {window, folder} = await opened(label, text);
+  const {window, folder} = await opened(label, text, arrival);
   try {
     await body(window, folder);
   } finally {
@@ -246,49 +263,199 @@ describe('Configure Container Features: the pick and the write (card containers-
     );
   });
 
-  it('F-0807 AC-10, AC-12 (reading-1971-picker-is-f0804s): the pre-checked item is checked and counted, typing narrows the list to the items whose label matches, and a text that only the raw reference holds matches no item', async () => {
+  it('F-0807 AC-10, AC-12, F-0804 AC-30 (c150-filter): the pre-checked item is checked and counted, typing narrows the list to the items whose label or second-line sentence matches, a fragment of one sentence lists that item alone, and an owner login or a reference matches no item', async () => {
     const listed = JSON.stringify({
       features: {[`${idOf(GIT_LABEL)}:1.2`]: {}},
     });
     await withPick('c150-filter', listed, async window => {
       const checks = await quickPickChecks(window);
       const counter = (await quickPickChrome(window)).counter;
-      await typeInQuickPick(window, 'common');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      const narrowed = (await quickPickRows(window)).map(each => each.label);
-      await clearQuickPickInput(window);
-      await typeInQuickPick(window, 'ghcr.io/devcontainers');
-      await new Promise(resolve => setTimeout(resolve, 700));
-      const byReference = (await quickPickRows(window)).map(each => each.label);
+      const everything = await allQuickPickRows(window);
+      function matching(typed: string): string[] {
+        return everything
+          .filter(
+            entry =>
+              entry.label.toLowerCase().includes(typed) ||
+              entry.detail.toLowerCase().includes(typed),
+          )
+          .map(entry => entry.label);
+      }
+      const narrowedBy: string[][] = [];
+      for (const typed of [
+        'common',
+        'every shape of option',
+        'remote-oss-run',
+        'ghcr.io/devcontainers',
+      ]) {
+        await clearQuickPickInput(window);
+        await typeInQuickPick(window, typed);
+        await new Promise(resolve => setTimeout(resolve, 700));
+        narrowedBy.push(
+          (await allQuickPickRows(window)).map(each => each.label),
+        );
+      }
       await pressEscape(window);
       deepStrictEqual(
         [
           checks.filter(each => each.checked).map(each => labelOf(each.label)),
           counter,
-          narrowed,
-          byReference,
+          narrowedBy.map(labels => labels.toSorted()),
         ],
-        [[GIT_LABEL], '1 Selected', [COMMON], []],
+        [
+          [GIT_LABEL],
+          '1 Selected',
+          [matching('common').toSorted(), [LAB_LABEL], [], []],
+        ],
       );
     });
   });
 
-  it('F-0807 AC-30 (c150-escape): Escape with items toggled closes the pick and leaves the file byte for byte and no editor open', async () => {
+  /** What the spec gives as reference data for a Feature the image already holds: the two strings the screen must not show. */
+  const LOCKED_TEXTS = [
+    'Feature is included in base image and cannot be removed',
+    'pre-installed features',
+  ];
+
+  /** Builds an image from the run's whose `devcontainer.metadata` label names the Feature `key` as applied; gives its tag. */
+  async function imageNaming(key: string): Promise<string> {
+    const context = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c150-applied-image',
+    );
+    mkdirSync(context, {recursive: true});
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      [
+        `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}`,
+        `LABEL devcontainer.metadata='${JSON.stringify([{id: key}])}'`,
+        '',
+      ].join('\n'),
+    );
+    const imageTag = `c150-applied:${variable('HARNESS_RUN_ID')}`;
+    await docker('build', '--tag', imageTag, ...runLabelArguments(), context);
+    return imageTag;
+  }
+
+  it('F-0804 AC-18 (c150-applied): a Feature that the target image’s devcontainer.metadata label names is an ordinary item, listed unchecked and toggled on and off, with neither "included in base image" nor "pre-installed features" anywhere on the screen', async () => {
+    const image = await imageNaming(keyOf(GIT_LABEL));
+    await withPick('c150-applied', JSON.stringify({image}), async window => {
+      /** Whether the Git row's checkbox is checked. */
+      async function checked(): Promise<boolean> {
+        return (await quickPickChecks(window)).some(
+          each => labelOf(each.label) === GIT_LABEL && each.checked,
+        );
+      }
+      const states: boolean[] = [await checked()];
+      await toggleQuickPickRow(window, GIT_LABEL);
+      states.push(await checked());
+      await toggleQuickPickRow(window, GIT_LABEL);
+      states.push(await checked());
+      const texts = [
+        await pageText(window),
+        ...(await allQuickPickRows(window)).flatMap(each => [
+          each.label,
+          each.description,
+          each.detail,
+        ]),
+      ].join('\n');
+      await pressEscape(window);
+      deepStrictEqual(
+        [states, LOCKED_TEXTS.filter(shown => texts.includes(shown))],
+        [[false, true, false], []],
+      );
+    });
+  });
+
+  it('F-0807 AC-30, F-0804 AC-16 (c150-escape): Escape with items toggled shows no pick or dialog from the first clear read to the 2 s mark and leaves the file byte for byte, no editor open, and no container, image or volume made', async () => {
     const text = '{\n    "image": "x"\n}\n';
     await withPick('c150-escape', text, async (window, folder) => {
       const tabsBefore = (await editorTabs(window)).length;
+      const before = [await dockerObjects(), await dockerVolumes()];
       await toggleQuickPickRow(window, GIT_LABEL);
+      const pressed = Date.now();
       await pressEscape(window);
+      const clear = await clearThrough(window, pressed, IMMEDIATE_MILLISECONDS);
       await new Promise(resolve => setTimeout(resolve, 1500));
       deepStrictEqual(
         [
+          clear,
           configurationText(folder),
           await quickPickFacts(window),
           (await editorTabs(window)).length,
+          [await dockerObjects(), await dockerVolumes()],
         ],
-        [text, undefined, tabsBefore],
+        [true, text, undefined, tabsBefore, before],
       );
     });
+  });
+
+  it('F-0804 AC-24 (c150-one-fetch): Select Features opened with the file’s Features checked is made from one download of the index, lists the catalogue’s Features within 2 s of the first read that shows it, and the screen asks for no other download while it is used', async () => {
+    const before = indexRequests();
+    let milliseconds = Number.POSITIVE_INFINITY;
+    await withPick(
+      'c150-one-fetch',
+      JSON.stringify({features: {[`${idOf(GIT_LABEL)}:1`]: {}}}),
+      async window => {
+        const atScreen = indexRequests() - before;
+        const listed = (await allQuickPickRows(window)).map(each => each.label);
+        await typeInQuickPick(window, 'Lab');
+        await toggleQuickPickRow(window, LAB_LABEL);
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        deepStrictEqual(
+          [
+            atScreen,
+            indexRequests() - before,
+            listed.includes(LAB_LABEL),
+            milliseconds < IMMEDIATE_MILLISECONDS,
+          ],
+          [1, 1, true, true],
+        );
+        await pressEscape(window);
+      },
+      async window => {
+        milliseconds = await listedAfterShown(
+          window,
+          FEATURES_PLACEHOLDER,
+          LAB_LABEL,
+        );
+      },
+    );
+  });
+
+  it('F-0804 AC-17 (c150-defaults): dev.containers.defaultFeatures naming a Feature leaves it unchecked and unmarked in the pick that checks the file’s Features', async () => {
+    const text = JSON.stringify({features: {[`${idOf(COMMON)}:1`]: {}}});
+    /** The rows and the checked labels of the pick for `label`. */
+    async function read(
+      label: string,
+    ): Promise<{rows: unknown[]; checked: string[]}> {
+      let seen: {rows: unknown[]; checked: string[]} = {rows: [], checked: []};
+      await withPick(label, text, async window => {
+        seen = {
+          rows: (await detailedQuickPickRows(window)).map(each => ({
+            label: each.label,
+            description: each.description,
+            detail: each.detail,
+            icons: each.icons,
+            buttons: each.buttons,
+          })),
+          checked: (await quickPickChecks(window))
+            .filter(each => each.checked)
+            .map(each => labelOf(each.label)),
+        };
+        await pressEscape(window);
+      });
+      return seen;
+    }
+    const plain = await read('c150-defaults-plain');
+    await setUserSetting('dev.containers.defaultFeatures', {
+      [`${idOf(GIT_LABEL)}:1`]: {},
+    });
+    try {
+      const named = await read('c150-defaults-named');
+      deepStrictEqual([named.checked, named.rows], [[COMMON], plain.rows]);
+    } finally {
+      await setUserSetting('dev.containers.defaultFeatures', undefined);
+    }
   });
 
   it('F-0807 AC-13, AC-14, AC-17, AC-18, AC-31, AC-44, AC-45, AC-63, F-0804 AC-21 (c150-add): Finish adds the new keys in catalogue order after the existing entries, keeps comments, indentation and the other keys, and leaves a local, an unindexed, a bare, a digest-pinned and an other-version entry as they were', async () => {
@@ -556,6 +723,8 @@ describe('Configure Container Features: the pick and the write (card containers-
         4,
       ),
       async window => {
+        await typeInQuickPick(window, LAB_LABEL);
+        await new Promise(resolve => setTimeout(resolve, 700));
         const checks = await quickPickChecks(window);
         await pressEscape(window);
         checkedAgain = checks

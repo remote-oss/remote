@@ -100,6 +100,7 @@ const PLANS: {
   ],
   copyFails: scenario => [copyFailure(scenario.failure)],
   copies: () => [consumes()],
+  copiesIntoMissingFolder: () => [consumes()],
   digestsInput: () => [digests()],
   missingInputFile: () => [prints([], 0)],
   clientFile: () => [prints([], 0)],
@@ -145,6 +146,10 @@ function harnessFor(shell: string): ChannelHarness {
     scriptFailures: ['channelClosed', 'spawnFailed'],
     copyFailures: ['copyToolMissing', 'copyFailed', 'channelClosed'],
     reachesClientFiles: false,
+    missingFolder: {
+      kind: 'notApplicable',
+      reason: 'a scripted transport: its host has no real file system',
+    },
     stage: scenario => {
       const real = ruleScriptOf(scenario);
       if (real !== undefined) {

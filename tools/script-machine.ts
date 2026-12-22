@@ -75,13 +75,14 @@ export function buildMachine(
   };
 }
 
-/** Runs the bash script `script` on `machine`, with `environment` added to the stand-ins' own. */
+/** Runs the bash script `script` with `parameters` on `machine`, with `environment` added to the stand-ins' own. */
 export function runOnMachine(
   script: string,
   machine: Machine,
   environment: Readonly<Record<string, string>>,
+  parameters: readonly string[] = [],
 ): ScriptRun {
-  const outcome = spawnSync('bash', [script], {
+  const outcome = spawnSync('bash', [script, ...parameters], {
     encoding: 'utf8',
     env: {
       PATH: path.join(machine.base, 'bin'),

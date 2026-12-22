@@ -38,6 +38,7 @@ const EVENTS: PlainData[] = [
   {type: 'connected', socksPort: 41000},
   {type: 'transportLost'},
   {type: 'localCommandLines', lines: ['out-marker', 'second']},
+  {type: 'profileLines', lines: ['f2704-marker-line']},
   {type: 'scriptLine', runId: 4, line: 'hello'},
   {type: 'spawnFailed', cause: 'clientVanished', detail: 'spawn ssh ENOENT'},
   {type: 'loginFailed', kind: 'unknown', hints: []},
@@ -95,8 +96,11 @@ describe('connection replies and events (contracts §4 S9)', () => {
         {type: 'localCommandLines', lines: 'one'},
         {type: 'localCommandLines', lines: [1]},
         {type: 'localCommandLines'},
+        {type: 'profileLines', lines: 'one'},
+        {type: 'profileLines', lines: [1]},
+        {type: 'profileLines'},
       ].map(body => readConnectionEvent(body)),
-      [undefined, undefined, undefined],
+      [undefined, undefined, undefined, undefined, undefined, undefined],
     );
   });
 

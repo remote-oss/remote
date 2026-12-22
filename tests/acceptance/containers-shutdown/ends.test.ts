@@ -16,6 +16,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {openFolderWindow} from '../windows/folder-windows.ts';
+import {dialogOf} from '../windows/renderer.ts';
 import {
   closedAndWatched,
   connectedWindow,
@@ -310,6 +311,33 @@ describe('what ends a window decides when its container stops (card containers-6
         JSON.stringify([during, outcome]),
       );
     } finally {
+      await removeContainersOf(connected.folder);
+    }
+  });
+
+  it('F-0417 AC-24 (e24-late-failure): a reload whose setup fails only after the check has run shows the failure dialog, and the container stays running for 40 s from the reload', async () => {
+    const connected = await connectedWindow('c69-e24-late');
+    try {
+      writeFileSync(
+        path.join(connected.folder, '.devcontainer', 'devcontainer.json'),
+        JSON.stringify({
+          image: variable('HARNESS_DEVCONTAINER_IMAGE'),
+          name: 'Shutdown',
+          initializeCommand: 'sleep 15',
+          remoteUser: 'no-such-account',
+        }),
+      );
+      const began = Date.now();
+      await reloadWindow(connected.window);
+      const during = await watched(connected.containerId, 40, began);
+      const shown = await dialogOf(connected.window);
+      deepStrictEqual(
+        [shown?.details, stayedRunning(during)],
+        ['An error occurred setting up the container.', true],
+        JSON.stringify(during),
+      );
+    } finally {
+      await closeWindow(connected.window).catch(() => undefined);
       await removeContainersOf(connected.folder);
     }
   });

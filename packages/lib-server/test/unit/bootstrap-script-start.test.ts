@@ -26,8 +26,9 @@ import {
   statusAndFacts,
   statusOf,
 } from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
-describe('the POSIX bootstrap script', () => {
+describeHostScriptRuns('the POSIX bootstrap script', () => {
   let host: FakeHost;
   const useHost = installHostHooks(made => {
     host = made;
@@ -85,6 +86,64 @@ describe('the POSIX bootstrap script', () => {
           'off',
           '--enable-remote-auto-shutdown',
         ],
+      );
+    });
+
+    it('F-6304 BR-12 (con3-disable-telemetry): with the option on the server starts with --disable-telemetry (the exact list above has none without it)', () => {
+      const parameters = parametersFor();
+      parameters.start.disableTelemetry = true;
+      startFacts(parameters);
+      deepStrictEqual(
+        launcherArguments().includes('--disable-telemetry'),
+        true,
+      );
+    });
+
+    /** The standard error of a start with the given debug setting, and the token its result block carries. */
+    function traceOf(debug: boolean | undefined): {
+      trace: string;
+      token: string | undefined;
+    } {
+      const parameters = parametersFor();
+      if (debug !== undefined) {
+        parameters.start.debug = debug;
+      }
+      let trace = '';
+      const block = blockOf(host, single('start'), parameters, {
+        onStandardError: text => {
+          trace = text;
+        },
+      });
+      return {
+        trace,
+        token: block === 'none' ? undefined : block.serverFacts.token,
+      };
+    }
+
+    it('F-6304 BR-12 (con3-debug-on): with debug on the script traces its commands to standard error and the server starts with --log trace', () => {
+      const {trace} = traceOf(true);
+      deepStrictEqual(
+        [trace.includes('+ '), launcherArguments().slice(-2)],
+        [true, ['--log', 'trace']],
+      );
+    });
+
+    it('F-6304 BR-12 (con3-debug-off): with debug off or unset the script traces nothing and the server has no --log word', () => {
+      const traces = [traceOf(false).trace, traceOf(undefined).trace];
+      deepStrictEqual(
+        [traces, launcherArguments().includes('--log')],
+        [['', ''], false],
+      );
+    });
+
+    it('F-6304 BR-12 (con3-debug-token): the connection token is in the result block and in no line of the trace', () => {
+      const {trace, token} = traceOf(true);
+      deepStrictEqual(
+        [
+          (token ?? '').length,
+          trace.split('\n').filter(line => line.includes(token ?? 'absent')),
+        ],
+        [32, []],
       );
     });
 

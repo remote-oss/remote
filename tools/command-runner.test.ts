@@ -1,5 +1,10 @@
-import {deepStrictEqual, throws} from 'node:assert';
-import {runCommand, spawnedCommandOf} from './command-runner.ts';
+import {deepStrictEqual, strictEqual, throws} from 'node:assert';
+import {
+  type CommandRunner,
+  linuxDaemonAnswers,
+  runCommand,
+  spawnedCommandOf,
+} from './command-runner.ts';
 
 /** The editor's command-line wrapper on a Windows runner, and the arguments of one install. */
 const WINDOWS_CLI = 'D:\\a\\remote\\.vscode-test\\bin\\codium-insiders.cmd';
@@ -69,5 +74,63 @@ describe('the command runner', () => {
       stdout: '',
       stderr: 'spawnSync /nonexistent/program ENOENT',
     });
+  });
+
+  it('#4062: a started command reads no stdin: its file descriptor 0 is the null device', () => {
+    const result = runCommand(process.execPath, [
+      '-e',
+      'process.stdout.write(String(require("node:fs").fstatSync(0).isCharacterDevice()))',
+    ]);
+    strictEqual(result.stdout, 'true');
+  });
+
+  it('#4172: a command that has not ended by its timeout is killed and answers as a failure, within a bound, keeping what it wrote', () => {
+    const began = Date.now();
+    const result = runCommand(
+      process.execPath,
+      [
+        '-e',
+        'process.stdout.write("wrote before the kill"); setTimeout(() => undefined, 6000)',
+      ],
+      300,
+    );
+    deepStrictEqual(
+      [
+        result.status,
+        result.timedOut,
+        result.stdout,
+        result.stderr,
+        Date.now() - began < 4000,
+      ],
+      [1, true, 'wrote before the kill', '', true],
+    );
+  });
+
+  (process.platform === 'linux' ? it : it.skip)(
+    '(linux) a program a signal killed answers with no status and no timeout named, keeping what it wrote',
+    () => {
+      const result = runCommand(process.execPath, [
+        '-e',
+        'process.stdout.write("wrote before the signal"); process.kill(process.pid, "SIGTERM")',
+      ]);
+      deepStrictEqual(
+        [result.status, result.timedOut, result.stdout, result.stderr],
+        [null, undefined, 'wrote before the signal', ''],
+      );
+    },
+  );
+
+  it('linuxDaemonAnswers: a daemon of Linux containers does, and one of Windows containers or none does not', () => {
+    function daemon(status: number, stdout: string): CommandRunner {
+      return () => ({status, stdout, stderr: ''});
+    }
+    deepStrictEqual(
+      [
+        linuxDaemonAnswers(daemon(0, 'linux\n')),
+        linuxDaemonAnswers(daemon(0, 'windows\n')),
+        linuxDaemonAnswers(daemon(1, 'linux\n')),
+      ],
+      [true, false, false],
+    );
   });
 });

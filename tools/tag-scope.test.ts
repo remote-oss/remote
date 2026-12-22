@@ -11,6 +11,7 @@ import {
   partsOfTable,
   suiteFilesIn,
 } from './acceptance-parts.ts';
+import {releaseOf} from './release-tag.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
 import {
   jobsOfTag,
@@ -20,6 +21,7 @@ import {
   tagScopeOf,
   UNSCOPED,
 } from './tag-scope.ts';
+import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 describe('tag-scope (card #3442)', () => {
   const launches = launchesOf(REPOSITORY_ROOT);
@@ -202,5 +204,42 @@ describe('tag-scope (card #3442)', () => {
         2,
       ],
     );
+  });
+
+  describe("a head whose CHANGELOG still holds a ## Next release section, main's own case (ADR-0017)", () => {
+    const RELEASE_TAG = 'remote-ssh-v0.1.0';
+    let workspace: TemporaryWorkspace;
+
+    before(() => {
+      workspace = new TemporaryWorkspace('tag-scope-next-release');
+      workspace.writeManifest('remote-ssh', {
+        publisher: 'remote-oss',
+        version: '0.1.0',
+        displayName: 'Remote - SSH',
+      });
+      workspace.write(
+        'packages/remote-ssh/CHANGELOG.md',
+        '# Changelog\n\n## Next release\n\n- a change\n\n## 0.1.0\n\n- the first release\n',
+      );
+      workspace.write('tools/release-packages.json', ['remote-ssh']);
+    });
+
+    after(() => {
+      workspace.remove();
+    });
+
+    it("gives the tag's jobs, which its CHANGELOG doesn't decide", () => {
+      deepStrictEqual(jobsOfTag(workspace.root, RELEASE_TAG), [
+        'host-variants=true',
+        'real-server=true',
+      ]);
+    });
+
+    it("is refused by the release, which the checks job's release-tag step runs on the tag", () => {
+      deepStrictEqual(
+        releaseOf(workspace.root, RELEASE_TAG),
+        `${RELEASE_TAG}: packages/remote-ssh/CHANGELOG.md still has a ## Next release section; the release names it ## 0.1.0`,
+      );
+    });
   });
 });

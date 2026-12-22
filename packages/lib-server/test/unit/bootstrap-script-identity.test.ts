@@ -25,6 +25,7 @@ import {
   single,
 } from './fake-host.ts';
 import {serverFactsOf, statusOf} from './bootstrap-script.fixture.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 /** The client's commit in the baseline parameters. */
 const COMMIT = 'abc1230000000000000000000000000000000000';
@@ -60,111 +61,120 @@ function minifiedProduct(commit: string): string {
   return `{"nameShort":"Server","commit":"${commit}","date":"2026-01-01T00:00:00.000Z"}`;
 }
 
-describe('the rewrite of the unpacked server’s identity (card server-28)', () => {
-  let host: FakeHost;
+describeHostScriptRuns(
+  'the rewrite of the unpacked server’s identity (card server-28)',
+  () => {
+    let host: FakeHost;
 
-  beforeEach(() => {
-    host = fakeHost();
-  });
+    beforeEach(() => {
+      host = fakeHost();
+    });
 
-  /** The baseline parameters with the archive of `product` on the host. */
-  function parametersWith(product: string | undefined) {
-    const parameters = parametersFor();
-    parameters.archivePath = archiveOf(host, product);
-    return parameters;
-  }
+    /** The baseline parameters with the archive of `product` on the host. */
+    function parametersWith(product: string | undefined) {
+      const parameters = parametersFor();
+      parameters.archivePath = archiveOf(host, product);
+      return parameters;
+    }
 
-  for (const [name, make] of [
-    ['pretty-printed', prettyProduct],
-    ['minified', minifiedProduct],
-  ] as const) {
-    it(`F-3902 AC-16: a ${name} product.json whose commit differs comes out with only the 40 characters of the commit changed, and the block has both facts`, () => {
-      const parameters = parametersWith(make(EARLIER));
+    for (const [name, make] of [
+      ['pretty-printed', prettyProduct],
+      ['minified', minifiedProduct],
+    ] as const) {
+      it(`F-3902 AC-16: a ${name} product.json whose commit differs comes out with only the 40 characters of the commit changed, and the block has both facts`, () => {
+        const parameters = parametersWith(make(EARLIER));
+        const facts = serverFactsOf(host, single('install'), parameters);
+        deepStrictEqual(
+          [
+            readFileSync(
+              path.join(installFolder(host), 'product.json'),
+              'utf8',
+            ),
+            facts.identityFrom,
+            facts.identityTo,
+            readdirSync(installFolder(host)).filter(each =>
+              each.includes('.identity.'),
+            ),
+          ],
+          [make(COMMIT), EARLIER, COMMIT, []],
+        );
+      });
+    }
+
+    it('F-3902 AC-16: equal commits leave the file untouched, with the same bytes and time and neither fact', () => {
+      const parameters = parametersWith(prettyProduct(COMMIT));
+      const facts = serverFactsOf(host, single('install'), parameters);
+      const product = path.join(installFolder(host), 'product.json');
+      deepStrictEqual(
+        [
+          readFileSync(product, 'utf8'),
+          statSync(product).mtime.getTime(),
+          facts.identityFrom,
+          facts.identityTo,
+        ],
+        [prettyProduct(COMMIT), OLD_TIME.getTime(), undefined, undefined],
+      );
+    });
+
+    for (const [name, product] of [
+      ['has no commit member', '{"nameShort":"Server"}\n'],
+      [
+        'holds a commit that is not 40 lowercase hex digits',
+        '{"commit":"abc123"}\n',
+      ],
+      ['is absent', undefined],
+    ] as const) {
+      it(`F-3902 AC-16: a server whose product.json ${name} is UnpackFailed`, () => {
+        deepStrictEqual(
+          statusOf(host, single('install'), parametersWith(product)),
+          'UnpackFailed',
+        );
+      });
+    }
+
+    it('F-3902 AC-16: the tree install rewrites the tree’s product.json', () => {
+      const parameters = parametersWith(prettyProduct(EARLIER));
+      parameters.installTree = path.join(host.home, 'volume', 'bin', COMMIT);
       const facts = serverFactsOf(host, single('install'), parameters);
       deepStrictEqual(
         [
-          readFileSync(path.join(installFolder(host), 'product.json'), 'utf8'),
+          readFileSync(
+            path.join(parameters.installTree, 'product.json'),
+            'utf8',
+          ),
+          facts.identityFrom,
+        ],
+        [prettyProduct(COMMIT), EARLIER],
+      );
+    });
+
+    it('F-3902 AC-16: the stepwise unpack rewrites the staging folder’s product.json', () => {
+      const parameters = parametersWith(prettyProduct(EARLIER));
+      const archive = readFileSync(parameters.archivePath);
+      runScript(host, {installMode: 'stepwise', step: 'prepare'}, parameters);
+      const facts = serverFactsOf(
+        host,
+        {installMode: 'stepwise', step: 'unpack'},
+        parameters,
+        {input: archive},
+      );
+      deepStrictEqual(
+        [
+          readFileSync(
+            path.join(
+              host.home,
+              '.server-data',
+              'bin',
+              `${COMMIT}-${String(parameters.epochMilliseconds)}`,
+              'product.json',
+            ),
+            'utf8',
+          ),
           facts.identityFrom,
           facts.identityTo,
-          readdirSync(installFolder(host)).filter(each =>
-            each.includes('.identity.'),
-          ),
         ],
-        [make(COMMIT), EARLIER, COMMIT, []],
+        [prettyProduct(COMMIT), EARLIER, COMMIT],
       );
     });
-  }
-
-  it('F-3902 AC-16: equal commits leave the file untouched, with the same bytes and time and neither fact', () => {
-    const parameters = parametersWith(prettyProduct(COMMIT));
-    const facts = serverFactsOf(host, single('install'), parameters);
-    const product = path.join(installFolder(host), 'product.json');
-    deepStrictEqual(
-      [
-        readFileSync(product, 'utf8'),
-        statSync(product).mtime.getTime(),
-        facts.identityFrom,
-        facts.identityTo,
-      ],
-      [prettyProduct(COMMIT), OLD_TIME.getTime(), undefined, undefined],
-    );
-  });
-
-  for (const [name, product] of [
-    ['has no commit member', '{"nameShort":"Server"}\n'],
-    [
-      'holds a commit that is not 40 lowercase hex digits',
-      '{"commit":"abc123"}\n',
-    ],
-    ['is absent', undefined],
-  ] as const) {
-    it(`F-3902 AC-16: a server whose product.json ${name} is UnpackFailed`, () => {
-      deepStrictEqual(
-        statusOf(host, single('install'), parametersWith(product)),
-        'UnpackFailed',
-      );
-    });
-  }
-
-  it('F-3902 AC-16: the tree install rewrites the tree’s product.json', () => {
-    const parameters = parametersWith(prettyProduct(EARLIER));
-    parameters.installTree = path.join(host.home, 'volume', 'bin', COMMIT);
-    const facts = serverFactsOf(host, single('install'), parameters);
-    deepStrictEqual(
-      [
-        readFileSync(path.join(parameters.installTree, 'product.json'), 'utf8'),
-        facts.identityFrom,
-      ],
-      [prettyProduct(COMMIT), EARLIER],
-    );
-  });
-
-  it('F-3902 AC-16: the stepwise unpack rewrites the staging folder’s product.json', () => {
-    const parameters = parametersWith(prettyProduct(EARLIER));
-    const archive = readFileSync(parameters.archivePath);
-    runScript(host, {installMode: 'stepwise', step: 'prepare'}, parameters);
-    const facts = serverFactsOf(
-      host,
-      {installMode: 'stepwise', step: 'unpack'},
-      parameters,
-      {input: archive},
-    );
-    deepStrictEqual(
-      [
-        readFileSync(
-          path.join(
-            host.home,
-            '.server-data',
-            'bin',
-            `${COMMIT}-${String(parameters.epochMilliseconds)}`,
-            'product.json',
-          ),
-          'utf8',
-        ),
-        facts.identityFrom,
-        facts.identityTo,
-      ],
-      [prettyProduct(COMMIT), EARLIER, COMMIT],
-    );
-  });
-});
+  },
+);

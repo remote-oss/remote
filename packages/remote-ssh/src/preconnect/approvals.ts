@@ -4,7 +4,7 @@
  */
 
 import {createHash} from 'node:crypto';
-import type {AcceptanceState} from '../surfaces/acceptance-store.ts';
+import type {AcceptanceState} from 'lib-server';
 import type {ConfirmationCopies} from './confirmation-files.ts';
 import {
   confirmedKeyOf,

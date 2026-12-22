@@ -112,6 +112,10 @@ At every activation, in this order, and never awaiting a `wsl.exe` process (core
   - "no English bundle" (AC-6) is read as no `bundle.l10n.en.json`. The default `bundle.l10n.json` ships as the key
     source the tooling needs;
   - AC-5 and AC-6 are carded (#3140). AC-7 waits on the user (Q1, and Q2's language packs for the run).
+  - F-6205 AC-20 (the French indicator "WSL : <distro>" with U+00A0 before the colon, the localized STR:S062) is
+    checkable now, with rows on #3140. They use our own fixture language packs (`languagepacks.json`, as F-9001
+    AC-17), so they need #2388's `fr.json` and a French fixture pack, not F-6005 Q2, which is about the recording
+    side's packs.
 - **No telemetry (F-6005 AC-10, R-28):** the containers source scan and the manifest checks run over remote-wsl and
   lib-wsl.
 - **README, `ruling-2348-readme-voice`.** F-7904 B-3 asks the README to say what Microsoft's extension does; ADR-0008

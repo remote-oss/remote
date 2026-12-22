@@ -7,6 +7,7 @@ import {
   connectedToContainer,
   containersLog,
   containersLogSince,
+  containersLogStampedSince,
   devContainerFolder,
   devContainersOf,
   reloadingAction,
@@ -16,6 +17,12 @@ import {
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {cliReadsImageWithoutPull} from '../windows/platform-forms.ts';
+import {
+  absentPulledImage,
+  PULLED_IMAGE,
+  removePulledImage,
+} from './pulled-image.ts';
+import {pullsSince} from './resolve-support.ts';
 import {
   answerFolderDialog,
   answerToast,
@@ -30,50 +37,6 @@ import {
   slowBuildFolder,
   windowLogFiles,
 } from '../windows/sampling.ts';
-
-/**
- * The image the pull row opens: a small public image, pinned by the digest of its index (Node 22 on Alpine 3.22, which
- * holds the libstdc++ the editor's server needs), in the form `repository@digest`: the CLI cannot parse a tag together
- * with a digest and then pulls during its read. It is Docker Hub's, read through Google's mirror of it, which hosted
- * runners are not limited on (an anonymous read of Docker Hub itself answers 429 from a shared runner address, and the CLI
- * then pulls during its read). The mirror gives the CLI the image's details without a pull, so the pull is the one inside
- * Starting container that F-0408 AC-15 describes; an image of the run's own registry is read by a pull during the
- * configuration read instead (`reading-2408-pull-registry`).
- */
-const PULLED_REGISTRY = 'mirror.gcr.io';
-const PULLED_REPOSITORY = 'library/node';
-const PULLED_DIGEST =
-  'sha256:cd7807368cf24826297cbad5dca1a44972ccfd770647db52a8c7589eb4599ac8';
-const PULLED_IMAGE = `${PULLED_REGISTRY}/${PULLED_REPOSITORY}@${PULLED_DIGEST}`;
-
-/** How long a read of the registry may take before the row gives up, in milliseconds. */
-const REGISTRY_MILLISECONDS = 30_000;
-
-/**
- * Reads the image's manifest from the registry the way the CLI does, anonymously, and gives the status it answered:
- * when it refuses, the CLI cannot read the details either and pulls during its read, so the row names that cause
- * instead of a misplaced pull. A registry that does not answer within `REGISTRY_MILLISECONDS`, or a network error,
- * fails the row naming the registry.
- */
-async function registryManifestStatus(): Promise<number> {
-  const address = `https://${PULLED_REGISTRY}/v2/${PULLED_REPOSITORY}/manifests/${PULLED_DIGEST}`;
-  try {
-    const answer = await fetch(address, {
-      method: 'HEAD',
-      headers: {
-        Accept:
-          'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json',
-      },
-      signal: AbortSignal.timeout(REGISTRY_MILLISECONDS),
-    });
-    return answer.status;
-  } catch (caught) {
-    throw new Error(
-      `${PULLED_REGISTRY} could not be reached for ${address} (${String(caught)}; cause: ${String((caught as {cause?: unknown}).cause)}), so the row cannot tell whether the CLI reads ${PULLED_IMAGE}'s details without a pull`,
-      {cause: caught},
-    );
-  }
-}
 
 const execFileAsync = promisify(execFile);
 
@@ -91,33 +54,30 @@ async function stateOf(
   return {id: fullId, status, startedAt};
 }
 
-/** The image pulls `docker events` recorded after `since`, as their actor ids. */
-async function pullsSince(since: number): Promise<string> {
-  const {stdout} = await execFileAsync('docker', [
-    'events',
-    '--since',
-    String(since),
-    '--until',
-    String(Math.floor(Date.now() / 1000) + 1),
-    '--filter',
-    'type=image',
-    '--filter',
-    'event=pull',
-    '--format',
-    '{{.Actor.ID}}',
-  ]);
-  return stdout;
-}
-
 const CONNECTING = 'Connecting to Dev Container (show log)';
 const LOG_LINK = 'command:remote-containers.revealLogTerminal';
 const DISCOVERY = 'Folder contains a Dev Container configuration file.';
 
-/** What athena ruled (#1204) for the spec's 1 s of a connect to a running container and of its S087. */
-const TOLERANCE_MILLISECONDS = 1500;
-
 /** The pause between two readings of the rows that time the progress. */
 const FAST_SAMPLE_MILLISECONDS = 25;
+
+/** The time of a stamped log line, `<ISO time> [level] <message>`, in milliseconds. */
+function stampOf(line: string): number {
+  return Date.parse(line.slice(0, line.indexOf(' ')));
+}
+
+/**
+ * How long the connect took from the line "Resolving Remote" to the line "containerReady", which both paths write once
+ * the container is usable: the difference between them is the start the stopped path does, and only that, since the
+ * steps after it (the server, the lifecycle commands) are the same for both and drown it. Infinity when a line is missing.
+ */
+function readyMilliseconds(stamped: readonly string[]): number {
+  const begun = stamped.find(line => line.endsWith('] Resolving Remote'));
+  const ready = stamped.find(line => line.endsWith('] containerReady'));
+  return begun === undefined || ready === undefined
+    ? Infinity
+    : stampOf(ready) - stampOf(begun);
+}
 
 /** One reading of window `name` with the time it was taken. */
 async function timedSurface(
@@ -125,6 +85,20 @@ async function timedSurface(
 ): Promise<{takenAt: number; indicator: string; toasts: string[]}> {
   const surface = await connectSurface(name);
   return {takenAt: Date.now(), ...surface};
+}
+
+/** How long the connecting toast was on screen across `samples`, 0 when it never was. */
+function shownMilliseconds(
+  samples: Array<{takenAt: number; toasts: string[]}>,
+): number {
+  const shown = samples.filter(sample =>
+    sample.toasts.some(toast => toast.startsWith('Connecting')),
+  );
+  return shown.length === 0
+    ? 0
+    : (shown.at(-1)?.takenAt ?? 0) -
+        (shown[0]?.takenAt ?? 0) +
+        FAST_SAMPLE_MILLISECONDS;
 }
 
 describe('F-0408 the reading step, the pull and the entry points (card coverage-68)', function () {
@@ -152,7 +126,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
     }
   });
 
-  it('F-0408 AC-14 (ruling-1557-tolerance): reopening a folder whose container runs reuses it without starting it, its id and state unchanged, with no Starting lines, S087 briefly if at all, and a connect faster than starting the same container from stopped', async () => {
+  it('F-0408 AC-14 (reading-2300-same-hardware): reopening a folder whose container runs reuses it without starting it, its id and state unchanged, with no Starting lines, S087 briefly if at all, and a connect faster than starting the same container from stopped', async () => {
     const folder = devContainerFolder('c68-running', {
       name: 'Running Reuse',
       shutdownAction: 'none',
@@ -171,16 +145,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       );
       await reopenInContainer(again);
       const samples = await sampler.stop();
-      const shown = samples.filter(sample =>
-        sample.toasts.some(toast => toast.startsWith('Connecting')),
-      );
-      const onScreen =
-        shown.length === 0
-          ? 0
-          : (shown.at(-1)?.takenAt ?? 0) -
-            (shown[0]?.takenAt ?? 0) +
-            FAST_SAMPLE_MILLISECONDS;
+      const onScreen = shownMilliseconds(samples);
       const lines = containersLogSince(mark);
+      const readyRunning = readyMilliseconds(containersLogStampedSince(mark));
       const connectMilliseconds = Number(
         lines
           .map(line => /^Resolving Remote: (\d+) ms$/.exec(line)?.[1])
@@ -191,8 +158,16 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await execFileAsync('docker', ['stop', containerId]);
       const stoppedMark = containersLog().length;
       const stopped = await openFolderWindow(folder);
+      const stoppedSampler = sampled(
+        () => timedSurface(stopped),
+        FAST_SAMPLE_MILLISECONDS,
+      );
       await reopenInContainer(stopped);
+      const stoppedOnScreen = shownMilliseconds(await stoppedSampler.stop());
       const stoppedLines = containersLogSince(stoppedMark);
+      const readyStopped = readyMilliseconds(
+        containersLogStampedSince(stoppedMark),
+      );
       const stoppedMilliseconds = Number(
         stoppedLines
           .map(line => /^Resolving Remote: (\d+) ms$/.exec(line)?.[1])
@@ -200,7 +175,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       );
       await closeWindow(stopped);
       console.log(
-        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, S087 on screen ${String(onScreen)} ms`,
+        `F-0408 AC-14: running connect ${String(connectMilliseconds)} ms, stopped connect ${String(stoppedMilliseconds)} ms, ready after ${String(readyRunning)} ms running and ${String(readyStopped)} ms stopped, S087 on screen ${String(onScreen)} ms running and ${String(stoppedOnScreen)} ms stopped`,
       );
       deepStrictEqual(
         {
@@ -212,8 +187,8 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
           ),
           startedFromStopped: stoppedLines.includes('Starting container'),
           state: secondState,
-          brief: onScreen < TOLERANCE_MILLISECONDS,
-          fastest: connectMilliseconds < stoppedMilliseconds,
+          brief: onScreen <= stoppedOnScreen,
+          fastest: readyRunning < readyStopped,
         },
         {
           already: true,
@@ -280,18 +255,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
   });
 
   it('F-0408 AC-15 (c68-pull): an image that is not local is pulled before the container starts — inside the Starting container step on Linux, during the configuration read off it — and no notification, suffix, title or editor names the pull', async () => {
-    await execFileAsync('docker', [
-      'image',
-      'rm',
-      '--force',
-      PULLED_IMAGE,
-    ]).catch(() => undefined);
-    const registryStatus = await registryManifestStatus();
-    if (registryStatus !== 200) {
-      throw new Error(
-        `${PULLED_REGISTRY} answered ${String(registryStatus)} to the anonymous read of ${PULLED_IMAGE}'s manifest, so the CLI cannot read its details and pulls during the read, before Starting container`,
-      );
-    }
+    await absentPulledImage();
     const folder = devContainerFolder('c68-pull', {
       name: 'Remote Image',
       image: PULLED_IMAGE,
@@ -308,6 +272,9 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await reopenInContainer(name);
       const surfaces = (await sampler.stop()).flat();
       const lines = containersLogSince(mark);
+      console.log(
+        `acceptance: c68-pull: ${lines.find(line => /^Reading configuration: \d+ ms$/.test(line)) ?? 'no read time in the log'}`,
+      );
       const step = lines.indexOf('Starting container');
       const started = lines.indexOf('Container started');
       const pull = lines.findIndex(line => line.includes('Pulling from'));
@@ -343,16 +310,11 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       await closeWindow(name);
     } finally {
       await removeContainers(folder);
-      await execFileAsync('docker', [
-        'image',
-        'rm',
-        '--force',
-        PULLED_IMAGE,
-      ]).catch(() => undefined);
+      await removePulledImage();
     }
   });
 
-  it('F-0408 AC-21 (c68-entry-points): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
+  it('F-0408 AC-21 (c68-entry-points-part): Open Folder in Container, Rebuild Container, Rebuild Container Without Cache and the F-0402 notification’s button each show the same S087 as a plain Reopen, with no editor open before the connect', async () => {
     const seen: Record<string, unknown> = {};
     const first = devContainerFolder('c68-entry-a', {name: 'Entry A'});
     const second = devContainerFolder('c68-entry-b', {name: 'Entry B'});

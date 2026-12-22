@@ -18,6 +18,7 @@ import {
   markersNeeded,
   parseMarkerInspect,
 } from '../../src/cli/cli-markers.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
 
 const CREATED = '2026-11-12T06:50:35.123456789Z';
 const NEVER = new AbortController().signal;
@@ -249,46 +250,51 @@ describe('the markers of the dev container CLI 0.89.0, as the CLI writes them (c
     );
   });
 
-  it('every marker holding the creation time, as the CLI writes it, is ran, with the HOME unset or the passwd home', () => {
-    written('onCreateCommand');
-    written('updateContentCommand');
-    deepStrictEqual(
-      [
-        verdict('onCreateCommand updateContentCommand'),
-        verdict('onCreateCommand updateContentCommand', home),
-      ],
-      ['0:markers:ran', '0:markers:ran'],
-    );
-  });
-
-  it('a marker that is missing, holds another time or nothing, or a HOME that differs from the passwd home, prints nothing', () => {
-    written('onCreateCommand');
-    written('updateContentCommand', '2026-11-11T00:00:00Z\n');
-    const another = verdict('onCreateCommand updateContentCommand');
-    written('updateContentCommand', '');
-    const empty = verdict('onCreateCommand updateContentCommand');
-    rmSync(path.join(home, '.devcontainer', '.updateContentCommandMarker'));
-    const missing = verdict('onCreateCommand updateContentCommand');
-    written('updateContentCommand');
-    const differing = verdict('onCreateCommand updateContentCommand', '/root');
-    deepStrictEqual(
-      [another, empty, missing, differing],
-      ['0:', '0:', '0:', '0:'],
-    );
-  });
-
-  it('a user that the container does not know prints nothing', () => {
-    written('onCreateCommand');
-    const result = spawnSync('sh', ['-c', MARKERS_SCRIPT], {
-      encoding: 'utf8',
-      env: {
-        PATH: '/usr/bin:/bin',
-        MARKER_USER: 'nobody-here-at-all',
-        MARKER_ENV_HOME: '',
-        MARKER_CREATED: CREATED,
-        MARKER_NAMES: 'onCreateCommand',
-      },
+  describeHostScriptRuns('the markers script, run by sh', () => {
+    it('every marker holding the creation time, as the CLI writes it, is ran, with the HOME unset or the passwd home', () => {
+      written('onCreateCommand');
+      written('updateContentCommand');
+      deepStrictEqual(
+        [
+          verdict('onCreateCommand updateContentCommand'),
+          verdict('onCreateCommand updateContentCommand', home),
+        ],
+        ['0:markers:ran', '0:markers:ran'],
+      );
     });
-    deepStrictEqual(result.stdout.trim(), '');
+
+    it('a marker that is missing, holds another time or nothing, or a HOME that differs from the passwd home, prints nothing', () => {
+      written('onCreateCommand');
+      written('updateContentCommand', '2026-11-11T00:00:00Z\n');
+      const another = verdict('onCreateCommand updateContentCommand');
+      written('updateContentCommand', '');
+      const empty = verdict('onCreateCommand updateContentCommand');
+      rmSync(path.join(home, '.devcontainer', '.updateContentCommandMarker'));
+      const missing = verdict('onCreateCommand updateContentCommand');
+      written('updateContentCommand');
+      const differing = verdict(
+        'onCreateCommand updateContentCommand',
+        '/root',
+      );
+      deepStrictEqual(
+        [another, empty, missing, differing],
+        ['0:', '0:', '0:', '0:'],
+      );
+    });
+
+    it('a user that the container does not know prints nothing', () => {
+      written('onCreateCommand');
+      const result = spawnSync('sh', ['-c', MARKERS_SCRIPT], {
+        encoding: 'utf8',
+        env: {
+          PATH: '/usr/bin:/bin',
+          MARKER_USER: 'nobody-here-at-all',
+          MARKER_ENV_HOME: '',
+          MARKER_CREATED: CREATED,
+          MARKER_NAMES: 'onCreateCommand',
+        },
+      });
+      deepStrictEqual(result.stdout.trim(), '');
+    });
   });
 });

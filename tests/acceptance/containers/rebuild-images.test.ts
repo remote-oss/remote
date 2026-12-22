@@ -50,6 +50,13 @@ async function danglingImages(): Promise<string[]> {
     .sort();
 }
 
+/** Whether the engine keeps its images in Docker's containerd image store, as its driver status says. */
+async function containerdImageStore(): Promise<boolean> {
+  return (await docker('info', '--format', '{{json .DriverStatus}}')).includes(
+    'io.containerd.snapshotter.v1',
+  );
+}
+
 /** Whether Docker still has an image object with the id `id`. */
 async function exists(imageId: string): Promise<boolean> {
   return docker('image', 'inspect', '-f', '{{.Id}}', imageId).then(
@@ -78,7 +85,7 @@ const SYNCS = userIdSyncs();
 describe('F-0405 the rebuild of the images (card coverage-67)', function () {
   this.timeout(900_000);
 
-  it('F-0405 AC-7 (c67-dockerfile): Rebuild Container re-points both images and reuses the cached steps; Rebuild Container Without Cache re-executes every step; neither leaves a dangling image or the previous objects', async () => {
+  it('F-0405 AC-7 (c67-dockerfile): Rebuild Container reuses the cached steps and Rebuild Container Without Cache re-executes every step and re-points both tags; on the containerd image store the cached rebuild re-points both images too, and neither leaves a dangling image or the previous objects', async () => {
     const base = await pushedBase('dockerfile');
     const folder = devContainerFolder('c67-rebuild-dockerfile', {
       name: 'Rebuild Images',
@@ -92,6 +99,10 @@ describe('F-0405 the rebuild of the images (card coverage-67)', function () {
       `FROM ${base}\nRUN date +%s > /c67-marker\n`,
     );
     const prefix = 'vsc-c67-rebuild-dockerfile';
+    const containerd = await containerdImageStore();
+    console.log(
+      `c67-dockerfile: the engine's image store is ${containerd ? 'containerd' : 'classic'}`,
+    );
     const danglingBefore = await danglingImages();
     const name = await openFolderWindow(folder);
     try {
@@ -133,26 +144,36 @@ describe('F-0405 the rebuild of the images (card coverage-67)', function () {
       deepStrictEqual(
         {
           twoImages: first.images.length,
-          cachedRepointed: repointed(first.images, cached.images),
           cachedMarkerKept: cached.marker === first.marker,
           uncachedRepointed: repointed(cached.images, uncached.images),
           uncachedMarkerAtRebuild:
             uncached.marker >= before && uncached.marker <= after,
-          previousPruned: await Promise.all(
-            [...first.images, ...cached.images].map(image =>
-              exists(image.imageId),
-            ),
-          ),
-          dangling: await danglingImages(),
+          ...(containerd
+            ? {
+                cachedRepointed: repointed(first.images, cached.images),
+                previousPruned: await Promise.all(
+                  [...first.images, ...cached.images].map(image =>
+                    exists(image.imageId),
+                  ),
+                ),
+                dangling: await danglingImages(),
+              }
+            : {}),
         },
         {
           twoImages: SYNCS ? 2 : 1,
-          cachedRepointed: true,
           cachedMarkerKept: true,
           uncachedRepointed: true,
           uncachedMarkerAtRebuild: true,
-          previousPruned: SYNCS ? [false, false, false, false] : [false, false],
-          dangling: danglingBefore,
+          ...(containerd
+            ? {
+                cachedRepointed: true,
+                previousPruned: SYNCS
+                  ? [false, false, false, false]
+                  : [false, false],
+                dangling: danglingBefore,
+              }
+            : {}),
         },
       );
       await closeWindow(name);

@@ -15,6 +15,7 @@ import {
   waitFor,
 } from './harness.ts';
 import {dismissals} from './maintenance.ts';
+import {coreButtons} from './platform-forms.ts';
 
 /** The windows the rows open. */
 const WINDOWS = ['p1', 'p2'];
@@ -93,7 +94,7 @@ describe('the proxy settings checked as URIs (card connect-141)', function () {
         dialog?.buttons,
         await acceptedKeyLogins(since),
       ],
-      [true, ['Close Remote', 'Retry', 'More Actions...'], 0],
+      [true, coreButtons(['Close Remote', 'Retry', 'More Actions...']), 0],
     );
   });
 
