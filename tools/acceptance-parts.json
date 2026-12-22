@@ -288,10 +288,10 @@
       "viewlet-key.test.ts": 0.5,
       "volume-explore.test.ts": 0.5
     },
-    "containers-tools-removed": {"removed.test.ts": 1},
-    "containers-tools-restricted": {"restricted.test.ts": 1},
-    "containers-tools-selection": {"selection.test.ts": 1},
-    "containers-tools-stopped": {"stopped.test.ts": 1},
+    "tools-removed": {"removed.test.ts": 1},
+    "tools-restricted": {"restricted.test.ts": 1},
+    "tools-selection": {"selection.test.ts": 1},
+    "tools-stopped": {"stopped.test.ts": 1},
     "containers-tools-ui": {"ui-side.test.ts": 1},
     "containers-trust": {
       "authoring-trust.test.ts": 0.6,

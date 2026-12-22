@@ -2528,25 +2528,25 @@ export function launchesOf(root: string): Launch[] {
     // own.
     {
       ...CONTAINERS_TOOLS_LAUNCH,
-      label: 'containers-tools-selection',
+      label: 'tools-selection',
       suite: 'containers-tools-fresh',
       files: ['selection.test.ts'],
     },
     {
       ...CONTAINERS_TOOLS_LAUNCH,
-      label: 'containers-tools-removed',
+      label: 'tools-removed',
       suite: 'containers-tools-fresh',
       files: ['removed.test.ts'],
     },
     {
       ...CONTAINERS_TOOLS_LAUNCH,
-      label: 'containers-tools-stopped',
+      label: 'tools-stopped',
       suite: 'containers-tools-fresh',
       files: ['stopped.test.ts'],
     },
     {
       ...CONTAINERS_TOOLS_LAUNCH,
-      label: 'containers-tools-restricted',
+      label: 'tools-restricted',
       suite: 'containers-tools-fresh',
       files: ['restricted.test.ts'],
       workspaceTrust: true,

@@ -272,10 +272,10 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-noclient',
   'containers-k8s',
   'containers-tools',
-  'containers-tools-selection',
-  'containers-tools-removed',
-  'containers-tools-stopped',
-  'containers-tools-restricted',
+  'tools-selection',
+  'tools-removed',
+  'tools-stopped',
+  'tools-restricted',
   'containers-tools-ui',
 ];
 
@@ -1070,10 +1070,10 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-noclient',
           'containers-k8s',
           'containers-tools',
-          'containers-tools-selection',
-          'containers-tools-removed',
-          'containers-tools-stopped',
-          'containers-tools-restricted',
+          'tools-selection',
+          'tools-removed',
+          'tools-stopped',
+          'tools-restricted',
           'containers-tools-ui',
         ].map(label => [
           label,
@@ -1405,28 +1405,6 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
-        ...[
-          'containers-tools-selection',
-          'containers-tools-removed',
-          'containers-tools-stopped',
-        ].map(label => [
-          label,
-          'containers-tools-fresh',
-          {...shared, 'telemetry.telemetryLevel': 'off'},
-          undefined,
-          undefined,
-        ]),
-        [
-          'containers-tools-restricted',
-          'containers-tools-fresh',
-          {
-            ...shared,
-            'telemetry.telemetryLevel': 'off',
-            'security.workspace.trust.startupPrompt': 'never',
-          },
-          undefined,
-          undefined,
-        ],
         [
           'containers-tools-ui',
           'containers-tools-ui',
@@ -1546,7 +1524,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and containers-tools-restricted are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and containers-tools-restricted turn the prompt off', () => {
+  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and tools-restricted are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and tools-restricted turn the prompt off', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' && launch.workspaceTrust !== undefined
@@ -1725,7 +1703,7 @@ describe('the launches of the VSCodium run', () => {
           },
         ],
         [
-          'containers-tools-restricted',
+          'tools-restricted',
           true,
           {
             'window.title': '[${rootName}]',
