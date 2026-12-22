@@ -658,7 +658,7 @@ describe('a stored configuration is found, picked and copied to the workspace (c
           ],
           focused: [true, false, false],
           said: true,
-          buttons: ['Delete', 'Cancel', 'Keep'],
+          buttons: coreButtons(['Delete', 'Cancel', 'Keep']),
           primary: 'Keep',
           identical: true,
           slots: [],
