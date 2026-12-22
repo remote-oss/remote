@@ -50,14 +50,15 @@ import {settingsText} from '../windows/maintenance.ts';
 import {
   answerDialog,
   dialogOf,
+  noticesOnceSettled,
   notifications,
   problemsOf,
   statusBarText,
-  toastsOnceSettled,
   waitForDialog,
   windowTitle,
 } from '../windows/renderer.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
+import {engineMountSourceOf} from '../windows/platform-forms.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1266,7 +1267,8 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
             dialog: await dialogOf(name),
             mount: [
               mount?.Type,
-              mount?.Name ?? mount?.Source === path.dirname(folder),
+              mount?.Name ??
+                mount?.Source === engineMountSourceOf(path.dirname(folder)),
             ],
             vscodeVolume: (await volumeNames()).includes('vscode'),
           });
@@ -1799,9 +1801,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         {
           installed: await installedExtension(containerId, OFFLINE_EXTENSION),
           fewSeconds: seconds <= 10,
-          notices: (await toastsOnceSettled(name)).filter(text =>
-            text.toLowerCase().includes('extension'),
-          ),
+          notices: await noticesOnceSettled(name),
           dialog: await dialogOf(name),
           problems: await problemsOf(name),
         },

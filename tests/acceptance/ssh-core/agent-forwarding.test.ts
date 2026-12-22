@@ -31,6 +31,7 @@ import {contributionsNow, ownContributions} from '../windows/x11-support.ts';
 import {
   listedKeys,
   printedAfter,
+  settledShell,
   windowWithTerminal,
 } from '../windows/terminal-support.ts';
 import {keepingSettings} from '../windows/tunnel-support.ts';
@@ -80,8 +81,10 @@ function keyFile(): string {
 async function connectedOn(alias: string, name: string): Promise<void> {
   await freshHost();
   await onHostAs('root', 'sh', '-c', `rm -f ${LINK_PATTERN}`);
-  await windowWithTerminal(name, alias);
+  await openWindow(alias, name);
   await connectedWithin(name, INSTALL_MILLISECONDS);
+  await inWindow(name, 'workbench.action.terminal.new');
+  await settledShell(name);
 }
 
 describe('F-2311, SSH agent forwarding into the remote environment (card coverage-99)', function () {

@@ -1,5 +1,12 @@
 import {deepStrictEqual} from 'node:assert';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {
   openFolderWindow,
@@ -9,13 +16,22 @@ import {
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
   devContainerFolder,
   devContainersOf,
   inWindow,
   reloadingCommand,
   reopenInContainer,
+  runScopedName,
+  variable,
   waitFor,
 } from '../windows/harness.ts';
+import {
+  attachedToIn,
+  docker,
+  removeGroup,
+  started,
+} from '../windows/attach-support.ts';
 import {installedIn} from '../windows/container-extensions.ts';
 import {ownExtensionsOf} from '../windows/own-extensions.ts';
 import {
@@ -33,6 +49,14 @@ const INSTALL_MILLISECONDS = 90_000;
 const DRACULA_ID = 'dracula-theme.theme-dracula';
 
 const DRACULA_PREFIX = `${DRACULA_ID}-`;
+
+/** The ESLint extension, which Open VSX publishes at the version the row pins. */
+const ESLINT_ID = 'dbaeumer.vscode-eslint';
+
+const ESLINT_PREFIX = `${ESLINT_ID}-`;
+
+/** The version the configuration pins, in the upper-case form of the id. */
+const ESLINT_PINNED = 'DBAEUMER.VSCODE-ESLINT@3.0.10';
 
 /** The display name Open VSX gives dracula, which the Extensions view lists it under. */
 const DRACULA_NAME = 'Dracula Theme Official';
@@ -280,6 +304,38 @@ describe('the configuration’s extensions in the container (card containers-16)
     }
   });
 
+  it('F-0505 AC-22 (c5471-attach-default): an id of dev.containers.defaultExtensions is installed in a running container without devcontainer metadata the first time a window attaches to it', async () => {
+    const group = 'c5471';
+    const name = runScopedName('c5471-attach-default');
+    await setUserSetting('dev.containers.defaultExtensions', [DRACULA_ID]);
+    try {
+      const containerId = await started(name, group);
+      const metadata = await docker(
+        'inspect',
+        '-f',
+        '{{index .Config.Labels "devcontainer.metadata"}}',
+        containerId,
+      );
+      const window = await attachedToIn(group, name);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, DRACULA_PREFIX).length > 0,
+      );
+      await closeWindow(window);
+      deepStrictEqual(
+        [
+          metadata === '' || metadata === '<no value>',
+          startingWith(installed, DRACULA_PREFIX).length,
+        ],
+        [true, 1],
+      );
+    } finally {
+      await setUserSetting('dev.containers.defaultExtensions', undefined);
+      await setUserSetting('dev.containers.dockerPath', undefined);
+      await removeGroup(group);
+    }
+  });
+
   it('F-0505 AC-39 (c5333-folder-only): an id that only the folder’s own settings name, under either key, is not installed in the new container', async () => {
     const folder = devContainerFolder('c5333-folder-only', {
       customizations: {vscode: {extensions: [YAML_ID]}},
@@ -492,6 +548,49 @@ describe('the configuration’s extensions in the container (card containers-16)
       );
     } finally {
       await removeContainers(folder);
+    }
+  });
+
+  it('F-0505 AC-32 (c5494-eslint-case): an image that lists eslint and a configuration that pins it in another case log both entries, and the container gets one eslint folder at the pinned version', async () => {
+    const context = mkdtempSync(path.join(tmpdir(), 'c5494-'));
+    writeFileSync(
+      path.join(context, 'Dockerfile'),
+      `FROM ${variable('HARNESS_DEVCONTAINER_IMAGE')}\nLABEL devcontainer.metadata='[{"customizations":{"vscode":{"extensions":["${ESLINT_ID}"]}}}]'\n`,
+    );
+    const image = 'remote-oss-acceptance-c5494-eslint:1';
+    await docker('build', '--tag', image, context);
+    const folder = devContainerFolder('c5494-eslint-case', {
+      image,
+      customizations: {vscode: {extensions: [ESLINT_PINNED]}},
+    });
+    try {
+      const mark = containersLog().length;
+      const {name, containerId} = await connected(folder);
+      const installed = await installedWhen(
+        containerId,
+        folders => startingWith(folders, ESLINT_PREFIX).length > 0,
+      );
+      await closeWindow(name);
+      const listing = 'extensions to install in the new container: ';
+      const listed = containersLog()
+        .slice(mark)
+        .find(line => line.includes(listing));
+      const entries = listed?.split(listing)[1]?.split(', ') ?? [];
+      deepStrictEqual(
+        [
+          entries.includes(ESLINT_ID),
+          entries.includes(ESLINT_PINNED),
+          startingWith(installed, ESLINT_PREFIX).length,
+          startingWith(installed, ESLINT_PREFIX).every(entry =>
+            entry.startsWith(`${ESLINT_PREFIX}3.0.10`),
+          ),
+        ],
+        [true, true, 1, true],
+      );
+    } finally {
+      await removeContainers(folder);
+      await docker('rmi', '--force', image).catch(() => undefined);
+      rmSync(context, {recursive: true, force: true});
     }
   });
 });

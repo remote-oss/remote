@@ -314,7 +314,10 @@ export async function shownRows(
 }
 
 /** The row labelled `label`, of which `shownRows` guarantees one. */
-export function rowOf(rows: readonly RowDetails[], label: string): RowDetails {
+export function rowOf<Shown extends {label: string}>(
+  rows: readonly Shown[],
+  label: string,
+): Shown {
   const theRow = rows.find(each => each.label === label);
   if (theRow === undefined) {
     throw new Error(`the view holds no row ${label}`);
@@ -324,7 +327,7 @@ export function rowOf(rows: readonly RowDetails[], label: string): RowDetails {
 
 /** Whether the row `label` sits under the view's Dev Containers header, before Other Containers if that is shown. */
 export function underDevContainers(
-  rows: readonly RowDetails[],
+  rows: ReadonlyArray<{label: string}>,
   label: string,
 ): boolean {
   const rowAt = rows.findIndex(each => each.label === label);

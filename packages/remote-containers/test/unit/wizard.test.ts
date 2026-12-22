@@ -1527,3 +1527,145 @@ describe('the wizard’s Compose path (card containers-145)', () => {
     deepStrictEqual([failure, scene.written], ['error', []]);
   });
 });
+
+describe('the wizard with a name step (F-0806, card #1979)', () => {
+  function pause(): Promise<unknown> {
+    return new Promise(resolve => setTimeout(resolve, 0));
+  }
+  const naming = {volumes: () => Promise.resolve(new Set(['alpine']))};
+
+  /** A scene whose screens after the template pick are played by `steps`, then by the defaults. */
+  function namedScene(...steps: Step[]) {
+    const scene = sceneOf();
+    const input = scriptedInput([
+      ...steps,
+      ...Array<Step>(8).fill(takeDefaults),
+    ]);
+    scene.ports = {...scene.ports, options: input.ports, naming};
+    return {scene, screens: input.pickers};
+  }
+
+  async function runNamed(scene: Scene): Promise<{
+    result: ReturnType<typeof runWizard>;
+    templates: FakePicker;
+  }> {
+    const result = runWizard(
+      {title: 'T', folder: '/scratch'},
+      scene.ports,
+      NEVER,
+    );
+    await pause();
+    const [templates] = scene.pickers;
+    if (templates === undefined) {
+      throw new Error('the wizard made no quick pick');
+    }
+    templates.accept('Alpine');
+    await pause();
+    return {result, templates};
+  }
+
+  it('F-0806 5.0, 6.1: the name step follows the template pick, and the screens after it go with it', () => {
+    const {scene} = namedScene();
+    const stages = stagesWithoutFeatures(scene);
+    deepStrictEqual(
+      stages.map(each => each.name),
+      [
+        'templatePick',
+        'containerName',
+        'composeService',
+        'templateOptions',
+        'selectFeatures',
+        'featureOptions',
+        'optionalPaths',
+      ],
+    );
+  });
+
+  it('F-0806 AC-3, AC-4: Create Dev Container writes the template with its defaults under the name, which is the template’s id with the first free suffix, and shows no other screen', async () => {
+    const {scene, screens} = namedScene(takeDefaults);
+    const {result} = await runNamed(scene);
+    deepStrictEqual(
+      [
+        await result,
+        scene.written.map(each => each.templateArgs),
+        screens.length,
+        screens[0]?.value,
+      ],
+      [
+        {
+          kind: 'written',
+          files: ['.devcontainer/devcontainer.json'],
+          target: '/scratch',
+          place: 'workspace',
+          name: 'alpine-2',
+        },
+        [{}],
+        1,
+        'alpine-2',
+      ],
+    );
+  });
+
+  it('F-0806 AC-6: Additional Options goes on through the template’s options with the name typed', async () => {
+    const {scene, screens} = namedScene(picker => {
+      picker.type('mine');
+      picker.accept('Additional Options...');
+    });
+    const {result} = await runNamed(scene);
+    const outcome = await result;
+    deepStrictEqual(
+      [outcome.kind === 'written' ? outcome.name : outcome, screens.length > 1],
+      ['mine', true],
+    );
+  });
+
+  it('F-0806 6.7: Back from the name step shows the template pick again, and the same template picked has its own default, not the text edited', async () => {
+    const opened: string[] = [];
+    const {scene} = namedScene(
+      picker => {
+        opened.push(picker.value);
+        picker.type('edited');
+        pressBack(picker);
+      },
+      picker => {
+        opened.push(picker.value);
+        takeDefaults(picker);
+      },
+    );
+    const {result} = await runNamed(scene);
+    await pause();
+    scene.pickers[1]?.accept('Alpine');
+    const outcome = await result;
+    deepStrictEqual(
+      [
+        scene.pickers.length,
+        opened,
+        outcome.kind === 'written' ? outcome.name : outcome,
+      ],
+      [2, ['alpine-2', 'alpine-2'], 'alpine-2'],
+    );
+  });
+
+  it('F-0806 6.7: Back from the options screen reopens the name step with the text as it was left', async () => {
+    const {scene, screens} = namedScene(
+      picker => {
+        picker.type('mine');
+        picker.accept('Additional Options...');
+      },
+      pressBack,
+      takeDefaults,
+    );
+    const {result} = await runNamed(scene);
+    const outcome = await result;
+    deepStrictEqual(
+      [screens[2]?.value, outcome.kind === 'written' ? outcome.name : outcome],
+      ['mine', 'mine'],
+    );
+  });
+
+  it('F-0806 6.6, AC-13: Escape at the name step ends the wizard cancelled with nothing written', async () => {
+    const {scene} = namedScene(pressEscape);
+    const {result} = await runNamed(scene);
+    deepStrictEqual([await result, scene.written], [{kind: 'cancelled'}, []]);
+  });
+});

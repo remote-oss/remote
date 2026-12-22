@@ -179,6 +179,12 @@ export interface PlainLaunch extends LaunchCommon {
    * gets an extensions folder of its own, `<run>/extensions-<label>`, so the other launches never see them.
    */
   withExtensions?: readonly string[];
+  /**
+   * Extensions of other publishers, by their ids in `PINNED_EXTENSIONS` (tools/acceptance-pinned-extensions.ts), that
+   * this launch alone installs from their pinned Open VSX files. The launch gets an extensions folder of its own, and
+   * the run fetches the files only when it makes the launch.
+   */
+  pinnedExtensions?: readonly string[];
   /** Whether the editor opens a debugging port for the run's renderer helpers. */
   debuggingPort?: boolean;
   /** Extensions, by id, that the editor starts disabled. */
@@ -368,6 +374,18 @@ const CONTAINERS_LAUNCH = {
     // A new window opens no Welcome page of its own, which would replace the preview tab of a file a row reads, later on a
     // slower machine.
     'workbench.startupEditor': 'none',
+  },
+} as const;
+
+// Container Tools at its pinned release, for the rows of #3826. It gets launches of its own because its activity-bar entry
+// and views would change what the other containers launches observe. It carries a telemetry client, so the launch sets
+// the editor's telemetry off whatever the editor's default is.
+const CONTAINERS_TOOLS_LAUNCH = {
+  ...CONTAINERS_LAUNCH,
+  pinnedExtensions: ['ms-azuretools.vscode-containers'],
+  settings: {
+    ...CONTAINERS_LAUNCH.settings,
+    'telemetry.telemetryLevel': 'off',
   },
 } as const;
 
@@ -586,6 +604,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
+  'open-folder-attached.test.ts',
   'open-folder-dialog.test.ts',
   'open-folder-failure.test.ts',
   'open-folder-virtual.test.ts',
@@ -1429,6 +1448,12 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'preconnect',
       suite: 'preconnect',
+      // Names the platform of the host under both its aliases, so that a Windows client's connect asks no pick before
+      // the script runs.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
+      },
       // A variable of the editor's environment, which the script of a row reports it received.
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
     },
@@ -1939,9 +1964,12 @@ export function launchesOf(root: string): Launch[] {
       label: 'explorer-folders',
       suite: 'explorer-folders',
       // The empty script makes Remote - SSH show its real pickers, which the SSH group's hand-overs in an SSH window read.
+      // A recording xdg-open comes first on the editor's PATH, as in the ssh-core launch, so that the rows of the commands
+      // see that no address is opened and never hand one to a real browser on the runner.
       environment: {
         ...EXPLORER_LAUNCH.environment,
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     {
@@ -2117,7 +2145,9 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'cli-bin.test.ts',
         'install-linux.test.ts',
+        'install-macos.test.ts',
         'install-path.test.ts',
+        'install-windows.test.ts',
       ],
       workspaceTrust: true,
       // Install devcontainer CLI offers `~/bin` and `~/.local/bin` only when the window's PATH names them by their exact
@@ -2136,7 +2166,7 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-user-uninst',
       suite: 'containers-user-cli',
-      files: ['lifecycle.test.ts'],
+      files: ['lifecycle.test.ts', 'uninstall-windows.test.ts'],
       workspaceTrust: true,
       environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
       settings: {
@@ -2223,6 +2253,7 @@ export function launchesOf(root: string): Launch[] {
         'clone-pull-request-head.test.ts',
         'clone.test.ts',
         'history.test.ts',
+        'new-dev-container.test.ts',
         'ownership.test.ts',
         'recovery.test.ts',
         'uri-handler.test.ts',
@@ -2488,6 +2519,52 @@ export function launchesOf(root: string): Launch[] {
       environment: {
         KUBECONFIG: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/kubeconfig`,
         PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'containers-tools',
+      suite: 'containers-tools',
+    },
+    // Each row of these needs the trust warning not yet accepted: a launch per file gives each a user-data folder of its
+    // own.
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-selection',
+      suite: 'containers-tools-fresh',
+      files: ['selection.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-removed',
+      suite: 'containers-tools-fresh',
+      files: ['removed.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-stopped',
+      suite: 'containers-tools-fresh',
+      files: ['stopped.test.ts'],
+    },
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'tools-restricted',
+      suite: 'containers-tools-fresh',
+      files: ['restricted.test.ts'],
+      workspaceTrust: true,
+      settings: {
+        ...CONTAINERS_TOOLS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    // Container Tools runs on the UI side of a window attached to a container.
+    {
+      ...CONTAINERS_TOOLS_LAUNCH,
+      label: 'containers-tools-ui',
+      suite: 'containers-tools-ui',
+      settings: {
+        ...CONTAINERS_TOOLS_LAUNCH.settings,
+        'remote.extensionKind': {'ms-azuretools.vscode-containers': ['ui']},
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.

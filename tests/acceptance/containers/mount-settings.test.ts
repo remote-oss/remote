@@ -21,6 +21,7 @@ import {
   waitForDialogReading,
 } from '../windows/renderer.ts';
 import {recoveryDialog} from '../windows/dialog-reading.ts';
+import {engineMountSourceOf} from '../windows/platform-forms.ts';
 import {
   openFolderWindow,
   removeContainers,
@@ -176,7 +177,11 @@ describe('F-0411 mount settings (card containers-28)', function () {
       const mounts = await workspaceMountsOf(containerId);
       await closeWindow(name);
       deepStrictEqual(mounts, [
-        {Type: 'bind', Source: linked, Destination: '/workspaces/c28-linked'},
+        {
+          Type: 'bind',
+          Source: engineMountSourceOf(linked),
+          Destination: '/workspaces/c28-linked',
+        },
       ]);
     } finally {
       await removeContainers(linked);
@@ -194,7 +199,7 @@ describe('F-0411 mount settings (card containers-28)', function () {
         deepStrictEqual(mounts, [
           {
             Type: 'bind',
-            Source: linked,
+            Source: engineMountSourceOf(linked),
             Destination: '/workspaces/c28-linked-off',
           },
         ]);
@@ -230,18 +235,19 @@ describe('F-0411 mount settings (card containers-28)', function () {
       return [
         {
           Type: 'bind',
-          Source: path.join(
-            variable('HARNESS_RUN_FOLDER'),
-            `c28-linked-${suffix}`,
+          Source: engineMountSourceOf(
+            path.join(variable('HARNESS_RUN_FOLDER'), `c28-linked-${suffix}`),
           ),
           Destination: `/workspaces/c28-linked-${suffix}`,
         },
         {
           Type: 'bind',
-          Source: path.join(
-            variable('HARNESS_RUN_FOLDER'),
-            `c28-main-${suffix}`,
-            '.git',
+          Source: engineMountSourceOf(
+            path.join(
+              variable('HARNESS_RUN_FOLDER'),
+              `c28-main-${suffix}`,
+              '.git',
+            ),
           ),
           Destination: `/workspaces/c28-main-${suffix}/.git`,
         },

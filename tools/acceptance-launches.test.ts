@@ -271,6 +271,12 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-env-host',
   'containers-ssh-noclient',
   'containers-k8s',
+  'containers-tools',
+  'tools-selection',
+  'tools-removed',
+  'tools-stopped',
+  'tools-restricted',
+  'containers-tools-ui',
 ];
 
 /** A machine with no docker anywhere, so that a token that takes docker's folder off the PATH changes nothing. */
@@ -1063,6 +1069,12 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-env-host',
           'containers-ssh-noclient',
           'containers-k8s',
+          'containers-tools',
+          'tools-selection',
+          'tools-removed',
+          'tools-stopped',
+          'tools-restricted',
+          'containers-tools-ui',
         ].map(label => [
           label,
           ['remote-oss.remote-containers'],
@@ -1387,6 +1399,24 @@ describe('the launches of the VSCodium run', () => {
           'containers-k8s',
         ].map(label => [label, label, shared, undefined, undefined]),
         [
+          'containers-tools',
+          'containers-tools',
+          {...shared, 'telemetry.telemetryLevel': 'off'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-tools-ui',
+          'containers-tools-ui',
+          {
+            ...shared,
+            'telemetry.telemetryLevel': 'off',
+            'remote.extensionKind': {'ms-azuretools.vscode-containers': ['ui']},
+          },
+          undefined,
+          undefined,
+        ],
+        [
           'containers-view',
           'containers-view',
           {...shared, 'workbench.commandPalette.history': 0},
@@ -1494,7 +1524,7 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust and containers-single turn the prompt off', () => {
+  it('tooling-33, containers-12, coverage-25c: explorer-trust, the three trust launches, web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and tools-restricted are the only ones with workspace trust on; explorer-trust keeps the explorer’s title, trust turns core’s startup prompt on, trust-terminal keeps core’s defaults with the terminal mode, and web-ui-trust, containers-trust, containers-nodocker, containers-volume-trust, containers-single and tools-restricted turn the prompt off', () => {
     deepStrictEqual(
       launches.flatMap(launch =>
         launch.kind === 'plain' && launch.workspaceTrust !== undefined
@@ -1672,6 +1702,19 @@ describe('the launches of the VSCodium run', () => {
             'security.workspace.trust.startupPrompt': 'never',
           },
         ],
+        [
+          'tools-restricted',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'telemetry.telemetryLevel': 'off',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
       ],
     );
   });
@@ -1691,6 +1734,17 @@ describe('the launches of the VSCodium run', () => {
         'remote.SSH.remotePlatform': {harness: 'linux'},
       },
     );
+  });
+
+  it('c5167-remote-platform: the preconnect launch keeps the renderer launch’s settings and names the platform of both aliases of the host, so that a Windows client’s connect asks no pick before the script runs', () => {
+    const settings = launches.find(
+      launch => launch.label === 'preconnect',
+    )?.settings;
+    deepStrictEqual(settings, {
+      'window.title': '[${rootName}]',
+      'window.dialogStyle': 'custom',
+      'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
+    });
   });
 
   it('F-2410 AC-2: the socket launch turns the listen-on-socket setting on and names the platform of the host', () => {

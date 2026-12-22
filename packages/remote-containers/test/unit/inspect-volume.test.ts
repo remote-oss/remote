@@ -116,6 +116,8 @@ interface Scenario {
   pick?: string;
   /** The authority of the SSH host whose volumes these are. */
   outer?: string;
+  /** The volume a row of another extension's view named. */
+  preselected?: string;
 }
 
 /** Runs the command over ports that answer as the scenario says, and gives what it did in order. */
@@ -146,6 +148,9 @@ async function stepsOf(scenario: Scenario = {}): Promise<string[]> {
     createdAt: date => `created at ${date}`,
     engine: () => ({}),
     ...(scenario.outer === undefined ? {} : {outer: scenario.outer}),
+    ...(scenario.preselected === undefined
+      ? {}
+      : {preselected: scenario.preselected}),
     reload: address => {
       steps.push(
         address.includes('@')
@@ -169,6 +174,25 @@ describe('Explore a Volume in a Dev Container (card containers-155)', () => {
       'list',
       'pick one,two',
       'reload true',
+    ]);
+  });
+
+  it('F-0603 AC-5, AC-15 (c3826-viewlet-explore): a volume a row named that the engine still lists opens with no picker, and one that is gone gives the picker over the volumes that remain', async () => {
+    deepStrictEqual(
+      [
+        await stepsOf({preselected: 'two'}),
+        await stepsOf({preselected: 'gone', pick: 'one'}),
+      ],
+      [
+        ['check', 'list', 'reload true'],
+        ['check', 'list', 'pick one,two', 'reload true'],
+      ],
+    );
+  });
+
+  it('F-0603 AC-5 (c3826-viewlet-first-check): the engine check comes before a volume a row named is opened', async () => {
+    deepStrictEqual(await stepsOf({preselected: 'two', ready: false}), [
+      'check',
     ]);
   });
 

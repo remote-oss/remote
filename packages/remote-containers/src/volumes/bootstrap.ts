@@ -4,8 +4,26 @@
  * that the tools it needs are on its `PATH`. Every step is an engine call read by its exit status.
  */
 
+import {createHash} from 'node:crypto';
+
 /** The tag our built-in bootstrap image is built under. */
 const BOOTSTRAP_TAG = 'vsc-volume-bootstrap:latest';
+
+/**
+ * The tag of the image every recovery container of one setup runs from: the extension's version and the
+ * SHA-256 of the host temp root, one NUL byte and the Dockerfile's text, so the tag differs between temp roots and
+ * between Dockerfiles, and the NUL keeps a root and a text from running into each other.
+ */
+export function recoveryImageTag(
+  version: string,
+  hostTempRoot: string,
+  dockerfileText: string,
+): string {
+  const hash = createHash('sha256')
+    .update(`${hostTempRoot}\0${dockerfileText}`, 'utf8')
+    .digest('hex');
+  return `vsc-${version}-${hash}`;
+}
 
 /** The tools the check looks for, in its fixed order. */
 export const BOOTSTRAP_TOOLS = [
@@ -48,15 +66,28 @@ export function bootstrapSettingsOf(read: {
   };
 }
 
-/** The engine calls that make the image ready: build ours, or pull a custom one when its setting asks. */
+/**
+ * The engine calls that make the image ready: build ours, or pull a custom one when its setting asks. A recovery
+ * container's build is also tagged `recoveryTag`, which is the image it runs.
+ */
 export function imageArgumentsOf(
   settings: BootstrapSettings,
   contextFolder: string,
+  recoveryTag?: string,
 ): {image: string; calls: string[][]} {
   if (settings.image === '') {
     return {
-      image: BOOTSTRAP_TAG,
-      calls: [['build', '--tag', BOOTSTRAP_TAG, '--', contextFolder]],
+      image: recoveryTag ?? BOOTSTRAP_TAG,
+      calls: [
+        [
+          'build',
+          '--tag',
+          BOOTSTRAP_TAG,
+          ...(recoveryTag === undefined ? [] : ['--tag', recoveryTag]),
+          '--',
+          contextFolder,
+        ],
+      ],
     };
   }
   return {

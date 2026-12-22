@@ -131,7 +131,7 @@ import {
 } from './volumes/external-configuration.ts';
 import {storedCandidate, type StoredLookup} from './config/stored-candidate.ts';
 import type {LocationRow} from './authoring/location.ts';
-import {wizardRunnerOf} from './authoring/wizard.ts';
+import {runWizard, wizardRunnerOf} from './authoring/wizard.ts';
 import {
   type ConfigureFeaturesPorts,
   configureFeaturesOf,
@@ -265,6 +265,11 @@ import {
   type CloneTrustPorts,
 } from './volumes/clone-command.ts';
 import {cloneInNamedVolume} from './volumes/clone-named-volume.ts';
+import {newDevContainer} from './volumes/new-dev-container.ts';
+import {
+  existingVolumes,
+  fillTemplateVolume,
+} from './volumes/template-volume.ts';
 import {
   type NamedVolumeFact,
   namedVolumeInspectArguments,
@@ -283,8 +288,13 @@ import {
   storeTypedSource,
   typedSourceRecorded,
 } from './volumes/typed-source.ts';
+import {
+  clearTemplateVolume,
+  storeTemplateVolume,
+  templateVolumeRecorded,
+} from './volumes/template-record.ts';
 import {storeSampleSource, takeSampleSource} from './volumes/sample-source.ts';
-import {bootstrapSettingsOf} from './volumes/bootstrap.ts';
+import {bootstrapSettingsOf, recoveryImageTag} from './volumes/bootstrap.ts';
 import {
   bootstrapFilesOf,
   bootstrapOverrideStoreOf,
@@ -337,6 +347,7 @@ import {
   type AttachWindow,
   attachToContainerRow,
   attachToRunningContainer,
+  attachToViewletContainer,
 } from './attach/attach-command.ts';
 import {
   type AttachItem,
@@ -484,6 +495,10 @@ import {
 } from './explorer/details-view.ts';
 import {mountPerformanceHintApplies} from './explorer/details-model.ts';
 import {ensureExploreDefinition} from './volumes/explore-definition.ts';
+import {
+  viewletContainerIdOf,
+  viewletVolumeNameOf,
+} from './attach/viewlet-argument.ts';
 import {INSPECT_TEMPLATES, inspectVolume} from './volumes/inspect-volume.ts';
 import {installDocker, questionIn} from './engine/install-docker.ts';
 import type {Argv, TerminalOutcome} from './wsl-install/platform-install.ts';
@@ -1504,12 +1519,6 @@ export async function activate(
       ...(volume === undefined ? [] : [volume.rewrite]),
     );
   }
-  /** Lets the resolve end silently first, then takes the window back to a local one. */
-  function closeRemoteAfterResolve(): void {
-    setTimeout(() => {
-      void vscode.commands.executeCommand('workbench.action.remote.close');
-    }, 0);
-  }
   /** The clone's trust confirmation over the editor: the profile's record, its modal, and our page about it. */
   function cloneTrustPorts(): CloneTrustPorts {
     return {
@@ -2375,7 +2384,7 @@ export async function activate(
         cancellation: new AbortController().signal,
       });
       /** Explore a Volume in a Dev Container: the picker of the daemon's volumes, and the window of the one picked. */
-      async function exploreVolume(): Promise<void> {
+      async function exploreVolume(preselected?: string): Promise<void> {
         const remoteName = vscode.env.remoteName;
         const routed =
           remoteName === 'ssh-remote' || remoteName === 'tunnel'
@@ -2405,6 +2414,7 @@ export async function activate(
             ? volumeListing
             : volumeListingOver?.(file => preflight.engineFor(file));
         await inspectVolume({
+          ...(preselected === undefined ? {} : {preselected}),
           engineReady: async () =>
             (await firstCheck(
               preflight,
@@ -2546,6 +2556,76 @@ export async function activate(
               },
               new AbortController().signal,
             );
+          },
+        };
+      }
+      /** New Dev Container's command, over the editor and this machine. */
+      function newDevContainerCommand(): CommandHandler {
+        return {
+          execute: async () => {
+            const engine = await windowPinnedEngine();
+            const configured = vscode.workspace
+              .getConfiguration()
+              .get(settings.dockerPath.id);
+            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const stepPorts = {
+              engine: withEnvironment(nodeEngineHost(dockerPath), () =>
+                engineEnvironment(engineSources()),
+              ),
+              options: {cancellation: new AbortController().signal},
+            };
+            await newDevContainer({
+              engineReady: () => clonePortsOf(() => engine).engineReady(),
+              makeScratch: async () => {
+                await mkdir(context.globalStorageUri.fsPath, {recursive: true});
+                return mkdtemp(
+                  path.join(context.globalStorageUri.fsPath, 'new-container-'),
+                );
+              },
+              removeScratch: folder =>
+                rm(folder, {recursive: true, force: true}),
+              wizard: folder =>
+                runWizard(
+                  {
+                    title: translate('Select Dev Container Configuration'),
+                    folder,
+                  },
+                  {
+                    ...withoutLocation(wizardPorts),
+                    files: hostFiles(),
+                    naming: {volumes: () => existingVolumes(stepPorts)},
+                  },
+                  new AbortController().signal,
+                ),
+              fill: (name, folder) =>
+                fillTemplateVolume(
+                  {
+                    ...stepPorts,
+                    logger: served.logger,
+                    settings: () =>
+                      bootstrapSettingsOf({
+                        image: effectiveSetting(settings.bootstrapImage),
+                        pull: effectiveSetting(settings.bootstrapImagePull),
+                        socketPath: effectiveSetting(settings.dockerSocketPath),
+                      }),
+                    buildContext: () =>
+                      writeBuildContext(contextSources(), os.tmpdir()),
+                  },
+                  name,
+                  folder,
+                ),
+              record: payload =>
+                storeTemplateVolume(context.globalState, payload, Date.now()),
+              engine: () => engine,
+              reload: async uri => {
+                await vscode.commands.executeCommand(
+                  'vscode.openFolder',
+                  vscode.Uri.parse(uri),
+                  {forceReuseWindow: true},
+                );
+              },
+              logger: served.logger,
+            });
           },
         };
       }
@@ -3910,6 +3990,9 @@ export async function activate(
               title: button,
               isCloseAffordance: true,
             }),
+          showError: text => {
+            void vscode.window.showErrorMessage(text);
+          },
           configFiles: (image, name) =>
             attachConfigFilesOf(context.globalStorageUri.fsPath, image, name),
           exists: file =>
@@ -4073,6 +4156,17 @@ export async function activate(
         cleanUpDevContainers: {execute: () => cleanUp?.devContainers()},
         pruneVolumes: {execute: () => cleanUp?.volumes()},
         inspectVolume: {execute: () => exploreVolume()},
+        inspectVolumeFromViewlet: {
+          execute: argument => exploreVolume(viewletVolumeNameOf(argument)),
+        },
+        attachToRunningContainerFromViewlet: {
+          execute: argument => {
+            const containerId = viewletContainerIdOf(argument);
+            return containerId === undefined
+              ? attachToRunningContainer(attachPorts())
+              : attachToViewletContainer(attachPorts(), containerId);
+          },
+        },
         installDocker: {execute: () => installDockerCommand()},
         installDockerInWSL: {execute: () => installDockerInWSLCommand()},
         trySample: {execute: () => trySampleCommand()},
@@ -4115,6 +4209,7 @@ export async function activate(
         openRepositoryInUniqueVolume: cloneCommand(),
         openPullRequestInVolume: pullRequestCommand(),
         openRepositoryInVolume: namedCloneCommand(),
+        createDevContainer: newDevContainerCommand(),
         showReopenInContainerNotificationReset: {
           execute: () =>
             resetReopenNotification(context.globalState, Date.now()),
@@ -4436,6 +4531,10 @@ export async function activate(
           typedSourceRecorded(context.globalState, payload, Date.now()),
         clearTyped: payload =>
           clearTypedSource(context.globalState, payload, Date.now()),
+        template: payload =>
+          templateVolumeRecorded(context.globalState, payload, Date.now()),
+        clearTemplate: payload =>
+          clearTemplateVolume(context.globalState, payload, Date.now()),
         fileUriText: posixPath => vscode.Uri.file(posixPath).toString(),
         bootstrapCli: (channel, nodeFound, cancellation) =>
           bootstrapCliOf(
@@ -4503,14 +4602,7 @@ export async function activate(
           };
         },
         consent: async repositoryPath => {
-          const given = await resolveConsented(
-            cloneTrustPorts(),
-            repositoryPath,
-          );
-          if (!given) {
-            closeRemoteAfterResolve();
-          }
-          return given;
+          return resolveConsented(cloneTrustPorts(), repositoryPath);
         },
         addConfiguration: async (bootstrap, folder, engine) => {
           const files = routedFiles(
@@ -4542,9 +4634,6 @@ export async function activate(
               return answer?.title === select;
             },
           });
-          if (added === 'left') {
-            closeRemoteAfterResolve();
-          }
           return added;
         },
         recoveryPicked: volumeName =>
@@ -4554,6 +4643,12 @@ export async function activate(
             context.globalStorageUri.fsPath,
             manifest.version,
             volumeName,
+          ),
+        recoveryImageTag: async () =>
+          recoveryImageTag(
+            manifest.version,
+            context.globalStorageUri.fsPath,
+            await readFile(contextSources().dockerfile, 'utf8'),
           ),
         writeRecoveryFile: async (file, text) => {
           await mkdir(path.dirname(file), {recursive: true});

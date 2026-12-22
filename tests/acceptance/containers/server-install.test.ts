@@ -102,6 +102,17 @@ async function leftoversOnVolume(): Promise<string[]> {
     .filter(line => line !== '');
 }
 
+/** The server directories on the volume that a later connect would take as complete but that hold no product.json. */
+async function incompleteTrees(): Promise<string[]> {
+  return (
+    await inVolume(
+      `find ${volumeFolder()}/bin -mindepth 2 -maxdepth 2 -type d ! -exec test -e {}/product.json \\; -print | sort`,
+    )
+  )
+    .split('\n')
+    .filter(line => line !== '');
+}
+
 /** The tree of the run's editor's commit for the run's image on the volume. */
 async function treeOfImage(): Promise<string> {
   return `${volumeFolder()}/bin/${await platformName()}/${editorProduct().commit}`;
@@ -175,10 +186,20 @@ function filesUnder(folder: string): string[] {
     : [];
 }
 
-/** What a connect showed: the progress phases in the order first seen, and the container it ended in. */
+/** The lines of the Dev Containers log that name a server install step. */
+function installLines(lines: readonly string[]): string[] {
+  return lines.filter(
+    line =>
+      /\b(install(ing|ed)?|download(ing|ed)?|unpack(ing|ed)?)\b/i.test(line) &&
+      !line.includes('extensions to install'),
+  );
+}
+
+/** What a connect showed: the progress phases in the order first seen, the whole text that showed each, and the container it ended in. */
 interface Connect {
   name: string;
   phases: string[];
+  texts: string[];
   containerId: string;
 }
 
@@ -204,6 +225,7 @@ describe('F-0503 server install (card containers-41)', function () {
     const name = await openFolderWindow(folder);
     opened.push(name);
     const phases: string[] = [];
+    const texts: string[] = [];
     const watch = {done: false};
     const polling = (async () => {
       while (!watch.done) {
@@ -211,6 +233,7 @@ describe('F-0503 server install (card containers-41)', function () {
           for (const phase of [INSTALLING, STARTING]) {
             if (text.endsWith(phase) && !phases.includes(phase)) {
               phases.push(phase);
+              texts.push(text);
             }
           }
         }
@@ -226,6 +249,7 @@ describe('F-0503 server install (card containers-41)', function () {
     return {
       name,
       phases,
+      texts,
       containerId: (await devContainersOf(folder))[0] ?? '',
     };
   }
@@ -288,18 +312,21 @@ describe('F-0503 server install (card containers-41)', function () {
     const tree = await treeOfImage();
     const requests = requestCount();
     const cache = filesUnder(downloadFolder);
+    const mark = containersLog().length;
     const second = await connect(folderOf('c41-hit'));
     deepStrictEqual(
       {
         phases: second.phases,
         requests: requestCount() - requests,
         cache: filesUnder(downloadFolder),
+        installLog: installLines(containersLogSince(mark)),
         installed: await installedIn(second.containerId, tree),
       },
       {
         phases: [STARTING],
         requests: 0,
         cache,
+        installLog: [],
         installed: {link: tree, productJson: true},
       },
     );
@@ -309,17 +336,25 @@ describe('F-0503 server install (card containers-41)', function () {
     await removeTree();
     emptyCache();
     const before = requestCount();
+    const mark = containersLog().length;
     const first = await connect(folderOf('c41-miss'));
     const tree = await treeOfImage();
     deepStrictEqual(
       {
         phases: first.phases,
+        texts: first.texts,
+        installLogged: installLines(containersLogSince(mark)).length > 0,
         requests: requestsSince(before),
         archive: filesUnder(downloadFolder).includes(archiveOf(tree)),
         installed: await installedIn(first.containerId, tree),
       },
       {
         phases: [INSTALLING, STARTING],
+        texts: [
+          'Connecting to Dev Container (show log): Installing server',
+          'Connecting to Dev Container (show log): Starting server',
+        ],
+        installLogged: true,
         requests: [
           `GET /ok/commit:${editorProduct().commit}/server-${updateServicePlatform(tree)}/${editorProduct().quality}`,
         ],
@@ -329,7 +364,7 @@ describe('F-0503 server install (card containers-41)', function () {
     );
   });
 
-  it('F-0503 AC-3 (s3): a volume miss with the archive in the cache downloads nothing, and Installing server still shows', async () => {
+  it('F-0503 AC-3 (s3): a volume miss with the archive in the cache downloads nothing, even with an unreachable serverDownloadBaseUrl, and Installing server still shows', async () => {
     await removeTree();
     await connect(folderOf('c41-cached-prepare'));
     await removeContainers(folderOf('c41-cached-prepare'));
@@ -337,23 +372,31 @@ describe('F-0503 server install (card containers-41)', function () {
     await removeTree();
     const requests = requestCount();
     const cache = filesUnder(downloadFolder);
-    const second = await connect(folderOf('c41-cached'));
-    deepStrictEqual(
-      {
-        phases: second.phases,
-        requests: requestCount() - requests,
-        cache: filesUnder(downloadFolder),
-        installed: await installedIn(second.containerId, await treeOfImage()),
-        archive: cache.includes(archiveOf(tree)),
-      },
-      {
-        phases: [INSTALLING, STARTING],
-        requests: 0,
-        cache,
-        installed: {link: tree, productJson: true},
-        archive: true,
-      },
+    await setUserSetting(
+      'remote.serverDownloadBaseUrl',
+      'http://127.0.0.1:9/unreachable',
     );
+    try {
+      const second = await connect(folderOf('c41-cached'));
+      deepStrictEqual(
+        {
+          phases: second.phases,
+          requests: requestCount() - requests,
+          cache: filesUnder(downloadFolder),
+          installed: await installedIn(second.containerId, await treeOfImage()),
+          archive: cache.includes(archiveOf(tree)),
+        },
+        {
+          phases: [INSTALLING, STARTING],
+          requests: 0,
+          cache,
+          installed: {link: tree, productJson: true},
+          archive: true,
+        },
+      );
+    } finally {
+      await setUserSetting('remote.serverDownloadBaseUrl', workingSource);
+    }
   });
 
   it('F-0503 AC-7 (s4): of two unrelated workspaces on one engine only the first installs, and both homes link to the same tree', async () => {
@@ -396,20 +439,11 @@ describe('F-0503 server install (card containers-41)', function () {
     );
   });
 
-  /** When the server's settings file in `data/Machine/` of the container was last written, in seconds. */
-  async function machineWrittenAt(containerId: string): Promise<number> {
-    return Number(
-      await inContainer(
-        containerId,
-        `stat -c %Y ~/${editorProduct().serverDataFolderName}/data/Machine/settings.json`,
-      ),
-    );
-  }
-
   it('F-0503 AC-13 (s6): a removed container gives a new id with new data/Machine/ files, and Installing server does not show', async () => {
     const folder = folderOf('c41-removed');
     const first = await connect(folder);
-    const firstWritten = await machineWrittenAt(first.containerId);
+    const machineFolder = `~/${editorProduct().serverDataFolderName}/data/Machine`;
+    await inContainer(first.containerId, `touch ${machineFolder}/c3662-marker`);
     await closeWindow(first.name);
     opened.length = 0;
     await removeContainers(folder);
@@ -417,10 +451,17 @@ describe('F-0503 server install (card containers-41)', function () {
     deepStrictEqual(
       {
         newId: second.containerId !== first.containerId,
-        newFiles: (await machineWrittenAt(second.containerId)) > firstWritten,
+        marker: await inContainer(
+          second.containerId,
+          `test -e ${machineFolder}/c3662-marker && echo kept || echo new`,
+        ),
+        settings: await inContainer(
+          second.containerId,
+          `test -e ${machineFolder}/settings.json && echo yes || echo no`,
+        ),
         installing: second.phases.includes(INSTALLING),
       },
-      {newId: true, newFiles: true, installing: false},
+      {newId: true, marker: 'new', settings: 'yes', installing: false},
     );
   });
 
@@ -736,12 +777,35 @@ describe('F-0503 server install (card containers-41)', function () {
         90_000,
       );
       const before = await leftoversOnVolume();
+      const incomplete = await incompleteTrees();
       await removeContainers(folder);
+      const afterRemoval = await leftoversOnVolume();
+      await setUserSetting('remote.serverDownloadBaseUrl', workingSource);
+      const again = await connect(folder);
       deepStrictEqual(
-        [dialog, stateText, before, await leftoversOnVolume()],
-        [undefined, 'exited 0', [], []],
+        {
+          dialog,
+          stateText,
+          before,
+          incomplete,
+          afterRemoval,
+          installing: again.phases.includes(INSTALLING),
+          container: again.containerId !== '',
+        },
+        {
+          dialog: undefined,
+          stateText: 'exited 0',
+          before: [],
+          incomplete: [],
+          afterRemoval: [],
+          installing: true,
+          container: true,
+        },
       );
+      await closeWindow(again.name);
+      opened.splice(opened.indexOf(again.name), 1);
     } finally {
+      await removeContainers(folder);
       await setUserSetting('remote.serverDownloadBaseUrl', workingSource);
     }
   });
@@ -985,9 +1049,18 @@ describe('F-0503 server install (card containers-41)', function () {
       const pick = await waitForQuickPick(window, 30_000);
       const indicator = (await statusItem(window, 'status.host')).text;
       await pressEscape(window);
+      const closed = await waitFor(
+        'the recovery quick pick to close',
+        async () => (await quickPickOf(window)) === undefined,
+        10_000,
+      ).then(
+        () => true,
+        () => false,
+      );
       results.push({
         pick,
         indicator,
+        closed,
         after: [
           await dialogOf(window),
           (await statusItem(window, 'status.host')).text,
@@ -1006,6 +1079,7 @@ describe('F-0503 server install (card containers-41)', function () {
         ],
       },
       indicator: 'Disconnected from Dev Container: Old Glibc',
+      closed: true,
       after: [undefined, 'Disconnected from Dev Container: Old Glibc'],
     };
     deepStrictEqual(

@@ -198,6 +198,78 @@ describe('the targets model (card containers-29)', () => {
     );
   });
 
+  /** The labels of a container cloned from `source` into the volume `volume`. */
+  function cloneLabels(
+    source: string | undefined,
+    volume: string | undefined,
+  ): Record<string, string> {
+    return {
+      ...DEV_LABELS,
+      ...(source === undefined ? {} : {'vsch.local.repository': source}),
+      ...(volume === undefined ? {} : {'vsch.local.repository.volume': volume}),
+    };
+  }
+
+  it('F-0901 AC-27, 6.11: a GitHub-cloned connected row has the four lines exactly, the repository line a link to the repository (c3659-volume-tooltip-link)', () => {
+    const own = container({
+      id: 'own',
+      name: 'happy_dev',
+      labels: cloneLabels(
+        'https://github.com/microsoft/vscode-remote-try-node',
+        'vol-node',
+      ),
+    });
+    deepStrictEqual(
+      rowOf(own, {window: {folderOpen: true, connection: CONNECTION}})
+        .tooltipLines,
+      [
+        {icon: 'vm', text: 'proj (happy_dev)'},
+        {
+          icon: 'github',
+          text: 'microsoft/vscode-remote-try-node',
+          link: 'https://github.com/microsoft/vscode-remote-try-node',
+        },
+        {icon: 'file-symlink-directory', text: 'vol-node'},
+        {icon: 'vm', text: 'Connected'},
+      ],
+    );
+  });
+
+  it('F-0901 AC-27, 6.11: a source that is not a GitHub address gives unknown-owner and its name, with no link and never the raw address', () => {
+    const lines = rowOf(
+      container({
+        name: 'happy_dev',
+        labels: cloneLabels('git://host/path/hello.git', 'vol-hello'),
+      }),
+    ).tooltipLines;
+    deepStrictEqual(lines?.[1], {
+      icon: 'source-control',
+      text: 'unknown-owner/hello',
+    });
+  });
+
+  it('F-0901 AC-27, 6.11: the last line is the row’s own status: Running from a window not connected to it, and Exited 0 seconds ago when it exited just now', () => {
+    const labels = cloneLabels('https://github.com/a/b', 'vol-b');
+    deepStrictEqual(
+      [
+        container({labels}),
+        container({labels, state: 'exited', finishedAt: FIXED_NOW}),
+      ].map(single => rowOf(single).tooltipLines?.[3]?.text),
+      ['Running', 'Exited 0 seconds ago'],
+    );
+  });
+
+  it('F-0901 AC-27, 6.11: a bind-mount dev container, and a container with only one of the two labels, have no lines', () => {
+    deepStrictEqual(
+      [
+        container({labels: DEV_LABELS}),
+        container({labels: cloneLabels('https://github.com/a/b', undefined)}),
+        container({labels: cloneLabels(undefined, 'vol-b')}),
+      ].map(single => rowOf(single).tooltipLines),
+      [undefined, undefined, undefined],
+    );
+  });
+
   it('F-0901 AC-7, AC-21: the headers come in order, each only while it has rows, and Other Containers rows are labelled by image', () => {
     const devContainer = container({labels: DEV_LABELS});
     const plain = container({image: 'nginx:1'});

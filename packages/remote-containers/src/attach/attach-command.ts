@@ -10,6 +10,7 @@ import {
 } from 'lib-authority';
 import type {Logger} from 'lib-log';
 import {HOST_TEMPLATES} from '../open/reopen.ts';
+import {failureText} from '../surfaces/failure-strings.ts';
 import type {HostRouteOutcome, RoutedHost} from '../open/reopen-ports.ts';
 import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {EngineHost} from '../engine/engine-host.ts';
@@ -19,7 +20,12 @@ import {
   type AttachConfigFiles,
   workspaceFolderOf,
 } from './config-files.ts';
-import {type AttachItem, type AttachRow, runningItemsOf} from './containers.ts';
+import {
+  type AttachItem,
+  type AttachRow,
+  attachSourceOf,
+  runningItemsOf,
+} from './containers.ts';
 import {attachedSuffixOf} from './label.ts';
 
 import {attachPickKeyOf} from './pick-record.ts';
@@ -74,6 +80,8 @@ export interface AttachPorts {
     detail: string,
     button: string,
   ): PromiseLike<unknown>;
+  /** Shows a non-modal error notification. */
+  showError(text: string): void;
   /** The files that may apply to a container with this image and name. */
   configFiles(image: string, name: string): AttachConfigFiles;
   exists(file: string): Promise<boolean>;
@@ -261,5 +269,40 @@ export async function attachToContainerRow(
     },
     target,
     folder,
+  );
+}
+
+/**
+ * Attaches to the container a Container Tools row names by its full id, in a new window: the warning and the checks
+ * first, then the container as the engine knows it. A container that no longer exists shows the message of an attach to a
+ * missing container and opens nothing; one that is stopped or paused still opens the window, whose own dialog says so.
+ */
+export async function attachToViewletContainer(
+  ports: AttachPorts,
+  containerId: string,
+): Promise<void> {
+  if (!(await ports.warning())) {
+    return;
+  }
+  const checked = await ports.checks(ports.cancellation);
+  const engine = ports.engine();
+  if (engine === undefined || checked === 'stopped') {
+    return;
+  }
+  const source = await attachSourceOf(engine, containerId, ports.cancellation);
+  if (source === undefined) {
+    ports.showError(failureText('S053', [containerId], ports.translate));
+    return;
+  }
+  await attachTo(
+    ports,
+    {
+      label: source.name,
+      description: source.image,
+      containerId: source.containerId,
+      image: source.image,
+      name: source.name,
+    },
+    'new',
   );
 }

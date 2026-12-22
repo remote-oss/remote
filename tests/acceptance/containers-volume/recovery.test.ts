@@ -36,6 +36,11 @@ import {
   pressEscape,
   quickPickOf,
   quickPickRows,
+  hoverCleared,
+  type IconViewRow,
+  rowInlineActions,
+  rowTooltip,
+  viewRowsWithIcons,
   waitForDialog,
   windowTitle,
   chooseQuickPickRow,
@@ -46,6 +51,12 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
+import {
+  menuOf,
+  rowOf,
+  underDevContainers,
+  VIEW,
+} from '../windows/dev-containers-view.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
@@ -63,9 +74,6 @@ const execFileAsync = promisify(execFile);
 /** The folder of the clone of `broken.git`, and of `broken-two.git`: the windows' names. */
 const FIRST = 'broken';
 const SECOND = 'broken-two';
-
-/** The title of the Details section of a recovery window: a container made for no folder is titled with its image. */
-const DETAILS_SECTION = 'vsc-volume-bootstrap:latest';
 
 /** A branch URL of the public repository whose branch doesn't exist: the clone fails before it writes anything. */
 const NO_BRANCH = `${REPOSITORY}/tree/no-such-branch-c4664`;
@@ -141,6 +149,74 @@ async function reachRecovery(source: string, folder: string): Promise<void> {
   await waitForDialog(folder, 900_000);
   await recover(folder);
 }
+
+/**
+ * The rows of the Dev Containers view of window `name`, the whole list, once one is labelled `label`: the Remote
+ * Explorer is opened on every look, and the view reads again when `refreshed`, since another window's container is no
+ * Docker event of this one.
+ */
+async function rowsWithLabel(
+  name: string,
+  label: string,
+  refreshed: boolean,
+): Promise<IconViewRow[]> {
+  let shown: IconViewRow[] = [];
+  let lastError = '';
+  let reads = 0;
+  try {
+    await waitFor(
+      `a row ${JSON.stringify(label)} of ${VIEW} in window ${name}`,
+      async () => {
+        try {
+          await inWindow(name, 'workbench.view.remote');
+          if (refreshed) {
+            await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+          }
+          shown = (await viewRowsWithIcons(name, VIEW)) ?? [];
+          reads += 1;
+        } catch (caught) {
+          lastError = caught instanceof Error ? caught.message : String(caught);
+          return false;
+        }
+        return shown.some(each => each.label === label);
+      },
+      120_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last of ${String(reads)} reads gave ${String(shown.length)} rows: ${JSON.stringify(shown.map(each => each.label))}; the last error: ${lastError}`,
+      {cause: caught},
+    );
+  }
+  return shown;
+}
+
+/** The tooltip of the row `label` read with no hover of an earlier look shown, which the read would take for the row's. */
+async function rowTooltipAlone(name: string, label: string): Promise<string> {
+  await hoverCleared(name, VIEW);
+  return rowTooltip(name, VIEW, label);
+}
+
+/** What the Dev Containers view of window `name`, whose rows are `rows`, shows for the row `label`, as the criteria read it. */
+async function recoveryRowReads(
+  name: string,
+  rows: readonly IconViewRow[],
+  label: string,
+): Promise<Record<string, unknown>> {
+  return {
+    under:
+      !underDevContainers(rows, label) &&
+      rows.findIndex(each => each.label === 'Other Containers') <
+        rows.findIndex(each => each.label === label),
+    icon: rowOf(rows, label).icon,
+    tooltip: await rowTooltipAlone(name, label),
+    inline: await rowInlineActions(name, VIEW, label),
+    menu: await menuOf(label, name),
+  };
+}
+
+/** The form of the recovery image's reference: `vsc-<version>-<64 hex digits>` (F-0410 BR-7). */
+const LABEL_FORM = /^vsc-\d+\.\d+\.\d+-[0-9a-f]{64}$/;
 
 /** The recovery containers of the volume, in any state, as ids. */
 async function recoveryContainers(volume: string): Promise<string[]> {
@@ -272,6 +348,11 @@ describe('The recovery container (card containers-160, part A)', function () {
   it('F-0812 AC-39, AC-40, AC-41 (c4295-recovery-config): in the recovery window the command, from the Palette, the remote indicator, the Details gear and the Configuration row, opens the clone’s own devcontainer.json as a preview tab, and never the synthetic file the connection was made from', async () => {
     await reachRecovery(repository.url, FIRST);
     await inWindow(FIRST, 'workbench.view.remote');
+    // The title of the Details section of a recovery window: a container made for no folder is titled with its image.
+    const [recovery = ''] = await recoveryContainers(
+      await volumeOf(repository.url),
+    );
+    const detailsSection = await inspected(recovery, '{{.Config.Image}}');
     async function opened(): Promise<[string[], string | null]> {
       try {
         await waitFor(
@@ -313,13 +394,13 @@ describe('The recovery container (card containers-160, part A)', function () {
     const fromIndicator = await opened();
     await titleAction(
       FIRST,
-      DETAILS_SECTION,
+      detailsSection,
       'Open Container Configuration File',
     );
     const fromGear = await opened();
     await rowMenuAction(
       FIRST,
-      DETAILS_SECTION,
+      detailsSection,
       'Configuration',
       'Open Container Configuration File',
     );
@@ -341,6 +422,73 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
   });
 
+  it('F-0901 AC-46, AC-47 (c3659-recovery-rows): the recovery container is listed under Other Containers by its image, Connected with the attach actions in its own window, and Running with Stop and Remove in an unconnected window', async () => {
+    // A container that exited before shows the time it has run (AC-6): the row reaches a fresh one, so its tooltip is the bare state.
+    for (const earlier of await recoveryContainers(
+      await volumeOf(repository.url),
+    )) {
+      await execFileAsync('docker', ['rm', '-f', earlier]);
+    }
+    await reachRecovery(repository.url, FIRST);
+    const [container = ''] = await recoveryContainers(
+      await volumeOf(repository.url),
+    );
+    const label = await inspected(container, '{{.Config.Image}}');
+    const containerName = (await inspected(container, '{{.Name}}')).replace(
+      /^\//,
+      '',
+    );
+    const own = await recoveryRowReads(
+      FIRST,
+      await rowsWithLabel(FIRST, label, false),
+      label,
+    );
+    const other = await recoveryRowReads(
+      'local',
+      await rowsWithLabel('local', label, true),
+      label,
+    );
+    await closeWindow(FIRST);
+    deepStrictEqual(
+      {labelForm: LABEL_FORM.test(label), own, other},
+      {
+        labelForm: true,
+        own: {
+          under: true,
+          icon: 'vm-active.svg',
+          tooltip: `${label} (${containerName}) Connected`,
+          inline: ['Attach in Current Window', 'Attach in New Window'],
+          menu: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+          ],
+        },
+        other: {
+          under: true,
+          icon: 'vm-running',
+          tooltip: `${label} (${containerName}) Running`,
+          inline: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Remove Container',
+          ],
+          menu: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
+          ],
+        },
+      },
+    );
+  });
+
   it('F-0410 AC-16, AC-16a, AC-16b: the recovery button connects a container of the bootstrap image on the volume, with Git and a docker client but no daemon, and a second start restarts the same container', async () => {
     await reachRecovery(repository.url, FIRST);
     const volume = await volumeOf(repository.url);
@@ -357,7 +505,9 @@ describe('The recovery container (card containers-160, part A)', function () {
     const first = {
       count: (await recoveryContainers(volume)).length,
       remoteName: state.remoteName,
-      image: await inspected(String(container), '{{.Config.Image}}'),
+      imageForm: LABEL_FORM.test(
+        await inspected(String(container), '{{.Config.Image}}'),
+      ),
       clones: mounted.clones,
       cache: mounted.cache,
       hasGit: tools.stdout.includes('git version'),
@@ -380,7 +530,7 @@ describe('The recovery container (card containers-160, part A)', function () {
         first: {
           count: 1,
           remoteName: 'dev-container',
-          image: 'vsc-volume-bootstrap:latest',
+          imageForm: true,
           clones: volume,
           cache: 'vscode=/vscode',
           hasGit: true,

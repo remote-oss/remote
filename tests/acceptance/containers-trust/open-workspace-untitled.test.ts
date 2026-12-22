@@ -29,6 +29,33 @@ import {
   pageOf,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+
+/** A dialog some window shows: the window's name and the dialog's message. */
+interface OpenDialog {
+  name: string;
+  message: string;
+  buttons: string[];
+}
+
+/** The dialogs the open windows show now, one at most for each window. */
+async function openDialogs(): Promise<OpenDialog[]> {
+  const shown: OpenDialog[] = [];
+  for (const name of openWindowNames()) {
+    const dialog = await dialogOf(name).catch(() => undefined);
+    if (dialog !== undefined) {
+      shown.push({name, message: dialog.message, buttons: [...dialog.buttons]});
+    }
+  }
+  return shown;
+}
+
+/** Whether `dialog` is one of `earlier`, in the same window with the same message. */
+function isAmong(dialog: OpenDialog, earlier: readonly OpenDialog[]): boolean {
+  return earlier.some(
+    each => each.name === dialog.name && each.message === dialog.message,
+  );
+}
 
 describe('Open Workspace in Container from an untitled workspace that is not trusted (card #5160, F-0404 AC-34)', function () {
   this.timeout(900_000);
@@ -41,6 +68,14 @@ describe('Open Workspace in Container from an untitled workspace that is not tru
     mkdirSync(path.join(base, 'first'), {recursive: true});
     mkdirSync(path.join(base, 'second'), {recursive: true});
     const windows: string[] = [];
+    // A dialog an earlier row left in some window, the harness's own among them, is no part of this row: it is told on
+    // stderr, and neither read as the row's own nor closed with the windows the row opened.
+    const stale = await openDialogs();
+    if (stale.length > 0) {
+      process.stderr.write(
+        `c5160-untitled-untrusted: dialogs open before the row: ${JSON.stringify(stale)}\n`,
+      );
+    }
     let seen: [string, string[], string[], boolean, string, string[], number];
     try {
       const window = await openUntitledWorkspace(
@@ -55,32 +90,20 @@ describe('Open Workspace in Container from an untitled workspace that is not tru
       await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
       await answerFileDialog(window, file);
       const save = await waitForDialog(window, 120_000);
-      const shownWithSave: string[] = [];
-      for (const name of openWindowNames()) {
-        const shown = await dialogOf(name).catch(() => undefined);
-        if (shown !== undefined) {
-          shownWithSave.push(shown.message);
-        }
-      }
+      const shownWithSave = (await openDialogs())
+        .filter(each => !isAmong(each, stale))
+        .map(each => each.message);
       const samePage = (await pageOf(window)) === pageBefore && isOpen(window);
       await answerDialog(window, "Don't Save");
-      let trust: {name: string; message: string; buttons: string[]} | undefined;
+      let trust: OpenDialog | undefined;
       await waitFor(
         'the trust dialog',
         async () => {
-          for (const name of openWindowNames()) {
-            const shown = await dialogOf(name).catch(() => undefined);
-            if (shown !== undefined) {
-              windows.push(name);
-              trust = {
-                name,
-                message: shown.message,
-                buttons: [...shown.buttons],
-              };
-              return true;
-            }
+          trust = (await openDialogs()).find(each => !isAmong(each, stale));
+          if (trust !== undefined) {
+            windows.push(trust.name);
           }
-          return false;
+          return trust !== undefined;
         },
         120_000,
       );
@@ -107,11 +130,11 @@ describe('Open Workspace in Container from an untitled workspace that is not tru
     }
     deepStrictEqual(seen, [
       'Do you want to save your workspace configuration as a file?',
-      ["Don't Save", 'Cancel', 'Save'],
+      coreButtons(["Don't Save", 'Cancel', 'Save']),
       ['Do you want to save your workspace configuration as a file?'],
       true,
       'Do you trust the authors of the files in this workspace?',
-      ['Manage', 'Cancel', 'Trust Workspace & Continue'],
+      coreButtons(['Manage', 'Cancel', 'Trust Workspace & Continue']),
       0,
     ]);
   });
