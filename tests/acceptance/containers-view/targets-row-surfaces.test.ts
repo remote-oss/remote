@@ -684,17 +684,21 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
         const {group, label, description} = record;
         return {group, label, description};
       }
+      function shown(record: Awaited<ReturnType<typeof recordOf>>) {
+        const {icon, tooltip} = record;
+        return {...identity(record), icon, tooltip};
+      }
       deepStrictEqual(
         [
           hasOpen(before.menu),
           hasOpen(before.inline),
           quiet,
-          identity(running),
-          running.icon,
+          shown(running),
           running.inline,
           running.menu,
           identity(exited),
           exited.menu,
+          exited.inline.filter(item => OPEN_ITEMS.includes(item)),
           hasOpen(back.menu),
           hasOpen(back.inline),
         ],
@@ -702,12 +706,12 @@ describe('Show Details, Inspect and Show Container Log from a row (card containe
           true,
           true,
           before,
-          identity(before),
-          'vm-running',
+          shown(before),
           ['Remove Container'],
           runningMenu,
           identity(before),
           exitedMenu,
+          [],
           true,
           true,
         ],

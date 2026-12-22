@@ -311,7 +311,7 @@ describe('the Dev Containers view follows Docker (card containers-31)', function
     await closeWindow(name);
   });
 
-  it('F-0901 AC-44: in a local window a dockerPath that names no program gives the Docker welcome, whole, within 3 s (4 s read), with no title actions and no notification, and the old one brings the same rows and the title actions back within the same bound, with no Refresh or reload', async () => {
+  it('F-0901 AC-44: in a local window a dockerPath that names no program gives the Docker welcome, whole, within about 3 s (read at ≤ 4 s), with no title actions and no notification, and the old one brings the same rows and the title actions back within the same bound, with no Refresh or reload', async () => {
     const name = await windowWithRows('events-two');
     const before = await shownTitleActions(name);
     const rowsBefore = await ownRowsOf(name);
