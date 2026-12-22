@@ -105,7 +105,7 @@ export async function activate(
         );
       },
     },
-    {minimumLevel: () => 'debug'},
+    {minimumLevel: () => 'debug', clock: () => Date.now()},
   );
   const closing = new AbortController();
   context.subscriptions.push({
