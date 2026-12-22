@@ -25,6 +25,7 @@ import {
   ownerFinder,
   ownerOf,
   passedRows,
+  type RedRange,
   planOf,
   productFolders,
   quoted,
@@ -221,10 +222,14 @@ describe('nightly-judge: the owner of a new issue (#4706)', () => {
       },
       {number: 7, author: 'bot-seven', files: ['packages/remote-ssh/src/a.ts']},
     ];
+    /** The pull requests `merged` between runs 98, green, and 99, the first red. */
+    function between(merged: RedRange['pulls']): RedRange {
+      return {green: '98', firstRed: '99', pulls: merged};
+    }
     const owners = [
-      ownerOf(pulls, sources, folders),
-      ownerOf(pulls.slice(2), sources, folders),
-      ownerOf(pulls.slice(0, 1), sources, folders),
+      ownerOf(between(pulls), sources, folders),
+      ownerOf(between(pulls.slice(2)), sources, folders),
+      ownerOf(between(pulls.slice(0, 1)), sources, folders),
       ownerOf(undefined, sources, folders),
     ];
     deepStrictEqual(
@@ -241,6 +246,34 @@ describe('nightly-judge: the owner of a new issue (#4706)', () => {
         ],
         true,
       ],
+    );
+  });
+
+  it('#5453: a pull request whose author is not a bot- account gives the environment, and the reason names it, its author and both nightlies', () => {
+    const owner = ownerOf(
+      {
+        green: '98',
+        firstRed: '99',
+        pulls: [
+          {
+            number: 7,
+            author: 'usr-maintainer',
+            files: ['packages/remote-ssh/src/a.ts'],
+          },
+        ],
+      },
+      new Set(),
+      ['packages/remote-ssh'],
+    );
+    deepStrictEqual(
+      [
+        owner.login,
+        owner.pull,
+        ['#7', 'usr-maintainer', 'run 98', 'run 99'].filter(
+          part => !owner.reason.includes(part),
+        ),
+      ],
+      [ENVIRONMENT_OWNER, 7, []],
     );
   });
 });
@@ -619,6 +652,108 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
         }).login,
       ],
       ['bot-eight', 'bot-nine', ENVIRONMENT_OWNER],
+    );
+  });
+
+  it('#5453: a red is blamed on the pull requests merged between its last green nightly and its first red one, not on those merged while it stays red', () => {
+    const rows = [
+      {file: 'suite/a.test.ts', title: 'broke'},
+      {file: 'suite/b.test.ts', title: 'flaked'},
+    ];
+    const {command} = fakeCommand([
+      [/workflows\/ci\.yml\/runs/, '99\tfirstred\n98\tgreen\n'],
+      [
+        /run download (99|98) /,
+        commandArguments => {
+          const folder = String(
+            commandArguments[commandArguments.indexOf('--dir') + 1],
+          );
+          writeFileSync(
+            path.join(folder, 'a.json'),
+            JSON.stringify(
+              commandArguments[2] === '98'
+                ? {label: 'ssh', exitCode: 0, outcome: ended([], rows)}
+                : {
+                    label: 'ssh',
+                    exitCode: 1,
+                    outcome: ended(
+                      rows.map(row => failedRow(row.title, row.file)),
+                    ),
+                  },
+            ),
+          );
+          return '';
+        },
+      ],
+      [/^git log .* green\.\.firstred/, 'aaa\tbreaks a (#8)\n'],
+      [
+        /^git log .* green\.\.tonight/,
+        'ccc\ttouches both (#10)\naaa\tbreaks a (#8)\n',
+      ],
+      [/diff-tree .* aaa/, 'tests/acceptance/suite/a.test.ts\n'],
+      [
+        /diff-tree .* ccc/,
+        'tests/acceptance/suite/a.test.ts\ntests/acceptance/suite/b.test.ts\n',
+      ],
+      [/pulls\/8/, 'bot-eight\n'],
+      [/pulls\/10/, 'bot-ten\n'],
+    ]);
+    const finder = ownerFinder(
+      new NightSources(command, 'owner/repo'),
+      '100',
+      'tonight',
+      [],
+      undefined,
+    );
+    const owners = rows.map(row =>
+      finder({launch: 'ssh', ...row, message: ''}),
+    );
+    deepStrictEqual(
+      [
+        owners.map(owner => [owner.login, owner.pull]),
+        owners.map(
+          owner =>
+            owner.reason.includes('(run 98)') &&
+            owner.reason.includes('(run 99)'),
+        ),
+      ],
+      [
+        [
+          ['bot-eight', 8],
+          [ENVIRONMENT_OWNER, undefined],
+        ],
+        [true, true],
+      ],
+    );
+  });
+
+  it("#5453: a run whose outcomes cannot be downloaded says so in its own line, in place of gh's, and gives no records", () => {
+    /** A command that fails with `stderr`. */
+    function failing(stderr: string): () => string {
+      return () => {
+        throw Object.assign(new Error('Command failed: gh run download'), {
+          stderr,
+        });
+      };
+    }
+    const lines: string[] = [];
+    const {command} = fakeCommand([
+      [/run download 97 /, failing('no valid artifacts found to download\n')],
+      [/run download 96 /, failing('HTTP 502: Bad Gateway\n')],
+    ]);
+    const sources = new NightSources(command, 'owner/repo', line => {
+      lines.push(line);
+    });
+    deepStrictEqual(
+      [sources.recordsOf('97'), sources.recordsOf('96'), lines],
+      [
+        [],
+        [],
+        [
+          'nightly-judge: run 97 left no outcomes',
+          'nightly-judge: the outcomes of run 96 could not be read: HTTP 502: Bad Gateway',
+        ],
+      ],
     );
   });
 });
