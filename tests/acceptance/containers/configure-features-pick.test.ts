@@ -224,14 +224,13 @@ describe('Configure Container Features: the pick and the write (card containers-
       const checks = await quickPickChecks(window);
       boxesOfFirst = checks.length;
       first = {
-        listed,
         facts: await quickPickFacts(window),
         chrome: await quickPickChrome(window),
         rows: (await quickPickRows(window)).length,
         boxes: checks.length,
-        checked: checks
+        checked: (await allQuickPickRows(window))
           .filter(each => each.checked)
-          .map(each => labelOf(each.label)),
+          .map(each => each.label),
       };
       await pressEscape(window);
     });
@@ -248,7 +247,6 @@ describe('Configure Container Features: the pick and the write (card containers-
       [first, second],
       [
         {
-          listed,
           facts: {
             title: 'Select Features',
             placeholder: FEATURES_PLACEHOLDER,
@@ -270,7 +268,6 @@ describe('Configure Container Features: the pick and the write (card containers-
       features: {[`${idOf(GIT_LABEL)}:1.2`]: {}},
     });
     await withPick('c150-filter', listed, async window => {
-      const checks = await quickPickChecks(window);
       const counter = (await quickPickChrome(window)).counter;
       const everything = await allQuickPickRows(window);
       function matching(typed: string): string[] {
@@ -299,7 +296,7 @@ describe('Configure Container Features: the pick and the write (card containers-
       await pressEscape(window);
       deepStrictEqual(
         [
-          checks.filter(each => each.checked).map(each => labelOf(each.label)),
+          everything.filter(each => each.checked).map(each => each.label),
           counter,
           narrowedBy.map(labels => labels.toSorted()),
         ],

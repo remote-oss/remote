@@ -36,6 +36,10 @@ import {
   pressEscape,
   quickPickOf,
   quickPickRows,
+  type IconViewRow,
+  rowInlineActions,
+  rowTooltip,
+  viewRowsWithIcons,
   waitForDialog,
   windowTitle,
   chooseQuickPickRow,
@@ -46,6 +50,12 @@ import {
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
+import {
+  menuOf,
+  rowOf,
+  underDevContainers,
+  VIEW,
+} from '../windows/dev-containers-view.ts';
 import {runFromPalette} from '../windows/palette.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
@@ -140,6 +150,65 @@ async function reachRecovery(source: string, folder: string): Promise<void> {
   await startClone(source);
   await waitForDialog(folder, 900_000);
   await recover(folder);
+}
+
+/**
+ * The rows of the Dev Containers view of window `name`, the whole list, once one is labelled `label`: the Remote
+ * Explorer is opened on every look, and the view reads again when `refreshed`, since another window's container is no
+ * Docker event of this one.
+ */
+async function rowsWithLabel(
+  name: string,
+  label: string,
+  refreshed: boolean,
+): Promise<IconViewRow[]> {
+  let shown: IconViewRow[] = [];
+  let lastError = '';
+  let reads = 0;
+  try {
+    await waitFor(
+      `a row ${JSON.stringify(label)} of ${VIEW} in window ${name}`,
+      async () => {
+        try {
+          await inWindow(name, 'workbench.view.remote');
+          if (refreshed) {
+            await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+          }
+          shown = (await viewRowsWithIcons(name, VIEW)) ?? [];
+          reads += 1;
+        } catch (caught) {
+          lastError = caught instanceof Error ? caught.message : String(caught);
+          return false;
+        }
+        return shown.some(each => each.label === label);
+      },
+      120_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last of ${String(reads)} reads gave ${String(shown.length)} rows: ${JSON.stringify(shown.map(each => each.label))}; the last error: ${lastError}`,
+      {cause: caught},
+    );
+  }
+  return shown;
+}
+
+/** What the Dev Containers view of window `name`, whose rows are `rows`, shows for the row `label`, as the criteria read it. */
+async function recoveryRowReads(
+  name: string,
+  rows: readonly IconViewRow[],
+  label: string,
+): Promise<Record<string, unknown>> {
+  return {
+    under:
+      !underDevContainers(rows, label) &&
+      rows.findIndex(each => each.label === 'Other Containers') <
+        rows.findIndex(each => each.label === label),
+    icon: rowOf(rows, label).icon,
+    tooltip: await rowTooltip(name, VIEW, label),
+    inline: await rowInlineActions(name, VIEW, label),
+    menu: await menuOf(label, name),
+  };
 }
 
 /** The recovery containers of the volume, in any state, as ids. */
@@ -338,6 +407,72 @@ describe('The recovery container (card containers-160, part A)', function () {
         tabs.map(() => false),
       ],
       `the active editors' paths of the four entry points: ${JSON.stringify(tabs.map(each => each[1]))}`,
+    );
+  });
+
+  it('F-0901 AC-46, AC-47 (c3659-recovery-rows-part): the recovery container is listed under Other Containers by its image, Connected with the attach actions in its own window, and Running with Stop and Remove in an unconnected window', async () => {
+    // A container that exited before shows the time it has run (AC-6): the row reaches a fresh one, so its tooltip is the bare state.
+    for (const earlier of await recoveryContainers(
+      await volumeOf(repository.url),
+    )) {
+      await execFileAsync('docker', ['rm', '-f', earlier]);
+    }
+    await reachRecovery(repository.url, FIRST);
+    const [container = ''] = await recoveryContainers(
+      await volumeOf(repository.url),
+    );
+    const label = await inspected(container, '{{.Config.Image}}');
+    const containerName = (await inspected(container, '{{.Name}}')).replace(
+      /^\//,
+      '',
+    );
+    const own = await recoveryRowReads(
+      FIRST,
+      await rowsWithLabel(FIRST, label, false),
+      label,
+    );
+    const other = await recoveryRowReads(
+      'local',
+      await rowsWithLabel('local', label, true),
+      label,
+    );
+    await closeWindow(FIRST);
+    deepStrictEqual(
+      {own, other},
+      {
+        own: {
+          under: true,
+          icon: 'vm-active.svg',
+          tooltip: `${label} (${containerName}) Connected`,
+          inline: ['Attach in Current Window', 'Attach in New Window'],
+          menu: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+          ],
+        },
+        other: {
+          under: true,
+          icon: 'vm-running',
+          tooltip: `${label} (${containerName}) Running`,
+          inline: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Remove Container',
+          ],
+          menu: [
+            'Attach in Current Window',
+            'Attach in New Window',
+            'Show Details',
+            'Inspect',
+            'Show Container Log',
+            'Stop Container',
+            'Remove Container',
+          ],
+        },
+      },
     );
   });
 

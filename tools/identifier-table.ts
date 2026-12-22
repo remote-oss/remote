@@ -127,6 +127,7 @@ function authorityIds(authorities: readonly string[]): Map<string, TableValue> {
 export function tableKinds(sources: PackageSources): TableKind[] {
   const {manifest, declared} = sources;
   const infoLine = new Set(declared.infoLineCommands);
+  const unregistered = new Set(declared.unregisteredCommands);
   const legacyOf = new Map(
     declared.settingPairs.map(pair => [pair.current, pair]),
   );
@@ -156,17 +157,19 @@ export function tableKinds(sources: PackageSources): TableKind[] {
   const kinds = [
     tableKind(
       'commands',
-      'The commands of `contributes.commands`: title as written, palette visibility, out-of-context policy.',
+      'The commands of `contributes.commands` that the extension registers: title as written, palette visibility, out-of-context policy.',
       new Map(
-        manifest.commands.map(command => [
-          command.id,
-          {
-            id: command.id,
-            title: command.title,
-            palette: command.palette,
-            policy: infoLine.has(command.id) ? 'infoLine' : 'silent',
-          },
-        ]),
+        manifest.commands
+          .filter(command => !unregistered.has(command.id))
+          .map(command => [
+            command.id,
+            {
+              id: command.id,
+              title: command.title,
+              palette: command.palette,
+              policy: infoLine.has(command.id) ? 'infoLine' : 'silent',
+            },
+          ]),
       ),
     ),
     tableKind(

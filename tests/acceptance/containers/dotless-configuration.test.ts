@@ -10,10 +10,11 @@ import {
   closeWindow,
   devContainersOf,
   reopenInContainer,
+  waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
-import {noticesOnceSettled} from '../windows/renderer.ts';
+import {notificationCentre} from '../windows/renderer.ts';
 import {WORKSPACE_ROW, USER_DATA_ROW} from '../windows/authoring-support.ts';
 import {folderWith, wizardPickAfter} from '../windows/dotless-support.ts';
 
@@ -26,11 +27,28 @@ const REOPEN_IN_CONTAINER = 'remote-containers.reopenInContainer';
 /** The command "Open Container Configuration File" (F-0812). */
 const OPEN_CONFIGURATION_FILE = 'remote-containers.openDevContainerFile';
 
-/** Whether the notices window `window` shows hold the reopen notification. */
+/**
+ * How long after its window opens a folder's reopen notification may take to show. The product shows it once it has
+ * found the folder's configuration, and a slower client finds one in a subfolder of `.devcontainer` after the editor's
+ * own progress is gone (1.7 s after the window opened on the macOS client, #5417).
+ */
+const NOTICE_MILLISECONDS = 15_000;
+
+/** Whether window `window` shows the reopen notification within NOTICE_MILLISECONDS: a row that expects none watches the whole time. */
 async function noticeShown(window: string): Promise<boolean> {
-  return (await noticesOnceSettled(window).catch(() => [])).some(text =>
-    text.startsWith(NOTICE_START),
-  );
+  try {
+    await waitFor(
+      'the reopen notification',
+      async () =>
+        (await notificationCentre(window).catch(() => [])).some(text =>
+          text.startsWith(NOTICE_START),
+        ),
+      NOTICE_MILLISECONDS,
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Opens a folder with its configuration at `relative` and checks the notification and a normal Reopen in Container. */

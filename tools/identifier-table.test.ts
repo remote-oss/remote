@@ -359,6 +359,33 @@ describe('identifier-table', () => {
     });
   });
 
+  describe('unregistered commands (F-0603 7.E3)', () => {
+    it('are left out of the commands table, though the manifest contributes them', () => {
+      const source = tableSource(
+        syntheticSources({
+          manifest: {
+            commands: [
+              {id: 'remote-x.open', title: 'Open', palette: true},
+              {
+                id: 'remote-x.cloneFromViewlet',
+                title: 'Clone',
+                palette: false,
+              },
+            ],
+          },
+          declared: {unregisteredCommands: ['remote-x.cloneFromViewlet']},
+        }),
+      );
+      deepStrictEqual(
+        [
+          source?.includes('remote-x.open'),
+          source?.includes('cloneFromViewlet'),
+        ],
+        [true, false],
+      );
+    });
+  });
+
   describe('the proposals a manifest ships (card connect-31)', () => {
     it('connect-31: are written as one constant in the manifest order', () => {
       strictEqual(
