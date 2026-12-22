@@ -2075,7 +2075,11 @@ export function launchesOf(root: string): Launch[] {
         [
           'home',
           CONTAINERS_HOME_FILES,
-          {HOME: RUN_FOLDER_TOKEN, USERPROFILE: RUN_FOLDER_TOKEN},
+          {
+            HOME: RUN_FOLDER_TOKEN,
+            USERPROFILE: RUN_FOLDER_TOKEN,
+            DOCKER_CONFIG: hostDockerConfig(),
+          },
         ],
       ] as const
     ).map(([part, files, home]): Launch => ({

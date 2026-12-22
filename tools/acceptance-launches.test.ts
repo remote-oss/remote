@@ -3552,6 +3552,7 @@ describe('the platform cases (card coverage-12)', () => {
             PATH: '<run>/browser-bin<pathsep><path>',
             HOME: '<run>',
             USERPROFILE: '<run>',
+            DOCKER_CONFIG: hostDockerConfig(),
           },
         ],
         ['containers-trust', {DOCKER_CONFIG: '<run>/docker-config'}],
