@@ -361,7 +361,7 @@ describe('the long bound of the reads that walk a list in the page (card #2858)'
           : [];
       });
     deepStrictEqual(walkers, [
-      ['viewRows', true],
+      ['viewRowsWithIcons', true],
       ['ensureRowDrawn', true],
       ['portsRows', true],
       ['allQuickPickRows', true],
