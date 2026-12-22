@@ -3,9 +3,13 @@
  * stop, and the connecting toasts among the samples.
  */
 
-import {existsSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {devContainerFolder, editorLogsFolder, variable} from './harness.ts';
+import {
+  containersLogStampedSince,
+  devContainerFolder,
+  variable,
+} from './harness.ts';
 import {statusBarText, toastDetails, type ToastDetails} from './renderer.ts';
 
 /** One reading of the window: when it was taken, the toasts, and the remote indicator's text. */
@@ -83,25 +87,13 @@ export function slowBuildFolder(
   return folder;
 }
 
-/** The Dev Containers log files the editor has written so far, one for each window that ran the extension. */
-export function windowLogFiles(): string[] {
-  const logs = editorLogsFolder();
-  return existsSync(logs)
-    ? readdirSync(logs, {recursive: true, encoding: 'utf8'}).filter(
-        file => path.basename(file) === '1-Dev Containers.log',
-      )
-    : [];
-}
-
 /**
- * When the resolve began in the windows whose logs are `files`, from the log's own `Resolving Remote` line; NaN when
- * none has one. The harness cannot read a window while it reloads, so a pause is counted from this time.
+ * When the resolve began among the lines of the Dev Containers log after the first `mark` of them (a count taken
+ * earlier), from its `Resolving Remote` line; NaN when none has one. The harness cannot read a window while it reloads,
+ * so a pause is counted from this time.
  */
-export function resolveStartedAt(files: readonly string[]): number {
-  const found = files
-    .flatMap(file =>
-      readFileSync(path.join(editorLogsFolder(), file), 'utf8').split('\n'),
-    )
+export function resolveStartedSince(mark: number): number {
+  const found = containersLogStampedSince(mark)
     .map(line => /^(\S+) \[info\] Resolving Remote$/.exec(line)?.[1])
     .find(each => each !== undefined);
   return Date.parse(found ?? '');
