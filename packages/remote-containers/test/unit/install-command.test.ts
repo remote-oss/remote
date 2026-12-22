@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import path from 'node:path';
 import {installUserCliCommandOf} from '../../src/cli-bin/install-command.ts';
 import {installWorld, LAUNCHER, type DiskEntry} from './install-world.ts';
 
@@ -22,6 +23,14 @@ function shownOf(world: ReturnType<typeof installWorld>): unknown[] {
     dialog.buttons,
     dialog.primary,
   ]);
+}
+
+/** The entries of the disk under the `cli-bin` folder the links point into. */
+function underCliBin(world: ReturnType<typeof installWorld>): unknown[] {
+  const cliBin = path.posix.dirname(LAUNCHER);
+  return [...world.disk.entries()].filter(([entry]) =>
+    entry.startsWith(`${cliBin}/`),
+  );
 }
 
 /** Runs the command once over `world`. */
@@ -414,5 +423,30 @@ describe('the install devcontainer CLI command', () => {
       [world.clipboard, world.userPath.value],
       [['/store/cli-bin'], []],
     );
+  });
+
+  it('F-1201 AC-29 (c211-install-cli-bin-part): the install command writes nothing under cli-bin, whichever way a run ends', async () => {
+    const outcomes: unknown[] = [];
+    for (const answers of [
+      ['Create', 'OK', 'OK'],
+      ['Copy CLI Path', 'OK'],
+      ['Cancel'],
+      [undefined],
+    ]) {
+      const world = installWorld({
+        pathText: HOME_BIN,
+        entries: {[HOME_BIN]: FOLDER},
+        answers,
+      });
+      await run(world);
+      await run(world);
+      outcomes.push(underCliBin(world));
+    }
+    deepStrictEqual(outcomes, [
+      [[LAUNCHER, {kind: 'file'}]],
+      [[LAUNCHER, {kind: 'file'}]],
+      [[LAUNCHER, {kind: 'file'}]],
+      [[LAUNCHER, {kind: 'file'}]],
+    ]);
   });
 });

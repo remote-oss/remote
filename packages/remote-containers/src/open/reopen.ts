@@ -155,6 +155,13 @@ export function reopenHandlersOf(
     ) {
       return;
     }
+    // The command fails at its first WSL step, before any Docker check; the palette shows the rejection itself.
+    const refusal =
+      routed === undefined ? await ports.distroRefusal(folder) : undefined;
+    if (refusal !== undefined) {
+      logger.error(`${title} failed: ${refusal}`);
+      throw new Error(refusal);
+    }
     // With the folder as base, the setting always names a program.
     const executable = executableOf(
       active.settings.dockerPath(),

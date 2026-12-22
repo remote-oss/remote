@@ -4,6 +4,7 @@
  * fails the connect when the script does.
  */
 
+import path from 'node:path';
 import {hostAlias} from 'lib-server';
 import type {FailureReason} from 'lib-authority';
 import type {FailureHint, ProcessHandle} from 'lib-ssh';
@@ -43,6 +44,30 @@ const PRECONNECT_SETTING = 'remote.SSH.preconnect';
 
 /** The prefix of the script's output lines in the log, which the hint's last mitigation names. */
 const OUTPUT_PREFIX = '[preconnect]';
+
+/** What Windows PowerShell is started with to run a script: no profile, no prompt, and the file as given; no execution policy is set. */
+const POWERSHELL_ARGUMENTS = [
+  '-NoProfile',
+  '-NonInteractive',
+  '-File',
+] as const;
+
+/** Where Windows keeps its folder when the environment names none. */
+const DEFAULT_SYSTEM_ROOT = 'C:\\Windows';
+
+/**
+ * Windows PowerShell by its full path in the system folder: a program named without one is looked for in the current
+ * folder first, where a planted `powershell.exe` would run before the connect.
+ */
+function powershellPath(environment: Readonly<Record<string, string>>): string {
+  return path.win32.join(
+    environment.SystemRoot ?? DEFAULT_SYSTEM_ROOT,
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
+}
 
 /** The hint a failed script leaves for the troubleshooting view: the same text as the log's line, and what to try. */
 function hintOf(detail: string): FailureHint {
@@ -132,9 +157,10 @@ export function preconnectStep(
     logger.info(`running the pre-connection script ${expanded}`);
     let handle: ProcessHandle;
     try {
+      const windows = ports.platform === 'windows';
       handle = await ports.spawner({
-        program,
-        programArguments: [],
+        program: windows ? powershellPath(ports.environment) : program,
+        programArguments: windows ? [...POWERSHELL_ARGUMENTS, program] : [],
         environment: ports.environment,
       });
     } catch (error) {
@@ -198,6 +224,12 @@ export function preconnectStep(
       return notAPath(alias, choice);
     }
     const expanded = expandedPath(choice.path, ports.home);
+    if (
+      ports.platform === 'windows' &&
+      path.win32.extname(expanded).toLowerCase() !== '.ps1'
+    ) {
+      return failed({id: 'S153', values: []}, textOfId('S153', english));
+    }
     const stored = ports.approvals.hashFor(expanded);
     let changed = false;
     if (stored !== undefined) {

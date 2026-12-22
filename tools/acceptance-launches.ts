@@ -290,6 +290,9 @@ const RENDERER_LAUNCH = {
   settings: {'window.title': '[${rootName}]', 'window.dialogStyle': 'custom'},
 } as const;
 
+/** The environment of the launches that run the files of `tests/acceptance/windows`, and of the fresh-profile launch that splits one of them off. */
+const WINDOWS_ENVIRONMENT = {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'};
+
 /** What the explorer's launches share: the explorer and its proposed API, read by the renderer helpers. */
 const EXPLORER_LAUNCH = {
   ...RENDERER_LAUNCH,
@@ -520,6 +523,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'apple-command.test.ts',
   'attach-command.test.ts',
   'attach-container-apple.test.ts',
+  'attach-machine-settings.test.ts',
   'attach-rows.test.ts',
   'authoring-compose.test.ts',
   'authoring-container.test.ts',
@@ -562,6 +566,7 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'docker-availability.test.ts',
   'docker-context.test.ts',
   'dockerfile.test.ts',
+  'dotless-configuration.test.ts',
   'edit-session-dormant.test.ts',
   'engine-dialogs.test.ts',
   'extensions.test.ts',
@@ -576,6 +581,8 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'lifecycle-markers.test.ts',
   'lifecycle-more.test.ts',
   'lifecycle-order.test.ts',
+  'log-files.test.ts',
+  'log-terminal.test.ts',
   'machine-settings.test.ts',
   'mount-settings.test.ts',
   'multi-root.test.ts',
@@ -619,6 +626,7 @@ const CONTAINERS_B_FILES: readonly string[] = [
   'users.test.ts',
   'workspace-mount.test.ts',
   'workspace-window.test.ts',
+  'wsl-settings-linux.test.ts',
 ];
 
 /** The form of a launch's label and of a failing connect's alias: lower-case letters, digits and hyphens, starting with a letter. */
@@ -682,6 +690,21 @@ export const K8S_POD = {
 /** The token for the run's `PATH`. */
 const RUN_PATH_TOKEN = '<path>';
 
+/** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
+const PATH_SEPARATOR_TOKEN = '<pathsep>';
+
+/** The environment of the Install devcontainer CLI launches: a home of the run's own, the two folders first on the PATH, and the editor keeping that PATH. */
+const USER_CLI_ENVIRONMENT = {
+  HOME: `${RUN_FOLDER_TOKEN}/home`,
+  PATH: `${RUN_FOLDER_TOKEN}/home/bin${PATH_SEPARATOR_TOKEN}${RUN_FOLDER_TOKEN}/home/.local/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+  HARNESS_RUN_PATH: RUN_PATH_TOKEN,
+  XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
+  XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
+  XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
+  XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
+  VSCODE_CLI: '1',
+} as const;
+
 /**
  * The token for what a `PATH` adds on Windows so that the login terminal's `powershell.exe` is found there: the
  * separator and the folder of Windows PowerShell; nothing elsewhere. It holds no `docker`.
@@ -710,9 +733,6 @@ const SSH_ENGINE_LAUNCH: Omit<PlainLaunch, 'label' | 'suite'> = {
     VSCODE_CLI: '1',
   },
 };
-
-/** The token for the separator of the entries of a `PATH`: a colon, and a semicolon on Windows, whose drive letters hold colons. */
-const PATH_SEPARATOR_TOKEN = '<pathsep>';
 
 /** The token for the run's `PATH` without the folder that holds docker, and the one for that folder. */
 const PATH_WITHOUT_DOCKER_TOKEN = '<path-without-docker>';
@@ -1152,6 +1172,14 @@ export function withoutVariablesOf(
 }
 
 /**
+ * What the launches of the remote suite give the editor: the host's platform. A Windows client asks for it in a pick that
+ * nothing answers, and the connect is cancelled before ssh starts (#5324); the other launches that connect name it too.
+ */
+const REMOTE_SUITE_SETTINGS = {
+  'remote.SSH.remotePlatform': {harness: 'linux'},
+} as const;
+
+/**
  * The launches of the VSCodium run: `local` runs suite-local in a plain window; `remote` runs suite-remote in a
  * window on `ssh-remote+harness`, where the runner is an extension of the workspace kind; `reconnect` runs
  * suite-reconnect in a second launch on the same folder, which finds the first launch's server (ruling 2); `agent`,
@@ -1189,6 +1217,7 @@ export function launchesOf(root: string): Launch[] {
       runner: 'runner-remote',
       suite: 'suite-remote',
       folderUri: REMOTE_FOLDER_URI,
+      settings: REMOTE_SUITE_SETTINGS,
     },
     {
       label: 'reconnect',
@@ -1268,6 +1297,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'suite-remote',
       folderUri: REMOTE_FOLDER_URI,
       hostBase: 'ubuntu-26.04',
+      settings: REMOTE_SUITE_SETTINGS,
     },
     ...clientCases(root).map((each): Launch => ({
       label: each.label,
@@ -1280,7 +1310,7 @@ export function launchesOf(root: string): Launch[] {
         ...each.settings,
       },
       environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/clients/path:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/clients/path${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
         HARNESS_CLIENT_CASE: each.label,
         ...each.environment,
       },
@@ -1295,7 +1325,7 @@ export function launchesOf(root: string): Launch[] {
       label: 'windows',
       kind: 'plain',
       suite: 'windows',
-      environment: {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'},
+      environment: WINDOWS_ENVIRONMENT,
     },
     // Terminal mode with the login terminal shown and the extension's own prompts (no script), read through the renderer.
     {
@@ -1399,6 +1429,12 @@ export function launchesOf(root: string): Launch[] {
       ...RENDERER_LAUNCH,
       label: 'preconnect',
       suite: 'preconnect',
+      // Names the platform of the host under both its aliases, so that a Windows client's connect asks no pick before
+      // the script runs.
+      settings: {
+        ...RENDERER_LAUNCH.settings,
+        'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
+      },
       // A variable of the editor's environment, which the script of a row reports it received.
       environment: {REMOTE_OSS_F2108_VARIABLE: 'f2108-<run>'},
     },
@@ -1411,13 +1447,21 @@ export function launchesOf(root: string): Launch[] {
       ownScript: true,
       environment: {HOME: '<run>/home'},
     },
+    // The environment of the `windows` launch, and a launch of its own for the file whose rows start from a fresh profile:
+    // each plain launch has a user-data folder of its own, which no other file has written to before it.
+    {
+      label: 'fresh-profile',
+      kind: 'plain',
+      suite: 'fresh-profile',
+      environment: WINDOWS_ENVIRONMENT,
+    },
     {
       label: 'config-files',
       kind: 'plain',
       suite: 'config-files',
       environment: {
         HOME: '<run>/home',
-        PATH: '<run>/ssh-bin:<path>',
+        PATH: '<run>/ssh-bin<pathsep><path>',
         SSH_AUTH_SOCK: '',
         XDG_CACHE_HOME: '<run>/xdg/cache',
         XDG_CONFIG_HOME: '<run>/xdg/config',
@@ -1469,7 +1513,9 @@ export function launchesOf(root: string): Launch[] {
       // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
       // web-ui launch, so that a URL the product of a row opens is recorded there and never handed to a real browser
       // on the runner (athena's ruling on #4603).
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     // The same with the pinned OpenSSH client as the user's `remote.SSH.path`, for the criteria about keywords newer than
     // the runners' client; the rows run plain `ssh` through the same path.
@@ -1643,6 +1689,7 @@ export function launchesOf(root: string): Launch[] {
         'explore-volume.test.ts',
         'missing-docker.test.ts',
         'recovery.test.ts',
+        'tag-hash.test.ts',
       ],
     },
     // The SSH clone row asserts a profile that has never given the clone warning, which only a launch of its own starts
@@ -1837,7 +1884,7 @@ export function launchesOf(root: string): Launch[] {
       windowsClient: true,
       // The image's own docker.exe drives Windows containers, so Docker Desktop's client comes first.
       environment: {
-        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin;<path>',
+        PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
       },
     },
     {
@@ -1898,9 +1945,12 @@ export function launchesOf(root: string): Launch[] {
       label: 'explorer-folders',
       suite: 'explorer-folders',
       // The empty script makes Remote - SSH show its real pickers, which the SSH group's hand-overs in an SSH window read.
+      // A recording xdg-open comes first on the editor's PATH, as in the ssh-core launch, so that the rows of the commands
+      // see that no address is opened and never hand one to a real browser on the runner.
       environment: {
         ...EXPLORER_LAUNCH.environment,
         REMOTE_OSS_ACCEPTANCE_SCRIPT: '',
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     {
@@ -1945,7 +1995,9 @@ export function launchesOf(root: string): Launch[] {
       // A recording xdg-open that the rows write into the run's folder comes first on the editor's PATH, as in the
       // ssh-core launch, so that a URL the product of a row opens is recorded there and never handed to a real
       // browser on the runner (athena's ruling on #4603).
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     {
       ...TRUST_LAUNCH,
@@ -1977,7 +2029,9 @@ export function launchesOf(root: string): Launch[] {
       settings: {...RENDERER_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open that the suite writes into the run's folder comes first on the editor's PATH, so that
       // opening the web UI opens nothing on the machine.
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     {
       ...TRUST_LAUNCH,
@@ -1992,7 +2046,9 @@ export function launchesOf(root: string): Launch[] {
         ...PALETTE_HISTORY_OFF,
         'security.workspace.trust.startupPrompt': 'never',
       },
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
     },
     // The containers suite runs in two parts of about an hour each, on two runners: the files from the start of the
     // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01).
@@ -2006,7 +2062,9 @@ export function launchesOf(root: string): Launch[] {
       templates: true,
       settings: {...CONTAINERS_LAUNCH.settings, ...PALETTE_HISTORY_OFF},
       // A recording xdg-open first on the editor's PATH, so that a row can tell whether a link was opened.
-      environment: {PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`},
+      environment: {
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+      },
       // The other Dev Containers, installed and disabled: the package works beside it and warns of nothing.
       standIns: ['ms-vscode-remote.remote-containers'],
       disabledExtensions: ['ms-vscode-remote.remote-containers'],
@@ -2065,21 +2123,70 @@ export function launchesOf(root: string): Launch[] {
       ...CONTAINERS_LAUNCH,
       label: 'containers-user-cli',
       suite: 'containers-user-cli',
+      files: [
+        'cli-bin.test.ts',
+        'install-linux.test.ts',
+        'install-macos.test.ts',
+        'install-path.test.ts',
+      ],
       workspaceTrust: true,
       // Install devcontainer CLI offers `~/bin` and `~/.local/bin` only when the window's PATH names them by their exact
       // text, so the window has a home of the run's own, the two folders first on its PATH (each row makes or omits them),
       // and VSCODE_CLI, so that the editor keeps that PATH and does not put the login shell's back. No row needs Docker:
       // its variable is emptied, as in the ssh launch, so that a runner's engine variable does not leak in.
+      environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    // The same home and PATH as `containers-user-cli`, and a launch of its own: its one file uninstalls the extension the
+    // other files of the launch need, and installs it again.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-uninst',
+      suite: 'containers-user-cli',
+      files: ['lifecycle.test.ts'],
+      workspaceTrust: true,
+      environment: {...USER_CLI_ENVIRONMENT, DOCKER_HOST: ''},
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    // The same home and PATH as `containers-user-cli`, with the run's engine left on: a window connected to a dev container
+    // runs the command, which is still the editor's.
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-engine',
+      suite: 'containers-user-cli',
+      files: ['install-container.test.ts'],
+      workspaceTrust: true,
+      environment: USER_CLI_ENVIRONMENT,
+      settings: {
+        ...CONTAINERS_LAUNCH.settings,
+        'security.workspace.trust.startupPrompt': 'never',
+      },
+    },
+    {
+      ...CONTAINERS_LAUNCH,
+      label: 'containers-user-shell',
+      suite: 'containers-user-shell',
+      workspaceTrust: true,
+      // Install devcontainer CLI reads the window's PATH after core has resolved the user's login shell, which core does
+      // at start unless it was told it was started from a command line. So there is no VSCODE_CLI here, the shell is
+      // bash, and the home is the run's own: its `.bash_profile`, which each row writes before it restarts the editor, is
+      // the only thing that can put `~/bin` on the PATH, which names no folder of the home. No row needs Docker.
       environment: {
         HOME: `${RUN_FOLDER_TOKEN}/home`,
-        PATH: `${RUN_FOLDER_TOKEN}/home/bin:${RUN_FOLDER_TOKEN}/home/.local/bin:${RUN_PATH_TOKEN}`,
+        SHELL: '/bin/bash',
+        PATH: RUN_PATH_TOKEN,
         HARNESS_RUN_PATH: RUN_PATH_TOKEN,
         XDG_CACHE_HOME: `${RUN_FOLDER_TOKEN}/xdg/cache`,
         XDG_CONFIG_HOME: `${RUN_FOLDER_TOKEN}/xdg/config`,
         XDG_DATA_HOME: `${RUN_FOLDER_TOKEN}/xdg/data`,
         XDG_STATE_HOME: `${RUN_FOLDER_TOKEN}/xdg/state`,
         DOCKER_HOST: '',
-        VSCODE_CLI: '1',
       },
       settings: {
         ...CONTAINERS_LAUNCH.settings,
@@ -2121,6 +2228,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'bootstrap-clone.test.ts',
         'bootstrap.test.ts',
+        'clone-named-volume.test.ts',
         'clone-pull-request.test.ts',
         'clone-pull-request-head.test.ts',
         'clone.test.ts',
@@ -2231,7 +2339,7 @@ export function launchesOf(root: string): Launch[] {
       // The CLI there fetches a Feature's tarball over HTTPS from the run's download host, whose certificate it trusts
       // by this variable and by nothing else.
       environment: {
-        PATH: `${RUN_FOLDER_TOKEN}/browser-bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
         NODE_EXTRA_CA_CERTS: '${HARNESS_DOWNLOADS_CERTIFICATE}',
       },
       // The other Dev Containers, installed and disabled, as in `containers`.
@@ -2389,7 +2497,7 @@ export function launchesOf(root: string): Launch[] {
       kubernetes: true,
       environment: {
         KUBECONFIG: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/kubeconfig`,
-        PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin:${RUN_PATH_TOKEN}`,
+        PATH: `${RUN_FOLDER_TOKEN}/${KUBERNETES_FOLDER}/bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
       },
     },
     // The pack from its VSIX beside its two members, installed in that order, with no gallery to reach.
@@ -2539,13 +2647,23 @@ export function launchGroupOf(launch: Launch): LaunchGroup {
  * has installed, so a newer version published to the gallery is never installed during a run, and no request is made
  * at all (an unreachable gallery would instead raise error notifications in windows whose rows expect none). Nor does
  * it check for updates of itself (#3961): on macOS its updater downloads a newer editor during a launch and replaces the
- * run's pinned editor with it once the launch quits, so a later launch of the job would run another version. Not
- * `extensions.autoUpdate`: the editor rewrites `false` to `off` in the file the first time it reads it, which every row
- * that compares the settings file before and after would see as a change.
+ * run's pinned editor with it once the launch quits, so a later launch of the job would run another version.
  */
 export const NO_UPDATE_CHECKS = {
   'extensions.autoCheckUpdates': false,
   'update.mode': 'none',
+} as const;
+
+/**
+ * What every launch has for its extensions (#5325): the editor neither updates them nor checks the gallery for newer
+ * ones. With its default (`on`) `extensions.autoUpdate` replaces an extension under test with the one published to the
+ * gallery during the run, which a runner launch has as much as a window launch. It is written as `off`, the value the
+ * editor rewrites `false` to the first time it reads the file, which every row that compares the settings file before
+ * and after would otherwise see as a change.
+ */
+export const NO_EXTENSION_AUTO_UPDATE = {
+  'extensions.autoUpdate': 'off',
+  'extensions.autoCheckUpdates': false,
 } as const;
 
 /**
@@ -2587,6 +2705,7 @@ export function settingsOfLaunch(
     ...(launch.kind === 'plain' && launch.client !== 'vscode'
       ? NO_UPDATE_CHECKS
       : {}),
+    ...NO_EXTENSION_AUTO_UPDATE,
     ...launch.settings,
   };
   const ranged =

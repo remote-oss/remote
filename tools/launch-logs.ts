@@ -24,6 +24,19 @@ export interface KeptLogs {
   failed: string[];
 }
 
+/**
+ * `file`, a path below a run folder, with each character upload-artifact refuses in a path (`"`, `:`, `<`, `>`, `|`,
+ * `*`, `?`, CR and LF) written as `%` and its two hex digits, so a window named `${containerEnv:M}` has its events kept
+ * as `${containerEnv%3AM}.events.jsonl` and the upload does not fail the job (#5328). Its separators are kept.
+ */
+export function uploadableName(file: string): string {
+  return file.replace(
+    /["*:<>?|\r\n]/gu,
+    character =>
+      `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`,
+  );
+}
+
 /** Whether a file of a run folder is kept: a window's agent events or an editor's main log. */
 function keptFile(name: string): boolean {
   return name === 'main.log' || name.endsWith('.events.jsonl');
@@ -31,8 +44,8 @@ function keptFile(name: string): boolean {
 
 /**
  * Copies the agent events and main logs of `runFolder` into `<kept>/<the run folder's name>`, each at its path below the
- * run folder. A file that cannot be copied is named with its reason, and the others are still copied. A run folder
- * that is gone copies nothing.
+ * run folder, as uploadableName writes it; each is named as the run wrote it. A file that cannot be copied is named
+ * with its reason, and the others are still copied. A run folder that is gone copies nothing.
  */
 export function keepRunLogs(runFolder: string, kept: string): KeptLogs {
   const outcome: KeptLogs = {copied: [], failed: []};
@@ -46,7 +59,11 @@ export function keepRunLogs(runFolder: string, kept: string): KeptLogs {
     )
     .sort();
   for (const file of files) {
-    const target = path.join(kept, path.basename(runFolder), file);
+    const target = path.join(
+      kept,
+      path.basename(runFolder),
+      uploadableName(file),
+    );
     try {
       mkdirSync(path.dirname(target), {recursive: true});
       copyFileSync(path.join(runFolder, file), target);

@@ -653,3 +653,83 @@ describe('the download with credentials (card server-23)', () => {
     });
   });
 });
+
+const DIGEST_FIRST = 'a'.repeat(64);
+const DIGEST_LAST = 'B'.repeat(64);
+
+describe('the checksum a download announces across its hops (card #5223, con-3)', () => {
+  /** What the download's facts hold after a chain of one redirect whose two hops send the given `X-SHA256` values. */
+  async function factsAfterRedirect(
+    first: string | undefined,
+    last: string | undefined,
+    announcedLength = true,
+  ): Promise<unknown> {
+    let facts: unknown;
+    await serving(
+      (incoming, response) => {
+        if (incoming.url === '/start') {
+          response.writeHead(302, {
+            location: '/final',
+            ...(first === undefined ? {} : {'x-sha256': first}),
+          });
+          response.end();
+          return;
+        }
+        response.writeHead(200, {
+          ...(announcedLength ? {'content-length': '5'} : {}),
+          ...(last === undefined ? {} : {'x-sha256': last}),
+        });
+        response.end('hello');
+      },
+      async (address, folder) => {
+        const outcome = await fetchDownloadPort.download(
+          requestFor(`${address}/start`, folder),
+        );
+        facts = outcome.kind === 'downloaded' ? outcome.facts : outcome;
+      },
+    );
+    return facts;
+  }
+
+  it('F-6301 BR-6, F-7902 rule 4 (con3-sha-first-hop): a checksum only the first hop sent is the one announced, with the length of the final response', async () => {
+    deepStrictEqual(await factsAfterRedirect(DIGEST_FIRST, undefined), {
+      announcedLength: 5,
+      announcedSha256: DIGEST_FIRST,
+    });
+  });
+
+  it('F-6301 BR-6, F-7902 rule 4 (con3-sha-redirect-hop): a checksum only the final hop sent is the one announced', async () => {
+    deepStrictEqual(await factsAfterRedirect(undefined, DIGEST_LAST), {
+      announcedLength: 5,
+      announcedSha256: DIGEST_LAST,
+    });
+  });
+
+  it('F-6301 BR-6, F-7902 rule 4 (con3-sha-both-hops): when both hops sent one, the later hop’s is announced', async () => {
+    deepStrictEqual(await factsAfterRedirect(DIGEST_FIRST, DIGEST_LAST), {
+      announcedLength: 5,
+      announcedSha256: DIGEST_LAST,
+    });
+  });
+
+  it('F-6301 BR-6, F-7902 rule 4 (con3-sha-none-length): with no checksum on any hop the facts hold the length alone, and with neither a checksum nor a length they are empty; a header that is not 64 hex digits announces nothing', async () => {
+    deepStrictEqual(
+      [
+        await factsAfterRedirect(undefined, undefined),
+        await factsAfterRedirect(undefined, undefined, false),
+        await factsAfterRedirect('not-a-digest', 'abc', false),
+      ],
+      [{announcedLength: 5}, {}, {}],
+    );
+  });
+
+  it('F-6301 BR-6, F-7902 rule 4 (con3-sha-malformed): a header that is not 64 hex digits announces nothing, so the length of the final response is what the download is checked by', async () => {
+    deepStrictEqual(
+      [
+        await factsAfterRedirect('not-a-digest', 'abc'),
+        await factsAfterRedirect(`${'a'.repeat(63)}g`, 'a'.repeat(65)),
+      ],
+      [{announcedLength: 5}, {announcedLength: 5}],
+    );
+  });
+});

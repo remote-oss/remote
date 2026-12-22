@@ -8,6 +8,7 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   allQuickPickRows,
@@ -156,7 +157,8 @@ describe('the authoring wizard from the commands that need a configuration (card
             30_000,
           );
           seen.push([
-            said === `CancelUse Template${MISSING_IMAGE}`,
+            said ===
+              `${coreButtons(['Cancel', 'Use Template']).join('')}${MISSING_IMAGE}`,
             kind,
             dialog.buttons,
             behind,
@@ -186,7 +188,7 @@ describe('the authoring wizard from the commands that need a configuration (card
               [
                 true,
                 'warning',
-                ['Cancel', 'Use Template'],
+                coreButtons(['Cancel', 'Use Template']),
                 undefined,
                 preview,
                 null,
@@ -194,7 +196,7 @@ describe('the authoring wizard from the commands that need a configuration (card
               [
                 true,
                 'warning',
-                ['Cancel', 'Use Template'],
+                coreButtons(['Cancel', 'Use Template']),
                 undefined,
                 preview,
                 null,

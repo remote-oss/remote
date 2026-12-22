@@ -111,6 +111,28 @@ function publisherBreaches(
   });
 }
 
+/** The values of `extensions.autoUpdate` that leave the extensions alone: the editor rewrites `false` to `off`. */
+const AUTO_UPDATE_OFF: readonly unknown[] = ['off', false];
+
+/**
+ * The launches of `table` that leave the editor's extension auto-update or its check for newer extensions on, on
+ * `platform` (#5325): either replaces an extension under test with the one published to the gallery.
+ */
+function autoUpdateBreaches(
+  table: readonly Launch[],
+  platform: NodeJS.Platform,
+): string[] {
+  return table
+    .filter(launch => {
+      const settings = settingsOfLaunch(launch, platform);
+      return (
+        !AUTO_UPDATE_OFF.includes(settings['extensions.autoUpdate']) ||
+        settings['extensions.autoCheckUpdates'] !== false
+      );
+    })
+    .map(launch => `${launch.label} leaves extension updates on`);
+}
+
 /**
  * What is wrong with the parts of the launches run in parts in `table`, one line per file: a test file of the suite
  * folder under `root` that no part lists or that two parts list, and a listed file that the folder doesn't have.
@@ -215,6 +237,9 @@ const CONTAINERS_LAUNCHES = [
   'containers-trust',
   'containers-nodocker',
   'containers-user-cli',
+  'containers-user-uninst',
+  'containers-user-engine',
+  'containers-user-shell',
   'containers-agent',
   'containers-agent-none',
   'containers-agent-dead',
@@ -252,6 +277,51 @@ const CONTAINERS_LAUNCHES = [
 const NO_DOCKER = {exists: () => false, realpath: (folder: string) => folder};
 
 describe('the launches of the VSCodium run', () => {
+  it('#5325 (c5325-auto-update-off): no launch leaves extension auto-update on, on any client platform, and a launch that sets it on is named', () => {
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const named: Launch = {
+      kind: 'plain',
+      label: 'broken',
+      suite: 'suite-local',
+      settings: {'extensions.autoUpdate': 'on'},
+    };
+    const checking: Launch = {
+      kind: 'plain',
+      label: 'checking',
+      suite: 'suite-local',
+      settings: {'extensions.autoCheckUpdates': true},
+    };
+    deepStrictEqual(
+      [
+        ...(['linux', 'win32', 'darwin'] as const).map(platform =>
+          autoUpdateBreaches(launches, platform),
+        ),
+        autoUpdateBreaches([named, checking], 'linux'),
+      ],
+      [
+        [],
+        [],
+        [],
+        [
+          'broken leaves extension updates on',
+          'checking leaves extension updates on',
+        ],
+      ],
+    );
+  });
+
+  it('#5324 (c5324-remote-platform): the remote launch names the host platform, so a Windows client asks no pick that nothing answers', () => {
+    const remote = launchesOf(REPOSITORY_ROOT).find(
+      launch => launch.label === 'remote',
+    );
+    deepStrictEqual(
+      remote === undefined
+        ? undefined
+        : settingsOfLaunch(remote)['remote.SSH.remotePlatform'],
+      {harness: 'linux'},
+    );
+  });
+
   it('#2829 (reading-2829-terminal-renderer): every launch has the terminal drawn by core’s DOM renderer, unless its own settings say another, which stays', () => {
     const launches = launchesOf(REPOSITORY_ROOT);
     const first = launches[0];
@@ -371,6 +441,37 @@ describe('the launches of the VSCodium run', () => {
         broken,
       ],
       [true, true, []],
+    );
+  });
+
+  it('#5197: on Windows every launch’s PATH, made by the run’s tokens and the recording browser, names the browser folder once, written with backslashes, so that cmd starts the recording browser by a path that holds no `/`', () => {
+    const run = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\acceptance-r';
+    const search = 'C:\\tools;C:\\Windows\\system32';
+    const folder = browserFolderOf(run, path.win32);
+    const launches = launchesOf(REPOSITORY_ROOT);
+    const wrong = launches.flatMap(launch => {
+      const named = (
+        withBrowserStandIn(
+          withRunTokens(launch.environment, run, search, 'win32', NO_DOCKER),
+          run,
+          search,
+          path.win32,
+        ).PATH ?? ''
+      )
+        .split(';')
+        .filter(entry => entry !== '' && path.win32.resolve(entry) === folder);
+      return named.length === 1 && named[0] === folder
+        ? []
+        : [`${launch.label}: ${named.join(' | ')}`];
+    });
+    deepStrictEqual(
+      [
+        launches.filter(launch =>
+          (launch.environment?.PATH ?? '').startsWith('<run>/browser-bin'),
+        ).length >= 6,
+        wrong,
+      ],
+      [true, []],
     );
   });
 
@@ -507,6 +608,7 @@ describe('the launches of the VSCodium run', () => {
         'login-shells-ubuntu',
         'preconnect',
         'ssh-config',
+        'fresh-profile',
         'config-files',
         'secrets',
         'agent-notmp',
@@ -596,7 +698,7 @@ describe('the launches of the VSCodium run', () => {
       launches.find(launch => launch.label === 'config-files')?.environment,
       {
         HOME: '<run>/home',
-        PATH: '<run>/ssh-bin:<path>',
+        PATH: '<run>/ssh-bin<pathsep><path>',
         SSH_AUTH_SOCK: '',
         XDG_CACHE_HOME: '<run>/xdg/cache',
         XDG_CONFIG_HOME: '<run>/xdg/config',
@@ -782,6 +884,24 @@ describe('the launches of the VSCodium run', () => {
         ],
         [
           'containers-user-cli',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-user-uninst',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-user-engine',
+          ['remote-oss.remote-containers'],
+          true,
+          undefined,
+        ],
+        [
+          'containers-user-shell',
           ['remote-oss.remote-containers'],
           true,
           undefined,
@@ -1058,6 +1178,27 @@ describe('the launches of the VSCodium run', () => {
         [
           'containers-user-cli',
           'containers-user-cli',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-user-uninst',
+          'containers-user-cli',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-user-engine',
+          'containers-user-cli',
+          {...shared, 'security.workspace.trust.startupPrompt': 'never'},
+          undefined,
+          undefined,
+        ],
+        [
+          'containers-user-shell',
+          'containers-user-shell',
           {...shared, 'security.workspace.trust.startupPrompt': 'never'},
           undefined,
           undefined,
@@ -1472,6 +1613,42 @@ describe('the launches of the VSCodium run', () => {
           },
         ],
         [
+          'containers-user-uninst',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-user-engine',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
+          'containers-user-shell',
+          true,
+          {
+            'window.title': '[${rootName}]',
+            'window.dialogStyle': 'custom',
+            'files.simpleDialog.enable': true,
+            'remote.serverDownloadBaseUrl': '${HARNESS_DOWNLOADS_LOCAL}/ok',
+            'workbench.startupEditor': 'none',
+            'security.workspace.trust.startupPrompt': 'never',
+          },
+        ],
+        [
           'containers-volume-trust',
           true,
           {
@@ -1514,6 +1691,17 @@ describe('the launches of the VSCodium run', () => {
         'remote.SSH.remotePlatform': {harness: 'linux'},
       },
     );
+  });
+
+  it('c5167-remote-platform: the preconnect launch keeps the renderer launch’s settings and names the platform of both aliases of the host, so that a Windows client’s connect asks no pick before the script runs', () => {
+    const settings = launches.find(
+      launch => launch.label === 'preconnect',
+    )?.settings;
+    deepStrictEqual(settings, {
+      'window.title': '[${rootName}]',
+      'window.dialogStyle': 'custom',
+      'remote.SSH.remotePlatform': {harness: 'linux', '127.0.0.1': 'linux'},
+    });
   });
 
   it('F-2410 AC-2: the socket launch turns the listen-on-socket setting on and names the platform of the host', () => {
@@ -2003,7 +2191,7 @@ describe('the launches of the VSCodium run', () => {
 
   it('#4603: ssh-core puts the recording browser of the run’s folder first on the editor’s PATH, so that a URL the product of a row opens is recorded there and never handed to a real browser on the runner', () => {
     deepStrictEqual(launchLabelled(launches, 'ssh-core').environment, {
-      PATH: '<run>/browser-bin:<path>',
+      PATH: '<run>/browser-bin<pathsep><path>',
     });
   });
 
@@ -2084,12 +2272,13 @@ describe('the launches of the VSCodium run', () => {
     );
   });
 
-  it('D-85: the settings of their own are agent-off, the terminal and socket launches, the failing connects that name them, the client searches, both login-shells parts, preconnect, agent-notmp, default-ports, cli-path, the explorer, trust and containers launches and every ports case', () => {
+  it('D-85: the settings of their own are the remote launches, agent-off, the terminal and socket launches, the failing connects that name them, the client searches, both login-shells parts, preconnect, agent-notmp, default-ports, cli-path, the explorer, trust and containers launches and every ports case', () => {
     deepStrictEqual(
       launches
         .filter(launch => launch.settings !== undefined)
         .map(launch => launch.label),
       [
+        'remote',
         'agent-off',
         'failure-refused-shown',
         'failure-platform-escape',
@@ -2107,6 +2296,7 @@ describe('the launches of the VSCodium run', () => {
         'terminal',
         'socket-prime',
         'socket',
+        'remote-ubuntu',
         ...clientCases(REPOSITORY_ROOT).map(each => each.label),
         'terminal-pick',
         'terminal-login',
@@ -2788,7 +2978,7 @@ describe('the client-search launches', () => {
     deepStrictEqual(
       searches.map(launch => launch.environment),
       searches.map(launch => ({
-        PATH: '<run>/clients/path:<path>',
+        PATH: '<run>/clients/path<pathsep><path>',
         HARNESS_CLIENT_CASE: launch.label,
         ...(launch.label === 'client-tilde' ? {HOME: '<run>/home'} : {}),
       })),
@@ -2934,6 +3124,20 @@ describe('the run tokens (card coverage-11)', () => {
     );
   });
 
+  it('#5197: every launch’s PATH joins its entries with <pathsep>, so on Windows a folder it puts first stays an entry of its own: no entry holds a semicolon, or a colon other than a drive letter’s', () => {
+    deepStrictEqual(
+      launchesOf(REPOSITORY_ROOT).flatMap(launch =>
+        pathKeysOf(launch.environment ?? {}).flatMap(key =>
+          (launch.environment?.[key] ?? '')
+            .split('<pathsep>')
+            .filter(entry => /[:;]/u.test(entry.replace(/^[A-Za-z]:\\/u, '')))
+            .map(entry => `${launch.label}: ${entry}`),
+        ),
+      ),
+      [],
+    );
+  });
+
   it('#4300: <path-without-git> is the run’s PATH without the entries under Git for Windows’ folder on Windows, and the PATH as it is elsewhere', () => {
     const search = 'C:\\Windows\\System32;C:\\Program Files\\Git\\cmd';
     deepStrictEqual(
@@ -3057,6 +3261,20 @@ describe('the launch with no runner', () => {
           label: 'windows',
           kind: 'plain',
           suite: 'windows',
+          environment: {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'},
+        },
+      ],
+    );
+  });
+
+  it('#5272: the fresh-profile launch is plain, has the suite folder of fresh-window.test.ts alone and the environment of the windows launch, and is not named only', () => {
+    deepStrictEqual(
+      launches.filter(launch => launch.label === 'fresh-profile'),
+      [
+        {
+          label: 'fresh-profile',
+          kind: 'plain',
+          suite: 'fresh-profile',
           environment: {REMOTE_OSS_SENTINEL: 'sent1nel-<run>'},
         },
       ],
@@ -3312,10 +3530,12 @@ describe('the platform cases (card coverage-12)', () => {
         ['containers-distro-only', {PATH: '<path-without-docker>'}],
         [
           'containers-desktop',
-          {PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin;<path>'},
+          {
+            PATH: 'C:\\Program Files\\Docker\\Docker\\resources\\bin<pathsep><path>',
+          },
         ],
-        ['containers-a', {PATH: '<run>/browser-bin:<path>'}],
-        ['containers-b', {PATH: '<run>/browser-bin:<path>'}],
+        ['containers-a', {PATH: '<run>/browser-bin<pathsep><path>'}],
+        ['containers-b', {PATH: '<run>/browser-bin<pathsep><path>'}],
         ['containers-trust', {DOCKER_CONFIG: '<run>/docker-config'}],
         [
           'containers-nodocker',
@@ -3330,7 +3550,7 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-user-cli',
           {
             HOME: '<run>/home',
-            PATH: '<run>/home/bin:<run>/home/.local/bin:<path>',
+            PATH: '<run>/home/bin<pathsep><run>/home/.local/bin<pathsep><path>',
             HARNESS_RUN_PATH: '<path>',
             XDG_CACHE_HOME: '<run>/xdg/cache',
             XDG_CONFIG_HOME: '<run>/xdg/config',
@@ -3338,6 +3558,47 @@ describe('the platform cases (card coverage-12)', () => {
             XDG_STATE_HOME: '<run>/xdg/state',
             DOCKER_HOST: '',
             VSCODE_CLI: '1',
+          },
+        ],
+        [
+          'containers-user-uninst',
+          {
+            HOME: '<run>/home',
+            PATH: '<run>/home/bin<pathsep><run>/home/.local/bin<pathsep><path>',
+            HARNESS_RUN_PATH: '<path>',
+            XDG_CACHE_HOME: '<run>/xdg/cache',
+            XDG_CONFIG_HOME: '<run>/xdg/config',
+            XDG_DATA_HOME: '<run>/xdg/data',
+            XDG_STATE_HOME: '<run>/xdg/state',
+            DOCKER_HOST: '',
+            VSCODE_CLI: '1',
+          },
+        ],
+        [
+          'containers-user-engine',
+          {
+            HOME: '<run>/home',
+            PATH: '<run>/home/bin<pathsep><run>/home/.local/bin<pathsep><path>',
+            HARNESS_RUN_PATH: '<path>',
+            XDG_CACHE_HOME: '<run>/xdg/cache',
+            XDG_CONFIG_HOME: '<run>/xdg/config',
+            XDG_DATA_HOME: '<run>/xdg/data',
+            XDG_STATE_HOME: '<run>/xdg/state',
+            VSCODE_CLI: '1',
+          },
+        ],
+        [
+          'containers-user-shell',
+          {
+            HOME: '<run>/home',
+            SHELL: '/bin/bash',
+            PATH: '<path>',
+            HARNESS_RUN_PATH: '<path>',
+            XDG_CACHE_HOME: '<run>/xdg/cache',
+            XDG_CONFIG_HOME: '<run>/xdg/config',
+            XDG_DATA_HOME: '<run>/xdg/data',
+            XDG_STATE_HOME: '<run>/xdg/state',
+            DOCKER_HOST: '',
           },
         ],
         ['containers-agent-dead', {SSH_AUTH_SOCK: '<run>/dead-agent.sock'}],
@@ -3359,7 +3620,7 @@ describe('the platform cases (card coverage-12)', () => {
         [
           'containers-features',
           {
-            PATH: '<run>/browser-bin:<path>',
+            PATH: '<run>/browser-bin<pathsep><path>',
             NODE_EXTRA_CA_CERTS: '${HARNESS_DOWNLOADS_CERTIFICATE}',
           },
         ],
@@ -3447,7 +3708,7 @@ describe('the platform cases (card coverage-12)', () => {
           'containers-k8s',
           {
             KUBECONFIG: '<run>/kubernetes/kubeconfig',
-            PATH: '<run>/kubernetes/bin:<path>',
+            PATH: '<run>/kubernetes/bin<pathsep><path>',
           },
         ],
       ],
@@ -3474,7 +3735,7 @@ describe('the platform cases (card coverage-12)', () => {
         [
           'web-ui',
           true,
-          {PATH: '<run>/browser-bin:<path>'},
+          {PATH: '<run>/browser-bin<pathsep><path>'},
           undefined,
           undefined,
           {

@@ -22,12 +22,11 @@ import {
   inWindow,
   variable,
   waitFor,
-  windowState,
 } from '../windows/harness.ts';
 import {
   activations,
-  openFolderWindow,
   openMemoryWindow,
+  openUntitledWorkspace,
   openWorkspaceWindow,
   writeMemoryFile,
 } from '../windows/folder-windows.ts';
@@ -124,46 +123,11 @@ describe('Open Container Configuration File in a workspace (card #4295 part 4, F
   });
 
   /** Opens an untitled workspace of `first` and then the folders `others`, local ones by path and virtual ones by address. */
-  async function untitled(
+  function untitled(
     first: string | undefined,
     others: readonly string[],
   ): Promise<string> {
-    const window =
-      first === undefined
-        ? await openMemoryWindow()
-        : await openFolderWindow(first);
-    windows.push(window);
-    let count = 1;
-    for (const other of others) {
-      if (other.includes(':')) {
-        await inWindow(
-          window,
-          'acceptance.agent.updateWorkspaceFolders',
-          count,
-          0,
-          [other],
-        );
-      } else {
-        await inWindow(window, 'acceptance.agent.addFolder', other);
-      }
-      count += 1;
-      await waitFor(
-        `window ${window} to list ${String(count)} folders`,
-        async () =>
-          (await windowState(window).catch(() => undefined))?.folders.length ===
-          count,
-        60_000,
-      );
-    }
-    await waitFor(
-      `window ${window} to become an untitled workspace`,
-      async () =>
-        (
-          await windowState(window).catch(() => undefined)
-        )?.workspaceFile?.startsWith('untitled:') === true,
-      60_000,
-    );
-    return window;
+    return openUntitledWorkspace(first, others, window => windows.push(window));
   }
 
   /** Opens the saved workspace `file`, of the window named by its first folder, which is virtual when `virtualFirst`. */

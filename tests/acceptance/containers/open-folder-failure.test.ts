@@ -14,20 +14,21 @@ import {
   answerDialog,
   answerFolderDialog,
   chooseQuickPickRow,
-  primaryButtonOf,
+  panelTerminalsOf,
   quickPickFacts,
   quickPickRows,
   statusItem,
-  waitForDialog,
+  waitForDialogReading,
   waitForQuickPick,
   windowTitle,
 } from '../windows/renderer.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
+import {sampling} from '../windows/sampling.ts';
 
 describe('F-0403 Open Folder in Container with an image that cannot be pulled (card coverage-71)', function () {
   this.timeout(600_000);
 
-  it('F-0403 AC-21 (c71-pull-fails-part): after the folder pick, a configuration whose image cannot be pulled shows the setup error with Edit devcontainer.json Locally, More Actions... and Retry as the primary button, and the four-item pick with Reload Window focused; Open Recent... opens core’s picker, no container exists and the configuration stays', async () => {
+  it('F-0403 AC-21 (c71-pull-fails): after the folder pick and the Connecting to Dev Container (show log) notification, a configuration whose image cannot be pulled shows the setup error with the Dev Containers log terminal revealed, with with Edit devcontainer.json Locally, More Actions... and Retry as the primary button, and the four-item pick with Reload Window focused; Open Recent... opens core’s picker, no container exists and the configuration stays', async () => {
     const folder = devContainerFolder('c71-pull-fails', {
       name: 'Pull Fails',
       image: 'remote-oss-acceptance-missing:none',
@@ -38,12 +39,23 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
       running.catch(() => undefined);
       await answerFolderDialog(starter, folder);
       const name = 'c71-pull-fails';
-      const dialog = await waitForDialog(name, 240_000);
+      const sampler = sampling(name);
+      const dialog = await waitForDialogReading(name, 240_000);
+      const samples = await sampler.stop();
       const seen = {
         message: dialog.message,
         details: dialog.details,
-        buttons: [...dialog.buttons].sort(),
-        primary: await primaryButtonOf(name),
+        buttons: dialog.buttons,
+        primary: dialog.primary,
+        kind: dialog.kind,
+        notified: samples.some(sample =>
+          sample.toasts.some(
+            toast => toast.message === 'Connecting to Dev Container (show log)',
+          ),
+        ),
+        terminals: (await panelTerminalsOf(name)).filter(
+          each => each === 'Dev Containers',
+        ),
       };
       await answerDialog(name, 'More Actions...');
       await waitForQuickPick(name, 30_000);
@@ -76,8 +88,11 @@ describe('F-0403 Open Folder in Container with an image that cannot be pulled (c
           seen: {
             message: '',
             details: 'An error occurred setting up the container.',
-            buttons: [...recoveryButtons()].sort(),
+            buttons: recoveryButtons(),
             primary: 'Retry',
+            kind: 'error',
+            notified: true,
+            terminals: ['Dev Containers'],
           },
           pick: {
             placeholder: 'Pick an action to help resolve the problem.',

@@ -58,9 +58,11 @@ owner's server instance. That is option (b) of F-2102 Q3 and removes the "Cannot
 A helper is never orphaned by a crashed extension host, because a crash closes the lease socket as well.
 
 **Open points.**
-1. **Grace length: 3 s** (ruled on #253 Q8, 2026-10-12): the middle of F-2102 BR-3's observed 2 to 4 s, a named
-   constant in remote-ssh's bounds. Provisional until the SSH suite's timing case: a window reload (F-2103 BR-9,
-   F-2306 BR-11) asks for no new login, and the helper is gone within 4 s of the last window.
+1. **Grace length: 5 s** (ruled on #253 Q8, 2026-10-12, at 3 s; raised 2026-12-09 by `reading-5175-restart-within-grace`,
+   #5175): F-2102 BR-3 observes the server still running at 2 s and gone at 6 s after the last window, and F-2310 BR-5
+   reuses it across a restart that is back within the grace. A named constant in remote-ssh's bounds. A window reload
+   (F-2103 BR-9, F-2306 BR-11) and a restart within the grace ask for no new login, and the helper is gone within 6 s of
+   the last window (F-2102 AC-15).
 2. **Windows clients (F-2102 Q1), provisional (lab) under D-60.** Unix sockets in a runtime folder do not exist there. The control and askpass
    endpoints become named pipes restricted to the current user. Several things need a Windows lab run before this
    contract is final:

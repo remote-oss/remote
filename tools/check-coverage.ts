@@ -439,7 +439,10 @@ interface Effective {
   missing: string[];
 }
 
-/** The tag a line counts as: an `open` line is `acceptance` once every row it names exists, and `todo` before. */
+/**
+ * The tag a line counts as: an `open` line counts as the weakest kind among its named rows — `acceptance` when every
+ * named row is an acceptance row, `unit` when any named row is a unit row — and `todo` while any is missing.
+ */
 function effectiveOf(
   line: Line,
   citations: ReadonlyMap<string, Citations>,
@@ -447,14 +450,26 @@ function effectiveOf(
   if (line.tagName !== 'open') {
     return {counted: line.tagName as Tag, rows: [], missing: []};
   }
-  const cited = citations.get(line.id)?.acceptance ?? [];
-  const named = namedLabels(line).map(label => ({
-    label,
-    found: cited.find(each => caseLabelOf(each.name) === label),
-  }));
+  const cited = citations.get(line.id) ?? {acceptance: [], unit: []};
+  const named = namedLabels(line).map(label => {
+    const inAcceptance = cited.acceptance.find(
+      each => caseLabelOf(each.name) === label,
+    );
+    const inUnit = cited.unit.find(each => caseLabelOf(each.name) === label);
+    return {
+      label,
+      found: inAcceptance ?? inUnit,
+      unit: inAcceptance === undefined && inUnit !== undefined,
+    };
+  });
   const missing = named.filter(each => each.found === undefined);
   return {
-    counted: missing.length === 0 && named.length > 0 ? 'acceptance' : 'todo',
+    counted:
+      missing.length > 0 || named.length === 0
+        ? 'todo'
+        : named.some(each => each.unit)
+          ? 'unit'
+          : 'acceptance',
     rows: named.flatMap(each => (each.found === undefined ? [] : [each.found])),
     missing: missing.map(each => each.label),
   };
@@ -566,7 +581,7 @@ function openProblems(
   const {missing} = effectiveOf(line, citations);
   if (missing.length > 0) {
     notes.push(
-      `${where}: ${line.id} is open and still counts as todo: no acceptance row cites it as ${missing.map(each => `(${each})`).join(', ')}`,
+      `${where}: ${line.id} is open and still counts as todo: no row cites it as ${missing.map(each => `(${each})`).join(', ')}`,
     );
   }
 }

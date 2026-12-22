@@ -34,6 +34,7 @@ import {
   registerLanguagePack,
   type PlainSteps,
   plainEditorOf,
+  relaunchProgramOf,
   plainTestsOf,
   type Program,
   runPlainLaunch,
@@ -2229,6 +2230,18 @@ describe('the code stand-ins of a launch (card tooling-121)', () => {
   });
 });
 
+/** The text of an answer without the times it carries, which differ from run to run. */
+function withoutTimes(text: string): string {
+  const answer = JSON.parse(text) as Record<string, unknown>;
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.entries(answer).filter(
+        ([key]) => key !== 'stoppedAt' && key !== 'startedAt',
+      ),
+    ),
+  );
+}
+
 describe('answerRelaunch (card tooling-88)', () => {
   const REQUEST: RelaunchRequest = {
     id: 'one',
@@ -2300,18 +2313,92 @@ describe('answerRelaunch (card tooling-88)', () => {
     );
     await current.editor.stop();
     const file = path.join(workspace.root, 'response.json');
+    const written = existsSync(file)
+      ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>)
+      : undefined;
     return {
       happened,
-      answer: existsSync(file) ? readFileSync(file, 'utf8') : undefined,
+      answer:
+        written === undefined
+          ? undefined
+          : withoutTimes(JSON.stringify(written)),
+      stoppedAt: written?.stoppedAt,
+      startedAt: written?.startedAt,
     };
   }
 
   it('tooling-88: it stops the editor, starts the program the request makes, waits for the window and answers success', async () => {
     const outcome = await answered(JSON.stringify(REQUEST), true);
-    deepStrictEqual(outcome, {
-      happened: ['stop old', 'program {"CHANGED":"yes"}', 'start', 'stop new'],
-      answer: JSON.stringify({id: 'one', succeeded: true, own: 'local'}),
-    });
+    deepStrictEqual(
+      {happened: outcome.happened, answer: outcome.answer},
+      {
+        happened: [
+          'stop old',
+          'program {"CHANGED":"yes"}',
+          'start',
+          'stop new',
+        ],
+        answer: JSON.stringify({id: 'one', succeeded: true, own: 'local'}),
+      },
+    );
+  });
+
+  it('tooling-88: the answer says when the old editor stopped and when the new one was started', async () => {
+    const before = Date.now();
+    const outcome = await answered(JSON.stringify(REQUEST), true);
+    const after = Date.now();
+    const {stoppedAt, startedAt} = outcome;
+    deepStrictEqual(
+      [
+        typeof stoppedAt === 'number' && typeof startedAt === 'number',
+        before <= Number(stoppedAt),
+        Number(stoppedAt) <= Number(startedAt),
+        Number(startedAt) <= after,
+      ],
+      [true, true, true, true],
+    );
+  });
+
+  it('tooling-88: the folders a request reopens are opened after the program’s own arguments, each in a window of its own', () => {
+    const base: Program = {
+      ...PROGRAM,
+      programArguments: ['--new-window', '--folder-uri', 'file:///own'],
+    };
+    deepStrictEqual(
+      relaunchProgramOf(
+        {
+          ...REQUEST,
+          reopen: [
+            'vscode-remote://ssh-remote+a/x',
+            'vscode-remote://ssh-remote+b/y',
+          ],
+        },
+        base,
+      ).programArguments,
+      [
+        '--new-window',
+        '--folder-uri',
+        'file:///own',
+        '--folder-uri',
+        'vscode-remote://ssh-remote+a/x',
+        '--folder-uri',
+        'vscode-remote://ssh-remote+b/y',
+      ],
+    );
+  });
+
+  it('tooling-88: a request that reopens nothing starts the program as it is', () => {
+    const base: Program = {
+      ...PROGRAM,
+      programArguments: ['--new-window'],
+    };
+    deepStrictEqual(
+      [
+        relaunchProgramOf(REQUEST, base),
+        relaunchProgramOf({...REQUEST, reopen: []}, base),
+      ],
+      [base, base],
+    );
   });
 
   it('tooling-88: a window that does not activate within the bound is answered as a failure naming the window', async () => {
@@ -2514,7 +2601,7 @@ async function observedAnswer(
     atStop,
     atStart,
     answer: existsSync(answerFile)
-      ? readFileSync(answerFile, 'utf8')
+      ? withoutTimes(readFileSync(answerFile, 'utf8'))
       : undefined,
   };
 }
@@ -3071,6 +3158,7 @@ describe('runPlainLaunch relaunch (card tooling-88)', () => {
   async function relaunched(
     folderUri: string | undefined,
     requested: Record<string, string | null> = {CHANGED: 'yes'},
+    reopen: string[] = [],
   ) {
     const workspace = new TemporaryWorkspace('relaunch-run');
     try {
@@ -3108,13 +3196,13 @@ describe('runPlainLaunch relaunch (card tooling-88)', () => {
           mkdirSync(folder, {recursive: true});
           writeFileSync(
             path.join(folder, 'request.json'),
-            JSON.stringify({id: 'r', environment: requested}),
+            JSON.stringify({id: 'r', environment: requested, reopen}),
           );
           const file = path.join(folder, 'response.json');
           for (let wait = 0; wait < 100 && !existsSync(file); wait += 1) {
             await new Promise(resolve => setTimeout(resolve, 50));
           }
-          answer = readFileSync(file, 'utf8');
+          answer = withoutTimes(readFileSync(file, 'utf8'));
           return {exitCode: 0, output: ''};
         },
       };
@@ -3135,6 +3223,11 @@ describe('runPlainLaunch relaunch (card tooling-88)', () => {
         folders: programs.map(program =>
           program.programArguments.filter(each => each.startsWith('file:')),
         ),
+        reopened: programs.map(program =>
+          program.programArguments.filter(each =>
+            each.startsWith('vscode-remote:'),
+          ),
+        ),
         changed: programs.map(program => program.environment.CHANGED),
         runFolder: programs.map(
           program => program.environment.HARNESS_RUN_FOLDER === undefined,
@@ -3153,9 +3246,17 @@ describe('runPlainLaunch relaunch (card tooling-88)', () => {
       argvs: [seed, seed],
       stopped: [1, 2],
       folders: [['file:///work/proj'], ['file:///work/proj']],
+      reopened: [[], []],
       changed: [undefined, 'yes'],
       runFolder: [false, false],
     });
+  });
+
+  it('tooling-88: the folders a request reopens are in the restarted editor’s program and not in the first start’s', async () => {
+    const outcome = await relaunched('file:///work/proj', undefined, [
+      'vscode-remote://ssh-remote+a/x',
+    ]);
+    deepStrictEqual(outcome.reopened, [[], ['vscode-remote://ssh-remote+a/x']]);
   });
 
   it('tooling-88: a null in the request removes the launch’s own variable from the restarted editor', async () => {

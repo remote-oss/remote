@@ -228,7 +228,6 @@ async function registeredWith(
     connector,
     {
       resolversGranted: true,
-      revealLog: () => undefined,
       logger: createLogger(new MemorySink(), {minimumLevel: () => 'info'}),
     },
     {
@@ -495,7 +494,14 @@ describe('the registration of the attached families (card containers-163, ruling
         button,
         pickAnswers,
       });
-      await seen.resolve(authorityOf('attached-container', PAYLOAD), 1);
+      const resolving = seen.resolve(
+        authorityOf('attached-container', PAYLOAD),
+        1,
+      );
+      // Close Remote leaves the resolve pending, as the window is on its way out.
+      if (button !== 'Close Remote') {
+        await resolving;
+      }
       await seen.settle();
       seen.dispose();
       calls.push(

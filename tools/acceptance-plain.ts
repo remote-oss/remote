@@ -775,6 +775,8 @@ export interface RelaunchRequest {
   globalState?: {extension: string; entries: Record<string, unknown>};
   /** The hosts to seed into the SSH companion's folder history between the stop and the start, in order, each with its entries most recent first, as the store's `stored()` holds them. */
   history?: HostHistory[];
+  /** Folder URIs the relaunched editor opens beside its own window, each in a window of its own. */
+  reopen?: string[];
 }
 
 /**
@@ -855,12 +857,30 @@ function seedFolderHistory(folder: string, userData: string | undefined): void {
   }
 }
 
+/** The program of a relaunch: `base`, which opens the launch's own window, and a window of its own for each folder the request reopens. */
+export function relaunchProgramOf(
+  request: RelaunchRequest,
+  base: Program,
+): Program {
+  return {
+    ...base,
+    programArguments: [
+      ...base.programArguments,
+      ...(request.reopen ?? []).flatMap(uri => ['--folder-uri', uri]),
+    ],
+  };
+}
+
 /** The harness's answer to a request. */
 interface RelaunchAnswer {
   id: string;
   succeeded: boolean;
   /** The name of the launch's own window, which the restarted editor opens first and a row opens its target from. */
   own: string;
+  /** When the old editor had stopped, in epoch milliseconds. */
+  stoppedAt?: number;
+  /** When the new editor was started, in epoch milliseconds. */
+  startedAt?: number;
   message?: string;
 }
 
@@ -907,6 +927,7 @@ export async function answerRelaunch(
   try {
     const before = steps.activations(steps.ownWindow);
     await current.editor.stop();
+    answer.stoppedAt = Date.now();
     const program = programOf(request);
     if (request.globalState !== undefined) {
       seedGlobalState(
@@ -918,6 +939,7 @@ export async function answerRelaunch(
       seedFolderHistory(folder, program.environment.HARNESS_USER_DATA);
     }
     current.editor = steps.start(program);
+    answer.startedAt = Date.now();
     const activated = await waitUntil(
       () => steps.activations(steps.ownWindow) > before,
       steps.activationMilliseconds,
@@ -1290,11 +1312,14 @@ export async function runPlainLaunch(
           ),
         };
         seedArgv(relaunchEnvironment);
-        return plainEditorOf(
-          session.executable,
-          session.runFolder,
-          launch,
-          relaunchEnvironment,
+        return relaunchProgramOf(
+          request,
+          plainEditorOf(
+            session.executable,
+            session.runFolder,
+            launch,
+            relaunchEnvironment,
+          ),
         );
       },
       {

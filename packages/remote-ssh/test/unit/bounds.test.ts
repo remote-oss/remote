@@ -83,8 +83,8 @@ describe('the waits of the probe and the tunnel', () => {
 });
 
 describe("the window's waits on the shared connection's helper", () => {
-  it('ruled on #253 Q8: the helper outlives its last window by 3 seconds', () => {
-    deepStrictEqual(HELPER_GRACE_MILLISECONDS, 3000);
+  it('ruled on #253 Q8 and reading-5175-restart-within-grace: the helper outlives its last window by 5 seconds', () => {
+    deepStrictEqual(HELPER_GRACE_MILLISECONDS, 5000);
   });
 
   it('ruled on #253 Q8: a reply may take 10 s, and the login the default 17 s plus 10 s', () => {

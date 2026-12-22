@@ -23,6 +23,7 @@ import {
   extensionlessScriptSpawns,
   skipUntilEngineFakes,
   userIdSyncs,
+  isUriAddress,
 } from '../tests/acceptance/windows/platform-forms.ts';
 import {editorFolderOf} from '../tests/acceptance/windows/editor-folder.ts';
 
@@ -448,6 +449,20 @@ describe('userIdSyncs (#2828)', () => {
         calls: ['skipped'],
         predicate: [false, false, true],
       },
+    );
+  });
+
+  it('card #5332: an address with a scheme of two characters or more is a URI, and a drive path or a plain path is not', () => {
+    deepStrictEqual(
+      [
+        'memfs:/second',
+        'vscode-remote://ssh-remote+host/folder',
+        'C:\\Users\\runner\\second',
+        'c:/Users/runner/second',
+        '/home/runner/second',
+        'second',
+      ].map(address => isUriAddress(address)),
+      [true, true, false, false, false, false],
     );
   });
 });

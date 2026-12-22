@@ -1,19 +1,20 @@
 {
   "rows": {
     "packages/lib-host/test/unit/channel-rules.test.ts": 8,
+    "packages/lib-host/test/unit/local-channel.test.ts": 3,
     "packages/lib-server/test/unit/bootstrap-script-identity.test.ts": 5,
     "packages/lib-server/test/unit/bootstrap-script-lock.test.ts": 62,
-    "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 25,
-    "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 98,
-    "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 63,
-    "packages/lib-server/test/unit/cli-script.test.ts": 43,
+    "packages/lib-server/test/unit/bootstrap-script-maintenance.test.ts": 32,
+    "packages/lib-server/test/unit/bootstrap-script-probe-install.test.ts": 104,
+    "packages/lib-server/test/unit/bootstrap-script-start.test.ts": 67,
+    "packages/lib-server/test/unit/cli-script.test.ts": 44,
     "packages/lib-server/test/unit/exec-host-channel.test.ts": 20,
     "packages/lib-server/test/unit/extensions.test.ts": 10,
     "packages/lib-server/test/unit/host-process.test.ts": 2,
     "packages/lib-server/test/unit/lifecycle.test.ts": 10,
     "packages/lib-server/test/unit/posix-start-release.test.ts": 2,
     "packages/lib-server/test/unit/local-channel-goldens.test.ts": 1,
-    "packages/lib-server/test/unit/runtime.test.ts": 10,
+    "packages/lib-server/test/unit/runtime.test.ts": 11,
     "packages/lib-server/test/unit/tree-install.test.ts": 47,
     "packages/lib-ssh/test/unit/shared-channel-contract.test.ts": 1,
     "packages/lib-wsl/test/unit/host-channel-contract.test.ts": 1,
@@ -39,11 +40,15 @@
     "packages/remote-containers/test/unit/volume-folders.test.ts": 20,
     "packages/remote-ssh/test/unit/link-command.test.ts": 7,
     "packages/remote-ssh/test/unit/listen-script.test.ts": 5,
+    "packages/remote-wsl/test/unit/relay.test.ts": 3,
+    "packages/remote-wsl/test/unit/server-stop.test.ts": 5,
     "tools/acceptance-clients.test.ts": 27,
     "tools/acceptance-downloads.test.ts": 2,
     "tools/apt-fetch.test.ts": 8,
     "tools/browser-stand-in.test.ts": 1,
-    "tools/sample-forks/sync.test.ts": 4
+    "tools/sample-forks/sync.test.ts": 4,
+    "tools/free-disk.test.ts": 5,
+    "tools/start-display.test.ts": 17
   },
   "posixClientPaths": {
     "packages/remote-containers/test/unit/cli-launchers.test.ts": {
@@ -93,13 +98,29 @@
         "tooling-118: on Windows in CI the run empties the service's agent at its start and at its end, and starts no agent"
       ]
     },
+    "tools/folder-wrapper.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "copies the docker.exe it finds on the path as tools\\dk.exe on Windows, and records nothing"
+      ]
+    },
     "tools/install-podman.test.ts": {
       "rows": 6,
       "linuxRunnerJob": ".github/workflows/acceptance-launches.yml#run-cli"
     },
+    "tools/launch-logs.test.ts": {
+      "rows": 1,
+      "windowsBranch": [
+        "#5328: a name holding a character a Windows file name refuses is a key with each such character as _, a mark and the name hash"
+      ]
+    },
     "tools/night-downloads.test.ts": {
       "rows": 3,
       "linuxRunnerJob": ".github/workflows/prerelease.yml#plan"
+    },
+    "tools/nightly-judge.test.ts": {
+      "rows": 1,
+      "linuxRunnerJob": ".github/workflows/ci.yml#nightly-judge"
     },
     "tools/remote-target.test.ts": {
       "rows": 1,

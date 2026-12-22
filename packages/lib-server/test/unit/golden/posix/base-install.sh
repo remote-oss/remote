@@ -15,6 +15,8 @@ INSTALL_TREE=''
 PROXY_HTTP=''
 PROXY_HTTPS=''
 USE_CONFIGURATION_FILES='no'
+WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='30'
 LOCK_METHOD='link'
 LOCK_IN_TEMPORARY='no'
@@ -28,17 +30,24 @@ SERVER_PORT='0'
 REQUIREMENTS_HELPER='no'
 READY_SECONDS='3'
 SOCKET_MODE='no'
+DEBUG_TRACE='no'
 CLI_NAME=''
 CLI_DATA=''
 CLI_STOP_PID=''
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"
@@ -53,6 +62,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s
@@ -259,7 +271,7 @@ fetch_archive() {
     else
       wget --no-config -q -S -T "$DOWNLOAD_SECONDS" -O "$2" "$1" </dev/null 2>"$FETCH_RESPONSE" 3>&- &
     fi
-  elif have curl; then
+  elif [ "$WGET_ONLY" != yes ] && have curl; then
     if [ "$USE_CONFIGURATION_FILES" = yes ]; then
       curl -fsSL --max-time "$DOWNLOAD_SECONDS" -D "$FETCH_RESPONSE" -o "$2" "$1" </dev/null 2>>"$FETCH_RESPONSE" 3>&- &
     else
@@ -294,6 +306,7 @@ fetch_archive() {
     progress download 100
   fi
   [ "$FETCH_STATUS" = 0 ] && return 0
+  fact server.downloadError "$(printf '%s\n' "$FETCH_ERROR" | grep -vi 'location:' | sed 's/?[^[:space:]]*//g' | tail -c 500)"
   LAST_RESPONSE=$(printf '%s\n' "$FETCH_ERROR" | grep -o 'HTTP/1\.[01] [0-9][0-9][0-9]' | tail -n 1)
   case $LAST_RESPONSE in
     'HTTP/1.0 404' | 'HTTP/1.1 404') fact server.downloadStatus 404 ;;
@@ -465,6 +478,19 @@ rewrite_identity() {
   rm -f "$IDENTITY_TEMP"
   return 1
 }
+alpine_missing_library() {
+  [ "$ALPINE_PROBE" = yes ] || return 1
+  ALPINE_MUSL=no
+  for LOADER in /lib/ld-musl-* /usr/lib/ld-musl-*; do
+    [ ! -e "$LOADER" ] || ALPINE_MUSL=yes
+  done
+  [ "$ALPINE_MUSL" = yes ] || return 1
+  for LIBRARY in /usr/lib/libstdc++.so.6 /lib/libstdc++.so.6; do
+    [ ! -e "$LIBRARY" ] || return 1
+  done
+  REQUIREMENTS_LINE=1
+  fact "server.prerequisites.$REQUIREMENTS_LINE" "libstdc++ is missing, and the server needs it on Alpine. Install it with: apk add libstdc++"
+}
 leave() {
   lock_release
   finish "$1"
@@ -474,7 +500,7 @@ STARTED_AT=$(now_seconds)
 [ -n "$DATA_ROOT" ] || finish CreateInstallDirFailed
 MKDIR_ERROR=$(mkdir -p "$DATA_DIR" 2>&1) || write_failed "$DATA_DIR" "$MKDIR_ERROR"
 if [ ! -x "$INSTALL_DIR/$LAUNCHER" ] && [ -z "$ARCHIVE_PATH" ]; then
-  have wget || have curl || finish NoDownloaderAvailable
+  have_downloader || finish NoDownloaderAvailable
 fi
 MKDIR_ERROR=$(mkdir -p "$INSTALL_DIR" 2>&1) || write_failed "$INSTALL_DIR" "$MKDIR_ERROR"
 leave_if_installed() {
@@ -499,15 +525,19 @@ if [ "$ARCHIVE_INTO_INSTALL" = yes ] && [ -n "$ARCHIVE_PATH" ]; then
   ARCHIVE_REMOVE=no
   [ -f "$BOOTSTRAP_ARCHIVE.done" ] || { unpack_step stage; leave_unpack_failed; }
 fi
-prepare_environment
 if [ -n "$ARCHIVE_PATH" ]; then
   ARCHIVE=$ARCHIVE_PATH
 else
-  have wget || have curl || leave NoDownloaderAvailable
+  prepare_environment
+  have_downloader || leave NoDownloaderAvailable
   ARCHIVE=$INSTALL_DIR/.archive.$$
   fetch_archive "$ARCHIVE_URL" "$ARCHIVE" || leave ServerDownloadFailed
 fi
 DOWNLOADED_AT=$(now_seconds)
+if alpine_missing_library; then
+  [ -n "$ARCHIVE_PATH" ] || rm -f "$ARCHIVE"
+  leave LinuxPrereqs
+fi
 unpack_into "$ARCHIVE" "$INSTALL_DIR" || UNPACK_FAILED=yes
 if [ -n "${BOOTSTRAP_ARCHIVE:-}" ]; then
   rm -f "$BOOTSTRAP_ARCHIVE.done"

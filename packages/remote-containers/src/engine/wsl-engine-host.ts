@@ -96,5 +96,34 @@ export function wslEngineHost(
         }
       : {kind: 'spawned', process: liveProcessOf(started.process)};
   }
-  return spawnedEngineHost(spawn);
+  const host = spawnedEngineHost(spawn);
+  return {
+    spawn: (argv, options) => host.spawn(argv, options),
+    run: async (argv, input, options) => {
+      const outcome = await host.run(argv, input, options);
+      const missing =
+        outcome.kind === 'ran' && outcome.status !== 0
+          ? notExecutedLine(`${outcome.stderr}\n${outcome.stdout}`, program)
+          : undefined;
+      return missing === undefined
+        ? outcome
+        : {
+            kind: 'failed',
+            detail: `spawn ${program} ENOENT in ${distro}: ${missing}`,
+          };
+    },
+  };
+}
+
+/**
+ * The line in which WSL says it could not start `program` in the distro because no such file is there, which a run
+ * reports as the program not starting, as a Windows spawn's ENOENT is; none for a run that started.
+ */
+function notExecutedLine(output: string, program: string): string | undefined {
+  return output
+    .split('\n')
+    .map(line => line.trim())
+    .find(line =>
+      line.includes(`execvpe(${program}) failed: No such file or directory`),
+    );
 }

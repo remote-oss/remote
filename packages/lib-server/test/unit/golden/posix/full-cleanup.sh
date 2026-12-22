@@ -15,6 +15,8 @@ INSTALL_TREE='/srv/tree'
 PROXY_HTTP='http://proxy:3128'
 PROXY_HTTPS='http://it'\''s:3129'
 USE_CONFIGURATION_FILES='yes'
+WGET_ONLY='no'
+ALPINE_PROBE='no'
 DOWNLOAD_SECONDS='45'
 LOCK_METHOD='flock'
 LOCK_IN_TEMPORARY='yes'
@@ -28,17 +30,24 @@ SERVER_PORT='8000-9000'
 REQUIREMENTS_HELPER='yes'
 READY_SECONDS='3'
 SOCKET_MODE='yes'
+DEBUG_TRACE='no'
 CLI_NAME='codium-abc1230000000000000000000000000000000000'
 CLI_DATA='/home/u/.cli'
 CLI_STOP_PID='4242'
 [ "$INSTALL_UMASK" = inherit ] || umask "$INSTALL_UMASK"
+if [ "$DEBUG_TRACE" = yes ]; then
+  set -x
+fi
 RESULT_FACTS=''
 fact() {
+  { set +x; } 2>/dev/null
   FACT_VALUE=$(printf '%s' "$2" | tr '\n\r' '  ')
   RESULT_FACTS="${RESULT_FACTS}${1}=${FACT_VALUE}
 "
+  if [ "$DEBUG_TRACE" = yes ]; then set -x; fi
 }
 report() {
+  { set +x; } 2>/dev/null
   printf '\n%s\n' 'remote-oss-server-result-begin'
   printf 'status=%s\n' "$1"
   printf '%s' "$RESULT_FACTS"
@@ -53,6 +62,9 @@ finish() {
 }
 have() {
   command -v "$1" >/dev/null 2>&1
+}
+have_downloader() {
+  have wget || { [ "$WGET_ONLY" != yes ] && have curl; }
 }
 now_seconds() {
   date +%s
@@ -279,4 +291,31 @@ ls -t "$DATA_DIR/bin" 2>/dev/null | while IFS= read -r NAME; do
       ;;
   esac
 done
+if [ -d "$DATA_DIR/cli-bin" ]; then
+  ls -t "$DATA_DIR/cli-bin" 2>/dev/null | while IFS= read -r NAME; do
+    case $NAME in
+      *.*.*) ;;
+      *) continue ;;
+    esac
+    REST=${NAME#*.}
+    REST=${REST#*.}
+    RUN_PID=${REST%%.*}
+    case $REST in
+      *.*) SUFFIX=${REST#*.} ;;
+      *) SUFFIX= ;;
+    esac
+    case $SUFFIX in
+      ""|stage.*|archive.*) ;;
+      *) continue ;;
+    esac
+    case $RUN_PID in
+      ""|*[!0-9]*) continue ;;
+    esac
+    kill -0 "$RUN_PID" 2>/dev/null && continue
+    [ -n "$(ps -o pid= -p "$RUN_PID" 2>/dev/null)" ] && continue
+    [ -n "$(find "$DATA_DIR/cli-bin/$NAME" -maxdepth 0 -mmin +10 -print -quit)" ] || continue
+    rm -rf "$DATA_DIR/cli-bin/$NAME"
+  done
+  rmdir "$DATA_DIR/cli-bin" 2>/dev/null
+fi
 finish Ok

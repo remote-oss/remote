@@ -191,12 +191,6 @@ the rulings stays here.
     data (dike on #2044, athena on #4192; `ruling-2044-machine-narrows`, card containers-181). Rows:
     `ruling-2044-machine-narrows`.
 
-## Interim behaviour
-
-- **"show log" in the progress notification, and the log commands, open the Dev Containers log in the Output panel.**
-  They do not open a terminal named "Dev Containers". The log terminal (F-0104) comes in a later release.
-  - F-0408 AC-17 and F-0301 AC-53 describe the terminal and stay deferred (athena on #737, ruling 5 as amended).
-
 ## How 0.1.0 was tested
 
 Kept here, in the repository, and not in the packaged CHANGELOG, whose text is the registry's Changelog tab (#3833).

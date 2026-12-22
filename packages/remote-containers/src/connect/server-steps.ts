@@ -41,6 +41,7 @@ import {
   type KeptArchiveHashes,
   type Plan,
   plan,
+  planSourceOf,
   probe,
   type ScriptParameters,
   serverDataFolderOf,
@@ -342,6 +343,7 @@ function parametersOf(
       fileWatcherPollingMilliseconds: 0,
       useHostProxy: false,
       forceDisableUserEnv: false,
+      disableTelemetry: false,
       requirementsHelper: false,
       readySeconds: READY_SECONDS,
       socketMode: false,
@@ -603,16 +605,7 @@ async function installServerFiles(
     placement: CONTAINERS_POLICY.downloadPlacement,
     useExecServerSetting: false,
     installTree,
-    source:
-      resolution.kind === 'resolved'
-        ? {
-            kind: 'resolved',
-            address: resolution.address,
-            redirect: resolution.redirect,
-          }
-        : resolution.kind === 'noSource'
-          ? {kind: 'noSource'}
-          : {kind: 'invalidOverride', problem: resolution.problem},
+    source: planSourceOf(resolution),
   });
   if ('failure' in planned) {
     logger.info(`the server source was not usable: ${planned.failure.kind}`);

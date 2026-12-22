@@ -2,6 +2,7 @@ import {deepStrictEqual} from 'node:assert';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import type {ProgramLookup} from 'lib-host';
 import {definedEntries} from '../../src/engine/engine-host.ts';
 import type {
   CredentialOperation,
@@ -9,6 +10,7 @@ import type {
 } from '../../src/relays/credential-relay.ts';
 import {
   hostGitEnvironment,
+  runHostGit,
   runHostGitCredential,
 } from '../../src/relays/host-git-credential.ts';
 
@@ -150,5 +152,53 @@ describe('the host’s Git for the credential relay (card containers-181)', () =
         null,
       );
     });
+  });
+});
+
+describe('the host’s Git by absolute path on Windows (card #5285)', () => {
+  /** A Windows client whose files are `files`. */
+  function windows(files: string[]): ProgramLookup {
+    return {windows: true, isFile: file => files.includes(file)};
+  }
+
+  /** Runs `git version` on a Windows client over `files` with the `PATH` `searchPath`. */
+  function runOver(
+    searchPath: string,
+    files: string[],
+  ): Promise<CredentialRun> {
+    return runHostGit(
+      ['version'],
+      '',
+      NEVER,
+      {home: tmpdir(), environment: {PATH: searchPath}, milliseconds: 5000},
+      windows(files),
+    );
+  }
+
+  it('a git that no folder of the PATH holds is a failure at once, and nothing is started', async () => {
+    deepStrictEqual(await runOver('C:\\G', []), {
+      status: null,
+      stdout: '',
+      stderr: 'git was not found on PATH',
+    });
+  });
+
+  it('the git that a folder of the PATH holds is started by its absolute path', async () => {
+    const result = await runOver('C:\\G', ['C:\\G\\git.exe']);
+    deepStrictEqual(
+      [result.status, result.stderr.includes('C:\\G\\git.exe')],
+      [null, true],
+    );
+  });
+
+  it('the current folder is not searched: a git there is not the one started', async () => {
+    const result = await runOver('.;C:\\G', ['.\\git.exe', 'C:\\G\\git.exe']);
+    deepStrictEqual(
+      [
+        result.stderr.includes('C:\\G\\git.exe'),
+        result.stderr.includes('.\\git.exe'),
+      ],
+      [true, false],
+    );
   });
 });

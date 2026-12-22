@@ -1,7 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {
   closeContained,
@@ -11,6 +12,7 @@ import {
   devContainersOf,
   inWindow,
   isOpen,
+  openWindowNames,
   reloadWindow,
   runLabelArguments,
   startInWindow,
@@ -21,6 +23,7 @@ import {
 import {
   openFolderWindow,
   openMemoryWindow,
+  openUntitledWorkspace,
   openWorkspaceWindow,
   removeContainers,
   setUserSetting,
@@ -39,6 +42,7 @@ import {
   notificationButtons,
   notificationCentre,
   folderDialogFacts,
+  dialogOf,
   folderDialogOpen,
   notificationLinks,
   type NotificationLink,
@@ -276,6 +280,42 @@ async function addedTo(
   }
 }
 
+/**
+ * Whether the dialog's `shown` value names `folder`: the dialog writes the folder's path with a trailing separator, and
+ * on Windows its backslashes and its drive letter's case may differ from the harness's own form of the path.
+ */
+function sameFolder(shown: string, folder: string): boolean {
+  function normal(value: string): string {
+    const slashed = value.replace(/\\/g, '/').replace(/\/$/, '');
+    return process.platform === 'win32' ? slashed.toLowerCase() : slashed;
+  }
+  return normal(shown) === normal(folder);
+}
+
+/**
+ * The folder a saved workspace's entry `entry` names, as an absolute path in the harness's form: a `path` is relative
+ * to the file, and an entry core writes with a `uri` names its folder by a `file:` URI. An entry with neither is an error that shows the entry.
+ */
+function savedFolder(
+  file: string,
+  entry: {path?: string; uri?: string},
+): string {
+  if (entry.path !== undefined) {
+    return path.resolve(path.dirname(file), entry.path);
+  }
+  if (entry.uri !== undefined) {
+    if (entry.uri.startsWith('file:')) {
+      return fileURLToPath(entry.uri);
+    }
+    throw new Error(
+      `a folder of ${file} is named by a uri that is not a file one: ${JSON.stringify(entry)}`,
+    );
+  }
+  throw new Error(
+    `a folder of ${file} has neither path nor uri: ${JSON.stringify(entry)}`,
+  );
+}
+
 /** The bind mounts of container `containerId`: their sources. */
 async function bindSources(containerId: string): Promise<string[]> {
   const {stdout} = await execFileAsync('docker', [
@@ -477,7 +517,7 @@ describe('multi-root workspaces (card coverage-104)', function () {
       const containers = await devContainersOf(workspace.folder);
       facts = [
         (await windowState(remote)).remoteName,
-        await windowTitle(remote),
+        withoutAdministratorMark(await windowTitle(remote)),
         containers.length,
         await bindSources(containers[0] ?? ''),
       ];
@@ -490,9 +530,9 @@ describe('multi-root workspaces (card coverage-104)', function () {
       [
         [
           'dev-container',
-          '[c104-sibling (Workspace) [Dev Container: Sibling]]',
+          `[c104-sibling (Workspace) [Dev Container: Sibling${engineSuffix()}]]`,
           1,
-          [workspace.folder],
+          [engineMountSourceOf(workspace.folder)],
         ],
         [],
       ],
@@ -925,14 +965,19 @@ describe('Open Workspace in Container (card #3256)', function () {
     const workspace = workspaceWith('c3256-dialog', {'c3256-dialog-a': false});
     const window = await openWorkspaceWindow(workspace.file);
     const windows = [window];
-    let facts: [boolean, string, string[], string[]];
+    let facts: [boolean | string, string, string[], string[]];
     try {
       void startOpenWorkspace(window);
       await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
+      const start = path.join(workspace.folder, 'c3256-dialog-a');
+      await waitFor(
+        'the dialog to show the first folder',
+        async () => sameFolder((await folderDialogFacts(window)).value, start),
+        20_000,
+      ).catch(() => undefined);
       const shown = await folderDialogFacts(window);
       facts = [
-        shown.value.replace(/\/$/, '') ===
-          path.join(workspace.folder, 'c3256-dialog-a'),
+        sameFolder(shown.value, start) ? true : shown.value,
         shown.placeholder,
         shown.buttons,
         shown.titleButtons,
@@ -972,7 +1017,7 @@ describe('Open Workspace in Container (card #3256)', function () {
       const containers = await devContainersOf(workspace.folder);
       facts = [
         (await windowState(remote)).remoteName,
-        await windowTitle(remote),
+        withoutAdministratorMark(await windowTitle(remote)),
         containers.length,
         await bindSources(containers[0] ?? ''),
       ];
@@ -985,9 +1030,9 @@ describe('Open Workspace in Container (card #3256)', function () {
       [
         [
           'dev-container',
-          '[c3256-connect (Workspace) [Dev Container: Opened]]',
+          `[c3256-connect (Workspace) [Dev Container: Opened${engineSuffix()}]]`,
           1,
-          [workspace.folder],
+          [engineMountSourceOf(workspace.folder)],
         ],
         [],
       ],
@@ -1046,3 +1091,304 @@ describe('Open Workspace in Container (card #3256)', function () {
     );
   });
 });
+
+/** Core's question before a window that holds an untitled workspace is replaced, as the window shows it. */
+const SAVE_PROMPT = [
+  'Do you want to save your workspace configuration as a file?',
+  'Save your workspace if you plan to open it again.',
+  coreButtons(["Don't Save", 'Cancel', 'Save']),
+];
+
+/** What the title, the remote and the dialog of an untitled workspace window read when nothing has changed it. */
+interface Unchanged {
+  title: string;
+  dialog: string | undefined;
+  notifications: string[];
+  windows: number;
+  containers: number;
+}
+
+/** Runs the command in the untitled workspace window `window` and picks the workspace file `file`. */
+async function pickFromUntitled(window: string, file: string): Promise<void> {
+  void startOpenWorkspace(window);
+  await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
+  await answerFileDialog(window, file);
+}
+
+/** Reads core's save prompt of window `name`, with the title and the remote the window has while it is asked. */
+async function readSavePrompt(
+  name: string,
+): Promise<[Array<string | string[]>, string, string | null]> {
+  const asked = await waitForDialog(name, 120_000);
+  return [
+    [asked.message, asked.details, [...asked.buttons]],
+    withoutAdministratorMark(await windowTitle(name)),
+    (await windowState(name)).remoteName,
+  ];
+}
+
+/** What window `name` reads once the prompt was dismissed, for the folders `folder` and the window count `windows`. */
+async function readUnchanged(
+  name: string,
+  folder: string,
+  windows: number,
+): Promise<Unchanged> {
+  await new Promise(resolve => setTimeout(resolve, 5000));
+  return {
+    title: withoutAdministratorMark(await windowTitle(name)),
+    dialog: (await dialogOf(name))?.message,
+    notifications: await notificationCentre(name),
+    windows: openWindowNames().length - windows,
+    containers: (await devContainersOf(folder)).length,
+  };
+}
+
+describe('Open Workspace in Container from an untitled workspace (card #5160)', function () {
+  this.timeout(900_000);
+
+  it('F-0404 AC-14 (c3256-untitled-browse): in an untitled workspace the command opens the ordinary file browser with no workspace file to pick, and no S415', async () => {
+    const base = path.join(variable('HARNESS_RUN_FOLDER'), 'c3256-browse');
+    rmSync(base, {recursive: true, force: true});
+    mkdirSync(path.join(base, 'c3256-browse-a'), {recursive: true});
+    mkdirSync(path.join(base, 'c3256-browse-b'), {recursive: true});
+    writeFileSync(path.join(base, 'c3256-browse-a', 'notes.txt'), 'notes');
+    const windows: string[] = [];
+    let facts: [boolean, boolean, string, number];
+    try {
+      const window = await openUntitledWorkspace(
+        path.join(base, 'c3256-browse-a'),
+        [path.join(base, 'c3256-browse-b')],
+        name => windows.push(name),
+      );
+      void startOpenWorkspace(window);
+      await waitFor('the file dialog', () => folderDialogOpen(window), 60_000);
+      const shown = await folderDialogFacts(window);
+      await pressEscape(window);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      facts = [
+        shown.rows.some(
+          entry =>
+            entry.endsWith('.code-workspace') || entry.includes('notes.txt'),
+        ),
+        (await dialogOf(window)) === undefined,
+        withoutAdministratorMark(await windowTitle(window)),
+        (await windowState(window)).folders.length,
+      ];
+    } finally {
+      await closeUntitled(windows);
+    }
+    deepStrictEqual(facts, [false, true, '[Untitled (Workspace)]', 2]);
+  });
+
+  it('F-0404 AC-14, AC-34 (c3256-untitled-local): the pick of a saved workspace file in the untitled window works, the folder check comes first, then core’s save prompt before the window is replaced; Cancel and Escape leave the untitled workspace as it was, and Save writes its folders to the chosen file and connects the same window', async () => {
+    const label = 'c3256-untitled-local';
+    const base = path.join(variable('HARNESS_RUN_FOLDER'), `${label}-base`);
+    const first = path.join(base, 'first');
+    const second = path.join(base, 'second');
+    mkdirSync(first, {recursive: true});
+    mkdirSync(second, {recursive: true});
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
+    rmSync(folder, {recursive: true, force: true});
+    mkdirSync(path.join(folder, `${label}-a`), {recursive: true});
+    configurationAt(folder, '.devcontainer/devcontainer.json', 'Untitled');
+    const file = path.join(folder, `${label}.code-workspace`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        folders: [{path: `${label}-a`}, {path: `../${label}-out`}],
+      }),
+    );
+    const saved = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c3256-untitled-saved.code-workspace',
+    );
+    rmSync(saved, {force: true});
+    const windows: string[] = [];
+    let seen: [
+      string[],
+      Array<[Array<string | string[]>, string, string | null]>,
+      Unchanged[],
+      [string | null, number, string[], number],
+    ];
+    try {
+      const window = await openUntitledWorkspace(first, [second], name =>
+        windows.push(name),
+      );
+      const before = openWindowNames().length;
+      const checks: string[] = [];
+      const prompts: Array<[Array<string | string[]>, string, string | null]> =
+        [];
+      const unchanged: Unchanged[] = [];
+      for (const answer of ['Cancel', 'Escape']) {
+        await pickFromUntitled(window, file);
+        checks.push((await waitForDialog(window, 60_000)).details);
+        await answerDialog(window, 'Continue');
+        prompts.push(await readSavePrompt(window));
+        if (answer === 'Cancel') {
+          await answerDialog(window, 'Cancel');
+        } else {
+          await pressEscape(window);
+        }
+        unchanged.push(await readUnchanged(window, folder, before));
+      }
+      await pickFromUntitled(window, file);
+      checks.push((await waitForDialog(window, 60_000)).details);
+      await answerDialog(window, 'Continue');
+      prompts.push(await readSavePrompt(window));
+      await answerDialog(window, 'Save');
+      await waitFor(
+        'core’s save dialog',
+        () => folderDialogOpen(window),
+        60_000,
+      );
+      await answerFileDialog(window, saved);
+      const remote = path.basename(folder);
+      windows.push(remote);
+      await connectedToContainer(remote);
+      const listed = (
+        JSON.parse(readFileSync(saved, 'utf8')) as {
+          folders: Array<{path?: string; uri?: string}>;
+        }
+      ).folders
+        .map(each => savedFolder(saved, each))
+        .sort();
+      seen = [
+        checks,
+        prompts,
+        unchanged,
+        [
+          (await windowState(remote)).remoteName,
+          openWindowNames().length - before,
+          listed,
+          (await devContainersOf(folder)).length,
+        ],
+      ];
+    } finally {
+      await closeUntitled(windows);
+      await removeContainers(folder);
+    }
+    const check = `The workspace could fail to open in a container: Folder '${editorFolderOf(path.join(variable('HARNESS_RUN_FOLDER'), `${label}-out`))}' is not a subfolder of shared root folder '${editorFolderOf(folder)}'.`;
+    const prompt = [SAVE_PROMPT, '[Untitled (Workspace)]', null];
+    const kept = {
+      title: '[Untitled (Workspace)]',
+      dialog: undefined,
+      notifications: [],
+      windows: 0,
+      containers: 0,
+    };
+    deepStrictEqual(seen, [
+      [check, check, check],
+      [prompt, prompt, prompt],
+      [kept, kept],
+      ['dev-container', 0, [first, second].sort(), 1],
+    ]);
+  });
+
+  it('F-0404 AC-34 (c3256-untitled-virtual): in an untitled workspace of virtual folders only, core’s save prompt comes before the window is replaced, and Don’t Save connects the same window', async () => {
+    const workspace = workspaceWith('c3256-virtual', {
+      'c3256-virtual-a': false,
+    });
+    configurationAt(
+      workspace.folder,
+      '.devcontainer/devcontainer.json',
+      'Virtual',
+    );
+    const windows: string[] = [];
+    let seen: [
+      [Array<string | string[]>, string, string | null],
+      number,
+      number,
+    ];
+    try {
+      const window = await openUntitledWorkspace(
+        undefined,
+        ['memfs:/second'],
+        name => windows.push(name),
+      );
+      const before = openWindowNames().length;
+      await pickFromUntitled(window, workspace.file);
+      const prompt = await readSavePrompt(window);
+      await dontSave(window);
+      const remote = path.basename(workspace.folder);
+      windows.push(remote);
+      await connectedToContainer(remote);
+      seen = [
+        prompt,
+        (await devContainersOf(workspace.folder)).length,
+        openWindowNames().length - before,
+      ];
+    } finally {
+      await closeUntitled(windows);
+      await removeContainers(workspace.folder);
+    }
+    deepStrictEqual(seen, [
+      [SAVE_PROMPT, '[Untitled (Workspace)]', null],
+      1,
+      0,
+    ]);
+  });
+
+  it('F-0404 AC-34 (c3256-untitled-no-prompt): with window.confirmSaveUntitledWorkspace false no save prompt appears and the window connects', async () => {
+    const workspace = workspaceWith('c3256-no-prompt', {
+      'c3256-no-prompt-a': false,
+    });
+    configurationAt(
+      workspace.folder,
+      '.devcontainer/devcontainer.json',
+      'Quiet',
+    );
+    const base = path.join(
+      variable('HARNESS_RUN_FOLDER'),
+      'c3256-no-prompt-base',
+    );
+    mkdirSync(path.join(base, 'first'), {recursive: true});
+    mkdirSync(path.join(base, 'second'), {recursive: true});
+    const windows: string[] = [];
+    const asked: string[] = [];
+    let seen: [number, string | null];
+    await setUserSetting('window.confirmSaveUntitledWorkspace', false);
+    try {
+      const window = await openUntitledWorkspace(
+        path.join(base, 'first'),
+        [path.join(base, 'second')],
+        name => windows.push(name),
+      );
+      await pickFromUntitled(window, workspace.file);
+      const remote = path.basename(workspace.folder);
+      windows.push(remote);
+      await waitFor(
+        'the connect',
+        async () => {
+          const shown = await dialogOf(window).catch(() => undefined);
+          if (shown !== undefined) {
+            asked.push(shown.message);
+          }
+          return (
+            (await windowState(remote).catch(() => undefined))?.remoteName ===
+              'dev-container' &&
+            (await devContainersOf(workspace.folder)).length === 1
+          );
+        },
+        600_000,
+      );
+      seen = [
+        (await devContainersOf(workspace.folder)).length,
+        (await windowState(remote)).remoteName,
+      ];
+    } finally {
+      await setUserSetting('window.confirmSaveUntitledWorkspace', undefined);
+      await closeUntitled(windows);
+      await removeContainers(workspace.folder);
+    }
+    deepStrictEqual([asked, seen], [[], [1, 'dev-container']]);
+  });
+});
+
+/** Ends each window of an untitled-workspace row, answering the save question of one that still holds its workspace. */
+async function closeUntitled(windows: readonly string[]): Promise<void> {
+  for (const window of windows) {
+    if (isOpen(window)) {
+      await closeContained(window, dontSave).catch(() => undefined);
+    }
+  }
+}

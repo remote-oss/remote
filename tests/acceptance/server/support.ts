@@ -82,6 +82,7 @@ export function parametersFor(
       fileWatcherPollingMilliseconds: 0,
       useHostProxy: false,
       forceDisableUserEnv: false,
+      disableTelemetry: false,
       requirementsHelper: false,
       readySeconds: 10,
       socketMode: false,

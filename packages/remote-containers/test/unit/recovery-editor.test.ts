@@ -41,6 +41,7 @@ function editor(answer?: string) {
     },
   };
   const ports = recoveryPortsOf(fake, {
+    revealLogUnfocused: () => undefined,
     writeAttemptLog: () => Promise.resolve(undefined),
     keepEdit: () => Promise.resolve(),
     fileExists: () => Promise.resolve(true),

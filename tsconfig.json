@@ -227,6 +227,9 @@
       "path": "tests/acceptance/terminal-pick"
     },
     {
+      "path": "tests/acceptance/fresh-profile"
+    },
+    {
       "path": "tests/acceptance/preconnect"
     },
     {
@@ -342,6 +345,9 @@
     },
     {
       "path": "tests/acceptance/containers-user-cli"
+    },
+    {
+      "path": "tests/acceptance/containers-user-shell"
     },
     {
       "path": "tests/acceptance/containers-context"

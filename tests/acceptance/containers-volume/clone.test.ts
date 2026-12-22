@@ -11,7 +11,7 @@ import {
   waitFor,
   windowState,
 } from '../windows/harness.ts';
-import {setUserSetting} from '../windows/folder-windows.ts';
+import {closeStrayWindows, setUserSetting} from '../windows/folder-windows.ts';
 import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {configFileUriOf, coreButtons} from '../windows/platform-forms.ts';
 import {
@@ -35,6 +35,7 @@ import {
   removeClone,
   startClone,
 } from './volume-clones.ts';
+import {expectedVolumeStart, volumeStartIn} from './open-workspace-start.ts';
 import {
   answerDialog,
   chooseQuickPickRow,
@@ -249,6 +250,7 @@ async function accountOf(
 
 describe('Clone Repository in Container Volume (card containers-151)', function () {
   this.timeout(1_200_000);
+  beforeEach(closeStrayWindows);
   before(async () => {
     await removeClone(REPOSITORY);
     await removeClone(NO_BRANCH);
@@ -870,5 +872,15 @@ describe('Clone Repository in Container Volume (card containers-151)', function 
         kept: 1,
       },
     ]);
+  });
+
+  it('F-0404 AC-32 (c3256-volume-clone): in a window cloned into a volume, Open Workspace in Container starts its file dialog at the local home and lists its entries, never /workspaces, and Escape changes nothing', async () => {
+    await startClone(REPOSITORY);
+    await connectedToContainer(FOLDER, 900_000);
+    try {
+      deepStrictEqual(await volumeStartIn(FOLDER), expectedVolumeStart());
+    } finally {
+      await closeWindow(FOLDER).catch(() => undefined);
+    }
   });
 });

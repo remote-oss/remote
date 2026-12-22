@@ -161,6 +161,30 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
       deepStrictEqual(existsSync(host.environment.CLI_ARGUMENTS ?? ''), false);
     });
 
+    it('F-6304 BR-12 (con3-debug-cli-token): with debug on the CLI start traces to standard error, and the connection token is in the result block and in no line of the trace', () => {
+      const parameters = placed(host);
+      parameters.start.debug = true;
+      let trace = '';
+      const block = blockOf(host, single('startCli'), parameters, {
+        environment: {VSCODE_CLI_REQUIRE_TOKEN: 'tok-xyz'},
+        onStandardError: text => {
+          trace = text;
+        },
+      });
+      const token =
+        block === 'none' ? '' : (block.cliFacts.connectionToken ?? '');
+      deepStrictEqual(
+        [
+          trace.includes('+ '),
+          token.length,
+          trace
+            .split('\n')
+            .filter(line => line.includes(token === '' ? 'absent' : token)),
+        ],
+        [true, 32, []],
+      );
+    });
+
     it('V7a: with the token it reports the port, the process and the log', () => {
       const parameters = placed(host);
       const block = blockOf(host, single('startCli'), parameters, {

@@ -10,6 +10,7 @@ export function inertRecoveryPorts(
     showError: () => Promise.resolve(undefined),
     pick: () => Promise.resolve(undefined),
     fileExists: () => Promise.resolve(true),
+    revealLogUnfocused: () => undefined,
     writeAttemptLog: () => Promise.resolve(undefined),
     keepEdit: () => Promise.resolve(),
     openLocally: () => Promise.resolve(),

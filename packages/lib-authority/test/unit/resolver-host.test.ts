@@ -17,6 +17,7 @@ import {
   type ResolverEditor,
   type ResolverHandle,
   type ResolverOptions,
+  WSL_RESOLVER_OPTIONS,
 } from '../../src/index.ts';
 
 const AUTHORITY = 'ssh-remote+my-alias';
@@ -250,9 +251,14 @@ class FakeEditor implements ResolverEditor {
     return Promise.resolve(undefined);
   }
 
+  /** Whether the command that closes the remote rejects. */
+  closeFails = false;
+
   closeRemote(): PromiseLike<unknown> {
     this.actions.push('closeRemote');
-    return Promise.resolve(undefined);
+    return this.closeFails
+      ? Promise.reject(new Error('the close was refused'))
+      : Promise.resolve(undefined);
   }
 }
 
@@ -334,6 +340,18 @@ async function resolve(
   return resolverOf(context.editor).resolve(authority, {
     resolveAttempt: attempt,
   });
+}
+
+/** 'pending' when `settling` has not settled by the time the timers of a tick have run, else 'settled'. */
+async function settledWithin(settling: Promise<unknown>): Promise<string> {
+  return Promise.race([
+    settling.then(() => 'settled'),
+    new Promise<string>(resolveTimer =>
+      setTimeout(() => {
+        resolveTimer('pending');
+      }, 20),
+    ),
+  ]);
 }
 
 async function failureOf(context: Setup, attempt = 1): Promise<string> {
@@ -788,6 +806,89 @@ describe('the resolver host: the progress opens lazily (card connect-78)', () =>
     );
   });
 
+  /** A connect that holds, whose delay is 500 and whose opening beat is 300, with the timer of `milliseconds` fired on its own. */
+  async function beatSetup(): Promise<{
+    context: Setup;
+    gate: ReturnType<typeof releaseGate>;
+    running: Promise<unknown>;
+    fire: (milliseconds: number) => void;
+  }> {
+    const context = await setup({
+      progressDelayMilliseconds: 500,
+      openingBeatMilliseconds: 300,
+    });
+    const gate = releaseGate();
+    context.connector.hold = gate.promise;
+    const running = resolve(context);
+    await Promise.resolve();
+    return {
+      context,
+      gate,
+      running,
+      fire: milliseconds => {
+        context.editor.timers
+          .find(timer => timer.live && timer.milliseconds === milliseconds)
+          ?.callback();
+      },
+    };
+  }
+
+  it('#4037: a stage told before the progress opens is reported a beat after the opening, not with it', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    context.connector.emit({name: 'downloading'});
+    fire(500);
+    const opening = context.editor.progressRuns[0]?.updates.slice();
+    fire(300);
+    await Promise.resolve();
+    gate.release();
+    await running;
+    deepStrictEqual(
+      [opening, context.editor.progressRuns[0]?.updates],
+      [[], ['phase downloading']],
+    );
+  });
+
+  it('#4037: the latest stage told during the beat is the one reported after it', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    context.connector.emit({name: 'downloading'});
+    fire(500);
+    context.connector.emit({name: 'installing'});
+    fire(300);
+    await Promise.resolve();
+    gate.release();
+    await running;
+    deepStrictEqual(context.editor.progressRuns[0]?.updates, [
+      'phase installing',
+    ]);
+  });
+
+  it('#4037: a connect that ends during the beat reports its stage as it ends', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    context.connector.emit({name: 'downloading'});
+    fire(500);
+    gate.release();
+    await running;
+    deepStrictEqual(context.editor.progressRuns[0]?.updates, [
+      'phase downloading',
+    ]);
+  });
+
+  it('#4037: with no stage told before the progress opens there is no beat, and a stage after it is reported at once', async () => {
+    const {context, gate, running, fire} = await beatSetup();
+    fire(500);
+    context.connector.emit({name: 'downloading'});
+    const reported = context.editor.progressRuns[0]?.updates.slice();
+    gate.release();
+    await running;
+    deepStrictEqual(
+      [
+        reported,
+        context.editor.timers.some(timer => timer.milliseconds === 300),
+      ],
+      [['phase downloading'], false],
+    );
+  });
+
   it('containers-116: without a delay, a phase that is not quiet opens the progress at once', async () => {
     const shown = await progressOf(undefined, [{name: 'downloading'}], false);
     deepStrictEqual([shown.runs, shown.timers], [1, [1500, 2000]]);
@@ -1049,12 +1150,50 @@ describe('the resolver host: a failure (contracts section 3.2)', () => {
     deepStrictEqual(context.editor.actions, ['reload']);
   });
 
-  it('F-6208.BR-4: a presenter that says closeRemote leaves the remote', async () => {
+  it('F-0701 AC-33: a presenter that says closeRemote closes the remote once and leaves the resolve pending, so no Disconnected state shows', async () => {
     const context = await setup();
     context.connector.answer = FAILURE;
     context.presenter.outcome = 'closeRemote';
-    await failureOf(context);
-    deepStrictEqual(context.editor.actions, ['closeRemote']);
+    deepStrictEqual(
+      [await settledWithin(failureOf(context)), context.editor.actions],
+      ['pending', ['closeRemote']],
+    );
+  });
+
+  it('F-0701 AC-33: a close that is refused falls back to the editor’s handled not-available error, so the window is not stuck on Opening Remote', async () => {
+    const context = await setup();
+    context.editor.closeFails = true;
+    context.connector.answer = FAILURE;
+    context.presenter.outcome = 'closeRemote';
+    deepStrictEqual(
+      await failureOf(context),
+      'notAvailable(handled=true): Could not reach the host.',
+    );
+  });
+
+  it('F-0701 AC-33: a leaving failure skips the presenter and every failure surface, closes the remote and stays pending, with one info line in the log', async () => {
+    const lines: string[] = [];
+    const context = await setup({log: {info: line => lines.push(line)}});
+    context.connector.answer = {...FAILURE, leaving: true};
+    deepStrictEqual(
+      [
+        await settledWithin(failureOf(context)),
+        context.presenter.seen.length,
+        context.editor.actions,
+        lines.length,
+      ],
+      ['pending', 0, ['closeRemote'], 1],
+    );
+  });
+
+  it('F-0701 AC-33: a leaving failure whose close is refused gives the handled not-available error', async () => {
+    const context = await setup();
+    context.editor.closeFails = true;
+    context.connector.answer = {...FAILURE, leaving: true};
+    deepStrictEqual(
+      await failureOf(context),
+      'notAvailable(handled=true): Could not reach the host.',
+    );
   });
 
   it('F-2601: a handled outcome changes nothing about the window', async () => {
@@ -1719,6 +1858,75 @@ describe('the resolver host: exec servers', () => {
   });
 });
 
+describe('the resolver host settings of the WSL family (card #5224, con-4)', () => {
+  /** A WSL family set up with the options the family turns on, its progress taking the connector's title. */
+  function wslSetup(): Promise<Setup> {
+    return setup({
+      family: 'wsl',
+      ...WSL_RESOLVER_OPTIONS,
+      startTitle: () => {
+        throw new Error('the title is the connector’s');
+      },
+    });
+  }
+
+  it('(con4-options) the family turns the six options on', () => {
+    deepStrictEqual(WSL_RESOLVER_OPTIONS, {
+      malformedHandled: true,
+      emptyStageClearsText: true,
+      barFromConnector: true,
+      titleFromConnector: true,
+      presentInsideProgress: true,
+      progressDelayMilliseconds: 1500,
+    });
+  });
+
+  it('(con4-silent) a malformed authority of the family ends as the handled error with no connect and no progress', async () => {
+    const context = await wslSetup();
+    let error = 'resolved';
+    try {
+      await resolve(context, 'wsl+Ubuntu@nope+x');
+    } catch (caught) {
+      error = caught instanceof EditorError ? caught.origin : 'other';
+    }
+    deepStrictEqual(
+      [
+        error,
+        context.connector.inputs.length,
+        context.editor.progressRuns.length,
+      ],
+      ['notAvailable(handled=true)', 0, 0],
+    );
+  });
+
+  it('(con4-no-phase-before-title) a stage before one that carries the title opens no progress', async () => {
+    const context = await wslSetup();
+    context.connector.phases = [{name: 'startingSubsystem'}];
+    await resolve(context, 'wsl+Ubuntu');
+    deepStrictEqual(context.editor.progressRuns.length, 0);
+  });
+
+  it('(con4-delay) the progress of a connect whose stage carried the title opens only after 1500 ms', async () => {
+    const context = await wslSetup();
+    const gate = releaseGate();
+    context.connector.hold = gate.promise;
+    context.connector.phases = [
+      {name: 'startingSubsystem', progressTitle: 'Starting VS Code in WSL (x)'},
+    ];
+    const running = resolve(context, 'wsl+Ubuntu');
+    await Promise.resolve();
+    const before = context.editor.progressRuns.length;
+    const delays = context.editor.timers.map(timer => timer.milliseconds);
+    context.editor.fireTimers();
+    gate.release();
+    await running;
+    deepStrictEqual(
+      [before, delays.includes(1500), context.editor.progressRuns.length],
+      [0, true, 1],
+    );
+  });
+});
+
 describe('the resolver host options of the WSL family (card wsl-18)', () => {
   const MALFORMED_WSL = 'wsl+Ubuntu@nope+x';
   const MALFORMED_SSH = 'ssh-remote+7b7d';
@@ -1992,7 +2200,8 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     const progressEndedWhilePresenting = context.editor.progressEnded;
     gate.release();
-    await running;
+    // A closeRemote answer leaves the resolve pending, so it is waited for only as long as the other answers need.
+    await settledWithin(running);
     return {context, progressEndedWhilePresenting};
   }
 
@@ -2004,6 +2213,13 @@ describe('the resolver host options of the WSL family (card wsl-18)', () => {
       [progressEndedWhilePresenting, context.editor.progressEnded],
       [0, 1],
     );
+  });
+
+  it('(con4-presenter-inside) with the family’s presentInsideProgress, the progress is still open while the presenter has not answered', async () => {
+    const {progressEndedWhilePresenting} = await presented({
+      presentInsideProgress: WSL_RESOLVER_OPTIONS.presentInsideProgress,
+    });
+    deepStrictEqual(progressEndedWhilePresenting, 0);
   });
 
   it('wsl-18: without presentInsideProgress, the progress has ended before the presenter answers', async () => {

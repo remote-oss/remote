@@ -67,12 +67,7 @@
     }
   ],
   "infoLineCommands": [],
-  "runtimeCommands": [
-    {
-      "id": "remote-containers.revealLogTerminal",
-      "purpose": "the \"(show log)\" link of the connect progress, which reveals the Dev Containers log"
-    }
-  ],
+  "runtimeCommands": [],
   "internal": [
     {
       "id": "remote-oss.gate.claim",
@@ -92,6 +87,12 @@
       "kind": "settings",
       "spec": "F-1406",
       "date": "2026-12-03"
+    },
+    {
+      "id": "remote-containers.reopenInContainerFromRemoteIndicator",
+      "kind": "commands",
+      "spec": "F-0207",
+      "date": "2026-12-09"
     }
   ],
   "settingPairs": [

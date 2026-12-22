@@ -11,15 +11,18 @@ const MANIFEST = JSON.parse(
 };
 
 const REOPEN_COMMAND = 'remote-containers.reopenInContainer';
+/** The reopen command of the remote indicator's row, which shows its own failure. */
+const INDICATOR_COMMAND =
+  'remote-containers.reopenInContainerFromRemoteIndicator';
 
-/** The `when` clause the menu `menu` gives the reopen command, or `undefined` when it names no clause. */
-function clauseOf(menu: string): string | undefined {
+/** The `when` clause the menu `menu` gives `command`, or `undefined` when it names no clause. */
+function clauseOf(menu: string, command: string): string | undefined {
   const entries = (
     MANIFEST.contributes.menus[menu] as Array<Record<string, unknown>>
-  ).filter(entry => entry.command === REOPEN_COMMAND);
+  ).filter(entry => entry.command === command);
   if (entries.length !== 1) {
     throw new Error(
-      `expected exactly one ${REOPEN_COMMAND} entry in ${menu}, found ${String(entries.length)}`,
+      `expected exactly one ${command} entry in ${menu}, found ${String(entries.length)}`,
     );
   }
   return entries[0]?.when as string | undefined;
@@ -78,8 +81,8 @@ const BASE = {
   'remote-containers:standingDown': false,
 };
 
-const PALETTE = clauseOf('commandPalette');
-const INDICATOR = clauseOf('statusBar/remoteIndicator');
+const PALETTE = clauseOf('commandPalette', REOPEN_COMMAND);
+const INDICATOR = clauseOf('statusBar/remoteIndicator', INDICATOR_COMMAND);
 
 /** Whether the reopen command lists in both menus of `context`. */
 function listings(

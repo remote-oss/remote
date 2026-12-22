@@ -183,7 +183,7 @@ describe("the shared connection's acquire request", () => {
         script: '/extension/dist/connection-helper.js',
         policy: {
           kind: 'delayedCheckAfterLastLease',
-          milliseconds: 3000,
+          milliseconds: 5000,
           action: 'stopSharedCli',
           actionBound: 10_000,
         },

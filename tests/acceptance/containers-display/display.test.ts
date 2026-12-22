@@ -207,7 +207,7 @@ describe('Dev Containers: display forwarding (card containers-184, F-1008)', fun
     rmSync(wayland, {force: true});
   });
 
-  it('F-1008 AC-1, AC-2, AC-25, AC-27 (c184-both): a host with an X display and a Wayland socket gives the container the relay X0 and a mount at a fresh path, and the three lifecycle commands see the wiring, which reaches both servers', async () => {
+  it('F-1008 AC-1, AC-2, AC-25, AC-27, F-0403 AC-11 (c184-both): a host with an X display and a Wayland socket gives the container the relay X0 and a mount at a fresh path, and the three lifecycle commands see the wiring, which reaches both servers', async () => {
     const outcome = await withContainer(
       'c184-both',
       {

@@ -7,13 +7,17 @@
 import type {Logger} from 'lib-log';
 import type {CliBridge} from '../cli/cli-bridge.ts';
 import {namesContainerSource} from '../config/configuration-text.ts';
-import type {StdinPresentation} from '../cli/cli-host.ts';
+import type {StdinPresentation, TerminalSize} from '../cli/cli-host.ts';
 import type {
   CliTarget,
   FeatureSettings,
   RunUserCommandsOptions,
 } from '../cli/cli-arguments.ts';
-import type {CliEvent, CliFailure} from '../cli/cli-lines.ts';
+import {
+  LIFECYCLE_CHANNEL,
+  type CliEvent,
+  type CliFailure,
+} from '../cli/cli-lines.ts';
 import type {
   ComposeResolution,
   ComposeResolveRequest,
@@ -150,6 +154,7 @@ export interface LifecyclePresenter {
   attachStdin(
     write: (data: string) => void,
     presentation: StdinPresentation,
+    resize?: (size: TerminalSize) => void,
   ): void;
   /** The size a run's lifecycle commands get: the last size a "Configuring..." terminal reported, or 24×80. */
   terminalSize(): {rows: number; columns: number};
@@ -345,9 +350,6 @@ async function discoverWithRetry(
     : second;
 }
 
-/** The channel of the CLI's events about the lifecycle commands. */
-const POST_CREATE_CHANNEL = 'postCreate';
-
 /** The hook that runs on the host before the container exists; its failure has no terminal to end. */
 const INITIALIZE_COMMAND = 'initializeCommand';
 
@@ -463,7 +465,7 @@ export function containerLifecycleOf(dependencies: {
   ): (event: CliEvent) => void {
     return event => {
       onCliEvent(event);
-      if (event.kind === 'log' && event.channel === POST_CREATE_CHANNEL) {
+      if (event.kind === 'log' && event.channel === LIFECYCLE_CHANNEL) {
         presenter.output(event, runStart);
       }
     };

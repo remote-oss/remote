@@ -5,6 +5,7 @@
  */
 
 import {spawn} from 'node:child_process';
+import {NODE_PROGRAM_LOOKUP, type ProgramLookup, programOnPath} from 'lib-host';
 import type {CredentialOperation, CredentialRun} from './credential-relay.ts';
 
 /** How long one request may take, in milliseconds: a helper that signs the user in through a browser can take long. */
@@ -64,19 +65,32 @@ export interface HostGit {
   environment: Readonly<Record<string, string | undefined>>;
 }
 
-/** Runs the host's `git` with `gitArguments` and `input`, bounded by `milliseconds`; it never rejects. */
+/**
+ * Runs the host's `git`, which `lookup` finds on the `PATH` of the request, with `gitArguments` and `input`, bounded by
+ * `milliseconds`; it never rejects, and a `git` that is not found is a failure that starts nothing.
+ */
 export function runHostGit(
   gitArguments: readonly string[],
   input: string,
   cancellation: AbortSignal,
   host: HostGit & {milliseconds: number},
+  lookup: ProgramLookup = NODE_PROGRAM_LOOKUP,
 ): Promise<CredentialRun> {
+  const environment = hostGitEnvironment(host.environment);
+  const gitProgram = programOnPath('git', environment, lookup);
+  if (gitProgram === undefined) {
+    return Promise.resolve({
+      status: null,
+      stdout: '',
+      stderr: 'git was not found on PATH',
+    });
+  }
   return new Promise(resolve => {
     let stdout = '';
     let stderr = '';
-    const child = spawn('git', gitArguments, {
+    const child = spawn(gitProgram, gitArguments, {
       cwd: host.home,
-      env: hostGitEnvironment(host.environment),
+      env: environment,
       signal: AbortSignal.any([
         cancellation,
         AbortSignal.timeout(host.milliseconds),

@@ -401,3 +401,35 @@ describe('Open Folder in Container', () => {
     );
   });
 });
+
+describe('Open Folder in Container when the WSL distro of a local window cannot be had (card #2157, F-0207 7.E7, BR-17)', () => {
+  const REFUSAL = `Dev Containers could not find the folder ${FOLDER} in the WSL distro "nosuch": WSL has no distro of that name.`;
+
+  it('F-0207 AC-52: the command rejects with the failure of the window’s folder before any Docker check or folder pick', async () => {
+    const state = setup();
+    state.distroRefusal = REFUSAL;
+    const {handler, dialog} = commandOf(state);
+    const outcome = await handler().then(
+      () => 'resolved',
+      (caught: unknown) =>
+        caught instanceof Error ? caught.message : String(caught),
+    );
+    deepStrictEqual(
+      [outcome, state.calls, state.distroLookups, dialog.starts],
+      [REFUSAL, [], [FOLDER], []],
+    );
+  });
+
+  it('F-0207 BR-17: a window with no folder and a remote window look up no distro of the settings', async () => {
+    const empty = setup();
+    empty.folders = [];
+    empty.check = 'stopped';
+    const remote = setup();
+    remote.remoteName = 'wsl';
+    remote.folders = [{scheme: 'vscode-remote', fsPath: FOLDER, path: FOLDER}];
+    remote.check = 'stopped';
+    await commandOf(empty).handler();
+    await commandOf(remote).handler();
+    deepStrictEqual([empty.distroLookups, remote.distroLookups], [[], []]);
+  });
+});

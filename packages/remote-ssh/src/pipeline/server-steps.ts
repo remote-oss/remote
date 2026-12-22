@@ -6,7 +6,6 @@
 
 import type {Logger} from 'lib-log';
 import {
-  type ArchiveResolution,
   BASE_PLACEHOLDERS,
   classifyLicence,
   cliRedirectRule,
@@ -43,9 +42,9 @@ import {
   type LicenceModal,
   type Plan,
   plan,
-  type PlanInput,
   probe,
   type ProbedHost,
+  planSourceOf,
   relayArchive,
   type ScriptParameters,
   type ServerPolicyRecord,
@@ -189,22 +188,6 @@ type ServerStepNames =
   | 'delegatedArchive'
   | 'installExtensions'
   | 'stopCliScript';
-
-/** The archive source the planner reads, from what the resolution found. */
-function sourceOf(resolution: ArchiveResolution): PlanInput['source'] {
-  switch (resolution.kind) {
-    case 'resolved':
-      return {
-        kind: 'resolved',
-        address: resolution.address,
-        redirect: resolution.redirect,
-      };
-    case 'noSource':
-      return {kind: 'noSource'};
-    default:
-      return {kind: 'invalidOverride', problem: resolution.problem};
-  }
-}
 
 /** The script parameters' key for the CLI's name and data folder. */
 const CLI_PARAMETERS = 'cli';
@@ -557,7 +540,7 @@ export function createServerSteps(
             : undefined,
         placement: dependencies.policy.downloadPlacement,
         useExecServerSetting: dependencies.useExecServer,
-        source: sourceOf(resolution),
+        source: planSourceOf(resolution),
         // An unusable template and the direct re-plan plan the direct install with no mode; without a template the
         // planner still decides the direct install and notes why, so the log says so once per connect.
         ...(cliSource.kind === 'unusable' || options?.direct === true

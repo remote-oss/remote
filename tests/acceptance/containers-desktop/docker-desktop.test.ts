@@ -104,7 +104,7 @@ describe('Dev Containers on Docker Desktop for Windows (card #3172)', function (
     }
   });
 
-  it('F-0411 AC-23 (c3020-local-drive-part): a folder on a local drive is mounted with no S356, and its content is at the mount target (the executeInWSL half waits for #3072)', async () => {
+  it('F-0411 AC-23 (c3020-local-drive): a folder on a local drive is mounted with no S356, and its content is at the mount target (the executeInWSL half is c3022-execute-in-wsl)', async () => {
     const folder = devContainerFolder('c3020-drive', {name: 'c3020-drive'});
     writeFileSync(path.join(folder, 'probe.txt'), 'c3020 probe');
     let name: string | undefined;
@@ -123,9 +123,21 @@ describe('Dev Containers on Docker Desktop for Windows (card #3172)', function (
       const after = (await notificationCentre(name)).some(text =>
         text.includes(S356),
       );
+      const engine = {
+        desktop:
+          (await docker('info', '--format', '{{.OperatingSystem}}')) ===
+          'Docker Desktop',
+        wsl2: /microsoft-standard-WSL2/i.test(
+          await docker('info', '--format', '{{.KernelVersion}}'),
+        ),
+      };
       deepStrictEqual(
-        {content, s356: [before, after]},
-        {content: 'c3020 probe', s356: [false, false]},
+        {content, s356: [before, after], engine},
+        {
+          content: 'c3020 probe',
+          s356: [false, false],
+          engine: {desktop: true, wsl2: true},
+        },
       );
     } finally {
       if (name !== undefined) {

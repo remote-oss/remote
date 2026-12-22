@@ -39,12 +39,24 @@ function refusalHint(rule: RedirectRule): string {
     : '';
 }
 
-/** The final response of a download and the address it came from, following redirects only to hosts the rule allows. */
+/** The hex SHA-256 a response announced in `X-SHA256`, in any letter case, when the header is exactly 64 hex digits. */
+function announcedSha256Of(header: string | null): string | undefined {
+  return header !== null && /^[0-9a-f]{64}$/i.test(header) ? header : undefined;
+}
+
+/**
+ * The final response of a download and the address it came from, following redirects only to hosts the rule allows,
+ * with the SHA-256 that any hop of the chain announced (the latest hop's, when several did).
+ */
 async function finalResponse(
   httpGet: HttpGet,
   request: RelayRequest,
-): Promise<{response: Response; address: string} | {refused: string}> {
+): Promise<
+  | {response: Response; address: string; announcedSha256: string | undefined}
+  | {refused: string}
+> {
   let address = request.address;
+  let announcedSha256: string | undefined;
   const firstProtocol = new URL(address).protocol;
   for (let redirects = 0; redirects <= MAXIMUM_REDIRECTS; redirects++) {
     const {hostname, protocol} = new URL(address);
@@ -64,9 +76,11 @@ async function finalResponse(
         ? {}
         : {headers: {Authorization: authorization}}),
     });
+    announcedSha256 =
+      announcedSha256Of(response.headers.get('x-sha256')) ?? announcedSha256;
     const next = response.headers.get('location');
     if (response.status < 300 || response.status >= 400 || next === null) {
-      return {response, address};
+      return {response, address, announcedSha256};
     }
     await response.body?.cancel();
     address = new URL(next, address).toString();
@@ -204,7 +218,12 @@ export function downloadPortOf(httpGet: HttpGet): DownloadPort {
         }
         return {
           kind: 'downloaded',
-          facts: announcedLength === undefined ? {} : {announcedLength},
+          facts: {
+            ...(announcedLength === undefined ? {} : {announcedLength}),
+            ...(final.announcedSha256 === undefined
+              ? {}
+              : {announcedSha256: final.announcedSha256}),
+          },
           finalAddress: response.url === '' ? final.address : response.url,
         };
       } catch (caught) {

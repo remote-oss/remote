@@ -226,6 +226,7 @@ function portsOf(
       exists: () => Promise.resolve(false),
       spawner: () => Promise.reject(new Error('no process in this test')),
       environment: {},
+      platform: 'linux',
       workingDirectory: '/work',
       home: '/home/a',
       approvals: {
