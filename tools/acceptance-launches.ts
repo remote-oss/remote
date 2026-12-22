@@ -1764,6 +1764,7 @@ export function launchesOf(root: string): Launch[] {
       suite: 'wsl',
       files: [
         'channel-contract.test.ts',
+        'connect.test.ts',
         'detached-readout.test.ts',
         'distros.test.ts',
         'quiet-start.test.ts',

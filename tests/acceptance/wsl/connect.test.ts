@@ -1,0 +1,279 @@
+import {deepStrictEqual} from 'node:assert';
+import {type WslDistros, wslText} from '../../../tools/acceptance-wsl.ts';
+import {runCommand} from '../../../tools/command-runner.ts';
+import {
+  closeWindow,
+  editorProduct,
+  RESOLVING_INDICATOR,
+  variable,
+  waitFor,
+  windowState,
+} from '../windows/harness.ts';
+import {openAddress} from '../windows/explorer-folders.ts';
+import {
+  dialogOf,
+  notificationProgress,
+  statusBarText,
+  toastFacts,
+} from '../windows/renderer.ts';
+
+/** The run's distros, by role. */
+function distros(): WslDistros {
+  return JSON.parse(variable('HARNESS_WSL_DISTROS')) as WslDistros;
+}
+
+/** Runs `command` in `distro` as its default user and gives what it printed, as plain text. */
+function inDistro(distro: string, ...command: string[]): string {
+  const result = runCommand('wsl.exe', ['-d', distro, '--exec', ...command]);
+  if (result.status !== 0) {
+    throw new Error(
+      `wsl.exe -d ${distro} ${command.join(' ')} exited ${String(result.status)}: ${wslText(`${result.stdout}${result.stderr}`)}`,
+    );
+  }
+  return wslText(result.stdout).trim();
+}
+
+/** Stops `distro`, as `wsl --terminate` does. */
+function terminate(distro: string): void {
+  runCommand('wsl.exe', ['--terminate', distro]);
+}
+
+/** Whether `distro` is running, from `wsl -l --running`. */
+function running(distro: string): boolean {
+  const result = runCommand('wsl.exe', ['-l', '--running', '--quiet']);
+  return wslText(result.stdout)
+    .split(/\r?\n/u)
+    .map(line => line.trim())
+    .includes(distro);
+}
+
+/** The folder of the server of the editor’s commit in a distro of the run. */
+function serverFolderOf(): string {
+  const {serverDataFolderName, commit} = editorProduct();
+  return `/home/${distros().user}/${serverDataFolderName}/bin/${commit}`;
+}
+
+/** A folder `label` in the home of `distro`'s user, made fresh. */
+function folderIn(distro: string, label: string): string {
+  const folder = `/home/${distros().user}/${label}`;
+  inDistro(distro, 'mkdir', '-p', folder);
+  return folder;
+}
+
+/** The progress title of a connect to `distro`. */
+function titleOf(distro: string): string {
+  return `Starting VS Code in WSL (${distro})`;
+}
+
+/** Waits until window `name` is connected to `authority`: its remote indicator no longer reads that it is opening. */
+async function connectedTo(name: string, authority: string): Promise<string> {
+  let indicator = '';
+  await waitFor(
+    `window ${name} to connect to ${authority}`,
+    async () => {
+      if ((await windowState(name)).remoteAuthority !== authority) {
+        return false;
+      }
+      indicator = await statusBarText(name, 'status.host').catch(() => '');
+      return indicator !== '' && indicator !== RESOLVING_INDICATOR;
+    },
+    300_000,
+  );
+  return indicator;
+}
+
+/**
+ * Opens `folder` of the distro the authority names as `authorityName` in a window named `label`, and waits for it to
+ * connect; gives the indicator's text and each state the connect's toast titled for `distro` showed, as
+ * `message [bar]`, sampled from the moment the window is asked for, since the window's agent starts late.
+ */
+async function connectWatched(
+  authorityName: string,
+  distro: string,
+  folder: string,
+  label: string,
+): Promise<{indicator: string; stages: string[]; seconds: number}> {
+  const authority = `wsl+${authorityName}`;
+  const stages = new Set<string>();
+  const gate = {done: false};
+  const sampler = (async () => {
+    while (!gate.done) {
+      const toast = await notificationProgress(label, titleOf(distro)).catch(
+        () => undefined,
+      );
+      if (toast !== undefined) {
+        stages.add(`${toast.message} [${toast.progress}]`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+  })();
+  const started = Date.now();
+  try {
+    await openAddress(`vscode-remote://${authority}${folder}`, label);
+    const indicator = await connectedTo(label, authority);
+    return {
+      indicator,
+      stages: [...stages],
+      seconds: (Date.now() - started) / 1000,
+    };
+  } finally {
+    gate.done = true;
+    await sampler;
+  }
+}
+
+describe('the WSL connect (card #5226)', function () {
+  this.timeout(900_000);
+
+  it('F-6201 AC-5, AC-2, AC-4 (con6-fresh): a stopped distro with no server starts, shows "Starting Linux Subsystem" with an indefinite bar, then installs the server of the commit and connects', async () => {
+    const {ubuntu2} = distros();
+    inDistro(ubuntu2, 'rm', '-rf', serverFolderOf());
+    const folder = folderIn(ubuntu2, 'c6-fresh');
+    terminate(ubuntu2);
+    const label = 'c6-fresh';
+    try {
+      const {indicator, stages} = await connectWatched(
+        ubuntu2,
+        ubuntu2,
+        folder,
+        label,
+      );
+      deepStrictEqual(
+        {
+          indicator: indicator.includes(ubuntu2),
+          running: running(ubuntu2),
+          server: inDistro(
+            ubuntu2,
+            'sh',
+            '-c',
+            `test -d '${serverFolderOf()}' && echo yes`,
+          ),
+          subsystem: stages.some(
+            each =>
+              each.includes('Starting Linux Subsystem') &&
+              each.endsWith('[infinite]'),
+          ),
+        },
+        {indicator: true, running: true, server: 'yes', subsystem: true},
+        stages.join('\n'),
+      );
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+  });
+
+  it('F-6201 AC-7 (con6-installed): a stopped distro whose server is installed connects with no download or unpack stage', async () => {
+    const {ubuntu2} = distros();
+    const folder = folderIn(ubuntu2, 'c6-installed');
+    terminate(ubuntu2);
+    const label = 'c6-installed';
+    try {
+      const {stages, seconds} = await connectWatched(
+        ubuntu2,
+        ubuntu2,
+        folder,
+        label,
+      );
+      deepStrictEqual(
+        stages.filter(each => /Downloading|Unpacking/u.test(each)),
+        [],
+        `${stages.join('\n')}; connected in ${String(seconds)} s`,
+      );
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+  });
+
+  it('F-6201 AC-27 (con6-running): a running distro with its server connects with no download or unpack stage', async () => {
+    const {ubuntu2} = distros();
+    const folder = folderIn(ubuntu2, 'c6-running');
+    const label = 'c6-running';
+    try {
+      const {stages, seconds} = await connectWatched(
+        ubuntu2,
+        ubuntu2,
+        folder,
+        label,
+      );
+      deepStrictEqual(
+        stages.filter(each => /Downloading|Unpacking/u.test(each)),
+        [],
+        `${stages.join('\n')}; connected in ${String(seconds)} s`,
+      );
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+  });
+
+  it('F-6201 AC-12 (con6-case): a distro named in another letter case connects to the registered one, whose spelling the indicator shows', async () => {
+    const {ubuntu2} = distros();
+    const folder = folderIn(ubuntu2, 'c6-case');
+    const label = 'c6-case';
+    try {
+      const {indicator} = await connectWatched(
+        ubuntu2.toUpperCase(),
+        ubuntu2,
+        folder,
+        label,
+      );
+      deepStrictEqual(indicator.includes(ubuntu2), true, indicator);
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+  });
+
+  it('F-6201 AC-10, AC-28 (con6-wsl1): a WSL 1 distro connects with no visible "Starting Linux Subsystem" wait', async () => {
+    const {ubuntu1} = distros();
+    const folder = folderIn(ubuntu1, 'c6-wsl1');
+    const label = 'c6-wsl1';
+    try {
+      const {indicator, stages} = await connectWatched(
+        ubuntu1,
+        ubuntu1,
+        folder,
+        label,
+      );
+      deepStrictEqual(
+        indicator.includes(ubuntu1),
+        true,
+        `${indicator}; ${stages.join('\n')}`,
+      );
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+  });
+
+  it('F-6201 AC-13 (con6-unknown): a distro no registered one matches shows "Unknown distro: <name>" with no button and no dialog', async () => {
+    const label = 'c6-unknown';
+    const typed = 'no-such-distro';
+    try {
+      await openAddress(
+        `vscode-remote://wsl+${typed}/home/user/${label}`,
+        label,
+      );
+      let facts: Array<{message: string; buttons: number}> = [];
+      await waitFor(
+        `the unknown-distro notice in ${label}`,
+        async () => {
+          facts = (await toastFacts(label))
+            .filter(each => each.message.startsWith('Unknown distro'))
+            .map(each => ({
+              message: each.message,
+              buttons: each.buttons.length,
+            }));
+          return facts.length > 0;
+        },
+        120_000,
+      );
+      deepStrictEqual(
+        {facts, dialog: (await dialogOf(label)) !== undefined},
+        {
+          facts: [{message: `Unknown distro: ${typed}`, buttons: 0}],
+          dialog: false,
+        },
+      );
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+  });
+});
