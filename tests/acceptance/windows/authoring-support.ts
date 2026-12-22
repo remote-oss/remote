@@ -17,10 +17,12 @@ import {promisify} from 'node:util';
 import {openFolderWindow} from './folder-windows.ts';
 import {
   closeContained,
+  connectedToContainer,
   inWindow,
   startInWindow,
   variable,
   waitFor,
+  windowState,
 } from './harness.ts';
 import {
   acceptQuickPick,
@@ -41,7 +43,7 @@ import {
   waitForQuickPick,
 } from './renderer.ts';
 import {runTemplatesReady} from './run-templates.ts';
-import {editorFolderOf} from './editor-folder.ts';
+import {editorFolderOf, harnessFolderOf} from './editor-folder.ts';
 
 /** The command that adds a configuration. */
 export const COMMAND = 'remote-containers.createDevContainerFile';
@@ -198,6 +200,108 @@ export async function removeContainersAt(folder: string): Promise<void> {
   if (found.length > 0) {
     await execFileAsync('docker', ['rm', '--force', ...found]);
   }
+}
+
+/** The marker a slot of the store of user data holds beside its configuration. */
+export const MARKER = '.devcontainer/.devcontainer-internal.json';
+
+/** The text of the marker of a slot that belongs to `folder`. */
+export function markerText(folder: string): string {
+  return `// Maintained by the Dev Container extension\n${JSON.stringify({rootFolder: folder})}\n`;
+}
+
+/** Picks the custom template `mini` of the run's registry in the pick open in `window`. */
+export async function chooseMini(window: string): Promise<void> {
+  await waitForQuickPick(window);
+  await typeInQuickPick(
+    window,
+    `${variable('HARNESS_TEMPLATE_REGISTRY')}/remote-oss-run/custom/mini`,
+  );
+  await waitFor(
+    'the custom row',
+    async () =>
+      (await detailedQuickPickRows(window)).some(each =>
+        each.label.startsWith("Use '"),
+      ),
+    10_000,
+  );
+  await acceptQuickPick(window);
+  await takeOptionScreen(window, 'Greeting:');
+  await takeFeatureScreen(window);
+}
+
+/** Waits until the engine has made a container for `folder`, which is what the reload does by itself. */
+export function containerMade(folder: string): Promise<void> {
+  return waitFor(
+    `a container for ${folder}`,
+    async () => (await containersAt(folder)).length > 0,
+    240_000,
+  );
+}
+
+/** The label `label` of the container of `folder`, read from the engine. */
+export async function labelOfContainer(
+  folder: string,
+  label: string,
+): Promise<string> {
+  const [container = ''] = await containersAt(folder);
+  const {stdout} = await execFileAsync('docker', [
+    'inspect',
+    '-f',
+    `{{index .Config.Labels "${label}"}}`,
+    container,
+  ]);
+  return harnessFolderOf(stdout.trim());
+}
+
+/**
+ * What choosing the user data folder in the location pick open in `window` for the empty folder `target` ends with,
+ * once the picks are finished and the container is made: the folder's own configuration files, the marker the slot of
+ * the store holds, the labels the container carries, and the window, which reloaded under the folder's name into the
+ * container and is connected to it.
+ */
+export async function userDataOutcomeOf(
+  window: string,
+  target: string,
+): Promise<{
+  folderFiles: string[];
+  marker: string;
+  configFile: string;
+  localFolder: string;
+  remoteName: string | null;
+}> {
+  await chooseQuickPickRow(window, USER_DATA_ROW);
+  await waitForPickAfterLocation(window);
+  await chooseMini(window);
+  const slot = path.join(storeRoot(), path.basename(target));
+  await written(path.join(slot, CONFIGURATION));
+  await containerMade(target);
+  const reloadedName = path.basename(target);
+  await connectedToContainer(reloadedName);
+  return {
+    folderFiles: existing(target, '.devcontainer', '.devcontainer.json'),
+    marker: readFileSync(path.join(slot, MARKER), 'utf8'),
+    configFile: await labelOfContainer(target, 'devcontainer.config_file'),
+    localFolder: await labelOfContainer(target, 'devcontainer.local_folder'),
+    remoteName: (await windowState(reloadedName)).remoteName,
+  };
+}
+
+/** What `userDataOutcomeOf` gives when the user data folder was chosen for `target`, and the picks were finished: the folder unchanged, the slot's marker and the label that names the slot's configuration. */
+export function expectedUserDataOutcome(target: string): {
+  folderFiles: string[];
+  marker: string;
+  configFile: string;
+  localFolder: string;
+  remoteName: string | null;
+} {
+  return {
+    folderFiles: [],
+    marker: markerText(target),
+    configFile: path.join(storeRoot(), path.basename(target), CONFIGURATION),
+    localFolder: target,
+    remoteName: 'dev-container',
+  };
 }
 
 /**
