@@ -591,10 +591,11 @@ jobs:
           fetch docker.tgz "$DOCKER_URL" "$DOCKER_SHA256"
           fetch docker-buildx "$BUILDX_URL" "$BUILDX_SHA256"
           fetch docker-compose "$COMPOSE_URL" "$COMPOSE_SHA256"
-          # lima keeps its own folder, as Homebrew's keg did: limactl finds its guest agent beside it through the link.
+          # lima keeps its own folder, as Homebrew's keg did, and its two commands are linked: colima looks for lima
+          # before it starts a VM, and limactl finds its guest agent beside it through the link.
           sudo mkdir -p /opt/lima /usr/local/bin "$plugins"
           sudo tar -xzf "$downloads/lima.tar.gz" -C /opt/lima
-          sudo ln -sf /opt/lima/bin/limactl /usr/local/bin/limactl
+          sudo ln -sf /opt/lima/bin/lima /opt/lima/bin/limactl /usr/local/bin
           tar -xzf "$downloads/docker.tgz" -C "$downloads"
           sudo install -m 0755 "$downloads/colima" "$downloads/docker/docker" /usr/local/bin
           sudo install -m 0755 "$downloads/docker-buildx" "$downloads/docker-compose" "$plugins"
