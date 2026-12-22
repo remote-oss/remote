@@ -221,7 +221,7 @@ describe('The creation options of an image or Dockerfile configuration (card #30
         privileged: record.HostConfig.Privileged,
         capAdd: record.HostConfig.CapAdd ?? [],
         securityOpt: record.HostConfig.SecurityOpt ?? [],
-        mounts: record.Mounts.map(mount => mount.Destination),
+        mounts: record.Mounts.map(mount => mount.Destination).sort(),
       };
     });
     // The editor's server volume at /vscode is the mount of a sibling feature, the one the criterion allows.
