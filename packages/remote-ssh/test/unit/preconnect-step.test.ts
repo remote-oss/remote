@@ -675,6 +675,10 @@ describe('the pre-connection script step (card connect-87)', () => {
     );
   });
 
+  it('(c5492-no-double-quote) F-2108 AC-34: the wrapper holds no double quote, which Windows PowerShell 5.1 does not escape when it passes the wrapper to the inner PowerShell as an argument', () => {
+    deepStrictEqual(POWERSHELL_WRAPPER.includes('"'), false);
+  });
+
   it('(c5492-quoting) F-2108 AC-34: the inner path is quoted with its single quotes doubled, whatever the system folder is called', async () => {
     const {scene} = windowsScene(WINDOWS_SCRIPT);
     scene.environment = {PATH: '/usr/bin', SystemRoot: "D:\\Win'dows"};
