@@ -18,10 +18,10 @@ import {
   notificationCentre,
   notificationLinks,
   paletteRun,
+  pressEscape,
   quickPickFacts,
   settingsTabs,
   toastFacts,
-  waitForDialog,
 } from '../windows/renderer.ts';
 import {openFolderWindow, setUserSetting} from '../windows/folder-windows.ts';
 import {dockerWrapper} from '../windows/dev-containers-view.ts';
@@ -73,21 +73,46 @@ function slowDocker(seconds: number): string {
   return dockerWrapper('docker-slow', `sleep ${String(seconds)}`);
 }
 
-/** What two palette commands do in window `name` while the Docker CLI is slow: the attach warning comes and the Settings editor opens, each within 5 s. */
+/** What the attach command shows when the profile has not accepted its warning: the warning, with its buttons sorted. */
+const ATTACH_WARNED = 'warning: Cancel, Got It, Learn More';
+
+/** What the attach command shows when the profile has accepted its warning: the picker, with its placeholder. */
+const ATTACH_PICKED = 'picker: Select the container to attach VS Code';
+
+/**
+ * What two palette commands do in window `name` while the Docker CLI is slow: the attach command answers within 5 s
+ * and the Settings editor opens within 5 s. The attach command answers with its warning, whose buttons are read, or,
+ * when an earlier row of the profile has answered Got It (the profile remembers it, F-0106), with its picker, whose
+ * placeholder is read.
+ */
 async function commandsWhileSlow(name: string): Promise<{
   settings: boolean;
-  warning: string[];
+  attach: string;
 }> {
   await paletteRun(name, 'Dev Containers: Attach to Running Container...');
-  const warning = [...(await waitForDialog(name, 5000)).buttons].sort();
-  await answerDialog(name, 'Cancel');
+  await waitFor(
+    'the attach warning or the picker',
+    async () =>
+      (await dialogOf(name)) !== undefined ||
+      (await quickPickFacts(name)) !== undefined,
+    5000,
+  );
+  const dialog = await dialogOf(name);
+  let attach: string;
+  if (dialog === undefined) {
+    attach = `picker: ${(await quickPickFacts(name))?.placeholder ?? ''}`;
+    await pressEscape(name);
+  } else {
+    attach = `warning: ${[...dialog.buttons].sort().join(', ')}`;
+    await answerDialog(name, 'Cancel');
+  }
   await paletteRun(name, 'Dev Containers: Settings');
   await waitFor(
     'the Settings editor',
     async () => (await settingsTabs(name)).length > 0,
     5000,
   );
-  return {settings: true, warning};
+  return {settings: true, attach};
 }
 
 describe('the reopen notification (card containers-23, F-0402)', function () {
@@ -257,7 +282,7 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
   it('F-0101 AC-20 (ruling-1808-no-docker-wait-part): a Docker CLI that answers after 12 s, a missing CLI and a daemon that is not there each leave the notification to appear within 5 s of the window, with no Docker error; with the slow CLI, the attach warning and the Settings editor each come within 5 s', async () => {
     const times: number[] = [];
     const errors: unknown[] = [];
-    let commands: unknown;
+    let commands: {settings: boolean; attach: string} | undefined;
     try {
       for (const [label, dockerPath] of [
         ['slow', slowDocker(12)],
@@ -289,7 +314,9 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
         [undefined, undefined, undefined],
         {
           settings: true,
-          warning: ['Cancel', 'Got It', 'Learn More'],
+          attach: commands?.attach.startsWith('picker')
+            ? ATTACH_PICKED
+            : ATTACH_WARNED,
         },
       ],
     );
