@@ -131,7 +131,7 @@
       "relaunch.test.ts": 0.3,
       "remote-environment.test.ts": 0.4,
       "reopen-command.test.ts": 0.3,
-      "reopen-notification.test.ts": 1.3,
+      "reopen-notification.test.ts": 3.4,
       "repository-configurations.test.ts": 1.3,
       "resolve-reload.test.ts": 3.2,
       "reuse-more.test.ts": 1.9,

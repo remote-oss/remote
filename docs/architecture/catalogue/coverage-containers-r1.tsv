@@ -18,7 +18,7 @@ F-0101.AC-17	todo
 F-0101.AC-17b	todo	
 F-0101.AC-18	acceptance	
 F-0101.AC-19	acceptance	
-F-0101.AC-20	todo	
+F-0101.AC-20	open	(c3607-commands-while-slow): the commands work while the CLI waits; the offer clauses of both Givens, no wait for the CLI and no Docker error, are the recorded deviation ruling-1808-no-docker-wait of release-1-notes.md, read by ruling-1808-no-docker-wait-part, and this tag does not claim them
 F-0101.AC-21	todo	
 F-0101.AC-22	todo	
 F-0106.AC-1	unit	
