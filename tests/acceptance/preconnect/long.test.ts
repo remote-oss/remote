@@ -1,4 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
+import {rmSync, writeFileSync} from 'node:fs';
 import {closeAllButLocal} from '../windows/maintenance.ts';
 import {
   appendScript,
@@ -16,6 +17,7 @@ import {
   failureOf,
   dismissals,
   markerOf,
+  markerPathOf,
   openConnected,
   platformScript,
   withSetting,
@@ -38,6 +40,15 @@ function markedNumbers(script: string, count: number): number[] {
     );
   }
   return numbers;
+}
+
+/** The first words of the marker's lines that end with ` <processId>`, in order: what that script process reported. */
+function stagesOf(script: string, processId: number): string[] {
+  return (markerOf(script) ?? '')
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.endsWith(` ${String(processId)}`))
+    .map(line => line.split(' ')[0] ?? '');
 }
 
 /** Whether a process with this id runs. */
@@ -161,6 +172,73 @@ describe('the pre-connection script that takes its time (card connect-87)', func
       });
     } finally {
       end(pidsOf(script));
+    }
+  });
+
+  it('F-2108 AC-34 (reload-writes): a script that writes to stdout and stderr after the reload has ended its window’s host still runs to completion', async () => {
+    const script = platformScript(
+      'writes',
+      [
+        'echo $$ >> "$MARKER"',
+        'while [ ! -e "$MARKER.go" ]; do sleep 1; done',
+        'echo after-reload',
+        'echo "out $$" >> "$MARKER"',
+        'echo after-reload >&2',
+        'echo "err $$" >> "$MARKER"',
+        'echo "end $$" >> "$MARKER"',
+      ].join('\n'),
+      [
+        'Add-Content -LiteralPath $MARKER -Value $PID',
+        'while (-not (Test-Path -LiteralPath "$MARKER.go")) { Start-Sleep -Seconds 1 }',
+        "Write-Output 'after-reload'",
+        'Add-Content -LiteralPath $MARKER -Value "out $PID"',
+        "[Console]::Error.WriteLine('after-reload')",
+        'Add-Content -LiteralPath $MARKER -Value "err $PID"',
+        'Add-Content -LiteralPath $MARKER -Value "end $PID"',
+      ].join('\n'),
+    );
+    const goFile = `${markerPathOf(script)}.go`;
+    appendScript([
+      answerEntry('pw34w', 'Allow'),
+      answerEntry('pw34w', 'Allow'),
+    ]);
+    try {
+      await withSetting(script, async () => {
+        await openWindow('harness', 'pw34w');
+        await waitFor(
+          'the first script to start',
+          () => Promise.resolve(pidsOf(script).length === 1),
+          60 * SECOND,
+        );
+        await reloadWindow('pw34w');
+        await waitFor(
+          'the second script to start, so that the first one’s host has gone',
+          () => Promise.resolve(pidsOf(script).length === 2),
+          60 * SECOND,
+        );
+        const [first = 0, second = 0] = pidsOf(script);
+        writeFileSync(goFile, '');
+        await waitFor(
+          'the second script to end',
+          () =>
+            Promise.resolve(
+              (markerOf(script) ?? '').includes(`end ${String(second)}`),
+            ),
+          60 * SECOND,
+        );
+        await new Promise(resolve => setTimeout(resolve, 5 * SECOND));
+        deepStrictEqual(
+          [stagesOf(script, first), stagesOf(script, second)],
+          [
+            ['out', 'err', 'end'],
+            ['out', 'err', 'end'],
+          ],
+        );
+        await connectedWithin('pw34w', 200 * SECOND);
+      });
+    } finally {
+      end(pidsOf(script));
+      rmSync(goFile, {force: true});
     }
   });
 

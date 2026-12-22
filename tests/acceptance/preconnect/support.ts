@@ -40,7 +40,7 @@ export function fixtureFolder(): string {
  */
 export function writeScript(name: string, body: string, mode = 0o755): string {
   const file = path.join(fixtureFolder(), name);
-  const marker = `${file}.marker`;
+  const marker = markerPathOf(file);
   if (name.endsWith('.ps1')) {
     writeFileSync(
       file,
@@ -85,9 +85,14 @@ export function allowRead(file: string): void {
   }
 }
 
+/** The file the script `file` writes its findings to, which `writeScript` gives it as `MARKER`. */
+export function markerPathOf(file: string): string {
+  return `${file}.marker`;
+}
+
 /** What the script wrote to its marker, with line ends as `\n`, or nothing when it did not run. */
 export function markerOf(file: string): string | undefined {
-  const marker = `${file}.marker`;
+  const marker = markerPathOf(file);
   return existsSync(marker)
     ? readFileSync(marker, 'utf8').replaceAll('\r\n', '\n')
     : undefined;
