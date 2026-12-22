@@ -587,7 +587,7 @@
   "label": "spec:reviewed",
   "title": "Pre-connection script",
   "epic": "E21",
-  "acCount": 42,
+  "acCount": 45,
   "surfaces": {
    "commands": [],
    "settings": [

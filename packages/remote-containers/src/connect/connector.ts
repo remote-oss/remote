@@ -61,6 +61,7 @@ import {k8sPickKeyOf} from '../attach/k8s-pick-record.ts';
 import {inspectedPod} from '../attach/k8s-state.ts';
 import {
   type DevContainerVolume,
+  holdsTemplate,
   volumeTargetOf,
 } from '../volumes/volume-payload.ts';
 import {volumeInspectArguments} from '../volumes/clone-volume.ts';
@@ -444,6 +445,9 @@ export interface VolumeConnectDependencies {
   /** Whether our record says the source of `payload` was typed. */
   typed(payload: string): boolean;
   clearTyped(payload: string): Promise<void>;
+  /** Whether our record says the command made the volume of `payload` and filled it with a template. */
+  template(payload: string): boolean;
+  clearTemplate(payload: string): Promise<void>;
   /** The text of the editor's file URI of the POSIX path `posixPath`. */
   fileUriText(posixPath: string): string;
   /**
@@ -3293,6 +3297,7 @@ export function containerConnectorOf(
     attemptIdentity = undefined;
     if (
       !target.inspectVolume &&
+      !(holdsTemplate(target) && volumes.template(payload)) &&
       !(await volumes.consent(target.repositoryPath))
     ) {
       logger.info("the clone's trust confirmation was refused");
@@ -3486,6 +3491,9 @@ export function containerConnectorOf(
               typed: typedPayload => volumes.typed(typedPayload),
               fileUriText: posixPath => volumes.fileUriText(posixPath),
               clearTyped: typedPayload => volumes.clearTyped(typedPayload),
+              template: templatePayload => volumes.template(templatePayload),
+              clearTemplate: templatePayload =>
+                volumes.clearTemplate(templatePayload),
               stageGitConfig: bootstrap =>
                 stagedGitConfig({
                   enabled: personalizationSettingsOf(

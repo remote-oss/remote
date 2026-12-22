@@ -19,6 +19,7 @@ import {
   answerDialog,
   dialogKindOf,
   dialogOf,
+  noticesOnceSettled,
   notificationCentre,
   primaryButtonOf,
   waitForDialog,
@@ -99,8 +100,9 @@ describe('Install Docker in a window on an SSH host, from a Windows client (card
         buttons: [...question.buttons],
         primary: await primaryButtonOf('c4963-ssh-window'),
         kind: await dialogKindOf('c4963-ssh-window'),
-        // S155 would show as a progress notification, and the question comes first.
-        notifications: await notificationCentre('c4963-ssh-window'),
+        // S155 would show as a progress notification, and the question comes first. The editor's own activation
+        // progress can still show on a Windows client when the question comes, and is no notice of the command.
+        notifications: await noticesOnceSettled('c4963-ssh-window'),
       };
       await answerDialog('c4963-ssh-window', 'Cancel');
       await new Promise(resolve => setTimeout(resolve, 3000));
@@ -109,7 +111,7 @@ describe('Install Docker in a window on an SSH host, from a Windows client (card
           hostDocker,
           asked,
           afterCancel: [
-            await notificationCentre('c4963-ssh-window'),
+            await noticesOnceSettled('c4963-ssh-window'),
             openedUrls(),
             await dialogOf('c4963-ssh-window'),
             (await windowState('c4963-ssh-window')).remoteAuthority === before,

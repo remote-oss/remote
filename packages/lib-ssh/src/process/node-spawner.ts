@@ -36,6 +36,7 @@ function spawnClient(
       [...specification.programArguments],
       {
         env: {...specification.environment},
+        ...(specification.cwd === undefined ? {} : {cwd: specification.cwd}),
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
         // On POSIX the client leads its own process group, so ending the group ends what it started.

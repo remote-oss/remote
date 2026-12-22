@@ -216,7 +216,7 @@ export function decide(
   );
 }
 
-/** What names the dev container of a clone in a volume: the repository, the volume, the folder in it, the configuration. */
+/** What names the dev container of a clone in a volume: the repository (none for a volume that holds an applied template), the volume, the folder in it, the configuration. */
 export interface VolumeIdentity {
   repositoryPath: string;
   volumeName: string;
@@ -231,7 +231,9 @@ function volumeLabelsWith(
   configValue: string,
 ): string[] {
   return [
-    `${LEGACY_REPOSITORY_LABEL}=${identity.repositoryPath}`,
+    ...(identity.repositoryPath === ''
+      ? []
+      : [`${LEGACY_REPOSITORY_LABEL}=${identity.repositoryPath}`]),
     `${VOLUME_LABEL}=${identity.volumeName}`,
     `${VOLUME_FOLDER_LABEL}=${identity.folder}`,
     `${CONFIG_LABEL}=${configValue}`,

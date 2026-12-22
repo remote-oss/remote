@@ -19,7 +19,10 @@ export const UNIQUE_VOLUME = '__UNIQUE__';
 /** What a volume workspace's window was opened for. */
 export interface DevContainerVolume extends PinnedEngine {
   kind: 'volume';
-  /** The source as typed or resolved; empty for a volume opened only to be explored. */
+  /**
+   * The source as typed or resolved; empty for a volume opened only to be explored, and for a volume that holds an applied
+   * template (no `cloneInfo`, `inspectVolume` false), whose `folder` is opened as it is, never cloned.
+   */
   repositoryPath: string;
   /** The volume's name, or `UNIQUE_VOLUME`. */
   volumeName: string;
@@ -41,6 +44,15 @@ export interface DevContainerVolume extends PinnedEngine {
   inspectVolume: boolean;
   /** Whether the window is the recovery container of the volume, which edits the configuration and never clones or builds. */
   recovery?: true;
+}
+
+/** Whether `target` is a volume whose folder already holds an applied template: it has no source, and nothing is cloned. */
+export function holdsTemplate(target: DevContainerVolume): boolean {
+  return (
+    !target.inspectVolume &&
+    target.repositoryPath === '' &&
+    target.cloneInfo === undefined
+  );
 }
 
 /** The payload of a volume target: its JSON text, members in a fixed order, as lowercase hex. */

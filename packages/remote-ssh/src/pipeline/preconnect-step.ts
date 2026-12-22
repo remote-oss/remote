@@ -46,11 +46,35 @@ const PRECONNECT_SETTING = 'remote.SSH.preconnect';
 /** The prefix of the script's output lines in the log, which the hint's last mitigation names. */
 const OUTPUT_PREFIX = '[preconnect]';
 
-/** What Windows PowerShell is started with to run a script: no profile, no prompt, and the file as given; no execution policy is set. */
+/** The variable that carries the script's path to the wrapper, so that the path is never in the command text. */
+export const PATH_VARIABLE = 'REMOTE_OSS_PRECONNECT_SCRIPT';
+
+/** The line start with which the wrapper says on standard error that PowerShell refused to run the script. */
+export const REFUSAL_MARKER = 'remote-oss-preconnect-refused:';
+
+/**
+ * What Windows PowerShell runs for a script: it reads the path from {@link PATH_VARIABLE} into a local
+ * and removes the variable, so that the script never sees it; it runs the script and exits with the script's own exit
+ * code, or 0 when the script set none; and it catches PowerShell's security refusal (the execution policy) alone,
+ * which it writes as one {@link REFUSAL_MARKER} line before it exits 1. The machine's execution policy is not changed.
+ */
+export const POWERSHELL_WRAPPER = [
+  `$target = $env:${PATH_VARIABLE};`,
+  `Remove-Item Env:${PATH_VARIABLE};`,
+  'try { & $target }',
+  'catch [System.Management.Automation.PSSecurityException] {',
+  `[Console]::Error.WriteLine('${REFUSAL_MARKER}' + ($_.Exception.Message -replace '\\s+', ' '));`,
+  'exit 1',
+  '};',
+  'if ($null -eq $LASTEXITCODE) { exit 0 } else { exit $LASTEXITCODE }',
+].join(' ');
+
+/** What Windows PowerShell is started with to run a script: no profile, no prompt, and the wrapper as the command. */
 const POWERSHELL_ARGUMENTS = [
   '-NoProfile',
   '-NonInteractive',
-  '-File',
+  '-Command',
+  POWERSHELL_WRAPPER,
 ] as const;
 
 /**
@@ -81,6 +105,17 @@ function hintOf(detail: string): FailureHint {
 /** One piece of output as a log line: the text without one trailing line feed. */
 function lineOf(chunk: string): string {
   return chunk.endsWith('\n') ? chunk.slice(0, -1) : chunk;
+}
+
+/** PowerShell's refusal that the wrapper wrote on standard error, trimmed; none when the text holds no such line. */
+function refusalIn(errorText: string): string | undefined {
+  for (const line of errorText.split(/\r?\n/u)) {
+    if (line.startsWith(REFUSAL_MARKER)) {
+      const refusal = line.slice(REFUSAL_MARKER.length).trim();
+      return refusal === '' ? undefined : refusal;
+    }
+  }
+  return undefined;
 }
 
 /** The message of whatever a port rejected with. */
@@ -146,17 +181,25 @@ export function preconnectStep(
     } catch (error) {
       return failedWithText(messageOf(error));
     }
+    const windows = ports.platform === 'windows';
+    // The type is read after the question and the existence, so that a relative path that is not there is never told
+    // as an unsupported type.
+    if (windows && path.win32.extname(expanded).toLowerCase() !== '.ps1') {
+      return failed({id: 'S153', values: []}, textOfId('S153', english));
+    }
     if (cancellation.aborted) {
       return {kind: 'failed', failure: {kind: 'preconnectFailed'}};
     }
     logger.info(`running the pre-connection script ${expanded}`);
     let handle: ProcessHandle;
     try {
-      const windows = ports.platform === 'windows';
       handle = await ports.spawner({
         program: windows ? powershellPath(ports.environment) : program,
-        programArguments: windows ? [...POWERSHELL_ARGUMENTS, program] : [],
-        environment: ports.environment,
+        programArguments: windows ? [...POWERSHELL_ARGUMENTS] : [],
+        environment: windows
+          ? {...ports.environment, [PATH_VARIABLE]: program}
+          : ports.environment,
+        cwd: ports.workingDirectory,
       });
     } catch (error) {
       return failedWithText(messageOf(error));
@@ -164,7 +207,9 @@ export function preconnectStep(
     handle.onOutput(chunk => {
       logger.info(`[preconnect] ${lineOf(chunk)}`);
     });
+    let errorText = '';
     handle.onError(chunk => {
+      errorText += chunk;
       logger.info(`[preconnect (stderr)] ${lineOf(chunk)}`);
     });
     const ended = new Promise<number | undefined>(resolve => {
@@ -190,11 +235,11 @@ export function preconnectStep(
     if (outcome === 0) {
       return {kind: 'done', value: undefined};
     }
-    return failedWithText(
-      outcome === undefined
-        ? 'ended by a signal'
-        : `non-zero exit code ${String(outcome)}`,
-    );
+    if (outcome === undefined) {
+      return failedWithText('ended by a signal');
+    }
+    const refusal = windows ? refusalIn(errorText) : undefined;
+    return failedWithText(refusal ?? `non-zero exit code ${String(outcome)}`);
   }
 
   /** The contents of the file, or the failure that its reading gave. */
@@ -219,12 +264,6 @@ export function preconnectStep(
       return notAPath(alias, choice);
     }
     const expanded = expandedPath(choice.path, ports.home);
-    if (
-      ports.platform === 'windows' &&
-      path.win32.extname(expanded).toLowerCase() !== '.ps1'
-    ) {
-      return failed({id: 'S153', values: []}, textOfId('S153', english));
-    }
     const stored = ports.approvals.hashFor(expanded);
     let changed = false;
     if (stored !== undefined) {
