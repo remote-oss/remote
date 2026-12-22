@@ -1235,14 +1235,16 @@ export async function rowAction(
 }
 
 /**
- * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
- * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
- * mid-render, is found; it fails naming the row when it never is. The row is wheeled into the list's viewport first.
+ * The text of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read from the
+ * property `property` of the hover's content while the mouse rests on the row; the mouse is moved away again. It waits
+ * for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it fails naming the row when it
+ * never is.
  */
-export async function rowTooltip(
+async function hoverTextOf(
   name: string,
   viewName: string,
   rowLabel: string,
+  property: 'textContent' | 'innerText',
   position?: RowPosition,
 ): Promise<string> {
   await ensureRowDrawn(name, viewName, rowLabel);
@@ -1266,7 +1268,7 @@ export async function rowTooltip(
   while (text === '' && Date.now() < deadline) {
     text = await evaluate<string>(
       name,
-      "document.querySelector('.monaco-hover .monaco-hover-content')?.textContent ?? ''",
+      `document.querySelector('.monaco-hover .monaco-hover-content')?.${property} ?? ''`,
     );
     if (text === '') {
       await new Promise(resolve => setTimeout(resolve, 200));
@@ -1275,6 +1277,41 @@ export async function rowTooltip(
   await hoverRow(name, viewName, undefined);
   // A markdown tooltip keeps its blanks as non-breaking spaces, which the words read as blanks.
   return text.replaceAll('\u00a0', ' ');
+}
+
+/**
+ * The tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`, read while the mouse rests
+ * on the row; the mouse is moved away again. It waits for the row to be drawn, so a row that is not drawn yet, or is
+ * mid-render, is found; it fails naming the row when it never is.
+ */
+export async function rowTooltip(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string> {
+  return hoverTextOf(name, viewName, rowLabel, 'textContent', position);
+}
+
+/**
+ * The lines of the tooltip the editor draws for the row `rowLabel` of view `viewName` of window `name`: the lines the
+ * hover draws as separate lines, each trimmed, with the empty ones dropped. It reads like {@link rowTooltip}, and the
+ * first hover often draws nothing, so the read is made again, up to three times, until the hover shows a text.
+ */
+export async function rowTooltipLines(
+  name: string,
+  viewName: string,
+  rowLabel: string,
+  position?: RowPosition,
+): Promise<string[]> {
+  let text = '';
+  for (let attempt = 0; attempt < 3 && text === ''; attempt += 1) {
+    text = await hoverTextOf(name, viewName, rowLabel, 'innerText', position);
+  }
+  return text
+    .split('\n')
+    .map(each => each.trim())
+    .filter(each => each !== '');
 }
 
 /** The tooltip of the row labelled `rowLabel`; a rebuild of the row by the events takes the hover away, so it is asked again. */

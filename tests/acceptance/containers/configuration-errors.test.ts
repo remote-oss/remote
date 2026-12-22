@@ -30,6 +30,8 @@ import {
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
 import {recoveryButtons} from '../windows/dialog-reading.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
+import {editorFolderOf} from '../windows/editor-folder.ts';
 
 describe('F-0301 configuration errors (card containers-50)', function () {
   this.timeout(900_000);
@@ -119,7 +121,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
         dialog: {
           details:
             "Failed to read Dev Container configuration '.devcontainer/devcontainer.json' file.",
-          buttons: ['Cancel', 'Show Log'],
+          buttons: coreButtons(['Cancel', 'Show Log']),
           messageLine,
         },
         behind: behind.map(entry => [entry.label, entry.active, entry.preview]),
@@ -185,7 +187,7 @@ describe('F-0301 configuration errors (card containers-50)', function () {
       {
         dialog: {
           ...FAILED_SETUP,
-          details: `Configuration "${path.join(folder, '.devcontainer', 'devcontainer.json')}" not valid.`,
+          details: `Configuration "${editorFolderOf(path.join(folder, '.devcontainer', 'devcontainer.json'))}" not valid.`,
         },
         containers: [],
         file: true,
@@ -302,11 +304,11 @@ describe('F-0301 configuration errors (card containers-50)', function () {
         dialogs: [
           {
             ...FAILED_SETUP,
-            details: `Configuration "${path.join(folder, '.devcontainer', 'a', 'devcontainer.json')}" not valid.`,
+            details: `Configuration "${editorFolderOf(path.join(folder, '.devcontainer', 'a', 'devcontainer.json'))}" not valid.`,
           },
           {
             ...FAILED_SETUP,
-            details: `Configuration "${path.join(folder, '.devcontainer', 'a', 'devcontainer.json')}" not valid.`,
+            details: `Configuration "${editorFolderOf(path.join(folder, '.devcontainer', 'a', 'devcontainer.json'))}" not valid.`,
           },
         ],
         picker: undefined,
