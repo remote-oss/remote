@@ -494,6 +494,8 @@ export interface VolumeConnectDependencies {
   recoveryPicked(volumeName: string): boolean;
   /** The file the synthetic configuration of the recovery container of `volumeName` lies in. */
   recoveryConfigFile(volumeName: string): string;
+  /** The tag of the image every recovery container of this setup runs from. */
+  recoveryImageTag(): Promise<string>;
   /** Writes `text` to `file`, replacing it and making its folder. */
   writeRecoveryFile(file: string, text: string): Promise<void>;
   /** The external configuration the current settings give for the clone of `url`, none when they give none. */
@@ -3467,6 +3469,7 @@ export function containerConnectorOf(
             {
               ...stepPorts,
               picked: volumeName => volumes.recoveryPicked(volumeName),
+              imageTag: () => volumes.recoveryImageTag(),
               configFileOf: volumeName =>
                 volumes.recoveryConfigFile(volumeName),
               standInFolder: standIn.folder,
