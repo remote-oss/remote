@@ -36,6 +36,8 @@ import {
   dialogOf,
   notificationCentre,
   notifications,
+  panelShown,
+  panelTerminalsOf,
   pressEscape,
   quickPickOf,
   rowDetails,
@@ -855,7 +857,7 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
     }
   });
 
-  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, no Dev Containers terminal and no notification, and the container paused, then and 15 s later', async () => {
+  it('F-0409 AC-13 (c70-paused-unknown): a paused container of a folder this profile never connected gives the same dialog, and More Actions... then Escape leaves the window with the unnamed title and indicator, the Dev Containers log terminal the only terminal and shown in the open Terminal panel, no notification, and the container paused, then and 15 s later', async () => {
     const folder = devContainerFolder('c70-unknown', {
       name: 'Unknown',
       shutdownAction: 'none',
@@ -875,6 +877,8 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           settled,
           title: await windowTitle(name),
           terminals: await terminalNames(name),
+          panelShown: await panelShown(name),
+          panelTerminals: await panelTerminalsOf(name),
           notifications: await notifications(name),
           state,
           later: await stateOf(container),
@@ -883,7 +887,9 @@ describe('F-0409 discovery and reuse, the remaining rows (card coverage-70)', fu
           dialog: ['', S034, RECOVERY_BUTTONS],
           settled: 'Disconnected from Dev Container',
           title: '[c70-unknown [Dev Container]]',
-          terminals: [],
+          terminals: ['Dev Containers'],
+          panelShown: true,
+          panelTerminals: ['Dev Containers'],
           notifications: [],
           state: 'paused',
           later: 'paused',
