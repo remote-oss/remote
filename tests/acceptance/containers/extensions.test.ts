@@ -210,7 +210,7 @@ describe('the configuration’s extensions in the container (card containers-16)
     return installedIn(containerId);
   }
 
-  /** Sets the setting to the YAML extension’s @prerelease and a -id entry that takes dracula out, connects `folder`, waits until the YAML extension is installed, closes the window and gives the installed folders. */
+  /** Sets the setting to the YAML extension’s `@prerelease` and a -id entry that takes dracula out, connects `folder`, waits until the YAML extension is installed, closes the window and gives the installed folders. */
   async function installedWithout(folder: string): Promise<string[]> {
     await setUserSetting('dev.containers.defaultExtensions', [
       `${YAML_ID}@prerelease`,
