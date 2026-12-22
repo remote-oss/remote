@@ -94,6 +94,7 @@ class Scene {
   hints: FailureHint[] = [];
   prompts = 0;
   platform: ClientPlatform = 'linux';
+  environment: Record<string, string> = {PATH: '/usr/bin'};
   readonly sink = new MemorySink();
   readonly abort = new AbortController();
 
@@ -146,7 +147,7 @@ class Scene {
           }, 0);
           return Promise.resolve(process);
         },
-        environment: {PATH: '/usr/bin'},
+        environment: this.environment,
         workingDirectory: WORK,
         home: HOME,
         platform: this.platform,
@@ -493,6 +494,103 @@ describe('the pre-connection script step (card connect-87)', () => {
         stored.spawned.length,
       ],
       [DONE, [WINDOWS_SCRIPT.replace('.ps1', '.PS1')], DONE, [], 1],
+    );
+  });
+
+  /** A Windows scene whose script `configured` is stored as confirmed and present, so that the step goes on to spawn it. */
+  function windowsScene(configured: string): {scene: Scene; program: string} {
+    const scene = new Scene();
+    scene.platform = 'windows';
+    const program = path.resolve(WORK, configured);
+    scene.files.set(configured, BYTES);
+    scene.stored.set(configured, contentHashOf(BYTES));
+    scene.present.add(program);
+    return {scene, program};
+  }
+
+  it('(c5167-argv) F-2108 7.E1: on Windows the script runs through powershell.exe -NoProfile -NonInteractive -File, from an argument list with no execution policy', async () => {
+    const {scene, program} = windowsScene(WINDOWS_SCRIPT);
+    await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(scene.spawned, [
+      {
+        program:
+          'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+        programArguments: ['-NoProfile', '-NonInteractive', '-File', program],
+        environment: {PATH: '/usr/bin'},
+      },
+    ]);
+  });
+
+  it('(c5167-system-root) F-2108 7.E1: on Windows PowerShell is started by its full path under the SystemRoot of the environment', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.environment = {SystemRoot: 'D:\\WinNT'};
+    await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      scene.spawned[0]?.program,
+      'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
+  });
+
+  it('(c5167-system-root) F-2108 7.E1: on Windows with no SystemRoot PowerShell is started from C:\\Windows, never by a bare name', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.environment = {};
+    await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      scene.spawned[0]?.program,
+      'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
+  });
+
+  it('(c5167-argv) F-2108 7.E1: on Windows a path with a space and an ampersand is the fourth argument, unchanged', async () => {
+    const awkward = 'C:\\my scripts\\a&b.ps1';
+    const {scene, program} = windowsScene(awkward);
+    await scene.execute(awkward);
+    deepStrictEqual(scene.spawned[0]?.programArguments, [
+      '-NoProfile',
+      '-NonInteractive',
+      '-File',
+      program,
+    ]);
+  });
+
+  it('(c5167-detail) F-2108 AC-19: on Windows an exit of 1 keeps the detail non-zero exit code 1, and PowerShell’s message reaches the log as the stderr line', async () => {
+    const {scene} = windowsScene(WINDOWS_SCRIPT);
+    scene.behaviour = process => {
+      process.complain('File C:\\s\\pre.ps1 cannot be loaded.');
+      process.end(1);
+    };
+    const result = await scene.execute(WINDOWS_SCRIPT);
+    deepStrictEqual(
+      [result, scene.logged()],
+      [
+        failedWith('non-zero exit code 1'),
+        [
+          `info: running the pre-connection script ${WINDOWS_SCRIPT}`,
+          'info: [preconnect (stderr)] File C:\\s\\pre.ps1 cannot be loaded.',
+          ...failureLines('non-zero exit code 1'),
+        ],
+      ],
+    );
+  });
+
+  it('(c5167-posix) F-2108 AC-19: on Linux the script is spawned as it is, with no arguments, and an exit of 1 keeps the detail', async () => {
+    const scene = new Scene();
+    scene.behaviour = process => {
+      process.end(1);
+    };
+    const result = await scene.execute(SCRIPT);
+    deepStrictEqual(
+      [scene.spawned, result],
+      [
+        [
+          {
+            program: SCRIPT,
+            programArguments: [],
+            environment: {PATH: '/usr/bin'},
+          },
+        ],
+        failedWith('non-zero exit code 1'),
+      ],
     );
   });
 
