@@ -4,10 +4,12 @@ import {runCommand} from '../../../tools/command-runner.ts';
 import {
   closeWindow,
   editorProduct,
+  inWindow,
   reloadWindow,
   RESOLVING_INDICATOR,
   variable,
   waitFor,
+  windowEvents,
   windowState,
 } from '../windows/harness.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
@@ -18,6 +20,9 @@ import {
   statusBarText,
   toastFacts,
 } from '../windows/renderer.ts';
+
+/** How long a connect may take: a fresh one downloads and installs the server in the distro. */
+const CONNECT_MILLISECONDS = 300_000;
 
 /** The run's distros, by role. */
 function distros(): WslDistros {
@@ -79,7 +84,7 @@ async function connectedTo(name: string, authority: string): Promise<string> {
       indicator = await statusBarText(name, 'status.host').catch(() => '');
       return indicator !== '' && indicator !== RESOLVING_INDICATOR;
     },
-    300_000,
+    CONNECT_MILLISECONDS,
   );
   return indicator;
 }
@@ -111,7 +116,17 @@ async function connectWatched(
   })();
   const started = Date.now();
   try {
-    await openAddress(`vscode-remote://${authority}${folder}`, label);
+    await inWindow(
+      'local',
+      'acceptance.agent.openWindow',
+      `vscode-remote://${authority}${folder}`,
+    );
+    // A window's agent starts once its resolve is over, and a fresh server install takes minutes.
+    await waitFor(
+      `window ${label} to activate its agent`,
+      () => windowEvents(label).some(each => each.event === 'activated'),
+      CONNECT_MILLISECONDS,
+    );
     const indicator = await connectedTo(label, authority);
     return {
       indicator,
