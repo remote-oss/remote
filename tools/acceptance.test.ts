@@ -162,6 +162,8 @@ class FakeHarness implements HarnessDependencies {
   testResult: AttemptResult = {exitCode: 0, output: ''};
   readonly labelResults = new Map<string, AttemptResult>();
   readonly launched: Array<string | undefined> = [];
+  /** How many of the cluster's next deletes fail (#5428). */
+  clusterStopFailures = 0;
   /** The files of the run's folder as the first launch found them, by name. */
   readonly firstLaunchFiles = new Map<string, string>();
   /** The files each plain launch leaves in the run's folder, by their path below it, with their text. */
@@ -302,6 +304,10 @@ class FakeHarness implements HarnessDependencies {
     return Promise.resolve({
       stop: () => {
         this.calls.push(`cluster stopped after ${this.launched.join(',')}`);
+        if (this.clusterStopFailures > 0) {
+          this.clusterStopFailures -= 1;
+          return Promise.reject(new Error('the cluster delete failed'));
+        }
         return Promise.resolve();
       },
     });
@@ -2400,6 +2406,17 @@ describe('acceptance', () => {
     it('#5428: a containers-k8s whose rows fail still deletes the cluster when it ends, and the run goes on', async () => {
       harness.labelResults.set('containers-k8s', {exitCode: 1, output: ''});
       deepStrictEqual(await clusterAcrossTwoLaunches(), DELETED_AFTER_K8S);
+    });
+
+    it("#5428: a cluster delete that fails when containers-k8s ends leaves the later launches to run, and the run's end deletes the cluster", async () => {
+      harness.clusterStopFailures = 1;
+      deepStrictEqual(await clusterAcrossTwoLaunches(), [
+        [
+          'cluster stopped after containers-k8s',
+          'cluster stopped after containers-k8s,containers-view',
+        ],
+        ['containers-k8s', 'containers-view'],
+      ]);
     });
 
     it('tooling-57: a run with the containers launch publishes its templates into the registry and passes the index and the templates registry', async () => {

@@ -1668,22 +1668,33 @@ async function prepare(
   if (cluster !== undefined) {
     // The cluster's nodes are containers of the run's engine named after the cluster, without the run's label, so a
     // later launch that lists every container would list them too: the cluster goes when the last launch that asks
-    // for it ends, and at the run's end only after a failure before then (#5428).
+    // for it ends, and at the run's end only when it is still there (#5428). A delete that failed is tried again
+    // there, and the launches after it still run.
     const lastLabel = chosen.findLast(
       launch => launch.kubernetes === true,
     )?.label;
     const startedCluster = cluster;
     let deleted: Promise<void> | undefined;
     function deleteCluster(): Promise<void> {
-      deleted ??= startedCluster.stop();
+      deleted ??= startedCluster.stop().catch((error: unknown) => {
+        deleted = undefined;
+        throw error;
+      });
       return deleted;
     }
     stops.push(deleteCluster);
     launchEnds.push(async launch => {
-      if (launch.label === lastLabel) {
+      if (launch.label !== lastLabel) {
+        return;
+      }
+      try {
         await deleteCluster();
         console.log(
           `acceptance: the Kubernetes cluster is deleted after ${launch.label}, the last launch that asks for it`,
+        );
+      } catch (error) {
+        console.error(
+          `acceptance: the Kubernetes cluster could not be deleted after ${launch.label}; the run's end tries again: ${failureText(error)}`,
         );
       }
     });
