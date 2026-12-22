@@ -1173,6 +1173,17 @@ describe('the Dev Containers view (card containers-30)', () => {
     );
   });
 
+  it('F-0901 AC-27, 6.11: a row with lines gives them as its tooltip, and a row without gives its string', () => {
+    const lines = [
+      {icon: 'vm', text: 'Label (name)'},
+      {icon: 'vm', text: 'Connected'},
+    ] as const;
+    deepStrictEqual(
+      [specOf(rowOf({tooltipLines: lines})).tooltip, specOf(rowOf({})).tooltip],
+      [lines, 'Label (name) Running'],
+    );
+  });
+
   it('F-0901 3.3, BR-13: a header is expanded and bare, and a row carries its id, texts and token string, and is expanded only with children under it', () => {
     const child = rowOf({id: 'child'});
     deepStrictEqual(

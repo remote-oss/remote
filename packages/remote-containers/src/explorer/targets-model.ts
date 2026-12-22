@@ -13,9 +13,11 @@ import {
 import {type FolderHistory, listedFoldersOf} from '../attach/folder-history.ts';
 import {hostPathOf, POSIX_PATHS} from '../host-path.ts';
 import {filled} from '../surfaces/filled.ts';
+import {githubAddressOf, githubRepositoryOf} from './github-repository.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import type {ListedContainer} from './listed-containers.ts';
 import {agoPhraseOf, elapsedPhraseOf} from './relative-time.ts';
+import type {TooltipLine} from './volumes-model.ts';
 
 /** The English template of each text of the tree, by its string id; the first is the view's name. */
 const EXPLORER_TEMPLATES = {
@@ -40,6 +42,8 @@ export interface TargetRow {
   label: string;
   description: string;
   tooltip: string;
+  /** The tooltip of a container cloned into a volume, as lines (the multi-line block of a volume clone); none for any other row. */
+  tooltipLines?: readonly TooltipLine[];
   icon: RowIcon;
   viewItem: string;
   children: readonly TargetRow[];
@@ -261,6 +265,47 @@ function recordedFolderRowsOf(
   );
 }
 
+/** The labels of a container cloned into a Dev Container Volume: the source repository and the volume. */
+const REPOSITORY_LABEL = 'vsch.local.repository';
+const VOLUME_LABEL = 'vsch.local.repository.volume';
+
+/** The repository line of a volume clone's tooltip: `owner/repo` for a GitHub source, else `unknown-owner/<name>`, never the raw address. */
+function repositoryLineOf(source: string): TooltipLine {
+  const github = githubRepositoryOf(source);
+  if (github !== undefined) {
+    const link = githubAddressOf(github);
+    const text = `${github.owner}/${github.repository}`;
+    return link === undefined
+      ? {icon: 'github', text}
+      : {icon: 'github', text, link};
+  }
+  const name = source
+    .replace(/\/$/, '')
+    .replace(/\.git$/, '')
+    .split('/')
+    .pop();
+  return {icon: 'source-control', text: `unknown-owner/${String(name)}`};
+}
+
+/** The four lines of the tooltip of a volume clone's row: its label and name, repository, volume and status. */
+function volumeTooltipOf(
+  labels: Readonly<Record<string, string>>,
+  heading: string,
+  status: string,
+): readonly TooltipLine[] | undefined {
+  const source = labels[REPOSITORY_LABEL];
+  const volume = labels[VOLUME_LABEL];
+  if (source === undefined || volume === undefined) {
+    return undefined;
+  }
+  return [
+    {icon: 'vm', text: heading},
+    repositoryLineOf(source),
+    {icon: 'file-symlink-directory', text: volume},
+    {icon: 'vm', text: status},
+  ];
+}
+
 /** The row of one container. */
 function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
   const {labels, id: containerId, name, image, state} = container;
@@ -315,11 +360,15 @@ function rowOf(container: ListedContainer, input: TargetsInput): TargetRow {
       configured && !compose && folderRows.length === 0,
     ),
   ];
+  const heading = `${label} (${name})`;
+  const statusText = `${status}${clause === undefined ? '' : ` ${clause}`}`;
+  const tooltipLines = volumeTooltipOf(labels, heading, statusText);
   return {
     id: containerId,
     label,
     description: name,
-    tooltip: `${label} (${name}) ${status}${clause === undefined ? '' : ` ${clause}`}`,
+    tooltip: `${heading} ${statusText}`,
+    ...(tooltipLines === undefined ? {} : {tooltipLines}),
     icon: own ? 'vmActive' : iconOf(state),
     viewItem: tokens.join(' '),
     children:
