@@ -172,7 +172,7 @@ export function specOf(node: TargetsNode): TreeItemSpec {
     id: node.id,
     label: node.label,
     description: node.description,
-    tooltip: node.tooltip,
+    tooltip: node.tooltipLines ?? node.tooltip,
     tooltipAsText: true,
     contextValue: node.viewItem,
     expanded: node.children.length > 0,

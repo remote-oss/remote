@@ -33,9 +33,9 @@ import {
   connectingOf,
   sampled,
   sampling,
-  resolveStartedAt,
+  activationLogFiles,
+  resolveStartedSince,
   slowBuildFolder,
-  windowLogFiles,
 } from '../windows/sampling.ts';
 
 const execFileAsync = promisify(execFile);
@@ -207,15 +207,13 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
   it('F-0408 AC-9 (c116-pause): after the window reloads, about half a second passes with no notification and Opening Remote... in the status bar before S087 appears, and the reloaded window writes a new log file', async () => {
     const folder = slowBuildFolder('c116-pause', 'Pause Row');
     const name = await openFolderWindow(folder);
-    const logFilesBefore = windowLogFiles();
+    const logMark = containersLog().length;
+    const filesBefore = activationLogFiles();
     const sampler = sampled(() => timedSurface(name), FAST_SAMPLE_MILLISECONDS);
     try {
       await reopenInContainer(name);
       const samples = await sampler.stop();
-      const newLogFiles = windowLogFiles().filter(
-        file => !logFilesBefore.includes(file),
-      );
-      const resolvedAt = resolveStartedAt(newLogFiles);
+      const resolvedAt = resolveStartedSince(logMark);
       const firstToast = samples.find(sample =>
         sample.toasts.some(toast => toast.startsWith('Connecting')),
       );
@@ -227,7 +225,10 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
       const toastsBefore = before.flatMap(sample => sample.toasts);
       deepStrictEqual(
         {
-          newLogFile: newLogFiles.length > 0,
+          newLogFile: activationLogFiles().some(
+            file => !filesBefore.includes(file),
+          ),
+          resolveLogged: !Number.isNaN(resolvedAt),
           firstToast: firstToast !== undefined,
           noToastBefore: toastsBefore,
           pauseAtLeast400:
@@ -241,6 +242,7 @@ describe('F-0408 the reading step, the pull and the entry points (card coverage-
         },
         {
           newLogFile: true,
+          resolveLogged: true,
           firstToast: true,
           noToastBefore: [],
           pauseAtLeast400: true,

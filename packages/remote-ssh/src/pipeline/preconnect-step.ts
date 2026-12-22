@@ -4,6 +4,7 @@
  * fails the connect when the script does.
  */
 
+import {systemProgramPath} from 'lib-host';
 import path from 'node:path';
 import {hostAlias} from 'lib-server';
 import type {FailureReason} from 'lib-authority';
@@ -52,20 +53,14 @@ const POWERSHELL_ARGUMENTS = [
   '-File',
 ] as const;
 
-/** Where Windows keeps its folder when the environment names none. */
-const DEFAULT_SYSTEM_ROOT = 'C:\\Windows';
-
 /**
  * Windows PowerShell by its full path in the system folder: a program named without one is looked for in the current
- * folder first, where a planted `powershell.exe` would run before the connect.
+ * folder first, where a planted `powershell.exe` would run before the connect (ADR-0018).
  */
 function powershellPath(environment: Readonly<Record<string, string>>): string {
-  return path.win32.join(
-    environment.SystemRoot ?? DEFAULT_SYSTEM_ROOT,
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe',
+  return systemProgramPath(
+    'WindowsPowerShell\\v1.0\\powershell.exe',
+    environment,
   );
 }
 
