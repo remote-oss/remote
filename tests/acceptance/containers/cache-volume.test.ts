@@ -1801,9 +1801,7 @@ describe('F-0419 the vscode cache volume (card containers-53)', function () {
         {
           installed: await installedExtension(containerId, OFFLINE_EXTENSION),
           fewSeconds: seconds <= 10,
-          notices: (await toastsOnceSettled(name)).filter(text =>
-            text.toLowerCase().includes('extension'),
-          ),
+          notices: await toastsOnceSettled(name),
           dialog: await dialogOf(name),
           problems: await problemsOf(name),
         },
