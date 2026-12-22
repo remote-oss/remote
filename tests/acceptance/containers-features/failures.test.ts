@@ -44,6 +44,7 @@ import {
 import {runTemplatesReady} from '../windows/run-templates.ts';
 import {installBrowser, openedUrls} from '../windows/web-ui-support.ts';
 import {
+  centreWithoutActivation,
   featureBuilds,
   imagesOf,
   runFeature,
@@ -117,8 +118,8 @@ const STEP_BUTTONS = [
 ];
 
 /**
- * The progress of the attempt, which stays in the Notification Center behind the dialog it ends in, by design: a row that
- * reads the centre next to a dialog drops this one entry, exactly, and nothing else.
+ * The progress of the attempt (S087). F-0408 ends it when a failure dialog appears, and it stays behind the dialog until
+ * card #5473: a known difference from the spec, tolerated here in AC-12 alone and removed with that card.
  */
 const ATTEMPT_PROGRESS = 'Connecting to Dev Container (show log)';
 
@@ -128,24 +129,6 @@ function centreWithoutProgress(centre: readonly string[]): string[] {
   return centre.filter(
     (entry, place) => entry !== ATTEMPT_PROGRESS || place !== index,
   );
-}
-
-/** How long the editor's own progress of starting the extension host may stay in the Notification Center, in milliseconds. */
-const ACTIVATION_MILLISECONDS = 30_000;
-
-/**
- * The Notification Center of `window` once the editor's `Activating Extensions...` progress has left it, which follows
- * the reload of a connect: it waits for exactly that text to go and never drops it, so another entry, or that one still
- * there after the wait, is what the row reads.
- */
-async function centreWithoutActivation(window: string): Promise<string[]> {
-  const deadline = Date.now() + ACTIVATION_MILLISECONDS;
-  let centre = await notificationCentre(window);
-  while (centre.includes('Activating Extensions...') && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 1_000));
-    centre = await notificationCentre(window);
-  }
-  return centre;
 }
 
 /** How long a build with Features may take before its dialog, in milliseconds. */
@@ -585,7 +568,7 @@ describe('what a failed build with Features says (card containers-94)', function
       [
         dialog.reading,
         dialog.toasts,
-        centreWithoutProgress(await notificationCentre(dialog.window)),
+        await notificationCentre(dialog.window),
         logged.includes('fexit'),
         logged.includes('https://example.org/fexit'),
         await leftBy(dialog.folder, 'c94-ac39'),

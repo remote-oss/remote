@@ -5,13 +5,13 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {setUserSetting} from '../windows/folder-windows.ts';
-import {notificationCentre} from '../windows/renderer.ts';
 import {
   containersLog,
   containersLogSince,
   variable,
 } from '../windows/harness.ts';
 import {
+  centreWithoutActivation,
   environmentOf,
   featureBuilds,
   lockfileOf,
@@ -323,7 +323,7 @@ describe('a build with Features (card containers-93)', function () {
       [
         idsOf(await metadataOf(built.containerId)),
         containersLogSince(mark).filter(line => line.includes('./nope')),
-        await notificationCentre(built.window),
+        await centreWithoutActivation(built.window),
       ],
       [['./beta', './alpha'], [], []],
     );
