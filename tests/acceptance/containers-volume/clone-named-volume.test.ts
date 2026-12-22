@@ -38,6 +38,7 @@ import {
   toastDetails,
   windowTitle,
   typeInQuickPick,
+  withoutAdministratorMark,
   waitForDialog,
   waitForQuickPick,
 } from '../windows/renderer.ts';
@@ -324,7 +325,7 @@ async function reachSaveQuestion(volume: string): Promise<SaveQuestion> {
       ),
     60_000,
   );
-  const titleBefore = await windowTitle(window);
+  const titleBefore = withoutAdministratorMark(await windowTitle(window));
   await start(window);
   await pickSource(window, REPOSITORY);
   await volumePick(window);
@@ -380,7 +381,7 @@ async function untouchedAfter(
   await new Promise(resolve => setTimeout(resolve, QUIET_MILLISECONDS));
   return {
     remoteName: (await windowState(window)).remoteName,
-    title: await windowTitle(window),
+    title: withoutAdministratorMark(await windowTitle(window)),
     toasts: await notifications(window),
     dialog: await waitForDialog(window, 2_000).then(
       () => 'shown',
