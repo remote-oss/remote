@@ -18,6 +18,7 @@ import {
   removeContainers,
   setUserSetting,
 } from '../windows/folder-windows.ts';
+import {setWorkspaceTrust} from '../windows/trust-setting.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -1431,7 +1432,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
   });
 
   it('F-0106 AC-30 (c69-30): with workspace trust disabled, Reopen in Container and Open Folder in Container show no trust dialog', async () => {
-    await setUserSetting('security.workspace.trust.enabled', false);
+    await setWorkspaceTrust(false);
     try {
       const reopenFolder = devContainerFolder('c69-off-reopen', {name: 'Off'});
       const reopenName = await openFolderWindow(reopenFolder);
@@ -1478,7 +1479,7 @@ describe('Dev Containers trust gate rows (card containers-12)', function () {
       );
       await closeWindow('c69-off-open');
     } finally {
-      await setUserSetting('security.workspace.trust.enabled', undefined);
+      await setWorkspaceTrust(undefined);
     }
   });
 
