@@ -167,6 +167,17 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
       openWindowNames().length === before.length,
     ];
     let again = '';
+    await rowMenuAction('local', CONTAINERS_VIEW.title, label, ATTACH);
+    await waitForDialog('local', 60_000);
+    await answerDialog('local', 'Learn More');
+    await waitForDialog('local', 60_000);
+    await answerDialog('local', 'Cancel');
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    const afterLearnMore = [
+      await dialogOf('local'),
+      await quickPickOf('local'),
+      openWindowNames().length === before.length,
+    ];
     const attached = await attachedAfter(async () => {
       await rowMenuAction('local', CONTAINERS_VIEW.title, label, ATTACH);
       again = (await waitForDialog('local', 60_000)).message;
@@ -182,6 +193,7 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
         again,
         first.buttons,
         afterCancel,
+        afterLearnMore,
         await quickPickOf('local'),
         openWindowNames().length === before.length + 1,
         rows.filter(each => each.icon === 'vm-active.svg').length,
@@ -190,6 +202,7 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
         'Attaching to a container may execute arbitrary code.',
         'Attaching to a container may execute arbitrary code.',
         ['Learn More', 'Cancel', 'Got It'],
+        [undefined, undefined, true],
         [undefined, undefined, true],
         undefined,
         true,
@@ -334,7 +347,7 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
     }
   });
 
-  it('F-0603 AC-24 (c3826-keybinding): the attach command run with no row is the palette command: with one running and one exited container the picker lists only the running one', async () => {
+  it('F-0603 AC-24 (c3826-keybinding): the attach command run with no row is the palette command: with one running and one exited container the picker lists only the running one, and the explore command run with no row is the palette command with the volume picker', async () => {
     const running = runScopedName('c3826-key-run');
     const exited = runScopedName('c3826-key-exit');
     await started(running, GROUP);
@@ -346,13 +359,33 @@ describe('F-0603 the row menus of Container Tools (#3826)', function () {
     );
     const picker = await waitForQuickPick('local', 60_000);
     await pressEscape('local');
-    deepStrictEqual(
-      [
-        picker.placeholder,
-        picker.items.some(item => item.includes(running)),
-        picker.items.some(item => item.includes(exited)),
-      ],
-      ['Select the container to attach VS Code', true, false],
-    );
+    const volume = runScopedName('c3826-key-volume');
+    await docker('volume', 'create', volume);
+    try {
+      await startInWindow(
+        'local',
+        'remote-containers.inspectVolumeFromViewlet',
+      );
+      const volumes = await waitForQuickPick('local', 60_000);
+      await pressEscape('local');
+      deepStrictEqual(
+        [
+          picker.placeholder,
+          picker.items.some(item => item.includes(running)),
+          picker.items.some(item => item.includes(exited)),
+          volumes.placeholder,
+          volumes.items.some(item => item.includes(volume)),
+        ],
+        [
+          'Select the container to attach VS Code',
+          true,
+          false,
+          'Select the volume to inspect with Visual Studio Code',
+          true,
+        ],
+      );
+    } finally {
+      await docker('volume', 'rm', '-f', volume);
+    }
   });
 });
