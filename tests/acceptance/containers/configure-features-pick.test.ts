@@ -52,6 +52,17 @@ const COMMON = 'Common Utilities';
 const LAB_LABEL = 'Lab Options';
 const LAB_PLAIN = 'Lab Plain';
 
+/** How the Git item's checkbox reads among `checks`: `checked`, `unchecked`, or the labels drawn when it is not drawn. */
+function gitCheckReading(
+  checks: ReadonlyArray<{label: string; checked: boolean}>,
+): string | string[] {
+  const gitRow = checks.find(each => labelOf(each.label) === GIT_LABEL);
+  if (gitRow === undefined) {
+    return checks.map(each => each.label);
+  }
+  return gitRow.checked ? 'checked' : 'unchecked';
+}
+
 /** A folder of the run named `label` whose configuration is `text`. */
 function folderWith(label: string, text: string): string {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), label);
@@ -224,7 +235,7 @@ describe('Configure Container Features: the pick and the write (card containers-
       const checks = await quickPickChecks(window);
       boxesOfFirst = checks.length;
       first = {
-        listed,
+        gitItem: gitCheckReading(checks),
         facts: await quickPickFacts(window),
         chrome: await quickPickChrome(window),
         rows: (await quickPickRows(window)).length,
@@ -248,7 +259,7 @@ describe('Configure Container Features: the pick and the write (card containers-
       [first, second],
       [
         {
-          listed,
+          gitItem: 'checked',
           facts: {
             title: 'Select Features',
             placeholder: FEATURES_PLACEHOLDER,
@@ -299,12 +310,12 @@ describe('Configure Container Features: the pick and the write (card containers-
       await pressEscape(window);
       deepStrictEqual(
         [
-          checks.filter(each => each.checked).map(each => labelOf(each.label)),
+          gitCheckReading(checks),
           counter,
           narrowedBy.map(labels => labels.toSorted()),
         ],
         [
-          [GIT_LABEL],
+          'checked',
           '1 Selected',
           [matching('common').toSorted(), [LAB_LABEL], [], []],
         ],
