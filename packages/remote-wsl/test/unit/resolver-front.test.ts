@@ -55,10 +55,28 @@ function listingPorts(
     takeEnvironment: unreached,
     phase: () => undefined,
     log: () => undefined,
+    logOnce: () => undefined,
   };
 }
 
 const PHASE: ConnectPhase = {name: 'startingSubsystem', progressTitle: 'title'};
+
+/** A connector whose connects list distros with `listed` and keep each connect's signal in `signals`. */
+function connectorKeeping(
+  signals: AbortSignal[],
+  listed: (
+    cancellation: AbortSignal,
+  ) => ReturnType<ConnectEnginePorts['distros']>,
+): ReturnType<typeof wslConnectorOf> {
+  return wslConnectorOf({
+    portsOf: (...given) => {
+      const cancellation = given[1];
+      signals.push(cancellation);
+      return listingPorts(() => listed(cancellation));
+    },
+    revealLog: () => undefined,
+  });
+}
 
 describe('remote-wsl resolver front (card #5226)', () => {
   it('F-6201 AC-2, AC-4, F-6301 5.0: each stage has its text, and the stages that show the title alone have none', () => {
@@ -157,21 +175,15 @@ describe('remote-wsl resolver front (card #5226)', () => {
 
   it('F-6201 §1: cancel ends the running connect’s signal, and a cancel with none running does nothing', async () => {
     const signals: AbortSignal[] = [];
-    const connector = wslConnectorOf({
-      portsOf: (...given) => {
-        const cancellation = given[1];
-        signals.push(cancellation);
-        return listingPorts(
-          () =>
-            new Promise(resolve => {
-              cancellation.addEventListener('abort', () => {
-                resolve({kind: 'noDistro'});
-              });
-            }),
-        );
-      },
-      revealLog: () => undefined,
-    });
+    const connector = connectorKeeping(
+      signals,
+      cancellation =>
+        new Promise(resolve => {
+          cancellation.addEventListener('abort', () => {
+            resolve({kind: 'noDistro'});
+          });
+        }),
+    );
     connector.cancel();
     const running = connector.connect(INPUT);
     connector.cancel();
@@ -199,14 +211,9 @@ describe('remote-wsl resolver front (card #5226)', () => {
 
   it('F-6201 §1: a connect that throws leaves no connect running, so a later cancel ends nothing', async () => {
     const signals: AbortSignal[] = [];
-    const connector = wslConnectorOf({
-      portsOf: (...given) => {
-        const cancellation = given[1];
-        signals.push(cancellation);
-        return listingPorts(() => Promise.reject(new Error('list broke')));
-      },
-      revealLog: () => undefined,
-    });
+    const connector = connectorKeeping(signals, () =>
+      Promise.reject(new Error('list broke')),
+    );
     const thrown = await connector
       .connect(INPUT)
       .catch((error: unknown) => error);

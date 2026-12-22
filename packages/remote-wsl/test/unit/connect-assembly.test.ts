@@ -133,7 +133,11 @@ describe('remote-wsl connect assembly (card #5226)', () => {
           return Promise.resolve(answer);
         },
       });
-      const ports = enginePortsOf(runtime, new Map(), () => undefined);
+      const ports = enginePortsOf(
+        runtime,
+        {sessions: new Map(), logged: new Set()},
+        () => undefined,
+      );
       answers.push([await ports.versionAnswers(4100, NEVER), limits]);
     }
     const asked = [4100, VERSION_LIMIT_MILLISECONDS];
@@ -146,7 +150,11 @@ describe('remote-wsl connect assembly (card #5226)', () => {
 
   it('F-6001 Q4: with no commit, no proxy is asked for its version', async () => {
     const {runtime, seen} = runtimeOf({commit: undefined});
-    const ports = enginePortsOf(runtime, new Map(), () => undefined);
+    const ports = enginePortsOf(
+      runtime,
+      {sessions: new Map(), logged: new Set()},
+      () => undefined,
+    );
     deepStrictEqual(
       [await ports.versionAnswers(4100, NEVER), seen.versions, ports.commit],
       [false, [], undefined],
@@ -155,15 +163,21 @@ describe('remote-wsl connect assembly (card #5226)', () => {
 
   it('F-6201 BR-1: the match reads every registered distro, Docker Desktop’s too', async () => {
     const {runtime, seen} = runtimeOf();
-    await enginePortsOf(runtime, new Map(), () => undefined).distros(NEVER);
+    await enginePortsOf(
+      runtime,
+      {sessions: new Map(), logged: new Set()},
+      () => undefined,
+    ).distros(NEVER);
     deepStrictEqual(seen.lists, [{includeDockerDesktop: true}]);
   });
 
   it('F-6201 AC-13 (S053): the unknown name is shown as written, its link and icon syntax escaped', () => {
     const {runtime, seen} = runtimeOf();
-    enginePortsOf(runtime, new Map(), () => undefined).unknownDistro(
-      'no-such[x](command:y)',
-    );
+    enginePortsOf(
+      runtime,
+      {sessions: new Map(), logged: new Set()},
+      () => undefined,
+    ).unknownDistro('no-such[x](command:y)');
     deepStrictEqual(seen.notices, [
       'Unknown distro: no-such\\[x\\]\\(command:y\\)',
     ]);
@@ -172,17 +186,22 @@ describe('remote-wsl connect assembly (card #5226)', () => {
   it('F-6103: the old-build hook lets every connect go on', async () => {
     const {runtime} = runtimeOf();
     deepStrictEqual(
-      await enginePortsOf(runtime, new Map(), () => undefined).oldBuild(
-        UBUNTU,
-        NEVER,
-      ),
+      await enginePortsOf(
+        runtime,
+        {sessions: new Map(), logged: new Set()},
+        () => undefined,
+      ).oldBuild(UBUNTU, NEVER),
       undefined,
     );
   });
 
   it('F-6208 BR-9 (§5): a step in the distro runs on the registered distro under the 90 s silence watchdog', async () => {
     const {runtime, seen} = runtimeOf({}, ['$$=41']);
-    const ports = enginePortsOf(runtime, new Map(), () => undefined);
+    const ports = enginePortsOf(
+      runtime,
+      {sessions: new Map(), logged: new Set()},
+      () => undefined,
+    );
     await ports.nodeExecutable(UBUNTU, '/srv', NEVER);
     deepStrictEqual(
       [
@@ -204,7 +223,11 @@ describe('remote-wsl connect assembly (card #5226)', () => {
           useShellEnvironment,
         }),
       });
-      await enginePortsOf(runtime, new Map(), () => undefined).takeEnvironment(
+      await enginePortsOf(
+        runtime,
+        {sessions: new Map(), logged: new Set()},
+        () => undefined,
+      ).takeEnvironment(
         UBUNTU,
         'vscode-remote://wsl%2Bubuntu/home/user',
         NEVER,
@@ -217,11 +240,26 @@ describe('remote-wsl connect assembly (card #5226)', () => {
   it('the engine’s phases and log lines go to the connect’s listener and the log', () => {
     const phases: ConnectPhase[] = [];
     const {runtime, seen} = runtimeOf();
-    const ports = enginePortsOf(runtime, new Map(), phase => {
-      phases.push(phase);
-    });
+    const ports = enginePortsOf(
+      runtime,
+      {sessions: new Map(), logged: new Set()},
+      phase => {
+        phases.push(phase);
+      },
+    );
     ports.phase({name: 'installing'});
     ports.log('a line');
     deepStrictEqual([phases, seen.lines], [[{name: 'installing'}], ['a line']]);
+  });
+
+  it('F-6001 BR-7: a line logged once a window is written by the first connect that asks, and not by a later one', () => {
+    const {runtime, seen} = runtimeOf();
+    const memory = {sessions: new Map(), logged: new Set<string>()};
+    for (const label of ['first', 'second']) {
+      const ports = enginePortsOf(runtime, memory, () => undefined);
+      ports.logOnce('the note');
+      ports.log(label);
+    }
+    deepStrictEqual(seen.lines, ['the note', 'first', 'second']);
   });
 });

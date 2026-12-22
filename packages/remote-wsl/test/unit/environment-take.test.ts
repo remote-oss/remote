@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type {HostChannel, ScriptOutcome, ScriptRequest} from 'lib-host';
+import type {HostChannel} from 'lib-host';
 import {
   ENVIRONMENT_TAKE_SCRIPT,
   environmentOfRecord,
@@ -22,6 +22,7 @@ import {
   takeEnvironment,
   workspacePathOf,
 } from '../../src/connect/environment-take.ts';
+import {channelAnswering} from './connect-fixtures.ts';
 
 const NEVER = new AbortController().signal;
 
@@ -129,25 +130,6 @@ class Distro {
   remove(): void {
     rmSync(this.home, {recursive: true, force: true});
   }
-}
-
-/** A channel that answers every script with `lines` and `outcome`. */
-function answering(
-  lines: readonly string[],
-  outcome: ScriptOutcome,
-): HostChannel {
-  return {
-    runScript: (request: ScriptRequest, onLine) => {
-      for (const line of lines) {
-        onLine(line);
-      }
-      return Promise.resolve(outcome);
-    },
-    copyToHost: () => Promise.reject(new Error('not asked')),
-    identity: () => 'Ubuntu',
-    platformHint: () => 'linux',
-    clientPathOnHost: localFile => Promise.resolve(localFile),
-  };
 }
 
 /** The take of the default row through `channel`, with its log. */
@@ -306,7 +288,7 @@ describe('remote-wsl shell environment take (D11, card #5226)', () => {
     const answer = `record ${Buffer.from('NAME=secret-value').toString('base64')}`;
     deepStrictEqual(
       await takeThrough(
-        answering([answer], {kind: 'exited', status: 0}),
+        channelAnswering([], [answer], {kind: 'exited', status: 0}),
         WORKSPACE,
       ),
       [undefined, ['the shell environment: none, the record does not parse']],
@@ -314,11 +296,14 @@ describe('remote-wsl shell environment take (D11, card #5226)', () => {
   });
 
   it('F-6303 6.1: a take that fails, or prints no answer, gives none', async () => {
-    const failed = answering([], {
+    const failed = channelAnswering([], [], {
       kind: 'failed',
       failure: {kind: 'spawnFailed', detail: 'no wsl.exe'},
     });
-    const silent = answering(['something else'], {kind: 'exited', status: 0});
+    const silent = channelAnswering([], ['something else'], {
+      kind: 'exited',
+      status: 0,
+    });
     deepStrictEqual(
       [
         await takeThrough(failed, WORKSPACE),
@@ -332,7 +317,7 @@ describe('remote-wsl shell environment take (D11, card #5226)', () => {
   });
 
   it('F-6303 6.1: a window with no workspace, or one whose URI does not parse, takes nothing', async () => {
-    const unasked = answering([], {kind: 'exited', status: 0});
+    const unasked = channelAnswering([], [], {kind: 'exited', status: 0});
     deepStrictEqual(
       [
         await takeThrough(unasked, undefined),

@@ -12,6 +12,7 @@ import {
   connectWsl,
   engineFailure,
   type HeldSession,
+  NOT_WINDOWS_LINE,
   phaseOf,
   type ProxyReady,
 } from '../../src/connect/connect-engine.ts';
@@ -141,6 +142,9 @@ function scene(changes: Partial<ConnectEnginePorts> = {}): {
     },
     log: line => {
       lines.push(line);
+    },
+    logOnce: line => {
+      lines.push(`once: ${line}`);
     },
     ...changes,
   };
@@ -290,7 +294,7 @@ describe('remote-wsl connect engine (brief-wsl-connect §1, card #5226)', () => 
     deepStrictEqual(outcomes, ['distroUnknown Ubuntu', 'distroUnknown Ubuntu']);
   });
 
-  it('F-6201 §1 step 2: off Windows with no outer hop, and on a Windows with no wsl.exe, the connect is wslMissing and reads nothing more', async () => {
+  it('F-6201 §1 step 2, F-6001 BR-7: off Windows with no outer hop the connect is a handled wslMissing that notes the platform in the log once; on a Windows with no wsl.exe it is wslMissing for the presenter; neither reads more', async () => {
     const offWindows = scene({onWindows: false});
     const noWsl = scene({
       distros: () =>
@@ -303,10 +307,17 @@ describe('remote-wsl connect engine (brief-wsl-connect §1, card #5226)', () => 
       [
         await connectWsl(inputFor('Ubuntu'), offWindows.ports, NEVER),
         offWindows.calls,
+        offWindows.lines,
         await connectWsl(inputFor('Ubuntu'), noWsl.ports, NEVER),
         noWsl.calls,
       ],
-      [engineFailure('wslMissing'), [], engineFailure('wslMissing'), []],
+      [
+        engineFailure('wslMissing', {userAlreadyNotified: true}),
+        [],
+        [`once: ${NOT_WINDOWS_LINE}`],
+        engineFailure('wslMissing'),
+        [],
+      ],
     );
   });
 

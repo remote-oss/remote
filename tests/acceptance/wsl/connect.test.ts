@@ -4,12 +4,14 @@ import {runCommand} from '../../../tools/command-runner.ts';
 import {
   closeWindow,
   editorProduct,
+  reloadWindow,
   RESOLVING_INDICATOR,
   variable,
   waitFor,
   windowState,
 } from '../windows/harness.ts';
 import {openAddress} from '../windows/explorer-folders.ts';
+import {changedKeys, extensionStateOf} from '../windows/global-state.ts';
 import {
   dialogOf,
   notificationProgress,
@@ -120,6 +122,24 @@ async function connectWatched(
     gate.done = true;
     await sampler;
   }
+}
+
+/** The unknown-distro notices window `label` shows, with their button counts, once one is there. */
+async function unknownNotices(
+  label: string,
+): Promise<Array<{message: string; buttons: number}>> {
+  let facts: Array<{message: string; buttons: number}> = [];
+  await waitFor(
+    `the unknown-distro notice in ${label}`,
+    async () => {
+      facts = (await toastFacts(label).catch(() => []))
+        .filter(each => each.message.startsWith('Unknown distro'))
+        .map(each => ({message: each.message, buttons: each.buttons.length}));
+      return facts.length > 0;
+    },
+    120_000,
+  );
+  return facts;
 }
 
 describe('the WSL connect (card #5226)', function () {
@@ -251,20 +271,7 @@ describe('the WSL connect (card #5226)', function () {
         `vscode-remote://wsl+${typed}/home/user/${label}`,
         label,
       );
-      let facts: Array<{message: string; buttons: number}> = [];
-      await waitFor(
-        `the unknown-distro notice in ${label}`,
-        async () => {
-          facts = (await toastFacts(label))
-            .filter(each => each.message.startsWith('Unknown distro'))
-            .map(each => ({
-              message: each.message,
-              buttons: each.buttons.length,
-            }));
-          return facts.length > 0;
-        },
-        120_000,
-      );
+      const facts = await unknownNotices(label);
       deepStrictEqual(
         {facts, dialog: (await dialogOf(label)) !== undefined},
         {
@@ -275,5 +282,41 @@ describe('the WSL connect (card #5226)', function () {
     } finally {
       await closeWindow(label).catch(() => undefined);
     }
+  });
+
+  it('F-6201 AC-14 (con6-unknown-reload): reloading the window of an unknown distro shows "Unknown distro: <name>" again', async () => {
+    const label = 'c6-unknown-reload';
+    const typed = 'no-such-distro';
+    try {
+      await openAddress(
+        `vscode-remote://wsl+${typed}/home/user/${label}`,
+        label,
+      );
+      await unknownNotices(label);
+      await reloadWindow(label);
+      deepStrictEqual(await unknownNotices(label), [
+        {message: `Unknown distro: ${typed}`, buttons: 0},
+      ]);
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+  });
+
+  it('F-6201 AC-23 (con6-state): a connect stores no key of its own in the extension’s global state but the per-platform usage time', async () => {
+    const {ubuntu2} = distros();
+    const folder = folderIn(ubuntu2, 'c6-state');
+    const label = 'c6-state';
+    const before = await extensionStateOf('remote-oss.remote-wsl');
+    try {
+      await connectWatched(ubuntu2, ubuntu2, folder, label);
+    } finally {
+      await closeWindow(label).catch(() => undefined);
+    }
+    const after = await extensionStateOf('remote-oss.remote-wsl');
+    deepStrictEqual(
+      changedKeys(before, after).filter(key => !key.startsWith('usageTime.')),
+      [],
+      JSON.stringify(after),
+    );
   });
 });

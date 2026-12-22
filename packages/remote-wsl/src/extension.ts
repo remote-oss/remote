@@ -45,6 +45,7 @@ import {
 import {activateWsl} from './activation.ts';
 import {
   enginePortsOf,
+  type HostMemory,
   type WslConnectRuntime,
 } from './connect/connect-assembly.ts';
 import type {HeldSession} from './connect/connect-engine.ts';
@@ -279,14 +280,17 @@ async function registerConnect(
     now: Date.now,
     operations: {probe, startOrReuse, ensureServer},
   };
-  const sessions = new Map<string, HeldSession>();
+  const memory: HostMemory = {
+    sessions: new Map<string, HeldSession>(),
+    logged: new Set<string>(),
+  };
   const registration = await registerResolver(
     resolverEditorOf(vscode, {detailsCommand: commands.showLog.id}),
     {
       ...WSL_RESOLVER_OPTIONS,
       family: 'wsl',
       connector: wslConnectorOf({
-        portsOf: phase => enginePortsOf(runtime, sessions, phase),
+        portsOf: phase => enginePortsOf(runtime, memory, phase),
         revealLog: () => {
           void vscode.commands.executeCommand(commands.showLog.id);
         },

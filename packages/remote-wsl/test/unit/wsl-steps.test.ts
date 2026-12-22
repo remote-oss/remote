@@ -1,9 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
 import type {ConnectPhase, Failed} from 'lib-authority';
-import type {HostChannel, ScriptOutcome, ScriptRequest} from 'lib-host';
+import type {ScriptOutcome, ScriptRequest} from 'lib-host';
 import {wslPolicy} from 'lib-server';
 import type {
-  ProbedHost,
   probe,
   ScriptParameters,
   startOrReuse,
@@ -24,25 +23,12 @@ import type {
   ensureServer,
   EnsureServerOutcome,
 } from '../../src/server/ensure-server.ts';
-import {loggerInto, PROFILE} from './connect-fixtures.ts';
-
-const HOST: ProbedHost = {
-  operatingSystem: 'linux',
-  architecture: 'x64',
-  libc: 'glibc',
-  release: 'ubuntu',
-  prettyName: 'Ubuntu',
-  home: '/home/user',
-  temporaryFolder: '/tmp',
-  loginShell: '/bin/bash',
-  tools: ['wget'],
-  busyboxWget: false,
-  sshAuthSock: '',
-  display: '',
-  installed: false,
-  installFolder: '/home/user/.wslfixture-server/bin/abc123',
-  treeComplete: false,
-};
+import {
+  channelAnswering,
+  HOST,
+  loggerInto,
+  PROFILE,
+} from './connect-fixtures.ts';
 
 const FOLDER = '/home/user/.wslfixture-server/bin/abc123';
 
@@ -56,27 +42,6 @@ const UBUNTU: MatchedDistro = {
 const NEVER = new AbortController().signal;
 
 const TITLE = 'Starting VS Code in WSL ([Ubuntu](command:remote-wsl.showLog))';
-
-/** A channel whose every script prints `printed` and ends with `outcome`; each request is kept. */
-function channelAnswering(
-  requests: ScriptRequest[],
-  printed: readonly string[] = [],
-  outcome: ScriptOutcome = {kind: 'exited', status: 0},
-): HostChannel {
-  return {
-    runScript: (request, onLine) => {
-      requests.push(request);
-      for (const line of printed) {
-        onLine(line);
-      }
-      return Promise.resolve(outcome);
-    },
-    copyToHost: () => Promise.reject(new Error('not asked')),
-    identity: () => 'Ubuntu',
-    platformHint: () => 'linux',
-    clientPathOnHost: localFile => Promise.resolve(localFile),
-  };
-}
 
 /** What the steps of one scene did. */
 interface Scene {

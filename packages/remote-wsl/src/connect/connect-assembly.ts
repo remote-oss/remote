@@ -53,10 +53,17 @@ export interface WslConnectRuntime extends Omit<
   setTimer: SetTimer;
 }
 
-/** The ports of one connect: phases go to `phase`, and the sessions of the extension host are `sessions`. */
+/** What the extension host keeps across its connects, for as long as the window runs: a reload starts anew. */
+export interface HostMemory {
+  sessions: Map<string, HeldSession>;
+  /** The log lines written once for the window, already written. */
+  logged: Set<string>;
+}
+
+/** The ports of one connect: phases go to `phase`, and what the extension host keeps across connects is `memory`. */
 export function enginePortsOf(
   runtime: WslConnectRuntime,
-  sessions: Map<string, HeldSession>,
+  memory: HostMemory,
   phase: (phase: ConnectPhase) => void,
 ): ConnectEnginePorts {
   const settings = runtime.settings();
@@ -88,7 +95,7 @@ export function enginePortsOf(
     onWindows: runtime.onWindows,
     product: runtime.product,
     commit: runtime.commit,
-    sessions,
+    sessions: memory.sessions,
     versionAnswers: async port =>
       runtime.commit !== undefined &&
       (await runtime.fetchVersion(port, VERSION_LIMIT_MILLISECONDS)) ===
@@ -116,5 +123,11 @@ export function enginePortsOf(
       ),
     phase,
     log,
+    logOnce: line => {
+      if (!memory.logged.has(line)) {
+        memory.logged.add(line);
+        log(line);
+      }
+    },
   };
 }

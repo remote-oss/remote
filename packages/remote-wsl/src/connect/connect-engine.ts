@@ -132,7 +132,13 @@ export interface ConnectEnginePorts {
   ): Promise<Readonly<Record<string, string>> | undefined>;
   phase(phase: ConnectPhase): void;
   log(line: string): void;
+  /** Writes `line` to the log the first time the window asks for it, and never again. */
+  logOnce(line: string): void;
 }
+
+/** The log's note, once a window, that a connect off Windows found no WSL: the platform has none. */
+export const NOT_WINDOWS_LINE =
+  'WSL is not installed: the platform is not Windows';
 
 /** A failure the connect gives of its own: never retried by core, with no hints. */
 export function engineFailure(
@@ -210,7 +216,8 @@ export async function connectWsl(
   const target = input.target as WslTarget;
   const typed = target.distro;
   if (!ports.onWindows && target.outer === undefined) {
-    return engineFailure('wslMissing');
+    ports.logOnce(NOT_WINDOWS_LINE);
+    return engineFailure('wslMissing', {userAlreadyNotified: true});
   }
   const checked = developmentBuildCheck(ports.commit);
   if (checked.kind === 'refused') {
