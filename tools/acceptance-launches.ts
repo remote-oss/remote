@@ -2117,6 +2117,7 @@ export function launchesOf(root: string): Launch[] {
       files: [
         'cli-bin.test.ts',
         'install-linux.test.ts',
+        'install-macos.test.ts',
         'install-path.test.ts',
       ],
       workspaceTrust: true,

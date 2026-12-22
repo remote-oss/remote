@@ -123,10 +123,6 @@ function sceneOf(options: {
       done.push('choose');
       return Promise.resolve();
     },
-    closeRemote: () => {
-      done.push('close');
-      return Promise.resolve();
-    },
     reloadWindow: () => {
       done.push('reload');
       return Promise.resolve();
@@ -174,7 +170,7 @@ describe('the presenter of an attach that failed (card containers-163, part A)',
     );
   });
 
-  it('F-0601 AC-14, AC-32: Choose Container reopens the picker, and Close Remote closes the remote, each leaving the window as it is', async () => {
+  it('F-0601 AC-14, AC-32: Choose Container reopens the picker, and Close Remote gives the host’s closeRemote outcome and calls no port (the host closes the remote and leaves the resolve pending)', async () => {
     const chosen = sceneOf({dialog: 'Choose Container'});
     const closed = sceneOf({dialog: 'Close Remote'});
     deepStrictEqual(
@@ -184,7 +180,7 @@ describe('the presenter of an attach that failed (card containers-163, part A)',
         await closed.present(attachedNotFound('/n')),
         closed.done.slice(1),
       ],
-      ['handled', ['choose'], 'handled', ['close']],
+      ['handled', ['choose'], 'closeRemote', []],
     );
   });
 
