@@ -36,9 +36,10 @@ import {
   pressEscape,
   quickPickOf,
   quickPickRows,
-  type RowDetails,
+  type IconViewRow,
   rowInlineActions,
   rowTooltip,
+  viewRowsWithIcons,
   waitForDialog,
   windowTitle,
   chooseQuickPickRow,
@@ -52,7 +53,6 @@ import {cloneFailureButtons} from '../windows/dialog-reading.ts';
 import {
   menuOf,
   rowOf,
-  rowsOfOpenedView,
   underDevContainers,
   VIEW,
 } from '../windows/dev-containers-view.ts';
@@ -152,10 +152,51 @@ async function reachRecovery(source: string, folder: string): Promise<void> {
   await recover(folder);
 }
 
+/**
+ * The rows of the Dev Containers view of window `name`, the whole list, once one is labelled `label`: the Remote
+ * Explorer is opened on every look, and the view reads again when `refreshed`, since another window's container is no
+ * Docker event of this one.
+ */
+async function rowsWithLabel(
+  name: string,
+  label: string,
+  refreshed: boolean,
+): Promise<IconViewRow[]> {
+  let shown: IconViewRow[] = [];
+  let lastError = '';
+  let reads = 0;
+  try {
+    await waitFor(
+      `a row ${JSON.stringify(label)} of ${VIEW} in window ${name}`,
+      async () => {
+        try {
+          await inWindow(name, 'workbench.view.remote');
+          if (refreshed) {
+            await inWindow(name, 'remote-containers.explorerTargetsRefresh');
+          }
+          shown = (await viewRowsWithIcons(name, VIEW)) ?? [];
+          reads += 1;
+        } catch (caught) {
+          lastError = caught instanceof Error ? caught.message : String(caught);
+          return false;
+        }
+        return shown.some(each => each.label === label);
+      },
+      120_000,
+    );
+  } catch (caught) {
+    throw new Error(
+      `${caught instanceof Error ? caught.message : String(caught)}; the last of ${String(reads)} reads gave ${String(shown.length)} rows: ${JSON.stringify(shown.map(each => each.label))}; the last error: ${lastError}`,
+      {cause: caught},
+    );
+  }
+  return shown;
+}
+
 /** What the Dev Containers view of window `name`, whose rows are `rows`, shows for the row `label`, as the criteria read it. */
 async function recoveryRowReads(
   name: string,
-  rows: readonly RowDetails[],
+  rows: readonly IconViewRow[],
   label: string,
 ): Promise<Record<string, unknown>> {
   return {
@@ -369,7 +410,13 @@ describe('The recovery container (card containers-160, part A)', function () {
     );
   });
 
-  it('F-0901 AC-46, AC-47 (c3659-recovery-rows): the recovery container is listed under Other Containers by its image, Connected with the attach actions in its own window, and Running with Stop and Remove in an unconnected window', async () => {
+  it('F-0901 AC-46, AC-47 (c3659-recovery-rows-part): the recovery container is listed under Other Containers by its image, Connected with the attach actions in its own window, and Running with Stop and Remove in an unconnected window', async () => {
+    // A container that exited before shows the time it has run (AC-6): the row reaches a fresh one, so its tooltip is the bare state.
+    for (const earlier of await recoveryContainers(
+      await volumeOf(repository.url),
+    )) {
+      await execFileAsync('docker', ['rm', '-f', earlier]);
+    }
     await reachRecovery(repository.url, FIRST);
     const [container = ''] = await recoveryContainers(
       await volumeOf(repository.url),
@@ -379,17 +426,14 @@ describe('The recovery container (card containers-160, part A)', function () {
       /^\//,
       '',
     );
-    function hasLabel(rows: RowDetails[]): boolean {
-      return rows.some(each => each.label === label);
-    }
     const own = await recoveryRowReads(
       FIRST,
-      await rowsOfOpenedView(FIRST, hasLabel),
+      await rowsWithLabel(FIRST, label, false),
       label,
     );
     const other = await recoveryRowReads(
       'local',
-      await rowsOfOpenedView('local', hasLabel, 120_000, true),
+      await rowsWithLabel('local', label, true),
       label,
     );
     await closeWindow(FIRST);

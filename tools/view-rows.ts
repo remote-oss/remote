@@ -13,6 +13,8 @@ export interface ViewRowRead {
   description: string;
   level: number;
   expanded: boolean | null;
+  /** The row's codicon (`vm-running`) or the file name of its own icon (`vm-active.svg`), empty when it draws none. */
+  icon: string;
   /** The row's own index in the list: the virtualised list puts it on every row it renders. */
   index: number;
 }
