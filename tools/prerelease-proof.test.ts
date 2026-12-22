@@ -93,8 +93,8 @@ describe('prerelease-proof (ADR-0017)', function () {
       [
         ['the publisher exited with 3: stand-in publisher: refused'],
         [
-          `${RELEASE_VSIX}: the manifest carries Microsoft.VisualStudio.Code.PreRelease: a pre-release, which prerelease.yml publishes`,
-          `${RELEASE_VSIX}: the manifest's version 0.3.2026120306 has an odd minor above 0.1, which only pre-releases take`,
+          `${path.normalize(RELEASE_VSIX)}: the manifest carries Microsoft.VisualStudio.Code.PreRelease: a pre-release, which prerelease.yml publishes`,
+          `${path.normalize(RELEASE_VSIX)}: the manifest's version 0.3.2026120306 has an odd minor above 0.1, which only pre-releases take`,
         ],
         [true],
       ],

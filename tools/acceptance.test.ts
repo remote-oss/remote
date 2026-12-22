@@ -64,6 +64,7 @@ import {
   mappedPort,
   installsOf,
   packagedExtensions,
+  pinnedExtensionsOf,
   removeBundles,
   runAcceptance,
   runCommand,
@@ -119,7 +120,7 @@ import {
   processListingCommand,
 } from './browser-stand-in.ts';
 import type {CommandRunner} from './command-runner.ts';
-import {REPOSITORY_ROOT} from './repository.ts';
+import {messageOf, REPOSITORY_ROOT} from './repository.ts';
 import {TemporaryWorkspace} from './temporary-workspace.ts';
 
 const CONTAINER = 'c0ffee';
@@ -162,6 +163,8 @@ class FakeHarness implements HarnessDependencies {
   testResult: AttemptResult = {exitCode: 0, output: ''};
   readonly labelResults = new Map<string, AttemptResult>();
   readonly launched: Array<string | undefined> = [];
+  /** How many of the cluster's next deletes fail (#5428). */
+  clusterStopFailures = 0;
   /** The files of the run's folder as the first launch found them, by name. */
   readonly firstLaunchFiles = new Map<string, string>();
   /** The files each plain launch leaves in the run's folder, by their path below it, with their text. */
@@ -301,10 +304,28 @@ class FakeHarness implements HarnessDependencies {
     );
     return Promise.resolve({
       stop: () => {
-        this.calls.push('cluster stopped');
+        this.calls.push(`cluster stopped after ${this.launched.join(',')}`);
+        if (this.clusterStopFailures > 0) {
+          this.clusterStopFailures -= 1;
+          return Promise.reject(new Error('the cluster delete failed'));
+        }
         return Promise.resolve();
       },
     });
+  };
+
+  readonly pinnedExtensions = (
+    extensionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> => {
+    this.calls.push(`pinned extensions ${extensionIds.join(' ')}`);
+    return Promise.resolve(
+      new Map(
+        extensionIds.map(extensionId => [
+          extensionId,
+          `/downloads/extensions/${extensionId}.vsix`,
+        ]),
+      ),
+    );
   };
 
   readonly prepareWslDistros = (
@@ -706,6 +727,7 @@ const LAUNCH_ORDER = [
   'containers-ssh-env-host',
   'containers-ssh-noclient',
   'containers-k8s',
+  'containers-tools',
   'extensionpack',
   'extensionpack-german',
   'extensionpack-partial',
@@ -1884,6 +1906,12 @@ describe('acceptance', () => {
           '/run',
           ['/dist/remote-ssh.vsix', '/run/window-agent.vsix'],
           launchesOf(REPOSITORY_ROOT),
+          new Map([
+            [
+              'ms-azuretools.vscode-containers',
+              '/downloads/container-tools.vsix',
+            ],
+          ]),
         ),
         [
           {
@@ -2052,6 +2080,13 @@ describe('acceptance', () => {
             'containers-ssh-noclient',
             'containers-k8s',
           ].map(containersOnly),
+          {
+            ...containersOnly('containers-tools'),
+            files: [
+              ...containersOnly('containers-tools').files,
+              '/downloads/container-tools.vsix',
+            ],
+          },
           ...['extensionpack', 'extensionpack-german'].map(label => ({
             folder: path.join('/run', `extensions-${label}`),
             files: [
@@ -2153,6 +2188,77 @@ describe('acceptance', () => {
           ],
         )[1]?.files,
         ['/a.vsix'],
+      );
+    });
+
+    it('#3826: a launch whose pinned extension has no file in the run is refused', () => {
+      let message = '';
+      try {
+        installsOf(
+          workspace.root,
+          '/run',
+          ['/a.vsix'],
+          [
+            {
+              label: 'tools',
+              kind: 'plain',
+              suite: 'tools',
+              pinnedExtensions: ['publisher.tool'],
+            },
+          ],
+        );
+      } catch (caught) {
+        message = messageOf(caught);
+      }
+      deepStrictEqual(
+        message,
+        'launch tools installs publisher.tool, but the run fetched no file for it',
+      );
+    });
+
+    it('#3826: a launch with pinned extensions alone gets a folder of its own, with the run’s files and the pinned ones', () => {
+      deepStrictEqual(
+        installsOf(
+          workspace.root,
+          '/run',
+          ['/a.vsix'],
+          [
+            {
+              label: 'tools',
+              kind: 'plain',
+              suite: 'tools',
+              pinnedExtensions: ['publisher.tool'],
+            },
+          ],
+          new Map([['publisher.tool', '/downloads/tool.vsix']]),
+        )[1],
+        {
+          folder: path.join('/run', 'extensions-tools'),
+          files: ['/a.vsix', '/downloads/tool.vsix'],
+          client: 'vscodium',
+        },
+      );
+    });
+
+    it('#3826: the pinned extensions of the chosen launches are each named once, and a runner launch has none', () => {
+      deepStrictEqual(
+        pinnedExtensionsOf([
+          {label: 'local', runner: 'runner', suite: 'suite-local'},
+          {
+            kind: 'plain',
+            label: 'one',
+            suite: 'one',
+            pinnedExtensions: ['publisher.tool'],
+          },
+          {
+            kind: 'plain',
+            label: 'two',
+            suite: 'two',
+            pinnedExtensions: ['publisher.tool', 'other.tool'],
+          },
+          {kind: 'plain', label: 'three', suite: 'three'},
+        ]),
+        ['publisher.tool', 'other.tool'],
       );
     });
   });
@@ -2361,7 +2467,48 @@ describe('acceptance', () => {
       );
     });
 
-    it("#3773: a run with containers-k8s starts the cluster once on the run's dev container image, and deletes it at the end", async () => {
+    it('#3826: a run with containers-tools fetches Container Tools once and installs its file into that launch’s folder alone', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'containers-tools',
+      ]);
+      deepStrictEqual(
+        {
+          fetched: harness.calls.filter(call =>
+            call.startsWith('pinned extensions'),
+          ),
+          installedInto: harness.calls
+            .filter(call =>
+              call.includes(
+                '/downloads/extensions/ms-azuretools.vscode-containers.vsix',
+              ),
+            )
+            .map(call => /--extensions-dir=(\S+)/u.exec(call)?.[1]),
+        },
+        {
+          fetched: ['pinned extensions ms-azuretools.vscode-containers'],
+          installedInto: [
+            path.join(harness.runFolder, 'extensions-containers-tools'),
+          ],
+        },
+      );
+    });
+
+    it('#3826: a run without a launch that pins an extension fetches none, and installs nothing into containers-tools’ folder', async () => {
+      await runAcceptance(workspace.root, harness, 'vscodium', ['containers']);
+      deepStrictEqual(
+        {
+          fetched: harness.calls.filter(call =>
+            call.startsWith('pinned extensions'),
+          ),
+          toolsFolder: harness.calls.filter(call =>
+            call.includes('extensions-containers-tools'),
+          ),
+        },
+        {fetched: [], toolsFolder: []},
+      );
+    });
+
+    it("#3773: a run with containers-k8s starts the cluster once on the run's dev container image, and deletes it when the launch ends", async () => {
       await runAcceptance(workspace.root, harness, 'vscodium', [
         'containers-k8s',
       ]);
@@ -2372,9 +2519,45 @@ describe('acceptance', () => {
           .map(call => call.replace(/ acceptance-\S+ /u, ' <run> ')),
         [
           `cluster started ${runId} <run> ${devContainerImageOf(runId)}`,
-          'cluster stopped',
+          'cluster stopped after containers-k8s',
         ],
       );
+    });
+
+    /** The cluster's deletions, each with the launches run before it, and the launches, of a run of containers-k8s and then containers-view (#5428). */
+    async function clusterAcrossTwoLaunches(): Promise<unknown> {
+      await runAcceptance(workspace.root, harness, 'vscodium', [
+        'containers-k8s',
+        'containers-view',
+      ]);
+      return [
+        harness.calls.filter(call => call.startsWith('cluster stopped')),
+        harness.launched,
+      ];
+    }
+    const DELETED_AFTER_K8S = [
+      ['cluster stopped after containers-k8s'],
+      ['containers-k8s', 'containers-view'],
+    ];
+
+    it('#5428: the cluster is deleted once, when containers-k8s ends, so containers-view after it finds none of its nodes', async () => {
+      deepStrictEqual(await clusterAcrossTwoLaunches(), DELETED_AFTER_K8S);
+    });
+
+    it('#5428: a containers-k8s whose rows fail still deletes the cluster when it ends, and the run goes on', async () => {
+      harness.labelResults.set('containers-k8s', {exitCode: 1, output: ''});
+      deepStrictEqual(await clusterAcrossTwoLaunches(), DELETED_AFTER_K8S);
+    });
+
+    it("#5428: a cluster delete that fails when containers-k8s ends leaves the later launches to run, and the run's end deletes the cluster", async () => {
+      harness.clusterStopFailures = 1;
+      deepStrictEqual(await clusterAcrossTwoLaunches(), [
+        [
+          'cluster stopped after containers-k8s',
+          'cluster stopped after containers-k8s,containers-view',
+        ],
+        ['containers-k8s', 'containers-view'],
+      ]);
     });
 
     it('tooling-57: a run with the containers launch publishes its templates into the registry and passes the index and the templates registry', async () => {
@@ -3055,6 +3238,7 @@ describe('acceptance', () => {
         macHostBlock: unreachable,
         macHostLogin: unreachable,
         prepareTemplates: unreachable,
+        pinnedExtensions: unreachable,
       };
     }
 
@@ -3122,6 +3306,8 @@ describe('acceptance', () => {
               : {}),
           };
     const BASE = {
+      'extensions.autoCheckUpdates': false,
+      'extensions.autoUpdate': 'off',
       'remote.SSH.configFile': '/run/ssh_config',
       'remote.SSH.preferredLocalPortRange': WINDOW_PORT_RANGE,
       'terminal.integrated.gpuAcceleration': 'off',
@@ -3244,6 +3430,33 @@ describe('acceptance', () => {
         'acceptance: launch remote',
         'ran remote',
         'ran the one configuration',
+      ]);
+    });
+
+    it('#3826: right after the line of a launch with pinned extensions, the run names each one’s id, version and sha256', async () => {
+      const reported: string[] = [];
+      const {command} = recordingCommand();
+      await runReporting(
+        reported,
+        [
+          {
+            kind: 'plain',
+            label: 'tools',
+            suite: 'tools',
+            pinnedExtensions: ['ms-azuretools.vscode-containers'],
+          },
+        ],
+        '',
+        command,
+        () => {
+          reported.push('ran tools');
+          return Promise.resolve({exitCode: 0, output: ''});
+        },
+      );
+      deepStrictEqual(reported.slice(0, 3), [
+        'acceptance: launch tools',
+        'acceptance: tools installs ms-azuretools.vscode-containers 2.4.5 (Open VSX, sha256 2682ba725c8017867f8e90d7b7737946fa0bb6a897f9011db690917d7bc449f2)',
+        'ran tools',
       ]);
     });
 
@@ -4672,7 +4885,16 @@ describe('acceptance', () => {
             'linux',
           ),
         ],
-        [true, [], true, {'terminal.integrated.gpuAcceleration': 'off'}],
+        [
+          true,
+          [],
+          true,
+          {
+            'extensions.autoCheckUpdates': false,
+            'extensions.autoUpdate': 'off',
+            'terminal.integrated.gpuAcceleration': 'off',
+          },
+        ],
       );
     });
 

@@ -1,8 +1,9 @@
 # ADR-0011: Lifecycle commands run in a real terminal, through the editor's own node-pty
 
-- Status: accepted
-- Date: 2026-10-16
-- Deciders: the user (2026-10-16, "I approve giving lifecycle commands a terminal"); written by the lead (athena)
+- Status: accepted; amended 2026-12-10 by the user (decisions 2, 4, 5 and 7, in the Amendment below)
+- Date: 2026-10-16; amended 2026-12-10
+- Deciders: the user (2026-10-16, "I approve giving lifecycle commands a terminal"; 2026-12-10, the Amendment);
+  written by the lead (athena)
 - Scope: `remote-containers` (C3 cli-bridge and its preload, C4 the lifecycle's wiring, C7 the "Configuring..."
   terminal)
 - Requirements: F-0415 AC-36 and 7.E6; R-26; ADR-0007 (the editor version floor), ADR-0009 (the CLI bridge),
@@ -107,3 +108,59 @@ containers-38 §3.3 named this change: "a CLI that bundles `node-pty`" flips bot
 - **Review:** a PR that sets `NODE_PATH` in a child's environment, adds `node-pty` to the VSIX, or flips a platform
   without its acceptance rows fails the design check. Raising the editor floor (ADR-0007) or bumping the editor in
   CI runs the acceptance rows above.
+
+## Amendment (2026-12-10)
+
+### Context
+
+An editor build that keeps `node-pty` unpacked, in `<appRoot>/node_modules/node-pty`, still has a
+`<appRoot>/node_modules.asar` without `node-pty` in it. The preload's one fallback folder failed there, every
+lifecycle run fell back to pipes, and nothing said so. The user measured it on macOS with
+`if [ -t 0 ]; then echo STDIN=TTY; else echo STDIN=PIPE; fi` in an `initializeCommand`: `STDIN=PIPE`. A probe under
+that build's own binary loaded `node-pty` from `<appRoot>/node_modules/node-pty` and from neither asar path. With that
+folder named, the same CLI run printed `tty? yes`, showed its prompt at once and echoed each key once.
+
+The symptoms were the pipe's: the terminal echoed the keys itself and held the line until Enter, a program buffered
+its prompt, and each extra Enter reached the command as an empty answer. Three more gaps showed with a working pty:
+keys typed before the marker came were echoed and dropped; output waited up to 50 ms for a newline or for a quiet
+spell, so each echoed key came late and a line that kept changing (a spinner) never showed; and the size reached the
+pty only once, at the start, before the terminal had reported one.
+
+### Decision
+
+1. **Decision 2 names two folders, in order.** `cli-paths.ts` gives `<appRoot>/node_modules.asar`, then
+   `<appRoot>/node_modules`. `REMOTE_OSS_EDITOR_MODULES` carries the list as JSON. The preload tries the default
+   resolution first; when it finds no copy, the preload loads each folder's `node-pty` in turn and resolves the CLI's
+   `node-pty` to the first that loads. A default copy that resolves but can't load is not passed over for an editor
+   copy, as before. A placed CLI names its one server folder; the bootstrap image names none.
+2. **Keys typed before the run's presentation is known wait.** The terminal neither echoes nor drops them. Once the
+   run attaches, they go through in its presentation: raw to an `echoed` run, through the terminal's line handling
+   for a `plain` one.
+3. **Decision 7: the lifecycle channel is not held by line.** On the `postCreate` channel each raw chunk goes out at
+   once, scrubbed, except the end of it that could begin a secret (R-26). That end waits for the text that completes
+   or rules it out, for another event on its channel, for the end of the process, or for 50 ms with no further chunk.
+   A secret is never shown in part. Other raw output (the build's own) stays held by line.
+4. **Decision 5: a resize reaches the pty.** On the local host each run gets a size file, named to the preload by
+   `REMOTE_OSS_TERMINAL_SIZE` and removed from the CLI's environment like the other variables. Each size the
+   terminal reports, its first included, is written whole to that file, and the CLI is sent SIGWINCH. The preload
+   then resizes each live pty of the loaded `node-pty`; a pty in the container passes the size on through its
+   `docker exec -t`. A host that runs the CLI elsewhere (WSL, SSH, a container) offers no resize, as before.
+5. **Decision 4: a load that fails says why.** The marker of a run whose preload tried to load `node-pty` and failed
+   carries `failures`, one line per copy tried (or `module.registerHooks is not available`). C3 writes them as one
+   warning line of the Dev Containers log. The terminal itself shows no new text: a line in it would be a new
+   user-visible string, which needs the spec first (R-60).
+
+### Consequences
+
+- An editor build with either layout gives lifecycle commands a terminal. A build with neither still falls back to
+  pipes, and the log now says which paths were tried and why each failed.
+- The Dev Containers log can show a lifecycle line in more than one piece when the command wrote it in pieces.
+- Windows and WSL stay `plain` (decision 6).
+
+### Check
+
+- **Unit:** the preload rows for the second folder, the failure reasons, the missing hook API, the size file and
+  SIGWINCH; C3's rows for the warning line, the resize hand-off and the size channel's removal; the hold rows for the
+  lifecycle channel and a secret's prefix; the presenter rows for keys typed before the run attaches and for resizes.
+- **Measurement:** the probe above, under the user's editor build on macOS, before and after decision 1.
+

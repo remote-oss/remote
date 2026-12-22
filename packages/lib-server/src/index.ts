@@ -66,6 +66,7 @@ export {
 export {heldServer, type HeldServerOutcome} from './lifecycle/held-server.ts';
 export {
   plan,
+  planSourceOf,
   type ExistingLayout,
   type HostFacts,
   type Plan,

@@ -1924,8 +1924,9 @@ function rowMenuScript(
 
 /**
  * The labels of the context menu that a right click on the row `rowLabel` of view `viewName` in window `name` opens, in
- * order; none when it opens no menu. The menu is closed again. It waits for the row to be drawn, so a row that is not
- * drawn yet, or is mid-render, is found; it fails naming the row when it never is.
+ * order; none when it opens no menu. The menu is closed again. The row is wheeled into the list's viewport first, since a
+ * virtualized list keeps only the rows of its viewport in the DOM. It waits for the row to be drawn, so a row that is
+ * not drawn yet, or is mid-render, is found; it fails naming the row when it never is.
  */
 export async function rowContextMenu(
   name: string,
@@ -2058,8 +2059,9 @@ export async function rowInlineActions(
 
 /**
  * Clicks the item `itemLabel` of the context menu that a right click on the row `rowLabel` of view `viewName` in
- * window `name` opens. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is found; it
- * fails naming the row, or the menu's items, when it finds no such row or item.
+ * window `name` opens. The row is wheeled into the list's viewport first, since a virtualized list keeps only the rows
+ * of its viewport in the DOM. It waits for the row to be drawn, so a row that is not drawn yet, or is mid-render, is
+ * found; it fails naming the row, or the menu's items, when it finds no such row or item.
  */
 export async function rowMenuAction(
   name: string,
@@ -2068,6 +2070,7 @@ export async function rowMenuAction(
   itemLabel: string,
   position?: RowPosition,
 ): Promise<void> {
+  await ensureRowDrawn(name, viewName, rowLabel);
   const outcome = await settled(
     () =>
       `the one row labelled ${JSON.stringify(rowLabel)} of ${viewName} in window ${name}`,
@@ -3656,6 +3659,36 @@ export async function watchToasts(
       return null;
     })()`,
   );
+}
+
+/**
+ * Starts recording, in the page of window `name`, each title the page has, so that a title that is replaced before a
+ * read of the page comes round is still seen. A page that reloads loses its record, so a row that waits across a
+ * reload calls this again, and calling it again keeps the record.
+ */
+export async function watchTitles(name: string): Promise<void> {
+  await evaluate<null>(
+    name,
+    `(() => {
+      if (window.__titleLog === undefined) {
+        const log = new Set();
+        window.__titleLog = log;
+        const read = () => log.add(document.title);
+        new MutationObserver(read).observe(document.querySelector('title') ?? document.head, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        });
+        read();
+      }
+      return null;
+    })()`,
+  );
+}
+
+/** The titles that {@link watchTitles} recorded in window `name`, in the order the page had them. */
+export async function titlesSeen(name: string): Promise<string[]> {
+  return evaluate<string[]>(name, `[...(window.__titleLog ?? [])]`);
 }
 
 /** The toasts that {@link watchToasts} recorded in window `name`, as `message | bar`. */
@@ -5273,7 +5306,11 @@ function harnessItemPickReads(): ItemPickReads {
       settled(
         () => `the item ${JSON.stringify(label)} in the pick of window ${name}`,
         async () =>
-          (await quickPickOf(name))?.items.includes(label) ? true : undefined,
+          (await quickPickOf(name))?.items.some(
+            item => item === label || item.trim() === label,
+          )
+            ? true
+            : undefined,
         FILTER_MILLISECONDS,
       ).then(
         () => true,
@@ -5288,7 +5325,8 @@ function harnessItemPickReads(): ItemPickReads {
 }
 
 /**
- * Chooses the item labelled `label` of the quick pick open in window `name`: it types the label into the pick's input,
+ * Chooses the item labelled `label` of the quick pick open in window `name`, a label an icon leaves a leading space in
+ * counting as the label: it types the label into the pick's input,
  * which leaves that item alone and active, and presses Enter. The label is looked for in the list after the filter has
  * applied, because the pick's virtualized list draws only as many rows as its window has room for, and the item can be
  * one it has not drawn. It fails naming every item of the pick when the filter leaves none labelled `label`.
