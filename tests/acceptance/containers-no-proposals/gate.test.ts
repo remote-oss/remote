@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {readdirSync, readFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
 import {
@@ -8,9 +8,9 @@ import {
   commandsOf,
   devContainerFolder,
   devContainersOf,
-  editorLogsFolder,
   inWindow,
   reloadWindow,
+  rendererLines,
   waitFor,
   windowEvents,
   windowState,
@@ -40,35 +40,20 @@ const OUR_SECTIONS = ['Dev Containers', 'Details (Containers)', 'Dev Volumes'];
 const PROPOSAL_WARNING =
   "View container 'remote' requires 'enabledApiProposals: [\"contribViewsRemote\"]'";
 
-/** The lines of the run editor's window logs that are core's warning for the remote view container and the contribViewsRemote proposal. */
+/** The lines of the local window's own renderer log that are core's warning for the remote view container and the contribViewsRemote proposal. */
 function proposalWarnings(): string[] {
-  const logs = editorLogsFolder();
-  return readdirSync(logs, {recursive: true, encoding: 'utf8'})
-    .filter(file => file.endsWith('renderer.log'))
-    .flatMap(file => readFileSync(path.join(logs, file), 'utf8').split('\n'))
-    .filter(line => line.includes(PROPOSAL_WARNING));
+  return rendererLines(LOCAL).filter(line => line.includes(PROPOSAL_WARNING));
 }
 
 /**
- * What the run editor's logs hold when the proposal warning is not found, for the failure to say what looked: the
- * renderer logs found, and their lines about `contribViewsRemote` or a proposal, so that a platform whose warning has
- * another file or another wording shows it (card #3611).
+ * What the local window's renderer log holds about `contribViewsRemote` or a proposal, for the failure to say what
+ * looked: a platform whose warning has another wording shows it (card #3611).
  */
 function proposalLogsDescribed(): string[] {
-  const logs = editorLogsFolder();
-  const found = readdirSync(logs, {recursive: true, encoding: 'utf8'}).filter(
-    file => file.endsWith('renderer.log'),
-  );
-  return [
-    `${String(found.length)} renderer.log files under ${logs}`,
-    ...found.flatMap(file =>
-      readFileSync(path.join(logs, file), 'utf8')
-        .split('\n')
-        .filter(line => /contribViewsRemote|proposal/i.test(line))
-        .slice(0, 10)
-        .map(line => `${file}: ${line.slice(0, 240)}`),
-    ),
-  ];
+  return rendererLines(LOCAL)
+    .filter(line => /contribViewsRemote|proposal/i.test(line))
+    .slice(0, 10)
+    .map(line => line.slice(0, 240));
 }
 
 /** The package's own file `name`, parsed. */
