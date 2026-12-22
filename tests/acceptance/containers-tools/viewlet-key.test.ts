@@ -7,7 +7,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {docker, removeGroup, started} from '../windows/attach-support.ts';
 import {bindKeys} from '../windows/explorer-folders.ts';
-import {openWindowNames, runScopedName} from '../windows/harness.ts';
+import {inWindow, openWindowNames, runScopedName} from '../windows/harness.ts';
 import {paletteItems} from '../windows/palette.ts';
 import {
   dialogOf,
