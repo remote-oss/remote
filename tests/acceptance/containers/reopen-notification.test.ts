@@ -366,6 +366,17 @@ describe('the reopen notification (card containers-23, F-0402)', function () {
       await waitForOpenQuickPick(name, 5000);
       const pickerAt = Date.now();
       await inWindow(name, 'workbench.action.closeQuickOpen');
+      await waitFor(
+        'the attach picker to stay closed',
+        async () => {
+          if ((await quickPickOf(name ?? '')) !== undefined) {
+            return false;
+          }
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          return (await quickPickOf(name ?? '')) === undefined;
+        },
+        15_000,
+      );
       await paletteRun(name, 'Dev Containers: Settings');
       await waitFor(
         'the Settings editor',
