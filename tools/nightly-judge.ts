@@ -522,7 +522,7 @@ export class NightSources {
       const [number, ...title] = line.split('\t');
       return {number: Number(number), title: title.join('\t')};
     });
-    return hits.find(hit => hit.title.includes(name))?.number;
+    return hits.find(each => each.title.includes(name))?.number;
   }
 
   /** Takes an action. */
