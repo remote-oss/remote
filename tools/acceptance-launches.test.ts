@@ -271,6 +271,7 @@ const CONTAINERS_LAUNCHES = [
   'containers-ssh-env-host',
   'containers-ssh-noclient',
   'containers-k8s',
+  'containers-tools',
 ];
 
 /** A machine with no docker anywhere, so that a token that takes docker's folder off the PATH changes nothing. */
@@ -1063,6 +1064,7 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-env-host',
           'containers-ssh-noclient',
           'containers-k8s',
+          'containers-tools',
         ].map(label => [
           label,
           ['remote-oss.remote-containers'],
@@ -1386,6 +1388,13 @@ describe('the launches of the VSCodium run', () => {
           'containers-ssh-noclient',
           'containers-k8s',
         ].map(label => [label, label, shared, undefined, undefined]),
+        [
+          'containers-tools',
+          'containers-tools',
+          {...shared, 'telemetry.telemetryLevel': 'off'},
+          undefined,
+          undefined,
+        ],
         [
           'containers-view',
           'containers-view',

@@ -325,7 +325,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
 
   it('runs PowerShell on an encoded script on Windows, with the arguments of ssh in a JSON file beside the status file and the environment as it was', () => {
     const fake = fakeEditor();
-    const files = nodeStatusFiles('win32');
+    const files = nodeStatusFiles('win32', {SystemRoot: 'D:\\WinNT'});
     const status = files.create() ?? '';
     const command = files.wrap(status, INVOCATION);
     const argvFile = join(dirname(status), 'argv.json');
@@ -339,7 +339,7 @@ describe('the status of a login terminal’s ssh (card #3820: no exit alert)', (
         fake.created,
       ],
       [
-        'powershell.exe',
+        'D:\\WinNT\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
         ['-NoProfile', '-NonInteractive', '-EncodedCommand'],
         windowsWrapperScript(argvFile, status),
         ['ssh', '-T', 'host'],
