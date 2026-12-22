@@ -21,6 +21,7 @@ import {
   LOOKBACK_RUNS,
   MESSAGE_LIMIT,
   NEW_ISSUES_CAP,
+  NightReadError,
   NightSources,
   ownerFinder,
   isProductFile,
@@ -37,6 +38,37 @@ import {describePosixClientPaths} from './platform-scope.ts';
 import {ended, failedRow, freshFolder} from './night-fixtures.ts';
 import type {Red} from './night-outcomes.ts';
 import {REPOSITORY_ROOT} from './repository.ts';
+
+/** A command that fails as gh does, with `stderr` in its error. */
+function failing(stderr: string): () => string {
+  return () => {
+    throw Object.assign(new Error('Command failed: gh run download'), {
+      stderr,
+    });
+  };
+}
+
+/** What `run` throws, or undefined when it returns. */
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+    return undefined;
+  } catch (error) {
+    return error;
+  }
+}
+
+/** Writes into `folder` the record of a launch `ssh` whose row c9-row is red. */
+function writeRedRow(folder: string): void {
+  writeFileSync(
+    path.join(folder, 'ssh.json'),
+    JSON.stringify({
+      label: 'ssh',
+      exitCode: 1,
+      outcome: ended([failedRow('c9-row', 'ssh-core/zz.test.ts')]),
+    }),
+  );
+}
 
 /** A command that answers by the first argument list `answers` matches, and records every call. */
 function fakeCommand(
@@ -575,6 +607,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
           return '';
         },
       ],
+      [/run download 98 /, failing('no valid artifacts found to download\n')],
     ]);
     const sources = new NightSources(command, 'owner/repo');
     deepStrictEqual(
@@ -765,15 +798,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
     );
   });
 
-  it("#5453: a run whose outcomes cannot be downloaded says so in its own line, in place of gh's, and gives no records", () => {
-    /** A command that fails with `stderr`. */
-    function failing(stderr: string): () => string {
-      return () => {
-        throw Object.assign(new Error('Command failed: gh run download'), {
-          stderr,
-        });
-      };
-    }
+  it("#5453: a run without outcomes says so in its own line, in place of gh's, and gives no records; any other failure of the download throws, naming the run and gh's first line", () => {
     const lines: string[] = [];
     const {command} = fakeCommand([
       [/run download 97 /, failing('no valid artifacts found to download\n')],
@@ -782,15 +807,19 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
     const sources = new NightSources(command, 'owner/repo', line => {
       lines.push(line);
     });
+    const thrown = thrownBy(() => sources.recordsOf('96'));
     deepStrictEqual(
-      [sources.recordsOf('97'), sources.recordsOf('96'), lines],
+      [
+        sources.recordsOf('97'),
+        lines,
+        thrown instanceof NightReadError,
+        String((thrown as Error | undefined)?.message),
+      ],
       [
         [],
-        [],
-        [
-          'nightly-judge: run 97 left no outcomes',
-          'nightly-judge: the outcomes of run 96 could not be read: HTTP 502: Bad Gateway',
-        ],
+        ['nightly-judge: run 97 left no outcomes'],
+        true,
+        'nightly-judge: the outcomes of run 96 could not be read: HTTP 502: Bad Gateway',
       ],
     );
   });
@@ -821,14 +850,7 @@ describe('nightly-judge: the program (#4706)', () => {
   it('#4706: a dry run prints the actions and takes none; --apply makes the label and takes each', () => {
     const folder = freshFolder('nightly-judge-test-');
     try {
-      writeFileSync(
-        path.join(folder, 'ssh.json'),
-        JSON.stringify({
-          label: 'ssh',
-          exitCode: 1,
-          outcome: ended([failedRow('c9-row', 'ssh-core/zz.test.ts')]),
-        }),
-      );
+      writeRedRow(folder);
       writeFileSync(
         path.join(folder, 'other.json'),
         JSON.stringify({label: 'other', exitCode: 1}),
@@ -838,6 +860,7 @@ describe('nightly-judge: the program (#4706)', () => {
         [/issues\?labels=/, '21\tnightly red: other: the launch\n'],
         [/search\/issues/, '\n'],
         [/workflows\/ci\.yml\/runs/, ''],
+        [/rate_limit/, '412\t1000\n'],
         [/^gh (issue|label) /, ''],
       ];
       /** What a night prints, and the writes it makes on GitHub. */
@@ -873,12 +896,65 @@ describe('nightly-judge: the program (#4706)', () => {
             [
               `create (${ENVIRONMENT_OWNER}): nightly red: ssh: ssh-core/zz.test.ts: c9-row`,
               'nightly-judge: 2 launch records, 2 actions (dry run)',
+              "nightly-judge: 4 gh commands; the token's core limit has 412 of 1000 requests used this hour",
               'sighting on #21',
             ],
             [],
           ],
           ['gh label create', 'gh issue comment', 'gh issue create'],
           ['gh issue comment'],
+        ],
+      );
+    } finally {
+      rmSync(folder, {recursive: true, force: true});
+    }
+  });
+
+  it('#5453: an earlier nightly whose outcomes cannot be read for another reason than none ends the night before it writes anything, and the night still prints its use of the API', () => {
+    const folder = freshFolder('nightly-judge-test-');
+    try {
+      writeRedRow(folder);
+      const fake = fakeCommand([
+        [/actions\/runs\/100 --jq/, 'tonight\n'],
+        [/issues\?labels=/, ''],
+        [/search\/issues/, '\n'],
+        [/workflows\/ci\.yml\/runs/, '99\tlast\n'],
+        [
+          /run download 99 /,
+          failing(
+            'error fetching artifacts: HTTP 403: API rate limit exceeded for installation.\n',
+          ),
+        ],
+        [/rate_limit/, '1000\t1000\n'],
+        [/^gh (issue|label) /, ''],
+      ]);
+      const printed: string[] = [];
+      const thrown = thrownBy(() =>
+        judgeNight(
+          {runId: '100', outcomes: folder, apply: true},
+          new NightSources(fake.command, 'owner/repo'),
+          REPOSITORY_ROOT,
+          line => {
+            printed.push(line);
+          },
+        ),
+      );
+      deepStrictEqual(
+        [
+          thrown instanceof NightReadError,
+          String((thrown as Error | undefined)?.message),
+          fake.calls
+            .filter(call => /^gh (issue|label) /.test(call.line))
+            .map(call => call.line),
+          printed,
+        ],
+        [
+          true,
+          'nightly-judge: the outcomes of run 99 could not be read: error fetching artifacts: HTTP 403: API rate limit exceeded for installation.',
+          [],
+          [
+            "nightly-judge: 5 gh commands; the token's core limit has 1000 of 1000 requests used this hour",
+          ],
         ],
       );
     } finally {
@@ -900,7 +976,15 @@ describe('nightly-judge: the program (#4706)', () => {
 describePosixClientPaths(
   'nightly-judge: the program on the job’s runner (#4706)',
   () => {
-    it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
+    /**
+     * The program's run of night 100 of a red launch `ssh`, its gh the stand-in `script` on the PATH, and without
+     * GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself.
+     */
+    function programRun(script: readonly string[]): {
+      status: number | null;
+      stdout: string[];
+      stderr: string[];
+    } {
       const folder = freshFolder('nightly-judge-test-');
       try {
         const programs = path.join(folder, 'programs');
@@ -909,14 +993,13 @@ describePosixClientPaths(
         mkdirSync(outcomes);
         writeFileSync(
           path.join(programs, 'gh'),
-          "#!/usr/bin/env node\nif (process.argv.includes('.head_sha')) console.log('HEAD');\n",
+          ['#!/usr/bin/env node', ...script, ''].join('\n'),
           {mode: 0o755},
         );
         writeFileSync(
           path.join(outcomes, 'ssh.json'),
           JSON.stringify({label: 'ssh', exitCode: 1}),
         );
-        // without GITHUB_REPOSITORY, as on a developer's machine: the program names the repository itself
         const environment = Object.fromEntries(
           Object.entries({
             ...process.env,
@@ -932,19 +1015,52 @@ describePosixClientPaths(
             env: environment,
           },
         );
-        deepStrictEqual(
-          [result.status, result.stdout.trim().split('\n')],
-          [
-            0,
-            [
-              'nightly-judge: 1 launch records, 1 actions (dry run)',
-              `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
-            ],
-          ],
-        );
+        return {
+          status: result.status,
+          stdout: result.stdout.trim().split('\n'),
+          stderr: result.stderr.trim().split('\n'),
+        };
       } finally {
         rmSync(folder, {recursive: true, force: true});
       }
+    }
+
+    it('#4706: the program reads the run through gh and git, and its dry run prints the plan of the outcomes folder', () => {
+      const result = programRun([
+        "if (process.argv.includes('.head_sha')) console.log('HEAD');",
+      ]);
+      deepStrictEqual(
+        [result.status, result.stdout],
+        [
+          0,
+          [
+            'nightly-judge: 1 launch records, 1 actions (dry run)',
+            `create (${ENVIRONMENT_OWNER}): nightly red: ssh: the launch`,
+            "nightly-judge: 3 gh commands; the token's core limit could not be read",
+          ],
+        ],
+      );
+    });
+
+    it('#5453: an earlier nightly that cannot be read ends the program with exit 1 and one line on standard error, after its use of the API', () => {
+      const result = programRun([
+        "const line = process.argv.slice(2).join(' ');",
+        "if (line.includes('.head_sha')) console.log('HEAD');",
+        "if (line.includes('workflows/ci.yml/runs')) console.log('99\\tlast');",
+        "if (line.startsWith('run download')) { console.error('error fetching artifacts: HTTP 403: API rate limit exceeded for installation.'); process.exit(1); }",
+      ]);
+      deepStrictEqual(
+        [result.status, result.stderr, result.stdout],
+        [
+          1,
+          [
+            'nightly-judge: the outcomes of run 99 could not be read: error fetching artifacts: HTTP 403: API rate limit exceeded for installation.',
+          ],
+          [
+            "nightly-judge: 4 gh commands; the token's core limit could not be read",
+          ],
+        ],
+      );
     });
   },
 );

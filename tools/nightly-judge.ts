@@ -402,6 +402,12 @@ function linesOf(output: string): string[] {
   return output.split('\n').filter(line => line.trim() !== '');
 }
 
+/**
+ * A read of the night that failed for another reason than an earlier run's having no outcomes, such as a rate limit:
+ * the night takes no action, since a row would otherwise seem to have no earlier green nightly (#5453).
+ */
+export class NightReadError extends Error {}
+
 /** The GitHub and git reads and writes of a night, through `command`. */
 export class NightSources {
   private readonly command: Command;
@@ -409,6 +415,7 @@ export class NightSources {
   private readonly downloads = new Map<string, LaunchRecord[]>();
   private readonly authors = new Map<number, string>();
   private readonly log: (line: string) => void;
+  private ghCommands = 0;
 
   /** The sources of `repository` (owner/name), through `command`; `log` takes what the reads have to say (#5453). */
   constructor(
@@ -416,9 +423,37 @@ export class NightSources {
     repository: string,
     log: (line: string) => void = () => undefined,
   ) {
-    this.command = command;
+    this.command = (program, commandArguments, input) => {
+      if (program === 'gh') {
+        this.ghCommands += 1;
+      }
+      return command(program, commandArguments, input);
+    };
     this.repository = repository;
     this.log = log;
+  }
+
+  /**
+   * The line of the night's use of the API (#5453): the gh commands it ran, a command such as a download making several
+   * requests, and the token's core limit as `rate_limit` gives it, which the repository's other jobs share.
+   */
+  requestLine(): string {
+    const commands = `nightly-judge: ${String(this.ghCommands)} gh commands`;
+    let answer = '';
+    try {
+      answer = this.command('gh', [
+        'api',
+        'rate_limit',
+        '--jq',
+        '.resources.core | "\\(.used)\\t\\(.limit)"',
+      ]).trim();
+    } catch {
+      // the line says the limit is unknown, as for an answer of another form
+    }
+    const counts = /^(\d+)\t(\d+)$/u.exec(answer);
+    return counts === null
+      ? `${commands}; the token's core limit could not be read`
+      : `${commands}; the token's core limit has ${String(counts[1])} of ${String(counts[2])} requests used this hour`;
   }
 
   /** The commit a run ran at. */
@@ -473,11 +508,12 @@ export class NightSources {
     } catch (error) {
       // gh's own message is in the error, since a command's stderr is not passed through (#5453)
       const said = String((error as {stderr?: unknown}).stderr ?? error);
-      this.log(
-        said.includes('no valid artifacts found')
-          ? `nightly-judge: run ${runId} left no outcomes`
-          : `nightly-judge: the outcomes of run ${runId} could not be read: ${said.trim().split('\n')[0] ?? ''}`,
-      );
+      if (!said.includes('no valid artifacts found')) {
+        throw new NightReadError(
+          `nightly-judge: the outcomes of run ${runId} could not be read: ${said.trim().split('\n')[0] ?? ''}`,
+        );
+      }
+      this.log(`nightly-judge: run ${runId} left no outcomes`);
       records = [];
     } finally {
       rmSync(folder, {recursive: true, force: true});
@@ -713,8 +749,25 @@ export function judgeRequestOf(
 export const JUDGE_USAGE =
   'usage: node tools/nightly-judge.ts --run <id> --outcomes <folder> [--apply]';
 
-/** Judges a night: prints each action, and takes them when `apply`. */
+/**
+ * Judges a night: prints each action, and takes them when `apply`. Every action is planned before the first is taken, so
+ * a NightReadError leaves GitHub as it was; the night's use of the API is printed last, after a failure too (#5453).
+ */
 export function judgeNight(
+  request: {runId: string; outcomes: string; apply: boolean},
+  sources: NightSources,
+  root: string,
+  print: (line: string) => void,
+): Action[] {
+  try {
+    return judgedNight(request, sources, root, print);
+  } finally {
+    print(sources.requestLine());
+  }
+}
+
+/** The actions of a night, printed, and taken when `apply`. */
+function judgedNight(
   request: {runId: string; outcomes: string; apply: boolean},
   sources: NightSources,
   root: string,
@@ -763,19 +816,27 @@ if (isMainModule(import.meta.url)) {
     console.error(JUDGE_USAGE);
     process.exitCode = 2;
   } else {
-    judgeNight(
-      request,
-      new NightSources(
-        realCommand,
-        process.env.GITHUB_REPOSITORY ?? 'remote-oss/remote',
+    try {
+      judgeNight(
+        request,
+        new NightSources(
+          realCommand,
+          process.env.GITHUB_REPOSITORY ?? 'remote-oss/remote',
+          line => {
+            console.log(line);
+          },
+        ),
+        REPOSITORY_ROOT,
         line => {
           console.log(line);
         },
-      ),
-      REPOSITORY_ROOT,
-      line => {
-        console.log(line);
-      },
-    );
+      );
+    } catch (error) {
+      if (!(error instanceof NightReadError)) {
+        throw error;
+      }
+      console.error(error.message);
+      process.exitCode = 1;
+    }
   }
 }
