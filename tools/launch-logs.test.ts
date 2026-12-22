@@ -12,6 +12,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {describePosixClientPaths} from './platform-scope.ts';
 import {
   keepLeftoverLogs,
   keepRunLogs,
@@ -105,38 +106,43 @@ describe('launch-logs (#5035)', () => {
     );
   });
 
-  it('#5328: a window whose name holds a character upload-artifact refuses has its events kept with that character percent-encoded, beside the others, and named as the run wrote them', () => {
-    const runFolder = path.join(base, 'acceptance-1-1-macos-Ab12');
-    writeRun(runFolder);
-    const events = path.join(
-      'containers-context',
-      'agent',
-      '${containerEnv:M}.events.jsonl',
-    );
-    writeBelow(runFolder, events, '{"event":"activated"}\n');
-    deepStrictEqual(
-      {
-        outcome: keepRunLogs(runFolder, kept),
-        files: filesBelow(path.join(kept, 'acceptance-1-1-macos-Ab12')),
-      },
-      {
-        outcome: {
-          copied: [events, ...KEPT_RUN.map(([file]) => file)],
-          failed: [],
+  // No Windows file name holds a character upload-artifact refuses: NTFS refuses each of them as well, and a window
+  // named with one has its files keyed without it (tools/window-file-key.ts). So a Windows run folder never holds
+  // such a file, and the row's file can be written on POSIX clients alone (#5379).
+  describePosixClientPaths('a file name the upload refuses (#5328)', () => {
+    it('#5328: a window whose name holds a character upload-artifact refuses has its events kept with that character percent-encoded, beside the others, and named as the run wrote them', () => {
+      const runFolder = path.join(base, 'acceptance-1-1-macos-Ab12');
+      writeRun(runFolder);
+      const events = path.join(
+        'containers-context',
+        'agent',
+        '${containerEnv:M}.events.jsonl',
+      );
+      writeBelow(runFolder, events, '{"event":"activated"}\n');
+      deepStrictEqual(
+        {
+          outcome: keepRunLogs(runFolder, kept),
+          files: filesBelow(path.join(kept, 'acceptance-1-1-macos-Ab12')),
         },
-        files: [
-          [
-            path.join(
-              'containers-context',
-              'agent',
-              '${containerEnv%3AM}.events.jsonl',
-            ),
-            '{"event":"activated"}\n',
+        {
+          outcome: {
+            copied: [events, ...KEPT_RUN.map(([file]) => file)],
+            failed: [],
+          },
+          files: [
+            [
+              path.join(
+                'containers-context',
+                'agent',
+                '${containerEnv%3AM}.events.jsonl',
+              ),
+              '{"event":"activated"}\n',
+            ],
+            ...KEPT_RUN,
           ],
-          ...KEPT_RUN,
-        ],
-      },
-    );
+        },
+      );
+    });
   });
 
   it('#5328: each character upload-artifact refuses in a path is written as % and its two hex digits, and no other character is, separators included', () => {

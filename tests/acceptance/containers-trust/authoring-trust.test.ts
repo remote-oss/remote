@@ -1,11 +1,8 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {
-  activations,
-  openWorkspaceWindow,
-  setUserSetting,
-} from '../windows/folder-windows.ts';
+import {activations, openWorkspaceWindow} from '../windows/folder-windows.ts';
+import {setWorkspaceTrust} from '../windows/trust-setting.ts';
 import {
   closeWindow,
   devContainerFolder,
@@ -37,8 +34,6 @@ const REOPEN = 'remote-containers.reopenInContainer';
 const WHERE_PLACEHOLDER =
   'Where would you like to create your container configuration?';
 
-const TRUST_SETTING = 'security.workspace.trust.enabled';
-
 /** The workspace file of a two-folder window, `key`'s: its first folder has a configuration and its second has none. */
 function multiRootWorkspace(key: string): {file: string; first: string} {
   const folder = path.join(variable('HARNESS_RUN_FOLDER'), key);
@@ -58,7 +53,7 @@ describe('the template screen in Restricted Mode (card coverage-72)', function (
   this.timeout(600_000);
 
   afterEach(async () => {
-    await setUserSetting(TRUST_SETTING, undefined);
+    await setWorkspaceTrust(undefined);
   });
 
   it('F-0802 AC-21 (c72-trust-list): the template screen and the chooser of a folder with a Dockerfile open with no trust prompt in an untrusted folder, with the same items as in a trusted one', async () => {
@@ -90,7 +85,7 @@ describe('the template screen in Restricted Mode (card coverage-72)', function (
     await lookIn('c72-restricted', {});
     await lookIn('c72-restricted-chooser', dockerfile);
     // With the setting off, core treats every folder as trusted.
-    await setUserSetting(TRUST_SETTING, false);
+    await setWorkspaceTrust(false);
     await lookIn('c72-trusted', {});
     await lookIn('c72-trusted-chooser', dockerfile);
     deepStrictEqual(
