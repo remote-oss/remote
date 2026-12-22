@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {chmodSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {
   closeWindow,
@@ -16,6 +16,7 @@ import {
 import {
   answerDialog,
   answerNotification,
+  dialogHasMessageLine,
   dialogOf,
   notificationButtons,
   notificationCentre,
@@ -29,6 +30,8 @@ import {
   setUserSetting,
 } from '../windows/folder-windows.ts';
 import {sampling} from '../windows/sampling.ts';
+import {skipUntilEngineFakes} from '../windows/platform-forms.ts';
+import {scriptProgram, shellPath} from '../windows/script-program.ts';
 
 const STARTING = 'Starting Docker (show log)';
 const READING = 'Reading Dev Container Configuration (show log)';
@@ -48,13 +51,12 @@ function standInDocker(): {
   remove(): void;
 } {
   mkdirSync(STATE, {recursive: true});
-  const program = path.join(STATE, 'docker');
   const error =
     'failed to connect to the docker API at unix:///var/run/remote-oss-none.sock';
-  writeFileSync(
-    program,
-    `#!/bin/sh
-state=${STATE}
+  const program = scriptProgram(
+    STATE,
+    'docker',
+    `state=${shellPath(STATE)}
 if [ "$1" = version ]; then
   if [ -f "$state/delay" ]; then sleep "$(cat "$state/delay")"; fi
   if [ -f "$state/down" ] || { [ -f "$state/down-resolve" ] && [ $# -eq 1 ]; }; then
@@ -62,10 +64,8 @@ if [ "$1" = version ]; then
     exit 1
   fi
 fi
-exec docker "$@"
-`,
+exec docker "$@"`,
   );
-  chmodSync(program, 0o755);
   return {
     program,
     steer: files => {
@@ -119,7 +119,8 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     docker.remove();
   });
 
-  it('F-0202 AC-7 (c200-setting): the setting is contributed as a boolean that is true by default, and setting it to false changes nothing about a failing check', async () => {
+  it('F-0202 AC-7 (c200-setting): the setting is contributed as a boolean that is true by default, and setting it to false changes nothing about a failing check', async function () {
+    skipUntilEngineFakes(this);
     docker.steer({down: ''});
     const folder = devContainerFolder('c200-setting', {name: 'C200 Setting'});
     const name = await openFolderWindow(folder);
@@ -131,6 +132,7 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     const running = inWindow(name, 'remote-containers.reopenInContainer');
     running.catch(() => undefined);
     const dialog = await waitForDialog(name);
+    const messageLine = await dialogHasMessageLine(name);
     await answerDialog(name, 'Cancel');
     await running.catch(() => undefined);
     deepStrictEqual(
@@ -141,14 +143,22 @@ describe('Docker availability rows (card containers-200, part B)', function () {
           'dev.containers.optimisticallyLaunchDocker',
         ),
         dialog: dialog.message,
+        messageLine,
         containers: await devContainersOf(folder),
       },
-      {before: true, value: false, dialog: ENGINE_ERROR, containers: []},
+      {
+        before: true,
+        value: false,
+        dialog: ENGINE_ERROR,
+        messageLine: true,
+        containers: [],
+      },
     );
     await closeWindow(name);
   });
 
-  it('F-0202 AC-31, AC-34 (c200-slow-check): a first check that runs two seconds shows Starting Docker (show log) with a Cancel and a link to the log terminal, and the open goes on once the check passes', async () => {
+  it('F-0202 AC-31, AC-34 (c200-slow-check): a first check that runs two seconds shows Starting Docker (show log) with a Cancel and a link to the log terminal, and the open goes on once the check passes', async function () {
+    skipUntilEngineFakes(this);
     docker.steer({delay: '4'});
     const folder = devContainerFolder('c200-slow', {name: 'C200 Slow'});
     try {
@@ -184,7 +194,8 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     }
   });
 
-  it('F-0202 AC-32 (c200-cancel): Cancel on Starting Docker abandons the open although the check would have passed: no reload, no container, no other notification or dialog', async () => {
+  it('F-0202 AC-32 (c200-cancel): Cancel on Starting Docker abandons the open although the check would have passed: no reload, no container, no other notification or dialog', async function () {
+    skipUntilEngineFakes(this);
     docker.steer({delay: '10'});
     const folder = devContainerFolder('c200-cancel', {name: 'C200 Cancel'});
     const name = await openFolderWindow(folder);
@@ -216,7 +227,8 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     await closeWindow(name);
   });
 
-  it('F-0202 AC-33 (c200-fast-fail): a check that fails within the two seconds shows its dialog and no Starting Docker or Reading notification', async () => {
+  it('F-0202 AC-33 (c200-fast-fail): a check that fails within the two seconds shows its dialog and no Starting Docker or Reading notification', async function () {
+    skipUntilEngineFakes(this);
     docker.steer({delay: '1', down: ''});
     const folder = devContainerFolder('c200-fast', {name: 'C200 Fast'});
     const name = await openFolderWindow(folder);
@@ -239,7 +251,8 @@ describe('Docker availability rows (card containers-200, part B)', function () {
     await closeWindow(name);
   });
 
-  it('F-0202 AC-45 (c200-second-trigger): a second invocation during a running check runs its own check, so two failures show two dialogs', async () => {
+  it('F-0202 AC-45 (c200-second-trigger): a second invocation during a running check runs its own check, so two failures show two dialogs', async function () {
+    skipUntilEngineFakes(this);
     docker.steer({delay: '3', down: ''});
     const folder = devContainerFolder('c200-second', {name: 'C200 Second'});
     const name = await openFolderWindow(folder);

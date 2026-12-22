@@ -16,6 +16,7 @@ import {settled} from './pending.ts';
 function windowOf(
   origin: ReopenOrigin | undefined,
   folderOpen: boolean,
+  onVolume = false,
 ): {ports: ReopenOriginPorts; calls: unknown[][]; texts: string[]} {
   const calls: unknown[][] = [];
   const texts: string[] = [];
@@ -29,6 +30,7 @@ function windowOf(
   const ports: ReopenOriginPorts = {
     origin: () => origin,
     folderOpen: () => folderOpen,
+    onVolume: () => onVolume,
     opener: host,
     inform: text => {
       texts.push(text);
@@ -155,5 +157,38 @@ describe('the four Reopen Folder commands over the window origin (card container
     handlers.reopenInWSL();
     handlers.reopenInTunnel();
     deepStrictEqual([calls, texts], [[], []]);
+  });
+
+  it('F-0406 AC-11, F-0705 AC-28 (c5452-s009-volume): Reopen Locally in a window on a volume, a clone or an explored one, says S009 and opens nothing, whatever origin it has', async () => {
+    const windows = [
+      windowOf(LOCAL, true, true),
+      windowOf(undefined, true, true),
+    ];
+    for (const {ports} of windows) {
+      await reopenOriginHandlersOf(ports).reopenLocally();
+    }
+    await settled();
+    deepStrictEqual(
+      windows.map(({calls, texts}) => [calls, texts]),
+      Array.from({length: 2}, () => [
+        [],
+        ["'Reopen Locally' not possible in current context."],
+      ]),
+    );
+  });
+
+  it('F-0406 7.E2 (card #5452): with no folder open, Reopen Locally shows nothing and opens nothing, in a volume window too', async () => {
+    const windows = [windowOf(undefined, false, true), windowOf(LOCAL, false)];
+    for (const {ports} of windows) {
+      await reopenOriginHandlersOf(ports).reopenLocally();
+    }
+    await settled();
+    deepStrictEqual(
+      windows.map(({calls, texts}) => [calls, texts]),
+      [
+        [[], []],
+        [[], []],
+      ],
+    );
   });
 });

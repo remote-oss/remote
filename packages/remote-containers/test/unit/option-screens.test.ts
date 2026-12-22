@@ -225,6 +225,21 @@ describe('the boolean screen of a template (card containers-87)', () => {
     );
   });
 
+  it('F-0803 BR-3, F-0804 AC-30: a boolean screen filters on the label alone unless it asks for the second line, and then never on the description', () => {
+    function flags(screen: BooleanScreen): boolean[] {
+      const {quick, picker} = sceneOf();
+      pickBooleans(screen, quick, NEVER).catch(() => undefined);
+      return [picker().matchOnDescription, picker().matchOnDetail];
+    }
+    deepStrictEqual(
+      [flags(BOOLEANS), flags({...BOOLEANS, matchOnDetail: true})],
+      [
+        [false, false],
+        [false, true],
+      ],
+    );
+  });
+
   it('F-0803 6.3 step 2: an item’s own description is shown beside its label', () => {
     const {quick, picker} = sceneOf();
     pickBooleans(
@@ -245,6 +260,28 @@ describe('the boolean screen of a template (card containers-87)', () => {
     deepStrictEqual(
       picker().items.map(entry => [entry.label, entry.description]),
       [['verbose', 'Print more']],
+    );
+  });
+
+  it('F-0804 AC-2: an item’s detail is the second line of its row, and an item with none has none', () => {
+    const {quick, picker} = sceneOf();
+    pickBooleans(
+      {
+        ...BOOLEANS,
+        items: [
+          {key: 'with', label: 'with', detail: 'More text', checked: false},
+          {key: 'without', label: 'without', checked: false},
+        ],
+      },
+      quick,
+      NEVER,
+    ).catch(() => undefined);
+    deepStrictEqual(
+      picker().items.map(entry => [entry.label, entry.detail]),
+      [
+        ['with', 'More text'],
+        ['without', undefined],
+      ],
     );
   });
 

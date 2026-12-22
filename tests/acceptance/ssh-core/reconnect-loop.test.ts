@@ -24,6 +24,7 @@ import {
   waitFor,
 } from '../windows/harness.ts';
 import {hostBlock, writeConfig} from '../windows/config-keywords-support.ts';
+import {matchesOf} from '../windows/process-matches.ts';
 import {
   closeAllButLocal,
   dismissals,
@@ -46,6 +47,7 @@ import {
   statusBarText,
   waitForDialog,
 } from '../windows/renderer.ts';
+import {coreButtons} from '../windows/platform-forms.ts';
 
 /** The text of core's dialog that ends a reconnection. */
 const GIVEN_UP = 'Cannot reconnect. Please reload the window.';
@@ -211,7 +213,7 @@ describe('the reconnection loop of a window whose host stops answering (card #27
         [2, 3],
         {
           details: GIVEN_UP,
-          buttons: ['Cancel', 'Reload Window'],
+          buttons: coreButtons(['Cancel', 'Reload Window']),
           indicator: 'Disconnected from SSH: harness',
         },
       ],
@@ -406,14 +408,12 @@ describe('the reconnection loop of a window whose host stops answering (card #27
    */
   async function hostProcesses() {
     async function pids(...pattern: string[]): Promise<number[]> {
-      try {
-        return (await onHost('pgrep', '-u', 'harness', ...pattern))
-          .split('\n')
-          .filter(line => line !== '')
-          .map(Number);
-      } catch {
-        return [];
-      }
+      return (
+        await matchesOf(() => onHost('pgrep', '-u', 'harness', ...pattern))
+      )
+        .split('\n')
+        .filter(line => line !== '')
+        .map(Number);
     }
     const folder = `/home/harness/${editorProduct().serverDataFolderName}/bin/`;
     const server = await pids('-f', folder);

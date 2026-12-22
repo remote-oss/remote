@@ -105,7 +105,7 @@ const EXPECTED = {
   bugs: {['url']: 'https://github.com/remote-oss/remote/issues'},
   homepage: undefined,
   license: 'MIT',
-  icon: undefined,
+  icon: 'icon.png',
 };
 
 /** The manifest fields the card names, read from the package. */

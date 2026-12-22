@@ -5,6 +5,7 @@
  */
 
 import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 
 /** The marker file of a slot, beside its configuration. */
 const MARKER_FILE = path.join('.devcontainer', '.devcontainer-internal.json');
@@ -73,7 +74,11 @@ export async function slotOf(
 ): Promise<StoredSlot | undefined> {
   for (const name of await files.folderNames(root)) {
     const slot = slotNamed(root, name);
-    if ((await ownerOf(slot, files)) === workspaceFolder) {
+    const owner = await ownerOf(slot, files);
+    if (
+      owner !== undefined &&
+      hostPathOfFolder(workspaceFolder).equal(owner, workspaceFolder)
+    ) {
       return slot;
     }
   }

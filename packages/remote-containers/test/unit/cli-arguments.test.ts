@@ -90,6 +90,19 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
     );
   });
 
+  it('F-0416 AC-41: a target that never updates the account’s ids passes never to up, and a target with none leaves the CLI its own', () => {
+    deepStrictEqual(
+      [
+        upArguments(
+          {...TARGET, updateRemoteUserUidDefault: 'never'},
+          PLAIN,
+        ).slice(-2),
+        upArguments(TARGET, PLAIN).includes('--update-remote-user-uid-default'),
+      ],
+      [['--update-remote-user-uid-default', 'never'], false],
+    );
+  });
+
   it('F-0413 AC-51: a data folder is passed as --user-data-folder right after the Docker path, for every subcommand', () => {
     const target = {...TARGET, userDataFolder: '/storage/data'};
     deepStrictEqual(
@@ -562,6 +575,41 @@ describe('the arguments of the dev container CLI (card containers-04)', () => {
           'https://example.test/dots',
         ],
         ['run-user-commands', ...common, '--stop-for-personalization'],
+      ],
+    );
+  });
+
+  it('F-0602 AC-40 (c4505-override-config): a run given a copy of the attach file names it with --override-config, beside the file itself; set-up names no copy', () => {
+    const attached = {
+      containerId: 'abc',
+      configFile: '/store/n.json',
+      overrideConfigFile: '/store/attach-runs/c.json',
+      dockerPath: 'docker',
+      logLevel: 'info' as const,
+    };
+    deepStrictEqual(
+      [
+        attachedUserCommandsArguments(attached, {stopForPersonalization: true}),
+        setUpArguments(attached).includes('--override-config'),
+      ],
+      [
+        [
+          'run-user-commands',
+          '--container-id',
+          'abc',
+          '--config',
+          '/store/n.json',
+          '--docker-path',
+          'docker',
+          '--log-level',
+          'info',
+          '--log-format',
+          'json',
+          '--override-config',
+          '/store/attach-runs/c.json',
+          '--stop-for-personalization',
+        ],
+        false,
       ],
     );
   });

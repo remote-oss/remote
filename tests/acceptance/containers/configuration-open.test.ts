@@ -1,4 +1,4 @@
-import {resolveStartedAt, windowLogFiles} from '../windows/sampling.ts';
+import {resolveStartedSince} from '../windows/sampling.ts';
 import {deepStrictEqual} from 'node:assert';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   closeWindow,
   connectedToContainer,
+  containersLog,
   devContainersOf,
   reopenInContainer,
   inWindow,
@@ -30,8 +31,14 @@ import {
   statusItem,
   waitForDialog,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {
+  coreButtons,
+  engineMountSourceOf,
+  engineSuffix,
+} from '../windows/platform-forms.ts';
 
 describe('F-0301 workspace folders and Open Folder in Container (card containers-50)', function () {
   this.timeout(900_000);
@@ -129,7 +136,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
       '{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}={{.Destination}}{{end}}{{end}}',
       containerId,
     ]);
-    const title = await windowTitle(window);
+    const title = withoutAdministratorMark(await windowTitle(window));
     await answerDialog(window, 'Cancel');
     await running.catch(() => undefined);
     deepStrictEqual(
@@ -146,10 +153,10 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
         dialog: {
           message: 'Workspace does not exist',
           details: 'Please select another workspace to open.',
-          buttons: ['Cancel', 'Open Workspace...'],
+          buttons: coreButtons(['Cancel', 'Open Workspace...']),
         },
-        mounts: `${folder}=/srv/f0301-ws`,
-        title: '[c50-mount [Dev Container: WS]]',
+        mounts: `${engineMountSourceOf(folder)}=/srv/f0301-ws`,
+        title: `[c50-mount [Dev Container: WS${engineSuffix()}]]`,
       },
     );
   });
@@ -203,7 +210,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     const refused = [
       [
         'Workspace folder in devcontainer.json must be an absolute path.',
-        ['Cancel', 'Show Log'],
+        coreButtons(['Cancel', 'Show Log']),
         0,
       ],
       0,
@@ -269,9 +276,9 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
       {
         titleAtPick,
         openedFile,
-        choice: await windowTitle('c50-of-two'),
+        choice: withoutAdministratorMark(await windowTitle('c50-of-two')),
         pickerAfter: await quickPickOf('c50-of-one'),
-        only: await windowTitle('c50-of-one'),
+        only: withoutAdministratorMark(await windowTitle('c50-of-one')),
         containers: [
           (await devContainersOf(target)).length,
           (await devContainersOf(single)).length,
@@ -292,9 +299,9 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
           preview: [true],
           pages: 0,
         },
-        choice: '[c50-of-two [Dev Container: OF-B]]',
+        choice: `[c50-of-two [Dev Container: OF-B${engineSuffix()}]]`,
         pickerAfter: undefined,
-        only: '[c50-of-one [Dev Container: OF-ONE]]',
+        only: `[c50-of-one [Dev Container: OF-ONE${engineSuffix()}]]`,
         containers: [1, 1],
         noSecondWindow: [true, true],
       },
@@ -336,7 +343,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     );
   });
 
-  it('F-0301 AC-69 (o5): before the window connects, the connect shows the Connecting to Dev Container (show log) notification with an indeterminate bar and the status Opening Remote..., and the same window then reloads in place', async () => {
+  it('F-0101 AC-5, F-0301 AC-69 (o5): before the window connects, the connect shows the Connecting to Dev Container (show log) notification with an indeterminate bar and the status Opening Remote..., and the same window then reloads in place', async () => {
     // The progress opens half a second into the connect, with the latest stage: a connect that is long enough in its
     // building stage keeps the plain title on screen to be sampled.
     const folder = configFolder('c50-connecting', {
@@ -352,7 +359,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     const plain = new Set<string>();
     const indicators = new Set<string>();
     const firstPlain: {time?: number} = {};
-    const logFilesBefore = windowLogFiles();
+    const logMark = containersLog().length;
     const watch = {done: false};
     const sampling = (async () => {
       while (!watch.done) {
@@ -376,9 +383,7 @@ describe('F-0301 workspace folders and Open Folder in Container (card containers
     await reopenInContainer(window);
     watch.done = true;
     await sampling;
-    const resolvedAt = resolveStartedAt(
-      windowLogFiles().filter(file => !logFilesBefore.includes(file)),
-    );
+    const resolvedAt = resolveStartedSince(logMark);
     deepStrictEqual(
       [
         [...plain],

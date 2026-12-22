@@ -47,6 +47,12 @@
     },
     {
       "path": "../../../packages/lib-ssh/tsconfig.test.json"
+    },
+    {
+      "path": "../../../packages/remote-containers"
+    },
+    {
+      "path": "../../../packages/remote-containers/tsconfig.test.json"
     }
   ],
   "exclude": ["${configDir}/.tsc"]

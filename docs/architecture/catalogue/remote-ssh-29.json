@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "Resolving the ssh-remote authority",
   "epic": "E25",
-  "acCount": 35,
+  "acCount": 36,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -99,7 +99,7 @@
   "label": "spec:draft",
   "title": "Remote indicator and resource labels in an SSH window",
   "epic": "E25",
-  "acCount": 35,
+  "acCount": 36,
   "surfaces": {
    "commands": [
     "opensshremotes.openEmptyWindow",
@@ -450,7 +450,7 @@
   "label": "spec:draft",
   "title": "Port forwarding over the SSH connection",
   "epic": "E25",
-  "acCount": 42,
+  "acCount": 44,
   "surfaces": {
    "commands": [],
    "settings": [
@@ -526,7 +526,7 @@
   "label": "spec:draft",
   "title": "VS Code core features in an SSH window",
   "epic": "E25",
-  "acCount": 35,
+  "acCount": 37,
   "surfaces": {
    "commands": [
     "workbench.action.terminal.new",

@@ -293,7 +293,7 @@ describe('Configure Container Features on a configuration outside the repository
     }
   });
 
-  it('F-0302 AC-18, AC-32 (c161-log): roots with no file for the remote, one of them missing, give no error, and the Dev Containers log names the candidate path checked under each, the same way for both', async () => {
+  it('F-0302 AC-18 (c161-log): roots with no file for the remote, one of them missing, give no error, and the Dev Containers log names the candidate path checked under each, the same way for both', async () => {
     const name = 'c161-log';
     const folder = repositoryWith(name, `https://github.com/o/${name}.git`);
     const root = freshFolder(`${name}-root`);

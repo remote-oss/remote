@@ -353,6 +353,22 @@ describe('the connection step', () => {
     );
   });
 
+  it('F-2407 6.4 step 2 (card #2995): the lease says whether this window started the connection server, which checked the install folder at its start, or joined one', async () => {
+    const claim = fixture('acquired', undefined, 'info', false, true);
+    const join = fixture('acquired', undefined, 'info', false, false);
+    join.lease.connectReplies = [{type: 'refused', reason: 'alreadyConnected'}];
+    const claimPending = claim.connecting();
+    await settled();
+    claim.lease.emit({type: 'connected', socksPort: 41000});
+    const outcomes = [await claimPending, await join.connecting()];
+    deepStrictEqual(
+      outcomes.map(outcome =>
+        outcome.kind === 'done' ? outcome.value.startedHelper : undefined,
+      ),
+      [true, false],
+    );
+  });
+
   it('F-2102 §9: the starter logs no line when the helper holds no local connection server, even with an ssh pid', async () => {
     const claim = fixture('acquired', undefined, 'info', false, true);
     const claimPending = claim.connecting();
@@ -365,21 +381,48 @@ describe('the connection step', () => {
     );
   });
 
-  it('#2598 (F-2109 AC-12): the window logs a LocalCommand’s lines as the helper sends them, apart from ssh’s own, and not after the connection is given back', async () => {
+  /**
+   * The window's log lines that match `shown`, once the helper sent `lines` of `type` and ssh's `Warning: x` during the
+   * connect, and `lines` again after the connection was given back.
+   */
+  async function loggedAroundRelease(
+    type: 'localCommandLines' | 'profileLines',
+    line: string,
+    shown: RegExp,
+  ): Promise<string[]> {
     const ready = fixture('acquired', undefined, 'info');
     const pending = ready.connecting();
     await settled();
-    ready.lease.emit({type: 'localCommandLines', lines: ['out-marker']});
+    ready.lease.emit({type, lines: [line]});
     ready.lease.emit({type: 'sshLines', lines: ['Warning: x']});
     ready.lease.emit({type: 'connected', socksPort: 41000});
     const connected = await pending;
     if (connected.kind === 'done') {
       connected.value.release();
     }
-    ready.lease.emit({type: 'localCommandLines', lines: ['after the release']});
+    ready.lease.emit({type, lines: ['after the release']});
+    return ready.logged().filter(entry => shown.test(entry));
+  }
+
+  it('#2598 (F-2109 AC-12): the window logs a LocalCommand’s lines as the helper sends them, apart from ssh’s own, and not after the connection is given back', async () => {
     deepStrictEqual(
-      ready.logged().filter(line => /^\[(?:local command|ssh)\] /.test(line)),
+      await loggedAroundRelease(
+        'localCommandLines',
+        'out-marker',
+        /^\[(?:local command|ssh)\] /,
+      ),
       ['[local command] out-marker', '[ssh] Warning: x'],
+    );
+  });
+
+  it('F-2704 BR-5: the window logs the profile’s lines as `> <text>`, apart from ssh’s own and the LocalCommand’s, and not after the connection is given back', async () => {
+    deepStrictEqual(
+      await loggedAroundRelease(
+        'profileLines',
+        'f2704-marker-line',
+        /^(?:> |\[ssh\] )/,
+      ),
+      ['> f2704-marker-line', '[ssh] Warning: x'],
     );
   });
 
@@ -719,6 +762,34 @@ describe('the connection step', () => {
     deepStrictEqual(
       [stored, lease.asked.at(-1)],
       [true, {type: 'setSharedRecord', record}],
+    );
+  });
+
+  it('ruling-3305-shared-cli-cas: offers the started program to the helper in place of the one the window found', async () => {
+    const {lease, outcome} = await loggedIn();
+    const record = {
+      remotePort: 0,
+      operatingSystem: 'linux' as const,
+      architecture: 'x64' as const,
+      temporaryFolder: '/tmp',
+      connectionToken: '',
+      sharedCli: {
+        port: 31545,
+        controlToken: 'control-token',
+        connectionToken: 'server-token',
+        stopScript: 'stop it',
+      },
+    };
+    const stored =
+      outcome.kind === 'done'
+        ? await outcome.value.storeSharedCli(record, 'old-token')
+        : outcome;
+    deepStrictEqual(
+      [stored, lease.asked.at(-1)],
+      [
+        {kind: 'stored'},
+        {type: 'setSharedRecord', record, replacing: 'old-token'},
+      ],
     );
   });
 

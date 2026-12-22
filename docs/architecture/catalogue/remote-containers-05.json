@@ -122,7 +122,7 @@
   "label": "spec:reviewed",
   "title": "Switch Container",
   "epic": "E04",
-  "acCount": 29,
+  "acCount": 26,
   "surfaces": {
    "commands": [
     "remote-containers.switchContainer"
@@ -206,7 +206,7 @@
   "label": "spec:draft",
   "title": "Server and extension cache volume",
   "epic": "E04",
-  "acCount": 42,
+  "acCount": 39,
   "surfaces": {
    "commands": [],
    "settings": [

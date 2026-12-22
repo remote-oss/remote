@@ -4,6 +4,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -12,6 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {NOISE_LINES} from 'lib-host/testing/noise';
 import {
@@ -20,6 +22,7 @@ import {
   scriptFor,
   type ScriptParameters,
 } from '../../src/index.ts';
+import {POSIX_FUNCTIONS} from '../../src/scripts/posix-functions.ts';
 import {
   blockOf,
   fakeHost,
@@ -27,59 +30,50 @@ import {
   parametersFor,
   runScript,
   single,
+  type Stub,
 } from './fake-host.ts';
+import {
+  downloadPercents,
+  downloadShape,
+  downloadsBeforeUnpack,
+  failureOf,
+} from './progress-rows.ts';
+import {describeHostScriptRuns} from '../../../../tools/platform-scope.ts';
+import {
+  CLI_NAME,
+  CLI_PROPERTY,
+  cliArchive,
+  cliParameters,
+  dataFolder,
+  placed,
+} from './cli-stand-in.fixture.ts';
 
-/** The name of the CLI parameters' property, which the card fixes and is shorter than the identifier floor. */
-const CLI_PROPERTY = 'cli';
-
-const CLI_NAME = 'codium-insiders-abc1230000000000000000000000000000000000';
-
-/** The CLI stand-in: it prints its ready line unless told to fail, records its environment, and stays up. */
-const STAND_IN_CLI = [
-  '#!/bin/sh',
-  'echo "$*" >"$CLI_ARGUMENTS"',
-  'echo "${VSCODE_CLI_REQUIRE_TOKEN:-}" >"$CLI_TOKEN"',
-  '[ -z "$CLI_PID_FILE" ] || echo $$ >"$CLI_PID_FILE"',
-  '[ -z "$CLI_EXIT" ] || exit "$CLI_EXIT"',
-  '[ -z "$CLI_NOISE" ] || echo "$CLI_NOISE"',
-  '[ "$CLI_SILENT" = yes ] || echo "Listening on 127.0.0.1:${CLI_PORT:-41234}"',
-  'sleep 20',
-].join('\n');
-
-function cliParameters(host: FakeHost): ScriptParameters {
-  const parameters = parametersFor();
-  parameters.launcher = 'codium-insiders';
-  return {
-    ...parameters,
-    [CLI_PROPERTY]: {
-      name: CLI_NAME,
-      dataFolder: path.join(host.home, '.server-data', 'cli'),
+/**
+ * Runs a CLI install against a downloader stub that reports its progress in `steps` steps of a second, and returns
+ * the run's lines: the stub is given the archive's length as its Content-Length, plus `extra`'s own environment.
+ */
+function progressLines(
+  host: FakeHost,
+  steps: string,
+  extra: Record<string, string> = {},
+): string[] {
+  const archive = cliArchive(host);
+  writeFileSync(host.environment.STUB_ARCHIVE ?? '', readFileSync(archive));
+  return runScript(
+    host,
+    single('installCli'),
+    {
+      ...cliParameters(host),
+      archiveUrl: 'https://example.invalid/cli.tar.gz',
     },
-  };
-}
-
-/** An archive that holds the stand-in CLI as its one file. */
-function cliArchive(host: FakeHost, name = 'codium-insiders'): string {
-  const folder = path.join(path.dirname(host.archive), 'cli-source');
-  mkdirSync(folder, {recursive: true});
-  writeFileSync(path.join(folder, name), `${STAND_IN_CLI}\n`);
-  chmodSync(path.join(folder, name), 0o644);
-  const archive = path.join(path.dirname(host.archive), 'cli.tar.gz');
-  spawnSync('tar', ['-czf', archive, '-C', folder, name]);
-  return archive;
-}
-
-function dataFolder(host: FakeHost): string {
-  return path.join(host.home, '.server-data');
-}
-
-function placed(host: FakeHost, archive?: string): ScriptParameters {
-  const parameters = {
-    ...cliParameters(host),
-    archivePath: archive ?? cliArchive(host),
-  };
-  runScript(host, single('installCli'), parameters);
-  return parameters;
+    {
+      environment: {
+        ...extra,
+        STUB_CONTENT_LENGTH: String(statSync(archive).size),
+        STUB_FETCH_STEPS: steps,
+      },
+    },
+  );
 }
 
 describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', () => {
@@ -149,7 +143,9 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
       const guardAt = text.indexOf('VSCODE_CLI_REQUIRE_TOKEN');
       deepStrictEqual(guardAt >= 0 && guardAt < text.indexOf('nohup '), true);
     });
+  });
 
+  describeHostScriptRuns('startCli', () => {
     it('themis on #430: with an empty environment the CLI is not started and the block says so', () => {
       const parameters = placed(host);
       const block = blockOf(host, single('startCli'), parameters);
@@ -163,6 +159,30 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
       placed(host);
       runScript(host, single('startCli'), cliParameters(host));
       deepStrictEqual(existsSync(host.environment.CLI_ARGUMENTS ?? ''), false);
+    });
+
+    it('F-6304 BR-12 (con3-debug-cli-token): with debug on the CLI start traces to standard error, and the connection token is in the result block and in no line of the trace', () => {
+      const parameters = placed(host);
+      parameters.start.debug = true;
+      let trace = '';
+      const block = blockOf(host, single('startCli'), parameters, {
+        environment: {VSCODE_CLI_REQUIRE_TOKEN: 'tok-xyz'},
+        onStandardError: text => {
+          trace = text;
+        },
+      });
+      const token =
+        block === 'none' ? '' : (block.cliFacts.connectionToken ?? '');
+      deepStrictEqual(
+        [
+          trace.includes('+ '),
+          token.length,
+          trace
+            .split('\n')
+            .filter(line => line.includes(token === '' ? 'absent' : token)),
+        ],
+        [true, 32, []],
+      );
     });
 
     it('V7a: with the token it reports the port, the process and the log', () => {
@@ -351,7 +371,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
     });
   });
 
-  describe('the host connection token (card cli-07)', () => {
+  describeHostScriptRuns('the host connection token (card cli-07)', () => {
     const TOKEN_ENVIRONMENT = {VSCODE_CLI_REQUIRE_TOKEN: 'tok-xyz'};
 
     function tokenFile(): string {
@@ -516,7 +536,7 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
     });
   });
 
-  describe('installCli', () => {
+  describeHostScriptRuns('installCli', () => {
     function installBlock(
       parameters: ScriptParameters,
     ): ReturnType<typeof blockOf> {
@@ -609,6 +629,83 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
       );
     });
 
+    const PROGRESS_DOWNLOADERS: Array<
+      [string, readonly Stub[], Record<string, string>]
+    > = [
+      ['GNU wget', ['wget'], {}],
+      ['BusyBox wget', ['wget'], {STUB_WGET_HELP: 'BusyBox v1.36'}],
+      ['curl', ['curl'], {}],
+    ];
+    for (const [name, stubs, extra] of PROGRESS_DOWNLOADERS) {
+      it(`#4012: a ${name} CLI download reports its progress from 0 to 100`, () => {
+        const variant = fakeHost(stubs);
+        const lines = progressLines(variant, '4', extra);
+        deepStrictEqual(
+          [
+            ...downloadShape(downloadPercents(lines)),
+            downloadsBeforeUnpack(lines),
+            ...failureOf(lines),
+            existsSync(path.join(dataFolder(variant), CLI_NAME)),
+          ],
+          [0, 100, true, true, true, true, 'Ok', undefined, true],
+          `percents: ${downloadPercents(lines).join(' ')}`,
+        );
+      });
+    }
+
+    it('#4012: a CLI download with no Content-Length header reports only 0 and 100', () => {
+      writeFileSync(
+        host.environment.STUB_ARCHIVE ?? '',
+        readFileSync(cliArchive(host)),
+      );
+      const lines = runScript(
+        host,
+        single('installCli'),
+        {
+          ...cliParameters(host),
+          archiveUrl: 'https://example.invalid/cli.tar.gz',
+        },
+        {environment: {STUB_FETCH_STEPS: '4'}},
+      );
+      deepStrictEqual(downloadPercents(lines), [0, 100]);
+    });
+
+    it('#4012: the CLI download percents stay five apart on a download that advances under five points a second', function () {
+      this.timeout(60000);
+      const lines = progressLines(host, '25');
+      deepStrictEqual(
+        downloadShape(downloadPercents(lines)),
+        [0, 100, true, true, true],
+        `percents: ${downloadPercents(lines).join(' ')}`,
+      );
+    });
+
+    it('#4012: a download that holds at 97 percent reports every step five points or more, the closing 100 included', () => {
+      const variant = fakeHost(['wget']);
+      const lines = progressLines(variant, '4', {STUB_FETCH_HOLD_AT: '97'});
+      deepStrictEqual(
+        downloadShape(downloadPercents(lines)),
+        [0, 100, true, true, true],
+        `percents: ${downloadPercents(lines).join(' ')}`,
+      );
+    });
+
+    it('#4012: a CLI download that answers 404 reports 0 and no 100, and still fails with the fact', () => {
+      const lines = runScript(
+        host,
+        single('installCli'),
+        {
+          ...cliParameters(host),
+          archiveUrl: 'https://example.invalid/cli.tar.gz',
+        },
+        {environment: {STUB_FETCH_ERROR: '  HTTP/1.1 404 Not Found'}},
+      );
+      deepStrictEqual(
+        [downloadPercents(lines), ...failureOf(lines)],
+        [[0], 'ServerDownloadFailed', '404'],
+      );
+    });
+
     it('F-2403.BR-7: a failed download is ServerDownloadFailed and leaves no staging folder', () => {
       const block = blockOf(host, single('installCli'), cliParameters(host), {
         environment: {STUB_FETCH_FAILS: 'yes'},
@@ -619,6 +716,36 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
           existsSync(path.join(dataFolder(host), 'cli-bin')),
         ],
         ['ServerDownloadFailed', false],
+      );
+    });
+
+    /** What `sh` prints after it runs `fetch_archive` over the script's own functions, with a stub `wget` that ends `status`. */
+    function fetchLeftovers(status: number): string {
+      const folder = mkdtempSync(path.join(os.tmpdir(), 'fetch-pid-'));
+      const stub = path.join(folder, 'wget');
+      writeFileSync(stub, `#!/bin/sh\nexit ${String(status)}\n`);
+      chmodSync(stub, 0o755);
+      const text = [
+        ...POSIX_FUNCTIONS.common,
+        ...POSIX_FUNCTIONS.busybox,
+        ...POSIX_FUNCTIONS.fetch,
+        `PATH='${folder}:$PATH'`,
+        'DOWNLOAD_SECONDS=30',
+        'USE_CONFIGURATION_FILES=no',
+        'FETCH_PROGRESS=',
+        `fetch_archive 'https://example.invalid/cli.tar.gz' '${path.join(folder, 'out.tar.gz')}'; rc=$?`,
+        'echo "rc=$rc"',
+        'echo "pid=[${FETCH_PID:-}]"',
+      ].join('\n');
+      return spawnSync('/bin/sh', ['-c', text], {
+        encoding: 'utf8',
+      }).stdout.trim();
+    }
+
+    it('#4012, proteus on #4097: fetch_archive leaves no fetch pid behind, a good download and a failed one alike', () => {
+      deepStrictEqual(
+        [fetchLeftovers(0), fetchLeftovers(1)],
+        ['rc=0\npid=[]', 'rc=1\npid=[]'],
       );
     });
 
@@ -721,6 +848,37 @@ describe('the CLI steps of the bootstrap script (card cli-03b, contracts V7a)', 
           readdirSync(path.join(dataFolder(host), 'cli-bin')),
         ],
         ['Ok', ['abc1230000000000000000000000000000000000.1.1']],
+      );
+    });
+
+    it('F-2103 AC-2 (ruling-3082-cli-data-dir): the CLI install on a fresh data folder makes no bin folder, while the legacy install makes bin/<commit>', () => {
+      const legacy = fakeHost();
+      runScript(legacy, single('install'), parametersFor());
+      placed(host);
+      deepStrictEqual(
+        [
+          existsSync(path.join(dataFolder(host), 'bin')),
+          existsSync(path.join(dataFolder(host), CLI_NAME)),
+          existsSync(
+            path.join(
+              dataFolder(legacy),
+              'bin',
+              'abc1230000000000000000000000000000000000',
+            ),
+          ),
+        ],
+        [false, true, true],
+      );
+    });
+
+    it('F-2103 AC-2 (ruling-3082-cli-data-dir): a data folder that cannot be made fails the CLI install naming the data folder', () => {
+      writeFileSync(dataFolder(host), 'a file, not a folder');
+      const block = installBlock(cliParameters(host));
+      deepStrictEqual(
+        block === 'none'
+          ? block
+          : [block.status, block.serverFacts.writeFailedPath],
+        ['CreateInstallDirFailed', dataFolder(host)],
       );
     });
 

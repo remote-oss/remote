@@ -46,8 +46,8 @@ const EXISTING_TEMPLATE_IDS: Readonly<Record<ReuseFamily, string>> = {
   compose: 'docker-existing-docker-compose',
 };
 
-/** The number of slashes in a value from which it is a custom template id. */
-const CUSTOM_SLASHES = 2;
+/** The fewest non-empty `/` segments of a custom template id. */
+const CUSTOM_SEGMENTS = 3;
 
 /** What the pick ends with. */
 export type TemplateChoice =
@@ -274,13 +274,15 @@ function templatePick(
         const list = curated();
         const templates = list ?? flat;
         const extra = list === undefined ? [] : [showAllRow()];
-        if (value.split('/').length - 1 >= CUSTOM_SLASHES) {
+        const typedId = value.trim();
+        const segments = typedId.split('/');
+        if (segments.length >= CUSTOM_SEGMENTS && !segments.includes('')) {
           return [
             {
-              label: text(ports, 'S388', [value]),
+              label: text(ports, 'S388', [typedId]),
               detail: text(ports, 'S040'),
               alwaysShow: true,
-              action: {kind: 'custom', value},
+              action: {kind: 'custom', value: typedId},
             },
             learnMoreRow(ports),
             ...extra,

@@ -11,6 +11,7 @@ import {
   windowEvents,
   windowNames,
 } from './harness.ts';
+import {failingWordIn} from './failing-words.ts';
 import {bindKey} from './key-bindings.ts';
 import {
   activeSideBar,
@@ -83,10 +84,14 @@ export async function hostLabels(window: string): Promise<string[]> {
     .map(viewRow => viewRow.label);
 }
 
-/** Waits until `window` lists exactly `hosts` under the group; when it never does, the error names what it lists. */
+/**
+ * Waits up to `milliseconds` until `window` lists exactly `hosts` under the group; when it never does, the error names
+ * what it lists.
+ */
 export async function listing(
   window: string,
   hosts: readonly string[],
+  milliseconds = 15_000,
 ): Promise<void> {
   let seen: string[] = [];
   await waitFor(
@@ -95,7 +100,7 @@ export async function listing(
       seen = await hostLabels(window);
       return JSON.stringify(seen) === JSON.stringify(hosts);
     },
-    15_000,
+    milliseconds,
   ).catch((error: unknown) => {
     throw new Error(
       `${String(error)}; it lists ${seen.join(', ') || 'no host'}`,
@@ -128,13 +133,11 @@ export async function rendering(
 export async function nothingFails(name: string): Promise<void> {
   const toasts = await notifications(name);
   for (const toast of toasts) {
-    for (const word of ['Error', 'error', 'not found', 'failed']) {
-      strictEqual(
-        toast.includes(word),
-        false,
-        `window ${name} holds a failing toast: ${toast}`,
-      );
-    }
+    strictEqual(
+      failingWordIn(toast),
+      undefined,
+      `window ${name} holds a failing toast: ${toast}`,
+    );
   }
   deepStrictEqual(recordLines('notice', name), []);
   deepStrictEqual(

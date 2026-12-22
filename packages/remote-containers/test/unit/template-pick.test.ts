@@ -268,13 +268,13 @@ describe('the flat template pick (card containers-79)', () => {
     ]);
   });
 
-  it('F-0802 AC-9: with fewer than two slashes the list stays', () => {
+  it('F-0802 AC-9: with fewer than three non-empty segments the list stays', () => {
     const {picker} = started(sceneOf(), NO_FILES, CATALOGUE);
     picker.type('ghcr.io/devcontainers');
     deepStrictEqual(labels(picker).length, 6);
   });
 
-  it('F-0802 AC-10: with two slashes the rows are the custom one with the exact value, and Learn More', () => {
+  it('F-0802 AC-10: with three non-empty segments the rows are the custom one with the exact value, and Learn More', () => {
     const {picker} = started(sceneOf(), NO_FILES, CATALOGUE);
     picker.type('ghcr.io/me/templates/x');
     deepStrictEqual(
@@ -290,7 +290,7 @@ describe('the flat template pick (card containers-79)', () => {
     );
   });
 
-  it('F-0802 AC-10: back under two slashes the previous rows return', () => {
+  it('F-0802 AC-10: back under three non-empty segments the previous rows return', () => {
     const {picker} = started(sceneOf(), NO_FILES, CATALOGUE);
     picker.type('a/b/c');
     picker.type('a/b');
@@ -319,6 +319,32 @@ describe('the flat template pick (card containers-79)', () => {
     picker.type('a/b/c');
     picker.accept("Use 'a/b/c' as template...");
     deepStrictEqual(await result, {kind: 'custom', templateId: 'a/b/c'});
+  });
+
+  it('F-0802 AC-38: an empty segment keeps the list; outer spaces are trimmed from the custom row and its id, and case is kept', () => {
+    const {picker} = started(sceneOf(), NO_FILES, CATALOGUE);
+    const custom = ['a//', 'a/b/', '/a/b', ' a/b/c ', 'A/B/C'].map(input => {
+      picker.type(input);
+      return picker.items.find(each => each.action.kind === 'custom')?.label;
+    });
+    deepStrictEqual(custom, [
+      undefined,
+      undefined,
+      undefined,
+      "Use 'a/b/c' as template...",
+      "Use 'A/B/C' as template...",
+    ]);
+  });
+
+  it('F-0802 AC-38, AC-11: the custom id given on select is the trimmed text', async () => {
+    const {picker, result} = started(sceneOf(), NO_FILES, CATALOGUE);
+    picker.type(' a/b/c ');
+    picker.accept("Use 'a/b/c' as template...");
+    deepStrictEqual(await result, {
+      kind: 'custom',
+      templateId: 'a/b/c',
+      metadata: {field: 1},
+    });
   });
 
   it('F-0802 AC-2: accepting nothing leaves the pick open', () => {

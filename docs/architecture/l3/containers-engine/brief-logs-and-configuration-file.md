@@ -173,3 +173,5 @@ F-1008) are the next brief, together with the two r1 lines that wait on them.
   (F-0101 BR-9). So F-0707's dormancy rests on its entries' `when` clauses, as in the reference.
 - **The record:** #2040 built it that way, and the register records the correction. This brief's PR fixes the
   sentence.
+- **Superseded (#1978, #4253):** `contribEditSessions` was later dropped, so F-0707 is dormant because the proposal
+  isn't declared (F-0101 BR-9, F-0707 BR-8). brief-volumes §6 says so again; don't rebuild the declaration.

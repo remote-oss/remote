@@ -297,6 +297,35 @@ describe('the Configure Container Features command: its file (card containers-15
     );
   });
 
+  it('F-0807 AC-68: a mirrored file under the home folder is described by its absolute path, not ~-relative', async () => {
+    const scene = sceneOf(
+      [LOCAL],
+      {[MAIN]: '{"own": true}'},
+      {
+        mirrored: [
+          {
+            file: '/home/u/roots/github.com/o/n/.devcontainer/devcontainer.json',
+            relative: '~/roots/github.com/o/n/.devcontainer/devcontainer.json',
+            place: {kind: 'main'},
+          },
+        ],
+        stray: {
+          '/home/u/roots/github.com/o/n/.devcontainer/devcontainer.json':
+            '{"mirrored": true}',
+        },
+        pick: {kind: 'picked', index: 1},
+      },
+    );
+    await runCommand(scene);
+    deepStrictEqual(
+      [scene.calls[0], scene.chosen.map(each => each.file)],
+      [
+        'pick Select a devcontainer.json file.: Main (/home/u/roots/github.com/o/n/.devcontainer/devcontainer.json), Main (.devcontainer/devcontainer.json)',
+        [MAIN],
+      ],
+    );
+  });
+
   it('F-0302 BR-12: a window of several folders, and a remote window, look up no mirrored file', async () => {
     const asked: string[] = [];
     const mirrored = [

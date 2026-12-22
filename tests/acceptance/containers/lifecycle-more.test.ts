@@ -9,6 +9,7 @@ import {
   containersLogSince,
   devContainerFolder,
   devContainersOf,
+  reloadWindow,
   reopenInContainer,
   waitFor,
 } from '../windows/harness.ts';
@@ -37,6 +38,11 @@ function hostFile(folder: string, fileName: string): string {
   } catch {
     return '';
   }
+}
+
+/** The command that records the process environment's `C44_` lines into `file`, then a done line in it. */
+function capture(file: string): string {
+  return `env | grep '^C44_' | sort > ${file}; echo done >> ${file}`;
 }
 
 describe('F-0415 reopening, the environment, the log and the terminal (card containers-44)', function () {
@@ -110,7 +116,7 @@ describe('F-0415 reopening, the environment, the log and the terminal (card cont
     }
   });
 
-  it('F-0415 AC-12 (m12): a command that failed in an earlier run is not retried when the same container is reopened without a rebuild', async () => {
+  it('F-0415 AC-12 (m12): a command that failed in an earlier run is not retried when the same container is reloaded or reopened without a rebuild', async () => {
     const folder = devContainerFolder('c44-no-retry', {
       name: 'No Retry',
       postCreateCommand: `${mark('postCreate')}; exit 1`,
@@ -121,15 +127,25 @@ describe('F-0415 reopening, the environment, the log and the terminal (card cont
       await reopenInContainer(first);
       const containerId = await containerOf(folder);
       await untilLabels(containerId, folder, ['postCreate']);
-      await closeWindow(first);
-      const second = await openFolderWindow(folder);
-      await reopenInContainer(second);
+      await reloadWindow(first);
       await waitFor(
-        'the second postAttachCommand',
+        'the reload’s postAttachCommand',
         async () =>
           (await labelsOf(containerId, folder)).filter(
             label => label === 'postAttach',
           ).length >= 1,
+        120_000,
+      );
+      const labelsAfterReload = await labelsOf(containerId, folder);
+      await closeWindow(first);
+      const second = await openFolderWindow(folder);
+      await reopenInContainer(second);
+      await waitFor(
+        'the postAttachCommand of the second window',
+        async () =>
+          (await labelsOf(containerId, folder)).filter(
+            label => label === 'postAttach',
+          ).length >= 2,
         120_000,
       );
       const labels = await labelsOf(containerId, folder);
@@ -137,49 +153,69 @@ describe('F-0415 reopening, the environment, the log and the terminal (card cont
       await closeWindow(second);
       deepStrictEqual(
         {
+          postCreateRunsAfterReload: labelsAfterReload.filter(
+            label => label === 'postCreate',
+          ).length,
           postCreateRuns: labels.filter(label => label === 'postCreate').length,
           containers,
         },
-        {postCreateRuns: 1, containers: [containerId]},
+        {
+          postCreateRunsAfterReload: 1,
+          postCreateRuns: 1,
+          containers: [containerId],
+        },
       );
     } finally {
       await removeContainers(folder);
     }
   });
 
-  it('F-0415 AC-24 (m24): containerEnv and remoteEnv reach the in-container commands, and neither reaches initializeCommand', async () => {
+  it('F-0415 AC-24 (m24): containerEnv and remoteEnv reach every in-container command, and neither reaches initializeCommand', async () => {
+    const files = [
+      '.c44-env-create',
+      '.c44-env-update',
+      '.c44-env-postcreate',
+      '.c44-env-poststart',
+      '.c44-env-postattach',
+    ];
     const folder = devContainerFolder('c44-command-env', {
       name: 'Command Env',
       containerEnv: {C44_CONTAINER_VAR: 'container-value'},
       remoteEnv: {C44_REMOTE_VAR: 'remote-value'},
-      initializeCommand:
-        "env | grep '^C44_' | sort > init-env; echo done >> init-env",
-      onCreateCommand:
-        "env | grep '^C44_' | sort > .c44-env; echo done >> .c44-env",
+      initializeCommand: capture('init-env'),
+      onCreateCommand: capture(files[0] ?? ''),
+      updateContentCommand: capture(files[1] ?? ''),
+      postCreateCommand: capture(files[2] ?? ''),
+      postStartCommand: capture(files[3] ?? ''),
+      postAttachCommand: capture(files[4] ?? ''),
     });
     try {
       const name = await openFolderWindow(folder);
       await reopenInContainer(name);
       const containerId = await containerOf(folder);
       await waitFor(
-        'the environment file',
+        'the postAttachCommand environment file',
         async () =>
           (
             await inWorkspace(
               containerId,
               folder,
-              'cat .c44-env 2>/dev/null || true',
+              'cat .c44-env-postattach 2>/dev/null || true',
             )
           ).includes('done'),
         120_000,
       );
-      const inside = await inWorkspace(containerId, folder, 'cat .c44-env');
+      const seen: Record<string, string> = {};
+      for (const file of files) {
+        seen[file] = await inWorkspace(containerId, folder, `cat ${file}`);
+      }
       await closeWindow(name);
+      const both =
+        'C44_CONTAINER_VAR=container-value\nC44_REMOTE_VAR=remote-value\ndone\n';
       deepStrictEqual(
-        {inside, host: hostFile(folder, 'init-env')},
+        {seen, host: hostFile(folder, 'init-env')},
         {
-          inside:
-            'C44_CONTAINER_VAR=container-value\nC44_REMOTE_VAR=remote-value\ndone\n',
+          seen: Object.fromEntries(files.map(file => [file, both])),
           host: 'done\n',
         },
       );

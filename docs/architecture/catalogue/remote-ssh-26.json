@@ -7,7 +7,7 @@
   "label": "spec:draft",
   "title": "External SSH_ASKPASS",
   "epic": "E23",
-  "acCount": 28,
+  "acCount": 29,
   "surfaces": {
    "commands": [],
    "settings": [

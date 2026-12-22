@@ -3,6 +3,8 @@
  * the root, `devcontainer.json` in `.devcontainer`, and one in each immediate subfolder of `.devcontainer`.
  */
 
+import {hostPathOfFolder} from '../host-path.ts';
+
 /**
  * A place a configuration is found: the root dotfile, the root `.devcontainer/devcontainer.json`, a subfolder, or the
  * slot of the folder in the extension's store of user data.
@@ -57,11 +59,12 @@ export async function discoverConfigurations(
   files: Pick<ConfigFiles, 'list'>,
   compare: (left: string, right: string) => number,
 ): Promise<Candidate[]> {
+  const paths = hostPathOfFolder(folder);
   const found: Candidate[] = [];
   const root = await files.list(folder);
   if (hasFile(root, DOTFILE)) {
     found.push({
-      file: `${folder}/${DOTFILE}`,
+      file: paths.join(folder, DOTFILE),
       relative: DOTFILE,
       place: {kind: 'dotfile'},
     });
@@ -72,10 +75,10 @@ export async function discoverConfigurations(
   if (!hasFolder) {
     return found;
   }
-  const inside = await files.list(`${folder}/${FOLDER}`);
+  const inside = await files.list(paths.join(folder, FOLDER));
   if (hasFile(inside, FILE)) {
     found.push({
-      file: `${folder}/${FOLDER}/${FILE}`,
+      file: paths.join(folder, FOLDER, FILE),
       relative: `${FOLDER}/${FILE}`,
       place: {kind: 'main'},
     });
@@ -87,13 +90,13 @@ export async function discoverConfigurations(
   const subfolders = await Promise.all(
     names.map(
       async name =>
-        [name, await files.list(`${folder}/${FOLDER}/${name}`)] as const,
+        [name, await files.list(paths.join(folder, FOLDER, name))] as const,
     ),
   );
   subfolders.forEach(([name, entries]) => {
     if (hasFile(entries, FILE)) {
       found.push({
-        file: `${folder}/${FOLDER}/${name}/${FILE}`,
+        file: paths.join(folder, FOLDER, name, FILE),
         relative: `${FOLDER}/${name}/${FILE}`,
         place: {kind: 'subfolder', name},
       });

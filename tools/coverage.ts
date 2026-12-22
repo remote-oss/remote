@@ -38,10 +38,26 @@ export interface CoverageNumbers {
   functions: number;
 }
 
-/** A unit's coverage.json: excluded files (relative to the unit) with their reasons, and the ratchet. */
+/**
+ * A unit's coverage.json: excluded files (relative to the unit) with their reasons, the ratchet, and the files (relative
+ * to the unit) that mocha loads before the unit's tests, as `.mocharc.json`'s `require` does for the rest of the run: its
+ * root hooks, which a run with no configuration does not otherwise have.
+ */
 export interface CoverageConfiguration {
   exclude?: Record<string, unknown>;
   ratchet?: CoverageNumbers;
+  require?: string[];
+}
+
+/**
+ * The file of a package that lists its coverage exclusions: its MAINTAINERS.md where it has one (an extension's README is
+ * its store page and holds no such list), else its README.md.
+ */
+function exclusionsDocumentOf(root: string, folder: string): string {
+  const maintainers = path.join(root, 'packages', folder, 'MAINTAINERS.md');
+  return existsSync(maintainers)
+    ? maintainers
+    : path.join(root, 'packages', folder, 'README.md');
 }
 
 /** A unit of measurement: tools/ or one package. */
@@ -50,7 +66,7 @@ export interface CoverageUnit {
   directory: string;
   sources: string;
   tests: string[];
-  readme?: string;
+  exclusionsDocument?: string;
 }
 
 /** The minimum numbers of ADR-0003, per unit. */
@@ -78,7 +94,7 @@ export function coverageUnits(root: string): CoverageUnit[] {
           existsSync(path.join(root, 'packages', folder, 'test', kind)),
         )
         .map(kind => `packages/${folder}/test/${kind}/**/*.test.ts`),
-      readme: path.join(root, 'packages', folder, 'README.md'),
+      exclusionsDocument: exclusionsDocumentOf(root, folder),
     }));
   return [
     {
@@ -107,20 +123,24 @@ export function hasRuntimeCode(text: string): boolean {
   );
 }
 
-/** Whether `file` (relative to a unit) is a source the coverage run measures: not a test, a generated file, a fixture or a build output. */
+/**
+ * Whether `file` (relative to a unit) is a source the coverage run measures: not a test, a generated file, a fixture,
+ * a build output or an installed package (`tools/publish/node_modules`, once the publisher is installed).
+ */
 function isMeasuredSource(file: string): boolean {
-  const segments = file.split(path.sep);
+  const segments = file.split('/');
   return (
     file.endsWith('.ts') &&
     !file.endsWith('.test.ts') &&
     !file.endsWith('.generated.ts') &&
     !segments.includes('fixtures') &&
-    !segments.includes('.tsc')
+    !segments.includes('.tsc') &&
+    !segments.includes('node_modules')
   );
 }
 
 /**
- * The unit's source files without runtime code, relative to the unit's folder and sorted: the files the run leaves
+ * The unit's source files without runtime code, relative to the unit's folder, written with `/` as `coverage.json` names them, and sorted: the files the run leaves
  * out by rule. The sources are those of `unit.sources`, found under `root`.
  */
 export function typesOnlyFiles(unit: CoverageUnit, root: string): string[] {
@@ -130,7 +150,7 @@ export function typesOnlyFiles(unit: CoverageUnit, root: string): string[] {
   }
   return readdirSync(sourceFolder, {recursive: true})
     .map(entry => path.join(sourceFolder, String(entry)))
-    .map(file => path.relative(unit.directory, file))
+    .map(file => path.relative(unit.directory, file).split(path.sep).join('/'))
     .filter(isMeasuredSource)
     .filter(
       file =>
@@ -142,7 +162,7 @@ export function typesOnlyFiles(unit: CoverageUnit, root: string): string[] {
 /**
  * The problems with a unit's exclusions: a generated file or a file without runtime code (`typesOnly`, relative to the
  * unit), which are excluded by rule and never named; an exclusion without a reason; one naming a file that no longer
- * exists; and, for a package, one its README does not list.
+ * exists; and, for a package, one that its MAINTAINERS.md (its README.md where it has none) does not list.
  */
 export function exclusionProblems(
   unit: CoverageUnit,
@@ -150,9 +170,9 @@ export function exclusionProblems(
   typesOnly: readonly string[],
 ): string[] {
   const problems: string[] = [];
-  const readme =
-    unit.readme !== undefined && existsSync(unit.readme)
-      ? readFileSync(unit.readme, 'utf8')
+  const document =
+    unit.exclusionsDocument !== undefined && existsSync(unit.exclusionsDocument)
+      ? readFileSync(unit.exclusionsDocument, 'utf8')
       : undefined;
   for (const [file, reason] of Object.entries(configuration.exclude ?? {})) {
     if (file.endsWith('.generated.ts')) {
@@ -173,9 +193,12 @@ export function exclusionProblems(
     if (!existsSync(path.join(unit.directory, file))) {
       problems.push(`${unit.name}: exclusion ${file} names no file`);
     }
-    if (unit.readme !== undefined && !(readme ?? '').includes(file)) {
+    if (
+      unit.exclusionsDocument !== undefined &&
+      !(document ?? '').includes(file)
+    ) {
       problems.push(
-        `${unit.name}: exclusion ${file} is not listed in README.md`,
+        `${unit.name}: exclusion ${file} is not listed in ${path.basename(unit.exclusionsDocument ?? '')}`,
       );
     }
   }
@@ -238,6 +261,7 @@ export function measureUnit(
       '**/*.generated.ts',
       '**/fixtures/**',
       '**/.tsc/**',
+      '**/node_modules/**',
       ...excluded.map(file => path.join(relativeDirectory, file)),
     ].flatMap(pattern => ['--exclude', pattern]);
     const result = spawnSync(
@@ -258,6 +282,10 @@ export function measureUnit(
         '--extension=ts',
         '--timeout=10000',
         ...(jobs > 1 ? ['--parallel', `--jobs=${String(jobs)}`] : []),
+        ...(readConfiguration(unit).require ?? []).flatMap(file => [
+          '--require',
+          path.relative(root, path.join(unit.directory, file)),
+        ]),
         ...unit.tests,
       ],
       {cwd: root, stdio: ['ignore', 'inherit', 'inherit']},

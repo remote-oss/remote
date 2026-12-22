@@ -4,7 +4,7 @@
  * Features, the optional paths) change only that list and the initial state's defaults.
  */
 
-import path from 'node:path';
+import {hostPathOfFolder} from '../host-path.ts';
 import {decodeConfiguration} from '../config/configuration-text.ts';
 import type {Translate} from '../surfaces/engine-dialogs.ts';
 import {
@@ -37,6 +37,7 @@ import {
   type FeatureChoice,
   featureKeyOf,
 } from './select-features.ts';
+import {askName, defaultNameOf, freeNameOf} from './container-name.ts';
 import {askTemplateOptions} from './template-options.ts';
 import {slotOf} from './user-data-store.ts';
 import type {WriteOutcome, WriteRequest} from './write.ts';
@@ -66,6 +67,8 @@ export interface WizardState {
   readonly reuseFamily?: ReuseFamily;
   /** The service of a Compose entry the configuration uses: the one picked, the only one, or `''` for none. */
   readonly composeService: string;
+  /** The name step's answer, in a wizard that has one: the name, and whether the user asked for Additional Options. */
+  readonly name?: {readonly text: string; readonly additional: boolean};
 }
 
 /** How the wizard ends. */
@@ -77,6 +80,8 @@ export type WizardOutcome =
       target: string;
       /** Whether that is the workspace or a slot of the store. */
       place: WizardTarget['kind'];
+      /** The name the name step ended with, in a wizard that has one. */
+      name?: string;
     }
   | {kind: 'cancelled'}
   | {kind: 'failed'; detail: string}
@@ -133,11 +138,19 @@ export interface WizardPorts {
   slotFolder(slot: string): string;
   /** The location pick and the store behind it; without it the configuration goes to the workspace. */
   location?: LocationPorts;
+  /** The name step after the template pick, for a wizard that names what it creates; without it there is none. */
+  naming?: NamingPorts;
   /** The copy of a stored configuration into the workspace. */
   stored: CopyStoredPorts;
   /** Writes a line to the Dev Containers log, at info unless told `warn`. */
   record(line: string, level?: 'warn'): void;
   translate: Translate;
+}
+
+/** What the name step needs of the engine. */
+interface NamingPorts {
+  /** The names of the Docker volumes that exist. */
+  volumes(): Promise<ReadonlySet<string>>;
 }
 
 /** What the stages are made with: the ports, the title of the quick input, and what was read of the folder. */
@@ -346,7 +359,9 @@ function composeServiceStage(ports: StagePorts): WizardStage {
       }
       const services = composeServicesOf(
         decodeConfiguration(
-          await ports.files.read(path.join(state.folder, entry)),
+          await ports.files.read(
+            hostPathOfFolder(state.folder).join(state.folder, entry),
+          ),
         ),
       );
       const answer = await askService(
@@ -496,19 +511,76 @@ function optionalPathsStage(ports: StagePorts): WizardStage {
   };
 }
 
+/**
+ * The stage that asks for the name of what the wizard creates, after the template. Back from it goes to the template pick,
+ * which starts afresh; Back from a later stage finds the text as it was left.
+ */
+function nameStage(naming: NamingPorts, ports: StagePorts): WizardStage {
+  let left: {templateId: string; text: string} | undefined;
+  return {
+    name: 'containerName',
+    execute: async (state, previous, cancellation) => {
+      const taken = await naming.volumes();
+      const answer = await askName(
+        {
+          title: ports.title,
+          text:
+            left?.templateId === state.template.id
+              ? left.text
+              : freeNameOf(defaultNameOf(state.template), taken),
+          taken,
+        },
+        {...ports.options, translate: ports.translate},
+        cancellation,
+      );
+      if (answer.kind === 'back') {
+        left = undefined;
+        return {kind: 'back', keep: false};
+      }
+      if (answer.kind === 'escape') {
+        return {kind: 'cancelled'};
+      }
+      const additional = answer.kind === 'additional';
+      left = additional
+        ? {templateId: state.template.id, text: answer.name}
+        : undefined;
+      return {
+        kind: 'next',
+        state: {...state, name: {text: answer.name, additional}},
+        shown: true,
+      };
+    },
+  };
+}
+
+/** `stage`, passed over without showing anything when the name step was answered with Create Dev Container. */
+function unlessCreated(stage: WizardStage): WizardStage {
+  return {
+    name: stage.name,
+    execute: (state, previous, cancellation) =>
+      state.name?.additional === false
+        ? Promise.resolve({kind: 'next', state, shown: false})
+        : stage.execute(state, previous, cancellation),
+  };
+}
+
 /** The stages of the wizard, in order, made once the catalogue is read. */
 export function stagesOf(
   catalogue: CatalogueResult & {kind: 'catalogue'},
   ports: StagePorts,
 ): readonly WizardStage[] {
-  const rest = [
-    templatePickStage(catalogue.templates, ports),
+  const picked = templatePickStage(catalogue.templates, ports);
+  const further = [
     composeServiceStage(ports),
     templateOptionsStage(ports),
     selectFeaturesStage(catalogue.features, ports),
     featureOptionsStage(catalogue.features, ports),
     optionalPathsStage(ports),
   ];
+  const rest =
+    ports.naming === undefined
+      ? [picked, ...further]
+      : [picked, nameStage(ports.naming, ports), ...further.map(unlessCreated)];
   return ports.location === undefined
     ? rest
     : [locationStage(ports.location, ports), ...rest];

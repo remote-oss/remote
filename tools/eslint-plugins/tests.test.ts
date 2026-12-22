@@ -48,3 +48,44 @@ ruleTester.run('one-assertion', rules['one-assertion'], {
     },
   ],
 });
+
+ruleTester.run('no-exclusive', rules['no-exclusive'], {
+  valid: [
+    {code: "it('x', () => { ok(1); });"},
+    {code: "it.skip('x', () => { ok(1); });"},
+    {code: "describe('s', () => {});"},
+    {code: 'only();'},
+    {code: 'foo.only();'},
+    {code: "items.only('x');"},
+  ],
+  invalid: [
+    {
+      code: "it.only('x', () => {});",
+      errors: [{messageId: 'exclusive', data: {name: 'it', kind: 'test'}}],
+    },
+    {
+      code: "test.only('x', () => {});",
+      errors: [{messageId: 'exclusive', data: {name: 'test', kind: 'test'}}],
+    },
+    {
+      code: "specify.only('x', () => {});",
+      errors: [{messageId: 'exclusive', data: {name: 'specify', kind: 'test'}}],
+    },
+    {
+      code: "describe.only('s', () => {});",
+      errors: [
+        {messageId: 'exclusive', data: {name: 'describe', kind: 'suite'}},
+      ],
+    },
+    {
+      code: "context.only('s', () => {});",
+      errors: [
+        {messageId: 'exclusive', data: {name: 'context', kind: 'suite'}},
+      ],
+    },
+    {
+      code: "suite.only('s', () => {});",
+      errors: [{messageId: 'exclusive', data: {name: 'suite', kind: 'suite'}}],
+    },
+  ],
+});

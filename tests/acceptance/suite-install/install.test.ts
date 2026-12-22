@@ -34,13 +34,20 @@ interface InstallCase {
   outcome: 'connected' | 'dialog' | 'any';
   dialog?: string;
   dialogIncludes?: string[];
+  /** The failure dialog's buttons, in the order the product passes them; unchecked when absent. */
+  buttons?: string[];
   stages?: string[];
   noStages?: string[];
   noRecordText?: string[];
+  /** Texts that the connection log holds, as the host's own error output the connect reports. */
+  logIncludes?: string[];
   noDownloadProgress?: boolean;
   installedIn?: string;
   hostLacks?: string[];
-  leftovers?: string;
+  /** The data folder under whose `bin` the case's failed unpack leaves no stage of its own. */
+  noUnpackStage?: string;
+  /** Whether the case plants, before its connect, a partial install in the form an interrupted unpack leaves: a stage with a truncated server binary and the downloaded archive where the install keeps one. */
+  plantedTruncated?: true;
   requests?: ExpectedRequests;
   licenceDetail?: string;
   noArchiveLeft?: boolean;
@@ -48,6 +55,10 @@ interface InstallCase {
   cliIn?: string;
   /** File names, as `find -name` patterns, that nothing under the host's home and temporary folders may carry. */
   noHostFiles?: string[];
+  /** Whether no server process of the editor's data folder runs on the host once the connect has ended. */
+  noServerRunning?: true;
+  /** Whether the case names the archive of an earlier release: its server lands under the client's commit and reports the earlier version. */
+  earlierServerArchive?: true;
   /** Whether the case only makes the state of the case that needs it, so its only row is its own connect. */
   primer?: true;
 }
@@ -74,6 +85,11 @@ const UNSHOWN_TEXTS = [
 /** The question of the window's failure dialog, or `undefined` when none was shown. */
 function dialogQuestion(): string | undefined {
   return recordLines('failureDialog').at(0)?.question;
+}
+
+/** The buttons of the window's failure dialog, as the product passed them; none when no dialog was shown. */
+function dialogButtons(): string[] {
+  return recordLines('failureDialog').at(0)?.buttons ?? [];
 }
 
 /** The texts of the window's `progress` lines, in order. */
@@ -110,15 +126,16 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
   }
 
   if (installCase?.outcome === 'dialog') {
-    const {dialog, dialogIncludes} = installCase;
+    const {dialog, dialogIncludes, buttons} = installCase;
     it(`${cite}: the connect ended as the case says`, () => {
       const question = dialogQuestion() ?? '';
       deepStrictEqual(
         [
           dialog ?? question,
           (dialogIncludes ?? []).filter(text => !question.includes(text)),
+          buttons ?? dialogButtons(),
         ],
-        [question, []],
+        [question, [], dialogButtons()],
       );
     });
 
@@ -159,6 +176,17 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
     });
   }
 
+  if (installCase?.logIncludes !== undefined) {
+    const {logIncludes} = installCase;
+    it(`${cite}: the connection log holds the case's texts`, () => {
+      const logged = connectionLog().join('\n');
+      deepStrictEqual(
+        logIncludes.filter(text => !logged.includes(text)),
+        [],
+      );
+    });
+  }
+
   if (installCase?.noRecordText !== undefined) {
     const {noRecordText} = installCase;
     it(`${cite}: no record line holds the case's texts`, () => {
@@ -174,10 +202,9 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
 
   if (
     installCase?.installedIn !== undefined ||
-    installCase?.hostLacks !== undefined ||
-    installCase?.leftovers !== undefined
+    installCase?.hostLacks !== undefined
   ) {
-    const {installedIn, hostLacks, leftovers} = installCase;
+    const {installedIn, hostLacks} = installCase;
     it(`${cite}: the host holds what the case says`, async () => {
       deepStrictEqual(
         [
@@ -187,11 +214,52 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
           await Promise.all(
             (hostLacks ?? []).map(async hostPath => existsOnHost(hostPath)),
           ),
-          leftovers === undefined
-            ? true
-            : (await binEntries(leftovers)).length > 0,
         ],
-        [1, (hostLacks ?? []).map(() => false), true],
+        [1, (hostLacks ?? []).map(() => false)],
+      );
+    });
+  }
+
+  // The deviation of ruling-4828-no-failed-stage: a failed unpack removes the stage it made, so none remains.
+  if (installCase?.noUnpackStage !== undefined) {
+    const {noUnpackStage} = installCase;
+    it(`${cite}: no stage of the failed unpack remains under the data folder (ruling-4828-no-failed-stage)`, async () => {
+      const stages = (await binEntries(noUnpackStage)).filter(name =>
+        /^[0-9a-f]{40}\.stage\.\d+/.test(name),
+      );
+      deepStrictEqual(
+        stages,
+        [],
+        `stages of the failed unpack under ${noUnpackStage}/bin: ${JSON.stringify(stages)}\nthe folder:\n${await folderListing(noUnpackStage)}`,
+      );
+    });
+  }
+
+  // AC-22's Given, planted by the case's setup in the form an interrupted unpack leaves, and its Then's last part:
+  // the truncated binary is not the one that runs.
+  if (installCase?.plantedTruncated === true) {
+    it(`${cite}: the truncated binary the case planted is not the one that runs`, async () => {
+      const commit = runVariable('HARNESS_CLIENT_COMMIT');
+      const dataFolder = '/home/harness/.vscodium-server-insiders';
+      const planted = `${dataFolder}/bin/${commit}.stage.424242/bin/codium-server-insiders`;
+      const launcher = `${dataFolder}/bin/${commit}/bin/codium-server-insiders`;
+      const [plantedHolds = 'no', launcherSize = '0', identical = 'unknown'] = (
+        await onHost(
+          'sh',
+          '-c',
+          [
+            `test -s '${planted}' && echo yes || echo no`,
+            `stat -c %s '${launcher}' 2>/dev/null || echo 0`,
+            `cmp -s '${planted}' '${launcher}' && echo yes || echo no`,
+          ].join('; '),
+        )
+      )
+        .split('\n')
+        .map(line => line.trim());
+      deepStrictEqual(
+        [plantedHolds, Number(launcherSize) > 0, identical],
+        ['yes', true, 'no'],
+        `the planted truncated binary ${planted}: ${plantedHolds}; the launcher ${launcher}: ${launcherSize} bytes, the planted file: ${identical}\nthe folder:\n${await folderListing(dataFolder)}`,
       );
     });
   }
@@ -288,6 +356,22 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
     });
   }
 
+  if (installCase?.noServerRunning === true) {
+    it(`${cite}: no server of the editor runs on the host`, async () => {
+      // The bracket keeps the pattern from matching the shell that runs it.
+      deepStrictEqual(
+        (
+          await onHost(
+            'sh',
+            '-c',
+            "pgrep -f '[.]vscodium-server-insiders/' | wc -l",
+          )
+        ).trim(),
+        '0',
+      );
+    });
+  }
+
   if (installCase?.noHostFiles !== undefined) {
     const {noHostFiles} = installCase;
     it(`${cite}: the host holds no file named ${noHostFiles.join(', ')}`, async () => {
@@ -304,6 +388,35 @@ describe(`the install case "${installCase?.label ?? 'unknown'}" of the VSCodium 
           ),
         ),
         noHostFiles.map(() => ''),
+      );
+    });
+  }
+
+  if (installCase?.earlierServerArchive === true) {
+    const earlierVersion = runVariable('HARNESS_EARLIER_SERVER_VERSION');
+    const earlierCommit = runVariable('HARNESS_EARLIER_SERVER_COMMIT');
+    const clientCommit = runVariable('HARNESS_CLIENT_COMMIT');
+    const dataFolder = '/home/harness/.vscodium-server-insiders';
+    it(`${cite}: the server sits under the client's commit and its --version prints the earlier release's version, then the client's commit`, async () => {
+      const commits = await installedCommits(dataFolder);
+      const printed = await onHost(
+        'sh',
+        '-c',
+        `${dataFolder}/bin/${clientCommit}/bin/codium-server-insiders --version 2>&1 | head -2`,
+      );
+      deepStrictEqual(
+        [commits, printed.split('\n').filter(line => line !== '')],
+        [[clientCommit], [earlierVersion, clientCommit]],
+      );
+    });
+
+    it(`${cite}: the log names both commits in one line`, () => {
+      deepStrictEqual(
+        connectionLog().filter(
+          line => line.includes(earlierCommit) && line.includes(clientCommit),
+        ).length,
+        1,
+        `the log lines that name a commit: ${JSON.stringify(connectionLog().filter(line => /[0-9a-f]{40}/.test(line)))}`,
       );
     });
   }

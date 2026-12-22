@@ -27,7 +27,6 @@ function sceneOf(options: {
   const setUps: AttachedCliTarget[] = [];
   const commands: string[] = [];
   const engine: EngineHost = {
-    // eslint-disable-next-line id-length -- the port's method is named run
     run: argv => {
       const command = argv.join(' ');
       commands.push(command);

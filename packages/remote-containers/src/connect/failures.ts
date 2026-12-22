@@ -204,6 +204,11 @@ export function serverFailed(): Failed {
   return failure('serverFailed', {}, GENERIC);
 }
 
+/** The dev container CLI could not be placed on the host, or its folder could not be prepared there. */
+export function cliNotPlaced(): Failed {
+  return failure('cliNotPlaced', {}, GENERIC);
+}
+
 /** The host listener or the relay into the container could not be set up. */
 export function relayFailed(): Failed {
   return failure('relayFailed', {}, GENERIC);
@@ -224,12 +229,17 @@ export function cloneConsentRefused(): Failed {
   return {
     ...failure('cloneConsentRefused', {silent: true}),
     userAlreadyNotified: true,
+    leaving: true,
   };
 }
 
 /** The user left a clone with no configuration without choosing one; the window goes back to a local one, and nothing is shown. */
 export function volumeLeft(): Failed {
-  return {...failure('volumeLeft', {silent: true}), userAlreadyNotified: true};
+  return {
+    ...failure('volumeLeft', {silent: true}),
+    userAlreadyNotified: true,
+    leaving: true,
+  };
 }
 
 /** The container is stopped, missing or restarted; the editor is told nothing. */

@@ -114,19 +114,23 @@ export async function remoteSshEntries(name: string): Promise<string[]> {
   );
 }
 
-/** The rows of the remote indicator's menu of window `name`, each with the separator that opens its group. */
+/**
+ * The rows of the remote indicator's menu of window `name`, each with the separator that opens its group, read once the
+ * menu holds the row `ownRow`, which the extension under test contributes.
+ */
 export async function indicatorGroups(
   name: string,
+  ownRow = 'Connect to Host...',
 ): Promise<GroupedQuickPickRow[]> {
   void inWindow(name, 'workbench.action.remote.showMenu').catch(
     () => undefined,
   );
-  // The menu has replaced the list that was open before, whatever it was, once it holds the extension's own first entry.
+  // The menu has replaced the list that was open before, whatever it was, once it holds the extension's own entry.
   await waitFor(
     'the indicator menu',
     async () =>
       (await groupedQuickPickRows(name).catch(() => [])).some(
-        each => each.label === 'Connect to Host...',
+        each => each.label === ownRow,
       ),
     30_000,
   );

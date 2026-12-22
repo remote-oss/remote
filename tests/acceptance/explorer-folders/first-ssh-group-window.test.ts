@@ -3,7 +3,8 @@
  * hosts it lists and the files its two buttons offer, open and write are the local machine's, and nothing is written
  * on the SSH host. The file runs before the folders-N files (the names run alphabetically): after it, the view lists the
  * folders of 122 visits and reading its rows scrolls for minutes. Its window is named outside the `c102-` prefix of the
- * rows that count their own history.
+ * rows that count their own history. Each window's view is read while that window is in front: the editor slows the
+ * timers of a window behind another, and the read wheels the list.
  */
 
 import {deepStrictEqual} from 'node:assert';
@@ -13,6 +14,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {
   activeEditorTextOf,
   closeWindow,
+  hostAliases,
   inWindow,
   onHostAs,
   openWindow,
@@ -20,7 +22,7 @@ import {
   variable,
   waitFor,
 } from '../windows/harness.ts';
-import {hostLabels, VIEW} from '../windows/explorer-rows.ts';
+import {hostLabels, listing, VIEW} from '../windows/explorer-rows.ts';
 import {pickShown} from '../windows/explorer-home.ts';
 import {closeIfOpen, connectedTo} from '../windows/explorer-folders.ts';
 import {
@@ -92,6 +94,7 @@ describe('the SSH group in a window connected through Remote - SSH (card coverag
   it('F-5102 AC-20 (ssh-window): in an SSH window the hosts listed are exactly the local machine’s and none of the SSH account’s own, the picker offers the local file and opening it shows the local file, a completed New Remote writes the local file, and nothing is written on the SSH host', async () => {
     const window = 'g102-first';
     const config = variable('HARNESS_SSH_CONFIG');
+    const hosts = hostAliases();
     const remoteFile = '/home/harness/.ssh/config';
     const before = await onSshHost(
       'reading the SSH account’s config',
@@ -108,27 +111,21 @@ describe('the SSH group in a window connected through Remote - SSH (card coverag
         'showing the Remote view in the local window',
         inWindow('local', 'workbench.view.remote'),
       );
+      await within(
+        'the local window listing the config’s hosts',
+        listing('local', hosts, LISTING_MILLISECONDS),
+        LISTING_MILLISECONDS + STEP_MILLISECONDS,
+      );
       await within(`opening window ${window}`, openWindow(HOST, window));
       await within(`window ${window} connecting`, connectedTo(window, HOST));
       await within(
         `showing the Remote view in window ${window}`,
         inWindow(window, 'workbench.view.remote'),
       );
-      const local = await within(
-        'the local window listing hosts',
-        waitFor(
-          'the local window to list hosts',
-          async () => (await hostLabels('local')).length > 0,
-          30_000,
-        ).then(() => hostLabels('local')),
-      );
-      const listed = await within(
-        `window ${window} listing hosts`,
-        waitFor(
-          `window ${window} to list hosts`,
-          async () => (await hostLabels(window)).length > 0,
-          30_000,
-        ).then(() => hostLabels(window)),
+      await within(
+        `window ${window} listing the config’s hosts`,
+        listing(window, hosts, LISTING_MILLISECONDS),
+        LISTING_MILLISECONDS + STEP_MILLISECONDS,
       );
       await within(
         'the gear of the SSH group',
@@ -193,8 +190,6 @@ describe('the SSH group in a window connected through Remote - SSH (card coverag
       );
       deepStrictEqual(
         [
-          listed,
-          listed.includes('c102-remote-only'),
           picker.rows[0],
           opened?.includes(`Host ${HOST}`),
           readFileSync(config, 'utf8').includes(`Host ${ADDED}`),
@@ -207,7 +202,7 @@ describe('the SSH group in a window connected through Remote - SSH (card coverag
           ).trim(),
           await within('reading the notifications', notifications(window)),
         ],
-        [local, false, config, true, true, '', []],
+        [config, true, true, '', []],
       );
     } finally {
       await onSshHost(

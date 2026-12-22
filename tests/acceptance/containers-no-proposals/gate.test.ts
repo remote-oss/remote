@@ -1,5 +1,5 @@
 import {deepStrictEqual} from 'node:assert';
-import {readdirSync, readFileSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {activations, openFolderWindow} from '../windows/folder-windows.ts';
 import {
@@ -8,38 +8,52 @@ import {
   commandsOf,
   devContainerFolder,
   devContainersOf,
-  editorLogsFolder,
   inWindow,
   reloadWindow,
+  rendererLines,
   waitFor,
   windowEvents,
   windowState,
 } from '../windows/harness.ts';
 import {
   answerNotification,
+  dialogOf,
   notificationButtons,
   notificationCentre,
   remoteExplorerOptions,
   remoteExplorerSections,
   viewRows,
   windowTitle,
+  withoutAdministratorMark,
 } from '../windows/renderer.ts';
+
+/** The launch's own local window, where the package activates as the editor starts. */
+const LOCAL = 'local';
 
 /** The window the rows open: a `dev-container` authority whose payload is the hex of `{}`, which only activates the package. */
 const WINDOW = 'gate-setup';
 
 /** The titles of the sections our views would add to the Remote Explorer. */
-const OUR_SECTIONS = ['Dev Containers', 'Details', 'Dev Volumes'];
+const OUR_SECTIONS = ['Dev Containers', 'Details (Containers)', 'Dev Volumes'];
 
-/** The lines of the run editor's window logs that name the remote view container and the contribViewsRemote proposal. */
+/** Core's warning for the remote view container without the proposal, `ViewContainerRequiresProposedAPI` in [oss] `src/vs/workbench/api/browser/viewsExtensionPoint.ts`. */
+const PROPOSAL_WARNING =
+  "View container 'remote' requires 'enabledApiProposals: [\"contribViewsRemote\"]'";
+
+/** The lines of the local window's own renderer log that are core's warning for the remote view container and the contribViewsRemote proposal. */
 function proposalWarnings(): string[] {
-  const logs = editorLogsFolder();
-  return readdirSync(logs, {recursive: true, encoding: 'utf8'})
-    .filter(file => file.endsWith('renderer.log'))
-    .flatMap(file => readFileSync(path.join(logs, file), 'utf8').split('\n'))
-    .filter(
-      line => line.includes('contribViewsRemote') && line.includes('remote'),
-    );
+  return rendererLines(LOCAL).filter(line => line.includes(PROPOSAL_WARNING));
+}
+
+/**
+ * What the local window's renderer log holds about `contribViewsRemote` or a proposal, for the failure to say what
+ * looked: a platform whose warning has another wording shows it (card #3611).
+ */
+function proposalLogsDescribed(): string[] {
+  return rendererLines(LOCAL)
+    .filter(line => /contribViewsRemote|proposal/i.test(line))
+    .slice(0, 10)
+    .map(line => line.slice(0, 240));
 }
 
 /** The package's own file `name`, parsed. */
@@ -160,24 +174,42 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
     );
   });
 
-  it('F-0906 AC-16 (whole): the Remote Explorer has no section and no dropdown option of ours, no error notification shows, and core logs the remote view container’s proposal warning', async () => {
-    await inWindow(WINDOW, 'workbench.view.remote');
+  it('F-0906 AC-16 (whole): in the launch’s local window the Remote Explorer has no Dev Containers, Details (Containers) or Dev Volumes section and no dropdown option of ours, no notification but the setup notice and no dialog shows, and core logs the warning naming the remote view container and contribViewsRemote', async () => {
+    await waitFor(
+      `the setup notice in window ${LOCAL}`,
+      async () =>
+        (await notificationCentre(LOCAL)).some(text =>
+          text.startsWith(SETUP_START),
+        ),
+      60_000,
+    );
+    await inWindow(LOCAL, 'workbench.view.remote');
     await new Promise(resolve => setTimeout(resolve, 5_000));
     deepStrictEqual(
       {
-        view: await viewRows(WINDOW, 'Dev Containers'),
-        sections: (await remoteExplorerSections(WINDOW)).filter(title =>
+        view: await viewRows(LOCAL, 'Dev Containers'),
+        sections: (await remoteExplorerSections(LOCAL)).filter(title =>
           OUR_SECTIONS.includes(title),
         ),
-        options: (await remoteExplorerOptions(WINDOW)).filter(
+        options: (await remoteExplorerOptions(LOCAL)).filter(
           option => option === 'Dev Containers',
         ),
-        errors: (await notificationCentre(WINDOW)).filter(text =>
-          text.includes('No view is registered'),
+        errors: (await notificationCentre(LOCAL)).filter(
+          text =>
+            !text.startsWith(SETUP_START) && !text.startsWith(RESTART_START),
         ),
-        warned: proposalWarnings().length > 0,
+        dialog: await dialogOf(LOCAL),
+        warned: proposalWarnings().length >= 1,
       },
-      {view: undefined, sections: [], options: [], errors: [], warned: true},
+      {
+        view: undefined,
+        sections: [],
+        options: [],
+        errors: [],
+        dialog: undefined,
+        warned: true,
+      },
+      JSON.stringify(proposalLogsDescribed()),
     );
   });
 
@@ -222,7 +254,8 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
     const folder = devContainerFolder('c36-no-proposals');
     const name = await openFolderWindow(folder);
     const activated = activations(name);
-    const title = await windowTitle(name);
+    // Windows adds its [Administrator] mark to a title a moment after the window opens (#3611).
+    const title = withoutAdministratorMark(await windowTitle(name));
     await inWindow(name, 'remote-containers.reopenInContainer');
     await new Promise(resolve => setTimeout(resolve, 10_000));
     const notices = await notificationCentre(name);
@@ -230,7 +263,7 @@ describe('Dev Containers without its proposed API (card containers-09, gate row 
       {
         activated: activations(name) - activated,
         remoteName: (await windowState(name)).remoteName,
-        title: await windowTitle(name),
+        title: withoutAdministratorMark(await windowTitle(name)),
         resolveErrors: notices.filter(text =>
           text.startsWith('No remote extension installed to resolve'),
         ),

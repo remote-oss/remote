@@ -12,12 +12,15 @@ import type {
   EngineSpawn,
 } from './engine-host.ts';
 import {spawnedEngineHost} from './engine-runs.ts';
+import type {RegisteredDistro} from './wsl-distro-check.ts';
 
 /** The callback of a stream's write. */
 type Done = (error?: Error | null) => void;
 
 /** The engine process over a live process of the distro: its streams, and how it ended. */
-function processOf(live: LiveProcess): EngineProcess {
+export function liveProcessOf(
+  live: LiveProcess,
+): EngineProcess & {stdin: Writable} {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
   const stdin = new Writable({
@@ -68,8 +71,12 @@ function processOf(live: LiveProcess): EngineProcess {
   };
 }
 
-/** The `docker` of the distro `distro`, started in its home folder through `runner`. */
-export function wslEngineHost(runner: WslRunner, distro: string): EngineHost {
+/** The program `program` (`docker` by default) of the registered distro `distro`, started in its home folder through `runner`. */
+export function wslEngineHost(
+  runner: WslRunner,
+  distro: RegisteredDistro,
+  program = 'docker',
+): EngineHost {
   async function spawn(
     argv: readonly string[],
     options: EngineOptions,
@@ -77,7 +84,7 @@ export function wslEngineHost(runner: WslRunner, distro: string): EngineHost {
     const started = await runner.start({
       distro,
       folder: '~',
-      program: 'docker',
+      program,
       programArguments: argv,
       environment: options.environment ?? {},
       cancellation: options.cancellation,
@@ -87,7 +94,36 @@ export function wslEngineHost(runner: WslRunner, distro: string): EngineHost {
           kind: 'failed',
           detail: `${started.failure.kind}: ${started.failure.detail}`,
         }
-      : {kind: 'spawned', process: processOf(started.process)};
+      : {kind: 'spawned', process: liveProcessOf(started.process)};
   }
-  return spawnedEngineHost(spawn);
+  const host = spawnedEngineHost(spawn);
+  return {
+    spawn: (argv, options) => host.spawn(argv, options),
+    run: async (argv, input, options) => {
+      const outcome = await host.run(argv, input, options);
+      const missing =
+        outcome.kind === 'ran' && outcome.status !== 0
+          ? notExecutedLine(`${outcome.stderr}\n${outcome.stdout}`, program)
+          : undefined;
+      return missing === undefined
+        ? outcome
+        : {
+            kind: 'failed',
+            detail: `spawn ${program} ENOENT in ${distro}: ${missing}`,
+          };
+    },
+  };
+}
+
+/**
+ * The line in which WSL says it could not start `program` in the distro because no such file is there, which a run
+ * reports as the program not starting, as a Windows spawn's ENOENT is; none for a run that started.
+ */
+function notExecutedLine(output: string, program: string): string | undefined {
+  return output
+    .split('\n')
+    .map(line => line.trim())
+    .find(line =>
+      line.includes(`execvpe(${program}) failed: No such file or directory`),
+    );
 }

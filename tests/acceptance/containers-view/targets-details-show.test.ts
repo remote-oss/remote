@@ -1,6 +1,7 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
+import {attachedAfter} from '../windows/attach-support.ts';
 import {
   closeWindow,
   connectedToContainer,
@@ -11,6 +12,7 @@ import {
   reopenInContainer,
   variable,
   waitFor,
+  inWindow,
   windowNames,
 } from '../windows/harness.ts';
 import {
@@ -21,14 +23,19 @@ import {
   viewed,
 } from '../windows/dev-containers-view.ts';
 import {
+  answerDialog,
+  dialogOf,
   notifications,
   paneExpanded,
   paneFocused,
   remoteExplorerSections,
   titleAction,
+  titleActions,
   toggleRow,
   togglePane,
   viewRows,
+  waitForDialogReading,
+  windowTitle,
 } from '../windows/renderer.ts';
 import {
   activations,
@@ -193,9 +200,13 @@ describe('Show Details and the Details section’s single slot (card containers-
     );
   });
 
-  it('F-0903 AC-23 (replaced): in a window not connected to a container, Show Details on another container replaces the section, which then still shows it a minute later', async () => {
+  it('F-0903 AC-23 (replaced): in a window not connected to a container, Show Details on another container replaces the section with its own title, Attributes and Mounts, which then still show it a minute later', async () => {
     await made('ds-first', ['sleep', '600']);
-    await made('ds-second', ['sleep', '600']);
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'ds-second-mount');
+    mkdirSync(folder, {recursive: true});
+    await made('ds-second', ['sleep', '600'], {
+      extra: [`-v`, `${folder}:/data`],
+    });
     await viewed('ds-first');
     await viewed('ds-second');
     await chosen('ds-first', 'Show Details');
@@ -203,20 +214,29 @@ describe('Show Details and the Details section’s single slot (card containers-
     await chosen('ds-second', 'Show Details');
     await sectionShown('local', 'ds-second');
     const name = `Name: /${runScopedName('ds-second')}`;
-    async function counts() {
+    async function facts() {
+      const rows = await rowsOf('local', 'ds-second');
       return [
         await sectionsTitled('local', 'ds-first'),
         await sectionsTitled('local', 'ds-second'),
-        (await rowsOf('local', 'ds-second')).includes(name),
+        rows.includes(name),
+        rows.includes('Mounts'),
+        rows.includes(`Source: ${folder}`),
       ];
     }
-    const now = await counts();
+    await waitFor(
+      `the ds-second section to show the source of its bind mount`,
+      async () =>
+        (await rowsOf('local', 'ds-second')).includes(`Source: ${folder}`),
+      30_000,
+    );
+    const now = await facts();
     await new Promise(resolve => setTimeout(resolve, 60_000));
     deepStrictEqual(
-      [now, await counts()],
+      [now, await facts()],
       [
-        [0, 1, true],
-        [0, 1, true],
+        [0, 1, true, true, true],
+        [0, 1, true, true, true],
       ],
     );
   });
@@ -240,6 +260,7 @@ describe('Show Details and the Details section’s single slot (card containers-
     const collapsed = [
       await paneExpanded('local', 'ds-new'),
       await paneFocused('local', 'ds-new'),
+      await dialogOf('local'),
       await notifications('local'),
       await sectionsTitled('local', 'ds-old'),
     ];
@@ -257,7 +278,7 @@ describe('Show Details and the Details section’s single slot (card containers-
         ),
       30_000,
     );
-    deepStrictEqual(collapsed, [false, false, [], 0]);
+    deepStrictEqual(collapsed, [false, false, undefined, [], 0]);
   });
 
   it('F-0903 AC-27 (expanded-again): Show Details on the container shown shows Attributes, Mounts and every mount row expanded again after the user collapsed Mounts', async () => {
@@ -366,6 +387,69 @@ describe('Show Details and the Details section’s single slot (card containers-
     }
   });
 
+  it('F-0903 AC-19 (c165-attach-new-window): the Attach in New Window action of the Details section of a window connected to its dev container shows the attach warning, and its Got It opens a second window with no folder whose section shows the same rows and whose toolbar has no Rebuild Container, with the first window unchanged', async () => {
+    const base = 'ds-attach';
+    const folder = devContainerFolder(base, {name: 'Details Attach'});
+    const connected = await openFolderWindow(folder);
+    let attached = '';
+    try {
+      await reopenInContainer(connected);
+      await connectedToContainer(connected);
+      await inWindow(connected, 'workbench.view.remote');
+      await sectionShown(connected, base);
+      await waitFor(
+        'the rows of the section of the window’s own container',
+        async () => (await rowsOf(connected, base)).length > 1,
+        60_000,
+      );
+      const rows = await rowsOf(connected, base);
+      const toolbar = await titleActions(connected, base);
+      let warning: Awaited<ReturnType<typeof waitForDialogReading>> | undefined;
+      attached = await attachedAfter(async () => {
+        await titleAction(connected, base, 'Attach in New Window');
+        warning = await waitForDialogReading(connected, 60_000);
+        await answerDialog(connected, 'Got It');
+      });
+      await inWindow(attached, 'workbench.view.remote');
+      await waitFor(
+        'the rows of the section of the attached window',
+        async () => (await rowsOf(attached, base)).length > 1,
+        120_000,
+      );
+      deepStrictEqual(
+        {
+          warning: [warning?.message, warning?.details, warning?.primary],
+          buttons: [...(warning?.buttons ?? [])].sort(),
+          titleNamesFolder: (await windowTitle(attached)).includes(base),
+          rows: await rowsOf(attached, base),
+          toolbar: await titleActions(attached, base),
+          first: [
+            await rowsOf(connected, base),
+            await titleActions(connected, base),
+          ],
+        },
+        {
+          warning: [
+            'Attaching to a container may execute arbitrary code.',
+            'Only attach to a container if you trust its origin.',
+            'Got It',
+          ],
+          buttons: ['Cancel', 'Got It', 'Learn More'],
+          titleNamesFolder: false,
+          rows,
+          toolbar: toolbar.filter(each => each !== 'Rebuild Container'),
+          first: [rows, toolbar],
+        },
+      );
+    } finally {
+      if (attached !== '') {
+        await closeWindow(attached).catch(() => undefined);
+      }
+      await closeWindow(connected).catch(() => undefined);
+      await removeContainers(folder);
+    }
+  });
+
   it('F-0903 AC-29 (refresh): a Refresh of a section whose container was removed shows zero rows under Details (Containers) and no notification', async () => {
     const base = 'ds-refresh';
     const container = await made(base, ['sleep', '600']);
@@ -376,13 +460,20 @@ describe('Show Details and the Details section’s single slot (card containers-
     await rowGone('local', base);
     await titleAction('local', base, 'Refresh');
     await sectionShown('local', DETAILS_NAME);
+    // The section is retitled when the Refresh is answered, and its tree is drawn again a moment after: the rows are
+    // waited for, and a section that keeps its rows fails here with the rows it kept.
+    await waitFor(
+      `no rows under ${DETAILS_NAME}`,
+      async () => (await rowsOf('local', DETAILS_NAME)).length === 0,
+      30_000,
+    );
     deepStrictEqual(
       [
-        (await viewRows('local', DETAILS_NAME))?.length,
+        await rowsOf('local', DETAILS_NAME),
         await sectionsTitled('local', base),
         await notifications('local'),
       ],
-      [0, 0, []],
+      [[], 0, []],
     );
   });
 

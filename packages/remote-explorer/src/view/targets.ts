@@ -55,6 +55,8 @@ export interface TargetItem {
   tooltip: string;
   description?: string;
   iconId?: string;
+  /** The id of the theme color of the icon, for a row whose state is coloured. */
+  iconColourId?: string;
   contextValue: string;
   collapsibleState: CollapsibleState;
 }
@@ -308,6 +310,7 @@ export function createTargets(options: TargetsOptions): Targets {
         tooltip: node.hostRow.alias,
         ...(node.connected ? {description: options.connectedText} : {}),
         iconId: node.connected ? CONNECTED_MARKER.icon : 'vm',
+        ...(node.connected ? {iconColourId: CONNECTED_MARKER.colour} : {}),
         contextValue: HOST_CONTEXT,
         collapsibleState: hostStateOf(node),
       };

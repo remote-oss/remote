@@ -14,8 +14,11 @@ function dockerSafe(name: string): string {
   return name.replace(REFUSED_CHARACTER, '-').replace(/^[^A-Za-z0-9]+/, '');
 }
 
-/** The part of the name a ref or a pull request adds: the ref with its slashes as `-`, or `pull-<n>`. */
+/** The part of the name a ref or a pull request adds: the ref with its slashes as `-`, or `pull-<segment>`. */
 function segmentOf(source: CloneSource): string | undefined {
+  if (source.pullRequestId !== undefined) {
+    return `pull-${source.pullRequestId}`;
+  }
   if (source.pullRequest !== undefined) {
     return `pull-${String(source.pullRequest)}`;
   }

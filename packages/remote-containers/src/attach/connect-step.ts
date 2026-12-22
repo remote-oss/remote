@@ -19,7 +19,7 @@ import type {PinnedEngine} from '../engine/effective-engine.ts';
 import type {ListedContainer} from '../explorer/listed-containers.ts';
 import {alpineStep} from './alpine.ts';
 import {findAttachedContainer, type IdRecord} from './find.ts';
-import {engineSuffixOf} from './label.ts';
+import {engineSuffixOf, hostSuffixOf} from './label.ts';
 import type {AttachedTarget} from './payload.ts';
 
 /** What the step needs from outside. */
@@ -32,6 +32,8 @@ export interface AttachedStepPorts {
   /** The CLI target without the container and the file, which the step adds. */
   cliTarget: Omit<AttachedCliTarget, 'containerId' | 'configFile'>;
   engineCoordinates: PinnedEngine;
+  /** The SSH host the engine is on, when it is not this machine's: the label's " @ <host>". */
+  host?: string;
   logger: Logger;
   onCliEvent: (event: CliEvent) => void;
 }
@@ -90,7 +92,9 @@ export async function attachedContainerStep(
       failure: attachedNotRunning(
         container.image,
         container.name,
-        engineSuffixOf(ports.engineCoordinates),
+        ports.host === undefined
+          ? engineSuffixOf(ports.engineCoordinates)
+          : hostSuffixOf(ports.host),
       ),
       container,
     };

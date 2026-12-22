@@ -47,6 +47,17 @@ This ADR is written before the specifications are read. It fixes what does not d
 8. **Dependencies:** as few runtime dependencies as possible; licences compatible with MIT; no dependency that sends
    telemetry; no native Node modules without their own ADR, because a native module forces one VSIX per platform.
    CI checks the licences.
+   - **The interim publisher, a build-time exception** (the user, 2026-11-28, on #3385, relayed by hermes: "I think we
+     can use it for now"). Releases publish to Open VSX with ovsx 1.4.0 from `tools/publish/`, a folder of its own
+     outside the pnpm workspace, pinned with its npm lockfile.
+     - **It's build-time only:** only publish.yml installs it (`npm ci --ignore-scripts`), and nothing ships it.
+     - **Decision 5 holds there:** the lockfile forces `@vscode/vsce` to 2.26.0 (an npm `overrides` entry), so
+       `@vscode/vsce-sign` stays out. ovsx uses vsce only to pack a source folder, and the release publishes a
+       prebuilt VSIX, which `tools/publish-proof.ts` checks on every run against a stand-in registry.
+     - **The exception:** ovsx itself is EPL-2.0, which this list doesn't hold. `tools/licences.ts` admits EPL-2.0
+       for the package `ovsx` in that lockfile only, and reads every other package there against this list.
+     - **It's interim:** our own publisher, with no dependencies, replaces it after v0.1.0 (athena's
+       `ruling-3385-publisher`), and the exception leaves with it.
 9. **Relative imports carry the file extension** (`./parser.ts`, added 2026-10-05): Node's type stripping, which
    runs the tests and the tools, resolves nothing else, and esbuild and `tsc` (`rewriteRelativeImportExtensions`)
    accept it. A lint rule reports a relative import without `.ts`, `.mts` or `.json`. Independent of the

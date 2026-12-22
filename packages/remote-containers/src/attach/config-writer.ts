@@ -8,6 +8,7 @@ import path from 'node:path';
 import {
   applyConfigurationEdit,
   type ConfigurationEditPorts,
+  type EditPolicy,
   type EditResult,
   type TextChange,
 } from '../config/configuration-edit.ts';
@@ -51,15 +52,23 @@ function nameIsSafe(
   );
 }
 
+/** The ways an attach file is edited: never through the workspace's guard, since the file lies in the global storage. */
+export type AttachEditPolicy = Extract<
+  EditPolicy,
+  'diskUnlessOpen' | 'diskOrSaveUnlessDirty'
+>;
+
 /**
  * Changes the attach file of `target` below `storage` by `change`, which is given `{}` for a file that doesn't exist
- * yet. The file is written on disk, or edited in the buffer when a tab holds it.
+ * yet, the way `policy` says: written on disk when no tab holds the file, else through the tab's document, which
+ * `diskOrSaveUnlessDirty` also saves when it held no unsaved changes.
  */
 export async function writeAttachConfiguration(
   storage: string,
   target: AttachWriteTarget,
   change: TextChange,
   ports: ConfigurationEditPorts,
+  policy: AttachEditPolicy,
 ): Promise<EditResult | BadName> {
   const file = attachFileOf(storage, target);
   if (!nameIsSafe(storage, target, file)) {
@@ -68,7 +77,7 @@ export async function writeAttachConfiguration(
   return applyConfigurationEdit(
     ports.fileUri(file),
     current => change(current.trim() === '' ? '{}' : current),
-    'diskUnlessOpen',
+    policy,
     ports,
   );
 }

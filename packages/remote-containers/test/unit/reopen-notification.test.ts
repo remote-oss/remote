@@ -3,6 +3,7 @@ import {createLogger} from 'lib-log';
 import {MemorySink} from 'lib-log/testing/memory-sink';
 import {
   isSuppressed,
+  type NotificationRoot,
   type NotificationVariant,
   offerReopen,
   REOPEN_NOTIFICATION_KEY,
@@ -42,6 +43,15 @@ function mementoOf(stored?: unknown): RecordingMemento {
   return memento;
 }
 
+/** A root of the window's workspace: its URI path is its file system path unless a row says otherwise. */
+function rootOf(
+  scheme: string,
+  fsPath: string,
+  authority = '',
+): NotificationRoot {
+  return {scheme, fsPath, path: fsPath, authority};
+}
+
 /** What a row steers, and what the fakes recorded. */
 interface Scene {
   global: RecordingMemento;
@@ -57,10 +67,8 @@ interface Scene {
   shown: Array<[string, readonly string[]]>;
   reopened: number;
   asked: string[];
-  /** The remote a folder can be cloned from, when the host offers a clone; none for a Linux host. */
-  cloning?: {remote: string | undefined};
-  cloned: string[];
-  remoteAsked: string[];
+  /** The roots the configuration was asked for, in order. */
+  askedRoots: NotificationRoot[];
   sink: MemorySink;
 }
 
@@ -69,9 +77,9 @@ function sceneOf(): Scene {
     global: mementoOf(),
     workspace: mementoOf(),
     window: {
-      remote: false,
+      remoteName: undefined,
       workspace: 'none',
-      folders: [{scheme: 'file', fsPath: '/w/p'}],
+      folders: [rootOf('file', '/w/p')],
     },
     configuration: 'folder',
     rootKinds: {},
@@ -80,8 +88,7 @@ function sceneOf(): Scene {
     shown: [],
     reopened: 0,
     asked: [],
-    cloned: [],
-    remoteAsked: [],
+    askedRoots: [],
     sink: new MemorySink(),
   };
 }
@@ -96,24 +103,11 @@ async function offered(
       window: scene.window,
       global: scene.global,
       workspace: scene.workspace,
-      ...(scene.cloning === undefined
-        ? {}
-        : {
-            cloning: {
-              remoteOf: folder => {
-                scene.remoteAsked.push(folder);
-                return Promise.resolve(scene.cloning?.remote);
-              },
-              start: remote => {
-                scene.cloned.push(remote);
-                return Promise.resolve();
-              },
-            },
-          }),
-      configurationKind: (folder, external) => {
-        scene.asked.push(folder);
+      configurationKind: (root, external) => {
+        scene.asked.push(root.fsPath);
+        scene.askedRoots.push(root);
         scene.askedExternal.push(external);
-        const kind = scene.rootKinds[folder] ?? scene.configuration;
+        const kind = scene.rootKinds[root.fsPath] ?? scene.configuration;
         // A lookup that may not look outside the folder finds no external configuration.
         return Promise.resolve(
           kind === 'external' && !external ? 'none' : kind,
@@ -146,57 +140,10 @@ const S427_S368 =
   'There is a [Dev Container configuration](command:remote-containers.openDevContainerFile) available for this repository. Reopen workspace to develop in a container ([learn more](https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md)).';
 
 describe('the reopen notification (card containers-23, F-0402)', () => {
-  it('F-0402 AC-1: a local folder with a configuration shows S426 with S186 and the two buttons', async () => {
+  it('F-0402 AC-1, AC-10: a local folder with a configuration shows S426 with S186 and the two buttons, and no sentence or button that offers to clone it in a volume, on any host', async () => {
     const scene = sceneOf();
     await offered(scene);
     deepStrictEqual(scene.shown, [[S426, [REOPEN, SUPPRESS]]]);
-  });
-
-  it('F-0708 6.4: a Git folder with a remote on a host that is not Linux has the clone sentence and the Clone in Volume button, and the button starts the clone of that remote', async () => {
-    const scene = sceneOf();
-    scene.cloning = {remote: 'https://example.com/a/b.git'};
-    scene.answers = ['Clone in Volume'];
-    await offered(scene);
-    deepStrictEqual(
-      [scene.shown, scene.remoteAsked, scene.cloned, scene.reopened],
-      [
-        [
-          [
-            `${S426} Or: Clone repository in Docker volume for [better I/O performance](https://github.com/remote-oss/remote/blob/main/packages/remote-containers/README.md#mount-performance-and-container-volumes).`,
-            [REOPEN, 'Clone in Volume', SUPPRESS],
-          ],
-        ],
-        ['/w/p'],
-        ['https://example.com/a/b.git'],
-        0,
-      ],
-    );
-  });
-
-  it('F-0708 6.4: no remote, a Linux host, or a window with a workspace file shows the plain notification and asks for no remote where it must not', async () => {
-    const withoutRemote = sceneOf();
-    withoutRemote.cloning = {remote: undefined};
-    await offered(withoutRemote);
-    const linux = sceneOf();
-    await offered(linux);
-    const saved = sceneOf();
-    saved.window = {...saved.window, workspace: 'saved'};
-    saved.cloning = {remote: 'https://example.com/a/b.git'};
-    await offered(saved);
-    deepStrictEqual(
-      [
-        withoutRemote.shown,
-        linux.shown,
-        saved.shown.map(each => each[1]),
-        saved.remoteAsked,
-      ],
-      [
-        [[S426, [REOPEN, SUPPRESS]]],
-        [[S426, [REOPEN, SUPPRESS]]],
-        [[REOPEN, SUPPRESS]],
-        [],
-      ],
-    );
   });
 
   it('F-0302 AC-5: the user data variant shows S368 with the same buttons, without asking the folder for a configuration', async () => {
@@ -336,19 +283,92 @@ describe('the reopen notification (card containers-23, F-0402)', () => {
     );
   });
 
-  it('F-0402 AC-13: a remote window shows nothing, and the configuration is not looked for', async () => {
+  it('F-0402 AC-13: a window of a dev container or of an attached container shows nothing, and the configuration is not looked for', async () => {
+    const seen = [];
+    for (const remoteName of ['dev-container', 'attached-container']) {
+      const scene = sceneOf();
+      scene.window = {
+        remoteName,
+        workspace: 'none',
+        folders: [rootOf('vscode-remote', '/workspaces/p', `${remoteName}+x`)],
+      };
+      await offered(scene);
+      seen.push([scene.shown, scene.asked]);
+    }
+    deepStrictEqual(seen, [
+      [[], []],
+      [[], []],
+    ]);
+  });
+
+  it('F-0402 BR-16, AC-16: a plain remote window of an SSH host, of WSL or of a tunnel shows the notification of AC-1, over the root of the host as it is', async () => {
+    const local = sceneOf();
+    await offered(local);
+    const seen = [];
+    for (const remoteName of ['ssh-remote', 'wsl', 'tunnel']) {
+      const scene = sceneOf();
+      scene.window = {
+        remoteName,
+        workspace: 'none',
+        folders: [rootOf('vscode-remote', '/home/h/p', `${remoteName}+host`)],
+      };
+      await offered(scene);
+      seen.push([scene.shown, scene.askedRoots]);
+    }
+    deepStrictEqual(
+      seen,
+      ['ssh-remote', 'wsl', 'tunnel'].map(remoteName => [
+        local.shown,
+        [rootOf('vscode-remote', '/home/h/p', `${remoteName}+host`)],
+      ]),
+    );
+  });
+
+  it('F-0402 AC-16, F-0801 AC-13: a write to the user data store is offered in a local window and in no plain remote window, whose folder it says nothing of', async () => {
+    const seen = [];
+    for (const remoteName of [undefined, 'ssh-remote', 'wsl', 'tunnel']) {
+      const scene = sceneOf();
+      scene.window = {
+        remoteName,
+        workspace: 'none',
+        folders: [
+          remoteName === undefined
+            ? rootOf('file', '/home/h/p', '')
+            : rootOf('vscode-remote', '/home/h/p', `${remoteName}+host`),
+        ],
+      };
+      await offered(scene, 1000, 'userData');
+      seen.push(scene.shown.length);
+    }
+    deepStrictEqual(seen, [1, 0, 0, 0]);
+  });
+
+  it('F-0402 BR-10, AC-16: in a plain remote window the suppression and the choices work as in a local one', async () => {
     const scene = sceneOf();
-    scene.window = {...scene.window, remote: true};
-    await offered(scene);
-    deepStrictEqual([scene.shown, scene.asked], [[], []]);
+    scene.window = {
+      remoteName: 'ssh-remote',
+      workspace: 'none',
+      folders: [rootOf('vscode-remote', '/home/h/p', 'ssh-remote+host')],
+    };
+    scene.answers = [SUPPRESS, 'Current Folder'];
+    await offered(scene, 5000);
+    const suppressed = scene.workspace.writes.length;
+    const again = sceneOf();
+    again.window = scene.window;
+    again.workspace = scene.workspace;
+    await offered(again, 6000);
+    deepStrictEqual(
+      [suppressed, again.shown.length, scene.reopened],
+      [1, 0, 0],
+    );
   });
 
   it('F-0801 AC-14: in a dev container window a configuration written to the workspace is not offered for reopening', async () => {
     const scene = sceneOf();
     scene.window = {
-      remote: true,
+      remoteName: 'dev-container',
       workspace: 'none',
-      folders: [{scheme: 'vscode-remote', fsPath: '/workspaces/p'}],
+      folders: [rootOf('vscode-remote', '/workspaces/p', 'dev-container+x')],
     };
     await offered(scene, 1000, 'folder');
     deepStrictEqual([scene.shown, scene.asked], [[], []]);
@@ -357,31 +377,25 @@ describe('the reopen notification (card containers-23, F-0402)', () => {
   it('brief: two folders in a window with no workspace file, no folder, a folder that is not a file one, a root of another scheme and an untitled workspace of one folder show nothing', async () => {
     const windows: Array<ReopenNotificationPorts['window']> = [
       {
-        remote: false,
+        remoteName: undefined,
         workspace: 'none',
-        folders: [
-          {scheme: 'file', fsPath: '/w/p'},
-          {scheme: 'file', fsPath: '/w/q'},
-        ],
+        folders: [rootOf('file', '/w/p'), rootOf('file', '/w/q')],
       },
-      {remote: false, workspace: 'none', folders: []},
+      {remoteName: undefined, workspace: 'none', folders: []},
       {
-        remote: false,
+        remoteName: undefined,
         workspace: 'none',
-        folders: [{scheme: 'memfs', fsPath: '/m'}],
+        folders: [rootOf('memfs', '/m')],
       },
       {
-        remote: false,
+        remoteName: undefined,
         workspace: 'saved',
-        folders: [
-          {scheme: 'file', fsPath: '/w/p'},
-          {scheme: 'memfs', fsPath: '/m'},
-        ],
+        folders: [rootOf('file', '/w/p'), rootOf('memfs', '/m')],
       },
       {
-        remote: false,
+        remoteName: undefined,
         workspace: 'untitled',
-        folders: [{scheme: 'file', fsPath: '/w/p'}],
+        folders: [rootOf('file', '/w/p')],
       },
     ];
     const seen = [];
@@ -407,11 +421,11 @@ describe('the reopen notification (card containers-23, F-0402)', () => {
   ): Scene {
     const scene = sceneOf();
     scene.window = {
-      remote: false,
+      remoteName: undefined,
       workspace,
       folders: ['/w/p', '/w/q']
         .slice(0, count)
-        .map(fsPath => ({scheme: 'file', fsPath})),
+        .map(fsPath => rootOf('file', fsPath)),
     };
     return scene;
   }
@@ -582,10 +596,41 @@ describe('the reopen notification (card containers-23, F-0402)', () => {
     ]);
   });
 
-  it('F-0302 AC-5: the user data variant is for a window with one folder: a workspace window gets nothing from it', async () => {
-    const scene = workspaceScene('saved', 1);
-    await offered(scene, 1000, 'userData');
-    deepStrictEqual([scene.shown, scene.asked], [[], []]);
+  it('F-0801 AC-13: the user data variant in a saved workspace of two or more roots shows S427 with S368 and the two buttons, without asking a root for a configuration', async () => {
+    const seen = [];
+    for (const count of [2, 3]) {
+      const scene = workspaceScene('saved', count);
+      await offered(scene, 1000, 'userData');
+      seen.push([scene.shown, scene.asked]);
+    }
+    deepStrictEqual(seen, [
+      [[[S427_S368, [REOPEN, SUPPRESS]]], []],
+      [[[S427_S368, [REOPEN, SUPPRESS]]], []],
+    ]);
+  });
+
+  it('F-0801 AC-13: the user data variant in a saved workspace of two roots is suppressed like the workspace one, and its Don’t Show Again... asks the workspace question', async () => {
+    const suppressed = workspaceScene('saved', 2);
+    suppressed.workspace = mementoOf({suppressedAt: 10});
+    await offered(suppressed, 1000, 'userData');
+    const asking = workspaceScene('saved', 2);
+    asking.answers = [SUPPRESS, undefined];
+    await offered(asking, 1000, 'userData');
+    deepStrictEqual(
+      [suppressed.shown, asking.shown.map(([message]) => message)],
+      [[], [S427_S368, FOLLOW_UP_WORKSPACE]],
+    );
+  });
+
+  it('F-0801 AC-13 (no criterion): the user data variant gives a saved workspace of one root and an untitled workspace nothing', async () => {
+    const saved = workspaceScene('saved', 1);
+    const untitled = workspaceScene('untitled', 2);
+    await offered(saved, 1000, 'userData');
+    await offered(untitled, 1000, 'userData');
+    deepStrictEqual(
+      [saved.shown, saved.asked, untitled.shown, untitled.asked],
+      [[], [], [], []],
+    );
   });
 
   it('F-0402 AC-11: trust is not read: the module has no trust port, and a window shows the notification', async () => {

@@ -1,0 +1,4 @@
+#!/bin/sh
+# The per-run SSH target plugin (encode/sshtarget.py). `sshtarget build <system>...` makes the images of the systems a
+# suite's profiles name, on this machine's Docker, from the definitions in sshlab/; each case's target comes from them.
+exec python3 "$(cd "$(dirname "$0")/.." && pwd)/encode/sshtarget.py" "$@"

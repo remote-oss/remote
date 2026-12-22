@@ -8,7 +8,7 @@
 
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
-import {isLibraryFolder, messageOf} from './repository.ts';
+import {isLibraryFolder, isServiceFolder, messageOf} from './repository.ts';
 
 /** The kinds an invented identifier or a namespace belongs to. */
 const LEDGER_KINDS = [
@@ -125,6 +125,11 @@ export interface DeclaredIdentifiers {
   namespaces: Partial<Record<LedgerKind, string[]>>;
   contextKeys: DeclaredContextKey[];
   infoLineCommands: string[];
+  /**
+   * Commands the manifest contributes and the extension never registers: the editor answers a keybinding on one with
+   * its own "command not found". Each is hidden from the palette and in no menu.
+   */
+  unregisteredCommands: string[];
   internal: InternalCommand[];
   runtimeCommands: RuntimeCommand[];
   invented: InventedIdentifier[];
@@ -444,6 +449,7 @@ const DECLARED_FIELDS = [
   'namespaces',
   'contextKeys',
   'infoLineCommands',
+  'unregisteredCommands',
   'internal',
   'runtimeCommands',
   'invented',
@@ -483,6 +489,10 @@ export function readDeclared(file: string, where: string): DeclaredIdentifiers {
       }),
     infoLineCommands: declared
       .field('infoLineCommands')
+      .optionalItems()
+      .map(entry => entry.string()),
+    unregisteredCommands: declared
+      .field('unregisteredCommands')
       .optionalItems()
       .map(entry => entry.string()),
     internal: declared
@@ -566,6 +576,7 @@ export function readDeclared(file: string, where: string): DeclaredIdentifiers {
 export function needsIdentifiers(packageDirectory: string): boolean {
   return (
     !isLibraryFolder(path.basename(packageDirectory)) &&
+    !isServiceFolder(path.basename(packageDirectory)) &&
     existsSync(path.join(packageDirectory, 'src'))
   );
 }

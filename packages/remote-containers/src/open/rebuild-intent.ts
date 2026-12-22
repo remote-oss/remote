@@ -1,16 +1,16 @@
 /**
  * @fileoverview The rebuild intent: what a window leaves for the resolve that follows its reload, so that the next
- * connect removes and builds the container again. It lives in the extension's own `globalState`, never synced, and
- * expires after five minutes.
+ * connect removes and builds the container again. It is one file of the extension's own storage for each payload,
+ * taken once by the window that gets to it first, and expires after five minutes.
  */
 
 import {
-  type IntentMemento,
-  storeTimedEntry,
-  takeTimedEntry,
-} from '../state/timed-store.ts';
+  type HandoffKind,
+  leaveHandoff,
+  takeHandoff,
+} from '../state/handoffs.ts';
 
-/** The extension's own key in `globalState`; never synced. */
+/** The key under which an earlier version kept the intents in the global state. */
 export const REBUILD_INTENTS_KEY =
   'remote-oss.remote-containers.rebuildIntents';
 
@@ -26,52 +26,61 @@ export interface RebuildIntent {
   buildNoCache: boolean;
 }
 
+/** What a stored intent holds. */
+export interface RebuildIntentValue {
+  removeExistingContainer: true;
+  buildNoCache: boolean;
+  /** The host that stored it; an intent an earlier version stored has none. */
+  hostId?: string;
+}
+
 /** The shape a stored intent has. */
-function isIntentValue(
-  value: unknown,
-): value is {removeExistingContainer: true; buildNoCache: boolean} {
+export function isIntentValue(value: unknown): value is RebuildIntentValue {
   const record = value as Record<string, unknown> | null;
   return (
     typeof record === 'object' &&
     record !== null &&
     record.removeExistingContainer === true &&
-    typeof record.buildNoCache === 'boolean'
+    typeof record.buildNoCache === 'boolean' &&
+    (record.hostId === undefined || typeof record.hostId === 'string')
   );
 }
+
+/** The handoffs of rebuild intents, and the id of the extension host that leaves and takes them. */
+export type RebuildHandoffs = HandoffKind<RebuildIntentValue> & {
+  hostId: string;
+};
 
 /** Leaves an intent for `payload`, the authority's payload of the window that will reload. */
 export function storeRebuildIntent(
-  memento: IntentMemento,
+  handoffs: RebuildHandoffs,
   payload: string,
   options: RebuildOptions,
-  now: number,
 ): Promise<void> {
-  return storeTimedEntry(
-    memento,
-    REBUILD_INTENTS_KEY,
-    payload,
-    {
-      removeExistingContainer: true,
-      buildNoCache: options.buildNoCache,
-    },
-    now,
-  );
+  return leaveHandoff(handoffs, payload, {
+    removeExistingContainer: true,
+    buildNoCache: options.buildNoCache,
+    hostId: handoffs.hostId,
+  });
 }
 
-/** Takes the intent for `payload` once; none when there was none or it expired. */
-export async function takeRebuildIntent(
-  memento: IntentMemento,
+/**
+ * Takes the intent for `payload` once; none when there was none, it expired, or this host stored it: a connect of the
+ * host that reloads must leave the intent for the host that follows the reload.
+ */
+export function takeRebuildIntent(
+  handoffs: RebuildHandoffs,
   payload: string,
-  now: number,
-): Promise<RebuildIntent | undefined> {
-  const entry = await takeTimedEntry(
-    memento,
-    REBUILD_INTENTS_KEY,
-    payload,
-    now,
-    isIntentValue,
-  );
+): RebuildIntent | undefined {
+  if (handoffs.store.peek(payload)?.value.hostId === handoffs.hostId) {
+    return undefined;
+  }
+  const entry = takeHandoff(handoffs, payload);
   return entry === undefined
     ? undefined
-    : {storedAt: entry.storedAt, ...entry.value};
+    : {
+        storedAt: entry.storedAt,
+        removeExistingContainer: true,
+        buildNoCache: entry.value.buildNoCache,
+      };
 }

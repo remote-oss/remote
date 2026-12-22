@@ -6,7 +6,7 @@ SOCKET_PATH_MAX = 107   # a unix socket's path: sun_path holds 108 bytes on Linu
 
 
 def socket_path_refusal(path):
-    """None when a unix socket can be bound at `path`, else why not (dirty-side, 2026-10-12: a deep clone made the
+    """None when a unix socket can be bound at `path`, else why not (a deep clone made the
     slot's socket path too long, and bind() failed with a bare EINVAL)."""
     n = len(os.fsencode(path))
     if n <= SOCKET_PATH_MAX:
@@ -95,7 +95,23 @@ HOST_ENV = {k: v for k, v in os.environ.items() if k not in ("DOCKER_HOST", "DOC
 
 
 def sh(*cmd, env=None, check=False):
-    return subprocess.run(list(cmd), capture_output=True, text=True, env=env or HOST_ENV, check=check)
+    """check: a failure raises with the command's own message (Docker's "Conflict...", not only its status)."""
+    p = subprocess.run(list(cmd), capture_output=True, text=True, env=env or HOST_ENV)
+    if check and p.returncode:
+        why = (p.stderr or p.stdout).strip()[-400:]
+        raise RuntimeError(f"{' '.join(cmd[:2])} {cmd[-1] if len(cmd) > 2 else ''}: exit {p.returncode}: {why}")
+    return p
+
+
+# a privileged dind daemon can take longer to stop than `docker rm -f` waits for it (seen: about 40 seconds); its
+# name and its volume are free only once it is gone, or the next run's `docker run --name` fails (exit 125)
+GONE_SECONDS = 180
+
+
+def _gone(kind, name):
+    """No container (or volume) of that name: inspect fails, or prints no name for it."""
+    p = sh("docker", kind, "inspect", "--format", "{{.Name}}", name)
+    return p.returncode != 0 or not (p.stdout or "").strip()
 
 
 def restore_data_root(volume, tarball):
@@ -116,6 +132,36 @@ def save_data_root(volume, tarball):
        f"-C /src . && chown {os.getuid()}:{os.getgid()} /out/{os.path.basename(tarball)}", check=True)
 
 
+# The private daemon's processes get the file-creation mask a host's Docker gives them (on
+# docker:dind every `docker exec`, and every process an extension starts through one, ran with umask 0000 and made
+# 0666 files, where a host's engine gives 0022). Docker 29's dockerd runs with umask 0000 and starts the runc shim
+# itself, so the shim and every exec under it inherit 0000; on a host, the shim comes from a separate containerd that
+# systemd starts with 0022. The entrypoint puts a wrapper that sets 0022 before the shim's real binary, first on PATH,
+# then runs the image's own entrypoint unchanged; when the shim is not found, the daemon starts as before.
+DIND_ENTRY = (
+    'real=$(command -v containerd-shim-runc-v2) && [ "$real" != /usr/local/sbin/containerd-shim-runc-v2 ] && '
+    'printf \'#!/bin/sh\\numask 0022\\nexec %s "$@"\\n\' "$real" > /usr/local/sbin/containerd-shim-runc-v2 && '
+    'chmod 0755 /usr/local/sbin/containerd-shim-runc-v2; exec dockerd-entrypoint.sh "$@"')
+
+
+# How long the relay keeps a connection after one side has ended its input (socat's -t, 0.5 s by default). A Docker
+# client ends its side of an exec when its stdin ends, or at once without -i, while the command may still be writing
+# its output and has yet to give its exit status. The relay keeps that connection until the daemon ends it, as the
+# daemon's own socket does, so the wait is longer than any run.
+RELAY_SECONDS = 86400
+
+
+RELAY_BACKLOG = 512   # the queue of connections waiting for the relay's accept (socat's own default is 5)
+
+
+def relay_command(sock, port):
+    """The socat command that serves the unix socket `sock` from the private daemon on 127.0.0.1:`port`. backlog (kit
+    #462): socat listens with a queue of 5, and a unix socket refuses a connection outright when its queue is full;
+    `docker rm` with 14 ids connects once per id at the same time, and 3 to 7 of them failed ("Cannot connect")."""
+    return ["socat", "-t", str(RELAY_SECONDS), f"UNIX-LISTEN:{sock},fork,unlink-early,mode=600,backlog={RELAY_BACKLOG}",
+            f"TCP:127.0.0.1:{port}"]
+
+
 def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
     name, port = f"labdind-{fid}", 23750 + int(slot)
     pool, bip = address_pool(slot)
@@ -125,17 +171,20 @@ def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
     bad = socket_path_refusal(f"{ISO}/{fid}/docker.sock")   # before anything starts: nothing is left behind
     if bad:
         raise RuntimeError(bad)
-    docker_down(fid)
+    if docker_down(fid) is False:   # an earlier run's daemon still holds the name or its data volume
+        raise RuntimeError(f"{name}: an earlier daemon of this slot or its volume is still there after "
+                           f"{GONE_SECONDS}s; not starting over it")
     if data_root:
         restore_data_root(name, data_root)
     elif LABEL:   # R-51: the data volume exists, labelled, before the run that mounts it
         sh("docker", "volume", "create", *labels(), name, check=True)
     # the mounted folder exists, ours, before the daemon mounts it: Docker would create a missing bind source as root,
-    # and the recorder could not write its own workspaces (dirty-side, 2026-10-12)
+    # and the recorder could not write its own workspaces
     os.makedirs(WS, exist_ok=True)
     sh("docker", "run", "-d", *labels(), "--privileged", "--name", name, "--label", f"lab.isolation={fid}",
        "-e", "DOCKER_TLS_CERTDIR=", "-p", f"127.0.0.1:{port}:2375",
-       "-v", f"{name}:/var/lib/docker", "-v", f"{WS}:{WS}", "docker:dind", f"--bip={bip}",
+       "-v", f"{name}:/var/lib/docker", "-v", f"{WS}:{WS}", "--entrypoint", "/bin/sh", "docker:dind", "-c", DIND_ENTRY,
+       "sh", f"--bip={bip}",
        "--default-address-pool", f"base={pool},size=24", *daemon_args, check=True)
     host = f"tcp://127.0.0.1:{port}"
     env = dict(HOST_ENV, DOCKER_HOST=host)
@@ -147,7 +196,7 @@ def docker_up(fid, slot, data_root=None, daemon_args=(), seed=None):
         raise RuntimeError(f"private Docker daemon for {fid} did not start")
     os.makedirs(f"{ISO}/{fid}", exist_ok=True)
     sock = f"{ISO}/{fid}/docker.sock"
-    relay = ["socat", f"UNIX-LISTEN:{sock},fork,unlink-early,mode=600", f"TCP:127.0.0.1:{port}"]
+    relay = relay_command(sock, port)
     if os.environ.get("ENCODE_NO_SYSTEMD") and not _units():  # the standalone runner (no kit units module there)
         pid = subprocess.Popen(relay, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
         open(f"{ISO}/{fid}/relay.pid", "w").write(str(pid))
@@ -181,5 +230,15 @@ def docker_down(fid):
         if u:   # the standalone runner's copy has no units module: there the relay ran from relay.pid, or not at all
             u.stop(f"labdind-relay-{fid}")
     shutil.rmtree(f"{ISO}/{fid}", ignore_errors=True)
-    sh("docker", "rm", "-f", "-v", name)
-    sh("docker", "volume", "rm", "-f", name)
+    for i in range(GONE_SECONDS):   # until the container is gone, asking again every 10 seconds
+        if i % 10 == 0:
+            sh("docker", "rm", "-f", "-v", name)
+        if _gone("container", name):
+            break
+        time.sleep(1)
+    for i in range(30):   # its volume: free once the container is gone
+        sh("docker", "volume", "rm", "-f", name)
+        if _gone("volume", name):
+            break
+        time.sleep(1)
+    return _gone("container", name) and _gone("volume", name)

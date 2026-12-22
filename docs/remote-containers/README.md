@@ -22,8 +22,9 @@ Install **Dev Containers** from the VSIX file attached to the release:
 - in the editor: open the Extensions view, choose **...** at the top of the view, then **Install from VSIX...**, and
   pick the file.
 
-If another Dev Containers extension is enabled, this one steps aside and tells you so, because both use the same
-commands, settings and remote connections. Disable one of the two and reload the window.
+If another publisher's Dev Containers extension is enabled, this one steps aside and tells you so, because both use the
+same commands, settings and remote connections. Disable the other one and reload the window to use this one. This
+extension does not look for an extension of any other name.
 
 ## 2. Let the editor enable the proposed APIs
 

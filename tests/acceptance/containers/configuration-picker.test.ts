@@ -24,9 +24,15 @@ import {
   statusItem,
   waitForQuickPick,
   windowTitle,
+  withoutAdministratorMark,
   chooseQuickPickItem,
 } from '../windows/renderer.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {
+  containerLabel,
+  engineSuffix,
+  shownLabel,
+} from '../windows/platform-forms.ts';
 
 const NOTICE_START = 'Folder contains a Dev Container configuration file.';
 
@@ -102,7 +108,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       120_000,
     );
     return {
-      title: await windowTitle(window),
+      title: withoutAdministratorMark(await windowTitle(window)),
       indicator: (await statusItem(window, 'status.host')).text,
     };
   }
@@ -135,8 +141,8 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       [
         undefined,
         {
-          title: '[c50-single [Dev Container: Single]]',
-          indicator: 'Dev Container: Single',
+          title: `[c50-single [Dev Container: Single${engineSuffix()}]]`,
+          indicator: containerLabel('Single'),
         },
       ],
     );
@@ -154,7 +160,10 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       await reopenInContainer(window);
       reads.push(await settledIndicator(window));
     }
-    deepStrictEqual(reads, ['Dev Container: Dotted', 'Dev Container']);
+    deepStrictEqual(reads, [
+      containerLabel('Dotted'),
+      shownLabel(`Dev Container${engineSuffix()}`),
+    ]);
   });
 
   it('F-0301 AC-3, F-0401 AC-7 (c3): several configurations show the picker with the root first, each with its path and an Open File button and the first row focused, again after a choice and a return to the local folder', async () => {
@@ -250,7 +259,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       [shown.rows.map(entry => entry.label), connected.title],
       [
         ['Plain', 'Run ${localEnv:HARNESS_RUN_ID}'],
-        `[c50-variable [Dev Container: Run ${variable('HARNESS_RUN_ID')}]]`,
+        `[c50-variable [Dev Container: Run ${variable('HARNESS_RUN_ID')}${engineSuffix()}]]`,
       ],
     );
   });
@@ -305,7 +314,7 @@ describe('F-0301 configuration discovery and picker (card containers-50)', funct
       [
         afterOpen,
         (await windowState(window)).remoteName,
-        await windowTitle(window),
+        withoutAdministratorMark(await windowTitle(window)),
         (await notificationCentre(window)).filter(
           text => !text.startsWith(NOTICE_START),
         ),

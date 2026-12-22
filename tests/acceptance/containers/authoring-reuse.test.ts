@@ -1,17 +1,20 @@
 import {deepStrictEqual} from 'node:assert';
 import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {closeWindow, inWindow, variable} from '../windows/harness.ts';
+import {closeWindow, inWindow, variable, waitFor} from '../windows/harness.ts';
 import {openWorkspaceWindow} from '../windows/folder-windows.ts';
 import {
   chooseQuickPickRow,
   detailedQuickPickRows,
+  editorTabs,
+  notificationCentre,
   quickPickChecks,
   quickPickFacts,
   quickPickOf,
   waitForQuickPick,
 } from '../windows/renderer.ts';
 import {
+  ALPINE_OPTION,
   CONFIGURATION,
   FEATURES_PLACEHOLDER,
   OPTIONAL_PLACEHOLDER,
@@ -23,6 +26,7 @@ import {
   fromEntry,
   pickShown,
   rowsOf,
+  slotNames,
   startCommand,
   storeRoot,
   takeFeatureScreen,
@@ -47,8 +51,16 @@ const GENERATED = '.devcontainer/docker-compose.yml';
 const ONE_APP =
   'services:\n  app:\n    image: alpine\n    command: sleep infinity\n';
 
+/** The placeholder of the template pick. */
+const TEMPLATE_PLACEHOLDER =
+  'Select a container configuration template or enter a custom template id';
+
 /** The mark of the location pick's workspace row when a configuration is already there. */
 const EXISTS = 'Configuration already exists';
+
+/** What the notification centre reads for the reopen notification of a configuration written to the user data folder. */
+const REOPEN_WORKSPACE =
+  'There is a Dev Container configuration available for this repository. Reopen workspace to develop in a container (learn more).';
 
 /** Makes `<run>/<label>/` with the roots `roots`, each holding the files given, and the workspace file listing them. */
 function workspaceWith(
@@ -135,7 +147,7 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
     });
   });
 
-  it('F-0801 AC-7, AC-13 (c145b-multi-root): 6.8 steps 1 and 2, a saved multi-root workspace whose roots hold a Dockerfile goes from the two-row location pick straight to the template list', async () => {
+  it('F-0801 AC-7 (c145b-multi-root): 6.8 steps 1 and 2, a saved multi-root workspace whose roots hold a Dockerfile goes from the two-row location pick straight to the template list', async () => {
     const file = workspaceWith('c145b-multi-root', {
       first: {Dockerfile: 'FROM alpine\n'},
       second: {Dockerfile: 'FROM alpine\n'},
@@ -169,7 +181,84 @@ describe('the wizard on the folder’s own Dockerfile and Compose files (card co
     }
   });
 
-  it('F-0801 AC-13 (c145b-multi-root-exists): 6.8 step 3, a configuration beside the workspace file marks the workspace row, and a root with its own configuration hides the mark', async () => {
+  it('F-0801 AC-13 (c145b-multi-root-write): the user data write in a saved workspace of two roots shows the Reopen workspace notification, and then with that configuration in the user data folder the two-row location pick reads as it does and the workspace row still goes straight to the template pick, the write lands next to the workspace file, and a workspace write shows no reopen notification', async () => {
+    const file = workspaceWith('c145b-multi-root-write', {
+      first: {},
+      second: {},
+    });
+    const folder = path.dirname(file);
+    const window = await openWorkspaceWindow(file);
+    try {
+      await writeToStore(window);
+      await waitFor(
+        'the stored configuration to open',
+        async () =>
+          (await editorTabs(window)).some(
+            editorTab => editorTab.label === 'devcontainer',
+          ),
+        60_000,
+      );
+      await waitFor(
+        'the reopen notification',
+        async () => (await notificationCentre(window)).length > 0,
+        60_000,
+      );
+      const afterStore = await notificationCentre(window);
+      await inWindow(window, 'notifications.clearAll');
+      await startCommand(window);
+      await waitForQuickPick(window, 180_000);
+      const location = (await rowsOf(window)).map(
+        ([label, description, detail]) => [label, description, detail],
+      );
+      await chooseWorkspace(window);
+      const next = await quickPickOf(window);
+      const labels = (await rowsOf(window)).map(([label]) => label);
+      await chooseQuickPickRow(window, 'Alpine');
+      await takeOptionScreen(window, ALPINE_OPTION);
+      await takeFeatureScreen(window);
+      await written(path.join(folder, CONFIGURATION));
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      deepStrictEqual(
+        [
+          afterStore,
+          location,
+          slotNames().length,
+          next?.placeholder === TEMPLATE_PLACEHOLDER,
+          labels[0],
+          filesIn(folder).filter(entry => entry.startsWith('.devcontainer')),
+          filesIn(path.join(folder, 'first')),
+          filesIn(path.join(folder, 'second')),
+          await notificationCentre(window),
+        ],
+        [
+          [REOPEN_WORKSPACE],
+          [
+            [
+              'Add configuration to workspace',
+              '',
+              'This allows you to share the configuration with others via source control',
+            ],
+            [
+              'Add configuration to user data folder',
+              EXISTS,
+              'This avoids having outgoing changes in your workspace folder',
+            ],
+          ],
+          1,
+          true,
+          'Show All Templates...',
+          [CONFIGURATION],
+          [],
+          [],
+          [],
+        ],
+      );
+    } finally {
+      await closeWindow(window).catch(() => undefined);
+    }
+  });
+
+  it('F-0801 AC-13 (c145b-multi-root-exists-part): 6.8 step 3, a configuration beside the workspace file marks the workspace row, and a root with its own configuration hides the mark', async () => {
     const configuration = JSON.stringify({image: 'alpine'});
     const beside = workspaceWith(
       'c145b-beside',

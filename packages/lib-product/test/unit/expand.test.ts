@@ -82,3 +82,103 @@ describe('expand (F-3902 rule 3)', () => {
     });
   });
 });
+
+describe('expand with the noValue option (F-7902 rule 3)', () => {
+  const OPTIONS = {noValue: true} as const;
+
+  it('gives noValue for an empty quality, and the same for an empty version or commit', () => {
+    deepStrictEqual(
+      [
+        expand(
+          'https://host.invalid/${quality}/x',
+          {...VALUES, quality: ''},
+          BASE_PLACEHOLDERS,
+          OPTIONS,
+        ),
+        expand(
+          'https://host.invalid/${version}/x',
+          {...VALUES, version: ''},
+          BASE_PLACEHOLDERS,
+          OPTIONS,
+        ),
+        expand(
+          'https://host.invalid/${commit}/x',
+          {...VALUES, commit: ''},
+          BASE_PLACEHOLDERS,
+          OPTIONS,
+        ),
+      ],
+      [
+        {kind: 'noValue', name: 'quality'},
+        {kind: 'noValue', name: 'version'},
+        {kind: 'noValue', name: 'commit'},
+      ],
+    );
+  });
+
+  it('names the first empty placeholder in template order', () => {
+    deepStrictEqual(
+      expand(
+        'https://host.invalid/${version}/${quality}/x',
+        {...VALUES, quality: '', version: ''},
+        BASE_PLACEHOLDERS,
+        OPTIONS,
+      ),
+      {kind: 'noValue', name: 'version'},
+    );
+  });
+
+  it('leaves an empty release expanded to the empty string', () => {
+    deepStrictEqual(
+      expand(
+        'https://host.invalid/${release}x',
+        VALUES,
+        BASE_PLACEHOLDERS,
+        OPTIONS,
+      ),
+      {kind: 'url', address: 'https://host.invalid/x'},
+    );
+  });
+
+  it('prefers an unknown placeholder over an empty value', () => {
+    deepStrictEqual(
+      expand(
+        'https://host.invalid/${platform}/${quality}',
+        {...VALUES, quality: ''},
+        BASE_PLACEHOLDERS,
+        OPTIONS,
+      ),
+      {kind: 'unknownPlaceholder', name: 'platform'},
+    );
+  });
+
+  it('prefers noValue over a result that is not an http or https URL', () => {
+    deepStrictEqual(
+      expand(
+        'ftp://host.invalid/${quality}',
+        {...VALUES, quality: ''},
+        BASE_PLACEHOLDERS,
+        OPTIONS,
+      ),
+      {kind: 'noValue', name: 'quality'},
+    );
+  });
+
+  it('gives one URL for a template without placeholders', () => {
+    deepStrictEqual(expand('https://host.invalid/x', VALUES, [], OPTIONS), {
+      kind: 'url',
+      address: 'https://host.invalid/x',
+    });
+  });
+
+  it('without the option, an empty value gives a URL with an empty segment', () => {
+    deepStrictEqual(
+      expand(
+        'https://host.invalid/${quality}/x',
+        {...VALUES, quality: ''},
+        BASE_PLACEHOLDERS,
+      ),
+      {kind: 'url', address: 'https://host.invalid//x'},
+    );
+  });
+});

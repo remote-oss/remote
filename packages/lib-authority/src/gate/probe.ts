@@ -14,8 +14,7 @@ export type ProposalName =
   | 'contribRemoteHelp'
   | 'extensionsAny'
   | 'workspaceTrust'
-  | 'terminalDimensions'
-  | 'contribEditSessions';
+  | 'terminalDimensions';
 
 /** Whether the editor grants a proposal, denies it, or gives no way to tell. */
 export type ProposalState = 'granted' | 'missing' | 'unprobeable';

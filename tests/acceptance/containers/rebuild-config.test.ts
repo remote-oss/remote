@@ -13,6 +13,7 @@ import {
   windowState,
 } from '../windows/harness.ts';
 import {removeContainers} from '../windows/folder-windows.ts';
+import {containerLabel} from '../windows/platform-forms.ts';
 import {
   answerDialog,
   dialogOf,
@@ -93,7 +94,7 @@ async function rebuilt(
 }
 
 /** The host the status bar of the `c67-mount` window's connection shows. */
-const HOST_C67 = 'Dev Container: c67-mount';
+const HOST_C67 = containerLabel('c67-mount');
 
 describe('F-0405 Rebuild Container after workspaceMount and workspaceFolder change (card coverage-67)', function () {
   this.timeout(900_000);
@@ -152,7 +153,7 @@ describe('F-0405 Rebuild Container after workspaceMount and workspaceFolder chan
             count: 1,
             destinations: ['/workspace'],
             volumesKept: true,
-            indicator: `Dev Container: c67-mount`,
+            indicator: HOST_C67,
           },
           secondDialogs: false,
           secondState: {
@@ -173,7 +174,7 @@ describe('F-0405 Rebuild Container after workspaceMount and workspaceFolder chan
     const base = path.basename(folder);
     mkdirSync(path.join(folder, 'inner'));
     try {
-      const host = `Dev Container: ${base}`;
+      const host = containerLabel(base);
       const volumesBefore = await dockerVolumes();
       changeConfiguration(folder, {
         workspaceMount:

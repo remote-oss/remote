@@ -227,19 +227,15 @@ describe('probing the proposals of the editor (F-1403)', () => {
     );
   });
 
-  it('F-0101.BR-9: workspaceTrust, terminalDimensions and contribEditSessions cannot be probed, and no member is read', async () => {
+  it('F-0101.BR-9: workspaceTrust and terminalDimensions cannot be probed, and no member is read', async () => {
     const editor = new FakeApi();
     const probes = await probeProposals(editor, {
-      proposals: [
-        'workspaceTrust',
-        'terminalDimensions',
-        'contribEditSessions',
-      ],
+      proposals: ['workspaceTrust', 'terminalDimensions'],
       viewIds: [],
     });
     deepStrictEqual(
       [probes.map(probe => probe.state), editor.reads],
-      [['unprobeable', 'unprobeable', 'unprobeable'], []],
+      [['unprobeable', 'unprobeable'], []],
     );
   });
 

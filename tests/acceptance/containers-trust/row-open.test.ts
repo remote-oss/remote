@@ -24,6 +24,7 @@ import {
   viewed,
 } from '../windows/dev-containers-view.ts';
 import {openFolderWindow, removeContainers} from '../windows/folder-windows.ts';
+import {coreButtons, folderUriOf} from '../windows/platform-forms.ts';
 
 /** The body the extension gives core's trust dialog, STR:S265. */
 const S265 =
@@ -90,7 +91,7 @@ describe('Open in Container from a row, in an untrusted folder (card containers-
         [whileOpen, await devContainersOf(folder), await stateOf(container)],
         [
           [
-            ['Manage', 'Cancel', 'Trust Folder & Continue'],
+            coreButtons(['Manage', 'Cancel', 'Trust Folder & Continue']),
             true,
             'exited',
             'dev-container',
@@ -133,7 +134,7 @@ describe('Open in Container from a row, in an untrusted folder (card containers-
           ),
           await stateOf(container),
         ],
-        [S360, true, ['OK'], [`file://${folder}`], 'exited'],
+        [S360, true, ['OK'], [folderUriOf(folder)], 'exited'],
       );
     } finally {
       await closeWindow(base).catch(() => undefined);

@@ -1,19 +1,31 @@
 import {deepStrictEqual, rejects, strictEqual} from 'node:assert';
+import {mkdirSync} from 'node:fs';
+import path from 'node:path';
 import {
-  connectedWithin,
+  appendScript,
+  closeWindow,
+  connectedEmpty,
   connectionLog,
+  hostAnswer,
+  inWindow,
   isTrusted,
+  openWindowNames,
   openWindow,
   recordLines,
   trustSettled,
+  variable,
+  waitFor,
   windowEvents,
   windowState,
 } from '../windows/harness.ts';
+import {openFolderWindow} from '../windows/folder-windows.ts';
 import {INSTALL_MILLISECONDS} from '../windows/maintenance.ts';
 import {
   answerDialog,
+  connectedIndicator,
   dialogOf,
   pageText,
+  rememberPage,
   waitForDialog,
 } from '../windows/renderer.ts';
 
@@ -25,6 +37,9 @@ const STARTUP_BUTTONS = [
   "No, I don't trust the authors",
   'Yes, I trust the authors',
 ];
+
+/** How long a window is given to show a dialog it would show, in milliseconds. */
+const SETTLE_MILLISECONDS = 5000;
 
 /** What `read` gives, or the text of what it threw, so that a read of a failure report never replaces the failure. */
 async function attempt(read: () => unknown): Promise<unknown> {
@@ -117,15 +132,51 @@ describe('the trust launch (card tooling-33)', function () {
     await answerDialog('r22', "No, I don't trust the authors");
   });
 
-  it('F-2704 AC-20 (trust-bash): a bash host in the default mode connects while core’s trust question is still open', async () => {
-    await openWindow('harness-bash', 'r20');
-    const asked = await waitForDialog('r20');
-    await connectedWithin('r20', INSTALL_MILLISECONDS);
-    deepStrictEqual(
-      [asked.message, (await dialogOf('r20'))?.message],
-      [FOLDER_QUESTION, FOLDER_QUESTION],
+  it('F-2704 AC-20 (trust-bash): from a local window whose untrusted folder keeps core’s trust question open, Connect to Host reaches the bash host in a new window that shows no trust dialog', async () => {
+    const folder = path.join(variable('HARNESS_RUN_FOLDER'), 'c20-untrusted');
+    mkdirSync(folder, {recursive: true});
+    const local = await openFolderWindow(folder);
+    const asked = await waitForDialog(local);
+    await rememberPage('local');
+    const known = openWindowNames();
+    appendScript([hostAnswer(local, {label: 'harness-bash'})]);
+    await inWindow(local, 'opensshremotes.openEmptyWindow');
+    await waitFor(
+      'one new window',
+      () => openWindowNames().some(each => !known.includes(each)),
+      60_000,
     );
-    await answerDialog('r20', "No, I don't trust the authors");
+    const [next = ''] = openWindowNames().filter(each => !known.includes(each));
+    await rememberPage(next);
+    await connectedEmpty(
+      next,
+      'harness-bash',
+      INSTALL_MILLISECONDS,
+      'harness-bash',
+    );
+    const indicator = await connectedIndicator(next);
+    await new Promise(resolve => setTimeout(resolve, SETTLE_MILLISECONDS));
+    deepStrictEqual(
+      [
+        asked.message,
+        indicator,
+        (await windowState(next)).folders,
+        (await dialogOf(local))?.message,
+        await dialogOf(next),
+        openWindowNames().filter(each => !known.includes(each)),
+      ],
+      [
+        FOLDER_QUESTION,
+        'SSH: harness-bash',
+        [],
+        FOLDER_QUESTION,
+        undefined,
+        [next],
+      ],
+    );
+    await closeWindow(next);
+    await answerDialog(local, "No, I don't trust the authors");
+    await closeWindow(local);
   });
 
   it('F-2001 AC-14, F-2308 AC-26: the window connects while core’s trust question is still open, and the extension asks nothing of its own', async () => {

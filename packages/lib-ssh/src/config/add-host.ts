@@ -290,11 +290,11 @@ function readDestination(
     return missingHost();
   }
   collector.alias = host;
-  if (user !== '') {
-    collector.addDestinationUser(user);
-  }
   if (port !== undefined && port !== '') {
     collector.record('Port', port);
+  }
+  if (user !== '') {
+    collector.addDestinationUser(user);
   }
   return undefined;
 }

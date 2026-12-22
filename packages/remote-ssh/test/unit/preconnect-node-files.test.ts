@@ -39,7 +39,10 @@ describe('the reads of a pre-connection script on this machine (card connect-87)
             ? (outcome.reason as NodeJS.ErrnoException).code
             : 'settled',
         ),
-        ['ENOTDIR', 'ENOENT'],
+        // Windows reports a path below a file as missing, which `exists` answers with false.
+        process.platform === 'win32'
+          ? ['settled', 'ENOENT']
+          : ['ENOTDIR', 'ENOENT'],
       );
     } finally {
       rmSync(folder, {recursive: true});

@@ -20,12 +20,14 @@ export interface PickRequest {
   title?: string;
   placeholder: string;
   items: ReadonlyArray<{label: string; answer: 'yes' | 'no'}>;
+  /** Whether the pick stays open when the focus moves away; it closes when this is absent. */
+  staysOpen?: boolean;
 }
 
 /** What the surface needs of the editor. */
 export interface PromptEditor {
   /**
-   * Shows a pick that closes when the user looks away. Gives the answer of the chosen item, or undefined when the
+   * Shows a pick that closes when the user looks away, unless the request says it stays. Gives the answer of the chosen item, or undefined when the
    * user dismissed it or the signal ended it.
    */
   pick(
@@ -187,6 +189,7 @@ async function askUser(
         label: describe(editor, item.label),
         answer: item.answer,
       })),
+      staysOpen: surface.staysOpen,
     },
     cancellation,
   );

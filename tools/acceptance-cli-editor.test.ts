@@ -15,6 +15,11 @@ import {
   CLI_TEMPLATE_PATH,
   cliSourceEditorOf,
   commitOfEditor,
+  FIXTURE_LICENCE_LINES,
+  FIXTURE_LICENCE_PATH,
+  fixtureTermsProblem,
+  LICENCE_EDITOR_FOLDER,
+  licenceUrlProblem,
   productFileOf,
   applicationNameOf,
   standInNameProblem,
@@ -64,6 +69,56 @@ describe('the CLI-source editor', () => {
       CLI_TEMPLATE_PATH,
       '/cli/${os}-${arch}/${commit}/cli-${os}-${arch}.tar.gz',
     );
+  });
+
+  it('#3120: the product file is below resources/app beside the executable on Linux and Windows, and below Contents/Resources/app of the bundle on macOS', () => {
+    deepStrictEqual(
+      [
+        productFileOf('/editor/codium', 'linux'),
+        productFileOf('/editor/codium', 'win32'),
+        productFileOf('/App.app/Contents/MacOS/Codium', 'darwin'),
+      ],
+      [
+        path.join('/editor', 'resources', 'app', 'product.json'),
+        path.join('/editor', 'resources', 'app', 'product.json'),
+        path.join('/App.app', 'Contents', 'Resources', 'app', 'product.json'),
+      ],
+    );
+  });
+
+  it('#3120: with no platform given, the product file is found by the layout of the platform the process runs on', () => {
+    const executable = '/App.app/Contents/MacOS/Codium';
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    const found: string[] = [];
+    try {
+      for (const named of ['darwin', 'linux', 'win32']) {
+        Object.defineProperty(process, 'platform', {value: named});
+        found.push(productFileOf(executable));
+      }
+    } finally {
+      if (platform !== undefined) {
+        Object.defineProperty(process, 'platform', platform);
+      }
+    }
+    deepStrictEqual(found, [
+      path.join('/App.app', 'Contents', 'Resources', 'app', 'product.json'),
+      path.join(
+        '/App.app',
+        'Contents',
+        'MacOS',
+        'resources',
+        'app',
+        'product.json',
+      ),
+      path.join(
+        '/App.app',
+        'Contents',
+        'MacOS',
+        'resources',
+        'app',
+        'product.json',
+      ),
+    ]);
   });
 
   it('#2735: the commit of an editor is its product’s, and none when the product has none, names an empty one or is not there', () => {
@@ -150,6 +205,113 @@ describe('the CLI-source editor', () => {
         {...PRODUCT, cliDownloadUrlTemplate: TEMPLATE},
         PRODUCT,
         true,
+      ],
+    );
+  });
+
+  const LICENCE = {
+    lines: FIXTURE_LICENCE_LINES,
+    url: `http://127.0.0.1:8080${FIXTURE_LICENCE_PATH}`,
+  };
+
+  it('#3902 AC-23: the licence copy’s product lists the run’s own licence lines and their terms on the download host beside the template, and a copy without a licence lists none', () => {
+    deepStrictEqual(
+      [
+        JSON.parse(withCliTemplate(JSON.stringify(PRODUCT), TEMPLATE, LICENCE)),
+        JSON.parse(withCliTemplate(JSON.stringify(PRODUCT), TEMPLATE)),
+      ],
+      [
+        {
+          ...PRODUCT,
+          cliDownloadUrlTemplate: TEMPLATE,
+          serverLicense: FIXTURE_LICENCE_LINES,
+          serverLicenseUrl: LICENCE.url,
+        },
+        {...PRODUCT, cliDownloadUrlTemplate: TEMPLATE},
+      ],
+    );
+  });
+
+  it('#3902 AC-23: the licence copy is made in a folder of its own, beside the CLI-source copy, which stays without a licence', () => {
+    const cliCopy = cliSourceEditorOf(
+      runCommand,
+      executable,
+      runFolder,
+      TEMPLATE,
+    );
+    const licenceCopy = cliSourceEditorOf(
+      runCommand,
+      executable,
+      runFolder,
+      TEMPLATE,
+      LICENCE,
+    );
+    deepStrictEqual(
+      [
+        licenceCopy,
+        JSON.parse(readFileSync(productFileOf(licenceCopy), 'utf8')),
+        JSON.parse(readFileSync(productFileOf(cliCopy), 'utf8')),
+        JSON.parse(readFileSync(productFileOf(executable), 'utf8')),
+      ],
+      [
+        path.join(runFolder, LICENCE_EDITOR_FOLDER, 'codium-insiders'),
+        {
+          ...PRODUCT,
+          cliDownloadUrlTemplate: TEMPLATE,
+          serverLicense: FIXTURE_LICENCE_LINES,
+          serverLicenseUrl: LICENCE.url,
+        },
+        {...PRODUCT, cliDownloadUrlTemplate: TEMPLATE},
+        PRODUCT,
+      ],
+    );
+  });
+
+  it('#3902 AC-23: terms on another host or port than the download host’s are a problem, and the host’s own are none', () => {
+    deepStrictEqual(
+      [
+        licenceUrlProblem(LICENCE.url, 'http://127.0.0.1:8080'),
+        licenceUrlProblem(
+          'https://update.code.visualstudio.com/terms',
+          'http://127.0.0.1:8080',
+        ),
+        licenceUrlProblem(
+          'http://127.0.0.1:9090/licence/terms',
+          'http://127.0.0.1:8080',
+        ),
+        licenceUrlProblem('not an address', 'http://127.0.0.1:8080'),
+      ],
+      [
+        undefined,
+        'the licence terms https://update.code.visualstudio.com/terms are not on the download host http://127.0.0.1:8080',
+        'the licence terms http://127.0.0.1:9090/licence/terms are not on the download host http://127.0.0.1:8080',
+        'the licence terms not an address or the download host http://127.0.0.1:8080 is no address',
+      ],
+    );
+  });
+
+  it('#3902 AC-23: a dialog is the fixture’s only when it names the run’s own terms page and no other address', () => {
+    const base = 'http://127.0.0.1:8080';
+    const own = `${base}${FIXTURE_LICENCE_PATH}`;
+    function named(text: string): string | undefined {
+      return fixtureTermsProblem(text, base);
+    }
+    deepStrictEqual(
+      [
+        named(`Read them at ${own} before you continue.`),
+        named(`Read them at ${own}.`),
+        named('Read them at https://update.code.visualstudio.com/license.'),
+        named(`Read them at ${own} and https://example.invalid/terms.`),
+        named('Read the terms.'),
+        named(`Read them at ${base}/licence/terms-other.`),
+      ],
+      [
+        undefined,
+        undefined,
+        `the licence dialog names https://update.code.visualstudio.com/license, not only the run's own terms ${own}`,
+        `the licence dialog names ${own}, https://example.invalid/terms, not only the run's own terms ${own}`,
+        `the licence dialog names no address, not only the run's own terms ${own}`,
+        `the licence dialog names ${base}/licence/terms-other, not only the run's own terms ${own}`,
       ],
     );
   });

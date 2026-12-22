@@ -1,6 +1,7 @@
 import {deepStrictEqual, throws} from 'node:assert';
 import {spawnSync} from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -15,6 +16,7 @@ import {
   bootstrapEventOf,
   bootstrapLogLine,
   connectionStart,
+  loginShellStart,
   tunnelStart,
   preludeProgram,
   sessionStart,
@@ -88,9 +90,9 @@ describe('the session opening by platform (card server-27, #1835)', () => {
     );
   });
 
-  it('#1835: an unknown platform has no remote program, with or without a RemoteCommand, and its program and the Windows line go on from the probe', () => {
-    const posix = sessionStartFor(WAIT, false, 'unknown');
-    const detect = {
+  /** The opening of an unknown platform whose POSIX program is `posix`. */
+  function detectOf(posix: {remoteProgram: string; prelude: string}) {
+    return {
       remoteProgram: undefined,
       opening: {
         kind: 'detect',
@@ -98,12 +100,26 @@ describe('the session opening by platform (card server-27, #1835)', () => {
         windows: {line: `${powershellSessionStart().remoteProgram}\n`},
       },
     };
+  }
+
+  it('#1835, ruling-3368-reference-opening: an unknown platform has no remote program, and with no RemoteCommand its POSIX program is the login shell’s hand-over alone, with no second run of the startup files', () => {
     deepStrictEqual(
-      [
-        sessionOpeningFor(WAIT, false, 'unknown'),
-        sessionOpeningFor(WAIT, true, 'unknown'),
-      ],
-      [detect, detect],
+      sessionOpeningFor(WAIT, false, 'unknown'),
+      detectOf(loginShellStart()),
+    );
+  });
+
+  it('#1835, ruling-3368-reference-opening: an unknown platform with the host’s RemoteCommand in effect has no remote program, and its POSIX program is the full bootstrap, whose layer 1 runs the startup files', () => {
+    deepStrictEqual(
+      sessionOpeningFor(WAIT, true, 'unknown'),
+      detectOf(sessionStartFor(WAIT, false, 'unknown')),
+    );
+  });
+
+  it('#1835, ruling-3368-reference-opening: the two POSIX programs differ, so the split is a choice and not a rename', () => {
+    deepStrictEqual(
+      loginShellStart().prelude === sessionStartFor(WAIT).prelude,
+      false,
     );
   });
 });
@@ -538,5 +554,54 @@ describe('the reader of the bootstrap lines (card ssh-38, #443)', () => {
       bootstrapLogLine({kind: 'exited', status: 1}),
       "the SSH session ended before the host reported its platform: the login shell's startup exited with status 1",
     );
+  });
+});
+
+describe('the start of a session whose shell is the login shell already (#3368, ruling-3368-layer1)', () => {
+  it('F-2704 AC-14: it is the ready line and the hand-over alone: no second login shell, no watchdog, no bound', () => {
+    deepStrictEqual(
+      loginShellStart().prelude,
+      "printf '\\nLAYER1-READY\\n'\nexec sh\n",
+    );
+  });
+
+  it('F-2704 AC-14: the program that reads it counts its bytes', () => {
+    const start = loginShellStart();
+    deepStrictEqual(
+      start.remoteProgram,
+      preludeProgram(Buffer.byteLength(start.prelude, 'utf8')),
+    );
+  });
+
+  it('F-2704 AC-14: run by sh it reaches the commands after the ready line and never starts $SHELL', () => {
+    const fake = shellOf('echo started >"$(dirname "$0")/ran"');
+    try {
+      const result = spawnSync('sh', ['-c', loginShellStart().prelude], {
+        encoding: 'utf8',
+        input: 'echo ok\n',
+        env: {PATH: process.env.PATH ?? '', SHELL: fake.shell},
+        timeout: 20_000,
+      });
+      deepStrictEqual(
+        [
+          result.stdout,
+          result.status,
+          existsSync(path.join(path.dirname(fake.shell), 'ran')),
+        ],
+        ['\nLAYER1-READY\nok\n', 0, false],
+      );
+    } finally {
+      fake.remove();
+    }
+  });
+
+  it('F-2704 AC-14: what the login shell exported reaches the commands, as the shell it started would have given it', () => {
+    const result = spawnSync('sh', ['-c', loginShellStart().prelude], {
+      encoding: 'utf8',
+      input: 'echo "$FROM_PROFILE"\n',
+      env: {PATH: process.env.PATH ?? '', FROM_PROFILE: 'exported'},
+      timeout: 20_000,
+    });
+    deepStrictEqual(result.stdout, '\nLAYER1-READY\nexported\n');
   });
 });

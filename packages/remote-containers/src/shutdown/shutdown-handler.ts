@@ -42,6 +42,9 @@ export function createShutdownHandler(
       if (request.type === 'container') {
         return Promise.resolve(registry.setContainer(request));
       }
+      if (request.type === 'failed') {
+        return Promise.resolve(registry.fail(request));
+      }
       return Promise.resolve(registry.leave(request));
     },
     runAction: action =>

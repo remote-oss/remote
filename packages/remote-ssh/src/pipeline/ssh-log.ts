@@ -102,6 +102,23 @@ export function logLocalCommandLines(
   }
 }
 
+/** The log line of a line the host's login shell wrote to standard output after ssh entered the session: `> `, then the text, the token masked. */
+export function profileEntry(line: string, token: string | undefined): string {
+  const bare = line.endsWith('\r') ? line.slice(0, -1) : line;
+  return `> ${masked(bare, token)}`;
+}
+
+/** Writes `lines` of the host's startup output to `logger`; the log is all they are for, and nothing reads them. */
+export function logProfileLines(
+  logger: Pick<Logger, 'info'>,
+  lines: readonly string[],
+  token: string | undefined,
+): void {
+  for (const line of lines) {
+    logger.info(profileEntry(line, token));
+  }
+}
+
 /** What the log shows where a terminal echoed the answer to a prompt. */
 const ANSWER_NOT_LOGGED = '[answer not logged]';
 

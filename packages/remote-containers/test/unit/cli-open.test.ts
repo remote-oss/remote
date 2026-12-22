@@ -12,7 +12,7 @@ import {devContainerTargetOf} from '../../src/authority/payload.ts';
 import {editorEnvironmentOf} from '../../src/cli-bin/editor-environment.ts';
 
 describe('the arguments of devcontainer open (card containers-211)', () => {
-  it('F-1201 AC-32, AC-49: the folder defaults to the current one, and a second positional argument is unknown', () => {
+  it('F-1201 AC-32, AC-49 (c211-open-default-part): the folder defaults to the current one, and a second positional argument is extra', () => {
     deepStrictEqual(
       [
         openArgumentsOf([]),
@@ -22,12 +22,12 @@ describe('the arguments of devcontainer open (card containers-211)', () => {
       [
         {kind: 'open', path: '.', config: undefined},
         {kind: 'open', path: 'real', config: undefined},
-        {kind: 'unknown', argument: 'trail'},
+        {kind: 'extra', argument: 'trail'},
       ],
     );
   });
 
-  it('F-1201 AC-34: --config takes the next argument or follows an equals sign; a missing value is named', () => {
+  it('F-1201 AC-34 (c211-config-argument-part): --config takes the next argument or follows an equals sign; a missing value is named', () => {
     deepStrictEqual(
       [
         openArgumentsOf(['--config', 'c.json', 'real']),
@@ -142,7 +142,7 @@ async function planOf(
 }
 
 describe('the plan of devcontainer open (card containers-211)', () => {
-  it('F-1201 AC-32: a folder with a default configuration and no workspaceFolder opens /workspaces/<name>', async () => {
+  it('F-1201 AC-32 (c211-plan-default-part): a folder with a default configuration and no workspaceFolder opens /workspaces/<name>', async () => {
     deepStrictEqual(
       await planOf(
         ['proj'],
@@ -157,7 +157,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-32: a root .devcontainer.json is found when .devcontainer/devcontainer.json is not', async () => {
+  it('F-1201 AC-32 (c211-plan-root-file-part): a root .devcontainer.json is found when .devcontainer/devcontainer.json is not', async () => {
     deepStrictEqual(
       (
         await planOf(
@@ -169,7 +169,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-33, BR-19: workspaceFolder is substituted with the folder, its basename and the environment, an unknown variable and containerEnv give nothing, and empty segments go', async () => {
+  it('F-1201 AC-33, BR-19 (c211-workspace-folder): workspaceFolder is substituted with the folder, its basename and the environment, an unknown variable and containerEnv give nothing, and empty segments go', async () => {
     const text =
       '{"workspaceFolder": "/w//${localWorkspaceFolderBasename}/${localEnv:C211_SET}/${containerEnv:HOME}/${localEnv:C211_UNSET:dflt}/x${localWorkspaceFolder}"}';
     const plan = await planOf(
@@ -182,7 +182,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-42: a Compose configuration without workspaceFolder opens /', async () => {
+  it('F-1201 AC-42 (c211-plan-compose-part): a Compose configuration without workspaceFolder opens /', async () => {
     const plan = await planOf(
       ['proj'],
       portsOf(
@@ -207,7 +207,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-34, AC-44, AC-35: each configuration that is missing, empty, no object or not valid is refused with its file named', async () => {
+  it('F-1201 AC-34, AC-44, AC-35 (c211-plan-refused-part): each configuration that is missing, empty, no object or not valid is refused with its file named', async () => {
     const refusals = await Promise.all(
       [
         {},
@@ -229,7 +229,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-34: --config names the file the plan carries, and a file that cannot be read is refused', async () => {
+  it('F-1201 AC-34 (c211-plan-config-part): --config names the file the plan carries, and a file that cannot be read is refused', async () => {
     const other = '/work/other.json';
     deepStrictEqual(
       await Promise.all([
@@ -254,7 +254,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     );
   });
 
-  it('F-1201 AC-35, AC-48: a path that is not there, a file that is no workspace file and a workspace file are told apart; a workspace file means its folder', async () => {
+  it('F-1201 AC-35, AC-48 (c211-path-kinds-part): a path that is not there, a file that is no workspace file and a workspace file are told apart; a workspace file means its folder', async () => {
     const files = {
       [DEFAULT_FILE]: '{}',
       [`${PLAIN}/proj.code-workspace`]: '{}',
@@ -282,7 +282,7 @@ describe('the plan of devcontainer open (card containers-211)', () => {
     ]);
   });
 
-  it('F-1201 AC-34: a configuration that exists as a file but cannot be read is refused', async () => {
+  it('F-1201 AC-34 (c211-plan-unreadable-part): a configuration that exists as a file but cannot be read is refused', async () => {
     const ports: OpenPorts = {
       ...portsOf({[DEFAULT_FILE]: '{}'}, [PLAIN]),
       readText: () => Promise.resolve(undefined),
@@ -308,7 +308,7 @@ describe('the address devcontainer open hands the editor (card containers-211)',
     return /dev-container%2B([0-9a-f]+)\//.exec(address)?.[1] ?? '';
   }
 
-  it('F-1201 AC-32, AC-46, BR-17: without --config the authority’s hex is the folder as it is, and the path is percent-encoded', () => {
+  it('F-1201 AC-32, AC-46, BR-17 (c211-address-folder-part): without --config the authority’s hex is the folder as it is, and the path is percent-encoded', () => {
     const address = openAddressOf(plan({}));
     deepStrictEqual(
       [
@@ -320,7 +320,7 @@ describe('the address devcontainer open hands the editor (card containers-211)',
     );
   });
 
-  it('F-1201 AC-34, BR-17: with --config the hex is the compact JSON of the folder and the file, and the connector reads it as a local folder target', () => {
+  it('F-1201 AC-34, BR-17 (c211-address-config-part): with --config the hex is the compact JSON of the folder and the file, and the connector reads it as a local folder target', () => {
     const address = openAddressOf(plan({configFile: '/work/c.json'}));
     const text = Buffer.from(hexOf(address), 'hex').toString('utf8');
     deepStrictEqual(
@@ -337,7 +337,7 @@ describe('the address devcontainer open hands the editor (card containers-211)',
     );
   });
 
-  it('F-1201 AC-42, AC-46: the root path is a slash, and $ and quotes are encoded', () => {
+  it('F-1201 AC-42, AC-46 (c211-address-characters-part): the root path is a slash, and $ and quotes are encoded', () => {
     deepStrictEqual(
       [
         openAddressOf(plan({workspacePath: '/'})).endsWith('/'),

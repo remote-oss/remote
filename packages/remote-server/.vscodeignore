@@ -1,0 +1,10 @@
+**
+!package.json
+!package.nls*.json
+!LICENSE
+!README.md
+!l10n/**
+!dist/extension.js
+!dist/proxy.js
+!dist/proxy-notices.txt
+!icon.png

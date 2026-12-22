@@ -1,0 +1,8 @@
+{
+  "id": "paths-bare-lab",
+  "version": "1.0.0",
+  "name": "Paths Bare Lab",
+  "description": "The acceptance run's own template with no options and two optional files.",
+  "optionalPaths": ["delta.txt", "omega.txt"],
+  "platforms": ["Any"]
+}

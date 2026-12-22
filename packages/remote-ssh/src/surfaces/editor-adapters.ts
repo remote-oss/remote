@@ -289,7 +289,7 @@ export function mitigationPickPortOf(editor: Editor): MitigationPickPort {
   };
 }
 
-/** The questions of a login: a pick that closes when the user looks away, and a masked input that stays open. */
+/** The questions of a login: a pick that closes when the user looks away unless it stays, and a masked input that stays open. */
 export function promptEditorOf(
   editor: Editor,
   translate: Translate,
@@ -302,7 +302,7 @@ export function promptEditorOf(
           ...(request.title === undefined ? {} : {title: request.title}),
           placeholder: request.placeholder,
           choices: request.items,
-          ignoreFocusOut: false,
+          ignoreFocusOut: request.staysOpen === true,
         },
         cancellation,
       ),

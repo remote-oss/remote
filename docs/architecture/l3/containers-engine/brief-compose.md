@@ -173,11 +173,14 @@ tagged `later (Compose)`. Decisions: D-105, ADR-0002 rule 8, ADR-0005, ADR-0009,
    - a connection connected to it, attach windows included;
    - a live dev-container connection of the same project and engine whose scope names its service.
 
-   **The primary rule** (`reading-1912-primary-in-use`, athena on #2053, F-0417 AC-15):
-   - when another live connection is *connected to* the closing scope's primary container (an attach window, or a
-     window on that container; a scope that merely names the service doesn't count), the close kills nothing of its
-     scope and remembers the scope's services as skipped;
-   - F-0417 BR-7 says the opposite, and that question is with metis (remote-containers#133).
+   **The primary container is judged like the others** (F-0417 AC-15, BR-7; athena's 2026-11-03 ruling retired
+   `reading-1912-primary-in-use`, which had the close kill nothing of its scope while another live connection was
+   connected to the primary container):
+   - a close kills every container of its scope that no other live connection uses, **even when its own primary
+     container is in use** and kept running: an attach window on the primary keeps the primary up, and the rest of the
+     scope is killed;
+   - the container the other connection uses stays running and its service is remembered as skipped, for the project's
+     last close (BR-7's last clause).
 
    Being `"none"` doesn't stop a connection from counting (AC-18). A window that lost its connection, or shows a
    failure, doesn't count (AC-52), while its own obligation waits until it ends (BR-8).

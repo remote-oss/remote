@@ -14,17 +14,19 @@ import {
   removeContainers,
 } from '../windows/folder-windows.ts';
 import {
+  dialogHasMessageLine,
   notifications,
   pressEscape,
   statusBarText,
   waitForDialog,
 } from '../windows/renderer.ts';
 import {imageWithLabel, noWindowLeft, textOfFile} from './support.ts';
+import {recoveryButtons} from '../windows/dialog-reading.ts';
 
 /** The dialog of a setup that fails, as F-0410 words it. */
 const FAILED_SETUP = {
   details: 'An error occurred setting up the container.',
-  buttons: ['Edit devcontainer.json Locally', 'More Actions...', 'Retry'],
+  buttons: recoveryButtons(),
 };
 
 /** The dialog of a mount the engine refused with its bind words: F-0410's S018 with the same buttons. */
@@ -86,9 +88,20 @@ describe('The image label that cannot be used, and the one that is odd (card cov
     const {name, folder, dialog} = await failedOn('c112-bad-mount', image);
     try {
       deepStrictEqual(
-        [dialog, await devContainersOf(folder)],
         [
-          BIND_REFUSAL.test(engineText) ? BIND_REFUSAL_DIALOG : FAILED_SETUP,
+          {
+            ...dialog,
+            messageLine: await dialogHasMessageLine(name),
+          },
+          await devContainersOf(folder),
+        ],
+        [
+          {
+            ...(BIND_REFUSAL.test(engineText)
+              ? BIND_REFUSAL_DIALOG
+              : FAILED_SETUP),
+            messageLine: false,
+          },
           [],
         ],
       );

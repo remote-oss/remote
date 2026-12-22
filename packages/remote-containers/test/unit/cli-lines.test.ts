@@ -58,7 +58,7 @@ describe('the output of the dev container CLI (card containers-04)', () => {
     );
   });
 
-  it('F-0408 AC-14: an up success that includes the configuration gives it and its merge with the container, and a value that is no object is left out', () => {
+  it('C3: an up success that includes the configuration gives it and its merge with the container, and a value that is no object is left out', () => {
     deepStrictEqual(
       [
         readUpResult(

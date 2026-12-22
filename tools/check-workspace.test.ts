@@ -180,7 +180,10 @@ describe('check-workspace', () => {
         problems().map(problem =>
           problem.replace(/: cannot be read: .*/, ': cannot be read'),
         ),
-        [`${remoteAManifest}: cannot be read`, 'package.json: cannot be read'],
+        [
+          `${path.join('packages', 'remote-a', 'package.json')}: cannot be read`,
+          'package.json: cannot be read',
+        ],
       );
     });
 

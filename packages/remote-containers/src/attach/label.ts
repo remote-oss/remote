@@ -26,11 +26,17 @@ export function engineSuffixOf(engine: PinnedEngine): string {
   return label === undefined ? '' : ` @ ${label}`;
 }
 
-/** The suffix of the window's label. */
+/** The " @ <host>" part of a label of a container on an SSH host. */
+export function hostSuffixOf(host: string): string {
+  return ` @ ${host}`;
+}
+
+/** The suffix of the window's label; `host` is the SSH host the container is on, when it is not on this machine. */
 export function attachedSuffixOf(
   identity: AttachedIdentity | undefined,
   engine: PinnedEngine,
   translate: Translate,
+  host?: string,
 ): string {
   if (identity === undefined) {
     return translate(LABEL_TEMPLATES.container);
@@ -38,6 +44,6 @@ export function attachedSuffixOf(
   return filled(translate, LABEL_TEMPLATES.S091, [
     identity.image,
     identity.name,
-    engineSuffixOf(engine),
+    host === undefined ? engineSuffixOf(engine) : hostSuffixOf(host),
   ]);
 }
