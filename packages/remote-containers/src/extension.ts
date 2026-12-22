@@ -2481,7 +2481,15 @@ export async function activate(
             const configured = vscode.workspace
               .getConfiguration()
               .get(settings.dockerPath.id);
-            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const executable = executableOf(
+              configured,
+              undefined,
+              process.platform,
+            );
+            const dockerPath =
+              executable.kind === 'spawn'
+                ? executable.file
+                : executable.written;
             const host = withEnvironment(nodeEngineHost(dockerPath), () =>
               engineEnvironment(engineSources()),
             );
@@ -2567,7 +2575,15 @@ export async function activate(
             const configured = vscode.workspace
               .getConfiguration()
               .get(settings.dockerPath.id);
-            const dockerPath = (configured as string | undefined) ?? 'docker';
+            const executable = executableOf(
+              configured,
+              undefined,
+              process.platform,
+            );
+            const dockerPath =
+              executable.kind === 'spawn'
+                ? executable.file
+                : executable.written;
             const stepPorts = {
               engine: withEnvironment(nodeEngineHost(dockerPath), () =>
                 engineEnvironment(engineSources()),

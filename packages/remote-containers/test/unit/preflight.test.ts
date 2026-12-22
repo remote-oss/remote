@@ -1824,6 +1824,29 @@ describe('the dialog of a Docker program that is not there, by where the window 
     );
   });
 
+  it('F-0201 AC-55 (windows-search): on Windows a relative dockerPath is logged once as not an absolute path, naming the setting, and a name not on the PATH is not', async () => {
+    const lines = [];
+    for (const value of ['.\\dk.exe', 'other']) {
+      const scene = sceneOf({}, {values: [value], choices: [undefined]});
+      scene.dependencies = {
+        ...scene.dependencies,
+        platform: 'win32',
+        programSearch: {
+          environment: {PATH: 'C:\\D'},
+          lookup: {windows: true, isFile: file => file === 'C:\\D\\dk.exe'},
+        },
+      };
+      await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
+      lines.push(
+        scene.lines.filter(line => line.includes('not an absolute path')),
+      );
+    }
+    deepStrictEqual(lines, [
+      ['warn: dev.containers.dockerPath is not an absolute path: ".\\dk.exe"'],
+      [],
+    ]);
+  });
+
   it('F-0207 AC-12: no report off Windows, in a WSL window, for an engine that is there but fails, or without a report', async () => {
     let reports = 0;
     function windowsReport(): Promise<readonly string[]> {
@@ -1836,7 +1859,14 @@ describe('the dialog of a Docker program that is not there, by where the window 
       {'--version': {kind: 'ran', status: 1, stdout: '', stderr: 'boom'}},
       {values: ['dk'], choices: [undefined]},
     );
-    failing.dependencies = {...failing.dependencies, platform: 'win32'};
+    failing.dependencies = {
+      ...failing.dependencies,
+      platform: 'win32',
+      programSearch: {
+        environment: {PATH: 'C:\\D'},
+        lookup: {windows: true, isFile: file => file === 'C:\\D\\dk.exe'},
+      },
+    };
     for (const scene of [linux, wslWindow, failing]) {
       scene.dependencies = {...scene.dependencies, windowsReport};
       await firstCheck(scene.dependencies, undefined, NEVER_ABORTED);
