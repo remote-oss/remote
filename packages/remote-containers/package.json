@@ -361,6 +361,11 @@
         "category": "Dev Containers"
       },
       {
+        "command": "remote-containers.cloneInVolumeFromViewlet",
+        "title": "%commands.cloneInVolumeFromViewlet.title%",
+        "category": "Dev Containers"
+      },
+      {
         "command": "remote-containers.attachToAppleContainer",
         "title": "%commands.attachToAppleContainer.title%",
         "category": "Dev Containers"
@@ -624,6 +629,10 @@
         },
         {
           "command": "remote-containers.inspectVolumeFromViewlet",
+          "when": "false"
+        },
+        {
+          "command": "remote-containers.cloneInVolumeFromViewlet",
           "when": "false"
         },
         {

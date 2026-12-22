@@ -67,6 +67,9 @@
     }
   ],
   "infoLineCommands": [],
+  "unregisteredCommands": [
+    "remote-containers.cloneInVolumeFromViewlet"
+  ],
   "runtimeCommands": [],
   "internal": [
     {

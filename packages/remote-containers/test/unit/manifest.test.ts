@@ -2226,7 +2226,7 @@ describe('the manifest', () => {
         clauses.every(clause => clause.endsWith(` && ${STANDING_DOWN}`)),
         JSON.stringify(VIEW_PARTS.views).includes('standingDown'),
       ],
-      [44, true, false],
+      [46, true, false],
     );
   });
 
@@ -2377,7 +2377,7 @@ describe('the manifest', () => {
       [
         VIEW_PARTS.menus['view/item/context']
           ?.filter(entry => !entry.when.includes('devVolumes'))
-          .slice(2, -4),
+          .slice(2, -6),
         VIEW_PARTS.commands
           .map(entry => entry.command)
           .filter(command =>
@@ -2393,6 +2393,66 @@ describe('the manifest', () => {
           'remote-containers.stopContainer',
           'remote-containers.removeContainer',
         ],
+      ],
+    );
+  });
+
+  it('F-0603 3.1, 3.3, AC-7, AC-8: the two row commands sit in Container Tools’ row menus in the groups of the reference, only on its views, each with a palette entry of false; the third is contributed, hidden from the palette and in no menu', () => {
+    function viewlet(command: string): string {
+      return `remote-containers.${command}FromViewlet`;
+    }
+    const placed = Object.entries(VIEW_PARTS.menus).flatMap(
+      ([menu, entries]): Array<Array<string | undefined>> =>
+        entries
+          .filter(entry => entry.command.endsWith('FromViewlet'))
+          .map(entry => [
+            menu,
+            entry.command,
+            (entry as {group?: string}).group,
+            entry.when,
+          ]),
+    );
+    deepStrictEqual(
+      [
+        placed.filter(entry => entry[0] === 'view/item/context'),
+        placed.filter(entry => entry[0] === 'commandPalette'),
+        placed.filter(
+          entry =>
+            entry[0] !== 'view/item/context' && entry[0] !== 'commandPalette',
+        ),
+        VIEW_PARTS.commands
+          .filter(entry => entry.command.includes('InVolumeFromViewlet'))
+          .map(entry => entry.command),
+      ],
+      [
+        [
+          [
+            'view/item/context',
+            'remote-containers.attachToK8sContainerFromViewlet',
+            '2@4',
+            '!hideConnectCommands && view == extension.vsKubernetesExplorer && viewItem =~ /vsKubernetes\\.resource\\.pod/i && !remote-containers:standingDown',
+          ],
+          [
+            'view/item/context',
+            viewlet('attachToRunningContainer'),
+            'containers_1_general@2',
+            '!hideConnectCommands && (view == dockerContainers || view == vscode-containers.views.containers) && viewItem =~ /runningContainer/i && !remote-containers:standingDown',
+          ],
+          [
+            'view/item/context',
+            viewlet('inspectVolume'),
+            'volumes_1_general@2',
+            '!hideConnectCommands && (view == dockerVolumes || view == vscode-containers.views.volumes) && viewItem == volume && !remote-containers:standingDown',
+          ],
+        ],
+        [
+          'attachToK8sContainer',
+          'attachToRunningContainer',
+          'inspectVolume',
+          'cloneInVolume',
+        ].map(name => ['commandPalette', viewlet(name), undefined, 'false']),
+        [],
+        [viewlet('cloneInVolume')],
       ],
     );
   });

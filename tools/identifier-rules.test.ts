@@ -297,6 +297,60 @@ describe('identifier-rules', () => {
     });
   });
 
+  describe('unregistered commands (F-0603 7.E3)', () => {
+    const clone = 'remote-x.cloneFromViewlet';
+    const contributed = {id: clone, title: 'Clone', palette: false};
+
+    it('passes a contributed command that is hidden from the palette and in no menu', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({
+          manifest: {commands: [contributed]},
+          declared: {unregisteredCommands: [clone]},
+        }),
+      );
+      deepStrictEqual(outcome.problems, []);
+    });
+
+    it('reports a command that is not contributed', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({declared: {unregisteredCommands: [clone]}}),
+      );
+      deepStrictEqual(outcome.problems, [
+        `unregistered command '${clone}' is not contributed in contributes.commands`,
+      ]);
+    });
+
+    it('reports a command the palette shows', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({
+          manifest: {commands: [{...contributed, palette: true}]},
+          declared: {unregisteredCommands: [clone]},
+        }),
+      );
+      deepStrictEqual(outcome.problems, [
+        `unregistered command '${clone}' is not hidden from the palette (when: false)`,
+      ]);
+    });
+
+    it('reports a command placed in a menu, and leaves its palette entry alone', () => {
+      const outcome = checkPackageRules(
+        syntheticSources({
+          manifest: {
+            commands: [contributed],
+            menuEntries: [
+              {menu: 'commandPalette', item: clone, when: 'false'},
+              {menu: 'view/item/context', item: clone},
+            ],
+          },
+          declared: {unregisteredCommands: [clone]},
+        }),
+      );
+      deepStrictEqual(outcome.problems, [
+        `unregistered command '${clone}' is placed in the view/item/context menu`,
+      ]);
+    });
+  });
+
   describe('internal ids (F-5902 §5)', () => {
     it('passes a served id with its activation event', () => {
       const outcome = checkPackageRules(
