@@ -542,7 +542,6 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'authoring-reuse.test.ts',
   'authoring-sweep.test.ts',
   'authoring-templates.test.ts',
-  'authoring-user-data.test.ts',
   'authoring-where.test.ts',
   'authoring.test.ts',
   'cache-volume.test.ts',
@@ -602,6 +601,15 @@ const CONTAINERS_A_FILES: readonly string[] = [
   'rebuild-config.test.ts',
   'rebuild-images.test.ts',
   'rebuild-virtual.test.ts',
+];
+
+/**
+ * The containers suite's test files whose rows read the user's home folder as the product writes it (`~`): they run in
+ * a launch whose home folder is the run's folder, which holds the run's user data, so that a path of the user data
+ * folder is under the home folder on every client.
+ */
+const CONTAINERS_HOME_FILES: readonly string[] = [
+  'authoring-user-data.test.ts',
 ];
 
 /** The second part of the containers suite's test files: the rest, from recent-entry on. */
@@ -2058,10 +2066,21 @@ export function launchesOf(root: string): Launch[] {
       },
     },
     // The containers suite runs in two parts of about an hour each, on two runners: the files from the start of the
-    // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01).
-    ...[CONTAINERS_A_FILES, CONTAINERS_B_FILES].map((files, index): Launch => ({
+    // alphabet to rebuild-virtual, and the rest (the backstop's times of 2026-11-01); a third launch holds the files
+    // that read the home folder, with the run's folder as the home folder (USERPROFILE is Windows's).
+    ...(
+      [
+        ['a', CONTAINERS_A_FILES, {}],
+        ['b', CONTAINERS_B_FILES, {}],
+        [
+          'home',
+          CONTAINERS_HOME_FILES,
+          {HOME: RUN_FOLDER_TOKEN, USERPROFILE: RUN_FOLDER_TOKEN},
+        ],
+      ] as const
+    ).map(([part, files, home]): Launch => ({
       ...CONTAINERS_LAUNCH,
-      label: `containers-${index === 0 ? 'a' : 'b'}`,
+      label: `containers-${part}`,
       suite: 'containers',
       files,
       partOf: 'containers',
@@ -2071,6 +2090,7 @@ export function launchesOf(root: string): Launch[] {
       // A recording xdg-open first on the editor's PATH, so that a row can tell whether a link was opened.
       environment: {
         PATH: `${RUN_FOLDER_TOKEN}/browser-bin${PATH_SEPARATOR_TOKEN}${RUN_PATH_TOKEN}`,
+        ...home,
       },
       // The other Dev Containers, installed and disabled: the package works beside it and warns of nothing.
       standIns: ['ms-vscode-remote.remote-containers'],

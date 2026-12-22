@@ -232,6 +232,7 @@ function labelsFromExplorer(): string[] {
 const CONTAINERS_LAUNCHES = [
   'containers-a',
   'containers-b',
+  'containers-home',
   'containers-standdown',
   'containers-no-proposals',
   'containers-trust',
@@ -858,7 +859,7 @@ describe('the launches of the VSCodium run', () => {
         ['trust-terminal-drawn', undefined, true, undefined],
         ['web-ui', undefined, true, undefined],
         ['web-ui-trust', undefined, true, undefined],
-        ...['containers-a', 'containers-b'].map(label => [
+        ...['containers-a', 'containers-b', 'containers-home'].map(label => [
           label,
           ['remote-oss.remote-containers'],
           true,
@@ -1142,7 +1143,7 @@ describe('the launches of the VSCodium run', () => {
           undefined,
           undefined,
         ],
-        ...['containers-a', 'containers-b'].map(label => [
+        ...['containers-a', 'containers-b', 'containers-home'].map(label => [
           label,
           'containers',
           {...shared, 'workbench.commandPalette.history': 0},
@@ -2087,7 +2088,7 @@ describe('the launches of the VSCodium run', () => {
               JSON.stringify([...(launch.files ?? [])].sort()),
         ),
       ],
-      [['containers-a', 'containers-b'], [], true],
+      [['containers-a', 'containers-b', 'containers-home'], [], true],
     );
   });
 
@@ -3545,6 +3546,14 @@ describe('the platform cases (card coverage-12)', () => {
         ],
         ['containers-a', {PATH: '<run>/browser-bin<pathsep><path>'}],
         ['containers-b', {PATH: '<run>/browser-bin<pathsep><path>'}],
+        [
+          'containers-home',
+          {
+            PATH: '<run>/browser-bin<pathsep><path>',
+            HOME: '<run>',
+            USERPROFILE: '<run>',
+          },
+        ],
         ['containers-trust', {DOCKER_CONFIG: '<run>/docker-config'}],
         [
           'containers-nodocker',
@@ -3769,6 +3778,7 @@ describe('the platform cases (card coverage-12)', () => {
         'ssh-first-clone',
         'containers-a',
         'containers-b',
+        'containers-home',
         'containers-trust',
         'containers-ports',
         'containers-ports-ctx',
@@ -3790,6 +3800,7 @@ describe('the platform cases (card coverage-12)', () => {
         'ssh-first-clone',
         'containers-a',
         'containers-b',
+        'containers-home',
         'containers-trust',
         'containers-features',
         'containers-index-broken',

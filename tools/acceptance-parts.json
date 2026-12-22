@@ -61,7 +61,6 @@
       "authoring-reuse.test.ts": 1,
       "authoring-sweep.test.ts": 3.5,
       "authoring-templates.test.ts": 4.9,
-      "authoring-user-data.test.ts": 5,
       "authoring-where.test.ts": 3,
       "authoring.test.ts": 3.9,
       "cache-volume.test.ts": 7,
@@ -122,6 +121,7 @@
       "engine-dialogs.test.ts": 6.2,
       "help.test.ts": 4
     },
+    "containers-home": {"authoring-user-data.test.ts": 5},
     "containers-b": {
       "recent-entry.test.ts": 0.9,
       "reconnect-give-up.test.ts": 11.9,
