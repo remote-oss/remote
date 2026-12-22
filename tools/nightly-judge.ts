@@ -218,8 +218,8 @@ export interface RedRange {
   pulls: readonly MergedPull[];
 }
 
-/** The accounts a new issue can be assigned to (#5453): any other author's pull request goes to the environment's owner. */
-const ASSIGNABLE_AUTHOR = /^bot-/;
+/** The prefix of the accounts a new issue can be assigned to (#5453): any other author's pull request goes to the environment's owner. */
+const ASSIGNABLE_PREFIX = 'bot-';
 
 /**
  * The owner of a red's new issue: the author of the newest of `range`'s pull requests that touches one of `sources` or
@@ -253,7 +253,7 @@ export function ownerOf(
     };
   }
   const newest = `#${String(pull.number)} is the newest pull request merged ${between} that touches ${touched}`;
-  return ASSIGNABLE_AUTHOR.test(pull.author)
+  return pull.author.startsWith(ASSIGNABLE_PREFIX)
     ? {login: pull.author, pull: pull.number, reason: newest}
     : {
         login: ENVIRONMENT_OWNER,
@@ -644,15 +644,16 @@ export function ownerFinder(
       redRow.file === undefined
         ? undefined
         : rowKey(redRow.launch, redRow.file, String(redRow.title));
-    /** Whether run `run` shows the row (of a launch, the launch) green, or red when `red`. */
-    function shows(run: {runId: string}, red: boolean): boolean {
+    /** Whether run `run` shows the row (of a launch, the launch) green, or red when `wantRed`. */
+    function shows(run: {runId: string}, wantRed: boolean): boolean {
       const records = sources.recordsOf(run.runId);
       return key === undefined
         ? records.some(
             record =>
-              record.label === redRow.launch && (record.exitCode === 0) !== red,
+              record.label === redRow.launch &&
+              (record.exitCode === 0) !== wantRed,
           )
-        : (red ? redRows(records) : passedRows(records)).has(key);
+        : (wantRed ? redRows(records) : passedRows(records)).has(key);
     }
     const earlier = sources.earlierRuns(runId);
     const greenAt = earlier.findIndex(run => shows(run, false));

@@ -677,7 +677,7 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
                     label: 'ssh',
                     exitCode: 1,
                     outcome: ended(
-                      rows.map(row => failedRow(row.title, row.file)),
+                      rows.map(entry => failedRow(entry.title, entry.file)),
                     ),
                   },
             ),
@@ -705,8 +705,8 @@ describe('nightly-judge: the reads and writes on GitHub (#4706)', () => {
       [],
       undefined,
     );
-    const owners = rows.map(row =>
-      finder({launch: 'ssh', ...row, message: ''}),
+    const owners = rows.map(entry =>
+      finder({launch: 'ssh', ...entry, message: ''}),
     );
     deepStrictEqual(
       [
