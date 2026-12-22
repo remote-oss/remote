@@ -250,22 +250,6 @@
     },
     {
       "package": "remote-wsl",
-      "kind": "module",
-      "key": "src/proxy/relay.ts",
-      "card": "#5225",
-      "slice": "remote-wsl",
-      "decision": "D5r's fixed relay text, its wsl.exe arguments and its readiness marker; the dial and the helper of con-5 (#5225) consume them and remove this entry"
-    },
-    {
-      "package": "remote-wsl",
-      "kind": "module",
-      "key": "src/proxy/server-stop.ts",
-      "card": "#5225",
-      "slice": "remote-wsl",
-      "decision": "D5h's fixed server stop script, its request and the meaning of its exit status; the helper of con-5 (#5225) runs it and removes this entry"
-    },
-    {
-      "package": "remote-wsl",
       "kind": "contextKeys",
       "key": "noWSLPath",
       "card": "#2387",
@@ -443,6 +427,22 @@
       "key": "src/connect/silence-watchdog.ts",
       "card": "#5229",
       "slice": "wsl connect (F-6208 BR-9)"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/proxy/distro-proxy.ts",
+      "card": "#5226",
+      "slice": "remote-wsl",
+      "decision": "the window's side of the WSL proxy (con-5, #5225): the connect of con-6 (#5226) calls ownOrJoin and rejoin and removes this entry"
+    },
+    {
+      "package": "remote-wsl",
+      "kind": "module",
+      "key": "src/proxy/node-proxy-ports.ts",
+      "card": "#5226",
+      "slice": "remote-wsl",
+      "decision": "the real ports of the proxy client (con-5, #5225): the composition root of the connect (#5226) builds them and removes this entry"
     }
   ]
 }
