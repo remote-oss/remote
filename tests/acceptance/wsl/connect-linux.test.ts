@@ -45,7 +45,7 @@ async function handledEnd(
 describe('the WSL connect where WSL cannot run (card #5226)', function () {
   this.timeout(300_000);
 
-  it('F-6201 AC-19 (con6-bad-outer): an authority whose outer part no installed resolver handles shows no notification or dialog of ours, and the window stays unconnected; core’s own notice that no extension resolves the outer is core’s', async () => {
+  it('F-6201 AC-19 (con6-bad-outer-part): an authority whose outer part no installed resolver handles shows no notification or dialog of ours, and the window stays unconnected; core’s own notice that no extension resolves the outer is core’s', async () => {
     const label = 'c6-bad-outer';
     try {
       await openAddress(
